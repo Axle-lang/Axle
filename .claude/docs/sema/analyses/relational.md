@@ -295,20 +295,58 @@ parameter.
 
 `positivity_invariants` recovers it by an **assume-guarantee fixpoint with
 argument preconditions**: assume `cap >= 1`, then discharge, at every call site,
-that the argument bound to the rebinding parameter is itself `>= 1`.
-`__rehashInto` is only ever called `self.__rehashInto(self.cap * 2)`
-(strength-reduced to `self.cap << 1`), which is `>= 1` under the assumed
-`cap >= 1`; the constructor is the unconditional base case. Only `cap >= 1` is
-produced — `mask >= 0` follows from it plus the verified `mask == cap - 1`.
+that the argument bound to the rebinding parameter is itself `>= 1`. The call
+sites are enumerated by `positivity_discharge.rs`; `positivity.rs` owns the
+fixpoint and the `>= 1` proof itself. The constructor is the unconditional base
+case. Only `cap >= 1` is produced — `mask >= 0` follows from it plus the verified
+`mask == cap - 1`.
 
-**The enabling contract — `__`-method privacy (E0519).** The discharge is sound
-only if *every* call site of the rebinding setter is enumerated, which the
-intra-class scan achieves only for a **private** method. `rebind_keeps_positive`
-therefore bails unless `method.is_private()`: a *public* setter
-(`Ring.resize(nc)`) can be called `r.resize(0)` from anywhere — a site the scan
-never sees — so its `param >= 1` discharge is unsound and would elide an
-out-of-bounds masked read (locked by `relational_positivity_public_setter_{covered,
-uncovered}`: `__resize` elides, `resize` keeps the check).
+**A mask copied into a local counts.** `close_masks` wanted the AND's operand to
+be `self.<field>` syntactically, and a container routinely writes
+`let m = self.mask; … h & m`. Either operand is now a candidate — `X & M` lies in
+`[0, M]` for any `X` once `M >= 0` — and the copy's equality edge (`m == self.mask`,
+seeded by `seed`) is what carries the floor across. That same edge is what a
+rebind of the field kills, so a stale alias severs the chain instead of outliving
+it. On `strmap_intensive` this is the difference between 26 and 11 `panic_oob` at
+`-O0`.
+
+**A factor decided in a local counts.** `HashMap.put` grows by
+`self.__rehashInto(self.cap * factor)`, where `factor` is a local a preceding
+`if` sets to 4 below a size threshold and 2 above it. Read as a literal shape
+that product is unproven, and the consequence is total: `cap` loses its floor,
+`mask == cap - 1` bounds nothing, and every masked index in the class keeps a
+check — a growth policy rewritten with no behavioural change, silently paying for
+it. `positivity_local::every_written_value` closes that: a local is `>= 1` when
+**every** value the body can store into it is, which is flow-insensitive by
+construction (no ordering of the writes can break the floor) and bounded by
+`MAX_LOCAL_HOPS`. It declines — leaving the field unproven, so the check stays — whenever the set
+of stored values is not enumerable from the body alone: the local's address is
+taken, its value is mutated in place (`+=`, `++`), it is captured into a closure
+environment or a lambda is present at all (both bodies live outside the block), or
+it has no initialised declaration. The two channels that hand a local's storage to
+unreadable code — taking its address and capturing it — are refused
+*structurally*, not by reasoning about which `CaptureMode`s exist today. Locked by
+`relational_growfactor_ir` against `relational_growfactor_local_{covered,zero}`,
+where the control's `factor = 0` branch is *unreachable at runtime*: what the
+pair separates is what can be proven, never what is computed.
+
+**The enabling contract — every incoming edge is a listed one.** The discharge is
+sound only if *every* call into the rebinding setter is enumerated, and that is a
+property of the program's call graph, not of the method's name:
+`hir_analyses::enumerated_calls` answers it — a final binary in view, no
+descendant re-declaring the name, no trait slot the method fills, and no `FnValue`
+/ closure / `address_taken` entry naming it. `rebind_keeps_positive` bails unless
+that holds, and `positivity_discharge` then scans **every** function and lambda in
+the program, not the class's own methods.
+
+So a *public* grow helper reached only from inside its own class
+(`StrMap.rehashInto(self.cap * 2)`) discharges, while a setter with one listable
+call passing `0` does not — which is the fact that was wanted all along. The
+`__`-privacy reading (E0519 confines the callers of a `__` method) was a sufficient
+condition standing in for the necessary one, and it cost every user-written
+container its floor. Locked by `relational_positivity_public_setter_{covered,
+uncovered}`, whose two samples now differ only in the *argument* one call site
+passes, and by `tests::enumerated_calls` on the four exclusion reasons.
 
 Privacy is a **stamped HIR field**, not a re-parse of the name:
 `HirFunction::visibility` is materialised once at build by `HirFunctionBuilder`
@@ -319,6 +357,23 @@ off name-reparsing. The convention's enforcement point stays
 `hir_builder/expr/dispatch/calls/method.rs::check_private_method_access` (E0519 on
 an external `map.__rehashInto(0)`), so the class's own methods are the *complete*
 call-site set. Without either the field or the gate, the positivity tier is unsound.
+
+## 5b. Reading what the engine decided — `AXLE_REL_TRACE=1`
+
+The trace reports every stage that can silently give nothing:
+
+| line | says |
+|---|---|
+| `inv T<class> <stage>: n -> m` | how many invariant edges survived the ctor inference, the assume-guarantee verify, positivity, the external-write retraction and the address-escape retraction |
+| `inv T<class> cand <edge>` / `inv T<class> publish <edge>` | the raw edges in and out — a count alone cannot say whether the *one* edge an access needs is among them |
+| `inv T<class> positivity seeds=… kept=…` | the fields offered as `>= 1` and those that survived; an empty `kept` disables every masked-index elision in the class while the relational counts still look healthy |
+| `bounds <fn> #seq n<node> … upper= lower= => ELIDED/kept` | the decision at each access, by half — a missing length relation and a missing floor on the index are different bugs wanting opposite fixes |
+| `bounds <fn> #seq n<node> no lifted state` | the access the solver never reached, so no obligation was posed at all |
+
+The bounds decision is asked through `axle_sema_kernel::bounds::verdict` rather
+than `discharge`. The two are the same question — `discharge` *is*
+`verdict(..).proven()` — so the trace costs the decision nothing and keeps the
+reason, which the boolean drops.
 
 ## 6. Soundness discipline
 

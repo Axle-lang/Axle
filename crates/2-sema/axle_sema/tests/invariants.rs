@@ -393,17 +393,35 @@ fn nullable_shared_alias_emits_balancing_inc() {
     );
 }
 
-/// **Invariant**: the reclaim rewrite stamps `ContainerMove::Consumes` on a
-/// move-in owned `string` element parameter (an `ArrayList<string>.add` /
-/// `HashMap<string, _>.put` key), so the E0501 consume site rejects a
-/// use-after-move — but NEVER on a co-owned `Shared<U>` element parameter,
-/// whose caller keeps its reference (the audit's §11.0 correction).
+/// **Invariant**: the element acquisition follows the element **type**. A
+/// container acquires its own reference to everything it stores and never takes
+/// the caller's:
 ///
-/// A regression that consumed a `Shared` element would break co-ownership
-/// (a spurious E0501 on `list.add(g); … use g`) and risk a double-dec; this
-/// pins the disposition-selective stamp so that class of change fails here.
+/// | element | who acquires | `container_move` |
+/// |---|---|---|
+/// | `string` | the **caller**, by cloning a surviving source | `Consumes` |
+/// | `Shared<U>` | the callee, by `RefcountInc` | `None` |
+/// | owned class | the callee, by move (no payload copy exists) | `Consumes` |
+///
+/// The `string` row is the one that moved. The callee **takes** the payload, so
+/// its parameter is consumed; what makes that sound is that
+/// `hir_passes::container_acquire` clones the argument at the call site whenever
+/// its source survives, and hands a dying producer's buffer over bare. Three
+/// regressions fail here:
+///
+/// * **the stamp disappearing** — `container_acquire` gates the clone on it, so
+///   an unstamped parameter means no clone is ever inserted and the container
+///   frees a buffer the caller still holds;
+/// * **the clone disappearing from a surviving-source call site** — same
+///   use-after-free, from the other end;
+/// * **consuming a `Shared<U>`** — breaks co-ownership (a spurious E0501 on
+///   `list.add(g); … use g`) and risks a double-dec.
+///
+/// The clone half is asserted on the **emitted call at the call site**, with a
+/// named source: a literal or a producer is handed over bare by design, so a
+/// program built only from those cannot show the clone at all.
 #[test]
-fn container_move_consumes_string_element_not_shared() {
+fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() {
     use axle_hir::{ContainerMove, HirType};
     let src = r#"
         use std::collections::HashMap;
@@ -414,12 +432,25 @@ fn container_move_consumes_string_element_not_shared() {
             constructor(x : i32) { self.v = x; }
         }
 
+        class Plain {
+            v : i32;
+            constructor(x : i32) { self.v = x; }
+        }
+
         fn main() : void {
             let m : HashMap<string, i32> = new HashMap<string, i32>();
-            m.put("k", 1);
+            // A named source that **survives the call** — the shape that must be
+            // cloned. The read after the `put` is what makes it survive: a name
+            // read only by the call is a dying producer and is handed over bare,
+            // exactly like a literal or an unnamed one.
+            let key : string = "k_" + "x";
+            m.put(key, 1);
+            let n : i32 = key.length;
             let l : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
             let g : Shared<Guard> = new shared Guard(1);
             l.add(g);
+            let owned : ArrayList<Plain> = new ArrayList<Plain>();
+            owned.add(new Plain(2));
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -429,13 +460,36 @@ fn container_move_consumes_string_element_not_shared() {
 
     let params = || hir.functions.iter().flat_map(|f| f.params.iter());
 
-    // A move-in owned `string` element parameter is stamped consumed.
+    // The callee takes the payload, so its element parameter is consumed —
+    // and that stamp is what `container_acquire` gates the call-site clone on.
     let string_consumed = params().any(|p| {
         matches!(p.ty, HirType::String) && matches!(p.container_move, ContainerMove::Consumes)
     });
     assert!(
         string_consumed,
-        "the instantiated string-key mutator parameter must be stamped \
+        "the instantiated string-element mutator's parameter must stay stamped \
+         ContainerMove::Consumes — `container_acquire` gates the call-site clone \
+         on it, so without the stamp no clone is inserted and the container frees \
+         a buffer the caller still holds"
+    );
+
+    // …and the clone must actually appear, at the call site with a named source.
+    assert!(
+        clones_a_string_element(&hir),
+        "a `put` whose argument is a surviving name must be rewritten to \
+         `put(__string_clone(key), …)` — without it the container takes the \
+         caller's buffer and frees it from its own teardown"
+    );
+
+    // An owned **class** element has no payload copy, so it is still moved in
+    // and still stamped — the one surviving `Consumes` path.
+    let owned_class_consumed = params().any(|p| {
+        matches!(&p.ty, HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)))
+            && matches!(p.container_move, ContainerMove::Consumes)
+    });
+    assert!(
+        owned_class_consumed,
+        "an owned-class element parameter must stay stamped \
          ContainerMove::Consumes so a use-after-move-into-collection fires E0501"
     );
 
@@ -519,6 +573,38 @@ fn base_edges_never_cross_the_class_exception_circuits() {
         checked > 0,
         "the program must contain at least one base edge, or the invariant is vacuous"
     );
+}
+
+/// `true` when some body acquires a `string` element with the `__string_clone`
+/// builtin — the emitted half of the element-acquisition rule.
+fn clones_a_string_element(hir: &axle_hir::HirProgram) -> bool {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+
+    #[derive(Default)]
+    struct Find {
+        found: bool,
+    }
+    impl HirVisit for Find {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if let HirCallTarget::Builtin(id) = c.target {
+                    // Compared against the resolved id, not the printed name:
+                    // the dump spells a builtin by index, and the `BUILTINS`
+                    // table is the only place that mapping lives.
+                    if axle_hir::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+                        == Some(id)
+                    {
+                        self.found = true;
+                    }
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut f = Find::default();
+    f.visit_program(hir);
+    f.found
 }
 
 /// Analyse `src` and return its `HirProgram`, panicking on any

@@ -15,6 +15,7 @@
 //! | receiver of an `arr[i]` **write in statement position** | fine — that is the store, whose value condition 1 checks and whose own value is discarded |
 //! | receiver of `arr.length` | fine — a length read exposes neither the buffer nor a payload |
 //! | `arr[i]` **read** as a direct argument of a parameter proven non-retaining | fine — the callee borrows the payload for the call |
+//! | `let k = arr[i]`, then `k` in one of the positions above | fine — a second *name* for the payload, not a second owner |
 //! | anything else | **disqualified** |
 //!
 //! The statement-position qualifier on the store is load-bearing. An
@@ -25,6 +26,25 @@
 //! pool[0] = I64::toString(n) }` is the whole shape: the scope-exit walk
 //! frees the payload the caller was just handed. Only the store whose value
 //! goes nowhere clears condition 1.
+//!
+//! # The laundering row, and why it is not a fourth special case
+//!
+//! `let k : string = arr[i]; f(k)` gives the payload a second name without
+//! giving it a second owner: `k`'s initialiser is an element read, not an owned
+//! producer, so the scalar half of this pass never makes `k` a candidate and no
+//! release is ever emitted for it. The array stays the sole owner.
+//!
+//! So `k` is tracked as an **alias of the payload** and every appearance of `k`
+//! goes through the very same three rows above — cleared as a borrowed call
+//! argument, disqualifying anywhere else. That is why this is one row and not a
+//! new mechanism: the alias does not widen what is allowed, it only stops the
+//! indirection from hiding it. An assignment to `k` disqualifies outright: the
+//! name would then stand for a payload this walk never examined.
+//!
+//! Worth naming because it is the shape real code takes — a probe loop reads
+//! `let k = pool[i]` once and uses it twice — and because leaving it
+//! disqualified is invisible: the array keeps a correct-but-leaking release and
+//! only an RSS measurement shows it.
 //!
 //! That polarity is not a detail, it is the correctness argument. The first
 //! version of this file asked the opposite question — it *enumerated the
@@ -59,7 +79,7 @@ use axle_hir::visitor::{
 use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Every candidate that fails condition 1, 2 or 3.
 pub(super) fn disqualified_arrays(
@@ -71,6 +91,7 @@ pub(super) fn disqualified_arrays(
         candidates,
         facts,
         out: HashSet::new(),
+        elem_alias: HashMap::new(),
     };
     walk_hir_function(&mut d, f);
     d.out
@@ -80,6 +101,11 @@ struct Disqualifier<'a> {
     candidates: &'a HashSet<u32>,
     facts: &'a OwnedStringFacts,
     out: HashSet<u32>,
+    /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
+    /// array they name a payload of. A second name, never a second owner: see
+    /// the laundering section of the module doc for why every appearance of the
+    /// alias is then judged by the same rows as `arr[i]` itself.
+    elem_alias: HashMap<u32, u32>,
 }
 
 impl Disqualifier<'_> {
@@ -102,6 +128,27 @@ impl Disqualifier<'_> {
     fn bare_candidate(&self, e: &HirExpr) -> Option<u32> {
         match e.kind {
             HirExprKind::Local(id) if self.is_candidate(id) => Some(id.0),
+            _ => None,
+        }
+    }
+
+    /// The candidate whose element `e` reads, if any — the receiver of an
+    /// `arr[i]` read rather than its index.
+    fn element_read_array(&self, e: &HirExpr) -> Option<u32> {
+        let HirExprKind::Index(i) = &e.kind else {
+            return None;
+        };
+        match i.receiver.kind {
+            HirExprKind::Local(id) if self.is_candidate(id) => Some(id.0),
+            _ => None,
+        }
+    }
+
+    /// The candidate a bare `Local` names a *payload* of, through a laundering
+    /// binding registered by [`HirVisit::visit_stmt`].
+    fn alias_array(&self, e: &HirExpr) -> Option<u32> {
+        match e.kind {
+            HirExprKind::Local(id) => self.elem_alias.get(&id.0).copied(),
             _ => None,
         }
     }
@@ -161,6 +208,22 @@ impl HirVisit for Disqualifier<'_> {
                 Some((id, a)) => self.note_discarded_store(id, a),
                 None => self.visit_expr(e),
             },
+            // `let k = arr[i]` — register the payload's second name and examine
+            // only the index. The binding itself is not an exposure; what `k`
+            // is then *used for* is, and every such use goes through the same
+            // rows as `arr[i]` would (module doc, laundering section).
+            HirStmtKind::VariableDecl(d) => match d.init.as_ref() {
+                Some(init) => match self.element_read_array(init) {
+                    Some(arr) => {
+                        self.elem_alias.insert(d.local.0, arr);
+                        if let HirExprKind::Index(i) = &init.kind {
+                            self.visit_expr(&i.idx);
+                        }
+                    }
+                    None => walk_hir_stmt(self, stmt),
+                },
+                None => walk_hir_stmt(self, stmt),
+            },
             _ => walk_hir_stmt(self, stmt),
         }
     }
@@ -174,6 +237,17 @@ impl HirVisit for Disqualifier<'_> {
             if self.bare_candidate(receiver).is_some() {
                 self.visit_expr(idx);
                 return;
+            }
+        }
+        // Re-binding a laundering alias makes the name stand for a payload this
+        // walk never examined, so the array it aliased loses its element walk.
+        // Checked on the **lvalue** rather than per assignment form, so `Assign`,
+        // `Compound` and any form a later HIR variant adds are covered by
+        // construction — the same reason the rest of this walk asks about
+        // positions rather than about spellings.
+        if let HirLValue::Local(id) = lvalue {
+            if let Some(arr) = self.elem_alias.get(&id.0).copied() {
+                self.out.insert(arr);
             }
         }
         walk_hir_lvalue(self, lvalue);
@@ -200,6 +274,12 @@ impl HirVisit for Disqualifier<'_> {
             self.visit_expr(idx);
             return;
         }
+        // Same verdict for the payload's second name: a laundering alias in an
+        // unexamined position is the element read it stands for.
+        if let Some(arr) = self.alias_array(expr) {
+            self.out.insert(arr);
+            return;
+        }
         match &expr.kind {
             // `arr.length` reads the header, never a payload and never the
             // buffer — the receiver is not descended into.
@@ -219,6 +299,12 @@ impl HirVisit for Disqualifier<'_> {
                         Some(idx) if !self.facts.arg_is_moved(&call.target, i) => {
                             self.accept_borrowed_element(idx)
                         }
+                        // The payload's second name in the same cleared
+                        // position: `let k = arr[i]; f(k)` borrows exactly what
+                        // `f(arr[i])` borrows. Nothing to descend into — an
+                        // alias carries no index expression of its own.
+                        None if self.alias_array(arg).is_some()
+                            && !self.facts.arg_is_moved(&call.target, i) => {}
                         _ => self.visit_expr(arg),
                     }
                 }

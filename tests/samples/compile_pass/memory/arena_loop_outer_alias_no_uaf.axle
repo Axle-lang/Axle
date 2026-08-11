@@ -15,8 +15,7 @@
 //
 // The outer local is read AFTER the loop (not chained through it) so this
 // stays a clean arena-scoping regression guard, independent of the
-// separate stack-tier move-on-reassign slot-reuse issue tracked in
-// `.claude/roadmap/remaining.md`.
+// separate, still-open stack-tier move-on-reassign slot-reuse issue.
 //
 // `cur` reaches the arena — not the stack — because it escapes its block
 // as a borrowed constructor argument to `Pair`. A plain `new Wrap(..)`

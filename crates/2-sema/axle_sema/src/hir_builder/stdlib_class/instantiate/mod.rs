@@ -33,13 +33,16 @@
 //! * [`method_clone`] — `clone_method_for_instance` +
 //!                      `parse_stdlib_method_symbol`.
 
+mod args;
 mod body_subst;
 mod bounds;
 mod element_ownership;
 mod element_reclaim;
 mod free_fn;
+mod fuse_entries;
 mod match_type_fold;
 mod method_clone;
+mod mint;
 mod queries;
 mod subst;
 mod table_rebuild;
@@ -47,14 +50,15 @@ mod when_materialise;
 
 pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
 
+use mint::TemplateShape;
 pub(crate) use queries::method_substitution;
+pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
 pub(crate) use subst::{contains_type_param, map_user_ids, rebind_kind_class, substitute};
 
 use super::synthesize;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;
@@ -83,47 +87,6 @@ use method_clone::clone_method_for_instance;
 fn instantiation_key(args: &[HirType]) -> String {
     format!("{args:?}")
 }
-
-/// FFI mono dimension of a concrete type argument.
-///
-/// Wraps [`HirType::mono_dimension`] for primitives and extends it
-/// for class types: any class id — whether an `i64`-handle stdlib
-/// class or an 8-byte heap pointer — collapses to the `i64` mono
-/// dimension, because both are 64-bit-wide values at the ABI level
-/// (`stdlib_handle_classes` lower to an `i64` raw pointer; non-handle
-/// class ids are heap pointers, also 64-bit).
-///
-/// - Any value that reduces to a **class** through ownership wrappers —
-///   `User(id)`, `HeapOwned<User>`, `HeapShared<HeapOwned<User>>`
-///   (`Shared<Point>`), `Weak<User>`, `Borrow<User>`, `ArenaRef<User>`,
-///   `User?` — → `Some("i64")`, since every such value is a 64-bit pointer
-///   at the ABI. [`HirType::peel_class_id`] is the canonical reducer.
-/// - Anything else falls through to [`HirType::mono_dimension`].
-///
-/// Only a wrapper that bottoms out in a **class** is flattened. A wrapper
-/// around a primitive — `HeapShared<i32>`, `Borrow<i64>` — has no class id,
-/// so it falls through to `mono_dimension`, which returns `None` for every
-/// wrapper: a primitive is never passed by reference across the generic FFI
-/// boundary (the surface is `ArrayList<i32>`, never `ArrayList<Shared<i32>>`),
-/// so it is correctly rejected as "no flat ABI".
-///
-/// `Shared<Class>` is accepted (a refcounted class element): a carried
-/// collection co-owns each element soundly. The per-instance
-/// `element_ownership` pass inc's each public-mutator element store, and the
-/// instance's synthesised destructor decs each live slot once — balanced
-/// co-ownership across grows / rehashes (see
-/// `.claude/plans/owned-collections.md`).
-///
-/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a 64-bit raw
-/// pointer routed through the `_i32` mono dimension would silently truncate
-/// every `ArrayList<File>` / `HashMap<…, Socket>` store at the call boundary.
-pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
-    if ty.peel_class_id().is_some() {
-        return Some(axle_hir::ty::MONO_DIM_I64);
-    }
-    ty.mono_dimension()
-}
-
 /// Reduce the `HirType` returned by [`try_instantiate`] to the bare
 /// instantiation `TypeId`, so an allocation site can build its own
 /// outer wrapper (`HeapOwned` / `HeapShared` / `ArenaRef`) over the
@@ -239,25 +202,47 @@ fn try_instantiate_inner(
         .types
         .get(template_id.0 as usize)
         .map(|(_, def)| def.clone())?;
-    let (template_params, template_fields, template_methods, template_base, template_traits) =
-        match template_def {
-            HirTypeDef::Class {
-                type_params,
-                fields,
-                methods,
-                base,
-                traits,
-                ..
-            } if !type_params.is_empty() => (type_params, fields, methods, base, traits),
-            HirTypeDef::Class { type_params, .. } if type_params.is_empty() => {
-                ctx.errors
-                    .push(SemanticError::non_generic_class_with_type_args(name, span));
-                return Some(HirType::Error);
-            }
-            // Non-class named type — let the standard resolver handle
-            // it (e.g. `Task<T>` is a builtin wrapper).
-            _ => return None,
-        };
+    let (shape, template_params, template_fields, template_methods) = match template_def {
+        HirTypeDef::Class {
+            type_params,
+            fields,
+            methods,
+            base,
+            traits,
+            ..
+        } if !type_params.is_empty() => (
+            TemplateShape::Class { base, traits },
+            type_params,
+            fields,
+            methods,
+        ),
+        // A generic **struct** shares every step of this path except the mint:
+        // it is a value type, so it has no base, no vtable and no RTTI header,
+        // and each instantiation is its own LLVM layout. That is what lets one
+        // be an array element with the instantiation's own stride.
+        HirTypeDef::Struct {
+            type_params,
+            fields,
+            methods,
+            implements,
+            ..
+        } if !type_params.is_empty() => (
+            TemplateShape::Struct { implements },
+            type_params,
+            fields,
+            methods,
+        ),
+        HirTypeDef::Class { type_params, .. } | HirTypeDef::Struct { type_params, .. }
+            if type_params.is_empty() =>
+        {
+            ctx.errors
+                .push(SemanticError::non_generic_class_with_type_args(name, span));
+            return Some(HirType::Error);
+        }
+        // Neither a class nor a struct — let the standard resolver handle
+        // it (e.g. `Task<T>` is a builtin wrapper).
+        _ => return None,
+    };
 
     if generic_args.len() != template_params.len() {
         ctx.errors.push(SemanticError::generic_arity_mismatch(
@@ -269,51 +254,23 @@ fn try_instantiate_inner(
         return Some(HirType::Error);
     }
 
-    let resolved_args: Vec<HirType> = generic_args
-        .iter()
-        .map(|g| resolve_type(ctx, g, span))
-        .collect();
+    let (resolved_args, mono_dims) = match args::resolve(
+        ctx,
+        args::Request {
+            name,
+            template_id,
+            shape: &shape,
+            generic_args,
+            span,
+        },
+    ) {
+        args::Resolution::Ready {
+            resolved_args,
+            mono_dims,
+        } => (resolved_args, mono_dims),
+        args::Resolution::Answered(ty) => return Some(ty),
+    };
 
-    // Forwarded generic (`class ArrayList<T> implements List<T>`):
-    // don't materialise — the real instantiation happens at user
-    // sites with concrete args. The template itself is never allocated
-    // through this value (it only names a trait type *inside* the
-    // template body), but route it through `wrap_class_or_handle` so its
-    // representation matches every other success path: a class template
-    // surfaces as `HeapOwned<User>`, a handle template stays bare.
-    if resolved_args.iter().any(contains_type_param) {
-        return Some(wrap_class_or_handle(ctx, template_id));
-    }
-
-    // An arg that failed to resolve (`ArrayList<Unknown>`) already
-    // pushed its E0014 in `resolve_type`. Bail before the mono-dim scan
-    // so we don't stack a second, redundant `generic_arg_no_flat_abi`
-    // diagnostic on the same span for the one underlying cause.
-    if resolved_args.iter().any(|a| matches!(a, HirType::Error)) {
-        return Some(HirType::Error);
-    }
-
-    // Refuse args with no flat ABI shape (Array, Tuple, …).
-    let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
-    for (idx, arg) in resolved_args.iter().enumerate() {
-        match mono_dimension_in(arg) {
-            Some(dim) => mono_dims.push(dim),
-            None => {
-                ctx.errors
-                    .push(SemanticError::generic_arg_no_flat_abi(name, idx + 1, span));
-                return Some(HirType::Error);
-            }
-        }
-    }
-
-    // Verify each concrete argument satisfies its parameter's trait
-    // bounds (`class Cache<K: Hashable, V>` rejects a non-Hashable `K`).
-    if !bounds::verify(ctx, template_id, &resolved_args, span) {
-        return Some(HirType::Error);
-    }
-
-    // Cache on the CONCRETE arguments (identity), not the FFI dimension,
-    // so each concrete instance keeps its own exact `type_args` (closing
     // the frozen-return hole — see the module doc).
     let cache_key = (template_id, instantiation_key(&resolved_args));
     if let Some(&existing) = ctx.generic_instances.get(&cache_key) {
@@ -342,24 +299,35 @@ fn try_instantiate_inner(
     let origin = queries::template_origin(ctx, template_id);
     // Push first with empty `methods` — the per-method clones need
     // `instance_id` for their `HirFunctionKind::Method.class` field.
-    let instance_id = ctx.program.push_type(HirTypeDef::Class {
-        name: pretty_name,
-        base: template_base,
-        traits: template_traits,
-        fields: substituted_fields,
-        methods: Vec::new(),
-        type_params: Vec::new(),
-        type_args: resolved_args.clone(),
-        template_id: Some(template_id),
+    // Fuse the two parallel type-parameter arrays into one array of pairs when
+    // both elements are scalars: three arrays cost a third cache line on every
+    // lookup that hits, and there is nothing to halve when the key is already
+    // 8 bytes. Declines — leaving struct-of-arrays — on any shape it does not
+    // recognise.
+    let fusion = fuse_entries::plan(
+        ctx,
+        &template_fields,
+        &substituted_fields,
+        &template_methods,
+        &pretty_name,
         span,
-        facts: axle_hir::ClassFacts {
+    );
+    let mint_fields = match &fusion {
+        Some(plan) => plan.fields.clone(),
+        None => substituted_fields,
+    };
+    let instance_id = mint::instance(
+        ctx,
+        mint::MintPlan {
+            shape,
+            pretty_name,
+            substituted_fields: mint_fields,
+            resolved_args: &resolved_args,
+            template_id,
             origin,
-            ..Default::default()
+            span,
         },
-    });
-    // A stdlib generic instantiation shares the frozen-layout contract of
-    // its template (see `HirProgram::stdlib_classes`): keep its header.
-    ctx.program.stdlib_classes.insert(instance_id);
+    );
 
     // Clone methods per-instantiation with substituted sigs + mangled
     // FFI symbols. Keep a `template_fid → instance_fid` map for the
@@ -407,8 +375,27 @@ fn try_instantiate_inner(
         fid_map.insert(fid, new_fid);
         instance_methods.push(new_fid);
     }
-    if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(instance_id) {
-        *slot = instance_methods;
+    // Rewrite before the ids are handed to the instance's method slot: the
+    // rewrite reads them, and moving them first would leave nothing to read.
+    match &fusion {
+        // The bodies still address the pair; move them onto the fused field. A
+        // failure here is an inconsistency with the pre-mint check, never a
+        // legitimate skip, so it fails the instantiation rather than emitting a
+        // body that names a field the instance no longer has.
+        Some(plan) => {
+            if !fuse_entries::rewrite(ctx, plan, &instance_methods) {
+                ctx.errors
+                    .push(SemanticError::generic_method_clone_failed(name, span));
+                return Some(HirType::Error);
+            }
+            fuse_entries::install_field_layout(ctx, instance_id, plan);
+        }
+        None => table_rebuild::clone_field_layout(ctx, template_id, instance_id, &resolved_args),
+    }
+    match ctx.program.types_def_mut(instance_id) {
+        Some(HirTypeDef::Class { methods: slot, .. })
+        | Some(HirTypeDef::Struct { methods: slot, .. }) => *slot = instance_methods,
+        _ => {}
     }
 
     // Stamp each backing `string[]` field (template `T[]` monomorphised to
@@ -429,7 +416,6 @@ fn try_instantiate_inner(
         ctx.naming.sigs.class_type_ids.insert(instance_id);
     }
 
-    table_rebuild::clone_field_layout(ctx, template_id, instance_id, &resolved_args);
     table_rebuild::rebuild_method_table(ctx, template_id, instance_id, &fid_map);
 
     // Materialise each `when T : Bound` gated method whose bound is satisfied
@@ -439,6 +425,23 @@ fn try_instantiate_inner(
     when_materialise::materialise(ctx, &inst);
 
     ctx.generic_instances.insert(cache_key, instance_id);
+    // Register the instance under its own pretty name (`Pair<i64, i64>`), so a
+    // *nested* occurrence resolves by name. `resolve_type`'s pre-pass rewrites
+    // `Pair<i64, i64>[]` into an array of that name once the instance exists;
+    // without the entry the element would fall back to the template and keep
+    // its `TypeParam` fields. The name cannot collide with a source identifier
+    // — it carries `<`, `>` and a space — and the pretty name is already
+    // load-bearing elsewhere (the ctor key `Box<i32>::__ctor`).
+    if let Some(pretty) = queries::type_name(ctx, instance_id) {
+        // A stdlib template is synthesised *into* this unit on `use`, so its id
+        // sits in the local name table exactly like a user declaration —
+        // `stdlib_classes` is what tells them apart, and the answer decides
+        // whether the instantiation's `private` fields are reachable.
+        let locality = mint::locality(ctx, template_id);
+        ctx.naming
+            .ids
+            .insert_instance_type_name(pretty, instance_id, locality);
+    }
     Some(wrap_class_or_handle(ctx, instance_id))
 }
 
@@ -472,17 +475,26 @@ mod tests {
 
     #[test]
     fn test_mono_dimension_in_user_class_collapses_to_i64() {
-        assert_eq!(mono_dimension_in(&HirType::User(tid(5))), Some("i64"));
+        assert_eq!(args::mono_dimension_in(&HirType::User(tid(5))), Some("i64"));
     }
 
     #[test]
     fn test_mono_dimension_in_class_wrappers_collapse_to_i64() {
         let user = || Box::new(HirType::User(tid(5)));
-        assert_eq!(mono_dimension_in(&HirType::HeapOwned(user())), Some("i64"));
-        assert_eq!(mono_dimension_in(&HirType::HeapShared(user())), Some("i64"));
-        assert_eq!(mono_dimension_in(&HirType::Borrow(user())), Some("i64"));
         assert_eq!(
-            mono_dimension_in(&HirType::ArenaRef(user(), axle_hir::ArenaId::new(0))),
+            args::mono_dimension_in(&HirType::HeapOwned(user())),
+            Some("i64")
+        );
+        assert_eq!(
+            args::mono_dimension_in(&HirType::HeapShared(user())),
+            Some("i64")
+        );
+        assert_eq!(
+            args::mono_dimension_in(&HirType::Borrow(user())),
+            Some("i64")
+        );
+        assert_eq!(
+            args::mono_dimension_in(&HirType::ArenaRef(user(), axle_hir::ArenaId::new(0))),
             Some("i64")
         );
     }
@@ -498,23 +510,23 @@ mod tests {
         let shared_owned_class = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(
             HirType::User(tid(5)),
         ))));
-        assert_eq!(mono_dimension_in(&shared_owned_class), Some("i64"));
+        assert_eq!(args::mono_dimension_in(&shared_owned_class), Some("i64"));
     }
 
     #[test]
     fn test_mono_dimension_in_primitive_defers_to_hir() {
         // Narrow ints / bool / char fold to `i32`; `f32` to `f64`.
-        assert_eq!(mono_dimension_in(&HirType::I8), Some("i32"));
-        assert_eq!(mono_dimension_in(&HirType::Bool), Some("i32"));
-        assert_eq!(mono_dimension_in(&HirType::F32), Some("f64"));
-        assert_eq!(mono_dimension_in(&HirType::I64), Some("i64"));
+        assert_eq!(args::mono_dimension_in(&HirType::I8), Some("i32"));
+        assert_eq!(args::mono_dimension_in(&HirType::Bool), Some("i32"));
+        assert_eq!(args::mono_dimension_in(&HirType::F32), Some("f64"));
+        assert_eq!(args::mono_dimension_in(&HirType::I64), Some("i64"));
     }
 
     #[test]
     fn test_mono_dimension_in_wrapped_primitive_has_no_flat_abi() {
         // `Wrapper<primitive>` is not a class id — it correctly fails.
         assert_eq!(
-            mono_dimension_in(&HirType::HeapShared(Box::new(HirType::I32))),
+            args::mono_dimension_in(&HirType::HeapShared(Box::new(HirType::I32))),
             None
         );
     }
@@ -522,18 +534,18 @@ mod tests {
     #[test]
     fn test_mono_dimension_in_composite_returns_none() {
         assert_eq!(
-            mono_dimension_in(&HirType::Array {
+            args::mono_dimension_in(&HirType::Array {
                 elem: Box::new(HirType::I32),
                 size: axle_hir::ArraySize::Static(4),
             }),
             None
         );
         assert_eq!(
-            mono_dimension_in(&HirType::Tuple(vec![HirType::I32, HirType::I32])),
+            args::mono_dimension_in(&HirType::Tuple(vec![HirType::I32, HirType::I32])),
             None
         );
         assert_eq!(
-            mono_dimension_in(&HirType::Nullable(Box::new(HirType::I32))),
+            args::mono_dimension_in(&HirType::Nullable(Box::new(HirType::I32))),
             None
         );
     }

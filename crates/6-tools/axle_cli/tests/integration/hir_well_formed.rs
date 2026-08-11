@@ -5,7 +5,14 @@
 //! `crates/axle_fuzz` workspace, so its two post-sema invariants —
 //!
 //! - **I-SEMA-3** — no `HirType::Error` survives on a signature, local,
-//!   or expression node once analysis reports zero errors;
+//!   or expression node once analysis reports zero errors, in a body codegen
+//!   emits. A generic class template's body is skipped at pass 3
+//!   (`HirFunction::is_template_body`), and `match type` deliberately parks an
+//!   `Error` placeholder on an `unsupported "msg"` arm there — selecting that
+//!   arm *is* the diagnostic, and the placeholder is what makes an unfolded
+//!   selection loud instead of emittable. Ids are checked in those bodies all
+//!   the same: an id is program-global, so an identity-keyed analysis that
+//!   marked one would stamp an emitted node through a template's;
 //! - **I-SEMA-5** — `HirNodeId`s are unique program-wide (codegen
 //!   caches, `SpanIndex`, and the unwind-cleanup stamps all key on them);
 //!
@@ -89,8 +96,13 @@ fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
     let mut walker = WellFormed {
         seen_ids: HashSet::new(),
         violation: None,
+        check_error_types: true,
+        in_fn: String::new(),
     };
     for f in &hir.functions {
+        // The signature halves stay unconditional even on a template body: a
+        // template method's annotations carry `TypeParam(i)`, never `Error`, so
+        // the claim holds there too and is worth keeping strong.
         for p in &f.params {
             if contains_error_type(&p.ty) {
                 return Err(format!(
@@ -105,12 +117,14 @@ fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
                 f.name
             ));
         }
+        walker.enter(&f.name, !f.is_template_body);
         walk_hir_function(&mut walker, f);
         if let Some(v) = walker.violation.take() {
             return Err(v);
         }
     }
     for lambda in &hir.lambdas {
+        walker.enter("<lambda>", true);
         walk_hir_lambda(&mut walker, lambda);
         if let Some(v) = walker.violation.take() {
             return Err(v);
@@ -122,6 +136,22 @@ fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
 struct WellFormed {
     seen_ids: HashSet<u32>,
     violation: Option<String>,
+    /// `false` while walking a body codegen never emits — see the I-SEMA-3
+    /// scope in the module docs. Ids are checked either way.
+    check_error_types: bool,
+    /// The body being walked, so a corpus failure names a function and not
+    /// only a node id — a bare id is unsearchable in a 970-sample sweep.
+    in_fn: String,
+}
+
+impl WellFormed {
+    /// Begin a body: name it, and say whether its expression types are in
+    /// I-SEMA-3's scope. The single writer of both fields, so a new walk loop
+    /// cannot inherit the previous body's answer by omission — it has to say.
+    fn enter(&mut self, name: &str, check_error_types: bool) {
+        self.in_fn = name.to_string();
+        self.check_error_types = check_error_types;
+    }
 }
 
 impl HirVisit for WellFormed {
@@ -129,10 +159,10 @@ impl HirVisit for WellFormed {
         if self.violation.is_none() {
             if !self.seen_ids.insert(expr.id.0) {
                 self.violation = Some(format!("I-SEMA-5: duplicate HirNodeId {:?}", expr.id));
-            } else if contains_error_type(&expr.ty) {
+            } else if self.check_error_types && contains_error_type(&expr.ty) {
                 self.violation = Some(format!(
-                    "I-SEMA-3: HirType::Error on expression {:?}",
-                    expr.id
+                    "I-SEMA-3: HirType::Error on expression {:?} in `{}`",
+                    expr.id, self.in_fn
                 ));
             }
         }
@@ -142,13 +172,15 @@ impl HirVisit for WellFormed {
 
 /// Every `compile_pass` sample that analyses cleanly must yield a HIR the
 /// downstream consumers can trust: unique node ids, no leaked error type.
-// Deferred: surfaces a systemic pre-existing id-hygiene gap — ~181 samples
-// carry intra-function duplicate `HirNodeId`s from clone-without-refresh across
-// ~8 synthesising passes (auto_vectorize, async_lowering, generics, synth_dtor,
-// ctor_inline, …). Tracked in `.claude/roadmap/README.md` as the id-hygiene
-// hardening chantier; `loop_bounds_hoist` + `array_repeat` are already fixed.
-// The targeted `oracle_flags_*` and fuzz-seed guards below still run.
-#[ignore = "id-hygiene chantier: ~181 pre-existing duplicate-NodeId samples (roadmap ledger)"]
+//
+// This sweep is what makes program-global node-id uniqueness a *fact* rather
+// than a claim, and the synthesising passes are where it is won: every pass
+// that clones an HIR subtree re-stamps it at its single installation point
+// (`auto_vectorize`, `array_repeat`, `loop_bounds_hoist`, the generic method
+// clone) or mints a fresh id for the node it fabricates (`abs_idiom`,
+// `strength_reduce`). Reusing a child's id on a fabricated parent is the shape
+// that hides best: the program still runs, and only an identity-keyed analysis
+// notices — by reading one node's fact off another.
 #[test]
 fn compile_pass_corpus_hir_is_well_formed() {
     let root = workspace_root();
@@ -252,4 +284,52 @@ fn oracle_flags_error_return_type() {
     let err = check_hir_well_formed(&hir)
         .expect_err("a HirType::Error return must be flagged (I-SEMA-3)");
     assert!(err.contains("I-SEMA-3"), "wrong invariant reported: {err}");
+}
+
+/// Non-vacuity for the I-SEMA-3 *scope*, not just for the check: exempting
+/// template bodies must not exempt anything else. A body codegen emits is the
+/// common case, so an `Error` planted on one of its expressions has to be
+/// rejected — otherwise a `check_error_types` left false would read as green.
+#[test]
+fn oracle_flags_error_expression_in_an_emitted_body() {
+    let src = "fn main() : i32 { let x : i32 = 1 + 2; return x; }";
+    let mut hir = analyse(src).expect("trivial program must analyse");
+    assert!(check_hir_well_formed(&hir).is_ok());
+    // Planted into `main` by name: the program also carries the synthesised
+    // stdlib bodies, and corrupting whichever one happens to come first would
+    // not say which body the report is allowed to name.
+    let main = hir
+        .functions
+        .iter_mut()
+        .find(|f| f.name == "main")
+        .expect("the sample declares `main`");
+    assert!(
+        !main.is_template_body,
+        "`main` must be an emitted body for this test to prove anything"
+    );
+    let mut planter = PlantErrorType { applied: false };
+    planter.visit_block(&mut main.body);
+    assert!(planter.applied, "the corruptor found no expression");
+    let err = check_hir_well_formed(&hir)
+        .expect_err("a HirType::Error on an emitted expression must be flagged (I-SEMA-3)");
+    assert!(err.contains("I-SEMA-3"), "wrong invariant reported: {err}");
+    assert!(
+        err.contains("`main`"),
+        "the report must name the body, so a corpus failure is searchable: {err}"
+    );
+}
+
+/// Forces `HirType::Error` onto the first expression it meets.
+struct PlantErrorType {
+    applied: bool,
+}
+
+impl HirVisitMut for PlantErrorType {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if !self.applied {
+            expr.ty = HirType::Error;
+            self.applied = true;
+        }
+        walk_hir_expr_mut(self, expr);
+    }
 }

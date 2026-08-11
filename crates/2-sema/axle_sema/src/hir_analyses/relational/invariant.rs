@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{HirFunction, HirFunctionKind, HirProgram, TypeId};
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::external_write::externally_written_fields;
 use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, rebound_fields};
 use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
@@ -35,8 +36,9 @@ use crate::hir_analyses::relational::grow_precondition::precondition_edges;
 use crate::hir_analyses::relational::invariant_solve::{
     edge_holds_at_exits, exit_state, field_edges, solve_body,
 };
-use crate::hir_analyses::relational::positivity::positivity_invariants;
+use crate::hir_analyses::relational::positivity::{positivity_invariants, ClassScope};
 use crate::hir_analyses::relational::terms::Term;
+use crate::hir_analyses::relational::trace;
 
 /// A class-invariant edge over field terms: `hi - lo <= c`, holding at every
 /// method's entry (and re-established at every exit).
@@ -53,6 +55,10 @@ pub(super) fn class_invariants(
     helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
     table: &MethodTable,
 ) -> (HashMap<TypeId, Vec<InvEdge>>, HelperPreconditions) {
+    // Built once for the whole program: the positivity discharge asks it per
+    // rebinding method, and the answer is a property of the program's call graph,
+    // not of the class being verified.
+    let calls = EnumeratedCalls::build(program);
     let mut by_class: HashMap<TypeId, Vec<&HirFunction>> = HashMap::new();
     for f in program.iter_user_functions() {
         // Skip async/native and un-instantiated generic **templates**: a
@@ -117,16 +123,32 @@ pub(super) fn class_invariants(
             continue;
         };
         let candidates = infer(ctor, helpers, table);
+        trace::invariant_stage(class.0, "ctor candidates", 0, candidates.len());
+        trace::invariant_edges(class.0, "cand", &candidates);
         // Positivity (`cap >= 1`) is computed **before** the relational verify and
         // fed in as a permanent assumption: the `size <= cap` grow transfer needs
         // `cap >= 1` in the state to prove `cap' = cap * 2 > cap`.
-        let positivity = positivity_invariants(class, &fns, program, &candidates);
+        let scope = ClassScope {
+            class,
+            fns: &fns,
+            program,
+            calls: &calls,
+        };
+        let positivity = positivity_invariants(scope, &candidates);
         let mut verified = if candidates.is_empty() {
             Vec::new()
         } else {
             verify(&fns, &candidates, &positivity, helpers, table, class)
         };
+        trace::invariant_stage(
+            class.0,
+            "assume-guarantee verify",
+            candidates.len(),
+            verified.len(),
+        );
+        let before_positivity = verified.len();
         verified.extend(positivity);
+        trace::invariant_stage(class.0, "positivity", before_positivity, verified.len());
         // External-write soundness. Verification assumes the class's own methods
         // are the only mutators of its fields — but field privacy is *unit*-level
         // (a no-op between user classes in one file), so a sibling class can
@@ -137,7 +159,9 @@ pub(super) fn class_invariants(
         // stdlib-vs-user.
         let external = externally_written_fields(program, class);
         if !external.is_empty() {
+            let before = verified.len();
             verified.retain(|&e| !edge_names_field(e, &external));
+            trace::invariant_stage(class.0, "external write", before, verified.len());
         }
         // Address-escape soundness. A same-class method that takes the address of
         // a participating field (`let p = &self.mask; *p = -1`) opens an opaque
@@ -151,11 +175,14 @@ pub(super) fn class_invariants(
         // same "opaque mutation channel ⟹ no invariant" rule, structural.
         let escaped = address_escaped_fields(&fns);
         if !escaped.is_empty() {
+            let before = verified.len();
             verified.retain(|&e| !edge_names_field(e, &escaped));
+            trace::invariant_stage(class.0, "address escape", before, verified.len());
         }
         if verified.is_empty() {
             continue;
         }
+        trace::invariant_edges(class.0, "publish", &verified);
         // The same precondition `verify` assumed to let a grow helper re-prove
         // the invariant, now recorded so the helper's **own** bounds solve can
         // assume it too. Without this the helper proves the class invariant for

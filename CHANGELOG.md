@@ -10,6 +10,144 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.1] - 2026-08-11
+
+A release about who owns a `string` and who pays for a bounds check. A container
+now takes its **own** copy of a `string` element instead of the caller's buffer,
+which removes a class of use-after-move error from ordinary code and closes three
+paths where an owned string was freed while something else still held it — one of
+them a hard abort inside `catch`. The performance work is on the containers
+themselves and on the checks a debug build carries.
+
+### Breaking
+- **A generic `struct` may no longer be instantiated with another generic's type
+  parameters.** `struct Slot<A, B>` used as `Slot<A, B>` *inside* `Box<A, B>` is
+  now rejected with E0001. It previously compiled and produced wrong values: a
+  struct is a value type, so its layout **is** the instantiation, and forwarding
+  left the template's own field lowering in place — `Box<i64, f64>` returned a
+  wrong `f64` and still exited 0. Migration: instantiate the inner struct with
+  concrete types (`Slot<i64, f64>`), or make it a `class`, which surfaces as a
+  pointer and may forward. This affects declarations only; no existing *correct*
+  program is rejected.
+
+### Added
+- **Generic structs.** `struct Pair<A, B> { k : A; v : B; }` can now be
+  instantiated with concrete type arguments, and each instantiation is its own
+  value layout — so `Pair<i64, f64>[]` stores the pair **inline**, one array slot
+  per element, with no pointer chase. Previously only generic *classes* existed.
+- `std::collections::HashMap` / `HashSet` keyed by `string` can now hand the same
+  key to two containers (`a.put(k, 1); b.put(k, 2);`), each keeping its own copy.
+
+### Changed
+- **A container copies a `string` element instead of consuming it.** Reading a
+  `string` after handing it to a container used to be E0501
+  (`use_after_consume`); it now compiles, because the container acquired its own
+  copy:
+
+  ```axle
+  let s : string = "k_" + suffix;
+  m.put(s, 1);
+  return s.length;      // was E0501, now fine — `s` is still yours
+  ```
+
+  The acquisition follows the element type: a `Shared<U>` element takes a
+  reference count, a `string` is copied, and a plain class is still **moved**
+  (reading it afterwards remains E0501 — a class has no payload-copy operation).
+  The copy is skipped where it would be wasted: a value whose only owner is dying
+  at the call (`m.put(I64::toString(i), i)`) is handed over untouched, and a
+  string literal is passed bare. On 400 000 puts of a dying producer that is
+  30 ms against 39 ms.
+
+  What this costs when the copy does happen, measured in isolation: ~20 ns per
+  acquisition. The equivalent Rust `HashMap<String, i64>` clones on every insert
+  too, so this is not a relative cost.
+- **`HashMap` / `HashSet` grow 4x while small and 2x once large** (crossing at
+  65 536 slots). Fewer rehashes on the way up, and the peak allocation stays
+  where doubling puts it. Measured at `-O3`: a 3-million-key map **1.65x**,
+  a mixed-workload map **1.30x**, resident memory equal or lower. A constant 4x
+  was measured and rejected — it costs 21% of the time win and 62% more memory on
+  the large map, because the final grow overshoots fourfold.
+- **A scalar-keyed map stores its key/value pair as one array of entries.** For
+  `HashMap<i64, i64>` and friends, a lookup touches one cache line instead of two
+  and a rehash walks one buffer instead of two. Measured at `-O3`: **1.06x** on an
+  integer-keyed map, **1.14x** mixed, **1.39x** on a 3-million-key map. The gain
+  is the halved allocation and copy churn per grow, not the cache level — a map
+  small enough to sit in L2 measures 1.00x. A `string` key keeps the two-array
+  layout, which measurement prefers there.
+- **Copying a `string` is now inline code rather than a call into the runtime.**
+  The optimiser can see through it — alias analysis learns about the fresh
+  buffer and registers stop spilling around it — which is the difference between
+  ~20 ns and ~114 ns per copy. The runtime entry point remains for the cold
+  edges (a null source, an oversized payload, a failed allocation), so the
+  out-of-memory behaviour is unchanged.
+- **Debug (`-O0`) builds carry fewer redundant checks.** Bounds checks on the
+  write path of the hash containers are roughly halved (15 to 7 traps on an
+  integer-keyed workload, 17 to 9 string-keyed, 11 to 5 for a set), and a
+  hand-written open-addressing map in user code goes from 26 to 11 — the proof no
+  longer depends on the container's grow helper being named with a `__` prefix, or
+  on its mask being read straight off the field rather than through a local. A
+  `malloc<T>(n)` whose count is provably non-negative no longer emits the `n < 0`
+  compare and its panic block, and one whose count has a proven ceiling drops the
+  checked size arithmetic too. Optimised builds already removed most of these, so
+  `-O3` timings are unchanged by that part.
+- **A bound now follows a value through a call and back.** It reaches a *method's*
+  parameter, not only a free function's, and survives a cycle where a caller's loop
+  feeds its argument from the callee's own return (`s = mix(s, …)`). An internal
+  `/` or `%` on such a value lowers unsigned instead of carrying a signed remainder
+  with divisor-zero and `INT_MIN / -1` guards. On a mixed-workload map benchmark
+  that is **1.07x** at `-O3`, interleaved run by run.
+
+### Fixed
+- **Reading an exception's message inside `catch` aborted the process.**
+  `let m : string = e.getMessage();` freed the exception's own `message` field,
+  and the allocator killed the process on the second release
+  (`free(): double free detected`). A standard-library method with no visible body
+  was classified as returning a freshly allocated buffer purely from its
+  signature; it now reports whether it hands back a field of its receiver, and
+  that answer travels with the standard library. The abort only appeared when the
+  result was **bound** to a local, which is why comparing it in place never
+  showed it.
+- **An owned `string` passed to a constructor was freed while the new object
+  still held it.** `new Node(s)` (and the heap, shared, arena, array-literal and
+  tuple forms) did not count as an escape, so the string was released at the end
+  of the statement that stored it.
+- **An owned `string` stored by a standard-library container method was freed
+  twice.** A parameter of a container body was reported as non-retaining
+  whenever that body was not visible in the current compilation, so the caller
+  released a buffer the container had kept.
+- **An owned `string` read out of an array through a named binding could be
+  freed twice.** `let k = keys[i]; f(k);` hid the element pointer behind a
+  binding, which the element-ownership walk did not follow.
+- **A bounds check was dropped on an index whose bound was never proven.** A
+  function returns through two forms — an explicit `return e;` and an implicit
+  trailing expression — and the interprocedural return bound was derived from
+  the first alone. A body with both then advertised a bound its own tail path
+  breaks, and a caller indexing with that result compiled the access with no
+  guard:
+
+  ```axle
+  fn pick(x : i64) : i64 {
+      if (x < 0) { return 0; }   // the analysis read only this
+      x + 3;                     // …and this is what runs
+  }
+  let slots : i64[4] = [ … ];
+  slots[pick(1)]                 // index 4, unguarded
+  ```
+
+  The same program with `return x + 3;` was always correct, so the shape was
+  invisible to any test that spelled its returns out.
+- **Storing an exception's message in a container aborted the process.**
+  `m.put(e.getMessage(), v)` handed the container the exception's own `message`
+  buffer instead of a copy, and both then released it. `Exception::getMessage`
+  returns a field of its receiver rather than a fresh buffer, and the
+  container-acquisition pass was re-deriving "is this a fresh buffer?" with a
+  rule that missed exactly that case. Reading the same field directly
+  (`m.put(e.message, v)`) was unaffected.
+- **An owned `string` in an eagerly-evaluated operand position leaked.** Only a
+  fixed list of positions was scanned for temporaries to release; anything else
+  — including positions added later — silently leaked. Every expression form is
+  now classified, and a new one cannot opt out by omission.
+
 ## [0.8.0] - 2026-08-09
 
 The release is dominated by one internal campaign — every semantic fact the back

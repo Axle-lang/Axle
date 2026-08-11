@@ -66,6 +66,8 @@ mod invariant_solve;
 mod nonneg;
 mod place_inv;
 mod positivity;
+mod positivity_discharge;
+mod positivity_local;
 mod record;
 mod seed;
 mod size_ctx;
@@ -77,7 +79,7 @@ mod units;
 mod whole_program;
 
 use axle_hir::HirProgram;
-use axle_sema_kernel::bounds::{discharge, verdict, Bound, Index, Intervals, Obligation, Stores};
+use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
 use flow::in_state;
@@ -248,6 +250,7 @@ fn solve(
     let mut elide = HashSet::new();
     for rec in scan.accesses() {
         let Lifted::Facts(d) = in_state(scan, out, entry, rec.node) else {
+            trace::bounds_unlifted(fname, rec.seq, rec.node);
             continue;
         };
         let o = Obligation {
@@ -258,7 +261,12 @@ fn solve(
             },
             bound: Bound::Key(rec.len_key),
         };
-        if discharge(&o, stores(&intervals, &d), MAX_HOPS) {
+        // Asked through `verdict` rather than `discharge` so the two halves reach
+        // the trace. `discharge` *is* `verdict(..).proven()`, so this is the same
+        // decision taken on the same evidence — only the reason survives it.
+        let v = verdict(&o, stores(&intervals, &d), MAX_HOPS);
+        trace::bounds_decision(fname, rec.seq, rec.node, &o, v);
+        if v.proven() {
             elide.insert(rec.seq);
         }
     }

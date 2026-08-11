@@ -65,11 +65,17 @@ pub(super) fn nonneg_edges(keys: &KeyMap, nonneg: &HashSet<LocalId>) -> Vec<(Dif
         .collect()
 }
 
-/// Materialise the bound a masked index proves — `slot = X & field` gives
-/// `0 ≤ slot ≤ field` — but **only** when the current state proves `field ≥ 0`
-/// (`0 − field ≤ 0`). If it cannot (an unbounded probe with no capacity guard),
+/// Materialise the bound a masked index proves — `slot = X & M` gives
+/// `0 ≤ slot ≤ M` — but **only** when the current state proves `M ≥ 0`
+/// (`0 − M ≤ 0`). If it cannot (an unbounded probe with no capacity guard),
 /// nothing is added and the access keeps its check. The difference-domain
 /// analogue of the `range` pass's `m >= 0` literal-mask guard.
+///
+/// `M` is either operand of the AND, and it need not be the field itself: a mask
+/// copied into a local (`let m = self.mask`) carries `m >= 0` through the copy's
+/// equality edge, and that edge dies with a rebind of the field, so a stale alias
+/// severs the chain rather than outliving it. This is the one conditional step in
+/// the module — it adds nothing unless the premise holds.
 pub(super) fn close_masks(d: &mut Dbc, masks: &[(u32, u32)]) {
     for &(slot, mask) in masks {
         if query_diff(d, 0, mask, MAX_HOPS) <= 0 {

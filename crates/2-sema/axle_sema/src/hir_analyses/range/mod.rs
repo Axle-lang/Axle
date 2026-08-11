@@ -37,13 +37,16 @@ mod env;
 mod eval;
 mod eval_pure;
 mod interp;
+mod place;
 mod tyrange;
 
+use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, LocalId, ParamId,
+    ArithOp, BitOp, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirNodeId, HirProgram, HirReturnBound, LocalId, ParamId,
 };
-use axle_sema_kernel::interval::Interval;
+use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -70,6 +73,17 @@ pub(crate) struct RangeCtx {
     /// the map reflects the fixpoint's converged invariant, never a
     /// mid-widening round.
     nonneg: RefCell<HashMap<HirNodeId, Interval>>,
+    /// Every `return <expr>` value's interval, recorded **unconditionally** — the
+    /// raw answer, not the non-negative subset [`Self::nonneg`] keeps.
+    ///
+    /// The summary producer needs the interval even when it is *not* non-negative:
+    /// that is what it narrows a premise candidate against. Filtered, the first
+    /// round would hand back nothing to narrow with.
+    ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
+    /// The conditional return summaries published so far
+    /// ([`HirProgram::fn_return_bounds`]). Empty on the intraprocedural `run`
+    /// pass, where a `Call` is ⊤.
+    fn_returns: HashMap<FunctionId, HirReturnBound>,
 }
 
 impl RangeCtx {
@@ -99,6 +113,24 @@ impl RangeCtx {
     /// ⊤ there (its historical value); only the `nonneg_params`
     /// re-interpretation supplies a seed, and only for a parameter proven
     /// non-negative at every visible call site.
+    /// What a call to `id` returns, given that every integer argument at the site
+    /// sits inside the summary's premise — ⊤ when no summary is published, or when
+    /// the arguments do not establish the premise.
+    ///
+    /// The premise is checked *here*, against the intervals the site actually
+    /// proved, so a summary can never be read under weaker assumptions than the
+    /// ones it was derived under.
+    fn return_range(&self, id: FunctionId, int_args: &[Interval]) -> Interval {
+        let Some(bound) = self.fn_returns.get(&id).copied() else {
+            return Interval::top();
+        };
+        if int_args.iter().all(|iv| iv.le(bound.premise)) {
+            bound.result
+        } else {
+            Interval::top()
+        }
+    }
+
     fn param_range(&self, id: ParamId) -> Interval {
         self.param_ranges
             .get(&id)
@@ -124,6 +156,12 @@ impl RangeCtx {
         self.nonneg.borrow_mut().insert(id, interval);
     }
 
+    /// Record a `return` value's interval, whatever it is — see
+    /// [`Self::ret_ranges`].
+    pub(super) fn mark_return(&self, id: HirNodeId, interval: Interval) {
+        self.ret_ranges.borrow_mut().insert(id, interval);
+    }
+
     /// Test-only constructor from a raw poison set and buffer-count map, with
     /// no local-type ranges (stores are left unclamped — the interval-domain
     /// unit tests exercise the transfer functions directly; the store-clamp and
@@ -138,6 +176,8 @@ impl RangeCtx {
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
+            ret_ranges: RefCell::new(HashMap::new()),
+            fn_returns: HashMap::new(),
         }
     }
 
@@ -155,6 +195,8 @@ impl RangeCtx {
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
+            ret_ranges: RefCell::new(HashMap::new()),
+            fn_returns: HashMap::new(),
         }
     }
 }
@@ -178,7 +220,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
         // so nothing is proven from a parameter's value. `nonneg_params`
         // supplies the interprocedural seeds in a later re-interpretation.
-        nonneg_all.extend(interpret_function(f, HashMap::new()));
+        nonneg_all.extend(interpret_function(f, HashMap::new(), HashMap::new()).nonneg);
     }
     program.nonneg_values = nonneg_all;
 }
@@ -201,11 +243,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(crate) fn interpret_with_param_seeds(
     f: &mut HirFunction,
     param_seeds: HashMap<ParamId, Interval>,
-) -> HashMap<HirNodeId, Interval> {
+    fn_returns: &HashMap<FunctionId, HirReturnBound>,
+) -> RangeMarks {
     if f.is_async || f.carried_body {
-        return HashMap::new();
+        return RangeMarks::default();
     }
-    interpret_function(f, param_seeds)
+    interpret_function(f, param_seeds, fn_returns.clone())
 }
 
 /// Interpret one function body to the range fixpoint under `param_ranges`
@@ -216,7 +259,8 @@ pub(crate) fn interpret_with_param_seeds(
 fn interpret_function(
     f: &mut HirFunction,
     param_ranges: HashMap<ParamId, Interval>,
-) -> HashMap<HirNodeId, Interval> {
+    fn_returns: HashMap<FunctionId, HirReturnBound>,
+) -> RangeMarks {
     let buf_counts: HashMap<LocalId, u64> = f
         .locals
         .iter()
@@ -228,7 +272,7 @@ fn interpret_function(
         .filter_map(|l| tyrange::int_type_range(&l.ty).map(|iv| (l.id, iv)))
         .collect();
     let poisoned = collect_poisoned(&f.body);
-    let widen_thresholds = collect_widen_thresholds(&f.body);
+    let widen_thresholds = collect_widen_thresholds(&f.body, &fn_returns);
     let ctx = RangeCtx {
         poisoned,
         buf_counts,
@@ -236,9 +280,55 @@ fn interpret_function(
         widen_thresholds,
         param_ranges,
         nonneg: RefCell::new(HashMap::new()),
+        ret_ranges: RefCell::new(HashMap::new()),
+        fn_returns,
     };
-    let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
-    ctx.nonneg.into_inner()
+    // The **function-body** entry point, not `exec_block`: a body's trailing
+    // expression is a return value and has to be recorded as one, and only a
+    // caller holding the `HirFunction` can tell it apart from a nested block's
+    // value.
+    let _ = interp::exec_function_body(&ctx, f, env::Env::new(), true);
+    let marks = RangeMarks {
+        nonneg: ctx.nonneg.into_inner(),
+        returns: ctx.ret_ranges.into_inner(),
+    };
+    debug_assert!(
+        marks
+            .returns
+            .keys()
+            .all(|id| return_value_nodes(f).contains(id)),
+        "every recorded return interval must belong to a node \
+         `query::return_sites` enumerates — the summary producer reads the list, \
+         so a node recorded outside it is one the producer will never join over"
+    );
+    marks
+}
+
+/// What one body's interpretation recorded.
+#[derive(Default)]
+pub(crate) struct RangeMarks {
+    /// Node-ids proven `>= 0`, keyed to the full proven interval — what
+    /// [`HirProgram::nonneg_values`] is built from.
+    pub(crate) nonneg: HashMap<HirNodeId, Interval>,
+    /// Every `return` value's interval, unfiltered — read only by the summary
+    /// producer in `hir_analyses::nonneg_params`.
+    pub(crate) returns: HashMap<HirNodeId, Interval>,
+}
+
+/// The modulo-derived widening thresholds of `body`, largest first.
+///
+/// A `x % C` in the body says the value it produces has magnitude below `|C|`, and
+/// the ladder already carries `|C| - 1` so the loop fixpoint stops there instead of
+/// widening to ⊤. The summary producer reads the same ladder for a different
+/// purpose: it needs *candidate premises*, and the modulus a body confines itself
+/// by is the one interval worth assuming about its input.
+pub(crate) fn modulus_ceilings(body: &HirBlock) -> Vec<i128> {
+    let mut out: Vec<i128> = collect_widen_thresholds(body, &HashMap::new())
+        .into_iter()
+        .filter(|t| *t > 0)
+        .collect();
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
 }
 
 /// The set of locals whose address is taken anywhere in `body`. A `&local`
@@ -274,9 +364,13 @@ impl HirVisit for PoisonCollector {
 /// each iteration, so snapping the widening to them (rather than ∓∞) keeps the
 /// bound alive through the fixpoint. Sound regardless of what is collected —
 /// thresholds only make widening *tighter*, never wider.
-fn collect_widen_thresholds(body: &HirBlock) -> Vec<i128> {
+fn collect_widen_thresholds(
+    body: &HirBlock,
+    fn_returns: &HashMap<FunctionId, HirReturnBound>,
+) -> Vec<i128> {
     let mut c = ThresholdCollector {
         thresholds: Vec::new(),
+        fn_returns,
     };
     c.visit_block(body);
     c.thresholds.sort_unstable();
@@ -284,15 +378,27 @@ fn collect_widen_thresholds(body: &HirBlock) -> Vec<i128> {
     c.thresholds
 }
 
-struct ThresholdCollector {
+struct ThresholdCollector<'a> {
     thresholds: Vec<i128>,
+    /// The published return summaries, so a **callee's** confinement reaches this
+    /// body's ladder.
+    ///
+    /// Without it a caller widens straight past the premise it had just
+    /// established. `drive`'s `s = mix(s, …)` enters the loop inside `mix`'s
+    /// premise, the call returns inside it, and the join is still inside it — but
+    /// `drive`'s own body carries no modulus, so the widening has no rung to stop
+    /// on and sends the bound to ⊤. The next round's argument then fails the
+    /// premise, the summary is refused, and the fact is lost for good. The modulus
+    /// that confines the value lives in the callee; the loop that carries it lives
+    /// in the caller; the ladder has to span both.
+    fn_returns: &'a HashMap<FunctionId, HirReturnBound>,
 }
 
-impl HirVisit for ThresholdCollector {
+impl HirVisit for ThresholdCollector<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::ArithBinary(b)
-                if matches!(b.op, axle_hir::ArithOp::Mod) && b.rhs.as_int_literal().is_some() =>
+                if matches!(b.op, ArithOp::Mod) && b.rhs.as_int_literal().is_some() =>
             {
                 if let Some(c) = b.rhs.as_int_literal() {
                     let m = (c as i128).abs().saturating_sub(1);
@@ -300,7 +406,26 @@ impl HirVisit for ThresholdCollector {
                     self.thresholds.push(-m);
                 }
             }
-            HirExprKind::BitBinary(b) if matches!(b.op, axle_hir::BitOp::And) => {
+            // A summarised callee confines its result: stopping the widening at
+            // that ceiling is what keeps the premise satisfiable across the
+            // back edge.
+            HirExprKind::Call(c) => {
+                if let HirCallTarget::Function(fid) = &c.target {
+                    if let Some(b) = self.fn_returns.get(fid) {
+                        for iv in [b.premise, b.result] {
+                            if let Interval::Range { lo, hi } = iv {
+                                if hi < POS_INF {
+                                    self.thresholds.push(hi);
+                                }
+                                if lo > NEG_INF {
+                                    self.thresholds.push(lo);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HirExprKind::BitBinary(b) if matches!(b.op, BitOp::And) => {
                 for side in [&b.lhs, &b.rhs] {
                     if let Some(m) = side.as_int_literal() {
                         if m >= 0 {

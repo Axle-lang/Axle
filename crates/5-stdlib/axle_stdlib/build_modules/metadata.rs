@@ -8,6 +8,7 @@
 
 use super::generic_body_refs::collect_generic_body_refs;
 use super::{doc_index, ModuleOwnNames, ModuleThrows};
+use axle_hir::query::borrowed_return::returns_receiver_field;
 use std::fs;
 use std::path::PathBuf;
 
@@ -115,6 +116,7 @@ pub(crate) fn build_stdlib_metadata(
                     doc: module_docs.and_then(|d| d.for_function(&f.name)),
                     generic_body,
                     generic_body_refs,
+                    returns_borrowed_field: returns_receiver_field(f),
                 }
             })
             .collect();

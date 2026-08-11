@@ -21,7 +21,7 @@
 //!   the stamped half flips.
 
 use super::scratch::ScratchExe;
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir, emit_ir_raw, workspace_root};
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
 use std::fs;
@@ -154,4 +154,105 @@ fn run_exe(exe: &Path) -> Option<i32> {
         .status()
         .unwrap_or_else(|e| panic!("run {}: {e}", exe.display()))
         .code()
+}
+
+/// The seed reaches a parameter **three** calls deep, not one.
+///
+/// `nonneg_params` computes a seed from the callers' proven intervals, so a
+/// parameter can only be proven once its caller's is. One pass therefore reached
+/// exactly one hop, and every level below it kept a signed `srem` with its
+/// divisor-zero and `INT_MIN / -1` guard blocks — for a divisor bounded to
+/// `[0, 50000]` at the top of the chain.
+///
+/// Read on the **raw** module: the levels are small enough that the `-O0`
+/// pipeline inlines the chain and constant-folds the divisor, which hides the
+/// very fact under test behind a transformation that has nothing to do with it.
+#[test]
+fn nonneg_param_seed_crosses_three_call_hops() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_param_through_three_hops.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the three-hop chain");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "every level's `%` must lower unsigned once the bound reaches its \
+         parameter — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        !ir.contains("sdiv.guard.panic"),
+        "an unsigned lowering carries no divisor-zero / INT_MIN guard:\n{ir}"
+    );
+}
+
+/// The seed reaches a **method's** parameter, not only a free function's.
+///
+/// The collector recorded only `Call(Function)` sites and the gate accepted only
+/// a `HirFunctionKind::Free` callee, so a method's parameter was never seeded —
+/// and a container's own grow helper, where an allocation count or a probe bound
+/// lives, is spelled as a method. What licenses the seed is not the callee's
+/// shape but that every caller is one the collector saw, which for a method also
+/// means no override and no trait slot.
+///
+/// Read on the **raw** module, for the same reason as the hop chain above: the
+/// `-O0` pipeline would inline the two levels and fold the divisor, hiding the
+/// fact under a transformation unrelated to it.
+#[test]
+fn nonneg_param_seed_reaches_a_method_parameter() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_param_into_a_method.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the method-parameter seed");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "the method's `%` must lower unsigned once the bound reaches its \
+         parameter — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        ir.contains(" urem "),
+        "the assertion above must be non-vacuous: an unsigned remainder has to be \
+         present, or the `%` was folded away rather than lowered:\n{ir}"
+    );
+}
+
+/// A bound survives a **cycle** between a caller's loop and a callee's return.
+///
+/// `drive` threads `s = mix(s, …)`, so the argument is fed by `mix`'s own return.
+/// A `Call` read as ⊤ leaves `s` unbounded from the second iteration on, the join
+/// over `mix`'s call sites is never complete, and `mix`'s parameter is seeded at no
+/// number of tours — raising the tour cap to 64 changes nothing, which is what
+/// makes this a different gap from the hop chain above.
+///
+/// Three pieces have to line up, and each was checked red on its own: without the
+/// summary's consumption at the call site, without the modulus-derived premise
+/// candidate, and without the summary's ceiling in the *caller's* widening ladder,
+/// this sample keeps its signed `srem` in all three cases.
+///
+/// Read on the **raw** module, like its siblings: the `-O0` pipeline inlines the
+/// two levels and folds the divisor, hiding the fact under a transformation
+/// unrelated to it.
+#[test]
+fn nonneg_return_summary_closes_a_caller_callee_cycle() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_return_through_a_call_cycle.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the call cycle");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "the callee's `%` must lower unsigned once its own return bound reaches its \
+         parameter through the caller's loop — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        ir.contains(" urem "),
+        "the assertion above must be non-vacuous: an unsigned remainder has to be \
+         present, or the `%` was folded away rather than lowered:\n{ir}"
+    );
 }

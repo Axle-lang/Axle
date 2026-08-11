@@ -14,8 +14,8 @@
 //
 // The map is NOT grown after the clear: a `__rehashInto` / `__growTo` between
 // the clear and teardown copies only the live entries and frees the old buffer
-// bare, which drops the cleared elements on the floor. That leak is tracked in
-// `.claude/roadmap/remaining.md` (owning collections) and needs the per-element
+// bare, which drops the cleared elements on the floor. That leak belongs to the
+// owning-collections work and needs the per-element
 // dec on the abandoned buffer; this sample deliberately stays on the sweep path
 // so it locks the invariant that path guarantees.
 use std::collections::HashMap;

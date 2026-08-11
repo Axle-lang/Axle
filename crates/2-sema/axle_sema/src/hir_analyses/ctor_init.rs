@@ -870,6 +870,9 @@ mod tests {
             implements: vec![],
             methods: vec![],
             span: sp(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
         });
         let body = block_with_tail(
             vec![assign_self_field(class, 0, lit(1))],

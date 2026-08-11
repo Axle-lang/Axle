@@ -181,6 +181,9 @@ mod tests {
                 implements: vec![],
                 methods: vec![],
                 span: axle_diagnostics::Span::dummy(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
             },
         )];
         assert_eq!(pretty_type(&types, &HirType::User(TypeId::new(0))), "Point");

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A *named* producer whose name dies at the call is handed over, exactly like an
+// anonymous one. The eligibility rule is pinned from its three sides here, so a
+// widening in any direction shows up.
+//
+// `container_acquire` hands a `Local` over only when all of it holds: the binding
+// is declared **in the same block** from a producer, is read exactly once in the
+// whole function, and is never rewritten. Each condition below is violated by one
+// of the three cases, and the middle two must take a copy.
+//
+// **`dying`** — declared and consumed two lines apart, read nowhere else. Handed
+// over: one allocation instead of two.
+//
+// **`survives`** — read again after the call, so the container may not have the
+// buffer. Without the copy the caller's `length` read and the map's teardown fight
+// over one pointer.
+//
+// **`hoisted`** — read once *in the source* and executed 200 times. This is the
+// case a plain read-count would get wrong, and handing it over is refused because
+// the declaration sits outside the loop's block. The consequence of getting it
+// wrong is not a crash: `ownership::check` raises E0505 on a consume the loop
+// carries, so this very file would stop compiling. That is why it is a sample and
+// not only an IR count — a valid program rejected is as much a defect as a leak.
+//
+// The reads at the end cover the other direction: a payload freed under the map
+// answers with a wrong value instead of passing quietly.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+
+    let dying : string = I64::toString(1);
+    m.put(dying, 1);
+
+    let survives : string = I64::toString(2);
+    m.put(survives, 2);
+    if (survives.length != 1) { return 1; }
+    if (survives.byteAt(0) != 50) { return 2; }
+
+    let hoisted : string = I64::toString(3);
+    let i : i64 = 0;
+    while (i < 200) {
+        m.put(hoisted, i);
+        i = i + 1;
+    }
+
+    if (m.size() != 3) { return 3; }
+    if (m.getOrDefault("1", -1) != 1) { return 4; }
+    if (m.getOrDefault("2", -1) != 2) { return 5; }
+    if (m.getOrDefault("3", -1) != 199) { return 6; }
+    return 0;
+}

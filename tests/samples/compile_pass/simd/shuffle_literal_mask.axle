@@ -4,8 +4,8 @@
 // the literal `i32[lanes]` mask into a `VectorBuiltin { op: LiteralConstruct }`
 // node so codegen's `lower_shuffle` gets a genuine `<lanes x i32>` constant
 // vector for LLVM's `shufflevector` — this is the shape that used to fail
-// to lower for BOTH a literal mask and a variable mask (see
-// `.claude/roadmap/remaining.md` §0.05 "VECTOR shuffle-via-variable").
+// to lower for BOTH a literal mask and a variable mask; the variable-mask half
+// is still open.
 //
 // exit codes:
 //  1 — full-reverse permutation produced the wrong lanes

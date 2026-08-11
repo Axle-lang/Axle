@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// The same `string` handed to two maps. Each acquires a copy of its own, so
+// three distinct buffers exist — the caller's and one per map — and three
+// distinct releases run at teardown.
+//
+// Two maps holding *one* string would free it twice, and a double free is not
+// something a later pass can notice — it is a heap corruption at run time. A
+// container that took the caller's buffer therefore had to refuse the second
+// `put` outright. Acquiring a copy leaves nothing shared, so the refusal has
+// nothing left to protect and the program is simply correct.
+//
+// The guard runs the failure it protects against: if either map stored the
+// caller's pointer instead of a copy, the two teardown releases plus the
+// caller's own would free one buffer up to three times — SIGSEGV → exit None,
+// not a wrong number. And each `getOrDefault` reads its own map's stored bytes,
+// so a clone that aliased its source (both maps pointing at one buffer) still
+// answers, but a clone that copied the wrong bytes does not.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let a : HashMap<string, i64> = new HashMap<string, i64>();
+    let b : HashMap<string, i64> = new HashMap<string, i64>();
+    let k : string = I64::toString(4242);
+
+    a.put(k, 1);
+    b.put(k, 2);
+
+    // The caller's binding is untouched by either put.
+    if (k.length != 4) { return 1; }
+
+    // Each map found its own copy, and they hold different values under it.
+    if (a.getOrDefault(k, 0) != 1) { return 2; }
+    if (b.getOrDefault(k, 0) != 2) { return 3; }
+    return 0;
+}

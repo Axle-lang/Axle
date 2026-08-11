@@ -188,7 +188,20 @@ impl HirVisitMut for Vectorizer<'_> {
         // a new statement kind can't hide a loop from this pass.
         walk_hir_block_mut(self, block);
         for i in 0..block.stmts.len() {
-            if let Some(rewritten) = self.try_vectorize(&block.stmts[i]) {
+            if let Some(mut rewritten) = self.try_vectorize(&block.stmts[i]) {
+                // The rewrite reads the loop it replaces and reuses its parts —
+                // the bound in the main range, in the tail range and in the
+                // aligned trip count; the body in both loops. Every such reuse is
+                // a plain clone, so the output carried one id on several nodes,
+                // and program-wide node-id uniqueness is what the identity-keyed
+                // analyses rest on.
+                //
+                // Re-stamping the finished statement once, here, is what makes
+                // that unforgettable: the pass has one installation point and any
+                // number of clone sites, so the invariant belongs to the point,
+                // not to each site. The statement it replaces is discarded, so no
+                // fact needs to follow the original ids.
+                axle_hir::refresh_stmt_ids(&mut rewritten, self.ids);
                 block.stmts[i] = rewritten;
             }
         }

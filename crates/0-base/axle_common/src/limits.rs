@@ -284,6 +284,20 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
 
+/// Largest payload a `string` allocation may carry, in bytes — the ceiling
+/// above which `STRING_HEADER_SIZE + len + 1` would pass the allocator's
+/// `isize::MAX` limit and wrap to a small request that the payload copy would
+/// then overrun. `i64::MAX` because every supported target is 64-bit, so the
+/// allocator ceiling is `isize::MAX == i64::MAX`.
+///
+/// Read by **both** writers of the string layout: the runtime's
+/// `alloc_string_uninit` (`axle_runtime::ffi::marshal`) and codegen's inlined
+/// `__string_clone` fast path, which routes any length above it to the runtime
+/// shim — the sole owner of the out-of-memory contract. A local copy on either
+/// side would be a heap-overflow channel, which is why the bound lives here and
+/// not at either site.
+pub const STRING_MAX_PAYLOAD_BYTES: u64 = i64::MAX as u64 - STRING_HEADER_SIZE - 1;
+
 /// High bit of a `string`'s `i64` length header, set on a **static**
 /// (string-literal) buffer that lives in the binary's read-only data,
 /// not on the libc heap. `axle_string_free` reads it and no-ops instead

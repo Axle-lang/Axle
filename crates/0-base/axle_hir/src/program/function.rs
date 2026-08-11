@@ -507,7 +507,7 @@ pub struct HirFunction {
     /// inherited by every instance clone. (Per-element cleanup is frozen at
     /// template time as `None` and not re-classified per instance, so a generic
     /// collection of concrete owned objects would leak — a precondition the
-    /// owned-collections work must close; see `.claude/roadmap/README.md`.)
+    /// owned-collections work must close.)
     /// Defaults to `false`. `#[serde(default)]` only keeps the derive total
     /// (a value built without this field still constructs); it is not a
     /// wire-compatibility mechanism. The metadata blob carrying this
@@ -655,6 +655,18 @@ impl HirFunction {
     }
 }
 
+/// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
+/// reference that introduces it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirLambda {
+    pub id: LambdaId,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub body: HirBlock,
+    pub is_async: bool,
+    pub span: Span,
+}
+
 #[cfg(test)]
 mod promote_signature_tests {
     use super::*;
@@ -726,16 +738,4 @@ mod promote_signature_tests {
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::F64);
     }
-}
-
-/// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
-/// reference that introduces it.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirLambda {
-    pub id: LambdaId,
-    pub params: Vec<HirParameter>,
-    pub return_type: HirType,
-    pub body: HirBlock,
-    pub is_async: bool,
-    pub span: Span,
 }

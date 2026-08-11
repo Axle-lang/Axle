@@ -69,29 +69,47 @@ pub(super) fn div_operands(b: &mut HirArithBinary, proven: Option<(Interval, Int
 /// an inlined accessor's `index < 0` guard, its upper bounds guard when the
 /// recorded `hi` is tight enough, and the `T | null` they feed all fold away.
 /// `self` / pointer arguments aren't integers and are skipped.
-pub(super) fn call_args(ctx: &RangeCtx, env: &mut Env, c: &mut HirCallExpr, stamp: bool) {
+///
+/// The returned list is every **integer** argument's interval, in order — what a
+/// conditional return summary's premise is checked against
+/// ([`axle_hir::HirReturnBound`]). A non-integer argument contributes nothing
+/// rather than an unprovable ⊤: a `HashMap` receiver has no interval, and counting
+/// one would refuse every call that takes an object. Collected on the fixpoint pass
+/// as well as the stamping one, deliberately — a premise that held only while
+/// stamping would give the two passes different intervals for the same node.
+pub(super) fn call_args(
+    ctx: &RangeCtx,
+    env: &mut Env,
+    c: &mut HirCallExpr,
+    stamp: bool,
+) -> Vec<Interval> {
     // A slot is minted for **every** argument, proven or not, because the list
     // is positional — a short list would shift a later argument's bound onto an
     // earlier one.
     let mut slots = Vec::with_capacity(c.args.len());
     let mut any = false;
+    let mut int_args = Vec::new();
     for a in &mut c.args {
         let iv = eval(ctx, env, a, stamp);
-        let proven = stamp && a.ty.is_integer() && interval_proves_nonneg(iv, SRC_RANGE);
+        let is_int = a.ty.is_integer();
+        if is_int {
+            int_args.push(iv);
+        }
+        let proven = stamp && is_int && interval_proves_nonneg(iv, SRC_RANGE);
         if proven {
             ctx.mark_nonneg(a.id, iv);
             any = true;
         }
         slots.push(arg_slot(iv, proven));
     }
-    if !stamp {
-        return;
+    if stamp {
+        if any {
+            c.effect.site_mut().arg_ranges = slots;
+        } else if let Some(site) = c.effect.site.as_mut() {
+            site.arg_ranges.clear();
+        }
     }
-    if any {
-        c.effect.site_mut().arg_ranges = slots;
-    } else if let Some(site) = c.effect.site.as_mut() {
-        site.arg_ranges.clear();
-    }
+    int_args
 }
 
 /// The slot for one call argument: the proven interval, or the default that

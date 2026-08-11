@@ -43,6 +43,26 @@ pub enum HirTypeDef {
         /// pointer to the caller's storage (so a `mut self` write is
         /// visible), never through a vtable or RTTI tag.
         methods: Vec<FunctionId>,
+        /// Generic type parameter names declared on the struct — `["A", "B"]`
+        /// for `struct Pair<A, B>`. Same contract as the `Class` variant's:
+        /// non-empty **only on templates**, and an instantiation carries its
+        /// substitution in `type_args` instead.
+        ///
+        /// A struct is a **value** type, so an instantiation is a distinct
+        /// layout rather than a distinct dispatch table: `Pair<i64, i64>` is
+        /// 16 bytes and `Pair<i64, f64>` is 16 bytes of different fields, and
+        /// codegen emits one LLVM struct type per instantiation. That is what
+        /// makes a generic struct usable as an array element — the element
+        /// stride is the instantiation's own size, with no indirection.
+        type_params: Vec<String>,
+        /// Concrete type arguments of an **instantiation** (`[I64, String]`
+        /// for `Pair<i64, string>`), indexed like the template's
+        /// `type_params`: `type_args[i]` substitutes `TypeParam(i)`. Empty for
+        /// templates and for non-generic structs.
+        type_args: Vec<HirType>,
+        /// For an instantiation, its template's `TypeId`; `None` for a
+        /// template and for a non-generic struct.
+        template_id: Option<TypeId>,
         /// Span of the type identifier in the source declaration.
         /// Used by LSP goto-definition / outline so navigation lands
         /// on `struct Foo` rather than the first field.

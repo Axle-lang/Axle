@@ -527,6 +527,7 @@ manque. Les fiches portent le détail par finding.
 | `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non-littéral (`array_repeat_non_const`, E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
 | `monotonic_break` : ne tuer que le flag *libre* dans le corps de lambda | Précision résiduelle (la capture per-closure via `lambda_captured` est en place) ; faible fréquence. |
 | `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
+| Acquérir par *store* et non par *appel* | **Chiffré, refusé.** L'acquisition décidée au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string` (500 000 puts, pool de 200 000) ça fait 500 000 copies dont **300 000** libérées aussitôt par le reclaim d'écrasement. Le prix mesuré : un écrasement à clé `string` coûte 34 ns contre 4 ns à clé `i64` (3 M d'itérations, un seul slot), soit 30 ns pour hash + comparaison + copie + libération, donc ~20 ns pour la copie seule → **~6 ms sur 145 ms, ~4 %**. Le récupérer demande que le callee sache si l'appelant garde la source, c'est-à-dire un second contrat de `put` (drapeau par appel, ou `putIfAbsent` dédié) : un chemin conditionnel, refusé par construction. Et ces 300 000 copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de la référence Rust clone lui aussi à chaque insert et laisse tomber la clé passée à l'écrasement, donc les deux côtés les paient (vérifié dans l'asm émis) — la charge est à **1,46× devant** Rust malgré elles. Le vrai levier sur ces 300 000 copies n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |
 
 ### Bugs ouverts trouvés pendant le sprint
 
@@ -612,3 +613,38 @@ Items **explicitement non-gaps** (ne pas re-signaler) : `data-sections`
 (TLS-flag hazard sur les globales thread-local, documenté dans
 `post_link::apply_section_partitioning`), le comdat/`linkonce_odr`
 (architecture mono-module), `CodeModel::Small` (déjà le bon choix).
+
+---
+
+## Gardes `-O0` que nos passes devraient discharger
+
+Compté sur le `--emit=llvm -O0` des benchs `tests/bench/collections/`. Ce que le
+`-O3` en fait n'entre pas dans le compte : LLVM les enlève presque toutes, et une
+garde que LLVM enlève reste une garde que **nous** aurions dû prouver — c'est le
+fait manquant qui est le sujet, pas la microseconde.
+
+| motif | hashmap_int | hashmap_string | hashmap_mixed | strmap |
+|---|---|---|---|---|
+| `arr.size.cmp` (`count < 0`) | 2 | 3 | 2 | 4 |
+| `umul.with.overflow` (taille) | 7 | 10 | 9 | 18 |
+
+Les deux mécanismes sont en place, gardés, et tirent dès qu'une borne existe :
+`hir_analyses::malloc_check_downgrade` dégrade la garde de signe sur un compte que
+`range` a borné, et `read::proven_count_ceiling` + `array_total_bytes` émettent le
+produit nu quand `plafond × sizeof(elem) + header` tient. Les deux gardes restent
+séparées : la non-négativité est ce qui rend la lecture non signée du produit
+*signifiante*, elle ne peut pas décharger le débordement.
+
+**Ce qui les bloque : l'intervalle d'un champ.** Sur les conteneurs l'argument est
+`self.cap * 2` ou `self.cap * factor`, et le domaine d'intervalles ne borne pas la
+lecture d'un champ — donc ⊤, donc aucune graine. Le fait `cap >= 1` existe, mais
+dans l'autre système (le moteur relationnel, comme invariant de classe). Deux
+voies : faire suivre les champs à `range`, ou exporter vers `nonneg_values` la
+précondition que `grow_precondition` calcule déjà pour un helper de croissance. La
+seconde est plus petite et déjà à moitié construite.
+
+## Hors périmètre — les gardes de nullité au teardown
+
+`arr.free.guard.null`, 8 à 12 par programme. Le fait « ce champ reçoit une
+allocation fraîche au constructeur et n'est jamais remis à null » n'est stampé
+nulle part, et ça touche `synth_dtor`.

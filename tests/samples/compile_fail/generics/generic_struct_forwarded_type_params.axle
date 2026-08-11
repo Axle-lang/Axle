@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// A generic `struct` may not be instantiated with **another generic's** type
+// parameters.
+//
+// A class template can forward them: it surfaces as a pointer, so deferring the
+// real instantiation to the use site costs nothing. A struct is a *value*, and
+// its layout **is** the instantiation — forwarding leaves the template's own
+// field lowering in place, which reads and writes the wrong bytes as soon as the
+// outer instance's types differ from it. `Box<i64, f64>` returned a wrong `f64`
+// and still exited 0, so this is rejected rather than emitted.
+struct Slot<A, B> { k : A; v : B; }
+
+class Box<A, B> {
+    e : Slot<A, B>[];
+    constructor() { self.e = malloc<Slot<A, B>>(4); }
+}
+
+fn main() : i32 {
+    let b : Box<i64, f64> = new Box<i64, f64>();
+    return 0;
+}

@@ -168,7 +168,15 @@ where
 /// whether the RTTI tag sits in the leading or the trailing slot, i.e. whether
 /// `message` is physical field 0 — and the throw path loads it with a bare load
 /// that would otherwise read the type tag as a string pointer.
-pub const CURRENT_SCHEMA_VERSION: u32 = 27;
+/// v28: `HirFunctionExport::returns_borrowed_field` — whether the method's body
+/// returns a field of its own receiver. The consumer sees stdlib and runtime
+/// methods bodiless, so it classified a `string` result by signature
+/// (`is_native` + returns `String` ⇒ a shim's fresh buffer). That reading frees
+/// `Exception::getMessage`'s result, which is the exception's own `message`
+/// field: a glibc abort, previously reachable only when the caller *bound* the
+/// result. One byte appended per function entry, so every export after it shifts
+/// and a v27 blob must be rejected rather than read one position out.
+pub const CURRENT_SCHEMA_VERSION: u32 = 28;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -515,6 +523,25 @@ pub struct HirFunctionExport {
     /// default this field.
     #[serde(default)]
     pub generic_body_refs: Option<GenericBodyRefs>,
+    /// `true` when the method's body hands back a field of its own receiver
+    /// (`Exception::getMessage` → `return self.message`), computed at build time
+    /// by [`crate::query::borrowed_return::returns_receiver_field`] — the only
+    /// compilations that can see the body.
+    ///
+    /// A user compilation receives such a method **bodiless** and would classify
+    /// its `string` result by signature alone: an `is_native` function returning
+    /// `String` hands back a fresh malloc'd buffer. True of a shim, false here,
+    /// and the difference is a glibc abort — the caller frees the object's own
+    /// field. This flag is what separates the two, without asking the consumer to
+    /// guess from `is_native`, which means only "no body **here**".
+    ///
+    /// `#[serde(default)]` only keeps the derive total; the blob is bincode
+    /// (positional), so the `CURRENT_SCHEMA_VERSION` bump that introduced this
+    /// field is what rejects an older blob rather than defaulting it. The default
+    /// (`false`) is the pre-existing signature inference, so a writer that does
+    /// not set it changes nothing.
+    #[serde(default)]
+    pub returns_borrowed_field: bool,
 }
 
 /// Name table for the ids reachable from a [`HirFunctionExport::generic_body`].

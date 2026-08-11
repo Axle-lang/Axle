@@ -1,0 +1,44 @@
+[package]
+name = "axle-fuzz-kernel"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Excluded from the parent workspace via `[workspace] exclude` so the
+# nightly-only `libfuzzer-sys` dep doesn't leak into stable `cargo build
+# --workspace`. Explicit empty `[workspace]` here pins the resolver to this
+# crate alone.
+[workspace]
+
+# **L0 only.** These targets fuzz the two kernels, which are language-agnostic
+# mechanism (R-09) — so the harness that exercises them must be too. Depending
+# on `axle_sema` / `axle_runtime` here would pull the whole compiler into a
+# sanitizer build for no reason, and on Windows the `axle_runtime` build script
+# does not survive one (it is why the front-end targets live in `axle_fuzz` and
+# these do not). Keeping the dependency list at L0 is also the property under
+# test: a kernel that stopped being self-contained would fail to build here.
+[dependencies]
+libfuzzer-sys = "0.4"
+axle_common = { path = "../0-base/axle_common" }
+axle_sema_kernel = { path = "../2-sema/axle_sema_kernel" }
+axle_codegen_kernel = { path = "../3-codegen/axle_codegen_kernel" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "fuzz_sema_kernel"
+path = "fuzz_targets/fuzz_sema_kernel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_codegen_kernel"
+path = "fuzz_targets/fuzz_codegen_kernel.rs"
+test = false
+doc = false
+bench = false

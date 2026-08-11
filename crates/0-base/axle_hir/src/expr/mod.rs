@@ -425,8 +425,7 @@ pub enum HirExprKind {
     /// suspending. Storable, passable, awaitable later exactly like any
     /// other `Future` handle (no dedicated consume node: the ordinary
     /// `Await` / `FutureIsDone` / `AwaitTimeout` nodes consume it, since it
-    /// is a real handle in the shared handle space — see
-    /// `.claude/docs/concurrency/join-all.md`). Minted by sema recognising
+    /// is a real handle in the shared handle space). Minted by sema recognising
     /// the `Async::all` static method or the `await all` sugar; never
     /// re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),

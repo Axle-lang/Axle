@@ -126,6 +126,25 @@ pub const STRING_BYTE_LEN: &str = "__string_byte_len";
 /// receiver slot (`axle_hir::naming::SELF_PARAM_NAME`).
 pub const SELF_RECEIVER: &str = "self";
 
+/// Duplicate a `string` into a fresh heap buffer the caller owns —
+/// the acquisition operation a container performs on a `string`
+/// element it stores.
+///
+/// A container acquires its own reference to every element it keeps
+/// and never takes the caller's: a `Shared<U>` element is acquired
+/// with a `RefcountInc`, and a `string` — which has no refcount — is
+/// acquired by copying its bytes. `hir_passes::container_acquire` emits
+/// this call **at the call site**, wrapping the argument whenever its
+/// source survives the call, so `m.put(k, v); k.length` is correct while
+/// a dying producer's buffer is handed over untouched.
+///
+/// Reserved-prefix `__`, so user code naming it lands on E0002: it is
+/// an acquisition primitive, not a user-facing copy. Cloning a literal
+/// yields a heap buffer with a real length header (no
+/// `STRING_STATIC_LEN_TAG`), so the clone is releasable like any other
+/// owned string and the container's teardown needs no special case.
+pub const STRING_CLONE: &str = "__string_clone";
+
 /// Program entry-point name. Emitted as-is by codegen (never mangled);
 /// treated specially in `effective_return_type` (`i32` even if
 /// the user declared `void`).

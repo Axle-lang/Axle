@@ -82,8 +82,8 @@ pub use tables::{builtin_properties, builtins, primitive_methods};
 
 // === Re-exports: new HIR ===
 pub use build::{
-    refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids, refresh_subtree_ids_mapped,
-    HirTypeIdRewrite, NodeBuilder, NodeIdRemap,
+    refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
+    refresh_subtree_ids_mapped, HirTypeIdRewrite, NodeBuilder, NodeIdRemap,
 };
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
@@ -112,9 +112,10 @@ pub use pattern::HirPattern;
 pub use program::{
     duplicate_node_ids, ClassFacts, ContainerMove, FpMode, HirAccessor, HirAllocStrategy,
     HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
-    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
-    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirReturnBound,
+    HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck,
+    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
+    WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;

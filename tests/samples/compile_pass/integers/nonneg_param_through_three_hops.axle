@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A non-negative bound must reach a parameter **however many calls deep** it is
+// threaded, not one.
+//
+// `nonneg_params` seeds a free function's integer parameters from the join of its
+// call sites' proven intervals, then re-interprets the body so an internal `/` or
+// `%` lowers unsigned. A seed can only be computed once the *caller's* parameter
+// is itself proven, so a single pass reaches exactly one hop: `lvl1` lowered
+// `urem` while `lvl2` and `lvl3` kept a signed `srem` with its divisor-zero and
+// `INT_MIN / -1` guard blocks — for a divisor that never leaves `[0, 50000]`.
+//
+// Each level carries a loop so nothing here is inlined away; without that the
+// chain collapses at the call site and the sample proves nothing about seeding.
+//
+// The checksum is the assertion. Truncated `%` differs on a negative operand, so
+// picking the unsigned lowering for a value that can be negative changes the
+// answer rather than crashing — which is why this runs rather than only being an
+// IR shape check.
+fn lvl3(s : i64, ks : i64) : i64 {
+    let a : i64 = 0; let i : i64 = 0;
+    while (i < 3) { a = a + (s + i) % ks; i = i + 1; }
+    return a;
+}
+fn lvl2(s : i64, ks : i64) : i64 {
+    let a : i64 = 0; let i : i64 = 0;
+    while (i < 3) { a = a + (s + i) % ks + lvl3(s + i, ks); i = i + 1; }
+    return a;
+}
+fn lvl1(s : i64, ks : i64) : i64 {
+    let a : i64 = 0; let i : i64 = 0;
+    while (i < 3) { a = a + (s + i) % ks + lvl2(s + i, ks); i = i + 1; }
+    return a;
+}
+fn main() : i32 {
+    let ks : i64 = 50000;
+    if (lvl1(12345, ks) != 481557) { return 1; }
+    if (lvl3(7, ks) != 24) { return 2; }
+    return 0;
+}

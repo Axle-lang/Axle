@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// A generic `struct` is a value type, so each instantiation is its own layout —
+// which is what lets one be an **inline** array element with the instance's own
+// stride, no pointer chase per slot.
+//
+// The three instantiations below are the property under test. `Pair<i64, i64>`
+// alone would prove nothing: the template's own field lowering happens to match
+// it, so a layout taken from the template instead of the instance still reads
+// back the right bytes. `Pair<i64, f64>` and `Pair<string, i64>` do not match it,
+// so a wrong layout shows up as a wrong value rather than as a crash — which is
+// exactly how it showed up before the instantiation path handled a struct
+// template.
+//
+// Writes go through an array slot (`e[i].k = …`), so this covers the lvalue path
+// as well as the read: a field index resolved against the wrong definition
+// corrupts a neighbouring slot instead of failing to compile.
+struct Pair<A, B> { k : A; v : B; }
+
+fn main() : i32 {
+    let ii : Pair<i64, i64>[] = malloc<Pair<i64, i64>>(4);
+    ii[1].k = 3;
+    ii[1].v = 4;
+    if (ii[1].k + ii[1].v != 7) { return 1; }
+
+    // An `f64` payload beside an `i64` key: a template-shaped layout would read
+    // the wrong eight bytes here and still exit 0.
+    let idf : Pair<i64, f64>[] = malloc<Pair<i64, f64>>(4);
+    idf[2].k = 9;
+    idf[2].v = 42.5;
+    if (idf[2].k != 9) { return 2; }
+    if (idf[2].v < 42.4 || idf[2].v > 42.6) { return 3; }
+
+    // A pointer-shaped key beside an integer value.
+    let si : Pair<string, i64>[] = malloc<Pair<string, i64>>(4);
+    si[3].k = "abc";
+    si[3].v = 99;
+    if (si[3].v != 99) { return 4; }
+    if (si[3].k.length != 3) { return 5; }
+
+    // Distinct instantiations must not share a slot table: writing one must not
+    // disturb another.
+    if (ii[1].k + ii[1].v != 7) { return 6; }
+    return 0;
+}

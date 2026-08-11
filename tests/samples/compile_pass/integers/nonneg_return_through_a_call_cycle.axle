@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// A bound must survive a **cycle** between a caller's loop and a callee's return.
+//
+// `drive` threads `s = mix(s, …)`: the argument is fed by `mix`'s own return value.
+// A `Call` read as ⊤ therefore makes `s` unbounded from the second iteration on,
+// the join over `mix`'s call sites is never complete, and `mix`'s `seed` parameter
+// is seeded at no number of tours — so its `s % ks` kept a signed `srem` with the
+// divisor-zero and `INT_MIN / -1` guard blocks, for a value that never leaves
+// `[0, 2147483646]`.
+//
+// Three pieces have to line up, and each is load-bearing:
+//
+//   1. `mix` publishes a **conditional** return summary. Unconditional says
+//      nothing: `(s * 48271) % M` is non-negative only when `s` is, and the product
+//      only fits when `s` has a ceiling.
+//   2. The premise candidate comes from the body's own **modulus** ladder — the
+//      same `|C| - 1` rungs `range` already uses for loop widening. A plain
+//      `[0, +inf)` premise fails here: the loop-head join takes the entry value, so
+//      the body returns `[0, +inf)` and there is nothing to narrow against.
+//      Assuming `[0, M-1]` instead makes the join stay there and the body reproduce
+//      it.
+//   3. The summary's ceiling joins the **caller's** widening ladder. `drive` has no
+//      modulus of its own, so without this its widening sends `s` to ⊤ on the first
+//      back edge, the next round's argument fails the premise, and the fact is lost
+//      for good. The modulus lives in the callee, the loop that carries it lives in
+//      the caller, and the ladder has to span both.
+//
+// The checksum is the assertion. Truncated `%` differs on a negative operand, so
+// picking the unsigned lowering for a value that can be negative changes the answer
+// rather than crashing.
+fn mix(seed : i64, rounds : i64, ks : i64) : i64 {
+    let s : i64 = seed;
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < rounds) {
+        s = (s * 48271) % 2147483647;
+        acc = acc + (s % ks);
+        i = i + 1;
+    }
+    return s;
+}
+
+fn drive(seed : i64, outer : i64, inner : i64, ks : i64) : i64 {
+    let s : i64 = seed;
+    let a : i64 = 0;
+    while (a < outer) {
+        s = mix(s, inner, ks);
+        a = a + 1;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    // Masked, so the chain starts from a bound `range` proves with no
+    // interprocedural step.
+    let start : i64 = 777767 & 1048575;
+    if (drive(start, 4, 20, 50000) % 251 != 197) { return 1; }
+    return 0;
+}

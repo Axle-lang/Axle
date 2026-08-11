@@ -17,17 +17,39 @@
 //! introduces bindings. The downstream analysis frees a temp only when it
 //! proves it owns a fresh buffer (a literal de-tags itself, a borrowed /
 //! pass-through string is never flagged), so over-materialising at worst
-//! leaves an unfreed local, never a double-free. Only `Call` argument
-//! chains (eagerly evaluated) are descended; short-circuit / conditional
-//! operands are left untouched so evaluation order is preserved.
+//! leaves an unfreed local, never a double-free.
+//!
+//! # Which operands are descended
+//!
+//! Every **eagerly evaluated** one, enumerated by `axle_hir::visitor`'s
+//! `walk_hir_expr_mut` rather than by a list of operator shapes kept here. The
+//! only hand-written classification is [`defers_evaluation`], which names the
+//! forms whose operands are *not* certain to run: a short-circuit `&&`, a `??`
+//! right-hand side, a ternary / match arm, a lambda or async body. Hoisting out
+//! of one of those would run a call the program may skip.
+//!
+//! That polarity is the point. A whitelist of eager shapes silently excludes
+//! every form nobody thought of — an owned `string` reached through `acc +
+//! I64::toString(j).length` was never descended, so it was never bound, so
+//! nothing freed it — 32 980 KB of RSS over 1 000 000 iterations against a
+//! 1 700 KB floor. A blocklist over an exhaustive
+//! match fails the other way: a new `HirExprKind` breaks this file until someone
+//! states whether it defers.
+//!
+//! # Evaluation order
+//!
+//! Hoisting moves a producer *earlier*: in `g() + toString(x)` the `toString`
+//! call ends up before `g()`. Both operands run exactly once either way, so the
+//! reorder is observable only between two side-effecting operands of one
+//! statement — the same exposure the pass has always had on call arguments
+//! (`h(g(), toString(x))`), applied to more shapes rather than a new one.
 
 use crate::hir_passes::LocalMinter;
 use axle_common::Mutability;
-use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
-    NodeIdAllocator,
+    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
 
 /// Hoist every nested owned-`string` producer into a named temp so the
@@ -37,7 +59,14 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Lambdas carry no own `locals` table, so there is nowhere to register
     // a hoisted temp — only top-level functions are rewritten.
     for f in program.functions.iter_mut() {
-        if f.is_native {
+        // A `carried_body` arrives with the stdlib build's drop-insertion
+        // statements already in it, and `drop_insertion` skips it for that
+        // reason. This is a mutating transform under the same contract: a temp
+        // minted here gets flagged by `ffi_string_ownership` and freed by
+        // codegen *on top of* the cleanup the carried body already performs —
+        // a double free (`checks_throws`, whose `requireNonEmpty` throw path
+        // aborted in the allocator).
+        if f.is_native || f.carried_body {
             continue;
         }
         let mut rw = Rewriter::new(&mut ids, super::mint_seed(f));
@@ -93,52 +122,180 @@ impl<'a> Rewriter<'a> {
         }
     }
 
-    /// Descend the **eager** spine of `expr` (call arguments, string-concat
-    /// parts, await/cast/assignment wrappers), hoisting every nested owned
-    /// `string` value into a temp. `expr` itself is the statement's value
-    /// and is left in place.
+    /// Descend the eagerly-evaluated operands of `expr`, hoisting every nested
+    /// owned `string` value into a temp. `expr` itself is the statement's value
+    /// and is left in place — it is either already a binding's initialiser or
+    /// the statement's own result, both of which the ownership analysis reaches
+    /// without a temp.
     fn descend(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
-        match &mut expr.kind {
-            HirExprKind::Call(c) => {
-                for arg in c.args.iter_mut() {
-                    self.hoist(arg, hoisted);
-                }
-            }
-            // Concat parts are all eagerly evaluated (no short-circuit), so a
-            // nested owned-string part — an inner `+` intermediate or a
-            // coercion `*ToString` call — is hoisted into its own temp. The
-            // outer concat stays in place (it is the statement value, flagged
-            // by `ffi_string_ownership`); only the parts move out, so each
-            // intermediate buffer gets a named local freed at scope exit
-            // instead of leaking.
-            HirExprKind::StringConcat { parts } => {
-                for part in parts.iter_mut() {
-                    self.hoist(part, hoisted);
-                }
-            }
-            HirExprKind::Await(a) => self.descend(&mut a.future, hoisted),
-            HirExprKind::AwaitTimeout(a) => self.descend(&mut a.future, hoisted),
-            HirExprKind::Cast(c) => self.descend(&mut c.expr, hoisted),
-            HirExprKind::Assign(a) => self.descend(&mut a.value, hoisted),
-            // Every other shape is left untouched on purpose: a
-            // short-circuit / conditional operand must not have its calls
-            // hoisted (that would change evaluation order), and the
-            // remaining leaves carry no eagerly-evaluated nested call. A
-            // string temporary reached only through one of these stays a
-            // temporary — a memory-safe leak, never a misorder.
-            _ => {}
+        let mut inner = Hoister {
+            ids: self.ids,
+            minter: &mut self.minter,
+            hoisted: std::mem::take(hoisted),
+        };
+        inner.descend_operands(expr);
+        *hoisted = inner.hoisted;
+    }
+}
+
+/// `true` when at least one operand of `kind` may not run — a short-circuit
+/// operand, a conditional arm, or a body evaluated later (or elsewhere).
+///
+/// Exhaustive on purpose (CONV-003's reasoning): a new `HirExprKind` must break
+/// this file until someone states which side it falls on, because the failure of
+/// omission is silent both ways — a deferred form wrongly descended runs a call
+/// the program skips, and an eager form wrongly excluded leaks a buffer nothing
+/// binds.
+fn defers_evaluation(kind: &HirExprKind) -> bool {
+    match kind {
+        // Short-circuit and conditional: the right-hand side / the arms run only
+        // on some paths. Blocking the *whole* node rather than just those
+        // operands costs precision (a left-hand producer stays a temporary) and
+        // keeps the rule one line instead of a per-variant operand split.
+        HirExprKind::LogicBinary(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_) => true,
+        // A body evaluated later, elsewhere, or not at all: its statements are
+        // not this statement's. Nested blocks are still reached — `visit_block`
+        // rides `walk_hir_stmt_mut` — so a producer inside one is hoisted within
+        // *its* block, where a scope-exit free is what frees it.
+        HirExprKind::Block(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_) => true,
+        // Everything else evaluates all of its operands, exactly once, before
+        // the enclosing statement completes: the operator families (`ArithBinary`
+        // — the one this file used to miss —, `CmpBinary`, `BitBinary`,
+        // `RangeBinary`, `Unary`), the addressing chain (`Field`, `SafeField`
+        // whose receiver runs before the null guard, `Index`, `ArrayLen`,
+        // `TupleAccess`, `Deref`, `AddrOf`), calls and aggregate construction,
+        // the allocation and refcount forms sema synthesises, the casts, and the
+        // leaves, which have no operand at all.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::Error
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::Unary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Call(_)
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::StructInit(_)
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::TaskIsAlive(_)
+        | HirExprKind::FutureIsDone(_) => false,
+    }
+}
+
+/// Descends an expression's eager operands, hoisting each nested owned-`string`
+/// producer. Separate from [`Rewriter`] so the statement-level duties
+/// (`visit_block`) and the expression descent do not share one `visit_expr`.
+struct Hoister<'a> {
+    ids: &'a mut NodeIdAllocator,
+    minter: &'a mut LocalMinter,
+    hoisted: Vec<HirStmt>,
+}
+
+impl NodeBuilder for Hoister<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirVisitMut for Hoister<'_> {
+    /// Bottom-up: descend `expr`'s own eager operands first so an inner temp
+    /// binds before the one that reads it, then hoist `expr` itself if it is a
+    /// nested owned-`string` producer.
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // An assignment occupies no value slot of its own to hoist into, and its
+        // right-hand side occupies a **root** one — see `descend_operands`.
+        let stays_in_place = matches!(expr.kind, HirExprKind::Assign(_) | HirExprKind::Compound(_));
+        self.descend_operands(expr);
+        if !stays_in_place {
+            self.hoist(expr);
         }
     }
+}
 
-    /// Hoist `expr` if it is a nested owned-`string` producer — a `Call`
-    /// (its result buffer) or a `StringConcat` (a `+` intermediate): first
-    /// descend into its own children (bottom-up, so inner temps bind first),
-    /// then replace it with a read of a fresh `let __strtmpN = <expr>;`.
-    /// `ffi_string_ownership` decides which of these temps actually own a
-    /// buffer and get freed, so hoisting a non-owning call is harmless (it
-    /// stays an unfreed temp, never double-freed).
-    fn hoist(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
-        self.descend(expr, hoisted);
+impl Hoister<'_> {
+    /// Walk `expr`'s eagerly-evaluated operands, hoisting each nested owned
+    /// `string` producer among them. `expr` itself is left in place: this is the
+    /// treatment a **root** value gets.
+    ///
+    /// An assignment's right-hand side is such a root. It lands in a place of its
+    /// own, exactly like a `let` initialiser, so binding it to a temp would name
+    /// the same buffer twice — and it erases the shape the element-ownership
+    /// analysis matches on: rewritten to `let t = I64::toString(i); arr[i] = t;`,
+    /// `arr` stopped reading as an array filled by a producer and its slots lost
+    /// their per-slot release (`owned_string_elems_ir`).
+    fn descend_operands(&mut self, expr: &mut HirExpr) {
+        if defers_evaluation(&expr.kind) {
+            return;
+        }
+        match &mut expr.kind {
+            HirExprKind::Assign(a) => return self.descend_operands(&mut a.value),
+            HirExprKind::Compound(c) => return self.descend_operands(&mut c.value),
+            _ => {}
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+
+    /// Replace `expr` with a read of a fresh `let __strtmpN = <expr>;` when it
+    /// is an owned-`string` producer — a `Call` (its result buffer) or a
+    /// `StringConcat` (a `+` intermediate).
+    ///
+    /// `ffi_string_ownership` decides which of these temps actually own a buffer
+    /// and get freed, so hoisting a non-owning call is harmless: it stays an
+    /// unfreed temp, never double-freed.
+    fn hoist(&mut self, expr: &mut HirExpr) {
         let hoistable = matches!(
             expr.kind,
             HirExprKind::Call(_) | HirExprKind::StringConcat { .. }
@@ -147,10 +304,14 @@ impl<'a> Rewriter<'a> {
             return;
         }
         let span = expr.span;
-        let local = self.fresh_local(span);
+        let local = self.minter.fresh(
+            |id| axle_hir::naming::string_temp_name(id.0),
+            HirType::String,
+            span,
+        );
         let placeholder = self.build_expr(span, HirType::String, HirExprKind::Local(local));
         let init = std::mem::replace(expr, placeholder);
-        hoisted.push(HirStmt::new(
+        self.hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                 local,
                 name: axle_hir::naming::string_temp_name(local.0),
@@ -160,14 +321,6 @@ impl<'a> Rewriter<'a> {
             }),
             span,
         ));
-    }
-
-    fn fresh_local(&mut self, span: axle_diagnostics::Span) -> LocalId {
-        self.minter.fresh(
-            |id| axle_hir::naming::string_temp_name(id.0),
-            HirType::String,
-            span,
-        )
     }
 }
 
@@ -202,7 +355,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirFunction, HirNodeId, HirVariableDecl,
+        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirFunction, HirNodeId,
+        HirVariableDecl, LocalId,
     };
 
     fn call(id: u32, ty: HirType, args: Vec<HirExpr>) -> HirExpr {

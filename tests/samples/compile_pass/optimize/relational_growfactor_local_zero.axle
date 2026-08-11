@@ -1,0 +1,49 @@
+// The control for `relational_growfactor_local_covered.axle`: one write puts `0`
+// in the growth factor.
+//
+// The product `self.cap * factor` is then not >= 1, `cap` loses its floor, and
+// `mask == cap - 1` bounds nothing — so the masked `self.buf[slot]` must keep its
+// check. This is the case that goes wrong if the rule reads only the local's
+// declaration and ignores the assignments.
+//
+// The write is unreachable at runtime, so this sample runs exactly like its twin
+// and exits 0: the analysis is flow-insensitive over the writes, and a value the
+// local can never actually take still withdraws the floor.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn __grow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    fn insert(mut self, h : i64) : void {
+        let factor : i64 = 2;
+        // Never taken (`zero(3)` is 0), and no analysis will ever say so: a
+        // recursive call is opaque to an interval domain, and to a dead-branch
+        // argument that reasons from a call site. So the pair keeps discriminating
+        // however much the engine learns — the difference is the factor, not the
+        // reachability.
+        if (zero(3) == 1) { factor = 0; }
+        self.__grow(self.cap * factor);
+        let slot : i64 = h & self.mask;
+        self.buf[slot] = h;
+    }
+}
+
+fn zero(k : i64) : i64 {
+    if (k <= 0) { return 0; }
+    return zero(k - 1);
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.insert(3);
+    return 0;
+}

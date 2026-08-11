@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// The companion of `string_array_local_elements_freed.axle`, on the shape a
+// move-in rule would have to except: a locally-allocated `string[]` whose
+// elements are also handed to a `HashMap`.
+//
+// The array releases its payloads, because the map did not take them — it
+// acquired a `__string_clone` of each. Two owners, two sets of allocations, two
+// independent releases, nothing shared. A container that took the caller's
+// buffers would force the opposite: the array would have to be disqualified from
+// walking its slots, or every payload would be freed twice.
+//
+// Both spellings of the hand-over are here on purpose. `m.put(keys[i], i)` passes
+// the place read straight through; `let k = keys[i]; m.put(k, i)` launders the
+// pointer through a named binding first. A move-in rule cannot make either safe —
+// the first has no binding to consume, and the second consumes a binding while
+// the slot keeps the pointer. An acquisition copy makes them the same case, and
+// this half is what proves it: if either spelling stored the caller's pointer,
+// the array's release plus the map's teardown would free one payload twice, and
+// the read-back below would crash rather than mismatch.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let direct : HashMap<string, i64> = new HashMap<string, i64>();
+    let keys : string[] = malloc<string>(64);
+    let i : i64 = 0;
+    while (i < 64) {
+        keys[i] = I64::toString(i);
+        direct.put(keys[i], i);
+        i = i + 1;
+    }
+    if (direct.size() != 64) { return 1; }
+
+    let laundered : HashMap<string, i64> = new HashMap<string, i64>();
+    let other : string[] = malloc<string>(64);
+    let j : i64 = 0;
+    while (j < 64) {
+        other[j] = I64::toString(j + 1000);
+        let k : string = other[j];
+        laundered.put(k, j);
+        j = j + 1;
+    }
+    if (laundered.size() != 64) { return 2; }
+
+    // Read every key back out of both maps, and read the arrays' own elements
+    // back too: both owners must still hold intact payloads.
+    let sum : i64 = 0;
+    let q : i64 = 0;
+    while (q < 64) {
+        let a : i64 | null = direct.get(I64::toString(q));
+        if (a == null) { return 3; }
+        let b : i64 | null = laundered.get(I64::toString(q + 1000));
+        if (b == null) { return 4; }
+        if (keys[q].length < 1) { return 6; }
+        if (other[q].length < 4) { return 7; }
+        sum = sum + a + b;
+        q = q + 1;
+    }
+    if (sum != 4032) { return 5; }
+    return 0;
+}

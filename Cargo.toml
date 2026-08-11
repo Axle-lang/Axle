@@ -27,10 +27,11 @@ members = [
 # doesn't try to pull `libfuzzer-sys`.
 exclude = [
     "crates/axle_fuzz",
+    "crates/axle_fuzz_kernel",
 ]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"

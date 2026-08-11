@@ -45,6 +45,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │      (which chains escape::promote_arena_allocations)      │
 │    Plus, run directly by orchestrate::run before checks:   │
 │    returns_owned_string::compute  (string-return ownership)│
+│    container_acquire::run   (clone a container element's   │
+│                              string arg where its source   │
+│                              survives — before the hoist   │
+│                              erases producer vs. name)     │
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
@@ -128,6 +132,42 @@ Two read-only analyses run **outside** `hir_analyses::run_all`, earlier in
 calls) and `ffi_string_ownership::compute` (before async lowering rewrites
 `let x = <native call>` into a frame-field store). Both still flip their
 `analyses_run` bit so `assert_analyses_ran` holds.
+
+One **transform** runs there for the same reason. `container_acquire::run` wraps a
+container mutator's `string` argument in `__string_clone` wherever the argument's
+source survives the call, and hands a producer's buffer over bare. It reads
+`returns_owned_string`'s verdict, so it follows it; and it must precede
+`materialize_temps`, because after the hoist a producer and a surviving name are
+both a `Local` and the distinction it rests on is gone. It also precedes the
+blocking checks, so the consumption it introduces is what `ownership::check` and
+`drop_insertion` see — the clone's result is the container's payload, the
+caller's binding is untouched.
+
+`stdlib_class::instantiate` also decides the instance's **layout**, not only its
+types. A container template with exactly two fields of type `T[]` over a type
+parameter — the property, not a field name — has that pair replaced by a single
+array of a two-field `Entry` struct minted for the instantiation, when both
+substituted element types are plain scalars
+(`instantiate::fuse_entries`). Key and value then share a slot, and the container
+allocates and frees one buffer instead of two. A pointer-shaped element declines:
+its array carries a per-element release, and a fused element would need one per
+field *inside* the element. Every use of the pair in every template body is
+checked against the shapes the rewrite handles **before** anything is minted, so
+an unrecognised one leaves the instantiation struct-of-arrays rather than half
+rewritten.
+
+A **named** producer is handed over too, when three conditions hold together: the
+binding is declared in the *same block* from a producer, is read exactly once in
+the whole function (closure captures counted, via
+`collect_local_reads`'s `visit_capture_source`), and is never rewritten. So
+`let k = build(); m.put(k, v);` allocates once, where a name that is read again
+after the call still gets the copy. The same-block test is the load-bearing one:
+read-once counts syntax, not executions, so a declaration hoisted out of the loop
+that consumes it would be consumed across a back edge — and what that produces is
+not a crash but `ownership::check` raising E0505 on source the user was entitled
+to write. The three conditions are pinned from all three sides by
+`put_of_a_dying_name_hands_the_buffer_over.axle`, whose expected clone count is
+exact.
 
 ## Why pre-check vs post-check
 

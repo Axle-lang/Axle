@@ -51,12 +51,13 @@
 //!    positions are enumerated below, and an element read reaching any of
 //!    them disqualifies the array.
 //!
-//!    Binding the element to a name is one of them: `let v : string =
-//!    arr[i]` launders the payload pointer into a local, and everything
-//!    that local then does is invisible to a walk looking for `arr`. The
-//!    binding's **type** is what separates that from an ordinary read —
-//!    `let n : i32 = arr[i].length` cannot be holding a payload, so it
-//!    stays fine.
+//!    Binding the element to a name — `let v : string = arr[i]` — is *not*
+//!    one of them, but only because the binding is then **followed**:
+//!    `disqualify` tracks it as an alias of the payload and judges every
+//!    appearance of `v` by the same rows as `arr[i]` itself, so a laundered
+//!    read that reaches a retaining position still disqualifies. The
+//!    binding's **type** is what separates it from an ordinary read —
+//!    `let n : i32 = arr[i].length` cannot be holding a payload.
 //!
 //! Reads in every other position stay fine, which is what makes the pass
 //! useful rather than vacuous: `arr[i].length`, a comparison, printing —
@@ -64,10 +65,13 @@
 //!
 //! ## What the guards prove, and what they do not
 //!
-//! `owned_string_elems_ir.rs` pins both directions of the decision, and the
-//! run corpus is the double-free tripwire: removing the launder clause of
-//! condition 3 crashes `string_array_moved_into_map_not_freed.axle`, so that
-//! clause is proven load-bearing.
+//! `owned_string_elems_ir.rs` pins both directions of the decision, counting
+//! the walks inside *user* functions so a container destructor's identical loop
+//! cannot certify a disqualified array. The run corpus is the double-free
+//! tripwire, and the alias tracking is proven load-bearing by
+//! `string_array_freed_even_when_elements_reach_a_map.axle`: it holds two arrays,
+//! one passed straight to `put` and one laundered through a binding, and the
+//! guard requires **both** to be walked.
 //!
 //! Condition 0 is **defence in depth**, and its absence is not currently
 //! observable: every alias-of-someone-else's-buffer shape reachable today is

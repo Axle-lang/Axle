@@ -429,15 +429,20 @@ fn relational_place_rooted_field_elides_a_constructed_local() {
 #[test]
 fn relational_positivity_discharges_only_for_a_private_setter() {
     // The positivity `cap >= 1` discharge enumerates a setter's call sites to
-    // prove every one passes `>= 1`. That enumeration is complete only for a
-    // `__`-private setter (E0519 confines its callers to the class); a *public*
-    // setter can be called with `0` from anywhere, so the discharge is unsound
-    // and the `self.buf[slot]` check must stay. The two samples are identical but
-    // for the setter's visibility — `__resize` (private) vs `resize` (public) —
-    // so this isolates the stamped `HirFunction::visibility` fact `is_private`
-    // reads: the private setter elides, the public one keeps its guard. Fails
-    // both without the visibility field (covered would not elide) and without the
-    // privacy gate (uncovered would elide unsoundly).
+    // prove every one passes `>= 1`. What makes that enumeration trustworthy is a
+    // property of the program's call graph — no override, no trait slot, no
+    // function value, a whole program in view — not the `__` spelling, so a
+    // public setter reached only from inside its own class discharges.
+    //
+    // What cannot be discharged is a listable call site passing a value nothing
+    // proves positive. The uncovered twin adds exactly that: a `resize(0)` in a
+    // method `main` never calls, so its runtime behaviour is identical and the
+    // pair differs only in what can be proven. `resize(0)` leaves `mask == -1`,
+    // and a masked `pos & self.mask` then indexes anywhere, so the
+    // `self.buf[slot]` read must keep its check.
+    //
+    // Fails without the enumeration oracle (covered would not elide) and without
+    // the per-argument discharge (uncovered would elide unsoundly).
     let covered = workspace_root().join(POSITIVITY_VIS_COVERED);
     let uncovered = workspace_root().join(POSITIVITY_VIS_UNCOVERED);
     let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit positivity private-setter covered");

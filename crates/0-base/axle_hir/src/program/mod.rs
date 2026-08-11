@@ -130,6 +130,26 @@ pub struct HirProgram {
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
+    /// Stdlib methods whose declared `string` result carries **no ownership
+    /// proof**: the metadata says the method has an Axle body (not an
+    /// `#[axle_native]` shim), and that body is compiled into
+    /// `stdlib.bc` / `runtime.bc` rather than reconstructed here — so this
+    /// compilation can neither read it nor trust a shim's malloc contract.
+    ///
+    /// The signature-only inference elsewhere (`string_facts::
+    /// native_string_fns`: an `is_native` function returning `String` hands back
+    /// a fresh buffer) is right for a real shim and wrong for such a body.
+    /// `Exception::getMessage`'s body is `return self.message`; treating its
+    /// result as owned makes the caller free the exception's own field —
+    /// **glibc abort**, and only when the result is *bound*, which is why it hid
+    /// behind an in-place comparison for so long.
+    ///
+    /// Which way this runs: a member of this set is treated as **not** an owned
+    /// producer, so an Axle-bodied stdlib method that really does allocate its
+    /// result leaks it rather than crashing. Absence keeps today's inference, so
+    /// no shim is affected. Populated by
+    /// `axle_sema::hir_builder::stdlib_class::native_fn`.
+    pub stdlib_opaque_string_returns: std::collections::HashSet<FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
@@ -271,6 +291,35 @@ pub struct HirProgram {
     /// proven. Rebuilt every compile; not serialised (mirrors
     /// [`Self::div_guard_safe`]).
     pub nonneg_values: std::collections::HashMap<HirNodeId, Interval>,
+
+    /// Per function, what its return value is proven to be **given** an interval
+    /// its integer parameters stay within — a conditional summary, the condition
+    /// being part of it.
+    ///
+    /// An unconditional interval would say nothing about the shape this exists
+    /// for. A mixer `s = (s * 48271) % M` returns a value in `[0, M-1]` when its
+    /// seed is in `[0, M-1]`, and **⊤ otherwise**: without an upper bound the
+    /// product overflows, and without a lower one the signed `%` takes the
+    /// dividend's sign. So the premise travels with the result, the callee is
+    /// interpreted under it, and `range` reads the summary only where every
+    /// integer argument is proven inside it — the callee assumes, the caller
+    /// proves.
+    ///
+    /// What it unblocks is a **cycle**: `s = mix(s, …)` in a caller's loop feeds
+    /// the argument from the callee's own return, so a `Call` read as ⊤ leaves the
+    /// caller's local ⊤ from the second iteration on, the join over call sites is
+    /// never complete, and the callee's parameter is never seeded at any number of
+    /// tours.
+    ///
+    /// Recursion needs no special case: a call to a function with no summary yet
+    /// reads ⊤, so a cycle's return join contains ⊤ and is never published. Every
+    /// published interval is therefore derived from ⊤ or from an already-sound
+    /// one, which makes each element of the chain sound by induction and stopping
+    /// early a loss of precision only.
+    ///
+    /// Written by `axle_sema::hir_analyses::nonneg_params`, read by
+    /// `hir_analyses::range` at a `Call` node. An absent entry reads as ⊤.
+    pub fn_return_bounds: std::collections::HashMap<FunctionId, HirReturnBound>,
 
     /// Call-argument nodes whose proven interval codegen must **not**
     /// turn into an `llvm.assume`, because nothing in the callee can
@@ -756,6 +805,25 @@ impl HirProgram {
     // the ids it hands out in [`node_id_uniqueness`]. Debug-only
     // invariants (assert_well_formed, validate_references) live in
     // [`invariants`].
+}
+
+/// One function's conditional return summary: what it returns, and the premise
+/// that makes the answer true.
+///
+/// The premise applies to **every** integer parameter rather than one per
+/// position: the shapes this serves carry a single value of interest (a seed, an
+/// accumulator), and per-parameter premises would have to be matched positionally
+/// at the call site — one more thing to get wrong, for no measured gain.
+///
+/// Both halves are needed to use it. A result without its premise is a claim about
+/// nothing, and `range` refuses the summary unless every integer argument it can
+/// see sits inside `premise`.
+#[derive(Clone, Copy, Debug)]
+pub struct HirReturnBound {
+    /// The interval every integer parameter must be proven within.
+    pub premise: Interval,
+    /// What the return value is then proven within.
+    pub result: Interval,
 }
 
 #[cfg(test)]

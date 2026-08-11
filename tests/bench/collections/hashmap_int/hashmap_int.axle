@@ -17,6 +17,21 @@
 // The two printed lines (live size, checksum) are byte-identical
 // across `hashmap_int.cpp` / `hashmap_int.rs` so
 // `axle bench --compare cpp,rust` can cross-validate.
+//
+// **What this ratio is, and is not.** Both sides hash with a keyed function, so
+// there is no HashDoS asymmetry: Axle's `hash_key` inlines
+// `splitmix64(x ^ k0) ^ k1` off a 128-bit OS-CSPRNG seed drawn in `main`'s
+// prologue, and Rust's default `RandomState` is keyed SipHash-1-3. But they are
+// very different cost points — ~6 register operations against one compression
+// round plus three finalisation rounds — and on an integer key that is most of
+// the work.
+//
+// Measured, by giving the Rust reference Axle's own keyed SplitMix through a
+// custom `BuildHasher` (identical output, 135 / 194 / 117 ms):
+// against `HashMap::new()` Axle is 1.44× ahead, and against the same hash Rust is
+// 1.15× ahead. So this bench compares **two hash choices**, not two hash tables
+// and not two compilers. `hashmap_string` is the one to quote for the table,
+// because there both sides run SipHash-1-3.
 
 use std::collections::HashMap;
 

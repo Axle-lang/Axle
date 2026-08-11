@@ -142,11 +142,15 @@ element-teardown gaps:
   `HirStmtKind::ReclaimSlot` before every move-in / co-own element store, so a
   store that overwrites a still-live slot without moving it out (`HashMap.put`
   over an existing key, an insert into a `remove` tombstone) drops the
-  displaced element first (a null slot is a no-op drop). For a move-in owned
-  `string` element it also stamps the source parameter
-  `ContainerMove::Consumes`, so a caller's use-after-move fires E0501. The
-  internal-helper gate keeps the reclaim out of rehash moves, exactly like the
-  store-inc gate.
+  displaced element first (a null slot is a no-op drop). The same walker also
+  settles **which element stores are moves**: a `string`, an owned class and a
+  `Weak<U>` are taken from the caller, so the parameter is stamped
+  `ContainerMove::Consumes` and a caller's use-after-move fires E0501. What makes
+  the `string` case sound is not here but upstream —
+  `hir_passes::container_acquire` reads that stamp and clones the argument at the
+  call site whenever its source survives, so this store never takes a payload
+  someone else still names. The internal-helper gate keeps the reclaim out of
+  rehash moves, exactly like the store-inc gate.
 - **Owned `string` elements** — `owned_string_array_fields` records each
   instance field whose template type is `TypeParam(i)[]` instantiated at
   `string` into `HirProgram::owned_string_array_fields`; `synth_dtor` reads it

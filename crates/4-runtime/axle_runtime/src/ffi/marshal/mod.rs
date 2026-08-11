@@ -96,6 +96,13 @@ pub use char_count::axle_string_char_count_prefix;
 mod string_concat;
 pub use string_concat::axle_string_concat_n;
 
+// `axle_string_clone` — the acquisition copy a container makes of a `string`
+// element so it never holds the caller's buffer. Reads its length through
+// `string_len`'s leaf and allocates through `AxleString::build`, so it needs no
+// header constants of its own.
+mod string_clone;
+pub use string_clone::axle_string_clone;
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
@@ -156,8 +163,10 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
     // the `isize::MAX` allocation ceiling) before it wraps to a tiny malloc
     // that the NUL write would then overrun. Unreachable for any real
     // string; the guard makes a corrupt/attacker-influenced `len` a null
-    // return, not a heap overrun.
-    if len > isize::MAX as usize - HEADER - 1 {
+    // return, not a heap overrun. The bound is shared with codegen's inlined
+    // clone fast path, which routes anything above it here — so it lives in
+    // `axle_common::limits`, not at either site.
+    if len as u64 > axle_common::limits::STRING_MAX_PAYLOAD_BYTES {
         return std::ptr::null_mut();
     }
     let total = HEADER + len + 1;

@@ -73,41 +73,6 @@ pub fn mark_threads_spawned() {
     THREADS_SPAWNED.store(true, Ordering::Release);
 }
 
-/// Per-thread override of [`threads_spawned`] for unit tests only.
-///
-/// `THREADS_SPAWNED` is a process-global latch that never clears, so a
-/// test that depends on a specific value cannot rely on it under parallel
-/// test execution (a sibling test's `spawn` flips it permanently). The
-/// override is thread-local, so one test pins the value it needs on its
-/// own thread without disturbing any other.
-#[cfg(test)]
-pub(crate) mod test_override {
-    use std::cell::Cell;
-
-    thread_local! {
-        static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
-    }
-
-    pub(crate) fn get() -> Option<bool> {
-        FORCED.with(Cell::get)
-    }
-
-    /// RAII guard that pins `threads_spawned()` to `value` on this thread
-    /// and restores the previous override on drop.
-    pub(crate) struct Guard(Option<bool>);
-
-    pub(crate) fn force(value: bool) -> Guard {
-        let prev = FORCED.with(|c| c.replace(Some(value)));
-        Guard(prev)
-    }
-
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            FORCED.with(|c| c.set(self.0));
-        }
-    }
-}
-
 thread_local! {
     /// This thread's async task registry. Populated by [`axle_thread_spawn`] /
     /// `axle_coro_create` on THIS thread, drained by the matching consumption
@@ -397,6 +362,40 @@ pub(crate) unsafe fn teardown_coro_frame(
     axle_spawn_args_free(frame, frame_size);
 }
 
+/// Per-thread override of [`threads_spawned`] for unit tests only.
+///
+/// `THREADS_SPAWNED` is a process-global latch that never clears, so a
+/// test that depends on a specific value cannot rely on it under parallel
+/// test execution (a sibling test's `spawn` flips it permanently). The
+/// override is thread-local, so one test pins the value it needs on its
+/// own thread without disturbing any other.
+#[cfg(test)]
+pub(crate) mod test_override {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<bool> {
+        FORCED.with(Cell::get)
+    }
+
+    /// RAII guard that pins `threads_spawned()` to `value` on this thread
+    /// and restores the previous override on drop.
+    pub(crate) struct Guard(Option<bool>);
+
+    pub(crate) fn force(value: bool) -> Guard {
+        let prev = FORCED.with(|c| c.replace(Some(value)));
+        Guard(prev)
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            FORCED.with(|c| c.set(self.0));
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

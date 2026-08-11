@@ -15,9 +15,9 @@
 //! tool, then the `MethodSummary` / `MethodDetail` components transcribe
 //! the model — no Markdown is re-parsed in JS.
 //!
-//! **Why `docs/` not `.claude/docs/`:** the latter is the compiler's
-//! internal spec tree consumed by skills / contributors; user-facing
-//! content lives under the repo's top-level `docs/` and `web/`.
+//! **Why the repo's top-level `docs/`:** the compiler's internal spec tree is
+//! for contributors, and mixing the two would publish it; user-facing content
+//! lives under `docs/` and `web/`.
 //!
 //! ## Why a separate crate, not `axle build --emit doc`
 //!

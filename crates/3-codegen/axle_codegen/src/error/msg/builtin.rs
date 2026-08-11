@@ -89,6 +89,19 @@ pub fn sort_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 pub const COMPARE_STRING_NATIVE_NO_VALUE: &str =
     "compare: stdlib __stringCompare returned void unexpectedly";
 
+/// `__string_clone` lowering called `axle_string_clone` but the LLVM call
+/// site yielded no SSA value (runtime symbol declared with the wrong return
+/// type). Fatal rather than degradable: the clone *is* the element a
+/// container is about to store, so there is nothing to fall back to.
+pub const STRING_CLONE_NO_VALUE: &str =
+    "__string_clone: axle_string_clone returned void unexpectedly";
+
+/// `__string_clone` lowering ran with no active insert block, so its
+/// fast/slow blocks have no parent function to be appended to. A builder
+/// invariant, not a user error — the builtin is only reached from an
+/// expression position inside a function body.
+pub const STRING_CLONE_NO_INSERT_BLOCK: &str = "__string_clone: builder has no active insert block";
+
 /// String `==` / `!=` lowering called `__stringEquals` but the LLVM
 /// call site yielded no SSA value (extern declared with the wrong
 /// return type).
@@ -365,16 +378,17 @@ mod tests {
     }
 
     /// The native-return-value diagnostics (`HASH_KEY_NATIVE_NO_VALUE`,
-    /// `COMPARE_STRING_NATIVE_NO_VALUE`, `STRING_EQ_NATIVE_NO_VALUE`) and
-    /// `CMP_STRINGS_ORDERED_UNSUPPORTED` each name a distinct dispatcher —
-    /// collapsing any pair to the same text would blur which stdlib call
-    /// site actually failed in a bug report.
+    /// `COMPARE_STRING_NATIVE_NO_VALUE`, `STRING_EQ_NATIVE_NO_VALUE`,
+    /// `STRING_CLONE_NO_VALUE`) and `CMP_STRINGS_ORDERED_UNSUPPORTED` each
+    /// name a distinct dispatcher — collapsing any pair to the same text would
+    /// blur which stdlib call site actually failed in a bug report.
     #[test]
     fn test_native_call_site_consts_are_pairwise_distinct() {
         let consts = [
             HASH_KEY_NATIVE_NO_VALUE,
             COMPARE_STRING_NATIVE_NO_VALUE,
             STRING_EQ_NATIVE_NO_VALUE,
+            STRING_CLONE_NO_VALUE,
             CMP_STRINGS_ORDERED_UNSUPPORTED,
         ];
         for i in 0..consts.len() {

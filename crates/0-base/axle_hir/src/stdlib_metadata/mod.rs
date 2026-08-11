@@ -319,6 +319,7 @@ mod tests {
                     doc: None,
                     generic_body: None,
                     generic_body_refs: None,
+                    returns_borrowed_field: false,
                 }],
                 classes: vec![],
                 traits: vec![HirTraitExport {
@@ -432,6 +433,7 @@ mod tests {
                     doc: None,
                     generic_body: None,
                     generic_body_refs: None,
+                    returns_borrowed_field: false,
                 }],
                 classes: vec![],
                 traits: vec![],

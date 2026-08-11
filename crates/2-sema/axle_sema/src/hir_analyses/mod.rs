@@ -34,6 +34,7 @@ pub mod cold_fn;
 pub mod ctor_init;
 mod div_facts;
 pub mod div_guard;
+pub(crate) mod enumerated_calls;
 pub mod ffi_string_ownership;
 pub mod hash_key_usage;
 pub mod index_signedness;
@@ -47,6 +48,7 @@ pub mod loop_invariant_divisor;
 pub mod loop_shape;
 pub mod loop_unroll;
 pub mod main_signature;
+mod malloc_check_downgrade;
 pub mod may_throw;
 pub mod mul_induction;
 pub mod nofree;
@@ -74,6 +76,7 @@ pub mod trait_vtables;
 pub mod trip_count;
 pub mod zero_init;
 
+mod return_summary;
 mod schedule;
 
 use crate::SemanticError;

@@ -1,13 +1,19 @@
 // EXPECTED_EXIT: 0
 // Freeing a *literal* string key must be a no-op, never a crash.
 //
-// Locks the first premise the teardown rests on: `axle_string_free` no-ops
-// on a string literal via the static length-tag (the literal lives in
-// rodata, not a libc allocation). A map keyed by literals is dropped 100k
-// times; the `FreeString` walk calls `axle_string_free` on each live key
-// slot — every one a literal, so every call is a tag-guarded no-op. If the
-// runtime ever tried to `free` rodata this would SIGSEGV → exit None; the
-// survivor is exit 0. No `toString` here on purpose — the keys stay literal.
+// A literal is the one source a container mutator receives **bare**:
+// `container_acquire` hands it over without a `__string_clone`, because a static
+// buffer has no owner to conflict with and copying it would allocate for
+// nothing. So the map's key slots hold pointers into read-only data.
+//
+// That is exactly what makes this the tag's guard. The synthesised destructor
+// classifies the stamped `keys : string[]` backing as `FreeString` and calls
+// `axle_string_free` on every live slot — 300 000 times over the loop — and each
+// call must read `STRING_STATIC_LEN_TAG` and decline. A runtime that ever tried
+// to `libc::free` rodata would SIGSEGV → exit None; the survivor is exit 0.
+//
+// No `toString` here on purpose: the keys stay literal, so every release the
+// teardown attempts is a tag-guarded no-op and nothing else.
 use std::collections::HashMap;
 
 fn main() : i32 {

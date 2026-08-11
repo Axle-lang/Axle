@@ -4,7 +4,6 @@
 // `Exception` base, codegen's `new Foo(args)` lowering skips the user
 // ctor body (Validator's `Console::println("ctor start")` is never
 // observed; `new Validator(-5)` returns immediately with exit 0).
-// Tracked in `.claude/roadmap/remaining.md`.
 //
 // A `throw` from inside a constructor body is caught by the enclosing
 // `try { new Foo(...) } catch e : X` clause: the `new` lowering invokes

@@ -5,8 +5,7 @@
 // variable is rejected: proving a `let`-bound array constant would need
 // sema to track invalidation on reassignment, which it deliberately does
 // not do for arrays (see `vector_shuffle_index_not_const`). This is the
-// "shuffle-via-variable" gap tracked in
-// `.claude/roadmap/remaining.md` §0.05.
+// "shuffle-via-variable" gap, still open.
 
 fn main() : i32 {
     let v : i32x4 = i32x4.splat(0);

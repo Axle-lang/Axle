@@ -36,6 +36,18 @@
 //!   the loaded pointer, with no `inttoptr` provenance round trip.
 //! - [`assume_utility_ir`] — an `llvm.assume` reaches only the call whose
 //!   callee tests the parameter, read off the pre-`run_passes` module.
+//! - [`container_acquire_ir`] — the per-call-site container element
+//!   acquisition, asserted by *counting* the emitted clones: zero on a
+//!   producer argument (handed over), exactly one on a surviving name.
+//! - [`string_temp_release_ir`] — an owned `string` that nothing binds, and one
+//!   handed to a stdlib method that only reads it, both still get their
+//!   `axle_string_free`; the leak they guard is invisible in an exit code.
+//! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
+//!   entries, and a pointer key declines; a layout decision computes the same
+//!   answers either way, so it is read off the instance's field list.
+//! - [`return_summary_tail_ir`] — a function's return summary covers **both**
+//!   return carriers; the pair fails in opposite directions without it, and the
+//!   unsound half is invisible to the run corpus.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -82,6 +94,15 @@ mod bounds_redundancy_ir;
 #[path = "integration/relational_bound_ir.rs"]
 mod relational_bound_ir;
 
+#[path = "integration/relational_growfactor_ir.rs"]
+mod relational_growfactor_ir;
+
+#[path = "integration/malloc_count_guard_ir.rs"]
+mod malloc_count_guard_ir;
+
+#[path = "integration/return_summary_tail_ir.rs"]
+mod return_summary_tail_ir;
+
 #[path = "integration/interproc_fault_ir.rs"]
 mod interproc_fault_ir;
 
@@ -123,3 +144,12 @@ mod owned_string_elems_ir;
 
 #[path = "integration/param_retention_ir.rs"]
 mod param_retention_ir;
+
+#[path = "integration/container_acquire_ir.rs"]
+mod container_acquire_ir;
+
+#[path = "integration/string_temp_release_ir.rs"]
+mod string_temp_release_ir;
+
+#[path = "integration/fused_entries_ir.rs"]
+mod fused_entries_ir;

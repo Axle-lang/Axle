@@ -23,14 +23,19 @@
 
 # Read `file:line:content` lines on stdin (e.g. raw `grep -rn` output) and
 # echo those that are production: not a test file (`tests.rs`, `*_tests.rs`,
-# anything under a `src/tests/` dir) and before the file's inline test-module
-# boundary. The boundary is probed lazily — once per distinct flagged file,
-# cached across the consecutive hits `grep -r` groups per file — so a clean
-# stream forks the probe zero times. Callers that need a non-standard grep
-# (case-insensitive, two merged patterns, a multi-file `-l` pass) pipe their
-# own `grep` output through this.
+# anything under a `src/tests/` dir) and outside every inline test **region**
+# (`test_region_lines`). The regions are probed lazily — once per distinct
+# flagged file, cached across the consecutive hits `grep -r` groups per file —
+# so a clean stream forks the probe zero times. Callers that need a
+# non-standard grep (case-insensitive, two merged patterns, a multi-file `-l`
+# pass) pipe their own `grep` output through this.
+#
+# Regions, not one boundary: a `#[cfg(test)] mod test_override { … }` in the
+# middle of a file is legitimate and the production code resumes below it, so
+# "everything after the first test module" misses that production code and no
+# amount of reading the marker more carefully recovers it.
 filter_production_hits() {
-    local last_file="" last_boundary=0 file after line content
+    local last_file="" regions="" file after line content
     while IFS= read -r hit; do
         file=${hit%%:*}
         after=${hit#*:}
@@ -40,13 +45,27 @@ filter_production_hits() {
             */tests.rs | *_tests.rs | */src/tests/*) continue ;;
         esac
         if [[ "$file" != "$last_file" ]]; then
-            last_boundary=$(test_boundary_line "$file")
+            regions=$(test_region_lines "$file")
             last_file=$file
         fi
-        if ((line < last_boundary)); then
+        if ! line_in_regions "$line" "$regions"; then
             printf '%s:%s:%s\n' "$file" "$line" "$content"
         fi
     done
+}
+
+# `line_in_regions <line> <regions>` — true when <line> falls inside one of the
+# `start end` pairs in <regions> (newline-separated, possibly empty).
+line_in_regions() {
+    local line="$1" regions="$2" start end
+    [[ -z "$regions" ]] && return 1
+    while read -r start end; do
+        [[ -z "$start" ]] && continue
+        if ((line >= start && line <= end)); then
+            return 0
+        fi
+    done <<<"$regions"
+    return 1
 }
 
 # Echo `file:line:content` for every `*.rs` production line under the given

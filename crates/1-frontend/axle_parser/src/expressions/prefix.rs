@@ -145,7 +145,7 @@ impl Parser {
 
     /// Parse `await expr` — block until the future resolves. Also
     /// recognises the `await all <expr>` sugar (join every future in
-    /// `<expr>`, see `.claude/docs/concurrency/join-all.md`): `all` is a
+    /// `<expr>`): `all` is a
     /// **contextual** keyword, never reserved, recognised only right after
     /// `await` when it is itself followed by a token that can start an
     /// expression. The one theoretical collision — a bare `Future`

@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// Handing an owned `string` to a stdlib method that only reads it leaves the
+// buffer the caller's, so the caller must still release it.
+//
+// `m.getOrDefault(k, -1)` looks its key up and stores nothing. The retention
+// analysis proves that by walking the callee's body — and `getOrDefault` is a
+// **carried** stdlib body, which it used to skip wholesale, computing no facts
+// for any parameter. An absent fact reads as "retained", so the caller dropped
+// its release and leaked one key per call: 32 988 Ko of
+// RSS over 1 000 000 lookups against a 1 800 Ko floor.
+//
+// The complementary direction is what the exit code guards here. If the analysis
+// were instead wrong the *other* way about a method that does store its key, the
+// caller would free a payload the map still holds — so the sum below is read back
+// out of the map through keys built after the release would have happened.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    let i : i64 = 0;
+    while (i < 500) {
+        m.put(I64::toString(i), i);
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    let outer : i64 = 0;
+    while (outer < 2000) {
+        let j : i64 = 0;
+        while (j < 500) {
+            let k : string = I64::toString(j);
+            total = total + m.getOrDefault(k, -1);
+            j = j + 1;
+        }
+        outer = outer + 1;
+    }
+    // 2000 × sum(0..499)
+    if (total != 249500000) { return 1; }
+    if (m.size() != 500) { return 2; }
+    return 0;
+}

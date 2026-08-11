@@ -29,6 +29,7 @@ mod cmp3;
 mod hash;
 mod print;
 mod sortkey;
+mod string_clone;
 mod strings;
 
 pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
@@ -58,7 +59,7 @@ pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
 /// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
 /// through `id_for` rather than misrouting a raw index. The `; N` length
 /// is compiler-checked: a new row that forgets to bump it reddens here.
-fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 18] {
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 19] {
     [
         (fn_name::PRINT, lower_print),
         (fn_name::PRINTLN, lower_println),
@@ -74,6 +75,7 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 18] {
         (fn_name::POPCNT_I64, bits::lower_popcnt_i64),
         (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
         (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
+        (fn_name::STRING_CLONE, string_clone::lower_string_clone),
         (fn_name::BITREVERSE_I64, bits::lower_bitreverse_i64),
         (fn_name::BSWAP_I64, bits::lower_bswap_i64),
         (fn_name::ROTL_I64, bits::lower_rotl_i64),

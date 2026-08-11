@@ -279,7 +279,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 /// size and reddens this test, forcing the author to bump both the schema
 /// version and the snapshot below. It is a **partial** guard (a same-size
 /// field reorder/retype slips through); the complete fix is to stop
-/// embedding `HirFunction` wholesale — see `.claude/roadmap/README.md`.
+/// embedding `HirFunction` wholesale.
 #[test]
 fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     use axle_hir::stdlib_metadata::{
@@ -349,7 +349,18 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      `message` is physical field 0 — and the throw path reads it with a
     //      bare load. `HirClassExport` grows from 288 to 296: its twelve
     //      24-byte fields left no tail padding for the new byte.
-    const PINNED_SCHEMA_VERSION: u32 = 27;
+    // v28: `returns_borrowed_field` added to `HirFunctionExport` — whether the
+    //      method's body hands back a field of its own receiver. The consumer
+    //      sees stdlib and runtime methods bodiless, so it classified a `string`
+    //      result by signature alone (`is_native` + returns `String` ⇒ a shim's
+    //      fresh buffer). That reading frees `Exception::getMessage`'s result,
+    //      which is the exception's own `message` field — a glibc abort. One byte
+    //      appended to a function entry, so every export after it in a module
+    //      shifts and a v27 blob must be rejected rather than read one position
+    //      out. The size below does not move: the new byte lands in
+    //      `HirFunctionExport`'s existing tail padding — which is exactly why the
+    //      snapshot cannot be the only gate and the version is pinned separately.
+    const PINNED_SCHEMA_VERSION: u32 = 28;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

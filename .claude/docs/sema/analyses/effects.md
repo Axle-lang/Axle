@@ -220,6 +220,74 @@ Marks every `AxleString` value returned by a `#[axle_native]` shim (or by a `ret
 
 The analysis is the symmetric counterpart of the [`memory/runtime/destructors.md`](../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 
+### Which callee is trusted with a borrowed buffer
+
+The flag survives a call only when the callee is known not to keep the pointer.
+`facts.rs` answers that per kind of callee: a builtin by the `BUILTINS` effect
+table, a callee with **no body** by its declared signature, and a callee **with**
+a body by walking it (`param_capture::captured_params_with`). A carried stdlib
+body is walked like any other — the distinction that keeps this sound is between
+*walking* a body and *inferring from a stamp*: inferring "non-retaining" from the
+absence of `ContainerMove::Consumes` would be a false proof, because only element
+parameters are ever stamped, while a walk sees a `self.s = param` wherever it is
+written. Skipping carried bodies instead left an empty row, which reads as
+"retaining" for every parameter and leaked one buffer per call at every stdlib
+accessor.
+
+Which way it errs: a wrong "non-retaining" frees a pointer the callee still holds,
+so every unproven case — a native shim declared `own`, an async callee, an
+unresolvable target — stays retaining and leaks instead.
+
+### What counts as escaping
+
+A candidate is also dropped when its pointer reaches a longer-lived location: a
+non-local lvalue, an aggregate initialiser, **or an allocation's constructor
+arguments**. That last one is not an aggregate in the HIR — `StackAlloc` /
+`HeapAlloc` / `SharedAlloc` / `ArenaAlloc` carry the ctor's `args`, and a
+constructor exists to store them, so the object outlives the statement. Missing
+it made `throw IllegalArgumentException("check: " + message)` free the
+concatenation on the way out, and the handler read a released buffer.
+
+### The signature-only case, and its one exception
+
+For a callee with no body the *result* is classified by signature: an `is_native`
+function returning `String` hands back a fresh malloc'd buffer. That is right for
+a shim and wrong for a stdlib method whose Axle body was compiled into
+`stdlib.bc` / `runtime.bc` — `Exception::getMessage` returns `self.message`, and
+freeing it frees the exception's own field. The build that *did* see the body
+stamps `HirFunctionExport::returns_borrowed_field`
+(`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
+`HirProgram::stdlib_opaque_string_returns`, and `string_facts::native_string_fns`
+excludes those ids. A member of that set is treated as no producer at all, so an
+Axle-bodied method that really allocates its result leaks it rather than crashing.
+
+That exclusion is only worth the number of places the predicate is written.
+The producer question is two id sets read together, and a consumer that rebuilds
+them inline gets one of them subtly wrong — `hir_passes::container_acquire` did,
+and `m.put(e.getMessage(), v)` then handed the container the exception's own
+`message` field, which both freed (exit 127, silent on Windows). So the pair is
+`string_facts::OwnedStringProducers`, built once, and there is no loose `filter`
+left to copy: `ffi_string_ownership` and `container_acquire` both go through it.
+Locked by `string_facts`' own unit pair and by
+`compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
+which aborts without the exclusion.
+
+### `hir_passes/materialize_temps` — the binding this pass needs
+
+An owned buffer with no binding has nothing to flag. `materialize_temps` hoists
+each nested `string` producer into `let __strtmpN = …`, descending every
+**eagerly evaluated** operand — enumerated by `walk_hir_expr_mut`, with a
+hand-written exhaustive `defers_evaluation` naming only the forms whose operands
+may not run (short-circuit, `??`, ternary, match arms, lambda / async bodies). The
+polarity matters: the earlier whitelist of eager shapes omitted arithmetic, so
+`acc + I64::toString(j).length` was never bound and never freed. Two positions are
+deliberately left in place — a statement's root value and an **assignment's
+right-hand side**, both of which land in a place of their own; binding the latter
+also erased the shape `ffi_string_ownership::array_elems` matches on. The pass
+skips `carried_body` functions for the same reason `drop_insertion` does: a temp
+minted there would be freed on top of the cleanup the carried body already
+carries.
+
 ## See also
 
 - [`tail-call-inline.md`](tail-call-inline.md) — inline_decision consumes purity

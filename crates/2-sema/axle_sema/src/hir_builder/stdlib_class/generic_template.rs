@@ -120,8 +120,9 @@ pub(super) fn synthesise_generic_template_fn(
 /// user `TypeId`, is *not* surfaced by any later analysis and silently
 /// reads the wrong class layout. This is only reached on metadata drift
 /// (a sibling stdlib class renamed/removed); `synthesize` covers the
-/// nominal case. Hardening this into a noisy failure on an unresolved
-/// name is tracked in `.claude/roadmap/README.md`.
+/// nominal case. Hardening this into a noisy failure on an unresolved name is
+/// open work: it needs a diagnostic, since the silent path is reached only by a
+/// stdlib edit that renames a sibling class.
 fn build_type_map(
     ctx: &mut LowerCtx,
     class_name: &str,

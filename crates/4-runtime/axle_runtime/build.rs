@@ -14,6 +14,7 @@
 //! collection `axle_codegen` folds into a user module as
 //! `available_externally` so these hot leaves inline at their call sites.
 
+use axle_hir::query::borrowed_return::returns_receiver_field;
 use std::fs;
 use std::path::PathBuf;
 
@@ -523,6 +524,10 @@ fn emit_metadata(
                 // Runtime exports are native FFI shims — no carried body.
                 generic_body: None,
                 generic_body_refs: None,
+                // `lang.axle` is where `Exception::getMessage` lives: an Axle
+                // body the consumer receives bodiless. Stamp it here, the only
+                // place the body exists.
+                returns_borrowed_field: returns_receiver_field(f),
             })
             .collect();
 

@@ -56,11 +56,13 @@
 //! *more*, never invalidate a first-tour seed; the euler-class kernels this
 //! targets converge in one.
 
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::range;
+use crate::hir_analyses::return_summary;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
-    HirProgram, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+    HirReturnBound, ParamId,
 };
 use axle_sema_kernel::interval::Interval;
 use std::collections::HashMap;
@@ -69,25 +71,125 @@ use std::collections::HashMap;
 /// the resulting internal non-negativity marks into
 /// [`HirProgram::nonneg_values`]. A no-op for a non-binary / stdlib-blob
 /// compilation, or a program with no stampable parameter.
+/// How many times the seeding is repeated. Each tour carries the fact one call
+/// **hop** further, so this is a bound on call-chain depth, not on convergence:
+/// the loop stops as soon as a tour adds nothing.
+///
+/// Eight is chosen against the shape that motivated raising it from one — a
+/// helper reached through a few layers of orchestration
+/// (`main → concoct → brew → stir` is three) — and against the cost, which is one
+/// extra `range` interpretation of the *newly seeded* functions per tour and
+/// nothing at all once the fixpoint is reached.
+const MAX_SEED_TOURS: usize = 8;
+
+/// Seed parameters from their call sites, repeatedly.
+///
+/// # Why more than one tour
+///
+/// A seed is computed from the callers' proven intervals, so a parameter can only
+/// be proven once its *caller's* parameter has been. One tour therefore reaches
+/// exactly one hop from a proven argument: with
+/// `main → concoct → brew → stir` threading a `keyspace`, only `concoct` was
+/// seeded, and `brew` and `stir` kept a signed `%` with its divisor-zero and
+/// `INT_MIN / -1` guards — for a value that never leaves `[0, 50_000]`.
+///
+/// Repeating is monotone-safe, which is what makes it a loop rather than a
+/// redesign: a seed is applied **only on proof**, `nonneg_values` only ever
+/// grows, and a later tour can therefore add seeds but never invalidate an
+/// earlier one. Termination is by that growth (bounded by the node count), and
+/// [`MAX_SEED_TOURS`] bounds the work rather than the correctness.
 pub(crate) fn run(program: &mut HirProgram) {
     if program.is_stdlib_build || !is_final_binary(program) {
         return;
     }
-    let seeds = compute_param_seeds(program);
-    if seeds.is_empty() {
-        return;
-    }
-    // Compute the seeds fully (an immutable borrow) before touching bodies, so
-    // the per-function re-interpretation can take `&mut` on each function in
-    // turn. Node-ids are program-globally unique, so unioning the per-function
-    // marks is a flat merge.
-    let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
-    for (fid, param_seeds) in &seeds {
-        if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds.clone()));
+    // The call graph does not change across tours, so the completeness answer is
+    // computed once and re-read.
+    let enumerated = EnumeratedCalls::build(program);
+    for _ in 0..MAX_SEED_TOURS {
+        let seeds = compute_param_seeds(program, &enumerated);
+        let returns = program.fn_return_bounds.clone();
+        if seeds.is_empty() && returns.is_empty() {
+            // Nothing to seed and nothing to consume: a later tour would recompute
+            // the same emptiness.
+            return;
+        }
+        // Compute the seeds fully (an immutable borrow) before touching bodies,
+        // so the per-function re-interpretation can take `&mut` on each function
+        // in turn. Node-ids are program-globally unique, so unioning the
+        // per-function marks is a flat merge.
+        let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
+        for fid in bodies_to_reinterpret(program, &seeds, &returns) {
+            let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
+            if let Some(f) = program.functions.get_mut(fid.0 as usize) {
+                new_marks
+                    .extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
+            }
+        }
+        // A tour that discovers nothing new is the fixpoint: every later tour
+        // would recompute the same seeds from the same facts.
+        let before = program.nonneg_values.len();
+        program.nonneg_values.extend(new_marks);
+        let summaries_before = program.fn_return_bounds.len();
+        return_summary::publish(program);
+        // The fixpoint is a tour that adds neither a mark nor a summary; either one
+        // alone can unlock the other on the next tour, so both are tested.
+        if program.nonneg_values.len() == before
+            && program.fn_return_bounds.len() == summaries_before
+        {
+            return;
         }
     }
-    program.nonneg_values.extend(new_marks);
+}
+
+/// Which bodies this tour re-interprets: the ones with a parameter seed, plus the
+/// ones that **call** a summarised function.
+///
+/// The second half is the point, not an optimisation. A summary is consumed at the
+/// call site, and the caller need not have a seed of its own — `main` never does
+/// (its callers are outside the program, so it is excluded from seeding), and
+/// `main` is where a driver loop threading `s = mix(s)` usually lives. Restricting
+/// the walk to seeded functions left exactly that case out.
+///
+/// A body with neither is skipped: re-interpreting it would reproduce what the
+/// intraprocedural `range` pass already recorded.
+fn bodies_to_reinterpret(
+    program: &HirProgram,
+    seeds: &HashMap<FunctionId, HashMap<ParamId, Interval>>,
+    returns: &HashMap<FunctionId, HirReturnBound>,
+) -> Vec<FunctionId> {
+    program
+        .functions
+        .iter()
+        .filter(|f| seeds.contains_key(&f.id) || calls_a_summarised_fn(&f.body, returns))
+        .map(|f| f.id)
+        .collect()
+}
+
+/// `true` when `body` calls a function that carries a return summary.
+fn calls_a_summarised_fn(
+    body: &axle_hir::HirBlock,
+    returns: &HashMap<FunctionId, HirReturnBound>,
+) -> bool {
+    struct W<'a> {
+        returns: &'a HashMap<FunctionId, HirReturnBound>,
+        found: bool,
+    }
+    impl HirVisit for W<'_> {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if let HirCallTarget::Function(fid) = &c.target {
+                    self.found |= self.returns.contains_key(fid);
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut w = W {
+        returns,
+        found: false,
+    };
+    walk_hir_block(&mut w, body);
+    w.found
 }
 
 /// `true` when this compilation produces a final binary — it carries a
@@ -101,15 +203,18 @@ fn is_final_binary(program: &HirProgram) -> bool {
         .any(|f| f.is_program_entry() && !f.is_native)
 }
 
-/// For each stampable free function, the seed interval of each integer
-/// parameter proven non-negative at **every** visible call site. A parameter
-/// with even one unproven site is absent; a function with no stampable
-/// parameter is absent.
-fn compute_param_seeds(program: &HirProgram) -> HashMap<FunctionId, HashMap<ParamId, Interval>> {
+/// For each function whose callers are all enumerable, the seed interval of each
+/// integer parameter proven non-negative at **every** call site. A parameter with
+/// even one unproven site is absent; a function with no seeded parameter is
+/// absent.
+fn compute_param_seeds(
+    program: &HirProgram,
+    enumerated: &EnumeratedCalls,
+) -> HashMap<FunctionId, HashMap<ParamId, Interval>> {
     let sites = collect_call_sites(program);
     let mut out: HashMap<FunctionId, HashMap<ParamId, Interval>> = HashMap::new();
     for f in &program.functions {
-        if !is_stampable(program, f) {
+        if !is_stampable(enumerated, f) {
             continue;
         }
         let calls = match sites.get(&f.id) {
@@ -137,17 +242,15 @@ fn compute_param_seeds(program: &HirProgram) -> HashMap<FunctionId, HashMap<Para
 
 /// Whether `f`'s parameters may be seeded — the full visibility / shape gate
 /// from the module soundness note.
-fn is_stampable(program: &HirProgram, f: &HirFunction) -> bool {
-    matches!(f.kind, HirFunctionKind::Free)
-        && !f.is_native
-        && !f.is_async
-        && f.async_frame.is_none()
-        && f.link_name.is_none()
-        && f.type_params.is_empty()
-        && !f.carried_body
-        && !f.is_template_body
-        && !f.is_program_entry()
-        && !program.address_taken.contains(&f.id)
+fn is_stampable(calls: &EnumeratedCalls, f: &HirFunction) -> bool {
+    // A method is stampable like a free function. What the seed needs is not the
+    // callee's *shape* but the guarantee that every caller is one the collector
+    // below saw, and that is what `EnumeratedCalls` answers — for a method it
+    // additionally rules out an override and a trait slot, the two edges a search
+    // for `(class, method)` cannot find. Without this a container's own grow
+    // helper, the place where an allocation count or a probe bound actually
+    // lives, was never seeded because it is spelled as a method.
+    calls.complete(f.id)
 }
 
 /// The join of argument `idx`'s proven interval across every call in `calls`,
@@ -167,9 +270,14 @@ fn joined_arg_interval(calls: &[Vec<Option<Interval>>], idx: usize) -> Option<In
 }
 
 /// Per direct-call target, one row per call site listing each positional
-/// argument's proven non-negative interval (`None` when unproven). Only
-/// `Call(Function)` targets are recorded — the direct free-function edge whose
-/// arguments align 1:1 with the callee's parameters.
+/// argument's proven non-negative interval (`None` when unproven).
+///
+/// Two target shapes are recorded, both because their arguments align 1:1 with
+/// the callee's parameters: `Call(Function)` — the direct free-function edge — and
+/// `Call(Method)`, where the receiver is `args[0]` exactly as `self` is
+/// `params[0]`. Nothing else is: a trait-dispatched or indirect call names no
+/// single callee, and a target reached that way is refused by the completeness
+/// oracle anyway, so a missing row cannot turn into an unsound seed.
 fn collect_call_sites(program: &HirProgram) -> HashMap<FunctionId, Vec<Vec<Option<Interval>>>> {
     let mut collector = SiteCollector {
         program,
@@ -177,8 +285,13 @@ fn collect_call_sites(program: &HirProgram) -> HashMap<FunctionId, Vec<Vec<Optio
     };
     // The block walker descends into every statement expression, so a call
     // nested anywhere in a body is seen.
+    // Lambdas live outside `functions` and carry call sites too — missing one
+    // would call an incomplete set complete.
     for f in &program.functions {
         walk_hir_block(&mut collector, &f.body);
+    }
+    for l in &program.lambdas {
+        walk_hir_block(&mut collector, &l.body);
     }
     collector.sites
 }
@@ -188,16 +301,30 @@ struct SiteCollector<'a> {
     sites: HashMap<FunctionId, Vec<Vec<Option<Interval>>>>,
 }
 
+impl SiteCollector<'_> {
+    /// The single callee a target names, or `None` for a dispatch that names
+    /// several (or none).
+    fn direct_callee(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        match target {
+            HirCallTarget::Function(fid) => Some(*fid),
+            HirCallTarget::Method { class, method } => {
+                self.program.resolve_method(*class, *method).map(|f| f.id)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl HirVisit for SiteCollector<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(call) = &expr.kind {
-            if let HirCallTarget::Function(fid) = &call.target {
+            if let Some(fid) = self.direct_callee(&call.target) {
                 let facts: Vec<Option<Interval>> = call
                     .args
                     .iter()
                     .map(|a| arg_nonneg_interval(self.program, a))
                     .collect();
-                self.sites.entry(*fid).or_default().push(facts);
+                self.sites.entry(fid).or_default().push(facts);
             }
         }
         walk_hir_expr(self, expr);
@@ -300,7 +427,7 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(main_calling(1, int_lit(600, 42)));
         p.push_function(free_fn_one_i64_param(1, "helper"));
-        let seeds = compute_param_seeds(&p);
+        let seeds = compute_param_seeds(&p, &EnumeratedCalls::build(&p));
         let helper = seeds
             .get(&FunctionId::new(1))
             .expect("helper's param must be seeded from its one non-negative site");
@@ -317,7 +444,7 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(main_calling(1, int_lit(600, -7)));
         p.push_function(free_fn_one_i64_param(1, "helper"));
-        let seeds = compute_param_seeds(&p);
+        let seeds = compute_param_seeds(&p, &EnumeratedCalls::build(&p));
         assert!(
             !seeds.contains_key(&FunctionId::new(1)),
             "a negative argument must not seed the parameter"
@@ -333,7 +460,7 @@ mod tests {
         p.push_function(main_calling(1, int_lit(600, 42)));
         p.push_function(free_fn_one_i64_param(1, "helper"));
         p.address_taken.insert(FunctionId::new(1));
-        let seeds = compute_param_seeds(&p);
+        let seeds = compute_param_seeds(&p, &EnumeratedCalls::build(&p));
         assert!(
             !seeds.contains_key(&FunctionId::new(1)),
             "an address-taken function must not be seeded"
@@ -355,7 +482,7 @@ mod tests {
             ..Default::default()
         });
         p.push_function(free_fn_one_i64_param(1, "helper"));
-        let seeds = compute_param_seeds(&p);
+        let seeds = compute_param_seeds(&p, &EnumeratedCalls::build(&p));
         assert!(!seeds.contains_key(&FunctionId::new(1)));
     }
 
@@ -402,7 +529,7 @@ mod tests {
             ..Default::default()
         });
         p.push_function(free_fn_one_i64_param(1, "helper"));
-        let seeds = compute_param_seeds(&p);
+        let seeds = compute_param_seeds(&p, &EnumeratedCalls::build(&p));
         assert_eq!(
             seeds
                 .get(&FunctionId::new(1))

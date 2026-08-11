@@ -16,7 +16,10 @@
 //!   `LowerCtx`. New code should consume the typed sub-tables
 //!   directly.
 
+mod signatures;
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
+pub(crate) use signatures::resolve_user_type_in;
+pub(crate) use signatures::{NamingCache, SignatureTable};
 use std::collections::{HashMap, HashSet};
 
 /// One record in a type's field layout.
@@ -74,6 +77,21 @@ struct NameMaps {
     globals_by_name: HashMap<String, (GlobalId, HirType)>,
     /// Mirror of `types_by_name`'s value set for O(1) `contains_local_type_id`.
     type_ids: HashSet<TypeId>,
+}
+
+/// Whether a generic instantiation counts as declared in the unit being
+/// compiled — the input to the `private` / `protected` field-access rule.
+///
+/// A named type rather than a `bool`, because `insert(name, id, true)` at the
+/// call site says nothing about which way `true` runs (CONV-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstanceLocality {
+    /// The template is a user declaration in this unit: its instantiation's
+    /// private fields are reachable, as the template's are.
+    DeclaredHere,
+    /// The template came from the stdlib (synthesised on `use`): its private
+    /// fields stay private, whatever the instantiation.
+    FromStdlib,
 }
 
 /// Phase-1 output: maps every top-level *name* to its identifier.
@@ -203,6 +221,35 @@ impl IdTable {
         m.type_ids.insert(id);
     }
 
+    /// Insert `name → id` for a **generic instantiation's pretty name**
+    /// (`HashMap<i64, i64>`), so a nested occurrence of that application
+    /// resolves by name.
+    ///
+    /// `type_ids` means "declared in *this* unit" and is what grants `private` /
+    /// `protected` field access ([`Self::contains_local_type_id`]). Both
+    /// extremes are wrong for an instantiation: registering every one makes
+    /// `m.mask = …` on a stdlib `HashMap` legal (caught by
+    /// `compile_fail/classes/private_field_stdlib_container_write.axle`), and
+    /// registering none makes a user's own `struct Pair<A, B>` refuse `p.k`.
+    ///
+    /// The caller decides, because the distinction is not visible here: a stdlib
+    /// class is *synthesised into* the using unit on `use`, so its template sits
+    /// in `type_ids` exactly like a user declaration. What separates them is
+    /// `HirProgram::stdlib_classes`.
+    pub(crate) fn insert_instance_type_name(
+        &mut self,
+        name: String,
+        id: TypeId,
+        locality: InstanceLocality,
+    ) {
+        self.assert_unfrozen(&format!("insert_instance_type_name({:?})", name));
+        let m = self.writable();
+        m.types_by_name.insert(name, id);
+        if matches!(locality, InstanceLocality::DeclaredHere) {
+            m.type_ids.insert(id);
+        }
+    }
+
     /// Insert `name → id` and return `true` when the name was
     /// already taken. Symmetric with [`Self::try_insert_function`].
     pub(crate) fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
@@ -323,125 +370,6 @@ pub(crate) enum ConflictKind {
     Type,
     Global,
     Import,
-}
-
-/// Phase-2 output: shape information for every type and function
-/// reachable in the program.
-///
-/// Filled incrementally as `passes::lower_declarations` walks each
-/// declaration, and consumed by the expression-level type checks
-/// in `hir_builder/expr/`.
-#[derive(Default)]
-pub(crate) struct SignatureTable {
-    /// Field layout for every struct / class TypeId. The entry's
-    /// position in the Vec is its HIR `Field.index`.
-    pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
-    /// Method table for every class TypeId. Maps method name to
-    /// the list of `(MethodId, FunctionId)` overloads — multiple
-    /// entries when the class has overloaded methods (e.g.
-    /// `Console::println(string)` and `Console::println(i32)`).
-    /// The `MethodId` is the position in the class's method list;
-    /// the `FunctionId` is where the body lives on
-    /// `HirProgram.functions`.
-    pub method_tables: HashMap<TypeId, HashMap<String, Vec<MethodEntry>>>,
-    /// TypeIds that correspond to `class` declarations (as opposed
-    /// to `struct`). Used by `resolve_type` to emit
-    /// `HeapOwned(User(id))` instead of bare `User(id)` for named
-    /// class types — classes are always reference types in Axle.
-    pub class_type_ids: HashSet<TypeId>,
-    /// Per-class declaration-order map : the i-th entry is the
-    /// `FunctionId` reserved by `preregister_ids` for the i-th
-    /// `ClassMember::Method` in source order. Consumed by
-    /// `lower_decls::on_class` to write each overload's body to
-    /// its own slot — the IdTable's `class::method` key can only
-    /// hold one fid, so it collapses overloads onto the last
-    /// declared. Without this side table, `Hasher.hash(i64)` and
-    /// `Hasher.hash(i32)` both bodied into the same slot and
-    /// every dispatch routed to whichever overload won the
-    /// IdTable race.
-    pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
-}
-
-impl SignatureTable {
-    /// Pair every `ClassMember::Method` of `decl`, in source order, with
-    /// the `FunctionId` `preregister_ids` reserved for it (the i-th method
-    /// member ↦ `class_method_decl_fids[id][i]`). Both the metadata and
-    /// body class walks consume this single iterator, so the positional
-    /// `(method, fid)` matching lives in one place; a `None` fid (more
-    /// method members than reserved slots) is a pre-pass bug the caller
-    /// turns into `pre_pass_missing`. Non-method members are filtered out.
-    pub(crate) fn class_methods_with_fids<'d>(
-        &self,
-        id: TypeId,
-        decl: &'d axle_ast::declaration::ClassDecl,
-    ) -> impl Iterator<Item = (&'d axle_ast::declaration::FunctionDecl, Option<FunctionId>)> {
-        // Snapshot the reserved fids into an owned `Vec` so the returned
-        // iterator borrows only `decl` (the method references), not `self`
-        // — letting the caller hold `&mut ctx` while consuming it.
-        let fids: Vec<FunctionId> = self
-            .class_method_decl_fids
-            .get(&id)
-            .cloned()
-            .unwrap_or_default();
-        decl.members
-            .iter()
-            .filter_map(|m| match m {
-                axle_ast::declaration::ClassMember::Method(fd) => Some(fd),
-                _ => None,
-            })
-            .enumerate()
-            .map(move |(i, fd)| (fd, fids.get(i).copied()))
-    }
-
-    /// The overload list registered for `method` on `class`, or
-    /// `None` when the class declares no method of that name. Callers
-    /// walk the inheritance chain via [`axle_hir::HirProgram::base_chain`]
-    /// and query each class in turn instead of indexing the nested
-    /// maps inline.
-    pub(crate) fn method_overloads(&self, class: TypeId, method: &str) -> Option<&[MethodEntry]> {
-        self.method_tables
-            .get(&class)?
-            .get(method)
-            .map(Vec::as_slice)
-    }
-}
-
-/// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
-/// (phase 2) — kept so existing call sites that reach
-/// `ctx.naming.<field>` continue to compile. New code should consume
-/// `&IdTable` or `&SignatureTable` directly.
-#[derive(Default)]
-pub(crate) struct NamingCache {
-    pub ids: IdTable,
-    pub sigs: SignatureTable,
-}
-
-impl NamingCache {
-    /// Resolve a named user type to its `HirType`, auto-wrapping
-    /// classes (vs structs) in `HeapOwned` because Axle classes are
-    /// reference types. Returns `None` when the name is unregistered
-    /// — callers decide whether to emit `E0014` or fall back to
-    /// `HirType::Error`.
-    pub(crate) fn resolve_user_type(&self, name: &str) -> Option<HirType> {
-        resolve_user_type_in(&self.ids, &self.sigs, name)
-    }
-}
-
-/// Free-function version of [`NamingCache::resolve_user_type`] for
-/// call sites that hold the sub-tables borrowed separately
-/// (e.g. `types::ResolveCtx`).
-pub(crate) fn resolve_user_type_in(
-    ids: &IdTable,
-    sigs: &SignatureTable,
-    name: &str,
-) -> Option<HirType> {
-    ids.lookup_type(name).map(|id| {
-        if sigs.class_type_ids.contains(&id) {
-            HirType::HeapOwned(Box::new(HirType::User(id)))
-        } else {
-            HirType::User(id)
-        }
-    })
 }
 
 #[cfg(test)]

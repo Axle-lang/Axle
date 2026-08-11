@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A container acquires its own reference to every element it stores and never
+// takes the caller's. A `string` has no refcount to share, so the acquisition
+// is a copy — and it is made at the **call site**:
+// `hir_passes::container_acquire` rewrites `m.put(s, 1)` into
+// `m.put(__string_clone(s), 1)` because `s` survives the call. The callee's
+// store is a plain move of a payload nobody else names.
+//
+// So `m.put(s, 1)` leaves `s` the caller's, and the read below is correct.
+//
+// A move-in cannot reach the same place. A callee handed a key from an aliased
+// place — an array slot, a field — can neither free the displaced key nor keep
+// it, because it cannot know what the caller still holds; the safe behaviour is
+// to drop it, which leaks. The acquisition copy removes
+// the question instead of answering it.
+//
+// Two things are asserted, and each fails a different way if the clone is
+// missing. The caller's reads (`length` / `byteAt`) would read a buffer the map
+// now owns — and `s`'s own scope-exit release would then double-free it,
+// SIGSEGV → exit None. The lookup reads the map's *stored* bytes through string
+// equality, so a clone that aliased or truncated its source shows up as a
+// missing key rather than as a number nobody checks.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i32> = new HashMap<string, i32>();
+    // A concatenation, never a literal, so this is a real heap buffer with a
+    // real scope-exit release rather than a static one `axle_string_free`
+    // no-ops on.
+    let s : string = "k_" + "x";
+    m.put(s, 1);
+
+    // Still the caller's string.
+    if (s.length != 3) { return 1; }
+    if (s.byteAt(0) != 107) { return 2; }
+
+    // And the map's own copy is intact and equal.
+    if (!m.containsKey(s)) { return 3; }
+    if (m.getOrDefault(s, 0) != 1) { return 4; }
+    if (m.size() != 1) { return 5; }
+    return 0;
+}

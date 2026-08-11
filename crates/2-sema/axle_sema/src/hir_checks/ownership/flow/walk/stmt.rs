@@ -12,9 +12,8 @@ use axle_hir::{HirStmt, HirStmtKind};
 ///
 /// Match is **exhaustive by construction** — adding a new
 /// `HirStmtKind` variant must trigger a compile error here so the
-/// invariant doc'd in `.claude/docs/sema/checks/ownership.md` ("every
-/// HIR walker rides `HirVisit`; no hand-rolled match cascades") stays
-/// load-bearing.
+/// invariant stays load-bearing: every HIR walker rides `HirVisit`, and no
+/// hand-rolled match cascade decides what to skip.
 /// The minimal-tracker policy is **read-only on bindings**: any
 /// statement variant that doesn't write a `BindingState` keeps the
 /// shape `=> {}` with a justification grouped at the bottom. If a

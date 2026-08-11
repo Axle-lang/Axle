@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0501
+// An owned **class** element is still acquired by a move, and this is the last
+// path where that is so — which is exactly why it needs a guard of its own.
+//
+// The acquisition operation follows the element type: a `Shared<U>` element is
+// acquired with a `RefcountInc`, a `string` by copying its payload
+// (`compile_pass/ownership/*_clones_its_string_*`), and a plain class by a
+// move — a class has no payload-copy operation to call, so the container takes
+// the caller's instance and `ContainerMove::Consumes` makes a later read
+// E0501.
+//
+// Without this sample, `Acquire::Move` and the `ContainerMove::Consumes` stamp
+// would have no end-to-end guard at all: the four container samples that used to
+// cover them are now `compile_pass` halves of the copy rule.
+use std::collections::ArrayList;
+
+class Point {
+    pub x : i64;
+
+    fn new(mut self, x : i64) {
+        self.x = x;
+    }
+}
+
+fn main() : i32 {
+    let l : ArrayList<Point> = new ArrayList<Point>();
+    let p : Point = new Point(3);
+    l.add(p);
+    // `p` was moved into the list above — this read is E0501.
+    return p.x as i32;
+}

@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// The other half of the acquisition rule: when the argument is a **producer**
+// with no name, its buffer is handed over and nothing is copied.
+//
+// `container_acquire` inserts a `__string_clone` only when the argument's source
+// survives the call. `I64::toString(i)` is a fresh buffer no binding holds, so
+// the container takes it directly — one allocation per stored key instead of
+// two, and no transient copy to free.
+//
+// Both failure directions are runtime-visible here, which is why this is a
+// sample and not only an IR guard:
+//
+// * **cloning anyway** costs an allocation and a free per put — invisible in the
+//   exit code, so `container_acquire_ir.rs` counts the emitted calls instead;
+// * **handing over a buffer that was *not* dying** would let the map free a
+//   payload the caller still holds. The loop below re-reads every key it stored
+//   through a *separately built* probe buffer, so a payload freed under the map
+//   answers with a wrong value or crashes rather than passing quietly.
+//
+// 200 maps × 500 keys, each map dropped at the end of its iteration, so the
+// per-slot teardown runs 100 000 times over payloads the container owns alone.
+//
+// The probe array is built once, outside the loops, and looked up by slot, so the
+// lookup allocates nothing per iteration: this sample's claim is about the
+// handover, and it must not rest on a shape whose own allocations it does not
+// account for.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    // Probe buffers, distinct from every payload the maps will own.
+    let probe : string[] = malloc<string>(500);
+    let p : i64 = 0;
+    while (p < 500) {
+        probe[p] = I64::toString(p);
+        p = p + 1;
+    }
+
+    let outer : i64 = 0;
+    let total : i64 = 0;
+    while (outer < 200) {
+        let m : HashMap<string, i64> = new HashMap<string, i64>();
+        let i : i64 = 0;
+        while (i < 500) {
+            // Producer argument: handed over, never copied.
+            m.put(I64::toString(i), i);
+            i = i + 1;
+        }
+        if (m.size() != 500) { return 1; }
+
+        // Read every stored key back, through a buffer the map does not own, so
+        // this compares the *stored* payload's bytes rather than a pointer.
+        let j : i64 = 0;
+        while (j < 500) {
+            let v : i64 = m.getOrDefault(probe[j], -1);
+            if (v != j) { return 2; }
+            total = total + v;
+            j = j + 1;
+        }
+        outer = outer + 1;
+    }
+    // 200 × sum(0..499) = 200 × 124750
+    if (total != 24950000) { return 3; }
+    return 0;
+}

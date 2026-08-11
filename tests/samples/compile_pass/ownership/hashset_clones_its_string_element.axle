@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// The third container on the same rule, and the reason it needs its own half is
+// the **stamp**, not the stores. The acquisition is decided at the call site from
+// `ContainerMove::Consumes`, and that stamp is placed per instantiated mutator:
+// a recognition keyed on `HashMap`'s backing-field shape and not on `HashSet`'s
+// would leave `add`'s parameter unstamped, no clone would be inserted, and the
+// set would take the caller's buffer. This half is what makes the rule
+// per-element-type rather than per-container.
+//
+// `contains` compares the stored element against `s`, so the set's own copy must
+// be intact and equal — an assertion on the copy's bytes, not merely on the
+// caller's binding surviving.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let hs : HashSet<string> = new HashSet<string>();
+    let s : string = "m_" + "x";
+    hs.add(s);
+
+    // Still the caller's string.
+    if (s.length != 3) { return 1; }
+    if (s.byteAt(0) != 109) { return 2; }
+
+    if (hs.size() != 1) { return 3; }
+    if (!hs.contains(s)) { return 4; }
+
+    // Adding an equal value again must not grow the set, and must leave both
+    // the caller's string and the set's stored copy alive: the duplicate copy
+    // this acquisition makes is the set's to discard, with nothing shared.
+    let again : string = "m_" + "x";
+    hs.add(again);
+    if (hs.size() != 1) { return 5; }
+    if (again.length != 3) { return 6; }
+    if (!hs.contains(s)) { return 7; }
+    return 0;
+}

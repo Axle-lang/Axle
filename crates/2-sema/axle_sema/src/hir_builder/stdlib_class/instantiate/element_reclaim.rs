@@ -1,6 +1,23 @@
 //! The reclaim half of element-ownership instantiation: insert a per-slot drop
-//! before an element store that overwrites an owned slot, and mark the stored
-//! parameter as consumed.
+//! before an element store that overwrites an owned slot, and settle **how the
+//! container acquires** the element that store hands it.
+//!
+//! A container acquires its own reference to every element it keeps and never
+//! takes the caller's. The acquisition operation follows the element type:
+//!
+//! | element | acquisition |
+//! |---|---|
+//! | `Shared<U>` | a `RefcountInc` (`element_ownership::insert_element_incs`) |
+//! | `string` / owned class / `Weak<U>` | a move — the source binding is consumed |
+//!
+//! **A move is sound here only because the caller guarantees sole ownership.**
+//! The callee cannot know whether the caller's source was aliased — that is the
+//! question two attempts died on. `hir_passes::container_acquire` answers it
+//! upstream: at every call site whose parameter is stamped
+//! `ContainerMove::Consumes`, it clones the argument when its source survives
+//! the call and leaves a dying temporary bare. So the payload reaching this
+//! store has no other owner, which is what makes both the store *and* the
+//! per-slot free of the displaced element unambiguous.
 //!
 //! Split from [`crate::hir_builder::stdlib_class::instantiate::element_ownership`], which keeps the *recognition* (which
 //! backing fields own strings, which callees are internal helpers) and the
@@ -13,6 +30,19 @@ use axle_hir::{
     HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
 };
 use std::collections::HashSet;
+
+/// How the container takes hold of the element a `self.<arr>[i] = <param>`
+/// store hands it. A named pair rather than a `bool`, so the answer reads at
+/// the site (CONV-015).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Acquire {
+    /// The source is moved in: its binding is consumed, so a later user read
+    /// fires E0501 and the caller emits no release of its own.
+    Move,
+    /// Already acquired by `element_ownership::insert_element_incs`' inc; the
+    /// caller keeps its own reference and nothing is owed here.
+    CoOwned,
+}
 
 /// Insert a [`HirStmtKind::ReclaimSlot`] before every co-own / move-in element
 /// store that needs a per-slot drop, and stamp `container_move = Consumes` on
@@ -67,10 +97,12 @@ impl ReclaimWalker<'_> {
     /// buffer-to-buffer move, a non-parameter value).
     ///
     /// - `Shared<U>` element → `Some(RefcountDec)` (dec the displaced co-owner
-    ///   on overwrite), **not** consumed: `insert_element_incs` inc'd the source.
+    ///   on overwrite), [`Acquire::CoOwned`]: `insert_element_incs` inc'd the source.
     /// - owned `string` element (in a stamped generic backing) →
-    ///   `Some(FreeString)`, consumed: the source moved its sole ownership
-    ///   into the slot.
+    ///   `Some(FreeString)`, [`Acquire::Move`]: the container takes the payload
+    ///   the caller handed it, and frees the displaced one. Sole ownership is
+    ///   the caller's guarantee (`container_acquire`), not an assumption made
+    ///   here.
     /// - owned-class element (`HeapOwned<User(_)>`) → **no** reclaim, consumed:
     ///   the source pointer moves into the slot; no per-slot free (a plain class
     ///   has no dtor, so a reclaim `free` would be unmatched). The consume stamp
@@ -84,7 +116,7 @@ impl ReclaimWalker<'_> {
         &self,
         target: &HirLValue,
         value: &HirExpr,
-    ) -> Option<(Option<ArrayElementCleanup>, bool)> {
+    ) -> Option<(Option<ArrayElementCleanup>, Acquire)> {
         let HirLValue::Index {
             receiver,
             idx: _,
@@ -104,19 +136,26 @@ impl ReclaimWalker<'_> {
                     value.ty.peel_class_id(),
                     Default::default(),
                 )),
-                false,
+                Acquire::CoOwned,
             )),
+            // The container **takes** the string it is handed and frees the
+            // displaced one per slot. That is only sound because the *caller*
+            // guarantees sole ownership: `hir_passes::container_acquire` clones
+            // the argument at the call site whenever its source survives the
+            // call, and leaves a dying temporary bare. So by the time the store
+            // runs, nothing else can hold this payload — the aliasing question
+            // the callee could never answer has been answered upstream.
             HirType::String if self.receiver_is_owned_string_field(receiver) => {
-                Some((Some(ArrayElementCleanup::FreeString), true))
+                Some((Some(ArrayElementCleanup::FreeString), Acquire::Move))
             }
             HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
-                Some((None, true))
+                Some((None, Acquire::Move))
             }
             // Weak has no `WeakInc`, so the store MOVES the source into the slot
             // (consumed) and the displaced slot's weak is `WeakDec`'d — never a
             // strong dtor/free. The consume stops the source's scope-exit
             // `WeakDec` from double-dec'ing the one weak reference (see doc).
-            HirType::HeapWeak(_) => Some((Some(ArrayElementCleanup::WeakDec), true)),
+            HirType::HeapWeak(_) => Some((Some(ArrayElementCleanup::WeakDec), Acquire::Move)),
             _ => None,
         }
     }
@@ -187,10 +226,10 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if let Some((cleanup, consumes)) = self.store_disposition(&a.target, &a.value) {
+                if let Some((cleanup, acquire)) = self.store_disposition(&a.target, &a.value) {
                     // A cleanup drops the displaced element before the store; a
-                    // consume-only disposition (owned-class move-in) carries
-                    // none. The consume stamp is independent of the reclaim.
+                    // move-only disposition (owned-class) carries none. The
+                    // acquisition is independent of the reclaim.
                     if let Some(cleanup) = cleanup {
                         if let Some(reclaim) =
                             self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
@@ -198,10 +237,13 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
                             out.push(reclaim);
                         }
                     }
-                    if consumes {
-                        if let HirExprKind::Param(pid) = a.value.kind {
-                            self.marks.push(pid.0);
+                    match acquire {
+                        Acquire::Move => {
+                            if let HirExprKind::Param(pid) = a.value.kind {
+                                self.marks.push(pid.0);
+                            }
                         }
+                        Acquire::CoOwned => {}
                     }
                 }
             }

@@ -30,7 +30,9 @@ mod malloc_array;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
-pub(in crate::hir_codegen) use array_size::{array_total_bytes, emit_checked_total_bytes};
+pub(in crate::hir_codegen) use array_size::{
+    array_total_bytes, emit_checked_total_bytes, ArraySize,
+};
 pub(super) use field::{field, safe_field};
 pub(in crate::hir_codegen) use index::cached_struct_field_gep;
 pub(super) use index::{array_len, compute_index_gep, index, stamped_array_len, IndexAccess};

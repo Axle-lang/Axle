@@ -15,8 +15,8 @@
 // garbage. For an `i32` that is a wrong value; for a field of pointer type the
 // same hole turns an uninitialised read into `free(garbage)`.
 //
-// Tracked in `.claude/roadmap/remaining.md` §2 ("A constructor that throws
-// mid-body can leave fields unwritten with no memset behind them"). Kept out of
+// A constructor that throws mid-body can leave fields unwritten with no memset
+// behind them. Kept out of
 // `compile_pass/` because the fix — treating a field write whose value can throw
 // as not-yet-written for the fields that follow it, or keeping the zero-init
 // whenever `may_throw` holds on the constructor — has not landed.

@@ -1,15 +1,19 @@
 // EXPECTED_EXIT: 0
-// `HashMap<string, V>.put` takes ownership of its key, and the map's
-// destructor is what frees it.
+// A `HashMap<string, V>` key survives the death of the pool it came from,
+// because the map holds a copy of its own: `put` acquires its element with a
+// `__string_clone`, never by taking the caller's buffer.
 //
-// This pins the half of the contract that holds. The companion
-// `compile_fail` sample pins the other half: handing the same string to
-// two maps is refused, because two destructors would free it twice.
+// What makes the assertion non-vacuous is that the pool really is torn down: it
+// releases its four payloads at scope exit (`ffi_string_ownership::array_elems`,
+// which clears the array because `put` does not retain its argument). So the keys
+// still answering after the inner scope closes can only be separate allocations.
+// Were the array left un-walked, this program would pass whether the map copied
+// its keys or not — a guard that certifies both answers.
 //
-// Here the key pool dies before the map is read. The keys must still be
-// intact — the map owns them now, so the pool going away cannot take them
-// with it. The churn loop after the scope makes a dangling read likely to
-// show up rather than silently reading intact freed memory.
+// `m.put(pool[0], 10)` also passes a place read straight through, with no named
+// binding to consume — the shape a move-in rule could never make safe, since the
+// callee cannot know whether the slot is aliased. With an acquisition copy the
+// question does not arise.
 //
 // exit 1..2 — a key vanished from the map
 // exit 3..4 — a key is present but its value is wrong (a corrupted probe)

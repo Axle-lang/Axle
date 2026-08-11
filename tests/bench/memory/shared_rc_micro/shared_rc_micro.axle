@@ -18,7 +18,7 @@
 // `axle_sema::hir_analyses::thread_locality` proves the class thread-local:
 // every retain / release lowers to a plain load/add-or-sub/store instead of
 // an `atomicrmw`, and the last-strong drop skips the `fence(Acquire)`
-// (see `.claude/docs/memory/tiers/shared-refcount.md`). The C++ sibling
+// The C++ sibling
 // hand-rolls a non-atomic intrusive count and Rust uses `Rc<T>`, its own
 // non-atomic shared pointer, so all three measure the identical thing:
 // non-atomic retain/release churn under a genuine per-step allocation.

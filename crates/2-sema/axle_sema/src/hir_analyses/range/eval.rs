@@ -12,21 +12,26 @@
 //! away but never re-introduce one, so an index already proven at lowering
 //! is left untouched.
 //!
+//! Walking an assignment *target*, and the shared rule that decides an index's
+//! bounds check, are [`super::place`]: this file answers what an expression's
+//! value is.
+//!
 //! The two positions that carry a proven interval — a call argument and a
 //! `Div` / `Mod` operand — write it on the node too, through [`super::carry`].
 //! Every `>= 0` / index-fits verdict is the single reader's
 //! (`hir_analyses::nonneg_facts`): it refuses the ⊥ that a guard contradicting
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
-use crate::hir_analyses::nonneg_facts::{interval_fits_index, interval_proves_nonneg, SRC_RANGE};
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::carry;
-use crate::hir_analyses::range::env::{env_get, env_set, join_env, receiver_static_len, Env};
+use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
+use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
 use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range, nonneg_div_bound};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
-    ArithOp, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, HirExpr, HirExprKind, HirLValue,
-    IncDecOp, UnaryOp,
+    ArithOp, BitOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
+    UnaryOp,
 };
 use axle_sema_kernel::interval::Interval;
 
@@ -270,8 +275,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::Call(c) => {
-            carry::call_args(ctx, env, c, stamp);
-            Interval::top()
+            let int_args = carry::call_args(ctx, env, c, stamp);
+            match c.target {
+                HirCallTarget::Function(fid) => ctx.return_range(fid, &int_args),
+                _ => Interval::top(),
+            }
         }
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &mut a.args {
@@ -286,7 +294,16 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             Interval::top()
         }
         HirExprKind::MallocArray(m) => {
-            eval(ctx, env, &mut m.count, stamp);
+            let count = eval(ctx, env, &mut m.count, stamp);
+            // The element count is a *role* a consumer asks about, like a
+            // division operand or a call argument, and a role reaches
+            // `nonneg_values` only if it is recorded here — an absent entry reads
+            // as "unproven" to `malloc_check_downgrade`, never as "not asked".
+            // The whole interval travels, not just the sign: discharging the
+            // size-overflow trap needs the upper bound.
+            if stamp && m.count.ty.is_integer() && interval_proves_nonneg(count, SRC_RANGE) {
+                ctx.mark_nonneg(m.count.id, count);
+            }
             Interval::top()
         }
         HirExprKind::ArrayRepeat { value, count, .. } => {
@@ -407,52 +424,14 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
     }
 }
 
-/// Descend an assignment target: stamp nested index write sites and apply
-/// any embedded write in a `Field` / `Index` / `Deref` receiver path.
-pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, stamp: bool) {
-    match lv {
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
-        HirLValue::Field { receiver, .. } => {
-            eval(ctx, env, receiver, stamp);
-        }
-        HirLValue::Index {
-            receiver,
-            idx,
-            check,
-            ..
-        } => {
-            eval(ctx, env, receiver, stamp);
-            let idx_iv = eval(ctx, env, idx, stamp);
-            if stamp {
-                maybe_elide(ctx, receiver, idx_iv, check);
-            }
-        }
-        HirLValue::Deref(inner) => {
-            eval(ctx, env, inner, stamp);
-        }
-    }
-}
-
-/// Elide the bounds check when `idx` is provably contained in `[0, N)` of
-/// the receiver's static length `N`. Only ever writes `Elided` (never
-/// `Checked`) — a missed proof leaves the conservative default in place.
-/// Discharged as the obligation it is, off `idx` deposited into the single
-/// reader: an empty `idx` sits inside every `[0, N)` as a lattice reading, and a
-/// write unguarded on that reading is not a trade this can take.
-fn maybe_elide(ctx: &RangeCtx, receiver: &HirExpr, idx: Interval, check: &mut BoundsCheckPolicy) {
-    if let Some(n) = receiver_static_len(ctx, receiver) {
-        if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
-            *check = BoundsCheckPolicy::Elided;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir::{
+        BoundsCheckPolicy, HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness,
+    };
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default(), Default::default())
