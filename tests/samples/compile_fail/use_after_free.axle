@@ -4,8 +4,8 @@
 // The flow-sensitive ownership tracker catches
 // `free(x); ...; use(x);` shapes and fires E0506.
 //
-// `free` requires a pointer-like operand (E0001 otherwise — see
-// `.claude/docs/limitations.md` L16), so the test uses a class
+// `free` requires a pointer-like operand (E0001 otherwise), so the test uses a
+// class
 // instance to exercise the ownership tracker rather than the
 // type check.
 

@@ -6,14 +6,16 @@
 // rather than the pooled handle, so the map is handed 1 000 distinct keys of
 // equal content and must keep exactly one.
 //
-// **The 999 displaced allocations leak, by design** (`remaining.md`
-// §A.0.-2). `put` owns the key it is handed and its duplicate path neither
-// stores nor releases it — and it *cannot* release it: the caller's source
-// may be an array slot that still holds the same pointer, which the
-// binding-level ownership transfer does not see. Two fixes for that leak
-// were written and both produced a use-after-free on exactly that shape, so
-// leaking is the safe behaviour and this sample pins the half that must hold
-// regardless: the entry that survives is intact.
+// **The 999 displaced allocations are freed, and that is the property under
+// test.** The map owns every key it stores — a concatenation is handed over
+// bare, since nothing else names it — so the duplicate path stores the new key
+// and the element reclaim releases the one it displaces. RSS is flat: 1 500 Ko
+// at 1 000 iterations and 1 536 Ko at 200 000.
+//
+// Which reclaim fires on which pointer is what the reads below catch. Freeing
+// the *stored* key instead of the displaced one leaves the surviving entry
+// pointing at released memory, so `m.get(key)` answers null or a wrong value
+// rather than failing quietly.
 
 use std::collections::HashMap;
 use std::collections::HashSet;

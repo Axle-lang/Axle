@@ -193,6 +193,13 @@ impl SemanticError {
     );
 
     def_error!(
+        generic_struct_forwarded_params(name: &str) = E0001,
+        "struct `{name}` cannot be instantiated with another generic's type \
+         parameters — a value type needs its concrete layout here",
+        hint = "instantiate it with concrete types, or hold it behind a class"
+    );
+
+    def_error!(
         generic_arity_mismatch(name: &str, expected: usize, found: usize) = E0001,
         "class `{name}` expects {expected} type argument(s), got {found}",
         hint = "supply {expected} type argument(s) inside `<...>`"

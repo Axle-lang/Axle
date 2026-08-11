@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// The control half of `string_array_local_elements_freed.axle`, on the boundary
+// that still exists: a local `string[]` one of whose elements is handed to a
+// **genuine retainer** — a method that parks it in a field it owns.
+//
+// A container is not such a retainer: `put` / `add` acquire a `__string_clone`
+// of the element, so an array whose elements reach a `HashMap` keeps releasing
+// its own (that is `string_array_freed_even_when_elements_reach_a_map.axle`). A
+// user method that writes `self.s = v` genuinely takes the pointer, with no
+// acquisition and no annotation to declare it — so the array must **not** walk
+// its slots, or the field's payload is freed twice and the second free lands on
+// memory the object is still reading.
+//
+// What that costs is stated plainly: the three elements nobody kept leak. The
+// disqualifier is deny-by-default per array, not per slot, so one retained
+// element withdraws the walk from all of them. Leaking is the direction this
+// errs in on purpose — the other direction is a double free the run corpus
+// reports as a crash.
+class Keeper {
+    pub s : string;
+
+    fn new(mut self) {
+        self.s = "";
+    }
+
+    fn keep(mut self, v : string) : void {
+        self.s = v;
+    }
+}
+
+fn main() : i32 {
+    let k : Keeper = new Keeper();
+    let arr : string[] = malloc<string>(4);
+    let i : i64 = 0;
+    while (i < 4) {
+        arr[i] = I64::toString(i + 100);
+        i = i + 1;
+    }
+
+    // Exactly one element is retained, and nothing displaces it afterwards, so
+    // the field holds that payload to the end of the program.
+    k.keep(arr[2]);
+
+    // Both readers must still see intact bytes: the field's, and a slot the
+    // array itself still holds.
+    if (k.s.length != 3) { return 1; }
+    if (k.s.byteAt(2) != 50) { return 2; }
+    if (arr[0].length != 3) { return 3; }
+    if (arr[3].length != 3) { return 4; }
+    return 0;
+}

@@ -115,12 +115,16 @@ class ArrayList<T> {
             self.__growTo(self.cap * 2);
         }
         // A direct container store — NOT `setUnchecked` — even though the grow
-        // proves the slot in bounds: the reclaim rewrite keys the element
-        // move-in (`ContainerMove::Consumes` on `value`, so `add(s)` takes
-        // ownership of an owning `s`) on this `self.data[i] = value` shape. A
-        // `setUnchecked` call would drop that stamp and leak / double-free an
-        // `ArrayList<string>` element (guarded by
-        // compile_fail/ownership/use_after_add_into_arraylist.axle).
+        // proves the slot in bounds: the element **acquisition** is keyed on
+        // this `self.data[i] = value` shape. That is where the list takes hold
+        // of what it stores: a `string` element becomes a `__string_clone` of
+        // the payload, a `Shared<U>` gets a `RefcountInc`, an owned class is
+        // moved in and `value` stamped consumed. A `setUnchecked` call would
+        // hide the store behind another frame and lose all three — an
+        // `ArrayList<string>` would hold the caller's buffer and free it from
+        // its own destructor. Guarded by
+        // compile_pass/ownership/arraylist_clones_its_string_element.axle and
+        // compile_fail/ownership/use_after_add_owned_class_element.axle.
         self.data[self.len] = value;
         self.len = self.len + 1;
         return true;

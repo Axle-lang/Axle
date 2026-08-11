@@ -191,6 +191,16 @@ impl<'a> SemaPipeline<'a> {
         timed(self.prof, "returns-owned-string", 1, || {
             analysis::returns_owned_string::compute(&mut self.ctx.program)
         });
+        // Decide, at each container-mutator call site, whether the `string`
+        // argument's buffer can be handed over or must be copied. Must precede
+        // `materialize-temps`: that pass binds nested temporaries to names, and
+        // after it a fresh producer and a surviving name are both a `Local` —
+        // the distinction this decision rests on is gone. Runs on the stamped
+        // HIR, so instantiation (which marks the consuming parameters) is
+        // already behind us.
+        timed(self.prof, "container-acquire", 1, || {
+            transforms::container_acquire::run(&mut self.ctx.program)
+        });
         // Hoist nested owned-string temporaries into named bindings
         // before the cleanup passes run, so the FFI-string ownership
         // analysis frees them instead of leaking the temporary. Pure

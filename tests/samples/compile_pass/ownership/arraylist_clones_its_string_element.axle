@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// The acquisition rule is a property of the element type, not of one
+// collection: `ArrayList<string>.add(s)` copies its element for the same reason
+// `HashMap<string, V>.put` copies its key — a `string` carries no refcount, so a
+// copy is the only reference the list can hold of its own.
+//
+// One decision point (`container_acquire`, reading the stamp one walker
+// (`element_reclaim::ReclaimWalker`) put there) covers the same
+// `self.<arr>[i] = <param>` store in all three containers, which is why this
+// half is worth pinning separately: a rewrite keyed on the map's backing field
+// name rather than on the store shape would pass `hashmap_clones_its_string_key`
+// and leave the list moving its element in.
+//
+// `contains` compares the *stored* element against `s`, so the list's own copy
+// has to be intact and equal for this to reach exit 0 — an assertion on the
+// copy's bytes, not merely on the caller's binding surviving.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<string> = new ArrayList<string>();
+    let s : string = "e_" + "x";
+    l.add(s);
+
+    // Still the caller's string; a list that took it would leave this read on a
+    // buffer the list frees at teardown, and `s`'s own release would double-free.
+    if (s.length != 3) { return 1; }
+    if (s.byteAt(0) != 101) { return 2; }
+
+    if (l.size() != 1) { return 3; }
+    if (!l.contains(s)) { return 4; }
+    return 0;
+}

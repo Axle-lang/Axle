@@ -36,6 +36,9 @@
 //!   the loaded pointer, with no `inttoptr` provenance round trip.
 //! - [`assume_utility_ir`] — an `llvm.assume` reaches only the call whose
 //!   callee tests the parameter, read off the pre-`run_passes` module.
+//! - [`container_acquire_ir`] — the per-call-site container element
+//!   acquisition, asserted by *counting* the emitted clones: zero on a
+//!   producer argument (handed over), exactly one on a surviving name.
 //! - [`string_temp_release_ir`] — an owned `string` that nothing binds, and one
 //!   handed to a stdlib method that only reads it, both still get their
 //!   `axle_string_free`; the leak they guard is invisible in an exit code.
@@ -126,6 +129,9 @@ mod owned_string_elems_ir;
 
 #[path = "integration/param_retention_ir.rs"]
 mod param_retention_ir;
+
+#[path = "integration/container_acquire_ir.rs"]
+mod container_acquire_ir;
 
 #[path = "integration/string_temp_release_ir.rs"]
 mod string_temp_release_ir;
