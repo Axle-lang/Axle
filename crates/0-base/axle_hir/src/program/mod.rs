@@ -130,6 +130,26 @@ pub struct HirProgram {
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
+    /// Stdlib methods whose declared `string` result carries **no ownership
+    /// proof**: the metadata says the method has an Axle body (not an
+    /// `#[axle_native]` shim), and that body is compiled into
+    /// `stdlib.bc` / `runtime.bc` rather than reconstructed here — so this
+    /// compilation can neither read it nor trust a shim's malloc contract.
+    ///
+    /// The signature-only inference elsewhere (`string_facts::
+    /// native_string_fns`: an `is_native` function returning `String` hands back
+    /// a fresh buffer) is right for a real shim and wrong for such a body.
+    /// `Exception::getMessage`'s body is `return self.message`; treating its
+    /// result as owned makes the caller free the exception's own field —
+    /// **glibc abort**, and only when the result is *bound*, which is why it hid
+    /// behind an in-place comparison for so long.
+    ///
+    /// Which way this runs: a member of this set is treated as **not** an owned
+    /// producer, so an Axle-bodied stdlib method that really does allocate its
+    /// result leaks it rather than crashing. Absence keeps today's inference, so
+    /// no shim is affected. Populated by
+    /// `axle_sema::hir_builder::stdlib_class::native_fn`.
+    pub stdlib_opaque_string_returns: std::collections::HashSet<FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);

@@ -7,6 +7,7 @@
 //! Distinct from [`crate::build`] (which constructs HIR).
 
 pub mod array_fill;
+pub mod borrowed_return;
 pub mod control_flow;
 pub mod indices;
 pub mod local_collect;

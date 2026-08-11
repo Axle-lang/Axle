@@ -955,6 +955,11 @@ fn function_export(
         // the lowered HIR in `build_modules::metadata`.
         generic_body: None,
         generic_body_refs: None,
+        // Prediscovery is AST-shallow and every body is superseded by the
+        // lowered-HIR export in `build_modules::metadata`, which stamps this.
+        // `false` here is the pre-existing signature inference, so a shallow
+        // entry that never reaches a consumer changes nothing.
+        returns_borrowed_field: false,
     }
 }
 

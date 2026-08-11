@@ -155,8 +155,20 @@ pub(super) fn synthesise_native_fn(
             self_abi: method_self_abi(ctx, class_id, export.is_static),
             ..Default::default()
         };
+        let returns_string = matches!(hf.return_type, axle_hir::HirType::String);
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+        // The stub is bodiless either way, so the "an `is_native` `string`
+        // return is a fresh malloc'd buffer" inference cannot be checked here.
+        // The build that *did* see the body says whether it hands back a
+        // receiver field; carry that answer, because the inference is a glibc
+        // abort on such a method (`Exception::getMessage` → the exception's own
+        // `message`). Keying on `!export.is_native` instead would be too wide:
+        // it also demotes genuine Axle-bodied producers like `I64::toString`,
+        // whose result the caller then leaks.
+        if returns_string && export.returns_borrowed_field {
+            ctx.program.stdlib_opaque_string_returns.insert(fid);
+        }
         fid
     })
 }

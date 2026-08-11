@@ -19,11 +19,22 @@ use std::collections::HashSet;
 /// is `String`. Both `ffi_string_ownership` and `returns_owned_string`
 /// read this one build; a divergence (e.g. one gaining a `link_name`
 /// gate) would leak or double-free every native-string binding.
+///
+/// `is_native` alone is not the fact. It means "no body **here**", which covers
+/// both a real `#[axle_native]` shim and a stdlib method whose Axle body was
+/// compiled into `stdlib.bc`. The malloc contract belongs to the first only, so
+/// the second is excluded via
+/// [`HirProgram::stdlib_opaque_string_returns`] — which is where the reason,
+/// and which way the exclusion errs, is written down.
 pub(crate) fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
     program
         .functions
         .iter()
-        .filter(|f| f.is_native && matches!(f.return_type, HirType::String))
+        .filter(|f| {
+            f.is_native
+                && matches!(f.return_type, HirType::String)
+                && !program.stdlib_opaque_string_returns.contains(&f.id)
+        })
         .map(|f| f.id.0)
         .collect()
 }

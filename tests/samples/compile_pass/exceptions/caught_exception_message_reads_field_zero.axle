@@ -9,13 +9,13 @@
 // load and the native `ExceptionPayload` both expect it. A leading tag would
 // shift it by one and the load would return the type tag.
 //
-// `getMessage()`'s result is *borrowed* — it is the exception's own field, not
-// a fresh buffer — so it is compared in place rather than bound to a local.
-// Binding it hits a live defect: a synthesised stdlib method is spelled
-// `is_native` whether it is a Rust shim or an Axle body, and the string
-// ownership analysis reads that spelling as "returns a fresh buffer", so the
-// caller emits a free for a buffer the exception owns. Tracked in
-// `.claude/roadmap/bugs.md` §2.
+// `getMessage()`'s result is *borrowed* — it is the exception's own field, not a
+// fresh buffer — and it is **bound to a local** here on purpose. `is_native`
+// spells a synthesised stdlib method the same whether it is a Rust shim or an
+// Axle body, and reading that spelling as "returns a fresh buffer" makes the
+// caller free the exception's own field: a glibc abort, and only when the result
+// is bound, so comparing it in place would never show it. The bind is what keeps
+// `HirFunctionExport::returns_borrowed_field` load-bearing.
 //
 // EXPECTED_EXIT: 7
 
@@ -27,10 +27,13 @@ fn main() : i32 {
     try {
         boom();
     } catch e : IllegalStateException {
+        // Bound, not compared in place: the release the caller must *not*
+        // emit is attached to the binding, so an unbound read cannot expose it.
+        let m : string = e.getMessage();
         // Both readings name the same slot, so both must equal the thrown
         // text. Comparing them to each other alone would pass on two
         // identically-wrong reads.
-        if (e.getMessage() != "seven") {
+        if (m != "seven") {
             return 1;
         }
         if (e.message != "seven") {
