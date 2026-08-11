@@ -254,7 +254,7 @@ Split across the `range/` submodules:
 
 | Module | Role |
 |---|---|
-| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), and the `nonneg` recording map drained into `HirProgram::nonneg_values` |
+| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` / `receiver_static_len` |
 | `tyrange.rs` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
@@ -354,6 +354,32 @@ common `for i of 0..arr.len { arr[i] }` elision.
 
 ---
 
+## Conditional return summaries
+
+`super::return_summary` publishes, per function, `HirReturnBound { premise,
+result }` — what the return value is proven to be **given** an interval its
+integer parameters stay within. `eval`'s `Call` arm reads it and checks the
+premise against the intervals that site proved; one integer argument outside it
+and the result is ⊤.
+
+Why conditional: an unconditional interval for a mixer is ⊤ and says nothing.
+`(s * 48271) % M` is non-negative only when `s` is (a signed `%` takes the
+dividend's sign) and the product only fits when `s` has a ceiling. The premise
+carries both halves, the callee assumes it, and the caller proves it.
+
+What it unblocks is a **cycle**: `s = mix(s, …)` in a caller's loop feeds the
+argument from the callee's own return, so a `Call` read as ⊤ leaves the local
+unbounded from the second iteration on, the join over the callee's call sites is
+never complete, and its parameter is seeded at no number of tours.
+
+The premise candidates come from the body's own modulus ladder — the same rungs
+this section's widening uses — largest first, capped, with `[0, +inf)` last for a
+body with no modulus. Nothing is published until the body **reproduces** the
+premise (`result ⊑ premise`): that assume-guarantee step is what lets a caller's
+own loop fixpoint carry the bound across an iteration. Recursion needs no special
+case, since a callee with no summary yet reads ⊤ and a cycle's return join is
+therefore ⊤, which is never published.
+
 ## Fixpoint with threshold widening
 
 `run_loop` solves each loop to a fixpoint over the environment, then
@@ -381,7 +407,18 @@ mask re-establishes every iteration** would be thrown away.
 **Threshold widening** (`Interval::widen_thresholds`) fixes that. The
 per-function `widen_thresholds` ladder (collected once in
 `collect_widen_thresholds`) holds, for every `x % C` in the body, the
-landmarks `C-1` / `-(C-1)`, and for every `x & mask`, the value `mask`.
+landmarks `C-1` / `-(C-1)`, for every `x & mask`, the value `mask`, and —
+for every call to a function carrying a conditional return summary
+(`super::return_summary`) — that summary's premise and result endpoints.
+
+That last rung is what spans a **caller/callee** pair. The modulus that
+confines a value often lives in the callee while the loop carrying it
+across iterations lives in the caller, and the caller may have no modulus
+of its own: `drive`'s `s = mix(s, …)` enters the loop inside `mix`'s
+premise and the call returns inside it, but without a rung there the
+widening sends `s` to ∓∞ on the first back edge, the next round's argument
+fails the premise, and the fact is lost for good. The ladder has to cover
+both sides of the call.
 An outward-moving endpoint snaps to the **tightest threshold still
 covering the new value** instead of jumping to ∓∞. So for the classic LCG
 

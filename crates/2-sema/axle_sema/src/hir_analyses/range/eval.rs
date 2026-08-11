@@ -30,7 +30,8 @@ use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
 use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range, nonneg_div_bound};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
-    ArithOp, BitOp, CastKind, CompoundOp, HirExpr, HirExprKind, HirLValue, IncDecOp, UnaryOp,
+    ArithOp, BitOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
+    UnaryOp,
 };
 use axle_sema_kernel::interval::Interval;
 
@@ -274,8 +275,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::Call(c) => {
-            carry::call_args(ctx, env, c, stamp);
-            Interval::top()
+            let int_args = carry::call_args(ctx, env, c, stamp);
+            match c.target {
+                HirCallTarget::Function(fid) => ctx.return_range(fid, &int_args),
+                _ => Interval::top(),
+            }
         }
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &mut a.args {

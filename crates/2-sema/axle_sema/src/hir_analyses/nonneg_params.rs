@@ -58,10 +58,11 @@
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::range;
+use crate::hir_analyses::return_summary;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+    HirReturnBound, ParamId,
 };
 use axle_sema_kernel::interval::Interval;
 use std::collections::HashMap;
@@ -106,7 +107,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     let enumerated = EnumeratedCalls::build(program);
     for _ in 0..MAX_SEED_TOURS {
         let seeds = compute_param_seeds(program, &enumerated);
-        if seeds.is_empty() {
+        let returns = program.fn_return_bounds.clone();
+        if seeds.is_empty() && returns.is_empty() {
+            // Nothing to seed and nothing to consume: a later tour would recompute
+            // the same emptiness.
             return;
         }
         // Compute the seeds fully (an immutable borrow) before touching bodies,
@@ -114,19 +118,78 @@ pub(crate) fn run(program: &mut HirProgram) {
         // in turn. Node-ids are program-globally unique, so unioning the
         // per-function marks is a flat merge.
         let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
-        for (fid, param_seeds) in &seeds {
+        for fid in bodies_to_reinterpret(program, &seeds, &returns) {
+            let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
             if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-                new_marks.extend(range::interpret_with_param_seeds(f, param_seeds.clone()));
+                new_marks
+                    .extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
             }
         }
         // A tour that discovers nothing new is the fixpoint: every later tour
         // would recompute the same seeds from the same facts.
         let before = program.nonneg_values.len();
         program.nonneg_values.extend(new_marks);
-        if program.nonneg_values.len() == before {
+        let summaries_before = program.fn_return_bounds.len();
+        return_summary::publish(program);
+        // The fixpoint is a tour that adds neither a mark nor a summary; either one
+        // alone can unlock the other on the next tour, so both are tested.
+        if program.nonneg_values.len() == before
+            && program.fn_return_bounds.len() == summaries_before
+        {
             return;
         }
     }
+}
+
+/// Which bodies this tour re-interprets: the ones with a parameter seed, plus the
+/// ones that **call** a summarised function.
+///
+/// The second half is the point, not an optimisation. A summary is consumed at the
+/// call site, and the caller need not have a seed of its own — `main` never does
+/// (its callers are outside the program, so it is excluded from seeding), and
+/// `main` is where a driver loop threading `s = mix(s)` usually lives. Restricting
+/// the walk to seeded functions left exactly that case out.
+///
+/// A body with neither is skipped: re-interpreting it would reproduce what the
+/// intraprocedural `range` pass already recorded.
+fn bodies_to_reinterpret(
+    program: &HirProgram,
+    seeds: &HashMap<FunctionId, HashMap<ParamId, Interval>>,
+    returns: &HashMap<FunctionId, HirReturnBound>,
+) -> Vec<FunctionId> {
+    program
+        .functions
+        .iter()
+        .filter(|f| seeds.contains_key(&f.id) || calls_a_summarised_fn(&f.body, returns))
+        .map(|f| f.id)
+        .collect()
+}
+
+/// `true` when `body` calls a function that carries a return summary.
+fn calls_a_summarised_fn(
+    body: &axle_hir::HirBlock,
+    returns: &HashMap<FunctionId, HirReturnBound>,
+) -> bool {
+    struct W<'a> {
+        returns: &'a HashMap<FunctionId, HirReturnBound>,
+        found: bool,
+    }
+    impl HirVisit for W<'_> {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if let HirCallTarget::Function(fid) = &c.target {
+                    self.found |= self.returns.contains_key(fid);
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut w = W {
+        returns,
+        found: false,
+    };
+    walk_hir_block(&mut w, body);
+    w.found
 }
 
 /// `true` when this compilation produces a final binary — it carries a

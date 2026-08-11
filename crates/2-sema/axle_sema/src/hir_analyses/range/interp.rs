@@ -62,7 +62,16 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         }
         HirStmtKind::Return(opt) => {
             if let Some(e) = opt {
-                eval(ctx, &mut env, e, stamp);
+                let iv = eval(ctx, &mut env, e, stamp);
+                // The returned value is a *role* a consumer asks about, like a
+                // division operand or an allocation count, and it reaches the
+                // summary producer only if recorded here. Recorded **unfiltered**,
+                // unlike the non-negativity marks: the producer narrows a premise
+                // candidate against this interval, so a filtered one would leave it
+                // nothing to work with.
+                if stamp && e.ty.is_integer() {
+                    ctx.mark_return(e.id, iv);
+                }
             }
             env
         }
@@ -376,6 +385,8 @@ mod tests {
             widen_thresholds,
             param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
+            ret_ranges: RefCell::new(HashMap::new()),
+            fn_returns: HashMap::new(),
         }
     }
 

@@ -292,6 +292,35 @@ pub struct HirProgram {
     /// [`Self::div_guard_safe`]).
     pub nonneg_values: std::collections::HashMap<HirNodeId, Interval>,
 
+    /// Per function, what its return value is proven to be **given** an interval
+    /// its integer parameters stay within — a conditional summary, the condition
+    /// being part of it.
+    ///
+    /// An unconditional interval would say nothing about the shape this exists
+    /// for. A mixer `s = (s * 48271) % M` returns a value in `[0, M-1]` when its
+    /// seed is in `[0, M-1]`, and **⊤ otherwise**: without an upper bound the
+    /// product overflows, and without a lower one the signed `%` takes the
+    /// dividend's sign. So the premise travels with the result, the callee is
+    /// interpreted under it, and `range` reads the summary only where every
+    /// integer argument is proven inside it — the callee assumes, the caller
+    /// proves.
+    ///
+    /// What it unblocks is a **cycle**: `s = mix(s, …)` in a caller's loop feeds
+    /// the argument from the callee's own return, so a `Call` read as ⊤ leaves the
+    /// caller's local ⊤ from the second iteration on, the join over call sites is
+    /// never complete, and the callee's parameter is never seeded at any number of
+    /// tours.
+    ///
+    /// Recursion needs no special case: a call to a function with no summary yet
+    /// reads ⊤, so a cycle's return join contains ⊤ and is never published. Every
+    /// published interval is therefore derived from ⊤ or from an already-sound
+    /// one, which makes each element of the chain sound by induction and stopping
+    /// early a loss of precision only.
+    ///
+    /// Written by `axle_sema::hir_analyses::nonneg_params`, read by
+    /// `hir_analyses::range` at a `Call` node. An absent entry reads as ⊤.
+    pub fn_return_bounds: std::collections::HashMap<FunctionId, HirReturnBound>,
+
     /// Call-argument nodes whose proven interval codegen must **not**
     /// turn into an `llvm.assume`, because nothing in the callee can
     /// act on it: the parameter the argument feeds is never compared,
@@ -830,4 +859,23 @@ mod tests {
         assert_eq!(id, TypeId::new(0));
         assert!(matches!(p.type_def(id), HirTypeDef::Alias { .. }));
     }
+}
+
+/// One function's conditional return summary: what it returns, and the premise
+/// that makes the answer true.
+///
+/// The premise applies to **every** integer parameter rather than one per
+/// position: the shapes this serves carry a single value of interest (a seed, an
+/// accumulator), and per-parameter premises would have to be matched positionally
+/// at the call site — one more thing to get wrong, for no measured gain.
+///
+/// Both halves are needed to use it. A result without its premise is a claim about
+/// nothing, and `range` refuses the summary unless every integer argument it can
+/// see sits inside `premise`.
+#[derive(Clone, Copy, Debug)]
+pub struct HirReturnBound {
+    /// The interval every integer parameter must be proven within.
+    pub premise: Interval,
+    /// What the return value is then proven within.
+    pub result: Interval,
 }

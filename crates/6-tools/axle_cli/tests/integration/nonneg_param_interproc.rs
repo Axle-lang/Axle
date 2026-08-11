@@ -219,3 +219,40 @@ fn nonneg_param_seed_reaches_a_method_parameter() {
          present, or the `%` was folded away rather than lowered:\n{ir}"
     );
 }
+
+/// A bound survives a **cycle** between a caller's loop and a callee's return.
+///
+/// `drive` threads `s = mix(s, …)`, so the argument is fed by `mix`'s own return.
+/// A `Call` read as ⊤ leaves `s` unbounded from the second iteration on, the join
+/// over `mix`'s call sites is never complete, and `mix`'s parameter is seeded at no
+/// number of tours — raising the tour cap to 64 changes nothing, which is what
+/// makes this a different gap from the hop chain above.
+///
+/// Three pieces have to line up, and each was checked red on its own: without the
+/// summary's consumption at the call site, without the modulus-derived premise
+/// candidate, and without the summary's ceiling in the *caller's* widening ladder,
+/// this sample keeps its signed `srem` in all three cases.
+///
+/// Read on the **raw** module, like its siblings: the `-O0` pipeline inlines the
+/// two levels and folds the divisor, hiding the fact under a transformation
+/// unrelated to it.
+#[test]
+fn nonneg_return_summary_closes_a_caller_callee_cycle() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_return_through_a_call_cycle.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the call cycle");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "the callee's `%` must lower unsigned once its own return bound reaches its \
+         parameter through the caller's loop — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        ir.contains(" urem "),
+        "the assertion above must be non-vacuous: an unsigned remainder has to be \
+         present, or the `%` was folded away rather than lowered:\n{ir}"
+    );
+}

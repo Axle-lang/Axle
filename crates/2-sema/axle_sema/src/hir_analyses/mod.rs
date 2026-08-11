@@ -76,6 +76,7 @@ pub mod trait_vtables;
 pub mod trip_count;
 pub mod zero_init;
 
+mod return_summary;
 mod schedule;
 
 use crate::SemanticError;

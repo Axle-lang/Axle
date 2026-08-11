@@ -112,9 +112,10 @@ pub use pattern::HirPattern;
 pub use program::{
     duplicate_node_ids, ClassFacts, ContainerMove, FpMode, HirAccessor, HirAllocStrategy,
     HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
-    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
-    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirReturnBound,
+    HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck,
+    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
+    WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;

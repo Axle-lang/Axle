@@ -1,20 +1,27 @@
 // The control for `malloc_count_bounded_covered.axle`: nothing bounds the count.
 //
-// The count is a call result with no mask over it, so it could be negative and
-// the `count < 0` guard has to stay. Read against its covered twin, this is what
-// says the downgrade keys on a proof and not on the expression's shape.
+// The count comes out of a native string primitive, so no interval reaches it and
+// the `count < 0` compare plus the checked size arithmetic both have to stay. Read
+// against its covered twin, this is what says the downgrade keys on a proof and
+// not on the expression's shape.
 //
-// `width` recurses on purpose. A control resting on "no analysis carries a bound
-// out of a function" would quietly become a copy of its twin the day one does;
-// recursion is opaque to an interval domain either way, so the pair keeps
-// discriminating.
-fn width(k : i64) : i64 {
-    if (k <= 0) { return 1024; }
-    return width(k - 1);
-}
-
+// **Why a native source and not a recursive helper.** An earlier version used
+//
+// ```axle
+// fn width(k : i64) : i64 { if (k <= 0) { return 1024; } return width(k - 1); }
+// ```
+//
+// on the reasoning that recursion is opaque to an interval domain. It is not
+// opaque *enough*: that function returns 1024 for every input, and the return
+// summary reads it straight off the base case, so the control quietly became a
+// copy of its twin. A native body is refused as a summary by construction — there
+// is no body to interpret — which is a property of the shape rather than a bet on
+// the analysis staying weak.
+//
+// `"@".byteAt(0)` is 64, so the allocation is 65 slots and the sample runs like
+// its twin and exits 0. The difference is in what can be *proven*.
 fn main() : i32 {
-    let n : i64 = width(3);
+    let n : i64 = "@".byteAt(0);
     let a : i64[] = malloc<i64>(n + 1);
     a[0] = 10;
     a[1] = 20;
