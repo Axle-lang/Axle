@@ -100,7 +100,10 @@ The catalogue is organised by concern, not by phase:
 | `E0727`         | SIMD `movemask` on a shape with more than 32 lanes — the per-lane bit mask can't fit an `i32` |
 | `E0719`         | Wrong concurrency verb — `await` on a `Task<T>` (threads are joined) or `.join()` on a `Future<T>` (async machines are awaited) |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
-| `E0721`–`E0726` | Async structural gates — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, `spawn` of an async fn, arena use, async fn without any suspension point |
+| `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
+| `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` of a result type that cannot ride the uniform handle |
+| `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` or live across an `await` (`E0734`) |
+| `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler

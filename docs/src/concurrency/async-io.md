@@ -1,6 +1,6 @@
 ---
 title: "Async I/O"
-description: "Non-blocking network and DNS in Axle: the *Async verbs return a Future<T> you await, with checked errors and a poll(2) / WSAPoll reactor."
+description: "Non-blocking network and DNS in Axle: the *Async verbs return a Future<T> you await, with checked errors and an epoll / kqueue / IOCP reactor."
 tags: ["async", "futures", "io", "networking"]
 ---
 
@@ -13,16 +13,19 @@ regardless of what backs it — `await` the future, handle errors with
 
 Two mechanisms back async I/O under the hood:
 
-- **Reactor I/O** (sockets): the socket is put in non-blocking mode;
-  the event loop watches the fd with `poll(2)` / `WSAPoll` and wakes
-  the coroutine the instant data arrives. **No thread is blocked.**
-- **Offload workers** (DNS, HTTP): the blocking call runs on a
-  dedicated worker thread; the event loop wakes the coroutine when the
-  thread finishes. **One thread per in-flight operation.**
+- **Reactor I/O** (sockets): the socket is put in non-blocking mode and
+  its fd is registered with the OS event queue — epoll on Linux, kqueue
+  on macOS/BSD, IOCP on Windows. The event loop wakes the coroutine the
+  instant that fd is reported ready. **No thread is blocked.**
+- **Offload workers** (DNS, HTTP, and a hostname `connectAsync`): the
+  blocking call is queued to a **fixed pool of 4 worker threads**; the
+  event loop wakes the coroutine when the job publishes its result.
 
 The difference matters for scale: reactor I/O handles thousands of
-simultaneous connections with zero extra threads; offload workers are
-fine for tens or low hundreds of concurrent DNS/HTTP operations.
+simultaneous connections with zero extra threads; offload work runs at
+most 4 blocking operations at a time and queues the rest, so a burst of
+DNS/HTTP calls is serialised behind the pool rather than spawning a
+thread each.
 
 File I/O has no async verb — there is no fd the reactor can watch for a
 regular file, so file work belongs in the **thread world**: hand it to a
@@ -305,46 +308,56 @@ error set on the `async fn` — the caller's `await` will re-throw it.
 
 Non-blocking sockets use the platform's event notification:
 - **Linux/macOS**: `O_NONBLOCK` + `SOCK_NONBLOCK`; connect raises
-  `EINPROGRESS`; the loop calls `poll(2)` watching for writability on
-  the pending connect fd.
-- **Windows**: blocking connect on a worker thread (same `Future<T>`
+  `EINPROGRESS`, and the fd is registered for writability.
+- **Windows**: blocking connect on a pool worker (same `Future<T>`
   semantics from the caller's perspective).
 
-Each round the event loop calls `try_complete` on every pending IO
-operation — a single non-blocking syscall attempt. Only if nothing
-makes progress does it call `poll` / `WSAPoll` to park efficiently
-until a fd is ready.
+The fd is registered with the OS event queue **once, as a oneshot**, keyed
+by the future's handle. A round of the event loop then attempts only the
+handles the kernel actually reported ready — not a rescan of every pending
+operation. An attempt that comes back `WouldBlock` re-arms its oneshot; one
+that completes disarms the registration.
 
-`poll(2)` is the key: it hands the kernel the whole list of fds the
-suspended coroutines are waiting on and sleeps the *one* OS thread until
-**any** of them becomes ready. One syscall watches a thousand sockets;
-the thread burns no CPU while nothing is happening, then wakes and
-resumes exactly the coroutines whose fds fired:
+The event queue is the key: it holds the interest set inside the kernel and
+sleeps the OS thread until **any** registered fd becomes ready, then returns
+just the ready ones. One wait watches a thousand sockets; the thread burns
+no CPU while nothing is happening, then wakes and resumes exactly the
+coroutines whose fds fired:
 
 ```text
-  event loop (single OS thread)                fds the kernel watches
-  ─────────────────────────────                ──────────────────────
-  try_complete each pending op ──► none ready
-  poll([fd₇, fd₉, fd₄, …])  ── sleeps ──►      fd₄ ─ socket, no data yet
+  event loop (one OS thread)                   kernel interest set
+  ──────────────────────────                   ───────────────────
+  attempt the fds reported ready ──► none left
+  wait(timeout)             ── sleeps ──►      fd₄ ─ socket, no data yet
         (thread parked, 0% CPU)                fd₇ ─ socket, no data yet
                                                fd₉ ─ socket ← bytes arrive!
-  kernel returns: fd₉ readable  ◄──────────────┘
+  kernel returns: [handle₉]     ◄──────────────┘
+  attempt handle₉ → complete, disarm fd₉
   resume coroutine C₉ from its saved __state
-  loop again ──► poll([fd₇, fd₄, …])
+  loop again ──► wait(timeout)
 ```
 
+The wait is bounded by the nearest pending timer deadline and, failing
+that, by a 50 ms ceiling — so a timer never oversleeps and a passively-ready
+dependency (a thread join, an offload job) is still re-checked promptly.
+
 Contrast the thread world, where a thousand blocked reads would mean a
-thousand parked OS threads (a thousand stacks). Here it is one thread,
-one `poll`, and a thousand cheap coroutine frames — which is why reactor
+thousand parked OS threads (a thousand stacks). Here it is one thread, one
+kernel wait, and a thousand cheap coroutine frames — which is why reactor
 I/O scales to connection counts the thread world cannot.
+
+Each OS thread that runs coroutines has **its own** event queue and its own
+task table, so two threads driving futures never contend.
 
 ### Offload workers (DNS, HTTP)
 
-A fresh OS thread runs the blocking call and communicates the result
-(success value or exception class + message) back to the event loop
-via the task table. The calling coroutine suspends the instant the
-offload thread is launched and resumes the instant the thread
-finishes. Errors from the worker thread are raised on the consuming
+A bounded pool of **4 persistent worker threads** drains a shared job
+queue; a worker runs the blocking call and publishes the result (success
+value or exception class + message) into the job's slot, which the event
+loop polls. A worker is reused across jobs — it is not one thread per
+operation — so more than 4 concurrent blocking calls simply queue. The
+calling coroutine suspends the instant the job is submitted and resumes
+once the slot is filled. Errors from the worker are raised on the consuming
 thread at the `await`, so `try { await op } catch` works normally.
 
 ---

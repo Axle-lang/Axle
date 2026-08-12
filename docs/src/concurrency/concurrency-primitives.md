@@ -152,6 +152,23 @@ Properties :
 - Block-scoped : no `try { lock.lock(); … } finally { lock.unlock(); }`
   boilerplate.
 
+### The lock-less form shares one global lock
+
+`synchronized { … }` without a parenthesised object also compiles. It has
+no key, so **every** lock-less `synchronized` block in the whole program
+takes the *same* lock — two unrelated critical sections serialise against
+each other:
+
+```axle
+synchronized {          // no key: one process-wide lock
+    counter.incrementAndGet();
+}
+```
+
+Use it only for a genuine "one at a time, program-wide" section. Whenever
+two critical sections protect different state, name the object
+(`synchronized (from) { … }`) so each gets its own lock.
+
 ## `ReentrantLock` — explicit lock object
 
 When you need `tryLock` semantics or want a lock object you can
