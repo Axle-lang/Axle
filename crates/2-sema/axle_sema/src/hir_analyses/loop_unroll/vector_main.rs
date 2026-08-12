@@ -1,15 +1,25 @@
 //! Recognise the vector main loop `hir_passes::auto_vectorize` emits.
 //!
-//! That loop's body is exactly one statement: a `VectorOp::Store` call
-//! writing the vectorised right-hand side. Nothing else in the language
-//! lowers to that shape — a source-level SIMD store is an expression
-//! inside a larger body — so a C-style `for` whose whole body is one
-//! vector store is the rewrite's own output.
+//! The rewrite has two output shapes, and both are a body of exactly one
+//! statement:
+//!
+//! * **element-wise** — a `VectorOp::Store` writing the vectorised right-hand
+//!   side. Nothing else in the language lowers to that: a source-level SIMD
+//!   store is an expression inside a larger body, so a C-style `for` whose whole
+//!   body is one vector store is the rewrite's own output.
+//! * **reduction** — an assignment folding a vector-typed accumulator,
+//!   `vacc = vacc + <vector addend>`. The vector type on the target is what
+//!   makes it unmistakable: a source-level loop cannot name a `Vec` local, since
+//!   the type has no surface spelling outside the SIMD builtins.
+//!
+//! Both need the same thing from the caller, and the reduction needs it more:
+//! its serial chain runs through the accumulator itself, so without several
+//! iterations in flight the loop is one dependent add per vector.
 
-use axle_hir::{HirBlock, HirCallTarget, HirExprKind, HirStmtKind, VectorOp};
+use axle_hir::{HirBlock, HirCallTarget, HirExprKind, HirLValue, HirStmtKind, HirType, VectorOp};
 
-/// `true` when `body` is the single vector store `auto_vectorize` emits
-/// as its main-loop body.
+/// `true` when `body` is one of the two single-statement bodies
+/// `auto_vectorize` emits as its main loop.
 pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
     if body.result.is_some() {
         return false;
@@ -20,16 +30,22 @@ pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
     let HirStmtKind::Expression(e) = &stmt.kind else {
         return false;
     };
-    let HirExprKind::Call(call) = &e.kind else {
-        return false;
-    };
-    matches!(
-        call.target,
-        HirCallTarget::VectorBuiltin {
-            op: VectorOp::Store,
-            ..
+    match &e.kind {
+        HirExprKind::Call(call) => matches!(
+            call.target,
+            HirCallTarget::VectorBuiltin {
+                op: VectorOp::Store,
+                ..
+            }
+        ),
+        // The reduction fold. Keyed on the assignment being *to a vector-typed
+        // local*, not on the shape of what it assigns, so a future addend form
+        // (a different reduce op, a widened lane) is recognised unchanged.
+        HirExprKind::Assign(a) => {
+            matches!(a.target, HirLValue::Local(_)) && matches!(a.value.ty, HirType::Vec { .. })
         }
-    )
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -94,5 +110,67 @@ mod tests {
     #[test]
     fn test_is_vector_main_body_rejects_an_empty_body() {
         assert!(!is_vector_main_body(&body_of(vec![])));
+    }
+
+    /// The reduction fold: `vacc = vacc + <vector addend>`.
+    ///
+    /// Recognising only the element-wise store left this shape without the
+    /// interleave it needs most — its serial chain runs through the accumulator,
+    /// so one dependent vector add per iteration is the whole loop.
+    #[test]
+    fn test_is_vector_main_body_reduction_fold_is_recognised() {
+        let vec_ty = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 8,
+            signed: true,
+        };
+        let acc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            vec_ty.clone(),
+            HirExprKind::Local(axle_hir::LocalId::new(1)),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            vec_ty,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Local(axle_hir::LocalId::new(1)),
+                value: Box::new(acc),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+            Span::dummy(),
+        );
+        assert!(is_vector_main_body(&body));
+    }
+
+    /// The control: a scalar accumulator fold is an ordinary loop body and must
+    /// not be boosted. The vector type on the assigned value is the whole
+    /// discriminator — without it, every `acc = acc + x` loop in the language
+    /// would claim the interleave.
+    #[test]
+    fn test_is_vector_main_body_scalar_fold_is_not_recognised() {
+        let acc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(axle_hir::LocalId::new(1)),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Local(axle_hir::LocalId::new(1)),
+                value: Box::new(acc),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+            Span::dummy(),
+        );
+        assert!(!is_vector_main_body(&body));
     }
 }
