@@ -19,11 +19,8 @@
 //! Which way it errs: towards a **larger** count, so towards fewer `Hint`
 //! stamps. A cycle or an unresolved call contributes nothing.
 
-use axle_common::limits::INLINE_ALWAYS_STMT_THRESHOLD;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_sema_kernel::dataflow::transitive::accumulate_transitive;
 use std::collections::{HashMap, HashSet};
 
@@ -40,50 +37,17 @@ pub(super) fn expanded_sizes(
     let fns = &program.functions;
     let index_of: HashMap<FunctionId, usize> =
         fns.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
-    let own: Vec<usize> = fns.iter().map(|f| own_size(&f.body)).collect();
+    let own: Vec<usize> = fns.iter().map(|f| f.body.stmt_count()).collect();
     let succ: Vec<Vec<usize>> = fns
         .iter()
         .map(|f| direct_callees(program, f, &index_of))
         .collect();
 
     let totals = accumulate_transitive(&own, &succ, |i, _| match fns.get(i) {
-        Some(f) => folds_into_caller(f, recursive),
+        Some(f) => super::inline_decision::folds_into_caller(f, recursive),
         None => false,
     });
     fns.iter().map(|f| f.id).zip(totals).collect()
-}
-
-/// `true` when `f`'s body lands in every caller — the `Always` tier of
-/// [`super::inline_decision::decide`], asked of a callee.
-///
-/// Mirrored rather than called, because the decision asks about the function
-/// under judgement while this asks whether one callee's body arrives in one
-/// caller. Both read the body's own count, so this answer does not depend on the
-/// accumulation it feeds: the traversal sums, it does not iterate to a fixpoint.
-fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>) -> bool {
-    if f.is_native || f.is_async || f.uses_arena || recursive.contains(&f.id) {
-        return false;
-    }
-    own_size(&f.body) <= INLINE_ALWAYS_STMT_THRESHOLD
-}
-
-/// A body's own statements, at every nesting depth. Rides `HirVisit` so a new
-/// `HirStmtKind` is counted automatically (CONV-028).
-fn own_size(body: &HirBlock) -> usize {
-    let mut c = StmtCounter { count: 0 };
-    walk_hir_block(&mut c, body);
-    c.count
-}
-
-struct StmtCounter {
-    count: usize,
-}
-
-impl HirVisit for StmtCounter {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.count += 1;
-        walk_hir_stmt(self, stmt);
-    }
 }
 
 /// Every concrete `call` edge out of `f`, as node indices and **with

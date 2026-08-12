@@ -37,8 +37,7 @@
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirBlock, HirFunction, HirProgram, HirStmt, InlineHint};
+use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
 use std::collections::HashSet;
 
 /// Build the direct-call cycle set once, then stamp `inline_hint` for
@@ -69,10 +68,7 @@ pub(super) fn decide(
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    // `alwaysinline` on a member of a direct-call cycle is an LLVM hard error,
-    // and an arena body folded into its caller merges the two arena scopes.
-    let foldable = !recursive.contains(&f.id) && !f.uses_arena;
-    if foldable && body_size(&f.body) <= INLINE_ALWAYS_STMT_THRESHOLD {
+    if folds_into_caller(f, recursive) {
         return InlineHint::Always;
     }
     let expanded = expanded_size(f, sizes);
@@ -91,34 +87,34 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
     sizes
         .get(&f.id)
         .copied()
-        .unwrap_or_else(|| body_size(&f.body))
+        .unwrap_or_else(|| f.body.stmt_count())
 }
 
-/// Recursive statement count — statements at every nesting depth (a loop
-/// body, `if` arms, nested blocks all count). Rides `HirVisit` so a
-/// new `HirStmtKind` is counted automatically (CONV-028).
-fn body_size(body: &HirBlock) -> usize {
-    let mut counter = StmtCounter { count: 0 };
-    walk_hir_block(&mut counter, body);
-    counter.count
-}
-
-/// Counts every statement in a body at any depth.
-struct StmtCounter {
-    count: usize,
-}
-
-impl HirVisit for StmtCounter {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.count += 1;
-        walk_hir_stmt(self, stmt);
+/// `true` when `f`'s body lands in **every** caller — the `Always` tier, asked as
+/// one question.
+///
+/// Both readers of that tier ask it here. [`decide`] asks about the function
+/// under judgement; [`super::inline_expansion`] asks whether one callee's body
+/// arrives in its caller, which is the same predicate seen from the other end.
+/// Written twice, the two can drift apart while each looks right on its own —
+/// and then the tier that stamps `alwaysinline` and the budget that predicts the
+/// stamped size disagree about what a body costs.
+///
+/// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
+/// an arena body folded into its caller merges the two arena scopes; a native or
+/// async body has no Axle-side body to fold at all.
+pub(super) fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>) -> bool {
+    if f.is_native || f.is_async || f.uses_arena || recursive.contains(&f.id) {
+        return false;
     }
+    f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirStmt};
     use axle_hir::{HirCallTarget, HirStmtKind};
 
     /// A body past **every** budget, so neither tier can fire on size and the
