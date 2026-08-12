@@ -362,7 +362,10 @@ euler1 : `sum += i` gardé par `i%3==0||i%5==0`, 250M iters, **scalaire** (axle-
 LLVM dé-selectionne même la forme branchless -O0 en branche à -O2. **Fait sema** : prouver que
 l'accu i64 ne déborde pas sur un pas vectoriel (range analysis) + reconnaître la réduction
 masquée. **Owner** : nouveau `transforms/reduction.rs` (S2.6, émet 4 accus i64 + `select`-mask +
-`vector.reduce.add` + tail) gaté sur la range — `auto_vectorize` n'a **pas** de chemin réduction.
+`vector.reduce.add` + tail) gaté sur la range. ⚠️ `auto_vectorize` **a** un chemin réduction
+(`hir_passes/auto_vectorize/reduce.rs`) : ce qu'il ne fait pas est la réduction **masquée**, et son
+corps de boucle est un `Assign` sur un accumulateur vectoriel, pas un `VectorOp::Store` — d'où le
+fait que `loop_unroll::vector_main` l'ait longtemps ignoré.
 
 ### M6 — Idiomes exception / effet / inline (survit -O2)
 - **arraylist `set()` poll `axle_has_exception`** (500K appels PLT, **le coût/iter le plus élevé**) :
@@ -393,7 +396,42 @@ string" en sema.
 ### -O0-only (LLVM corrige à -O2 ; confort debug uniquement)
 mem2reg/LICM/CSE sur field-loads (rechargés/probe), CSE cross-bloc (`i*i`, `x+1.0`, `sext`),
 NaN-self-compare `sitofp` mort (math `sign`), double bounds-check sur le même index (simd_sort),
-1-mer loop non déroulée (nucleotides), tuple insert/extract (sinCos).
+tuple insert/extract (sinCos).
+
+### `random_access` sous-détecte par l'orthographe de l'index
+
+`hir_analyses/loop_unroll/random_access.rs:144` et `:155` ne retiennent un index que s'il est un
+`HirExprKind::Local` **nu**. La boucle 1-mer de `nucleotides` écrit `count1[seq[idx]]` — l'index est
+une `Index`, pas un `Local` — donc elle ne reçoit aucun boost, là où les quatre autres lient
+`let k` d'abord et prennent `Boost(8)`. Ce n'est pas un défaut `-O0` : le dump `-O3` montre la
+boucle 1-mer non déroulée elle aussi, sans métadonnée `!llvm.loop`. C'est le motif « dériver un fait
+de la propriété, jamais de l'orthographe ».
+
+Deux corollaires à trancher ensemble, parce que corriger la détection seule aggrave le second :
+
+- élargir la détection à l'index composé (`arr[autre[i]]` est un accès aléatoire au même titre) ;
+- **borner le facteur par la taille de la table indexée**. La justification écrite de l'heuristique
+  est la latence DRAM (« such loads are likely to miss cache »), et elle tire aujourd'hui sur des
+  tables de 16, 64 et 1024 octets — toutes L1. Sur la boucle 8-mer le facteur 8 laisse 7 `phi` de
+  load-forwarding vivants sur l'arête arrière et un bloc de panique à huit prédécesseurs, pour un
+  corps déroulé de ~176 instructions.
+
+### Ce que les benchs ne doivent pas faire, et pourquoi
+
+Deux gestes qui rendraient des benchs plus rapides sont écartés, pour que la raison ne soit pas
+re-découverte à chaque audit :
+
+- **Masquer l'index k-mer** (`count8[k & 65535]`) tue bien les 33 bounds checks du dump `-O3`,
+  et le masque est un no-op sémantique (la séquence est générée en programme, `seq[i] ∈ [0,3]`,
+  donc `k` est déjà dans la plage). Mais en C et C++ il n'y a aucun check à retirer : le masque y
+  **ajoute** un `and`. Le geste transfère donc un coût des langages checkés vers les autres. Et
+  surtout il effacerait le seul signal end-to-end des items M2 / S1.1b, qui possèdent ce check
+  comme un chantier de range-analysis sur les éléments d'un tableau.
+- **La forme roulante du k-mer** (`k = ((k << 2) | seq[idx]) & mask`) est exacte et ~40 % plus
+  rapide dans les quatre langages, mais elle supprime un axe que l'en-tête nomme — et elle ne rend
+  pas le bench « plus bande passante » : 680 Mo en ~0,3 s font 2,3 Go/s, soit un dixième d'un débit
+  stream mono-cœur. Le bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
+  voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
 
 ### Déjà shippé cette session — VALIDÉ firant par l'audit
 range bounds-elision sur tableaux **statiques** (nucleotides `seq[idx…idx+7]`, hashmap_string
