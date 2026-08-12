@@ -31,6 +31,11 @@
 constexpr int64_t N = 500000;
 constexpr int64_t M = 3000000;
 constexpr int64_t SHIFT = 1048576;
+// `packed` is non-negative by construction (seed 0; every push is
+// `nd * SHIFT + v` with `nd >= 1`, `v < 2^20`), so the unpack is an exact
+// mask + arithmetic shift rather than a sign-corrected signed `%` and `/`.
+constexpr int64_t SHIFT_BITS = 20;
+constexpr int64_t SHIFT_MASK = SHIFT - 1;
 constexpr int64_t INF = 1000000000000000000LL;
 
 static void heap_push(std::vector<int64_t>& h, int64_t size, int64_t value) {
@@ -127,8 +132,8 @@ int main() {
     while (hsize > 0) {
         int64_t packed = heap_pop(heap, hsize);
         hsize -= 1;
-        int64_t node = packed % SHIFT;
-        int64_t dcur = packed / SHIFT;
+        int64_t node = packed & SHIFT_MASK;
+        int64_t dcur = packed >> SHIFT_BITS;
         if (dcur > dist[static_cast<size_t>(node)]) {
             continue;
         }
