@@ -316,6 +316,24 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // The huge tier's release. Unlike `sym::FREE`, LLVM knows nothing about
+    // this name, so an absent row leaves it a full clobber of every location —
+    // it would be assumed to write any global the caller holds. The body is a
+    // null check and then either `munmap` on the argument's own mapping or
+    // `libc::free` on it (the alignment of the pointer is the tier
+    // discriminator), so it touches the argument's allocation and the
+    // allocator's private bookkeeping, and nothing else a caller can name.
+    //
+    // `nofree` stays off, since freeing is the whole point.
+    (
+        sym::HUGE_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+            ..STUB
+        },
+    ),
     // Axle-runtime aligned huge-page allocators — same allocator
     // semantics as libc malloc/calloc (fresh noalias pointer, no
     // unwind, no free of caller-visible memory). The `mmap` /
@@ -1524,6 +1542,18 @@ mod tests {
                     ..STUB
                 },
             ),
+            // The huge tier's release. `sym::FREE` needs no `memory` because
+            // LLVM knows that name; this one it does not, so an absent summary
+            // leaves it a full clobber of every location.
+            (
+                sym::HUGE_FREE,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    willreturn: true,
+                    memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+                    ..STUB
+                },
+            ),
             // Huge-page base-pointer allocators.
             (
                 sym::HUGE_ALLOC,
@@ -2134,7 +2164,10 @@ mod tests {
                 Some(MemoryEffect::ReadOnly)
             } else if inaccessible.contains(name) {
                 Some(MemoryEffect::InaccessibleMemRead)
-            } else if *name == sym::CORO_CREATE {
+            } else if *name == sym::CORO_CREATE || *name == sym::HUGE_FREE {
+                // A registrar reading its frame argument and writing the private
+                // task table; a release touching the argument's own mapping and
+                // the allocator's bookkeeping. Neither reaches a caller global.
                 Some(MemoryEffect::ArgAndInaccessibleMem)
             } else if *name == sym::SDIV_MAGIC {
                 // Pure integer transform — reads/writes nothing.
