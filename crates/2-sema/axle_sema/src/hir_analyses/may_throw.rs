@@ -584,4 +584,65 @@ mod tests {
             "a non-throwing ctor must not taint the caller"
         );
     }
+
+    /// `compute` is a recompute, not an accumulation — and something already
+    /// depends on that: `hir_passes::licm` calls it mid-pipeline, on top of the
+    /// scheduled run.
+    ///
+    /// The property is that both outputs are reassigned wholesale, so a taint
+    /// cannot survive the disappearance of what seeded it. Verified by removing
+    /// the edge and re-running: the caller's taint goes with the callee's.
+    #[test]
+    fn test_compute_is_a_recompute_not_an_accumulation() {
+        let mut p = HirProgram::new();
+        // `caller` is tainted only through its edge to `throwy`.
+        p.push_function(dummy_fn(
+            "throwy",
+            empty_block(),
+            vec![HirType::User(axle_hir::TypeId::new(1))],
+        ));
+        let callee = p.functions[0].id;
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(callee),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), Span::dummy())],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("caller", body, vec![]));
+        let caller = p.functions[1].id;
+
+        compute(&mut p);
+        assert!(p.may_throw.contains(&caller), "the edge taints the caller");
+        let once = p.may_throw.clone();
+        compute(&mut p);
+        assert_eq!(p.may_throw, once, "a second run must change nothing");
+        assert!(
+            p.functions
+                .iter()
+                .all(|f| f.may_throw == p.may_throw.contains(&f.id)),
+            "the per-function mirror stays in lockstep with the table"
+        );
+
+        // Drop the edge, as `fault_lower` does when it retargets a bounded
+        // accessor to a raw access, and the caller's taint must drop with it.
+        p.functions[1].body = empty_block();
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&caller),
+            "a taint whose only source is gone does not survive a recompute"
+        );
+        assert!(
+            p.may_throw.contains(&callee),
+            "the callee still declares it throws"
+        );
+    }
 }
