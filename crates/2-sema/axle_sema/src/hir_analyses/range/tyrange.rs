@@ -22,24 +22,6 @@ pub(crate) fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
     }
 }
 
-/// The abstract value of `dividend / divisor` when **both** are proven
-/// non-negative: `[0, dividend.hi]`. Truncated division of a non-negative
-/// dividend by a non-negative divisor is non-negative and no larger than the
-/// dividend (`d >= 1 ⇒ x/d <= x`; `d == 0` traps, contributing no value), so
-/// the dividend's upper endpoint bounds the quotient. Any operand not proven
-/// non-negative yields ⊤ — the signed division keeps its full guard and signed
-/// lowering. Closes the interval domain under non-negativity so a chained
-/// `(x + n/x) / 2` is provably `>= 0` once the inner `n / x` is.
-pub(crate) fn nonneg_div_bound(dividend: Interval, divisor: Interval) -> Interval {
-    if !(dividend.is_nonneg() && divisor.is_nonneg()) {
-        return Interval::top();
-    }
-    match dividend {
-        Interval::Empty => Interval::Empty,
-        Interval::Range { hi, .. } => Interval::nonneg_upto(hi),
-    }
-}
-
 /// The value range of an integer scalar type — used to decide whether a
 /// narrowing cast preserves its operand's range (no bits lost iff the operand
 /// already fits the target). `None` for non-integer / unknown-width types,

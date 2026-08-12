@@ -41,11 +41,11 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
                 ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
                 // `x % C`: the remainder magnitude is `< |C|` and follows the
                 // dividend's sign, so it fits the operand type and cannot wrap.
-                ArithOp::Mod => match b.rhs.as_int_literal() {
-                    Some(c) => l.rem_const(c as i128),
-                    None => Interval::top(),
-                },
-                ArithOp::Div => Interval::top(),
+                ArithOp::Mod => l.rem_by(r),
+                // Same endpoint division `eval` uses; the two evaluators must
+                // agree on a bound, or a loop's guard reads one range and its
+                // body another.
+                ArithOp::Div => fit_or_top(l.div(r), self_ty_range),
             }
         }
         HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => {
@@ -263,27 +263,28 @@ mod tests {
         );
     }
 
-    /// The other direction of the `Mod` rule: a **non-literal** divisor is not
-    /// modelled here at all (unlike `eval`, which uses `rem_by`), so the result
-    /// is ⊤. Pinning this keeps the two evaluators' differing `Mod` rules
-    /// visible — a reader must not assume `eval_pure` matches `eval`.
+    /// A **non-literal** divisor still bounds the remainder: it follows the
+    /// dividend's sign and cannot exceed it, which is `rem_by`'s answer and the
+    /// one `eval` gives. The two evaluators must agree on a bound — a loop whose
+    /// guard is read by one and whose body is read by the other would otherwise
+    /// carry two different ranges for the same value.
     #[test]
-    fn test_eval_pure_mod_by_non_literal_divisor_is_top() {
+    fn test_eval_pure_mod_by_non_literal_divisor_follows_the_dividend() {
         let e = env_with(0, Interval::range(0, 1000));
         assert_eq!(
             eval_pure(&ctx(), &e, &arith(ArithOp::Mod, local(0), local(1))),
-            Interval::top()
+            Interval::range(0, 1000)
         );
     }
 
-    /// `Div` is unmodelled by design — the fourth `ArithOp` arm must fall to ⊤
-    /// rather than borrow `Mod`'s reasoning.
+    /// `Div` divides the endpoints, same as `eval`: `[0, 1000] / 8` is
+    /// `[0, 125]`, not the dividend's own bound and not ⊤.
     #[test]
-    fn test_eval_pure_div_is_top() {
+    fn test_eval_pure_div_divides_the_endpoints() {
         let e = env_with(0, Interval::range(0, 1000));
         assert_eq!(
             eval_pure(&ctx(), &e, &arith(ArithOp::Div, local(0), int_lit(8))),
-            Interval::top()
+            Interval::range(0, 125)
         );
     }
 

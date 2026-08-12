@@ -27,7 +27,7 @@ use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range, nonneg_div_bound};
+use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     ArithOp, BitOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
@@ -95,9 +95,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 // literal (tighter `[0, |d|-1]`) or a variable like `size64`
                 // (`[0, hi_x]`, the fact that unlocks the LCG read loop).
                 ArithOp::Mod => l.rem_by(r),
-                // `x / d`, both operands `>= 0` ⇒ `>= 0` (see `nonneg_div_bound`):
-                // closes the domain under non-negativity for `(x + n/x) / 2`.
-                ArithOp::Div => nonneg_div_bound(l, r),
+                // `x / d` divides the endpoints when `d` excludes zero, so a
+                // quotient is bounded by what it *is* (`[0, 399998]`) and not
+                // merely by the dividend (`[0, 159999200001]`). Clamped like
+                // `+ − × <<` for the one signed division that does not fit its
+                // type: `INT_MIN / -1`.
+                ArithOp::Div => fit_or_top(l.div(r), self_ty_range),
             }
         }
 
@@ -126,7 +129,25 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                     }
                     _ => Interval::top(),
                 },
-                BitOp::Or | BitOp::Xor | BitOp::Shr | BitOp::Ushr => Interval::top(),
+                // `|` and `^` over two non-negative operands set no bit above
+                // the top bit of `hi | hi`, and neither needs a literal to say
+                // so — the kernel carries the bound for two intervals.
+                BitOp::Or => l.bitor(r),
+                BitOp::Xor => l.bitxor(r),
+                // `x >> k` is floor division by `2^k`: exact on the endpoints
+                // for either sign, so it needs no non-negativity premise.
+                BitOp::Shr => match b.rhs.as_int_literal() {
+                    Some(k) if (0..127).contains(&k) => l.shr(k as u32),
+                    _ => Interval::top(),
+                },
+                // `x >>> k` is the *logical* shift. It coincides with the
+                // arithmetic one only on a non-negative operand; on a negative
+                // one it yields a large positive value the shift transfer does
+                // not describe, so that stays ⊤.
+                BitOp::Ushr => match (b.rhs.as_int_literal(), l.is_nonneg() && !l.is_empty()) {
+                    (Some(k), true) if (0..127).contains(&k) => l.shr(k as u32),
+                    _ => Interval::top(),
+                },
             }
         }
 

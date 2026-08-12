@@ -824,6 +824,107 @@ mod tests {
         );
     }
 
+    /// The corner-exact path, and the reason it exists: bounding the quotient by
+    /// the dividend's magnitude answers `[0, 200]` where the truth is `[25, 50]`
+    /// — a bound 4× too loose here, and 400000× too loose for a divisor that
+    /// size.
+    #[test]
+    fn test_div_constant_divisor_divides_the_endpoints() {
+        assert_eq!(
+            Interval::range(100, 200).div(Interval::constant(4)),
+            Interval::range(25, 50)
+        );
+        assert_eq!(
+            Interval::range(0, 159_999_200_001).div(Interval::constant(400_000)),
+            Interval::range(0, 399_998)
+        );
+    }
+
+    /// Truncation is toward zero, so a negative dividend's quotient is the
+    /// *larger* endpoint — the case a floor-division reading gets wrong by one.
+    #[test]
+    fn test_div_truncates_toward_zero_on_a_negative_dividend() {
+        // -7 / 2 == -3 (trunc), not -4 (floor).
+        assert_eq!(
+            Interval::range(-7, -1).div(Interval::constant(2)),
+            Interval::range(-3, 0)
+        );
+    }
+
+    /// A divisor interval that keeps its sign is still exact: the extremes sit
+    /// on corners, so the widest quotient comes from the smallest divisor.
+    #[test]
+    fn test_div_ranged_divisor_keeps_the_corner_bound() {
+        assert_eq!(
+            Interval::range(100, 200).div(Interval::range(2, 4)),
+            Interval::range(25, 100)
+        );
+    }
+
+    /// A divisor that merely *touches* zero keeps its sign: dividing by zero
+    /// traps, so the surviving values all divided by something in `[1, 4]`. The
+    /// alternative — treating the `0` as a value the quotient must cover — widens
+    /// to `[-200, 200]` and loses the non-negativity every `x / n` with an
+    /// unproven-positive `n` depends on.
+    #[test]
+    fn test_div_divisor_touching_zero_peels_the_trap() {
+        assert_eq!(
+            Interval::range(100, 200).div(Interval::range(0, 4)),
+            Interval::range(25, 200)
+        );
+        // Every division traps ⇒ no value at all.
+        assert_eq!(
+            Interval::range(100, 200).div(Interval::constant(0)),
+            Interval::empty()
+        );
+    }
+
+    /// A divisor **straddling** zero is the case the peel cannot help: the
+    /// remaining set is two pieces, so the sign is genuinely undetermined and the
+    /// magnitude bound is the answer.
+    #[test]
+    fn test_div_divisor_straddling_zero_falls_back_to_magnitude() {
+        assert_eq!(
+            Interval::range(100, 200).div(Interval::range(-4, 4)),
+            Interval::range(-200, 200)
+        );
+    }
+
+    /// An infinite endpoint has no corner to divide, and falls back the same way.
+    #[test]
+    fn test_div_infinite_endpoint_falls_back_to_magnitude() {
+        assert_eq!(
+            Interval::range(0, POS_INF).div(Interval::constant(4)),
+            Interval::range(0, POS_INF)
+        );
+    }
+
+    /// `INT_MIN / -1` is the overflow every signed division carries. In i128
+    /// endpoint arithmetic it is representable, so the transfer answers with the
+    /// mathematical value and no negate overflows.
+    #[test]
+    fn test_div_int_min_over_minus_one_does_not_overflow() {
+        let int_min = i64::MIN as i128;
+        assert_eq!(
+            Interval::constant(int_min).div(Interval::constant(-1)),
+            Interval::constant(-int_min)
+        );
+    }
+
+    /// ⊥ divides to ⊥ on either side — the vacuous answer must not become a
+    /// bound (the trap `nonneg_facts` refuses).
+    #[test]
+    fn test_div_empty_operand_stays_empty() {
+        assert_eq!(
+            Interval::empty().div(Interval::constant(4)),
+            Interval::empty()
+        );
+        assert_eq!(
+            Interval::range(1, 9).div(Interval::empty()),
+            Interval::empty()
+        );
+    }
+
     #[test]
     fn test_shr_is_floor_division() {
         assert_eq!(Interval::range(8, 16).shr(1), Interval::range(4, 8));
