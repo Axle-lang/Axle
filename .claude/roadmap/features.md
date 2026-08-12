@@ -577,16 +577,21 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
 - **Reactor refinements.** The event loop waits on the OS event queue
-  (epoll / kqueue / event ports / IOCP behind `concurrency/io_poller.rs`).
-  Two levers left: the offload pool is fixed at 4 workers
-  (`OFFLOAD_POOL_SIZE`) — size it to `available_parallelism()`; and the
-  single event-loop thread caps CPU-bound throughput at one core — a
-  multi-loop model (thread-local `TaskTable` + per-thread reactor, N loops
-  over `SO_REUSEPORT`) is the next step, see §15.4b.
+  (epoll / kqueue / event ports / IOCP behind `concurrency/io_poller.rs`),
+  and the multi-loop substrate is in place: `TaskTable` is a
+  `thread_local!` `RefCell` (`thread.rs`'s `TASKS`, reached by
+  `with_tasks`), the reactor's `Poller` / `ARMED` / `EVENTS` are
+  thread-locals, and `spawn` of an `async fn` drives a coroutine on the
+  worker's own loop. Two levers left: the offload pool is fixed at 4
+  workers (`OFFLOAD_POOL_SIZE`) — size it to `available_parallelism()`;
+  and there is no shared-listener story for N loops — an accept fan-out
+  over `SO_REUSEPORT` (or a hand-off channel) is what an N-core server
+  still needs, since each loop today can only serve the sockets it
+  itself accepted.
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
-  scopes), E0724 spawn-of-async (thread + coroutine composition).
+  scopes). E0724 spawn-of-async is done and its code retired.
 - **Unbounded awaited-recursion accept loop leaks frames.** The
   documented E0721 workaround (`async fn serve() { await accept();
   ...; await serve(); }`, no base case) never releases a parent's
@@ -596,12 +601,13 @@ state machines (`hir_passes/async_lowering`, runtime pump in
   frame reuse for self-recursive async fns (mirror of `self_tail_call`
   TRE for the sync world) or an explicit doc caveat against using this
   pattern for a long-running service until measured.
-- **No in-process multi-core async scheduler.** The whole async world
-  (`TaskTable`, handle counter, scheduler) is one global `Mutex`-guarded
-  structure; there is no work-stealing / per-core sharding design in
-  progress. `spawn` (true OS thread) is the only path to using more
-  than one core, and it cannot target an `async fn` (E0724) — the two
-  worlds do not compose today.
+- **No work-stealing across loops.** Each thread owns its `TaskTable`
+  and reactor, so N loops scale by partitioning work at `spawn` time and
+  nothing rebalances afterwards: a loop that ends up with the slow
+  connections stays slow while a sibling idles. A handle also cannot
+  migrate (it is absent from any other thread's table — E0729 blocks the
+  static cases). Work-stealing would need a shareable task entry and a
+  handle→owner-loop map; neither is designed.
 - **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
   match-expression arms): `normalize` deliberately does not hoist
   through short-circuit positions; gate or implement.
