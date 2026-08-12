@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// The reclaim sema prepends to an owned-element store reads the very slot that
+// store writes, so it poses the same bounds obligation — and must be recorded
+// like any other access.
+//
+// It is compiler-inserted, which is why it was skipped as transparent, and
+// skipping it was invisible in the worst way: the store's own check was elided
+// by the mask proof while the reclaim's, at the *identical* index, stood. The
+// place is built by cloning the store's lvalue at lowering time, so it froze
+// `Checked` before any elision pass ran and nothing downstream would have
+// flipped it.
+//
+// A `HashMap<string, i64>` is the shape that has one: a `string` element is
+// owned, so every `put` carries a reclaim ahead of its key store. A POD-element
+// map carries none, which is why this sample keeps one of each — the second is
+// what says the count below is about the reclaim and not about the mask.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let owned : HashMap<string, i64> = new HashMap<string, i64>();
+    let pod : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let i : i64 = 0;
+    while (i < 50) {
+        owned.put("k" + i.toString(), i);
+        pod.put(i, i);
+        i = i + 1;
+    }
+    // Overwrite, so the reclaim path that frees a displaced key runs too.
+    i = 0;
+    while (i < 50) {
+        owned.put("k" + i.toString(), i * 2);
+        pod.put(i, i * 2);
+        i = i + 1;
+    }
+    if (owned.size() != 50) { return 1; }
+    if (pod.size() != 50) { return 2; }
+    if ((owned.get("k7") ?? 0) != 14) { return 3; }
+    if ((pod.get(7) ?? 0) != 14) { return 4; }
+    return 0;
+}

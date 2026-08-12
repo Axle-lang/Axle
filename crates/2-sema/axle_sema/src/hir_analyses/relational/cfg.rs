@@ -329,6 +329,21 @@ impl<'a> Cfg<'a> {
             if let Some(k) = len_of_target(target).and_then(|t| self.keys.intern(t)) {
                 self.cur.projects.push(k);
             }
+            // The field itself, for the same reason. A rebind of `self.cap`
+            // severs every chain routed through it, and the rehash copy loop is
+            // one: its bound is `oldSlot < oldCap == cap == keys.length`, taken
+            // into locals before `self.cap = newCap` replaces both ends. Killing
+            // `cap` without eliminating it first drops the middle of that chain.
+            //
+            // Not on a self-shift (`self.len = self.len + 1`): `shifts` moves
+            // such a bound by the offset instead of killing it, and projecting
+            // would compose against a value the shift is about to redefine.
+            let shifts_itself = operand_affine(rhs).is_some_and(|(t, _)| t == target);
+            if !shifts_itself {
+                if let Some(k) = self.keys.intern(target) {
+                    self.cur.projects.push(k);
+                }
+            }
         }
     }
 }

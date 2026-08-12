@@ -59,6 +59,22 @@ impl Cfg<'_> {
                 self.spine(&mut c.value);
             }
             HirExprKind::IncDec(d) => self.spine_lvalue(&mut d.target),
+            // A call's *effects* are a barrier; the evaluation of its arguments
+            // is not — an argument runs in the node's in-state, which is the
+            // state accesses are discharged against. Walked in order and stopped
+            // at the first argument that can rebind a field, since nothing after
+            // it still runs in that state. A method's receiver is `args[0]`, so
+            // it needs no separate case.
+            HirExprKind::Call(c) => {
+                let walkable = c
+                    .args
+                    .iter()
+                    .take_while(|a| !contains_field_barrier(a, &self.self_aliases))
+                    .count();
+                for a in c.args.iter_mut().take(walkable) {
+                    self.spine(a);
+                }
+            }
             _ => {}
         }
     }

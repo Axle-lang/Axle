@@ -168,7 +168,12 @@ class HashMap<K, V> {
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let claimedSlot : i64 = 0 - 1;
+        // No in-band sentinel: a separate `claimed` flag says whether the slot
+        // has been picked, so its value never leaves `[0, mask]`. With `-1`
+        // standing for "unclaimed" the interval was `[-1, mask]`, which proves
+        // neither half of a bounds obligation.
+        let claimed : bool = false;
+        let claimedSlot : i64 = 0;
 
         while (true) {
             let group : i8x16 = i8x16.load(self.meta, pos);
@@ -201,17 +206,22 @@ class HashMap<K, V> {
             // a single `pmovmskb`). When the probe terminates on an
             // empty, we insert there and dec the tombstone counter
             // if the chosen slot was actually a tomb.
-            if (claimedSlot < 0) {
+            if (!claimed) {
                 let holeMask : i32 = group.movemask();
                 if (holeMask != 0) {
                     let lane : i64 = cttz_i32(holeMask) as i64;
                     claimedSlot = (pos + lane) & self.mask;
+                    claimed = true;
                 }
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
-                let slot : i64 = claimedSlot;
+                // A semantic no-op — `claimedSlot` already lies in `[0, mask]` —
+                // that makes the ceiling manifest *here*. The relational domain
+                // proves the floor across the loop's conditional assignment but
+                // not the ceiling, so without it every store below keeps a check.
+                let slot : i64 = claimedSlot & self.mask;
                 let prior : i8 = self.meta[slot];
                 if ((prior as i32) != ctrlEmptyI32) {
                     self.tombstones = self.tombstones - 1;

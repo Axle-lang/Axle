@@ -114,13 +114,23 @@ impl Cfg<'_> {
             // which bails.
             HirStmtKind::Break => self.wire(&entry, Shape::Jump(Jump::Break)),
             HirStmtKind::Continue => self.wire(&entry, Shape::Jump(Jump::Continue)),
+            // A reclaim reads the slot the store beside it writes, so it poses
+            // the same obligation and is recorded like any other access. No
+            // `note_writes`: it rebinds no field and cannot relocate a buffer,
+            // and raising `has_call` would cost the neighbouring store its own
+            // elision.
+            HirStmtKind::ReclaimSlot { place, .. } => {
+                self.spine(place);
+                let payload = self.take_payload();
+                self.wire(&entry, Shape::Leaf { payload })
+            }
             // Compiler-inserted cleanup / bulk-memory statements: they free /
             // drop a value or copy a buffer's elements — never rebinding a self
-            // field, changing an integer relation, or carrying a user index
-            // access. Transparent to the analysis: skip, threading the flow
-            // unchanged. This keeps a reallocating method (`__growTo`'s copy
-            // loop + owned-buffer free) modellable, so its `data.length == cap`
-            // re-establishment can be verified.
+            // field, changing an integer relation, or carrying an index access
+            // of their own. Transparent to the analysis: skip, threading the
+            // flow unchanged. This keeps a reallocating method (`__growTo`'s
+            // copy loop + owned-buffer free) modellable, so its
+            // `data.length == cap` re-establishment can be verified.
             HirStmtKind::Free(_)
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
@@ -128,7 +138,6 @@ impl Cfg<'_> {
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
