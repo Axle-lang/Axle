@@ -24,8 +24,11 @@
 //!
 //! So the question is not "is this argument an index" but the weaker and more
 //! honest one: **can the callee do anything with a bound on this parameter?**
-//! A parameter that is compared, branched on, indexed with, or divided by can;
-//! one that is only stored, returned, or added to cannot.
+//! A parameter that is indexed with, divided by, allocated by, or compared
+//! **against a constant** can; one that is only stored, returned, added to, or
+//! compared against another runtime value cannot. That last clause is the one
+//! that separates a fold from a wish: an interval decides `key < 0`, and decides
+//! nothing whatever about `key == self.keys[slot]`.
 //!
 //! # Why not the recognisers that already exist
 //!
@@ -188,6 +191,41 @@ impl DirectWalker {
             self.note(idx);
         }
     }
+
+    /// Note the parameter on one side of a comparison, but only when the other
+    /// side is a **compile-time constant**.
+    ///
+    /// What the assume buys at a comparison is a branch LLVM can decide without
+    /// executing it, and it can only do that against a constant: knowing
+    /// `key ∈ [0, 399998]` decides `key < 0` and decides nothing at all about
+    /// `key == self.keys[slot]`. The literal case is the one that pays and the
+    /// one the corpus pins — `optimize/nonneg_interval_upper_bound.axle` faults
+    /// with `return -1` behind a test against a literal and indexes nothing.
+    ///
+    /// A length or a field read on the other side is deliberately *not* a
+    /// consumer here. `i < self.len` folds only if `self.len` is also known,
+    /// which is a relational fact and not something an interval assume carries.
+    fn note_compared(&mut self, lhs: &HirExpr, rhs: &HirExpr) {
+        if is_int_constant(rhs) {
+            self.note(lhs);
+        }
+        if is_int_constant(lhs) {
+            self.note(rhs);
+        }
+    }
+}
+
+/// A compile-time integer, through the casts and the unary negation a literal
+/// wears in the HIR (`-1` is `Unary(Neg, IntLiteral(1))`).
+fn is_int_constant(e: &HirExpr) -> bool {
+    let e = peel_casts(e);
+    match &e.kind {
+        HirExprKind::IntLiteral(_) | HirExprKind::CharLiteral(_) => true,
+        HirExprKind::Unary(u) => {
+            matches!(u.op, axle_hir::UnaryOp::Neg) && is_int_constant(&u.operand)
+        }
+        _ => false,
+    }
 }
 
 impl HirVisit for DirectWalker {
@@ -199,12 +237,11 @@ impl HirVisit for DirectWalker {
     /// "cannot use a bound".
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            // A comparison is the direct consumer of a range fact — it is
-            // precisely what an assume lets LLVM fold.
-            HirExprKind::CmpBinary(b) => {
-                self.note(&b.lhs);
-                self.note(&b.rhs);
-            }
+            // A comparison against a constant is the direct consumer of a range
+            // fact — it is precisely what an assume lets LLVM fold. Against
+            // another runtime value it consumes nothing (see
+            // [`Self::note_compared`]).
+            HirExprKind::CmpBinary(b) => self.note_compared(&b.lhs, &b.rhs),
             // An index carries the bounds guard: a comparison the compiler
             // wrote rather than the author.
             HirExprKind::Index(i) => self.note(&i.idx),
@@ -463,6 +500,24 @@ mod tests {
         vec![HirStmt::new(HirStmtKind::Expression(cmp), sp())]
     }
 
+    /// The same comparison against a **runtime value** instead of a literal.
+    /// An interval on the parameter decides nothing about this branch, so the
+    /// caller's announcement buys nothing — the distinction the graded verdict
+    /// exists for.
+    fn compares_param_to_runtime_value() -> Vec<HirStmt> {
+        let cmp = expr(
+            10,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(param_read(11, 0)),
+                rhs: Box::new(expr(12, HirExprKind::Local(axle_hir::LocalId::new(3)))),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+            }),
+        );
+        vec![HirStmt::new(HirStmtKind::Expression(cmp), sp())]
+    }
+
     /// A body that only returns the parameter — nothing to fold a bound
     /// against.
     fn returns_param() -> Vec<HirStmt> {
@@ -589,14 +644,30 @@ mod tests {
     }
 
     #[test]
-    fn test_assume_utility_compared_param_keeps_the_argument() {
+    fn test_assume_utility_param_compared_to_a_literal_keeps_the_argument() {
         let mut p = program_calling(
             HirCallTarget::Function(FunctionId::new(1)),
             vec![callee(1, compares_param())],
         );
         assert!(
             !suppressed(&mut p),
-            "a compared parameter is exactly what an assume folds against"
+            "a parameter compared against a literal is exactly what an assume folds against"
+        );
+    }
+
+    /// The other half of the pair, and the one that gives the first its meaning:
+    /// the same comparison against a runtime value decides nothing, so the
+    /// announcement is withheld. Without the distinction both tests pass on a
+    /// rule that keeps every comparison.
+    #[test]
+    fn test_assume_utility_param_compared_to_a_runtime_value_suppresses_the_argument() {
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(1, compares_param_to_runtime_value())],
+        );
+        assert!(
+            suppressed(&mut p),
+            "an interval cannot decide a comparison against a value only known at run time"
         );
     }
 
