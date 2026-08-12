@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A `bool` element occupies a byte in its backing storage, and every write to
+// one goes through the unchecked store: `ArrayList<bool>.set` lowers to it, and
+// `setUnchecked` is it. Both must reach that byte as a byte — widened from the
+// `i1` the value carries — and both must be tagged with the element's alias
+// class, since a store with no `!tbaa` is one GVN and DSE must assume aliases
+// everything.
+//
+// Read back through both surfaces so a store that never landed shows up as a
+// wrong exit code rather than only as a missing tag.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let flags : ArrayList<bool> = new ArrayList<bool>();
+    flags.add(false);
+    flags.add(true);
+    try {
+        flags.set(0, true);
+        flags.set(1, false);
+    } catch e : IndexOutOfBoundsException {
+        return 3;
+    }
+    if (!(flags.get(0) ?? false)) { return 1; }
+    if (flags.get(1) ?? true) { return 2; }
+
+    let raw : bool[] = malloc<bool>(4);
+    unsafe {
+        setUnchecked(raw, 1, true);
+        setUnchecked(raw, 2, false);
+    }
+    if (!raw[1]) { return 4; }
+    if (raw[2]) { return 5; }
+    return 0;
+}
