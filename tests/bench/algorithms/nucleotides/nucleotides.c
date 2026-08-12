@@ -1,4 +1,4 @@
-/* k-mer frequency counting on a synthetic 50 M-base DNA sequence.
+/* k-mer frequency counting on a synthetic 34 M-base DNA sequence.
  * Equivalent to nucleotides.axle / nucleotides.rs (same N, same LCG
  * seed, same output format).
  *
@@ -19,7 +19,7 @@ static inline int32_t lcg(int32_t state) {
 int main(void) {
     int32_t state = 12345;
 
-    /* DNA sequence — 50 M nucleotides as int32 (values 0..3). */
+    /* DNA sequence — 34 M nucleotides as int32 (values 0..3). */
     int32_t* seq = (int32_t*)calloc(N, sizeof(int32_t));
     for (int idx = 0; idx < N; ++idx) {
         state = lcg(state);

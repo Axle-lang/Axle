@@ -1,6 +1,6 @@
-// k-mer frequency counting on a synthetic 50 M-base DNA sequence.
+// k-mer frequency counting on a synthetic 34 M-base DNA sequence.
 //
-// Stresses sequential memory bandwidth (5 full sweeps of the 200 MB
+// Stresses sequential memory bandwidth (5 full sweeps of the 136 MB
 // sequence array), arithmetic (k-mer index packing via shifts and
 // adds), and indirect array indexing (count tables of 4, 16, 256,
 // 4096, 65536 bins). The 8-mer table is 256 KiB → L2-resident.

@@ -1,4 +1,4 @@
-// k-mer frequency counting on a synthetic 50 M-base DNA sequence.
+// k-mer frequency counting on a synthetic 34 M-base DNA sequence.
 // Equivalent to nucleotides.axle / nucleotides.cpp (same N, same LCG
 // seed, same output format).
 //
@@ -15,7 +15,7 @@ fn lcg(state: i32) -> i32 {
 fn main() {
     let mut state: i32 = 12345;
 
-    // DNA sequence — 50 M nucleotides as i32 (values 0..3).
+    // DNA sequence — 34 M nucleotides as i32 (values 0..3).
     let mut seq: Vec<i32> = vec![0; N];
     for idx in 0..N {
         state = lcg(state);
