@@ -32,6 +32,7 @@
 //! lowering is untouched, and an un-run pass leaves every guard in place
 //! (correct, just unoptimised).
 
+mod bits;
 mod carry;
 mod env;
 mod eval;

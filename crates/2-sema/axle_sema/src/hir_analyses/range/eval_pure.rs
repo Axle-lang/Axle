@@ -302,6 +302,7 @@ mod tests {
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
                 signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
             }),
         );
         assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::range(0, 100));
@@ -323,6 +324,7 @@ mod tests {
                 to: HirType::I32,
                 kind: CastKind::IntTruncation,
                 signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
             }),
         );
         assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::top());

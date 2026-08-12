@@ -97,6 +97,7 @@ mod tests {
                 to: HirType::I64,
                 kind: axle_hir::CastKind::IntWidening,
                 signedness: Default::default(),
+                narrowing_fit: Default::default(),
             }),
         )
     }

@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::Block(b) => control::block_expr(cg, b),
 
-        HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind, c.signedness),
+        HirExprKind::Cast(c) => casts::lower(cg, c),
         HirExprKind::TupleInit(elems) => aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::TupleAccess { base, index } => aggregates::tuple_access(cg, base, *index),
         HirExprKind::ArrayInit(elems) => aggregates::array_init(cg, elems, &expr.ty),

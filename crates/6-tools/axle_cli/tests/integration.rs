@@ -165,3 +165,6 @@ mod fused_entries_ir;
 
 #[path = "integration/byte_buffer_size_ir.rs"]
 mod byte_buffer_size_ir;
+
+#[path = "integration/narrowing_cast_nsw_ir.rs"]
+mod narrowing_cast_nsw_ir;

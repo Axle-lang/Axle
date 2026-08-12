@@ -121,6 +121,7 @@ mod tests {
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
                 signedness: ScalarSignedness::Unsigned,
+                narrowing_fit: Default::default(),
             }),
         );
         ScalarSignednessStamper.visit_expr(&mut e);

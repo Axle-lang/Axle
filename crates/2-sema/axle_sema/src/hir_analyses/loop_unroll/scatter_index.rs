@@ -239,6 +239,7 @@ mod tests {
             to: HirType::I64,
             kind: axle_hir::CastKind::IntWidening,
             signedness: ScalarSignedness::Signed,
+            narrowing_fit: Default::default(),
         }));
         assert_eq!(classify(&widened, IND), IndexClass::Affine);
     }

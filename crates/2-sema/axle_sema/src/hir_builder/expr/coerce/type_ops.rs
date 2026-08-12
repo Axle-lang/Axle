@@ -79,6 +79,7 @@ pub(crate) fn cast(
                     expr: Box::new(source),
                     to,
                     kind: CastKind::EnumToInt,
+                    narrowing_fit: Default::default(),
                 }),
             );
         }
@@ -160,6 +161,7 @@ pub(crate) fn cast(
             expr: Box::new(source),
             to,
             kind,
+            narrowing_fit: Default::default(),
         }),
     )
 }

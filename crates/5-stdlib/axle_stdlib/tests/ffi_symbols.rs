@@ -360,7 +360,15 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      out. The size below does not move: the new byte lands in
     //      `HirFunctionExport`'s existing tail padding — which is exactly why the
     //      snapshot cannot be the only gate and the version is pinned separately.
-    const PINNED_SCHEMA_VERSION: u32 = 28;
+    // v29: `narrowing_fit` added to `HirCastExpr` — whether a narrowing cast's
+    //      operand provably fits the narrower width, so codegen can emit the
+    //      truncation as `trunc nsw` and LLVM can fold the `sext (trunc x)` round
+    //      trip a narrow API forces on its callers. `#[serde(default)]`, so a v28
+    //      blob would decode — but the field sits inside `HirExprKind`, whose
+    //      layout is positional, so it would be read one position out. The sizes
+    //      below do not move: the new byte lands in existing tail padding, which
+    //      is again why the version is pinned separately from the snapshot.
+    const PINNED_SCHEMA_VERSION: u32 = 29;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

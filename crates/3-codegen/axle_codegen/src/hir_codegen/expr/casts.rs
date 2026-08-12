@@ -11,16 +11,14 @@ use crate::labels;
 use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn,
 };
-use axle_hir::{CastKind, HirExpr, HirType, ScalarSignedness};
+use axle_hir::{CastKind, ScalarSignedness};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    expr: &HirExpr,
-    to: &HirType,
-    kind: CastKind,
-    signedness: ScalarSignedness,
+    c: &axle_hir::HirCastExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let (expr, to, kind, signedness) = (&c.expr, &c.to, c.kind, c.signedness);
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
     match kind {
@@ -28,7 +26,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // the widening; every current scalar is signed, so the `sext`
         // path is taken today. Truncation is signedness-invariant.
         CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
-        CastKind::IntTruncation => width_match(cg, v, target_ty),
+        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit),
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
@@ -102,6 +100,43 @@ fn int_widen<'ctx, 'hir>(
 /// `IntTruncation` stamped on an equal-width pair) degrades to a
 /// defensive identity rather than a raw `build_int_truncate`
 /// LLVM-verifier crash.
+/// Narrow an integer to `target_ty`, carrying `nsw` when sema proved the operand
+/// fits it.
+///
+/// The flag is worth nothing at this instruction and everything at the round
+/// trip: a narrow API (`get(i : i32)` reached with an `i64` index) becomes
+/// `sext (trunc x)` once inlining brings the two halves together, and LLVM folds
+/// that back to `x` only when the truncation says the high bits were unused.
+/// Unstamped, the pair survives every optimisation level.
+///
+/// A width that needs no truncation at all (equal, or a widening reached through
+/// this arm) routes to [`width_match`] unchanged — there is no truncation to
+/// flag, and claiming otherwise on a `sext` would be a flag on the wrong opcode.
+fn narrow<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    fit: axle_hir::NarrowingFit,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if fit != axle_hir::NarrowingFit::SignedValue {
+        return width_match(cg, v, target_ty);
+    }
+    let iv = expect_int(v, "IntTruncation cast source lowers to an integer")?;
+    let target = expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
+    if iv.get_type().get_bit_width() <= target.get_bit_width() {
+        return width_match(cg, v, target_ty);
+    }
+    Ok(cg
+        .ir()
+        .int_truncate_flags(
+            iv,
+            target,
+            axle_codegen_kernel::IntWrapFlags::NSW,
+            labels::LL_TRUNC,
+        )?
+        .into())
+}
+
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
@@ -303,6 +338,7 @@ mod tests {
                 expr: Box::new(src),
                 to: HirType::I32,
                 kind: CastKind::Downcast,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -355,6 +391,7 @@ mod tests {
                 expr: Box::new(src),
                 to: to.clone(),
                 kind,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -423,6 +460,7 @@ mod tests {
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -478,6 +516,7 @@ mod tests {
                 expr: Box::new(src),
                 to: nullable_i32.clone(),
                 kind: CastKind::NullableWrap,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -611,6 +650,7 @@ mod tests {
                 expr: Box::new(src),
                 to: HirType::F64,
                 kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -682,6 +722,7 @@ mod tests {
                 expr: Box::new(ctor),
                 to: HirType::I32,
                 kind: CastKind::EnumToInt,
+                narrowing_fit: Default::default(),
             }),
         );
         let f = HirFunction {

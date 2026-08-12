@@ -23,6 +23,7 @@
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
+use crate::hir_analyses::range::bits;
 use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
@@ -30,7 +31,7 @@ use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
 use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
-    ArithOp, BitOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
+    ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
     UnaryOp,
 };
 use axle_sema_kernel::interval::Interval;
@@ -107,48 +108,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::BitBinary(b) => {
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
-            match b.op {
-                // `x & maskLit` / `maskLit & x`: only a **non-negative**
-                // constant mask bounds the result to `[0, mask]`. A negative
-                // mask (sign bit set, e.g. `x & -8`) leaves the high bits
-                // through, so `[0, mask]` is nonsensical (an inverted range);
-                // fall back to ⊤. This mirrors the `m >= 0` guard the
-                // `ThresholdCollector` already applies to the same op, so the
-                // two never disagree — the safe direction, since an inverted
-                // interval could vacuously "fit" an index and wrongly elide it.
-                BitOp::And => match (b.rhs.as_int_literal(), b.lhs.as_int_literal()) {
-                    (Some(m), _) if m >= 0 => l.and_mask(m as i128),
-                    (_, Some(m)) if m >= 0 => r.and_mask(m as i128),
-                    _ => Interval::top(),
-                },
-                // `x << k` is `x * 2^k`, which wraps: bound it only when the
-                // shifted interval still fits the result type.
-                BitOp::Shl => match b.rhs.as_int_literal() {
-                    Some(k) if (0..127).contains(&k) => {
-                        fit_or_top(l.shl_const(k as u32), self_ty_range)
-                    }
-                    _ => Interval::top(),
-                },
-                // `|` and `^` over two non-negative operands set no bit above
-                // the top bit of `hi | hi`, and neither needs a literal to say
-                // so — the kernel carries the bound for two intervals.
-                BitOp::Or => l.bitor(r),
-                BitOp::Xor => l.bitxor(r),
-                // `x >> k` is floor division by `2^k`: exact on the endpoints
-                // for either sign, so it needs no non-negativity premise.
-                BitOp::Shr => match b.rhs.as_int_literal() {
-                    Some(k) if (0..127).contains(&k) => l.shr(k as u32),
-                    _ => Interval::top(),
-                },
-                // `x >>> k` is the *logical* shift. It coincides with the
-                // arithmetic one only on a non-negative operand; on a negative
-                // one it yields a large positive value the shift transfer does
-                // not describe, so that stays ⊤.
-                BitOp::Ushr => match (b.rhs.as_int_literal(), l.is_nonneg() && !l.is_empty()) {
-                    (Some(k), true) if (0..127).contains(&k) => l.shr(k as u32),
-                    _ => Interval::top(),
-                },
-            }
+            bits::bit_binary(b, l, r, self_ty_range)
         }
 
         HirExprKind::Unary(u) => {
@@ -171,7 +131,18 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 // e.g. `(seed % 20000) as i32` with `seed % 20000 ∈ [0,19999]`
                 // stays `[0,19999]`. Otherwise the low bits are unpredictable
                 // for range purposes, so fall to ⊤.
-                CastKind::IntTruncation => fit_or_top(v, self_ty_range),
+                //
+                // That premise is also the witness codegen needs to emit the
+                // truncation as `nsw`, so it is stamped here rather than
+                // re-derived: the same interval, read once. It buys nothing at
+                // the cast and everything at the *round trip* a narrow API
+                // forces — `sext (trunc x)` folds to `x` only when flagged.
+                CastKind::IntTruncation => {
+                    if stamp {
+                        carry::narrowing_fit(c, v, self_ty_range);
+                    }
+                    fit_or_top(v, self_ty_range)
+                }
                 // Every other cast (float, reinterpret, up/downcast,
                 // enum-to-int, …) can change the integer value, so it is
                 // unknown. A `_` (not an exhaustive list) is the sound default
@@ -450,6 +421,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
+    use axle_hir::BitOp;
     use axle_hir::{
         BoundsCheckPolicy, HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness,
     };

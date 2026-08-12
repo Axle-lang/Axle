@@ -718,6 +718,7 @@ mod tests {
                 to,
                 kind: CastKind::Reinterpret,
                 signedness: axle_hir::ScalarSignedness::default(),
+                narrowing_fit: Default::default(),
             }),
         )
     }
@@ -754,6 +755,7 @@ mod tests {
                 to: HirType::I32,
                 kind: CastKind::IntWidening,
                 signedness: axle_hir::ScalarSignedness::default(),
+                narrowing_fit: Default::default(),
             }),
         );
         reduce(&mut e);

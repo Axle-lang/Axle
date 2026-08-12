@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// A narrowing cast whose operand provably fits the target carries `nsw`.
+//
+// The flag buys nothing at the truncation itself. It buys the fold of the
+// *round trip*: an API narrower than its callers' values becomes
+// `sext (trunc x)` once inlining brings the two halves together, and nothing in
+// the IR says the high bits were unused, so the pair survives every
+// optimisation level. `trunc nsw` is what lets LLVM fold it back to `x`.
+//
+// Two halves, and the second is what gives the first its meaning:
+//
+//   * `fits` masks its value into [0, 1023] before narrowing, which the
+//     interval analysis carries, so the truncation is flagged.
+//   * `unproven` narrows a value the analysis cannot bound — it comes back
+//     through a call — so the truncation must stay unflagged. A flag there is
+//     not a missed optimisation but undefined behaviour: LLVM takes it as a
+//     promise and the value becomes poison for every use when the promise is
+//     false.
+//
+// Both loops compute the same sum, so the sample's answer does not depend on
+// what was proven — only the emitted IR does.
+
+fn widen(v : i32) : i64 {
+    return (v as i64) + 1;
+}
+
+fn opaque(seed : i64) : i64 {
+    return (seed * 7) - 3;
+}
+
+fn fits(rounds : i64) : i64 {
+    let total : i64 = 0;
+    let n : i64 = 0;
+    for (i of 0..rounds) {
+        n = n + 1;
+        let masked : i64 = n & 1023;
+        total = total + widen(masked as i32);
+    }
+    return total;
+}
+
+fn unproven(rounds : i64) : i64 {
+    let total : i64 = 0;
+    for (i of 0..rounds) {
+        let wild : i64 = opaque(i as i64);
+        total = total + widen(wild as i32);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i64 = fits(8 as i64);
+    let b : i64 = unproven(8 as i64);
+    // 1+2+…+8 plus one per round, and 7*i-3 plus one per round for i in 0..8.
+    if (a != 44) {
+        return 1;
+    }
+    if (b != 180) {
+        return 2;
+    }
+    return 0;
+}

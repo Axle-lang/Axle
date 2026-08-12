@@ -1,10 +1,10 @@
 //! Write a converged interval onto the node that carries it.
 //!
-//! [`super::RangeCtx::mark_nonneg`] records a proof against a node id; these two
-//! functions state the same proof on the node itself, at the only two positions
-//! that hold a [`ProvenRange`] — a `Div` / `Mod` operand, and a call argument.
-//! Both are called from [`super::eval`] on the converged stamping pass, beside
-//! the recording call, so the two cannot say different things about one value.
+//! [`super::RangeCtx::mark_nonneg`] records a proof against a node id; these
+//! functions state a proof on the node itself, at the three positions that hold
+//! one — a `Div` / `Mod` operand, a call argument, and a narrowing cast. All are
+//! called from [`super::eval`] on the converged stamping pass, beside the
+//! recording call, so the two cannot say different things about one value.
 //!
 //! Entry: an operation or a call, and what this round proved about its
 //! operands. Exit: the node carrying exactly that, and the conservative
@@ -25,7 +25,9 @@ use crate::hir_analyses::nonneg_facts::{
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::{HirArithBinary, HirCallExpr, PassId, ProvenRange, Reason, Stamped};
+use axle_hir::{
+    HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
+};
 use axle_sema_kernel::interval::Interval;
 
 /// State what this round proved about a division's two operands.
@@ -124,6 +126,28 @@ fn arg_slot(iv: Interval, proven: bool) -> Stamped<ProvenRange> {
     } else {
         Stamped::conservative(ProvenRange::Unknown)
     }
+}
+
+/// State whether a narrowing cast keeps its operand's value.
+///
+/// `operand` is the interval this round proved for the value being narrowed and
+/// `target` the value window of the cast's result type. The stamp is written only
+/// when the interval is a real bound wholly inside that window: ⊥ is refused
+/// explicitly, because [`Interval::le`] answers `true` for it (⊥ ⊑ everything)
+/// and a contradiction left behind by a guard narrowing is a reachability claim,
+/// not a proof that a value fits.
+///
+/// Written on every stamping round, including the negative answer: the interval
+/// that justified a stamp may not survive a later HIR shape, and a `nsw` the
+/// operand no longer earns is undefined behaviour rather than a stale
+/// optimisation.
+pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Option<Interval>) {
+    let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
+    c.narrowing_fit = if fits {
+        NarrowingFit::SignedValue
+    } else {
+        NarrowingFit::Unknown
+    };
 }
 
 #[cfg(test)]

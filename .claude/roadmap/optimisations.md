@@ -398,6 +398,22 @@ mem2reg/LICM/CSE sur field-loads (rechargés/probe), CSE cross-bloc (`i*i`, `x+1
 NaN-self-compare `sitofp` mort (math `sign`), double bounds-check sur le même index (simd_sort),
 tuple insert/extract (sinCos).
 
+### L'aller-retour `trunc`/`sext` d'une API plus étroite que ses appelants
+
+`HirCastExpr::narrowing_fit` fait émettre `trunc nsw` là où `range` prouve que
+l'opérande tient dans la cible, et LLVM replie alors `sext (trunc nsw x)` en `x`.
+91 troncatures du corpus le portent. **Les sites que les revues d'IR citent n'en
+font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans les deux
+boucles de sift) et `graph_bfs_hashset` (`queue.size() as i64` par tour) gardent
+leurs comptes de `trunc`/`sext` inchangés, parce que leurs valeurs viennent de la
+mémoire ou d'une taille de conteneur et qu'aucun intervalle ne les borne.
+
+Le pont manquant est une preuve de **largeur**, pas de valeur : une taille rendue
+en `i32` ne peut pas dépasser `i32::MAX` — ce que
+`relational/size_ctx.rs:88 size_ceiling` calcule déjà pour les invariants de
+classe. Le rendre disponible au témoin de troncature couvrirait ces sites sans
+demander un intervalle à la valeur.
+
 ### `random_access` sous-détecte par l'orthographe de l'index
 
 `hir_analyses/loop_unroll/random_access.rs:144` et `:155` ne retiennent un index que s'il est un
