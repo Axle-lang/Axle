@@ -16,7 +16,7 @@
 | `readAsync(max)` | `(i32) : Future<string>` | `IOException` |
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
-`connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async verbs (libuv-style): the socket is put in non-blocking mode and the event loop `poll(2)`s the fd while the awaiting machine is parked — IO never blocks the single thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared verbatim) over the `async_io_sys.rs` platform seam (unix: `socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking connect on an offload worker, identical `Future` semantics). See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
+`connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async verbs (libuv-style): the socket is put in non-blocking mode and its fd is armed on the thread's OS event queue (`io_poller`: epoll / kqueue / event ports / IOCP) while the awaiting machine is parked — IO never blocks the loop's thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared verbatim) over the `async_io_sys.rs` platform seam (unix: `socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking connect on an offload worker, identical `Future` semantics). See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
 
 ## `class InputStream : Closeable` / `class OutputStream : Closeable`
 

@@ -35,8 +35,12 @@ The structural gates the machine cannot express are rejected *before*
 the transform by `hir_checks/async_check` (E0721 await-in-loop, E0722
 await-in-`defer`/`synchronized`/`try`-with-`finally`/`try`-with-resources
 — a **bare `try`/`catch` is allowed**, see
-[`async-exceptions.md`](async-exceptions.md), E0723 async main, E0724
-spawn-of-async, E0725 arena-in-async, E0726 async-fn-no-suspension).
+[`async-exceptions.md`](async-exceptions.md), E0723 async main,
+E0725 arena-in-async, E0726 async-fn-no-suspension). Each of those is
+scoped to an `async fn` body; E0729 (non-portable handle payload) applies
+to any body. `spawn` of an `async fn` is **not** gated — the spawn thunk
+emits `axle_coro_create` + `axle_coro_await` on the worker thread, so the
+retired E0724 slot stays unused.
 
 ## The four passes (per async fn)
 
@@ -158,15 +162,17 @@ Two table entry kinds make every stdlib IO resource awaitable
 
 - **`Io(Box<dyn IoPollable>)`** — readiness-driven non-blocking
   socket ops (`connectAsync` / `acceptAsync` / `readAsync` /
-  `writeAsync`, impls in `axle_stdlib/native/net/async_io.rs`). The
-  loop attempts each one per round and `poll(2)`s the pending fds
-  while parked — the reactor proper. unix `cfg`; elsewhere connect
-  falls back to a bounded blocking call.
-- **`Offload(JoinHandle<OffloadOutcome>)`** — blocking work with no
-  readiness fd (`dnsResolveAsync` / `HttpClient::getAsync` /
-  `postAsync`, and a hostname `connectAsync`) runs on a worker
-  thread; an error outcome is raised on the CONSUMING thread
-  at the await (the worker's exception slot dies with its TLS).
+  `writeAsync`, impls in `axle_stdlib/native/net/async_io.rs`). The fd
+  is armed once on the thread's OS event queue (`io_poller`); a round
+  attempts only the handles the queue reported ready — the reactor
+  proper. unix `cfg`; elsewhere connect falls back to a bounded
+  blocking call on an offload worker.
+- **`Offload(Arc<OffloadSlot>)`** — blocking work with no readiness fd
+  (`dnsResolveAsync` / `HttpClient::getAsync` / `postAsync`, and a
+  hostname `connectAsync`) is queued to a bounded pool of 4 persistent
+  workers, each publishing into the job's slot; an error outcome is
+  raised on the CONSUMING thread at the await (the worker's exception
+  slot dies with its TLS).
 
 Consume-side polls matter: `await` / `timeout` lowerings emit
 the same `emit_post_call_unwind_check` a may-throw Call gets —

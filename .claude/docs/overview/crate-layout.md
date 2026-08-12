@@ -25,7 +25,7 @@
 | `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/6-tools/axle_cli/README.md` |
 | `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/6-tools/axle_bench/README.md` |
-| `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/6-tools/axle_doc/README.md` |
+| `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits one JSON per module (+ `index.json`) into `web/apps/docs/src/content/reference/`, which the docs site renders | `crates/6-tools/axle_doc/README.md` |
 | `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/6-tools/axle_mcp/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`. It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives AST→HIR lowering, the `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Schedule`), the `hir_passes::*` HIR rewrites, and the `hir_analyses::*` read-only stamps. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).

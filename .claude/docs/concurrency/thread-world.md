@@ -24,13 +24,21 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
 4. axle_thread_spawn(thunk_ptr, args_ptr)      → i64 handle
 ```
 
+The thunk's body depends on the stamped `SpawnKind`: a plain
+`Function` call, a `Constructor` (`emit_ctor_alloc_call` — malloc +
+memset + ctor), or an `AsyncCoroutine`. The last is `spawn` of an
+`async fn`: the thunk builds and registers the coroutine frame **on the
+worker thread** (so that thread's own task table and reactor are the ones
+created) and `axle_coro_await`s it there before returning.
+
 Return values are widened to `i64` by the thunk
 (`widen_value_to_i64` in `thunk.rs`: `bool`/`char` zext,
 `i8`/`i16`/`i32` sext, floats bitcast through `f64`, pointers
 ptrtoint; a composite result — tuple / struct / static array — is
 boxed into a heap block whose pointer rides the `i64`) and narrowed
 back on `.join()` (`narrow_i64_to_hir_type` in `await_op.rs`, which
-unboxes and frees a composite box).
+unboxes and frees a composite box). The `AsyncCoroutine` kind skips the
+widen: `axle_coro_await` already hands back the widened `i64`.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.
@@ -52,8 +60,8 @@ corpus; deferred and tracked in
 
 | Symbol | Role |
 |---|---|
-| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in the task table |
-| `axle_thread_await(handle) → i64` | join the OS thread, consume the entry |
+| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in **this** thread's table; latches `THREADS_SPAWNED` before the launch |
+| `axle_thread_await(handle) → i64` | join the OS thread, consume the entry, re-stash any exception the worker captured |
 | `axle_task_is_alive(handle) → bool` | non-consuming peek: `!jh.is_finished()` |
 | `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |
 | `axle_spawn_args_free(ptr, size)` | return the block to `frame_pool` |
@@ -86,7 +94,9 @@ flag is set.
 (`crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
 per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
 `axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
-`usize`.
+`usize`. `axle_mutex_destroy(lock_ptr)` is the third symbol — the
+idempotent registry-entry removal drop-insertion emits as a `MutexDestroy`
+cleanup.
 
 Every `axle_mutex_lock` registers (and every `axle_mutex_unlock`
 resolves) a real per-key entry — the mutex always provides genuine

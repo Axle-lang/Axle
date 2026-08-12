@@ -266,21 +266,32 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 |---|---|
 | E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated). A type clash between the annotation and the constant is **E0001**. |
 
-## Async structural gates (E0721-E0726)
+## Async structural gates (E0721-E0723, E0725-E0726)
 
 `hir_checks/async_check` — the shapes the flat coroutine state
 machine cannot express, rejected before the `async_lowering`
-transform rewrites the body. See
+transform rewrites the body. Each of these fires **only inside an
+`async fn` body** (`AsyncRules` is built with
+`in_async_body: f.is_async`): the same `await`-in-a-loop shape is legal
+in an ordinary function. See
 [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 
 | Code | Trigger |
 |---|---|
-| E0721 | `await` (or `.timeout(ms)`) inside a loop in an `async fn` body — the loop+dispatch machine cannot re-enter a structured loop |
-| E0722 | `await` (or `.timeout(ms)`) inside `defer` / `try`-with-`finally` / `synchronized` in an `async fn` body — the per-invocation cleanup scopes would fire at every suspension |
+| E0721 | `await` (or `.timeout(ms)`) inside a `while` / `do-while` / `for` / `for-of` loop in an `async fn` body — the loop+dispatch machine cannot re-enter a structured loop |
+| E0722 | `await` (or `.timeout(ms)`) inside `defer` / `synchronized` / a `try` carrying a `finally` / try-with-resources in an `async fn` body — the per-invocation cleanup scopes would fire at every suspension. A bare `try`/`catch` is allowed. |
 | E0723 | `async fn main` — the entry point cannot be a lazily-pumped coroutine |
-| E0724 | `spawn` of an `async fn` — thread + coroutine composition is not lowered |
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
+
+**E0724 is retired.** The slot stays allocated in
+`error::code::ErrorCode` (wire stability), but nothing emits it:
+`spawn` of an `async fn` is supported — the worker thread drives that
+coroutine on its own thread-local task table and reactor, and the spawn
+thunk emits `axle_coro_create` + `axle_coro_await`. `async_check`'s own
+`test_async_check_spawn_async_fn_is_allowed` asserts the code does not
+fire; the runtime contract is
+`tests/samples/compile_pass/concurrency/spawn_async_worker.axle`.
 
 ## Array spread & concat (E0735-E0737)
 

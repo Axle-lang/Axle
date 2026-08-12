@@ -12,16 +12,22 @@
 | World | Mint | Handle | Consume | Backed by |
 |---|---|---|---|---|
 | Threads (parallelism) | `spawn fn(args)` | `Task<T>` | `t.join()`, `t.isAlive()` | OS thread (`axle_thread_*`) |
-| Async (concurrency) | call an `async fn` | `Future<T>` | `await f`, `f.timeout(ms)` | single-threaded event loop (`axle_coro_*`) |
+| Async (concurrency) | call an `async fn` | `Future<T>` | `await f`, `f.timeout(ms)` | cooperative event loop, one per thread (`axle_coro_*`) |
 
 - `async fn f(…) : T` bodies are lowered to coroutine state machines;
   calling one runs nothing until awaited. An `async fn` must contain at
   least one suspension point (`await`, `.join()`, `.timeout`) — else
   **E0726**.
 - `Async::sleep(ms) : Future<void>` — the loop's base awaitable (a timer).
-- `await f1; await f2; …` advances **all** in-flight futures (Promise.all
-  semantics fall out for free — a thousand 30 ms sleepers finish in
-  ~30 ms on one thread).
+  The only declared member of `class Async` in `concurrent.axle`;
+  `Async::all` is a compiler intrinsic with no declared signature (see
+  [`../concurrency/join-all.md`](../concurrency/join-all.md) §4.2).
+- `await f1; await f2; …` advances **all** in-flight futures registered on
+  this thread (Promise.all semantics fall out for free — a thousand 30 ms
+  sleepers finish in ~30 ms on one thread).
+- `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into
+  one storable `Future<T[]>`; wait-for-all, and the first exception **by
+  array index** wins.
 - **One error channel — exceptions.** A `throw` in an `async fn`
   re-raises at the awaiting site, and a bare `try`/`catch` (no `finally`)
   around an `await` catches it *inside* the async body — the NodeJS
@@ -29,10 +35,14 @@
 - `f.timeout(ms)` — resolved → its value; expired → cancel the future
   and `throw TimeoutException`, caught by the same `try`/`catch` as any
   other async throw (the single error channel, no value-on-expiry form).
-- Structural gates: **E0721** await-in-loop, **E0722** await-in-`defer` /
-  `synchronized` / `try`-with-`finally` / `try`-with-resources (a bare
-  `try`/`catch` is **allowed**), **E0723** async `main`, **E0724**
-  spawn-of-async, **E0725** arena-in-async.
+- Structural gates, all scoped to an `async fn` **body**: **E0721**
+  await-in-loop, **E0722** await-in-`defer` / `synchronized` /
+  `try`-with-`finally` / `try`-with-resources (a bare `try`/`catch` is
+  **allowed**), **E0723** async `main`, **E0725** arena-in-async. The same
+  `await`-in-a-loop shape is legal in an ordinary function.
+- The two worlds compose: `spawn` may target an `async fn` (the worker
+  drives it on its own loop), and an `async fn` may `spawn` a `Task<T>` and
+  `.join()` it across a suspension. E0724 is retired.
 - IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
   `ServerSocket.acceptAsync`, `HttpClient::getAsync/postAsync`,
   `dnsResolveAsync` (see net.md). File IO has no async verbs —
