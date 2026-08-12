@@ -644,9 +644,10 @@ ever hashes against the zero key — the HashDoS guard at the codegen
 boundary), `check_windows_cross.sh` (the
 platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
 `cargo check` for `x86_64-pc-windows-gnu`: every OS specific lives
-behind a single seam (`net/async_io_sys.rs`,
-`coro_scheduler::poll_fds`, …) and a unix-only import outside it
-must fail the gate, not break the other platform silently),
+behind a single seam (`net/async_io_sys.rs`, `io_poller`'s
+`add_raw` / `modify_raw` / `delete_raw` raw-handle trio, …) and a
+unix-only import outside it must fail the gate, not break the other
+platform silently),
 `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
 `axle_codegen_kernel` — are language-agnostic mechanism; they depend
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference

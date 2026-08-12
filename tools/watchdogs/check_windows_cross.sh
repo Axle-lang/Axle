@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The platform-bearing crates (runtime: event loop, reactor park;
 # stdlib: async IO natives, process, ffi) must COMPILE for Windows —
-# every OS specific lives behind a single seam (`async_io::sys`,
-# `coro_scheduler::poll_fds`, …) and a unix-only import outside it
-# breaks the other platform silently until someone cross-builds.
+# every OS specific lives behind a single seam (`net/async_io_sys.rs`,
+# `io_poller`'s add_raw/modify_raw/delete_raw trio, …) and a unix-only
+# import outside it breaks the other platform silently until someone
+# cross-builds.
 #
 # `cargo check` needs only the target's rust-std (no linker):
 #   rustup target add x86_64-pc-windows-gnu
