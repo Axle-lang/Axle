@@ -39,6 +39,7 @@ pub mod ffi_string_ownership;
 pub mod hash_key_usage;
 pub mod index_signedness;
 pub mod inline_decision;
+pub(crate) mod inline_expansion;
 pub mod intrinsic_lowering;
 pub mod len_source;
 pub mod load_abi_attrs;
