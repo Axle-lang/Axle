@@ -27,11 +27,6 @@
 const N: i64 = 500000;
 const M: i64 = 3000000;
 const SHIFT: i64 = 1048576;
-// `packed` is non-negative by construction (seed 0; every push is
-// `nd * SHIFT + v` with `nd >= 1`, `v < 2^20`), so the unpack is an exact
-// mask + arithmetic shift rather than a sign-corrected signed `%` and `/`.
-const SHIFT_BITS: u32 = 20;
-const SHIFT_MASK: i64 = SHIFT - 1;
 const INF: i64 = 1000000000000000000;
 
 fn heap_push(h: &mut Vec<i64>, size: i64, value: i64) {
@@ -133,8 +128,8 @@ fn main() {
     while hsize > 0 {
         let packed = heap_pop(&mut heap, hsize);
         hsize -= 1;
-        let node = packed & SHIFT_MASK;
-        let dcur = packed >> SHIFT_BITS;
+        let node = packed % SHIFT;
+        let dcur = packed / SHIFT;
         if dcur > dist[node as usize] {
             continue;
         }

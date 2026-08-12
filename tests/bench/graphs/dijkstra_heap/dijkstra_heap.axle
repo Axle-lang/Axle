@@ -91,12 +91,6 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let N : i64 = 500000;
     let M : i64 = 3000000;
     let SHIFT : i64 = 1048576;
-    // `packed` is non-negative by construction: the seed entry is 0, and every
-    // pushed key is `nd * SHIFT + v` with `nd >= 1` and `v < 2^20`. So the unpack
-    // is an exact mask + arithmetic shift, and the signed `%` / `/` above it would
-    // only buy a sign correction for a value that is never negative.
-    let SHIFT_BITS : i64 = 20;
-    let SHIFT_MASK : i64 = 1048575;
     let INF : i64 = 1000000000000000000;
 
     // Pass 1 — out-degrees.
@@ -154,8 +148,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (hsize > 0) {
         let packed : i64 = heap_pop(heap, hsize);
         hsize = hsize - 1;
-        let node : i64 = packed & SHIFT_MASK;
-        let dcur : i64 = packed >> SHIFT_BITS;
+        let node : i64 = packed % SHIFT;
+        let dcur : i64 = packed / SHIFT;
         if (dcur > dist[node]) {
             // A shorter route to `node` was already settled — stale entry.
             continue;
