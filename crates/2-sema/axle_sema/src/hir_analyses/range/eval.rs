@@ -23,6 +23,7 @@
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
+use crate::hir_analyses::range::arith;
 use crate::hir_analyses::range::bits;
 use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
@@ -84,25 +85,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 }
                 carry::div_operands(b, proven);
             }
-            match b.op {
-                // `+ - *` wrap in two's complement, so the math interval is a
-                // sound value bound only when it wholly fits the result type.
-                ArithOp::Add => fit_or_top(l.add(r), self_ty_range),
-                ArithOp::Sub => fit_or_top(l.sub(r), self_ty_range),
-                ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
-                // `x % d`: the remainder magnitude is `< |d|` and follows the
-                // dividend's sign, so it fits the operand type (never wraps) and
-                // is non-negative when `x` is — regardless of whether `d` is a
-                // literal (tighter `[0, |d|-1]`) or a variable like `size64`
-                // (`[0, hi_x]`, the fact that unlocks the LCG read loop).
-                ArithOp::Mod => l.rem_by(r),
-                // `x / d` divides the endpoints when `d` excludes zero, so a
-                // quotient is bounded by what it *is* (`[0, 399998]`) and not
-                // merely by the dividend (`[0, 159999200001]`). Clamped like
-                // `+ − × <<` for the one signed division that does not fit its
-                // type: `INT_MIN / -1`.
-                ArithOp::Div => fit_or_top(l.div(r), self_ty_range),
-            }
+            arith::arith_binary(b.op, l, r, self_ty_range)
         }
 
         HirExprKind::BitBinary(b) => {

@@ -8,18 +8,19 @@
 //! is never tighter than reality — the property that keeps the induction seed
 //! and the guard narrowing sound.
 //!
-//! That property needs `+ − ×` confined to the result type, exactly as
-//! [`super::eval`] confines them: over-approximating the *math* value is not
-//! over-approximating the *concrete* one, because Axle integers wrap. With
-//! `x : i32` in `[0, i32::MAX]`, the math interval of `x + 1` is
-//! `[1, i32::MAX+1]` — which claims the value is positive while the register
-//! holds `i32::MIN`. A bound that excludes the value it bounds is not a wider
-//! bound, and both consumers here feed index elision.
+//! Its arithmetic is [`super::arith`]'s table, the same one [`super::eval`]
+//! reads. Restating it here is what let the two diverge on `Div` and on a
+//! variable `Mod` divisor: a loop whose guard is read by one evaluator and whose
+//! body by the other then carries two ranges for one value. The confinement of
+//! `+ − ×` to the result type lives there with its reasoning — over-approximating
+//! the *math* value is not over-approximating the *concrete* one, because Axle
+//! integers wrap.
 
+use crate::hir_analyses::range::arith;
 use crate::hir_analyses::range::env::{env_get, Env};
-use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
+use crate::hir_analyses::range::tyrange::int_type_range;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind};
+use axle_hir::{CastKind, HirExpr, HirExprKind};
 use axle_sema_kernel::interval::Interval;
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
@@ -31,22 +32,7 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
             let r = eval_pure(ctx, env, &b.rhs);
-            let self_ty_range = int_type_range(&expr.ty);
-            match b.op {
-                // `+ - *` wrap in two's complement, so the math interval is a
-                // sound value bound only when it wholly fits the result type —
-                // the same confinement `eval` applies to these three ops.
-                ArithOp::Add => fit_or_top(l.add(r), self_ty_range),
-                ArithOp::Sub => fit_or_top(l.sub(r), self_ty_range),
-                ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
-                // `x % C`: the remainder magnitude is `< |C|` and follows the
-                // dividend's sign, so it fits the operand type and cannot wrap.
-                ArithOp::Mod => l.rem_by(r),
-                // Same endpoint division `eval` uses; the two evaluators must
-                // agree on a bound, or a loop's guard reads one range and its
-                // body another.
-                ArithOp::Div => fit_or_top(l.div(r), self_ty_range),
-            }
+            arith::arith_binary(b.op, l, r, int_type_range(&expr.ty))
         }
         HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => {
             eval_pure(ctx, env, &c.expr)
@@ -61,6 +47,7 @@ mod tests {
     use crate::hir_analyses::range::env::Env;
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
+    use axle_hir::ArithOp;
     use axle_hir::{
         HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ScalarSignedness,
     };
