@@ -407,14 +407,10 @@ une `Index`, pas un `Local` — donc elle ne reçoit aucun boost, là où les qu
 boucle 1-mer non déroulée elle aussi, sans métadonnée `!llvm.loop`. C'est le motif « dériver un fait
 de la propriété, jamais de l'orthographe ».
 
-Deux corollaires à trancher ensemble, parce que corriger la détection seule aggrave le second :
-
-- élargir la détection à l'index composé (`arr[autre[i]]` est un accès aléatoire au même titre) ;
-- **borner le facteur par la taille de la table indexée**. La justification écrite de l'heuristique
-  est la latence DRAM (« such loads are likely to miss cache »), et elle tire aujourd'hui sur des
-  tables de 16, 64 et 1024 octets — toutes L1. Sur la boucle 8-mer le facteur 8 laisse 7 `phi` de
-  load-forwarding vivants sur l'arête arrière et un bloc de panique à huit prédécesseurs, pour un
-  corps déroulé de ~176 instructions.
+Le fix est d'élargir la détection à l'index composé (`arr[autre[i]]` est un accès aléatoire au même
+titre). Sans corollaire de taille : la mesure dit que le facteur paie *le plus* sur les petites
+tables (chiffres et méthode dans la doc de `RANDOM_ACCESS_UNROLL_FACTOR`), donc élargir la détection
+aux 4 bins de la boucle 1-mer est un gain net, pas un arbitrage.
 
 ### Ce que les benchs ne doivent pas faire, et pourquoi
 

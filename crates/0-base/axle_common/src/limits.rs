@@ -345,10 +345,21 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
 /// Unroll factor stamped on a `for-of` loop whose body holds a
 /// non-affine indexed read (the index is not the induction variable):
-/// several in-flight loads hide DRAM latency. Read by
+/// several iterations in flight break the serial dependence between the
+/// index computation and the load-modify-store it feeds. Read by
 /// `hir_analyses::loop_unroll`. Distinct in meaning from
 /// [`AUTOVEC_MIN_TRIP_COUNT`] even though the value coincides — this is
 /// a tuning factor for the unroll directive, not a vectorisation gate.
+///
+/// What it buys is instruction-level parallelism, **not** the cache miss.
+/// Measured on a 300 M-iteration scatter histogram at `-O3`, the factor's gain
+/// against the same loop with no directive *falls* as the table grows: −63 % at
+/// 64 bytes, −62 % at 16 KiB, −45 % at 256 KiB, −34 % at 4 MiB, −9 % at 64 MiB.
+/// A table that fits L1 is where it pays most, because there the load is cheap
+/// enough that the chain is the whole cost. So the factor is **not** gated on the
+/// table's size: a floor at the L1 size, which the miss-latency reading would
+/// call for, costs 12 % on `tests/bench/algorithms/nucleotides` — its four
+/// smaller histograms are exactly the ones a floor would drop.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
 /// Lane width, in bits, an AVX2 host executes natively (`f32x8`,

@@ -1,9 +1,22 @@
 //! Random-access detector.
 //!
 //! Identifies loops whose body holds an indexed read `arr[v]` where
-//! `v` is a local that is **not** the for-of induction variable.
-//! Such loads are likely to miss cache; bumping the unroll factor
-//! lets multiple outstanding loads hide DRAM latency.
+//! `v` is a local that is **not** the for-of induction variable. Such a read
+//! sits at the end of a serial chain — compute the index, then load, then
+//! store it back — and bumping the unroll factor puts several of those chains
+//! in flight at once.
+//!
+//! **The win is the chain, not the cache miss**, and the difference decides
+//! whether the table's size belongs in the condition. It does not: measured on
+//! a scatter histogram at `-O3`, the factor pays most where the table fits L1
+//! (−63 % at 64 bytes, −45 % at 256 KiB, −9 % at 64 MiB), so a floor on the
+//! table's byte size — which a miss-latency reading calls for — removes the
+//! boost exactly where it is worth the most. Doing it costs 12 % on
+//! `tests/bench/algorithms/nucleotides`, whose four smaller histograms are the
+//! ones such a floor drops. The numbers live on
+//! [`axle_common::limits::RANDOM_ACCESS_UNROLL_FACTOR`]; what belongs here is
+//! that this detector reports a read on its **shape** alone, and deliberately
+//! asks nothing about how large the table is.
 //!
 //! A read-modify-write target (`arr[v] += 1`, `arr[v]++`) counts as such a
 //! read: the slot is loaded before it is stored. A plain store target
