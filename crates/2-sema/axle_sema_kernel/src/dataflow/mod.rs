@@ -47,6 +47,7 @@ pub mod forward;
 pub mod gfp;
 pub mod lattice;
 pub mod loop_invariant;
+pub mod transitive;
 pub mod worklist;
 
 pub use forward::{
