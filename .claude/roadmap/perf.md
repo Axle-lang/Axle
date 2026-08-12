@@ -219,6 +219,56 @@ behaviour change.
   **deliberately** bypasses the chain (see its top doc) ; any
   unified-epilogue implementation must preserve that escape
   hatch.
+  **Its unwind half, and the constraints it must carry.** The same
+  duplication exists on the unwind side: `post_call_check.rs:66-67` mints two
+  fresh blocks per instrumented call and fills the unwind one in place, so
+  `dijkstra_heap` at `-O0` carries 12 `post_call.unwind` edges and 12 inlined
+  `__dtor` exits. Factoring them shares one preuve with A-5 and must not be
+  attempted separately, because the hard part is the same and would be paid
+  twice. Three constraints, each verified:
+  - **Key by content, never by position.** `walker_ops.rs:64` mints fresh node
+    ids per site precisely so two sites get independent statement copies, so a
+    `HirNodeId` cannot serve as an equality key. The key is a structural
+    fingerprint of the stamped `Vec<HirStmt>` modulo node id.
+  - **It must include the four depths `unwind_chain::is_empty` reads**
+    (`unwind_chain.rs:49-54`): cleanup depth, defer depth, owned FFI strings,
+    arena mark. Two sites at different `synchronized` depths sharing a block
+    unlock twice.
+  - **The soundness argument is local today and the sharing breaks it.**
+    `post_call_check.rs:122-129` reads "this edge propagates OUT of the frame,
+    so the normal-path decs are never reached" — true because the block belongs
+    to one site whose scope is known. A shared block makes it a claim about the
+    union of entering sites, and it has to be re-proven. The current default
+    protects against a double free and accepts a leak
+    (`walker_ops.rs:77-79`); a mis-shared block inverts exactly that.
+
+  Worth its own line in the risk column: the gain is binary size and IR
+  readability, not runtime. `post_call_check.rs:69-74` already attaches
+  `BranchProfile::ExceptionUnwind` (1/2000), so the edges are off the hot path
+  by construction.
+
+- **A duplicated rounding correction that never reaches machine code** — closed,
+  measured, and recorded so it is not re-opened. `const_div.rs:86-89` emits the
+  sign / bias / biased / quotient sequence once per operation, so `packed % 2²⁰`
+  and `packed / 2²⁰` on the same value emit it twice: four redundant integer
+  instructions in one block, surviving the `-O0` pipeline
+  (`always-inline,mem2reg,sroa,simplifycfg` — no `early-cse`, no `gvn`, no
+  `instcombine`). The block-scoped `arith_cache` cannot help: its key carries the
+  operator (`cache_keys.rs:53`), correctly, and no shift ever enters it.
+
+  It costs nothing anyway. `-O0` maps to `inkwell::OptimizationLevel::Less`
+  rather than `None` (`config.rs:82-83`, a documented choice), so MachineCSE runs
+  in the backend — and the assembly carries **one** `sarq $63`, not two. The
+  redundancy dies before code generation.
+
+  What would be worth doing, if a reason appears, is not a codegen cache but a
+  sema `div_mod_pair` idiom: `x % C` and `x / C` on the same stable place in one
+  block, quotient materialised once, remainder rewritten `x - q·C`. That reaches
+  all three division paths — pow2, constant magic-multiply
+  (`const_div.rs:155-158` recomputes the whole quotient), and runtime magic
+  (`magic_div.rs`, where the shared part is a 128-bit `mulhi`) — where a cache
+  keyed on the pow2 shape reaches one.
+
 - **Skip `stamp_type_id` on never-downcast classes** (E-3).
   Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, set by
   a sema scan ; codegen elides the type-id store at the alloc
