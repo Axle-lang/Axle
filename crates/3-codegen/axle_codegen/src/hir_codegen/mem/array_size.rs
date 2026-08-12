@@ -170,16 +170,26 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     // since the declaration is module state the `FnBuilder` does not hold.
     let fn_ty = cg.ir().overflow_intrinsic_type(i64_ty);
 
-    // product = count * sizeof(T), with the overflow bit.
-    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
-    let (product, mul_ovf) = cg.ir().call_overflow_intrinsic(
-        umul,
-        count,
-        size_v,
-        labels::LL_ARR_SIZE_MUL,
-        labels::LL_ARR_SIZE_MUL_VAL,
-        labels::LL_ARR_SIZE_MUL_OVF,
-    )?;
+    // product = count * sizeof(T), with the overflow bit. A one-byte element
+    // needs neither: `count * 1` is `count`, and it cannot overflow whatever
+    // `count` holds — so the intrinsic, its overflow bit, and (header-less) the
+    // whole guard branch it feeds are emitted for a product that does not exist.
+    // Every `u8[]` / `bool[]` buffer takes this path, and `-O0` runs no
+    // instcombine to notice afterwards.
+    let (product, mul_ovf) = match size_v.get_zero_extended_constant() {
+        Some(1) => (count, cg.ir().const_bool(false)),
+        _ => {
+            let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
+            cg.ir().call_overflow_intrinsic(
+                umul,
+                count,
+                size_v,
+                labels::LL_ARR_SIZE_MUL,
+                labels::LL_ARR_SIZE_MUL_VAL,
+                labels::LL_ARR_SIZE_MUL_OVF,
+            )?
+        }
+    };
 
     // total = product + header, with the overflow bit (header-less
     // buffers skip the add and trap on the multiply alone).

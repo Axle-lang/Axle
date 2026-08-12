@@ -162,3 +162,6 @@ mod string_temp_release_ir;
 
 #[path = "integration/fused_entries_ir.rs"]
 mod fused_entries_ir;
+
+#[path = "integration/byte_buffer_size_ir.rs"]
+mod byte_buffer_size_ir;

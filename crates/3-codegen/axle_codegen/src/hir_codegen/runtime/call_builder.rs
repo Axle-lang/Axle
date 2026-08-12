@@ -275,6 +275,19 @@ fn emit_guard_with<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 
+    // A condition that is constantly false guards nothing: emitting it costs two
+    // basic blocks, a branch, a panic call and an `unreachable` for a path no
+    // execution takes, and it splits the block a caller was mid-way through for
+    // no reason. The caller simply continues where it stood.
+    //
+    // Only the provably-false constant is folded. A constantly *true* condition
+    // is left alone on purpose: it means the caller has computed a guard that
+    // always trips, which is a bug in the caller worth seeing in the IR rather
+    // than a shape to optimise.
+    if matches!(bad.get_zero_extended_constant(), Some(0)) {
+        return Ok(());
+    }
+
     let function = cg.current_function()?;
     let panic_bb = cg.ir().append_in(function, panic_bb_label);
     let ok_bb = cg.ir().append_in(function, ok_bb_label);
