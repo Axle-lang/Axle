@@ -28,6 +28,16 @@ const ALLOCA_NO_PARENT_FN: &str = "alloca_in_entry: positioned block has no pare
 /// See [`ALLOCA_NO_BLOCK`].
 const ALLOCA_NO_ENTRY: &str = "alloca_in_entry: function has no entry block";
 
+/// The two ways [`FnBuilder::load_unaligned`] cannot state its own alignment.
+/// A constant-folded load has no instruction to annotate, and a refused
+/// `set_alignment` means the value is not a load at all — either way the
+/// emitted load would silently keep the natural alignment it does not have,
+/// which is the failure this returns rather than ignores.
+const LOAD_NOT_AN_INSTRUCTION: &str =
+    "load_unaligned: the load folded to a value, not an instruction";
+/// See [`LOAD_NOT_AN_INSTRUCTION`].
+const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
     ///
@@ -144,6 +154,35 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         Ok(self.builder.build_load(pointee_ty, ptr, name)?)
+    }
+
+    /// Load a `pointee_ty` value from an address with **no alignment
+    /// guarantee** — byte alignment, which every address satisfies.
+    ///
+    /// A plain [`Self::load`] carries the pointee type's natural alignment, and
+    /// that is a promise about the address, not a description of it: reading a
+    /// 64-bit word from an arbitrary byte offset into a buffer is legal only as
+    /// an unaligned load. On the targets Axle emits for, the instruction is the
+    /// same; what differs is that the optimiser may no longer assume the low
+    /// bits are clear, and no sanitiser reports a violation that is not one.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the emitted value is not an instruction the
+    /// alignment can be set on; otherwise propagates an inkwell
+    /// [`BuilderError`].
+    pub fn load_unaligned<T: BasicType<'ctx>>(
+        &self,
+        pointee_ty: T,
+        ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        let loaded = self.builder.build_load(pointee_ty, ptr, name)?;
+        let inst = loaded
+            .as_instruction_value()
+            .ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
+        inst.set_alignment(1)
+            .map_err(|_| IrError::shape(LOAD_ALIGNMENT_REFUSED))?;
+        Ok(loaded)
     }
 
     /// GEP the `index`-th field of a `pointee_ty` aggregate at `ptr`

@@ -164,6 +164,12 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         effect: BuiltinEffect::PURE,
     },
     BuiltinSpec {
+        name: fn_name::STRING_WORD_AT,
+        arity: Arity::Exact(2),
+        ret: Some(crate::HirType::I64),
+        effect: BuiltinEffect::PURE,
+    },
+    BuiltinSpec {
         name: fn_name::STRING_BYTE_LEN,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),

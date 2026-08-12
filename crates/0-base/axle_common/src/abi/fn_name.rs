@@ -117,6 +117,17 @@ pub const NEXT_I64: &str = "nextI64";
 pub const STRING_BYTE_AT: &str = "__string_byte_at";
 pub const STRING_BYTE_LEN: &str = "__string_byte_len";
 
+/// `__string_word_at(s, off) : i64` — the eight bytes at `s + off` as one
+/// little-endian word, read with byte alignment.
+///
+/// Unchecked like [`STRING_BYTE_AT`], and with a wider obligation: the caller
+/// guarantees `off + 8 <= __string_byte_len(s)`. It exists because assembling a
+/// word from eight `__string_byte_at` calls is eight loads, seven shifts and
+/// seven ors of a word the buffer already holds contiguously, and no LLVM pass
+/// puts it back together — `AggressiveInstCombine`'s `foldConsecutiveLoads`
+/// runs before the loop unroller that would expose the eight loads to it.
+pub const STRING_WORD_AT: &str = "__string_word_at";
+
 /// Spelling of a method's implicit receiver parameter. `self` is a
 /// reserved keyword, so it can never be an ordinary parameter name.
 /// The single anchor for that string across the pipeline: the parser

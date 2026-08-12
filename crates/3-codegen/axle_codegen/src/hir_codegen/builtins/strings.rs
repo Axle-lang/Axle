@@ -58,6 +58,46 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     Ok(widened.into())
 }
 
+/// `string_word_at(s, off) : i64` — load the eight bytes at `s.ptr + off` as
+/// one little-endian word.
+///
+/// The wide sibling of [`lower_string_byte_at`], and the reason it exists: a
+/// word assembled from eight byte loads is eight loads, seven shifts and seven
+/// ors for something the buffer already holds contiguously, and no pass in the
+/// pipeline puts it back together (`foldConsecutiveLoads` runs before the
+/// unroller that would expose the eight loads to it).
+///
+/// The load is **byte-aligned**: `off` is an arbitrary byte offset into the
+/// payload, so claiming the word's natural alignment would be a promise about
+/// the address rather than a description of it.
+///
+/// Little-endian by construction — the word reproduces `byte[0] | byte[1] << 8 |
+/// …` exactly on a little-endian target, which is what lets a caller replace an
+/// assembly loop with this and keep its digest. A big-endian target needs
+/// `__bswap_i64` on the result, and that is the caller's to apply because only
+/// the caller knows whether the byte order is load-bearing.
+pub(super) fn lower_string_word_at<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Arity (string + offset) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(2)` check before this lowering runs.
+    let s_val = cg.lower_expr(&args[0])?;
+    let off = cg.lower_int(&args[1])?;
+    let s_ptr = expect_ptr(
+        s_val,
+        "__string_word_at source AxleString lowers to a pointer",
+    )?;
+    let i64_ty = cg.context.i64_type();
+    // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, which is
+    // the builtin's documented obligation (a wider one than
+    // `__string_byte_at`'s `off < len`). Within it the eight bytes at
+    // `s_ptr + off` all sit inside the backing allocation, so `byte_gep`'s
+    // `inbounds` obligation holds for the whole word.
+    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
+    Ok(cg.ir().load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?)
+}
+
 /// `string_len(s) : i64` — the O(1) length-header read. Every
 /// `string` payload is preceded by its `i64` byte length at
 /// `ptr - STRING_HEADER_SIZE` (the start of the libc allocation,
