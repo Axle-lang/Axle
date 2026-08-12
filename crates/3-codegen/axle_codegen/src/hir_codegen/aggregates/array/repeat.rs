@@ -12,6 +12,7 @@ use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffe
 use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 
 /// `T[count]` / `T[count](value)` lowering. Reads the
@@ -128,10 +129,12 @@ fn array_repeat_headered<'ctx, 'hir>(
     fill_byte: Option<u8>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let zero_fill = fill_byte == Some(0);
-    // `malloc_array` guards a negative count itself; a provably
-    // non-negative literal `N` (including `0`, a valid empty buffer)
-    // elides the guard, matching `malloc<T>(N)`.
-    let runtime_check = if count.as_int_literal().is_some_and(|n| n >= 0) {
+    // `malloc_array` guards a negative count itself; the guard goes when sema
+    // proved the count non-negative. Read off the recorded interval, not off the
+    // count's shape: a literal is the narrowest way to be non-negative, and asking
+    // the expression re-derives a fact sema already holds (CONV-001). A count of
+    // `0` is a valid header-only allocation, so the floor is `>= 0`.
+    let runtime_check = if read::program::count_is_nonneg(cg, count.id) {
         MallocRuntimeCheck::None
     } else {
         MallocRuntimeCheck::RequireNonNegative

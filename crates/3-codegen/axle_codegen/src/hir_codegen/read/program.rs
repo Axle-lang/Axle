@@ -101,6 +101,25 @@ pub(in crate::hir_codegen) fn proven_count_ceiling(
     u64::try_from(hi).ok()
 }
 
+/// `true` when sema proved the value at `id` is non-negative — the floor half of
+/// the interval [`proven_count_ceiling`] reads the ceiling from.
+///
+/// Separate from the ceiling because the two guards they discharge cover each
+/// other: the sign compare and the checked byte-size arithmetic must never both
+/// fall on one answer.
+///
+/// Every non-answer is `false`, and each is named rather than grouped: an absent
+/// entry means nothing was proven, while `⊥` means the node is *unreachable* —
+/// which says nothing about the value a reachable execution would see, so reading
+/// it as a bound would discharge a guard on a claim about no value at all.
+pub(in crate::hir_codegen) fn count_is_nonneg(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> bool {
+    match cg.hir.nonneg_values.get(&id) {
+        Some(Interval::Range { lo, .. }) => *lo >= 0,
+        Some(Interval::Empty) => false,
+        None => false,
+    }
+}
+
 /// The interned bytes behind a `StringId`, or `None` for an id the program
 /// does not carry (which a hand-built-HIR or fuzz fixture can ship).
 ///
