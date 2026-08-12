@@ -509,6 +509,18 @@ class HashMap<K, V> {
                     if (slot < metaMirror) {
                         self.meta[slot + self.cap] = ctrlTombstone;
                     }
+                    // Retiring the slot is what releases the entry: a tombstone
+                    // byte has its MSB set and an h2 tag never does, so no probe
+                    // reaches this slot again. Left in place the entry is freed
+                    // only if the slot is reused, and lost if `__rehashInto` drops
+                    // it first (a rehash carries over live entries only, then
+                    // releases the old buffer flat). `unsafe` because the release
+                    // rests on that unreachability, and the byte written above is
+                    // its whole proof. A POD element owes nothing and lowers away.
+                    unsafe {
+                        releaseSlot(self.keys, slot);
+                        releaseSlot(self.values, slot);
+                    }
                     self.len = self.len - 1;
                     self.tombstones = self.tombstones + 1;
                     return true;

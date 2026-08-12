@@ -14,6 +14,7 @@ pub mod exceptions;
 pub mod if_stmt;
 pub mod loops;
 pub mod misc;
+pub mod release_slot;
 pub mod return_stmt;
 pub mod var_decl;
 
@@ -28,6 +29,12 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
 
         StatementKind::Expression(e) => {
+            // `releaseSlot(arr, i)` lowers to a `ReclaimSlot`, which has no
+            // value — recognised ahead of the ordinary path so it never becomes
+            // a call to a function that does not exist.
+            if let Some(release) = release_slot::try_release_slot(ctx, e, stmt.span) {
+                return release;
+            }
             let hir = expr::convert_expression(ctx, e);
             HirStmt::new(HirStmtKind::Expression(hir), stmt.span)
         }

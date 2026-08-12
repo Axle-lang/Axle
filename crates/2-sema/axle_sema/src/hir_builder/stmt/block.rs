@@ -102,6 +102,11 @@ fn split_trailing_expr(
         return (stmts, None);
     };
     match &last.kind {
+        // A statement-only intrinsic has no value, so it is never the block's
+        // trailing expression. Parked as one it reaches `convert_expression`,
+        // which knows nothing about it and reports a call to an undefined
+        // function — so it would work everywhere except last in its block.
+        StatementKind::Expression(e) if super::release_slot::is_release_slot(e) => (stmts, None),
         StatementKind::Expression(e) => (&stmts[..stmts.len() - 1], Some(e)),
         _ => (stmts, None),
     }

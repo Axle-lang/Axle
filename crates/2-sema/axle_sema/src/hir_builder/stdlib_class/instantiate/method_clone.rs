@@ -254,6 +254,15 @@ fn substitute_body_types(
         // be inc'd twice) AND on `store_inc_allowed` (a public mutator, not
         // an internal rehash/grow helper — see
         // `element_ownership::internal_helper_fids`).
+        // A source-spelled `releaseSlot` is honoured wherever it is written,
+        // including an internal helper: unlike a store, it is the container
+        // asking. It runs first, which is what discriminates it from the
+        // reclaims inserted below — every `ReclaimSlot` present now came from
+        // the source with its disposition undecided, every later one is born
+        // resolved.
+        if new_fn.carried_body {
+            super::element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
+        }
         if new_fn.carried_body && store_inc_allowed {
             super::element_ownership::insert_element_incs(&mut new_fn.body, ids);
             // Sibling of the store-inc: drop the displaced element before each

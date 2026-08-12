@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// `remove` retires a slot by marking its control byte, and the key and value it
+// held become unreachable — a tombstone's meta byte has its MSB set and an h2
+// tag never does, so no probe can reach the slot again. `releaseSlot` is what
+// says so; without it the entry is freed only if the slot happens to be reused,
+// and lost outright if a rehash drops it first.
+//
+// Removing every key then inserting fresh ones past the load factor forces
+// exactly that sequence — tombstones accumulate, the rehash carries over live
+// entries only, and the old buffer is released flat. What this sample proves at
+// runtime is the other half: the release is not a double-free. The keys carried
+// over stay valid, the reused slots stay valid, and teardown adds nothing on top
+// (the destructor's per-element walk sees the cleared slots as null).
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    let tour : i64 = 0;
+    while (tour < 8) {
+        let i : i64 = 0;
+        while (i < 60) { m.put("key-" + tour.toString() + "-" + i.toString(), i); i = i + 1; }
+        i = 0;
+        // Leave a third of each tour's keys live, so the rehash has both live
+        // entries to carry over and tombstones to drop.
+        while (i < 40) { m.remove("key-" + tour.toString() + "-" + i.toString()); i = i + 1; }
+        tour = tour + 1;
+    }
+    if (m.size() != 160) { return 1; }
+    // A key removed then re-put must read back: the release cleared the slot,
+    // it did not poison it.
+    m.remove("key-0-50");
+    m.put("key-0-50", 777);
+    if ((m.get("key-0-50") ?? 0) != 777) { return 2; }
+
+    let s : HashSet<string> = new HashSet<string>();
+    let j : i64 = 0;
+    while (j < 100) { s.add("s" + j.toString()); j = j + 1; }
+    j = 0;
+    while (j < 90) { s.remove("s" + j.toString()); j = j + 1; }
+    while (j < 200) { s.add("s" + j.toString()); j = j + 1; }
+    if (s.size() != 110) { return 3; }
+
+    // A POD-element map removes nothing per slot; it must still behave.
+    let p : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let k : i64 = 0;
+    while (k < 100) { p.put(k, k * 2); k = k + 1; }
+    k = 0;
+    while (k < 90) { p.remove(k); k = k + 1; }
+    if (p.size() != 10) { return 4; }
+    if ((p.get(95) ?? 0) != 190) { return 5; }
+    return 0;
+}

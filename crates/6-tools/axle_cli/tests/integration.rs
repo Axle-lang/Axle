@@ -76,6 +76,9 @@ mod bool_store_width_ir;
 #[path = "integration/index_access_visibility_ir.rs"]
 mod index_access_visibility_ir;
 
+#[path = "integration/slot_release_ir.rs"]
+mod slot_release_ir;
+
 #[path = "integration/native_ir_inline.rs"]
 mod native_ir_inline;
 
