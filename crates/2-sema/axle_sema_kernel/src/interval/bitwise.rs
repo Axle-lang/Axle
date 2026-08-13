@@ -95,7 +95,16 @@ impl Interval {
     /// non-negative answers ⊤ — and ⊥ is refused rather than answered vacuously,
     /// since `is_nonneg` holds for it.
     pub fn ushr_by(self, shift: Interval) -> Interval {
-        if self.is_empty() || !self.is_nonneg() {
+        // ⊥ is not an illegal operand, it is an unreachable one: the answer is ⊥,
+        // not ⊤. Folding it into the refusal below would turn "this point does
+        // not execute" into "this value is unbounded" — the direction that lets a
+        // contradiction license a bound, which is what `nonneg_facts` refuses on
+        // the analysis side for the same reason. `is_nonneg` answers `true` for ⊥,
+        // so the two must be separated before it is asked.
+        if self.is_empty() {
+            return Interval::Empty;
+        }
+        if !self.is_nonneg() {
             return Interval::top();
         }
         self.shr_by(shift)

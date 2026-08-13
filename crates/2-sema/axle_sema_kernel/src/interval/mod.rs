@@ -1012,9 +1012,11 @@ mod tests {
             Interval::range(-1, 256).ushr_by(Interval::constant(1)),
             Interval::top()
         );
+        // ⊥ in, ⊥ out: an unreachable point yields no value, and answering ⊤
+        // there would let a contradiction pass for an unbounded value.
         assert_eq!(
             Interval::empty().ushr_by(Interval::constant(1)),
-            Interval::top()
+            Interval::empty()
         );
         assert_eq!(
             Interval::range(64, 256).ushr_by(Interval::constant(2)),
