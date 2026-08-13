@@ -19,6 +19,7 @@
 
 use super::{len_key_of, BoundsScope};
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+use axle_sema_kernel::interval::Interval;
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
@@ -123,41 +124,25 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
     }
 }
 
-/// Apply a single `local <op> literal` constraint to `scope`. The
-/// op enum is taken as-is; callers (e.g. the negation path) flip
-/// the predicate via [`negate_cmp`] before this point.
+/// Apply a single `local <op> literal` constraint to `scope`. The op enum is
+/// taken as-is; callers (e.g. the negation path) flip the predicate via
+/// [`negate_cmp`] before this point.
+///
+/// Each arm names a kernel narrowing and nothing else. What `i <= n` does to an
+/// upper bound — and what it does at `i64::MAX`, where the exclusive form cannot
+/// be represented — is the domain's business: the previous version spelled the
+/// six predicates out over `checked_add`, and an over-narrowed bound there elides
+/// a check the value needs. `i != n` is no longer a documented no-op either; the
+/// kernel peels the point when it sits on an endpoint.
 fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i64, scope: &mut BoundsScope) {
+    let bound = Interval::constant(i128::from(n));
     match op {
-        CmpOp::Less => scope.constrain_hi(id, n),
-        // `n + 1` overflows at `i64::MAX`. Saturating would over-narrow
-        // `hi` and could elide a needed bounds check, so the constraint
-        // is simply skipped when it can't be represented — leaving the
-        // bound unconstrained is the sound (conservative) choice.
-        CmpOp::LessEq => {
-            if let Some(h) = n.checked_add(1) {
-                scope.constrain_hi(id, h);
-            }
-        }
-        CmpOp::Greater => {
-            if let Some(l) = n.checked_add(1) {
-                scope.constrain_lo(id, l);
-            }
-        }
-        CmpOp::GreaterEq => scope.constrain_lo(id, n),
-        // `i == N` narrows both ends to the single point `[N, N+1)`,
-        // matching the half-open convention `constrain_hi` already
-        // uses (`hi` is exclusive). At `i64::MAX` the exclusive upper
-        // can't be represented, so only the lower bound is pinned.
-        CmpOp::Eq => {
-            scope.constrain_lo(id, n);
-            if let Some(h) = n.checked_add(1) {
-                scope.constrain_hi(id, h);
-            }
-        }
-        // `i != N` cannot tighten an interval — the resulting set is
-        // disjoint and `BoundsScope` only models a single half-open
-        // range. Documented arm so the match stays exhaustive.
-        CmpOp::NotEq => {}
+        CmpOp::Less => scope.narrow_local(id, |iv| iv.narrow_lt(bound)),
+        CmpOp::LessEq => scope.narrow_local(id, |iv| iv.narrow_le(bound)),
+        CmpOp::Greater => scope.narrow_local(id, |iv| iv.narrow_gt(bound)),
+        CmpOp::GreaterEq => scope.narrow_local(id, |iv| iv.narrow_ge(bound)),
+        CmpOp::Eq => scope.narrow_local(id, |iv| iv.narrow_eq(bound)),
+        CmpOp::NotEq => scope.narrow_local(id, |iv| iv.narrow_ne(bound)),
     }
 }
 
@@ -176,6 +161,7 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_builder::bounds::IntRange;
     use axle_diagnostics::Span;
     use axle_hir::{HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId};
 
@@ -348,10 +334,12 @@ mod tests {
 
     #[test]
     fn test_propagate_contradictory_constraints_yields_empty_range() {
-        // `i >= 10 && i < 5` narrows `lo` up to 10 and `hi` down to 5,
-        // producing an empty range (`lo >= hi`). The body it guards is
-        // dead code; `check_index_access` collapses such a range to
-        // unknown rather than proving or disproving an access.
+        // `i >= 10 && i < 5` is a contradiction: the second narrowing meets
+        // `[10, +∞)` with `(-∞, 4]` and lands on ⊥. The body it guards is dead
+        // code, and ⊥ is a claim about reachability rather than a bound, so it
+        // arrives as "unknown" — the answer that keeps the check. Previously the
+        // two constraints left the inverted `[10, 5)` for `check_index_access` to
+        // collapse downstream; the domain refuses it at the source now.
         let mut s = BoundsScope::new();
         let cond = HirExpr::new(
             HirNodeId::new(0),
@@ -365,10 +353,12 @@ mod tests {
         );
         propagate_from_condition(&cond, &mut s);
         let r = s.range_of(LocalId::new(0)).unwrap();
-        assert_eq!(r.lo, Some(10));
-        assert_eq!(r.hi, Some(5));
+        assert_eq!(
+            r,
+            IntRange::unknown(),
+            "a contradiction is ⊥, and ⊥ reaches the boundary as unknown"
+        );
         // The defining property of the dead-code range: `lo >= hi`.
-        assert!(r.lo.unwrap() >= r.hi.unwrap());
     }
 
     #[test]
