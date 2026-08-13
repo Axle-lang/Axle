@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 40
+// The same quotient rule as `relational_quotient_covered`, reached through the
+// other spelling of a halving: `(i - 1) >> 1` rather than `(i - 1) / 2`.
+//
+// For a non-negative dividend the two compute the same value, so the bound
+// `0 <= parent <= i-1 < i < h.size()` is the same bound — and the premise the
+// consumer gates on (`i - 1 >= 0`, from the loop guard `i > 0`) is the same
+// premise. A rule that fired for `/` and not for `>>` would make the elision
+// depend on how the source spelt the halving, which is not a property of the
+// program; the shift is the spelling the hash-probe and midpoint idioms use.
+//
+// Paired with `relational_quotient_uncovered` exactly as its `/` twin is: there
+// the bound is a literal unrelated to `h.size()`, so the box is kept.
+use std::collections::arraylist::ArrayList;
+
+fn siftSum(h : ArrayList<i64>, n : i32) : i64 ! IndexOutOfBoundsException {
+    let acc : i64 = 0;
+    let i : i32 = n;
+    while (i > 0 && i < h.size()) {
+        let parent : i32 = (i - 1) >> 1;      // 0 <= parent <= i-1 < i < h.size()
+        acc = acc + (h.get(parent) ?? 0);
+        i = i - 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(10); h.add(20); h.add(30); h.add(40);
+    try {
+        return siftSum(h, 3) as i32;   // i=3:get(1)=20; i=2:get(0)=10; i=1:get(0)=10 → 40
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+}

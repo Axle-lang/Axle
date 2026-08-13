@@ -8,7 +8,7 @@
 //! seed edges the CFG walk ([`crate::hir_analyses::relational::cfg`]) attaches to nodes. Every shape it
 //! cannot turn into a sound `≤` bound contributes nothing — never a wrong edge.
 
-use axle_hir::{ArithOp, CmpOp, HirExpr, HirExprKind};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Rel, Term};
@@ -49,26 +49,59 @@ pub(super) fn operand_affine(e: &HirExpr) -> Option<(Term, i64)> {
     }
 }
 
-/// A quotient `(base + off) / k` by a **positive literal** `k`, returned as the
-/// dividend's affine form `(base, off)`. The bound `0 <= (base+off)/k <=
-/// base+off` this feeds ([`crate::hir_analyses::relational::consume::close_quotients`]) holds only for a
-/// non-negative dividend — truncation toward zero makes `q/k >= q` when `q < 0`
-/// — so the consumer gates it on a proven `base + off >= 0`. The sift-parent
-/// index `parent = (i - 1) / 2` (`< i`, `>= 0` under `i >= 1`) is the motivating
-/// shape. A non-positive or non-literal divisor is not a quotient here.
+/// A quotient of `(base + off)` by a literal, returned as the dividend's affine
+/// form `(base, off)`.
+///
+/// Both spellings of the division are accepted, as [`product_operand`] accepts
+/// both spellings of the scale: `(base + off) / k` for a positive literal `k`,
+/// and `(base + off) >> s` for a non-negative literal `s`, which for a
+/// non-negative dividend *is* the division by `2^s`. Matching only `/` would
+/// make the bound depend on how the source spelt a halving — not a property of
+/// the program, and the shift is the spelling the hash-probe and midpoint
+/// idioms use.
+///
+/// The bound `0 <= (base+off)/k <= base+off` this feeds
+/// ([`crate::hir_analyses::relational::consume::close_quotients`]) holds only
+/// for a non-negative dividend — truncation toward zero makes `q/k >= q` when
+/// `q < 0` — so the consumer gates it on a proven `base + off >= 0`. That gate
+/// is also what makes the two shift flavours interchangeable here: `ashr` and
+/// `lshr` compute the same value on a non-negative operand, and a negative one
+/// never reaches the tighten. The sift-parent index `parent = (i - 1) / 2`
+/// (`< i`, `>= 0` under `i >= 1`) is the motivating shape.
+///
+/// A non-positive or non-literal divisor, and a negative shift count (UB in
+/// LLVM), are not quotients here.
 pub(super) fn quotient_operand(e: &HirExpr) -> Option<(Term, i64)> {
-    let HirExprKind::ArithBinary(b) = &e.kind else {
-        return None;
-    };
-    if !matches!(b.op, ArithOp::Div) {
-        return None;
+    match &e.kind {
+        HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Div) => {
+            // A positive divisor (`k >= 1`): `q / k` lies in `[0, q]` for
+            // `q >= 0`. A divisor `<= 0` (or non-literal) flips or breaks the
+            // bound — rejected.
+            if int_lit(&b.rhs)? < 1 {
+                return None;
+            }
+            operand_affine(&b.lhs)
+        }
+        // A right shift by a literal is the same quotient written differently:
+        // for a non-negative dividend, `q >> k` **is** `q / 2^k`, so it lies in
+        // `[0, q]` under exactly the premise `close_quotients` already checks.
+        // Recognising only `/` would make the bound depend on how the source
+        // spelt a halving, which is not a property of the program — and the
+        // shift is the spelling every hash-probe and midpoint idiom uses.
+        //
+        // Both shift flavours qualify and for the same reason: the premise
+        // gates them to a non-negative dividend, where `ashr` and `lshr`
+        // compute the same value. A negative one never reaches the tighten.
+        // A negative shift count is UB in LLVM, so it is refused here rather
+        // than reasoned about.
+        HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shr | BitOp::Ushr) => {
+            if int_lit(&b.rhs)? < 0 {
+                return None;
+            }
+            operand_affine(&b.lhs)
+        }
+        _ => None,
     }
-    // A positive divisor (`k >= 1`): `q / k` lies in `[0, q]` for `q >= 0`. A
-    // divisor `<= 0` (or non-literal) flips or breaks the bound — rejected.
-    if int_lit(&b.rhs)? < 1 {
-        return None;
-    }
-    operand_affine(&b.lhs)
 }
 
 /// A product `base * k + c` — the scaled, offset form of a tracked term,

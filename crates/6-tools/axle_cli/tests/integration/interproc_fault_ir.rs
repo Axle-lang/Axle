@@ -48,6 +48,8 @@ const QUOTIENT_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_covered.axle";
 const QUOTIENT_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_uncovered.axle";
+const QUOTIENT_SHIFT_COVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_quotient_shift_covered.axle";
 const INDEX_CAST_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_index_cast_covered.axle";
 const INDEX_CAST_UNCOVERED: &str =
@@ -325,5 +327,30 @@ fn relational_interproc_discharge_removes_the_caller_exception_poll() {
          uncovered = {}\ncovered IR:\n{c}",
         exception_polls(&c),
         exception_polls(&u),
+    );
+}
+
+/// The same rule, reached through the other spelling of a halving.
+///
+/// `(i - 1) >> 1` and `(i - 1) / 2` compute the same value for a non-negative
+/// dividend, which is the premise `close_quotients` already gates on. Firing for
+/// one and not the other would make the elision depend on how the source spelt
+/// the halving — and the shift is the spelling the hash-probe and midpoint
+/// idioms use. Compared against the *same* control as its `/` twin, so a change
+/// that broke the rule outright would redden both tests rather than swap which
+/// one passes. Fails without the shift arm of `decompose::quotient_operand`
+/// (the covered box goes 0 -> 3).
+#[test]
+fn relational_quotient_rule_reads_a_shift_as_the_same_halving() {
+    let covered = workspace_root().join(QUOTIENT_SHIFT_COVERED);
+    let uncovered = workspace_root().join(QUOTIENT_UNCOVERED);
+    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit quotient shift covered");
+    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit quotient uncovered");
+    assert!(
+        nullable_boxes(&c) < nullable_boxes(&u),
+        "a `>> 1` halving must earn the same bound a `/ 2` one does:\n\
+         covered boxes = {}, uncovered boxes = {}",
+        nullable_boxes(&c),
+        nullable_boxes(&u),
     );
 }
