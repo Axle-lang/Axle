@@ -44,10 +44,12 @@
 //! predicate implications, never re-walking a body (which would be
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
+use crate::hir_analyses::trait_vtables::build_table;
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -102,10 +104,17 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
     let stdlib_handle_classes = &program.stdlib_handle_classes;
+    // The dispatch rows, as a value. `program.trait_vtables` is not filled
+    // until its own pass, far later in the schedule, so the table is derived
+    // here from the same pure builder rather than read — see
+    // `trait_vtables::build_table` for why it must be that builder and not a
+    // second copy of the resolution.
+    let vtables = build_table(program);
     for f in &program.functions {
         let mut scanner = BodyScanner {
             ctor_lookup: &ctor_lookup,
             program: &*program,
+            vtables: &vtables,
             stdlib_handle_classes,
             direct_throw: false,
             unresolvable: false,
@@ -159,6 +168,9 @@ struct BodyScanner<'a> {
     /// `resolve_call_fid` to a precise call edge instead of an
     /// `unresolvable` taint.
     program: &'a HirProgram,
+    /// Dispatch rows keyed `(trait, class)`, so a `TraitMethod` target
+    /// resolves to the closed set of bodies codegen's `switch` can reach.
+    vtables: &'a HashMap<(TypeId, TypeId), Vec<FunctionId>>,
     /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
     /// synthesised FFI `_new()` — registered in `program.functions`
     /// under the mangled symbol, NOT `ctor_of(name)`, so it never
@@ -271,12 +283,37 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
-                HirCallTarget::TraitMethod { .. } => {
-                    // A trait call can dispatch to any implementing
-                    // class body — without resolving the concrete target
-                    // the precise edge is unknown, so stay conservative
-                    // (the caller emits its post-call poll).
-                    self.unresolvable = true;
+                HirCallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                } => {
+                    // A trait call dispatches to a CLOSED set of bodies:
+                    // codegen emits a `switch` over exactly these rows, keyed
+                    // on the receiver's `__type_id`, whose default arm calls
+                    // `axle_panic_msg` and aborts (`expr::trait_dispatch`). A
+                    // receiver outside the set therefore never runs any body
+                    // at all, so the join over the set bounds what can throw
+                    // — and if the set were wrong, the dispatch would be
+                    // wrong first. Taking every edge instead of a taint is
+                    // what stops a single trait call from marking its whole
+                    // caller chain as throwing.
+                    let idx = *method_index as usize;
+                    let mut resolved = false;
+                    for ((iface, _class), row) in self.vtables {
+                        if iface == trait_id {
+                            if let Some(fid) = row.get(idx) {
+                                self.callees.insert(*fid);
+                                resolved = true;
+                            }
+                        }
+                    }
+                    // No row for the trait at all: the table and the type
+                    // checker disagree, which is the drift `trait_dispatch`
+                    // refuses to emit for. Stay conservative rather than
+                    // claim an empty join proves nothing throws.
+                    if !resolved {
+                        self.unresolvable = true;
+                    }
                 }
                 HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => {
                     // An indirect call through a function value has no

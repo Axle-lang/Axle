@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A call through a trait-typed receiver dispatches to a CLOSED set of
+// bodies: codegen emits a `switch` over exactly the vtable rows, whose
+// default arm aborts. When no body in that set can throw, the merged
+// path needs no `axle_has_exception` poll — and the function doing the
+// dispatch is not itself `may_throw`, so neither do its callers.
+//
+// Both implementors here are `throws`-free, so the whole chain from
+// `main` down must be poll-free. The sibling `compile_pass` sample
+// `trait_dispatch_throwing_impl_keeps_poll.axle` flips one implementor
+// to throwing and is the control: it must keep the poll, or this one is
+// asserting that polls are simply never emitted.
+
+trait Scorer {
+    fn score(self) : i32;
+}
+
+class Flat : Scorer {
+    base : i32;
+
+    constructor(base : i32) {
+        self.base = base;
+    }
+
+    fn score(self) : i32 {
+        return self.base;
+    }
+}
+
+class Doubled : Scorer {
+    base : i32;
+
+    constructor(base : i32) {
+        self.base = base;
+    }
+
+    fn score(self) : i32 {
+        return self.base * 2;
+    }
+}
+
+fn total(s : Scorer) : i32 {
+    return s.score();
+}
+
+fn main() : i32 {
+    let a : Flat = new Flat(7);
+    let b : Doubled = new Doubled(10);
+    if (total(a) != 7) { return 1; }
+    if (total(b) != 20) { return 2; }
+    return 0;
+}

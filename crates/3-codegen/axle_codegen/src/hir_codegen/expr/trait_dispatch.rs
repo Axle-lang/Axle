@@ -141,8 +141,17 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg.ir().position(merge_bb);
     // Any case body may have stashed an exception — poll once on the
     // merged path so an enclosing `try` dispatches and an outer frame
-    // eventually catches it.
-    exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
+    // eventually catches it. Skipped when no body in the switch can throw:
+    // the reachable callees are exactly `rows` (the default arm aborts), and
+    // `may_throw` is asked about each of them one by one — the same stamp,
+    // read through the same `read::function` surface, that the direct-call
+    // path consults for its single callee. Sema takes these very edges in
+    // its own fixpoint (`hir_analyses::may_throw`'s `TraitMethod` arm), so
+    // the two cannot disagree about which bodies are in the set.
+    let any_case_throws = case_blocks.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
+    if any_case_throws {
+        exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
+    }
     match slot {
         Some(slot) => {
             Ok(cg.typed_load(result_llvm, slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?)

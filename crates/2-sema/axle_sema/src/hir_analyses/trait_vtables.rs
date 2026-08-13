@@ -27,7 +27,23 @@ use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 /// trait. Idempotent: clears the map first so repeated runs don't
 /// accumulate.
 pub(crate) fn run(program: &mut HirProgram) {
-    program.trait_vtables.clear();
+    program.trait_vtables = build_table(program);
+}
+
+/// The dispatch table as a value, derived from nothing but what
+/// `hir_builder` produced (`types`, the implemented-trait closure, the method
+/// resolution queries). Pure and idempotent, which is what lets an analysis
+/// scheduled *before* [`run`] ask the same question without reordering the
+/// schedule around a pass that mutates the program.
+///
+/// [`may_throw`](crate::hir_analyses::may_throw) is that caller: resolving a
+/// trait call to its implementors is the difference between one precise set
+/// of call edges and an `unresolvable` taint on every function that dispatches
+/// through a trait. It must not read `program.trait_vtables` for it — that
+/// field is empty until this pass assigns it — and it must not re-derive the
+/// row, or the two answers can disagree about which body a call reaches while
+/// codegen's `switch` follows only one of them.
+pub(crate) fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<FunctionId>> {
     let mut table: HashMap<(TypeId, TypeId), Vec<FunctionId>> = HashMap::new();
 
     let concrete_classes: Vec<TypeId> = program
@@ -43,7 +59,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             }
         }
     }
-    program.trait_vtables = table;
+    table
 }
 
 /// The dispatch row for `(iface, class_id)`: the concrete `FunctionId`
