@@ -32,15 +32,13 @@
 //! lowering is untouched, and an un-run pass leaves every guard in place
 //! (correct, just unoptimised).
 
-mod arith;
-mod bits;
 mod carry;
 mod env;
 mod eval;
 mod eval_pure;
 mod interp;
 mod place;
-mod tyrange;
+pub(crate) mod tyrange;
 
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};

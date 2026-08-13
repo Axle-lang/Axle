@@ -23,14 +23,13 @@
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
-use crate::hir_analyses::range::arith;
-use crate::hir_analyses::range::bits;
 use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
 use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
 use crate::hir_analyses::range::RangeCtx;
+use crate::hir_shared::int_transfers;
 use axle_hir::{
     ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
     UnaryOp,
@@ -85,13 +84,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 }
                 carry::div_operands(b, proven);
             }
-            arith::arith_binary(b.op, l, r, self_ty_range)
+            int_transfers::arith_binary(b.op, l, r, self_ty_range)
         }
 
         HirExprKind::BitBinary(b) => {
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
-            bits::bit_binary(b, l, r, self_ty_range)
+            int_transfers::bit_binary(b, l, r, self_ty_range)
         }
 
         HirExprKind::Unary(u) => {

@@ -15,6 +15,7 @@
 //! methods); [`super::check_index_access`] reads them to pick the policy.
 
 use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use axle_sema_kernel::scope::ScopeStack;
 
 /// Identity of an array *place* whose `.length` bounds an index — the
@@ -56,6 +57,10 @@ pub(crate) struct IntRange {
 }
 
 impl IntRange {
+    /// The singleton `[v, v+1)`. Test-only since the inference builds its
+    /// singletons in the kernel domain (`Interval::constant`); it stays because it
+    /// is the readable spelling of an exact expectation.
+    #[cfg(test)]
     pub(crate) fn exact(v: i64) -> Self {
         Self {
             lo: Some(v),
@@ -75,6 +80,46 @@ impl IntRange {
 
     pub(crate) fn unknown() -> Self {
         Self { lo: None, hi: None }
+    }
+
+    /// This range as the kernel's closed interval — the **one** place the
+    /// half-open convention is translated.
+    ///
+    /// `hi` is exclusive here and inclusive there, so the upper endpoint loses
+    /// one. The subtraction is done in `i128`, where no `i64` bound can overflow
+    /// it, which is the first thing the kernel domain buys: an endpoint that
+    /// cannot be represented saturates to an infinity instead of wrapping into a
+    /// tighter bound than the truth.
+    pub(crate) fn to_interval(&self) -> Interval {
+        let lo = self.lo.map_or(NEG_INF, i128::from);
+        let hi = self.hi.map_or(POS_INF, |h| i128::from(h) - 1);
+        // `Interval::range` normalises: `lo > hi` after the decrement means an
+        // empty half-open range, which is ⊥.
+        Interval::range(lo, hi)
+    }
+
+    /// The half-open range of a kernel interval — the inverse translation.
+    ///
+    /// Two answers degrade to "unknown" rather than to a number: ⊥, because an
+    /// unreachable state is not a bound and this type has no way to say so, and
+    /// an endpoint outside `i64`, because clamping it would state a bound the
+    /// value does not respect. Both directions lose an elision and neither can
+    /// license one.
+    pub(crate) fn from_interval(iv: Interval) -> Self {
+        let Interval::Range { lo, hi } = iv else {
+            return Self::unknown();
+        };
+        // The sentinels are tested before any arithmetic touches them: `+∞` *is*
+        // `i128::MAX`, so turning the inclusive bound back into an exclusive one
+        // would overflow on the very value that means "no bound". The saturating
+        // endpoint arithmetic lives inside the kernel; a conversion at its edge
+        // has to name the sentinels itself.
+        Self {
+            lo: (lo != NEG_INF).then(|| i64::try_from(lo).ok()).flatten(),
+            hi: (hi != POS_INF)
+                .then(|| i64::try_from(hi + 1).ok())
+                .flatten(),
+        }
     }
 }
 

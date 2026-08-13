@@ -1,0 +1,103 @@
+//! The one mapping from an Axle integer operator to its kernel interval
+//! transfer.
+//!
+//! # Why it is shared
+//!
+//! Three places in sema ask what range an integer expression has, and each used
+//! to answer with its own table: [`crate::hir_analyses::range::eval`] (the
+//! stamping interpreter), `range::eval_pure` (loop bounds and guard
+//! right-hand sides), and [`crate::hir_builder::bounds::infer`] (bounds-check
+//! elision at lowering time). Three tables for one question, and they did not
+//! agree: `Div` answered ⊤ in one and a bound in another, a variable `Mod`
+//! divisor bounded the remainder in one and not the next, and the lowering
+//! table's `Or`/`Xor` bound was twice as wide as the kernel's for no reason
+//! anyone had written down.
+//!
+//! The disagreements are all *sound* in isolation, which is exactly why nothing
+//! reported them: the only symptom is an elision that happens or does not
+//! depending on which table was asked.
+//!
+//! # Why there is no arithmetic here
+//!
+//! Every arm names a kernel transfer and hands it intervals. It computes no
+//! endpoint, tests no literal, and proves nothing about overflow — the kernel's
+//! endpoints are `i128` and saturate to ∓∞, so a bound that cannot be
+//! represented becomes "unbounded on that side" instead of a wrapped number.
+//! A hand-written table has to *detect* that case (`checked_shl` then a
+//! round-trip test to see whether bits were lost) and every arm has to remember
+//! to; here the hazard has no way to arise.
+//!
+//! Two consequences worth stating, because they used to be sema's decisions:
+//!
+//! - **No literal peeking.** `x & mask` is bounded by whichever operand is
+//!   provably non-negative, mask or not ([`Interval::bitand`]), and a shift by a
+//!   *range* of counts is a transfer of its own ([`Interval::shl_by`] /
+//!   [`Interval::shr_by`]). Asking "is this operand a literal?" was a question
+//!   about spelling standing in for a question about value.
+//! - **One wrap frontier.** The three operators that can wrap (`+ − ×`) and the
+//!   left shift are confined to the *result type's* window by
+//!   [`fit_or_top`], passed in by the caller. Over-approximating the maths is not
+//!   over-approximating the machine: with `x : i8` in `[0, 127]`, the maths
+//!   interval of `x + 100` is `[100, 227]`, and the register holds `-29`. A bound
+//!   that excludes the value it bounds is not a wider bound — it is a licence to
+//!   elide a guard the value needs.
+
+use axle_hir::{ArithOp, BitOp, HirBitBinary};
+use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::range::tyrange::fit_or_top;
+
+/// The interval of `l <op> r`, given the operands' intervals and the result
+/// type's value window (`None` for a non-integer or unknown width, which
+/// [`fit_or_top`] reads as ⊤).
+pub(crate) fn arith_binary(
+    op: ArithOp,
+    l: Interval,
+    r: Interval,
+    self_ty_range: Option<Interval>,
+) -> Interval {
+    match op {
+        // `+ - *` wrap in two's complement, so the maths interval is a sound
+        // value bound only when it wholly fits the result type.
+        ArithOp::Add => fit_or_top(l.add(r), self_ty_range),
+        ArithOp::Sub => fit_or_top(l.sub(r), self_ty_range),
+        ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
+        // `x % d`: the remainder's magnitude is `< |d|` and it follows the
+        // dividend's sign, so it fits the operand type and cannot wrap —
+        // whether `d` is a literal (the tighter `[0, |d|-1]`) or a variable
+        // (`[0, hi_x]`, the fact that unlocks the LCG read loop).
+        ArithOp::Mod => l.rem_by(r),
+        // `x / d` divides the endpoints when `d` excludes zero, so a quotient is
+        // bounded by what it *is* and not merely by its dividend. Confined for
+        // the one signed division that does not fit its type: `INT_MIN / -1`.
+        ArithOp::Div => fit_or_top(l.div(r), self_ty_range),
+    }
+}
+
+/// The interval of a bitwise / shift operation. Takes the node because the
+/// operator lives on it; the operands arrive already evaluated.
+pub(crate) fn bit_binary(
+    b: &HirBitBinary,
+    l: Interval,
+    r: Interval,
+    self_ty_range: Option<Interval>,
+) -> Interval {
+    match b.op {
+        // Bounded by whichever operand is provably non-negative — the mask need
+        // not be a constant, and an unknown or negative *other* operand does not
+        // spoil the bound.
+        BitOp::And => l.bitand(r),
+        // An OR or XOR of non-negative operands sets no bit above the top bit of
+        // their join; a sign bit on either side spans ⊤.
+        BitOp::Or => l.bitor(r),
+        BitOp::Xor => l.bitxor(r),
+        // `x << k` is a multiply by `2^k`, which wraps: confined to the result
+        // type like the other three multiplying operators.
+        BitOp::Shl => fit_or_top(l.shl_by(r), self_ty_range),
+        // A right shift only shrinks a magnitude, so it needs no confinement.
+        // The logical form is the arithmetic one only above zero, and
+        // `ushr_by` refuses an operand that is not provably non-negative.
+        BitOp::Shr => l.shr_by(r),
+        BitOp::Ushr => l.ushr_by(r),
+    }
+}

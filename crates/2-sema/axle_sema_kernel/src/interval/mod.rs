@@ -284,6 +284,7 @@ fn all_ones_cover(v: i128) -> i128 {
     }
 }
 
+mod bitwise;
 mod transfers;
 
 #[cfg(test)]
@@ -931,6 +932,94 @@ mod tests {
         // Arithmetic shift floors toward −∞: -1 >> 1 == -1, not 0.
         assert_eq!(Interval::range(-8, -1).shr(1), Interval::range(-4, -1));
         assert_eq!(Interval::empty().shr(3), Interval::empty());
+    }
+
+    /// The AND bound needs no literal: a non-negative *operand* bounds the
+    /// result whatever the other operand is, which is the fact the
+    /// literal-mask test was standing in for.
+    #[test]
+    fn test_bitand_is_bounded_by_the_smaller_nonneg_operand() {
+        assert_eq!(
+            Interval::range(0, 100).bitand(Interval::range(0, 7)),
+            Interval::range(0, 7)
+        );
+        // The other operand may be unknown, negative, unbounded: masking by a
+        // non-negative value still clears every bit above it.
+        assert_eq!(
+            Interval::top().bitand(Interval::range(0, 63)),
+            Interval::range(0, 63)
+        );
+        // Neither operand provably non-negative ⇒ the two's-complement AND spans ⊤.
+        assert_eq!(Interval::top().bitand(Interval::top()), Interval::top());
+    }
+
+    /// `and_mask` is that transfer with a singleton operand, not a second
+    /// derivation of the same bound.
+    #[test]
+    fn test_and_mask_agrees_with_bitand_of_a_singleton() {
+        for m in [0i128, 7, 1023] {
+            assert_eq!(
+                Interval::top().and_mask(m),
+                Interval::top().bitand(Interval::constant(m)),
+                "and_mask({m}) must be bitand(constant({m}))"
+            );
+        }
+    }
+
+    /// A range of shift counts is a multiplication by the range of powers, so
+    /// the widest result comes from the largest count and the narrowest from the
+    /// smallest — no endpoint arithmetic in the caller.
+    #[test]
+    fn test_shl_by_a_range_of_counts_spans_the_powers() {
+        assert_eq!(
+            Interval::range(1, 2).shl_by(Interval::range(1, 3)),
+            Interval::range(2, 16)
+        );
+        assert_eq!(
+            Interval::range(1, 2).shl_by(Interval::constant(2)),
+            Interval::range(1, 2).shl_const(2)
+        );
+    }
+
+    /// An overflowing shift saturates to `+∞` rather than losing the high bits.
+    /// A hand-written i64 version has to detect the loss and degrade; here the
+    /// saturating endpoint arithmetic makes the hazard structurally absent.
+    #[test]
+    fn test_shl_by_overflow_saturates_instead_of_truncating() {
+        let huge = Interval::constant(1i128 << 120);
+        match huge.shl_by(Interval::constant(20)) {
+            Interval::Range { hi, .. } => assert_eq!(hi, POS_INF),
+            Interval::Empty => panic!("a shifted singleton is not empty"),
+        }
+    }
+
+    /// `v >> k` is monotone in `k`, so the extremes over a count range sit at
+    /// its endpoints.
+    #[test]
+    fn test_shr_by_a_range_of_counts_joins_the_endpoint_shifts() {
+        assert_eq!(
+            Interval::range(64, 256).shr_by(Interval::range(1, 3)),
+            Interval::range(8, 128)
+        );
+    }
+
+    /// The logical shift is only the arithmetic one above zero, so an operand
+    /// that may be negative answers ⊤ — and ⊥ is refused rather than answered
+    /// vacuously, since `is_nonneg` holds for it.
+    #[test]
+    fn test_ushr_by_refuses_a_possibly_negative_or_empty_operand() {
+        assert_eq!(
+            Interval::range(-1, 256).ushr_by(Interval::constant(1)),
+            Interval::top()
+        );
+        assert_eq!(
+            Interval::empty().ushr_by(Interval::constant(1)),
+            Interval::top()
+        );
+        assert_eq!(
+            Interval::range(64, 256).ushr_by(Interval::constant(2)),
+            Interval::range(16, 64)
+        );
     }
 
     #[test]

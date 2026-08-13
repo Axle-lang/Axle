@@ -1,223 +1,95 @@
-//! Range inference for HIR expressions.
+//! Range inference for HIR expressions, at lowering time.
 //!
-//! Walks an `HirExpr` and produces an `IntRange` describing every
-//! value the expression can take at this program point. Conservative:
-//! anything we can't statically reason about returns `unknown()`.
+//! Walks an `HirExpr` and produces an [`IntRange`] describing every value the
+//! expression can take at this program point. Conservative: anything it cannot
+//! reason about is [`IntRange::unknown`], which every consumer reads as "keep the
+//! check".
 //!
-//! Currently handles:
-//! - `IntLiteral(v)` → `[v, v+1[`
-//! - `Local(id)` → lookup in `BoundsScope`
-//! - `ArithBinary(Add | Sub | Mul)` with known sub-ranges, propagated
-//!   through `apply_arith`. Mul is only sound when both ranges are
-//!   non-negative — mixed signs are punted to `unknown()`.
+//! # What this file does and does not decide
+//!
+//! It decides **which node maps to which operand** — a literal, a local's
+//! scope entry, the negation a negative literal parses as, the two operands of a
+//! binary. It decides nothing numeric: every bound comes from
+//! [`crate::hir_shared::int_transfers`], the same table the two post-lowering
+//! evaluators read, over the kernel's saturating `i128` interval domain.
+//!
+//! That is not only a tidying. This file carried its own arithmetic — 26 arms
+//! over half-open `i64` endpoints with `checked_*` guards — and it was the
+//! weakest of the three tables *and* the one driving bounds-check elision. Two
+//! properties it did not have, now structural:
+//!
+//! - **No wrap frontier.** The endpoints were checked against `i64`, never
+//!   against the expression's own type, so with `x : i8` in `[0, 127]` the range
+//!   of `x + 100` came back `[100, 227]` while the register holds `-29`. Against
+//!   a 256-slot buffer that range fits `[0, 256)` — the shape of an elision on a
+//!   negative index. **Measured, it did not fire**: a narrow-typed index reaches
+//!   the elision decision behind the widening cast it wears, and neither this
+//!   file's `_` arm nor its predecessor's descends into a `Cast`, so the range
+//!   came back unknown and the guard stayed. The hole was closed by an accident
+//!   of coverage. The shared table confines every wrapping operator to
+//!   [`int_type_range`] of the result type, so adding the `Cast` arm — an obvious
+//!   precision win — no longer needs anyone to remember why it was safe not to.
+//! - **A bound could come out of ⊥.** An empty count range (contradictory
+//!   narrowing, `i >= 64 && i < 10`) let the old shift arm read a `checked_shr`
+//!   failure as a zero and answer `[0, 1)` — "this shift is exactly zero" — from a
+//!   program point that does not execute. [`super::check_index_access`] collapses
+//!   an empty range downstream, so again nothing fired; the kernel refuses ⊥ at
+//!   the source instead, which is what `nonneg_facts` does on the analysis side
+//!   for the same reason.
+//!
+//! Neither was a live miscompile, and both were one edit away from becoming one.
+//!
+//! Precision moved with it: `Or` / `Xor` are bounded by the kernel's all-ones
+//! cover rather than a doubled maximum, and `&` no longer needs one operand to be
+//! a literal.
 
 use super::BoundsScope;
 use super::IntRange;
-use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
+use crate::hir_analyses::range::tyrange::int_type_range;
+use crate::hir_shared::int_transfers;
+use axle_hir::{HirExpr, HirExprKind, UnaryOp};
+use axle_sema_kernel::interval::Interval;
 
 /// Infer a static range for `expr` against the current `scope`.
-/// Returns `IntRange::unknown()` for anything we can't prove.
+/// Returns [`IntRange::unknown`] for anything it cannot prove.
 pub(crate) fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
+    IntRange::from_interval(infer_interval(expr, scope))
+}
+
+/// The kernel-domain half. Separate from [`infer_range`] so the half-open
+/// conversion happens once, at the boundary, instead of at every recursive step —
+/// a round trip per node would round a bound off twice per operator.
+fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
+    // The window the result type can hold. Every operator that can wrap is
+    // confined to it by the shared table; a non-integer or unknown width yields
+    // `None`, which reads as ⊤ there.
+    let self_ty_range = int_type_range(&expr.ty);
     match &expr.kind {
-        HirExprKind::IntLiteral(v) => IntRange::exact(*v),
-        HirExprKind::Local(id) => scope.range_of(*id).unwrap_or_else(IntRange::unknown),
-        // Negative literals parse as `Unary(Neg, IntLiteral(n))` —
-        // fold that here so `arr[-1]` can be flagged.
+        HirExprKind::IntLiteral(v) => Interval::constant(i128::from(*v)),
+        HirExprKind::Local(id) => scope
+            .range_of(*id)
+            .map_or_else(Interval::top, |r| r.to_interval()),
+        // A negative literal parses as `Unary(Neg, IntLiteral(n))`, so folding it
+        // here is what lets `arr[-1]` be flagged at all. Negation wraps at the
+        // type's minimum (`-INT_MIN == INT_MIN`), hence the same confinement the
+        // wrapping binaries get.
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
-            match infer_range(&u.operand, scope) {
-                IntRange {
-                    lo: Some(lo),
-                    hi: Some(hi),
-                } => {
-                    // Negating `[lo, hi)` yields `[-(hi-1), -lo+1)`.
-                    // Each signed op overflows at `i64::MIN`, so any
-                    // step that can't be represented degrades the
-                    // whole range to `unknown` rather than wrapping.
-                    let new_lo = hi.checked_sub(1).and_then(i64::checked_neg);
-                    let new_hi = lo.checked_neg().and_then(|x| x.checked_add(1));
-                    match (new_lo, new_hi) {
-                        (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-                        _ => IntRange::unknown(),
-                    }
-                }
-                _ => IntRange::unknown(),
-            }
+            let operand = infer_interval(&u.operand, scope);
+            crate::hir_analyses::range::tyrange::fit_or_top(operand.neg(), self_ty_range)
         }
-        HirExprKind::ArithBinary(ab) => {
-            let l = infer_range(&ab.lhs, scope);
-            let r = infer_range(&ab.rhs, scope);
-            apply_arith(ab.op, &l, &r)
-        }
-        HirExprKind::BitBinary(bb) => {
-            let l = infer_range(&bb.lhs, scope);
-            let r = infer_range(&bb.rhs, scope);
-            apply_bit(bb.op, &l, &r)
-        }
-        _ => IntRange::unknown(),
-    }
-}
-
-/// Both ranges fully bounded as `(llo, lhi, rlo, rhi)`, or `None` when
-/// either end is unknown — the shared precondition of the arithmetic
-/// and bitwise combinators, which can't reason about a half-open range.
-fn both_bounded(l: &IntRange, r: &IntRange) -> Option<(i64, i64, i64, i64)> {
-    Some((l.lo?, l.hi?, r.lo?, r.hi?))
-}
-
-/// Combine two `IntRange` operands through an arithmetic op. Each
-/// arm requires both ranges to be fully bounded — anything else
-/// short-circuits to `unknown` rather than guessing.
-fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
-    let Some((llo, lhi, rlo, rhi)) = both_bounded(l, r) else {
-        return IntRange::unknown();
-    };
-    match op {
-        // [a, b[ + [c, d[  =  [a+c, (b-1)+(d-1)+1[
-        ArithOp::Add => {
-            match (
-                llo.checked_add(rlo),
-                lhi.checked_add(rhi).and_then(|x| x.checked_sub(1)),
-            ) {
-                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-                _ => IntRange::unknown(),
-            }
-        }
-        // [a, b[ - [c, d[  =  [a-(d-1), (b-1)-c+1[  =  [a-d+1, b-c[
-        ArithOp::Sub => {
-            let Some(rhi_dec) = rhi.checked_sub(1) else {
-                return IntRange::unknown();
-            };
-            match (llo.checked_sub(rhi_dec), lhi.checked_sub(rlo)) {
-                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-                _ => IntRange::unknown(),
-            }
-        }
-        // Multiplication is only monotonic on non-negative ranges.
-        // Mixed signs would require min/max over the four corner
-        // products; punt to `unknown` until a real use case lands.
-        ArithOp::Mul if llo >= 0 && rlo >= 0 => {
-            let (Some(lhi_dec), Some(rhi_dec)) = (lhi.checked_sub(1), rhi.checked_sub(1)) else {
-                return IntRange::unknown();
-            };
-            match (llo.checked_mul(rlo), lhi_dec.checked_mul(rhi_dec)) {
-                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi + 1),
-                _ => IntRange::unknown(),
-            }
-        }
-        // Integer division by a known-non-zero, known-positive
-        // divisor on a non-negative dividend is monotone in both
-        // operands: the smallest quotient comes from `llo / (rhi-1)`
-        // (largest divisor) and the largest from `(lhi-1) / rlo`.
-        // Anything else (divisor range includes 0, negative operands)
-        // punts to `unknown` rather than guessing.
-        ArithOp::Div if rlo > 0 && llo >= 0 => {
-            let (Some(div_max), Some(lhi_dec)) = (rhi.checked_sub(1), lhi.checked_sub(1)) else {
-                return IntRange::unknown();
-            };
-            if div_max <= 0 {
-                return IntRange::unknown();
-            }
-            let lo = llo / div_max;
-            let hi = lhi_dec / rlo;
-            IntRange::from_range(lo, hi + 1)
-        }
-        // `n % m` on positive `m` and non-negative `n` lives in
-        // `[0, m_max)`. Wider analysis (negative dividend, negative
-        // modulus) needs careful sign reasoning — punted.
-        ArithOp::Mod if rlo > 0 && llo >= 0 => IntRange::from_range(0, rhi),
-        _ => IntRange::unknown(),
-    }
-}
-
-/// The non-negative constant value of `r` when it pins a single
-/// point (`[v, v+1)` with `v >= 0`), else `None`. Used to recognise a
-/// literal AND-mask operand.
-fn const_nonneg(r: &IntRange) -> Option<i64> {
-    match (r.lo, r.hi) {
-        (Some(lo), Some(hi)) if hi == lo + 1 && lo >= 0 => Some(lo),
-        _ => None,
-    }
-}
-
-/// Combine two `IntRange` operands through a bitwise / shift op.
-/// Conservative: tightens only the cases where the operand domain is
-/// non-negative; the rest falls through to `unknown` so HIR_OPT's
-/// downstream consumers don't accept an over-confident range.
-fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
-    // `a & C` with a known non-negative constant mask `C` is bounded
-    // to `[0, C]` for **any** other operand — even unknown or
-    // negative. Masking clears every bit above `C`'s most-significant
-    // set bit, and `C >= 0` keeps the result's sign bit clear. This is
-    // the one bitwise case that doesn't need both operands bounded, so
-    // it runs before the all-bounded gate: it proves `arr[i & (N-1)]`
-    // in range against an `N`-slot array regardless of `i`.
-    if matches!(op, BitOp::And) {
-        if let Some(c) = const_nonneg(l).or_else(|| const_nonneg(r)) {
-            return IntRange::from_range(0, c + 1);
-        }
-    }
-    let Some((llo, lhi, rlo, rhi)) = both_bounded(l, r) else {
-        return IntRange::unknown();
-    };
-    match op {
-        // `a & b` on non-negative operands cannot exceed `min(a, b)`.
-        // The result stays in `[0, min(lhi, rhi))`. Either operand
-        // being potentially negative breaks the upper bound (sign
-        // extension propagates), so we punt.
-        BitOp::And if llo >= 0 && rlo >= 0 => IntRange::from_range(0, lhi.min(rhi)),
-        // `a | b` and `a ^ b` on non-negative operands fit in the
-        // smallest power-of-two ≥ max(lhi, rhi) - 1, but we don't
-        // need bit-width precision here — bounding the result by
-        // `2 * max(lhi, rhi)` is sound and trivial.
-        BitOp::Or | BitOp::Xor if llo >= 0 && rlo >= 0 => {
-            let cap = lhi.max(rhi);
-            match cap.checked_mul(2) {
-                Some(v) => IntRange::from_range(0, v),
-                None => IntRange::unknown(),
-            }
-        }
-        // `a << b` on a non-negative dividend and known constant
-        // shift count is exact-ish: shift the whole range by the
-        // max count for the upper bound. `checked_shl` only rejects a
-        // shift count ≥ the type width — it still *truncates* bits
-        // shifted past bit 63, yielding a falsely-low `hi` (e.g.
-        // `(2^62) << 4` wraps to 0). A too-low `hi` would license a
-        // bounds-check elision on an actually-OOB index, so reconstruct
-        // the value (`hi >> shift_max`) and demand it round-trips back
-        // to `lhi-1`; any bit loss degrades to `unknown` (= Checked).
-        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
-            let shift_max = (rhi - 1) as u32;
-            let Some(top) = lhi.checked_sub(1) else {
-                return IntRange::unknown();
-            };
-            match top.checked_shl(shift_max) {
-                Some(hi) if hi.checked_shr(shift_max) == Some(top) => match hi.checked_add(1) {
-                    Some(hi_excl) => IntRange::from_range(0, hi_excl),
-                    None => IntRange::unknown(),
-                },
-                _ => IntRange::unknown(),
-            }
-        }
-        // `a >> b` on a non-negative dividend shrinks: the largest
-        // result is `lhi-1 >> rlo` (smallest shift), the smallest is
-        // `0` (or `llo >> (rhi-1)`). `checked_shr` guards the case where
-        // the smallest shift equals the type width (`rlo == 64`), which a
-        // plain `>>` would turn into a shift-count-overflow panic.
-        // On a non-negative dividend `>>>` (logical) and `>>`
-        // (arithmetic) coincide — no sign bit to replicate — so both
-        // shrink the range identically.
-        BitOp::Shr | BitOp::Ushr if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
-            let shift_min = rlo as u32;
-            let Some(top) = lhi.checked_sub(1) else {
-                return IntRange::unknown();
-            };
-            let hi = top.checked_shr(shift_min).unwrap_or(0);
-            match hi.checked_add(1) {
-                Some(hi_excl) => IntRange::from_range(0, hi_excl),
-                None => IntRange::unknown(),
-            }
-        }
-        _ => IntRange::unknown(),
+        HirExprKind::ArithBinary(ab) => int_transfers::arith_binary(
+            ab.op,
+            infer_interval(&ab.lhs, scope),
+            infer_interval(&ab.rhs, scope),
+            self_ty_range,
+        ),
+        HirExprKind::BitBinary(bb) => int_transfers::bit_binary(
+            bb,
+            infer_interval(&bb.lhs, scope),
+            infer_interval(&bb.rhs, scope),
+            self_ty_range,
+        ),
+        _ => Interval::top(),
     }
 }
 
@@ -225,7 +97,7 @@ fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId};
+    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId};
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(
@@ -303,13 +175,19 @@ mod tests {
         assert_eq!(infer_range(&masked, &s), IntRange::from_range(0, 8));
     }
 
+    /// A contradictory constraint set (`i >= 64 && i < 10`) pins the shift count
+    /// to the **empty** half-open range `[64, 64)`, i.e. ⊥ — the program point is
+    /// unreachable.
+    ///
+    /// The answer must be "unknown", and not because of a panic guard. A bound
+    /// derived from ⊥ is vacuously true and is a claim about *reachability*, not
+    /// about a value; the previous arm turned it into `[0, 1)` — "this shift is
+    /// exactly zero" — by shifting an endpoint past the type width and reading the
+    /// `checked_shr` failure as a zero. `nonneg_facts` refuses ⊥ for the same
+    /// reason on the analysis side, and the kernel refuses it here.
     #[test]
-    fn shift_by_degenerate_range_does_not_panic() {
+    fn shift_by_an_empty_count_range_is_unknown() {
         use axle_hir::{BitOp, HirBitBinary};
-        // A contradictory constraint set (`i >= 64 && i < 10`) can pin a
-        // shift count to an empty `[64, 64)` range whose `lo` equals the
-        // i64 width. The `checked_shr` guard must absorb that rather than
-        // panic on `100 >> 64`.
         let mut s = BoundsScope::new();
         s.bind_local(LocalId::new(7), IntRange::from_range(64, 64));
         let count = HirExpr::new(
@@ -328,8 +206,7 @@ mod tests {
                 rhs: Box::new(count),
             }),
         );
-        // No panic; an over-wide shift collapses the result to `[0, 1)`.
-        assert_eq!(infer_range(&shifted, &s), IntRange::from_range(0, 1));
+        assert_eq!(infer_range(&shifted, &s), IntRange::unknown());
     }
 
     #[test]
@@ -374,29 +251,59 @@ mod tests {
         assert_eq!(infer_range(&add, &s), IntRange::unknown());
     }
 
+    /// A shift whose result cannot be represented degrades to "unknown", which
+    /// is what keeps the check. `2^62 << 4` is `2^66`: the previous i64 arm had
+    /// to reconstruct the value and test the round trip to notice, because
+    /// `checked_shl` truncates rather than failing. In the kernel's `i128`
+    /// endpoints the product is exact and simply falls outside the result type's
+    /// window, so the confinement answers ⊤ and no arm has to detect anything.
     #[test]
-    fn test_apply_bit_shl_lossy_shift_yields_unknown() {
+    fn test_shl_beyond_the_result_type_yields_unknown() {
         use axle_hir::BitOp;
-        // `[0, 2^62] << 4`: the top value `2^62 - 1`... actually use a
-        // range whose `hi-1` carries a set bit that the 4-bit shift
-        // pushes past bit 63. `checked_shl` succeeds but truncates, so
-        // the naive arm would report a falsely-low `hi`. The
-        // round-trip guard must degrade to `unknown` (= Checked, safe).
-        let big = 1i64 << 62; // exclusive hi; top operand = 2^62 - 1
-        let l = IntRange::from_range(0, big + 1); // hi-1 == 2^62
-        let r = IntRange::from_range(4, 5); // shift count exactly 4
-                                            // 2^62 << 4 = 2^66, which truncates to 0 in i64 — lossy.
-        assert_eq!(apply_bit(BitOp::Shl, &l, &r), IntRange::unknown());
+        let mut s = BoundsScope::new();
+        let big = 1i64 << 62;
+        let l = ranged_local(&mut s, 1, IntRange::from_range(0, big + 1));
+        let e = bit(BitOp::Shl, l, lit(4));
+        assert_eq!(infer_range(&e, &s), IntRange::unknown());
     }
 
+    /// The other side of that frontier: a shift that fits propagates exactly.
+    /// `[0, 8] << 2` is `[0, 32]`, i.e. `[0, 33)` half-open.
     #[test]
-    fn test_apply_bit_shl_exact_shift_propagates() {
+    fn test_shl_within_the_result_type_propagates() {
         use axle_hir::BitOp;
-        // `[0, 9) << 2`: top operand 8, shifted to 32, no bit loss.
-        // Result range is `[0, 33)`.
-        let l = IntRange::from_range(0, 9); // hi-1 == 8
-        let r = IntRange::from_range(2, 3); // shift count exactly 2
-        assert_eq!(apply_bit(BitOp::Shl, &l, &r), IntRange::from_range(0, 33));
+        let mut s = BoundsScope::new();
+        let l = ranged_local(&mut s, 1, IntRange::from_range(0, 9));
+        let e = bit(BitOp::Shl, l, lit(2));
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 33));
+    }
+
+    /// A `BitBinary` node of `i64` result type — wide enough that the wrap
+    /// confinement is not what the bit tests are measuring.
+    fn bit(op: axle_hir::BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        )
+    }
+
+    /// A local of `i64` type bound to `range` in a fresh scope, plus the node
+    /// that reads it — the shape the bit tests need to hand a *range* rather
+    /// than a literal to an operand.
+    fn ranged_local(s: &mut BoundsScope, id: u32, range: IntRange) -> HirExpr {
+        s.bind_local(LocalId::new(id), range);
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(LocalId::new(id)),
+        )
     }
 
     fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
@@ -431,13 +338,15 @@ mod tests {
         assert_eq!(infer_range(&e, &s), IntRange::exact(12));
     }
 
+    /// A mixed-sign product is exact, not unknown. The previous arm required both
+    /// operands non-negative and punted otherwise — "mixed signs would require
+    /// min/max over the four corner products", which is precisely what
+    /// `Interval::mul` does.
     #[test]
-    fn test_apply_arith_mul_mixed_signs_yields_unknown() {
-        // `Mul` is only sound when both ranges are non-negative; a
-        // negative operand must punt to `unknown` rather than guess.
+    fn test_mul_of_mixed_signs_takes_the_corner_products() {
         let s = BoundsScope::new();
         let e = arith(ArithOp::Mul, lit(-3), lit(4));
-        assert_eq!(infer_range(&e, &s), IntRange::unknown());
+        assert_eq!(infer_range(&e, &s), IntRange::exact(-12));
     }
 
     #[test]
@@ -448,10 +357,12 @@ mod tests {
         assert_eq!(infer_range(&e, &s), IntRange::exact(5));
     }
 
+    /// A divisor range that *touches* zero still bounds the quotient: dividing by
+    /// zero traps, so no value it would have produced is in the result set, and
+    /// the surviving values all divided by something in `[1, 2]`. The previous arm
+    /// rejected the whole range on the `rlo > 0` guard.
     #[test]
-    fn test_apply_arith_div_by_range_including_zero_yields_unknown() {
-        // Divisor range `[0, 3)` includes zero (`rlo` is not `> 0`), so the
-        // `Div` arm's guard must reject it rather than divide by zero.
+    fn test_div_by_a_range_touching_zero_peels_the_trap() {
         let mut s = BoundsScope::new();
         s.bind_local(LocalId::new(1), IntRange::from_range(0, 3));
         let divisor = HirExpr::new(
@@ -461,45 +372,58 @@ mod tests {
             HirExprKind::Local(LocalId::new(1)),
         );
         let e = arith(ArithOp::Div, lit(10), divisor);
-        assert_eq!(infer_range(&e, &s), IntRange::unknown());
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(5, 11));
     }
 
+    /// `n % 5` on a non-negative `n` lands in `[0, 4]`, i.e. `[0, 5)` half-open.
+    /// The previous arm bounded it by the divisor range's *exclusive* upper, one
+    /// too wide, because it read the half-open representation as a value.
     #[test]
-    fn test_apply_arith_mod_bounds_result_by_modulus() {
-        // `n % 5` on a non-negative `n`: the `Mod` arm bounds the result
-        // by the modulus RANGE's exclusive upper (`rhi`), which for an
-        // exact `5` divisor (range `[5, 6)`) is `6` — i.e. `[0, 6)`.
+    fn test_mod_is_bounded_by_the_modulus_minus_one() {
         let s = BoundsScope::new();
         let e = arith(ArithOp::Mod, lit(17), lit(5));
-        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 6));
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 5));
+    }
+
+    /// `[0, 3] | [0, 7]` sets no bit above the top bit of `3 | 7`, so the bound
+    /// is `[0, 7]` — `[0, 8)` half-open. The hand-written arm answered
+    /// `[0, 16)`: it bounded the result by twice the larger maximum, which is
+    /// sound and twice as wide, and the comment said so ("we don't need
+    /// bit-width precision here"). The kernel's all-ones cover does.
+    #[test]
+    fn test_or_is_bounded_by_the_all_ones_cover() {
+        use axle_hir::BitOp;
+        let mut s = BoundsScope::new();
+        let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
+        let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
+        let e = bit(BitOp::Or, l, r);
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 8));
     }
 
     #[test]
-    fn test_apply_bit_or_bounds_nonneg_operands() {
+    fn test_xor_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;
-        // `[0, 4) | [0, 8)` bounds to `[0, 2*max(4,8)) = [0, 16)`.
-        let l = IntRange::from_range(0, 4);
-        let r = IntRange::from_range(0, 8);
-        assert_eq!(apply_bit(BitOp::Or, &l, &r), IntRange::from_range(0, 16));
+        let mut s = BoundsScope::new();
+        let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
+        let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
+        let e = bit(BitOp::Xor, l, r);
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 8));
     }
 
+    /// An AND is bounded by whichever operand is provably non-negative, and the
+    /// *other* one being negative does not spoil it: masking by `[0, 7]` clears
+    /// every bit above bit 2 whatever it is applied to. The hand-written arm
+    /// required **both** operands non-negative unless one was a literal, so this
+    /// pair answered "unknown" — a conservatism, not a requirement, and the one
+    /// that made `arr[i & mask]` depend on how `mask` was spelled.
     #[test]
-    fn test_apply_bit_xor_bounds_nonneg_operands() {
+    fn test_and_is_bounded_by_the_nonneg_operand_alone() {
         use axle_hir::BitOp;
-        let l = IntRange::from_range(0, 4);
-        let r = IntRange::from_range(0, 8);
-        assert_eq!(apply_bit(BitOp::Xor, &l, &r), IntRange::from_range(0, 16));
-    }
-
-    #[test]
-    fn test_apply_bit_and_negative_operand_yields_unknown() {
-        use axle_hir::BitOp;
-        // `And` on a negative-including operand (and no constant mask on
-        // either side) falls through to `unknown` — the sign-extension
-        // caveat documented on the `And` arm.
-        let l = IntRange::from_range(-4, 4);
-        let r = IntRange::from_range(0, 8);
-        assert_eq!(apply_bit(BitOp::And, &l, &r), IntRange::unknown());
+        let mut s = BoundsScope::new();
+        let l = ranged_local(&mut s, 1, IntRange::from_range(-4, 4));
+        let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
+        let e = bit(BitOp::And, l, r);
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 8));
     }
 
     #[test]

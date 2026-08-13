@@ -144,21 +144,6 @@ impl Interval {
         }
     }
 
-    /// `self & mask` for a **constant** `mask`. A non-negative mask bounds the
-    /// result to `[0, mask]` (every set bit is within `mask`), the exact fact a
-    /// power-of-two-sized hash table's `slot = h & (cap-1)` relies on. A
-    /// negative mask is not bounded this way → ⊤.
-    pub fn and_mask(self, mask: i128) -> Interval {
-        if self.is_empty() {
-            return Interval::Empty;
-        }
-        if mask >= 0 {
-            Interval::range(0, mask)
-        } else {
-            Interval::top()
-        }
-    }
-
     /// `self % c` for a **constant non-zero** `c`. When the dividend is proven
     /// non-negative the result is `[0, |c|-1]`; otherwise the signed remainder
     /// spans `[-(|c|-1), |c|-1]`. `c == 0` yields ⊤ (the caller keeps the guard).
@@ -211,21 +196,6 @@ impl Interval {
         }
     }
 
-    /// `self << shift` for a **constant** `shift` in `[0, 127]`, saturating.
-    /// Equivalent to `self * 2^shift`.
-    pub fn shl_const(self, shift: u32) -> Interval {
-        if shift >= 127 {
-            // Beyond i128 precision — only 0 stays 0; be conservative.
-            return match self {
-                Interval::Range { lo: 0, hi: 0 } => Interval::constant(0),
-                Interval::Empty => Interval::Empty,
-                _ => Interval::top(),
-            };
-        }
-        let factor = 1i128 << shift;
-        self.mul(Interval::constant(factor))
-    }
-
     /// `self / other` — truncated (toward-zero) integer division.
     ///
     /// Exact on the endpoints whenever the divisor excludes zero and every
@@ -258,75 +228,6 @@ impl Interval {
             (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
                 div_corners(a, b, c, d).unwrap_or_else(|| div_by_magnitude(a, b, c, d))
             }
-        }
-    }
-
-    /// `self >> shift` — arithmetic (sign-propagating) right shift, i.e. floor
-    /// division by `2^shift`. Floor is monotone increasing and dividing by a
-    /// positive power of two is monotone in the dividend, so the transfer is
-    /// exact on the endpoints: `[lo >> shift, hi >> shift]`.
-    #[allow(clippy::should_implement_trait)]
-    pub fn shr(self, shift: u32) -> Interval {
-        match self {
-            Interval::Empty => Interval::Empty,
-            Interval::Range { lo, hi } => Interval::range(sat_shr(lo, shift), sat_shr(hi, shift)),
-        }
-    }
-
-    /// `self | mask` for a **constant** `mask`. A non-negative dividend OR'd with
-    /// a non-negative mask stays in `[max(lo, mask), all-ones]`: every result
-    /// carries `mask`'s bits (so `>= mask`) and each original bit (so `>= lo`),
-    /// and sets no bit above the top bit of `hi | mask`. A sign bit on either
-    /// side makes the two's-complement OR span ⊤.
-    pub fn bitor_mask(self, mask: i128) -> Interval {
-        self.bitor(Interval::constant(mask))
-    }
-
-    /// `self | other` for two non-negative operands: `[max(lo, c), cover(hi | d)]`.
-    /// An OR only ever *sets* bits, so no result falls below either operand's own
-    /// lower endpoint, and it sets no bit above the top bit of `hi | d`. A sign
-    /// bit on either side makes the two's-complement OR span ⊤.
-    ///
-    /// [`Interval::bitor_mask`] is this with a singleton right operand, not a
-    /// second path to the same bound — two derivations of one fact are two places
-    /// to fix when the fact moves, and one of them gets missed.
-    #[allow(clippy::should_implement_trait)]
-    pub fn bitor(self, other: Interval) -> Interval {
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d })
-                if a >= 0 && c >= 0 =>
-            {
-                let hi = if b == POS_INF || d == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(b | d)
-                };
-                Interval::range(a.max(c), hi)
-            }
-            _ => Interval::top(),
-        }
-    }
-
-    /// `self ^ other` — conservative. Two non-negative operands XOR to a
-    /// non-negative result no wider in bits than either, so it lands in
-    /// `[0, all-ones]` over the top bit of `self.hi | other.hi`. A sign bit on
-    /// either operand spans ⊤.
-    #[allow(clippy::should_implement_trait)]
-    pub fn bitxor(self, other: Interval) -> Interval {
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d })
-                if a >= 0 && c >= 0 =>
-            {
-                let hi = if b == POS_INF || d == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(b | d)
-                };
-                Interval::range(0, hi)
-            }
-            _ => Interval::top(),
         }
     }
 

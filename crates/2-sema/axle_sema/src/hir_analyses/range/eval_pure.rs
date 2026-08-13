@@ -16,10 +16,10 @@
 //! the *math* value is not over-approximating the *concrete* one, because Axle
 //! integers wrap.
 
-use crate::hir_analyses::range::arith;
 use crate::hir_analyses::range::env::{env_get, Env};
 use crate::hir_analyses::range::tyrange::int_type_range;
 use crate::hir_analyses::range::RangeCtx;
+use crate::hir_shared::int_transfers;
 use axle_hir::{CastKind, HirExpr, HirExprKind};
 use axle_sema_kernel::interval::Interval;
 
@@ -32,7 +32,7 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
             let r = eval_pure(ctx, env, &b.rhs);
-            arith::arith_binary(b.op, l, r, int_type_range(&expr.ty))
+            int_transfers::arith_binary(b.op, l, r, int_type_range(&expr.ty))
         }
         HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => {
             eval_pure(ctx, env, &c.expr)
