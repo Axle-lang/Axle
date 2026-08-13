@@ -201,7 +201,8 @@ impl<'a> SizeCtx<'a> {
             .map(|arg| {
                 let idx = self.index_operand_term(arg, recv_size_bits);
                 ArgKeys {
-                    own: idx.and_then(|t| keys.intern(t)),
+                    own: idx.and_then(|(t, _)| keys.intern(t)),
+                    own_via_narrowing_peel: idx.is_some_and(|(_, peeled)| peeled),
                     container_size: place_of(arg).and_then(|p| keys.intern(Term::ContainerSize(p))),
                 }
             })
@@ -216,9 +217,18 @@ impl<'a> SizeCtx<'a> {
     /// is — the width-gated peel `dijkstra_heap`'s `h.get(parent as i32)` needs.
     /// A bare term (no cast) is returned as-is; a cast failing the gate drops to
     /// `None` (the box is kept — sound).
-    fn index_operand_term(&self, arg: &HirExpr, gate: Option<u32>) -> Option<Term> {
+    ///
+    /// The `bool` says whether the term was reached **through** the narrowing
+    /// peel. That is not bookkeeping: it is the premise
+    /// `hir_analyses::relational::width_stamp` needs. Peeling under this gate is
+    /// the claim `X as TP == X` for any `X` the solver goes on to prove in
+    /// range, and a caller that later learns the obligation was discharged has,
+    /// at that point, everything needed to say the truncation is
+    /// value-preserving. Recomputing the gate there instead would be a second
+    /// copy of `tp >= size_bits` — two copies of a width rule that must agree.
+    fn index_operand_term(&self, arg: &HirExpr, gate: Option<u32>) -> Option<(Term, bool)> {
         if let Some(t) = operand_term(arg) {
-            return Some(t);
+            return Some((t, false));
         }
         // A narrowing cast the bare matcher rejected: `X as TP`, `TP < source`.
         let HirExprKind::Cast(cast) = &arg.kind else {
@@ -232,7 +242,7 @@ impl<'a> SizeCtx<'a> {
         if tp >= src || gate.is_none_or(|w| tp < w) {
             return None;
         }
-        operand_term(&cast.expr)
+        operand_term(&cast.expr).map(|t| (t, true))
     }
 
     /// The `ContainerSize` size-effects a call has: for every bare-place argument

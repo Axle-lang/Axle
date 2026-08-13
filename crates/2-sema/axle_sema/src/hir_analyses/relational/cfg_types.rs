@@ -22,6 +22,15 @@ pub(super) struct ArgKeys {
     /// The argument's own difference key, as an index / size operand — a bare
     /// binding, or the binding under a peeled value-preserving cast.
     pub(super) own: Option<u32>,
+    /// `own` was reached through a **narrowing** cast that `size_ctx`'s width
+    /// gate admitted (`X as TP`, `TP >= the receiver's size width`).
+    ///
+    /// Carried to the point where the obligation's verdict is known, because
+    /// only there do both halves of the width witness exist: the gate says the
+    /// cast cannot truncate anything the size bounds, and the verdict says this
+    /// index *is* bounded by the size. Read by
+    /// [`width_stamp`](super::width_stamp), never by the solver.
+    pub(super) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(super) container_size: Option<u32>,
 }

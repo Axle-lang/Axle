@@ -168,3 +168,12 @@ mod byte_buffer_size_ir;
 
 #[path = "integration/narrowing_cast_nsw_ir.rs"]
 mod narrowing_cast_nsw_ir;
+
+#[path = "integration/vector_access_align_ir.rs"]
+mod vector_access_align_ir;
+
+#[path = "integration/struct_alloc_size_ir.rs"]
+mod struct_alloc_size_ir;
+
+#[path = "integration/trait_dispatch_poll_ir.rs"]
+mod trait_dispatch_poll_ir;
