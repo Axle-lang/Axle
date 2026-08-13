@@ -257,6 +257,7 @@ pub(super) fn run_dataflow(
         // >= 0`) — only where the state now proves the base non-negative *and*
         // small enough that the product cannot wrap (the sift-child `l = 2*i+1`).
         consume::close_products(&mut d, &payloads[node].products);
+        consume::close_selections(&mut d, &payloads[node].selections);
         // Re-assert post-grow capacity (`t < cap'`), shifted counter bounds
         // (`x + c` in place of `x`), and the refined `ContainerSize` edges.
         for &(dk, mb) in grown.iter().chain(&shifted).chain(&cs_reassert) {

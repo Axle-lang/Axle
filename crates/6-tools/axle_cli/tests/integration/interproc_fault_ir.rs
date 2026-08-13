@@ -50,6 +50,10 @@ const QUOTIENT_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_uncovered.axle";
 const QUOTIENT_SHIFT_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_shift_covered.axle";
+const SELECTION_MIN_COVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_selection_min_covered.axle";
+const SELECTION_MAX_UNCOVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_selection_max_uncovered.axle";
 const INDEX_CAST_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_index_cast_covered.axle";
 const INDEX_CAST_UNCOVERED: &str =
@@ -350,6 +354,28 @@ fn relational_quotient_rule_reads_a_shift_as_the_same_halving() {
         nullable_boxes(&c) < nullable_boxes(&u),
         "a `>> 1` halving must earn the same bound a `/ 2` one does:\n\
          covered boxes = {}, uncovered boxes = {}",
+        nullable_boxes(&c),
+        nullable_boxes(&u),
+    );
+}
+
+/// A minimum is below both its operands at once, and the ordinary join of the
+/// two arms keeps neither bound — it can only say `j <= max(a, b)`, which no
+/// difference edge names. The control swaps the two arms so the same shape
+/// selects the *larger*, which the guard `a < h.size()` does not bound: a
+/// recogniser that saw "a ternary over the compared pair" without checking
+/// which arm went with which side would fold that one too, and the fold would
+/// be an unguarded read past the end. Fails without the rule (covered 0 -> 3).
+#[test]
+fn relational_selection_rule_bounds_a_minimum_but_not_a_maximum() {
+    let covered = workspace_root().join(SELECTION_MIN_COVERED);
+    let uncovered = workspace_root().join(SELECTION_MAX_UNCOVERED);
+    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit selection min covered");
+    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit selection max uncovered");
+    assert!(
+        nullable_boxes(&c) < nullable_boxes(&u),
+        "a minimum must earn the bound its operand carries, and a maximum must \
+         not:\n covered boxes = {}, uncovered boxes = {}",
         nullable_boxes(&c),
         nullable_boxes(&u),
     );

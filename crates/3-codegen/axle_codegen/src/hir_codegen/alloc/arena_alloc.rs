@@ -83,6 +83,24 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
 /// `(aligned, new_cur)`, branch to fast/slow based on whether the allocation
 /// fits. Allocates the three basic blocks and leaves the builder positioned at
 /// the entry side of the conditional branch.
+///
+/// ## Why the `+ (align-1) & ~(align-1)` round-up stays
+///
+/// It looks redundant — every writer of the cursor leaves it a multiple of
+/// *some* site's alignment — and it is not, because `align` is **per site**:
+/// `emit_arena_alloc` takes `abi_alignment(st)` clamped to `ARENA_ALIGN`. After
+/// a `class P { var a : i32 }` the cursor is `4·k`, and a following `class Q`
+/// holding an `i64` needs this `and` or it hands back a misaligned slot.
+///
+/// The only sound elision would rest on a whole-module floor `min` over every
+/// arena site's clamped alignment — not a local fact (the reaching definitions
+/// of the cursor include the entry mark and the slow-path load, both opaque),
+/// not one codegen may derive (CONV-001), and not one sema can compute, since
+/// it is an LLVM-layout fact. Two instructions per allocation do not repay a
+/// whole-program analysis whose failure mode is a misaligned store. Always
+/// rounding the *size* up to `ARENA_ALIGN` instead is the packing this code
+/// deliberately gave up: a `{ i64 }` leaf packs at an 8-byte stride, and forcing
+/// 16 would cost a third of `arena_micro`'s 24-byte nodes.
 fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size_const: IntValue<'ctx>,

@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// The control for `relational_selection_min_covered`: the same ternary with its
+// two arms swapped, so it selects the **larger** of the pair.
+//
+// `a < h.size()` bounds `a`, and says nothing about `b` — so the maximum is not
+// bounded by it and the `h.get(j)` box must be kept. A recogniser that keyed on
+// "this is a ternary over the compared pair" without checking which arm went
+// with which side of the comparison would fold this one too, and the fold would
+// be an unguarded out-of-bounds read the moment `b >= h.size()`.
+use std::collections::arraylist::ArrayList;
+
+fn pick(h : ArrayList<i64>, a : i32, b : i32) : i64 ! IndexOutOfBoundsException {
+    if (a < 0 || b < 0) { return 0; }
+    if (a >= h.size()) { return 0; }
+    let j : i32 = a < b ? b : a;      // the LARGER — unbounded by `a < h.size()`
+    return h.get(j) ?? 0;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(7); h.add(8);
+    try {
+        if (pick(h, 0, 1) != 8) { return 1; }   // max(0,1) = 1 -> 8
+        // max(1, 9) = 9 is past the end. The kept check is what turns that into
+        // the `?? 0` fallback instead of a read off the end of the buffer — the
+        // behaviour this control exists to preserve.
+        if (pick(h, 1, 9) != 0) { return 2; }
+    } catch e : IndexOutOfBoundsException { return 3; }
+    return 0;
+}

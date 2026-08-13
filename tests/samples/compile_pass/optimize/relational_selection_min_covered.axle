@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A minimum is below **both** its operands at once, so `j = a < b ? a : b`
+// composed with a guard `a < h.size()` proves `j < h.size()` and the
+// `h.get(j) ?? 0` box folds.
+//
+// Neither half of that is what an ordinary join gives. Joining the two arms can
+// only say `j <= max(a, b)`, which no difference edge names — the two edges hold
+// simultaneously precisely because the guard makes the selection an extremum.
+// The floor `j >= 0` is the state-conditional half: it needs *both* operands
+// proven non-negative, since a minimum is the other one whenever that one is
+// smaller.
+//
+// Paired with `relational_selection_max_uncovered`, which swaps the two arms —
+// the same shape selecting the *larger*, which `a < h.size()` does not bound.
+use std::collections::arraylist::ArrayList;
+
+fn pick(h : ArrayList<i64>, a : i32, b : i32) : i64 ! IndexOutOfBoundsException {
+    if (a < 0 || b < 0) { return 0; }
+    if (a >= h.size()) { return 0; }
+    let j : i32 = a < b ? a : b;      // j <= a < h.size(), and j >= 0
+    return h.get(j) ?? 0;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(7); h.add(8);
+    try {
+        if (pick(h, 1, 0) != 7) { return 1; }   // min(1,0) = 0 -> 7
+        if (pick(h, 0, 5) != 7) { return 2; }   // min(0,5) = 0 -> 7
+    } catch e : IndexOutOfBoundsException { return 3; }
+    return 0;
+}

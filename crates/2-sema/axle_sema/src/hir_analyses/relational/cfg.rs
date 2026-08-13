@@ -60,7 +60,7 @@ use crate::hir_analyses::relational::decompose::{
 use crate::hir_analyses::relational::extract::len_of_target;
 use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
 use crate::hir_analyses::relational::record::Rec;
-use crate::hir_analyses::relational::seed::seed_assign;
+use crate::hir_analyses::relational::seed::{seed_assign, selection_min_terms};
 use crate::hir_analyses::relational::size_ctx::SizeCtx;
 use crate::hir_analyses::relational::terms::{KeyMap, Rel, Term};
 
@@ -274,6 +274,18 @@ impl<'a> Cfg<'a> {
             if let Some((base, k, c)) = product_operand(rhs) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
                     self.cur.products.push((tk, bk, k, c));
+                }
+            }
+            // A minimum `target = a < b ? a : b`: record the operand pair so the
+            // solver can add the `target >= 0` floor once it proves both of them
+            // non-negative. The upper edges came from `seed_assign`.
+            if let Some((a, b)) = selection_min_terms(rhs) {
+                if let (Some(tk), Some(ak), Some(bk)) = (
+                    self.keys.intern(target),
+                    self.keys.intern(a),
+                    self.keys.intern(b),
+                ) {
+                    self.cur.selections.push((tk, ak, bk));
                 }
             }
             // A genuine rebind `target = <other affine term>` (`i = parent`, `i =

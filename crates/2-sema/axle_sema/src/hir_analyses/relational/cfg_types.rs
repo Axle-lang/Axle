@@ -135,6 +135,12 @@ pub(super) struct Payload {
     /// small enough that the product cannot wrap. The upward mirror of
     /// [`Self::quotients`], for the sift-child index `l = 2 * i + 1`.
     pub(super) products: Vec<(u32, u32, i128, i128)>,
+    /// `(target_key, a_key, b_key)` for a `target = a < b ? a : b` minimum: the
+    /// solver adds `target >= 0` **iff** it proves both operands non-negative
+    /// there. The upper half (`target <= a`, `target <= b`) is unconditional and
+    /// seeded directly; only this floor needs the state, so it joins
+    /// [`Self::masks`] / [`Self::quotients`] as a conditional step.
+    pub(super) selections: Vec<(u32, u32, u32)>,
 }
 
 /// A recognised call's proven effect on a container's `ContainerSize` term.
