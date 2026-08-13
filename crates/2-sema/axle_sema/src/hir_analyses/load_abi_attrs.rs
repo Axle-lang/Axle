@@ -39,6 +39,7 @@
 //! `!nonnull` metadata attaches as it did pre-stamp.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::HirStmtKind;
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
@@ -63,7 +64,7 @@ fn deref_class(ty: &HirType) -> Option<TypeId> {
 /// load-nonnull fact lives on the binding (`HirLocal.load_nonnull`),
 /// computed from the local's own type.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut p = LoadAbiAttrsPass;
+    let mut p = LoadAbiAttrsPass::default();
     p.visit_program(program);
     for f in program.functions.iter_mut() {
         for local in f.locals.iter_mut() {
@@ -72,10 +73,53 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-struct LoadAbiAttrsPass;
+#[derive(Default)]
+struct LoadAbiAttrsPass {
+    /// Set while descending a statement that **reclaims** what a field holds.
+    ///
+    /// The ownership guarantee `HirType::is_nonnull_pointer` states is about a
+    /// *constructed* object. A reclaim reads the field precisely because it may
+    /// still hold the zero a struct is initialised with — `synth_dtor::field_cleanup`
+    /// builds that load to hand the value to `free`, which is legal on null and is
+    /// the proof that the value can be null there.
+    ///
+    /// Stamping `!nonnull` on it puts two contradictory claims in one basic block.
+    /// Nothing notices until a redundancy pass forwards the zero-init store into
+    /// the load: LLVM then sees `null` carrying `!nonnull`, concludes the path is
+    /// undefined, and deletes the function — reproduced by
+    /// `optimize/safe_field_narrow_nonnull.axle` and
+    /// `control_flow/match_nested_struct.axle` under `early-cse`, and reachable
+    /// through GVN inside `default<O2>`.
+    in_reclaim: bool,
+}
 
 impl HirVisitMut for LoadAbiAttrsPass {
+    /// Suspend stamping across the statements that give a field's value away to
+    /// be freed. Every other statement descends normally, so the guarantee is
+    /// kept everywhere it holds — this removes the metadata from the loads the
+    /// compiler synthesises for reclaim, not from the ones the program wrote.
+    fn visit_stmt(&mut self, stmt: &mut axle_hir::HirStmt) {
+        let reclaims = matches!(
+            stmt.kind,
+            HirStmtKind::Free(_)
+                | HirStmtKind::FreeArray { .. }
+                | HirStmtKind::StringFree(_)
+                | HirStmtKind::ReclaimSlot { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropEnumPayload { .. }
+        );
+        let outer = self.in_reclaim;
+        self.in_reclaim = outer || reclaims;
+        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        self.in_reclaim = outer;
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if self.in_reclaim {
+            walk_hir_expr_mut(self, expr);
+            return;
+        }
         // Compute both facts against the load's *effective* type before
         // borrowing `expr.kind` mutably. For `Field` the effective type
         // is `expr.ty`; for `SafeField` (`obj?.field`) the LLVM load
