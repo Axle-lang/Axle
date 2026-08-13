@@ -24,6 +24,19 @@
 //! parameter reaching the generic descent is captured by the backstop arm, so
 //! an unmodelled leak defaults to *captured* — never to a false clean bit.
 //!
+//! ## Address-of is an escape of the *place*, not a read of it
+//!
+//! `&p`, `&p.f` and `&p[i]` all mint a pointer carrying `p`'s provenance and
+//! hand it out; nothing at that node bounds what the receiver does with it.
+//! [`AddrOf`](axle_hir::HirExprKind::AddrOf) therefore roots through the whole
+//! projection chain ([`place_root`]) and captures the parameter it lands on —
+//! the same verdict [`ExprWrite::AddrOf`](axle_hir::ExprWrite::AddrOf) already
+//! states for the write-tracking analyses. Absorbing the receiver as a
+//! load-through instead is the shape that let `core::bytes::putStr` —
+//! `copyFromString((&buffer[offset]) as ptr, …)`, whose write happens in the
+//! *callee* — keep a `readonly` on the `memcpy` destination it feeds, and
+//! `readonly ∩ writeonly` is `memory(none)`: permission to delete the copy.
+//!
 //! Entry: a lowered function body plus its receiver id (`self`, when the
 //! function is a method / constructor). Exit: the set of `ParamId.0` whose
 //! pointer escapes the frame.
@@ -46,6 +59,32 @@ use std::collections::HashSet;
 /// is the consumer's to make and to justify, because it is the consumer that
 /// pays for a wrong one.
 pub(crate) type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
+
+/// The parameter a **place** expression is rooted at, peeling the projection
+/// chain (`p.a.b[i]` roots to `p`) and the identity-preserving casts.
+///
+/// `None` when the place is rooted at a local, a global or a call result —
+/// none of which is a parameter, so no parameter fact follows from it.
+///
+/// One copy, read by both the capture walk (an address taken of this place
+/// escapes the parameter) and by
+/// [`param_ref_attrs`](crate::hir_analyses::param_ref_attrs) (a store through
+/// this place writes the parameter). The two questions differ, but "which
+/// parameter is this place ultimately addressing" is the same question, and a
+/// second copy is a drift channel: a projection form peeled by one and not the
+/// other silently splits the verdicts.
+pub(crate) fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
+    match &e.kind {
+        HirExprKind::Param(id) => Some(id.0),
+        HirExprKind::SelfExpr => self_id,
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => place_root(&f.receiver, self_id),
+        HirExprKind::Index(i) => place_root(&i.receiver, self_id),
+        HirExprKind::Deref(inner) => place_root(inner, self_id),
+        HirExprKind::TupleAccess { base, .. } => place_root(base, self_id),
+        HirExprKind::Cast(c) => place_root(&c.expr, self_id),
+        _ => None,
+    }
+}
 
 /// Collect the ids (`ParamId.0`) of every parameter whose pointer *escapes*
 /// `body` — reaches any position that is not a pure load-through / comparison.
@@ -215,6 +254,21 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     }
                 }
             }
+            // `&p.f` / `&p[i]` mints an INTERIOR pointer carrying the
+            // parameter's provenance and hands it out. It is not a
+            // load-through: nothing is read here, an address is produced, and
+            // whoever receives it may write through it or retain it past the
+            // call. Intercepting before the generic descent is the point — the
+            // `Field` / `Index` arms below would absorb the receiver as a read
+            // and leave the parameter provably clean, which it is not.
+            K::AddrOf(inner) => {
+                if let Some(p) = place_root(inner, self.self_id) {
+                    self.captured.insert(p);
+                }
+                // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
+                // parameter reference in a leaking position.
+                walk_hir_expr(self, expr);
+            }
             K::EnumCtor { .. }
             | K::StackAlloc(_)
             | K::ArenaAlloc(_)
@@ -238,7 +292,6 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::Compound(_)
             | K::IncDec(_)
             | K::Cast(_)
-            | K::AddrOf(_)
             | K::RefcountInc { .. }
             | K::RefcountDec { .. }
             | K::ShareOwned(_)
@@ -280,8 +333,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, HirStmt,
-        HirStmtKind, HirType, ParamId, TypeId,
+        FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
+        HirNodeId, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
     };
 
     fn sp() -> Span {
@@ -374,5 +427,66 @@ mod tests {
     fn test_captured_params_self_return_marks_receiver() {
         let self_ret = ret(ex(HirExprKind::SelfExpr));
         assert!(captured(vec![self_ret], Some(7)).contains(&7));
+    }
+
+    fn index(recv: HirExpr, idx: HirExpr) -> HirExpr {
+        ex(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(recv),
+            idx: Box::new(idx),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+        }))
+    }
+
+    fn addr_of(place: HirExpr) -> HirExpr {
+        ex(HirExprKind::AddrOf(Box::new(place)))
+    }
+
+    fn call_with(args: Vec<HirExpr>) -> HirExpr {
+        ex(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args,
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+
+    /// `f(&p[i])` hands out an interior pointer into `p`: the callee may write
+    /// through it, so `p` is captured. Absorbing the `Index` receiver as a
+    /// load-through instead is what let a `memcpy` destination keep a
+    /// `readonly` attribute.
+    #[test]
+    fn test_captured_params_interior_address_argument_marks_captured() {
+        let arg = addr_of(index(param(0), param(1)));
+        assert!(
+            captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&0),
+            "the parameter whose interior address escapes is captured"
+        );
+    }
+
+    /// The same for a field projection — `&p.f` is not a read of `p.f`.
+    #[test]
+    fn test_captured_params_interior_address_of_field_marks_captured() {
+        let arg = addr_of(field(param(0)));
+        assert!(captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&0));
+    }
+
+    /// The address-of arm still descends: a parameter used as the *index* of
+    /// the addressed element leaks through its own position.
+    #[test]
+    fn test_captured_params_interior_address_still_descends_into_index() {
+        // `f(&p0[p1], p1)` — p1 reaches a call-argument position on its own.
+        let arg = addr_of(index(param(0), param(1)));
+        let cap = captured(vec![expr_stmt(call_with(vec![arg, param(1)]))], None);
+        assert!(cap.contains(&0));
+        assert!(cap.contains(&1));
+    }
+
+    /// A plain read of the element (`p[i]`, no address taken) stays clean —
+    /// the fix must not turn every indexed read into a capture.
+    #[test]
+    fn test_captured_params_element_read_without_address_is_clean() {
+        assert!(!captured(vec![expr_stmt(index(param(0), param(1)))], None).contains(&0));
     }
 }

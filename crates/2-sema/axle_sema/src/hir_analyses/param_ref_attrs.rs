@@ -41,7 +41,10 @@
 //! `read` and kills `writeonly`; the **only** parameter use that leaves
 //! a pointer provably clean is a load *through* it or a comparison. *Every other* syntactic occurrence
 //! of the bare parameter — a call argument, a store, a return, an
-//! aggregate element, a copy into a local, `&p`, a `spawn`, a closure
+//! aggregate element, a copy into a local, `&p` (and `&p.f` / `&p[i]`: an
+//! interior address carries the parameter's provenance, so the write a callee
+//! performs through it is a write through the parameter this walk never sees),
+//! a `spawn`, a closure
 //! capture — marks it captured (and, for a direct write lvalue rooted at
 //! it, written). The "captured" half is the shared
 //! [`captured_params`](crate::hir_shared::param_capture::captured_params)
@@ -69,7 +72,7 @@
 
 use super::param_abi_attrs::{param_lowers_to_pointer, pointer_class_ids};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
-use crate::hir_shared::param_capture::captured_params;
+use crate::hir_shared::param_capture::{captured_params, place_root};
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
@@ -259,17 +262,13 @@ impl RefWalk {
     /// projection chain (`p.a.b[i]` roots to `p`). `None` when the write
     /// goes through a computed pointer (a call result, a local), which is
     /// not a write through any parameter.
+    ///
+    /// The peel itself lives in
+    /// [`place_root`](crate::hir_shared::param_capture::place_root), shared
+    /// with the capture walk so the two cannot disagree about which parameter
+    /// a projection addresses.
     fn write_base_root(&self, e: &HirExpr) -> Option<u32> {
-        match &e.kind {
-            HirExprKind::Param(id) => Some(id.0),
-            HirExprKind::SelfExpr => self.self_id,
-            HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.write_base_root(&f.receiver),
-            HirExprKind::Index(i) => self.write_base_root(&i.receiver),
-            HirExprKind::Deref(inner) => self.write_base_root(inner),
-            HirExprKind::TupleAccess { base, .. } => self.write_base_root(base),
-            HirExprKind::Cast(c) => self.write_base_root(&c.expr),
-            _ => None,
-        }
+        place_root(e, self.self_id)
     }
 }
 
@@ -960,6 +959,30 @@ mod tests {
         let a = &peek.params[0].abi_attrs;
         assert!(!a.writeonly, "a read param must not be `writeonly`");
         assert!(a.readonly, "a read-only param must be `readonly`");
+    }
+
+    #[test]
+    fn test_run_interior_address_of_param_is_not_readonly() {
+        // `&buffer[off]` handed to a callee that stores through it: the write
+        // happens in the CALLEE, so no write lvalue roots at `buffer` in this
+        // body and the writes-through walk sees nothing. The address-of is the
+        // only evidence there is, and it has to be enough — this is the
+        // `core::bytes::putStr` shape, whose `readonly` reached the
+        // destination operand of a `memcpy` whose declaration says
+        // `writeonly`, i.e. `memory(none)`: permission to delete the copy.
+        let src = "fn sink(d : ptr<i8>) : void { unsafe { d[0] = 1 as i8; } }\n\
+                   fn put(buffer : ptr<i8>, off : i64) : void { unsafe { sink((&buffer[off]) as ptr<i8>); } }";
+        let hir = crate::tests::analyze_code(src).expect("interior address-of program compiles");
+        let put = func_named(&hir, "put");
+        let buf = &put.params[0].abi_attrs;
+        assert!(
+            !buf.readonly,
+            "a parameter whose interior address escapes is never `readonly`"
+        );
+        assert!(
+            !buf.writeonly,
+            "the same escape withholds `writeonly` — the callee may read too"
+        );
     }
 
     #[test]

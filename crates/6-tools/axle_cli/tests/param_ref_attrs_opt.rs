@@ -17,8 +17,17 @@
 //!
 //! A green run at `-O2`/`-O3` is the end-to-end proof the analysis is
 //! sound where it matters.
+//!
+//! One tripwire reads the emitted IR instead of running a binary:
+//! `readonly` on a `memcpy` **destination** meets the intrinsic's own
+//! `writeonly` declaration as `memory(none)`, so LLVM is entitled to delete
+//! the copy — but whether it does on any given day is a pass-pipeline
+//! accident, which makes the behavioural form of that test green on broken
+//! code. The attribute's presence is the fact worth asserting.
 
-use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
+use axle_cli::pipeline::{
+    compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
+};
 use axle_codegen::OptLevel;
 use scratch::ScratchExe;
 use std::path::Path;
@@ -216,6 +225,112 @@ fn main() : i32 {
             run_exit(exe.path()),
             Some(0),
             "a read-only helper must stay correct at {opt:?}"
+        );
+    }
+}
+
+/// Compile `source` to textual IR and return it. `emit` picks the stage:
+/// [`EmitKind::LlvmRaw`] is what codegen produced, [`EmitKind::Llvm`] is
+/// what the pass pipeline left.
+fn compile_ir(tag: &str, source: &str, opt: OptLevel, emit: EmitKind) -> String {
+    let out_dir = std::env::temp_dir().join("axle_param_ref_opt");
+    let _ = std::fs::create_dir_all(&out_dir);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let out = out_dir.join(format!("{}_{}_{}.ll", tag, std::process::id(), nonce));
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..Default::default()
+    };
+    compile_emit_with_opts(
+        source,
+        "param_ref_ir.axle",
+        &out.to_string_lossy(),
+        emit,
+        opts,
+    )
+    .unwrap_or_else(|_| panic!("compile_emit_with_opts failed for {tag}"));
+    let ir = std::fs::read_to_string(&out).expect("emitted IR is readable");
+    let _ = std::fs::remove_file(&out);
+    ir
+}
+
+/// Every `memcpy`-family call whose destination operand carries `readonly`,
+/// as `file:line`-free text — one entry per offending call site.
+fn memcpy_readonly_destinations(ir: &str) -> Vec<&str> {
+    ir.lines()
+        .map(str::trim)
+        .filter(|l| l.contains("call") && l.contains("@llvm.mem"))
+        .filter(|l| {
+            // The destination is the first operand: everything between the
+            // opening paren and the first comma.
+            l.split_once('(')
+                .and_then(|(_, rest)| rest.split(',').next())
+                .is_some_and(|dst| dst.contains("readonly"))
+        })
+        .collect()
+}
+
+/// `readonly` on the destination of a `memcpy` is `memory(none)` against the
+/// intrinsic's own `writeonly` declaration — a standing permission for LLVM to
+/// delete the copy. It reached that operand because a parameter whose
+/// *interior* address was handed to a writing callee kept `readonly`
+/// (`core::bytes::putStr`), and the inliner propagated the lie inward.
+///
+/// Asserted on both stages: `LlvmRaw` is where the stdlib's own pre-inlined
+/// bitcode carries it, `Llvm` is where this program's inlining would.
+#[test]
+fn test_memcpy_destination_never_readonly() {
+    // A `StringBuilder` append is the shortest route to a stdlib `memcpy`
+    // through an interior address.
+    let src = "\
+use std::text::StringBuilder;
+fn main() : i32 {
+    let b : StringBuilder = new StringBuilder();
+    b.append(\"abc\");
+    b.append(\"de\");
+    if (b.toString().length != 5) { return 3; }
+    return 0;
+}
+";
+    for emit in [EmitKind::LlvmRaw, EmitKind::Llvm] {
+        let ir = compile_ir("memcpy_ro", src, OptLevel::O0, emit);
+        assert!(
+            ir.contains("@llvm.memcpy"),
+            "the fixture must actually emit a memcpy, or it guards nothing"
+        );
+        let bad = memcpy_readonly_destinations(&ir);
+        assert!(
+            bad.is_empty(),
+            "a memcpy destination carries `readonly` ({emit:?}): {bad:#?}"
+        );
+    }
+}
+
+/// The behavioural half: a helper hands the *interior* address of its buffer
+/// parameter to a callee that stores through it, and the caller reads the byte
+/// back. A wrong `readonly` on that parameter lets `-O2` drop the store.
+#[test]
+fn test_write_through_interior_address_survives_o2_o3() {
+    let src = "\
+use std::text::bufferPtr;
+fn poke(d : ptr<i8>) : void { unsafe { d[0] = 42 as i8; } }
+fn put(buffer : ptr<i8>, off : i64) : void { unsafe { poke((&buffer[off]) as ptr<i8>); } }
+fn main() : i32 {
+    let a : i8[] = [0 as i8, 0 as i8, 0 as i8, 0 as i8];
+    unsafe { put(bufferPtr(a), 2); }
+    if (a[2] != 42 as i8) { return 9; }
+    return 0;
+}
+";
+    for opt in [OptLevel::O2, OptLevel::O3] {
+        let exe = compile_at("interior_addr", src, opt);
+        assert_eq!(
+            run_exit(exe.path()),
+            Some(0),
+            "a write through an interior address must be observed at {opt:?}"
         );
     }
 }
