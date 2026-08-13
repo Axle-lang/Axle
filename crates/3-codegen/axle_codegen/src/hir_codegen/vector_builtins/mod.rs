@@ -16,7 +16,8 @@
 //! - [`fma`]    — `Fma` (with runtime trampoline for the four wired
 //!   shapes; LLVM intrinsic fallback otherwise)
 //! - [`reduce`] — `Sum` / `Max` / `Min` (horizontal reductions)
-//! - [`memory`] — `Load` / `Store` (typed `<NxT>` access at align 1)
+//! - [`memory`] — `Load` / `Store` (typed `<NxT>` access at the
+//!   element's alignment)
 //! - [`blend`]  — `Select` / `Shuffle`
 //!
 //! # Mapping
@@ -27,7 +28,7 @@
 //! | `Fma` | runtime trampoline (4 shapes) or `llvm.fma.vNfM` |
 //! | `Sum` | runtime trampoline (float, 4 shapes) or `llvm.vector.reduce.{fadd,add}` |
 //! | `Max` / `Min` | runtime trampoline (float, 4 shapes) or `llvm.vector.reduce.{fmax,fmin,smax,smin}` |
-//! | `Load` / `Store` | typed `<NxT>` load/store via `compute_index_gep`, `align=1` |
+//! | `Load` / `Store` | typed `<NxT>` load/store via `compute_index_gep`, element-aligned |
 //! | `Select` | `icmp ne 0` on mask → `select <NxT>` |
 //! | `Shuffle` | `shufflevector` (mask must be a const vector — sema enforces) |
 //! | `LiteralConstruct` | `insertelement` chain (one per lane) |

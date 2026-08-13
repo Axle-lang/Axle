@@ -1,0 +1,48 @@
+// A `<L x T>` access at a free element index carries the ELEMENT's
+// alignment, not the vector's and not 1.
+//
+// Both shapes are exercised in one module so the guard reads a contrast
+// rather than a single number: the `f64x8` half must carry `align 8`
+// (its buffer is `f64[…]`, so the address `base + i*8` is 8-aligned for
+// any `i`), and the `i8x16` half — the SwissTable control-byte shape —
+// must still carry `align 1`, from the same rule rather than a
+// carve-out. A claim of the vector's own alignment would be unsound for
+// an arbitrary `i`; a claim of 1 on the `f64x8` half asserts the address
+// may be odd, which a strict-align target has to legalise against.
+
+fn scaleF64(buf : f64[64], blocks : i64) : void {
+    let two : f64x8 = f64x8.splat(2.0);
+    let zero : f64x8 = f64x8.splat(0.0);
+    let b : i64 = 0;
+    while (b < blocks) {
+        let v : f64x8 = f64x8.load(buf, b * 8);
+        let scaled : f64x8 = v.fma(two, zero);
+        scaled.store(buf, b * 8);
+        b = b + 1;
+    }
+}
+
+fn copyBytes(ctrl : i8[64], blocks : i64) : void {
+    let b : i64 = 0;
+    while (b < blocks) {
+        let v : i8x16 = i8x16.load(ctrl, b * 16);
+        v.store(ctrl, b * 16);
+        b = b + 1;
+    }
+}
+
+fn main() : i32 {
+    let f : f64[64] = f64[64];
+    let c : i8[64] = i8[64];
+    let i : i64 = 0;
+    while (i < 64) {
+        f[i] = 1.0;
+        c[i] = 7 as i8;
+        i = i + 1;
+    }
+    scaleF64(f, 8);
+    copyBytes(c, 4);
+    if (f[0] != 2.0) { return 1; }
+    if (c[0] != 7 as i8) { return 2; }
+    return 0;
+}

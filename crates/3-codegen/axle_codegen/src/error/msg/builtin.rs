@@ -136,13 +136,13 @@ pub const VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA: &str =
 pub const VECTOR_SHUFFLE_MASK_NOT_VECTOR: &str =
     "vector_builtins: shuffle index mask did not lower to a constant vector";
 
-/// Vector load / store `set_alignment(1)` was rejected by inkwell —
-/// would only happen if the underlying inkwell shape changed. The
-/// override is required because the user-level `f32x8.load(buf, i)`
-/// has no alignment contract on `&buf[i]`, so an aligned load risks
-/// a SIGSEGV on misaligned `i`.
+/// A vector load / store's element alignment was rejected by inkwell —
+/// would only happen if the underlying inkwell shape changed. The override
+/// is required because `f32x8.load(buf, i)` takes a free element index, so
+/// `&buf[i]` carries the element's alignment and not the vector's; leaving
+/// LLVM's default vector alignment on it risks a SIGSEGV.
 pub const VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED: &str =
-    "vector_builtins: set_alignment(1) rejected by inkwell";
+    "vector_builtins: the element alignment was rejected by inkwell";
 
 /// `VectorBuiltin` reduce/intrinsic call site produced no SSA value
 /// — the intrinsic was declared with a void return type or the
