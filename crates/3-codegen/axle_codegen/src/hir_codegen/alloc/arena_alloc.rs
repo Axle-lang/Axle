@@ -73,19 +73,18 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     // any power of two ≤ that yields a correctly-aligned pointer; clamp the
     // object's ABI alignment there and floor at 1.
     let align = (align as u64).clamp(1, symbol::ARENA_ALIGN);
-    let sites = emit_bump_check(cg, &globals, size_const, align, slot)?;
-    let fast_end = emit_fast_path(cg, &globals, &sites, slot)?;
+    let sites = emit_bump_check(cg, size_const, align, slot)?;
+    let fast_end = emit_fast_path(cg, &sites, slot)?;
     let slow_end = emit_slow_path(cg, &globals, slow_fn, size_const, &sites, slot)?;
     emit_merge_phi(cg, &sites, fast_end, slow_end)
 }
 
-/// Prologue: load cursor + chunk_end, compute `(aligned, new_cur)`,
-/// branch to fast/slow based on whether the allocation fits.
-/// Allocates the three basic blocks and leaves the builder
-/// positioned at the entry side of the conditional branch.
+/// Prologue: read cursor + chunk cap from their hot slots, compute
+/// `(aligned, new_cur)`, branch to fast/slow based on whether the allocation
+/// fits. Allocates the three basic blocks and leaves the builder positioned at
+/// the entry side of the conditional branch.
 fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    globals: &ArenaGlobals<'ctx>,
     size_const: IntValue<'ctx>,
     align: u64,
     slot: PointerValue<'ctx>,
@@ -114,13 +113,13 @@ fn emit_bump_check<'ctx, 'hir>(
     let new_cur = cg
         .ir()
         .int_add(aligned, size_const, labels::LL_ARENA_NEW_CUR)?;
+    // From the hot slot, not `@axle_arena_chunk_end`: the runtime is the only
+    // writer, so a call-free loop reads one φ instead of a thread-local load
+    // per iteration (`arena_inline::chunk_slots`).
+    let end_slot = super::arena_inline::chunk_slots(cg)?.1;
     let end = expect_int(
-        cg.ir().load(
-            i64_ty,
-            globals.chunk_end.as_pointer_value(),
-            labels::LL_ARENA_END_LOAD,
-        )?,
-        "arena chunk_end is i64",
+        cg.ir().load(i64_ty, end_slot, labels::LL_ARENA_END_LOAD)?,
+        "arena chunk_end slot is i64",
     )?;
     let fits = cg
         .ir()
@@ -139,24 +138,21 @@ fn emit_bump_check<'ctx, 'hir>(
     })
 }
 
-/// Fast path: chunk has room. Load `chunk_base`, commit the new
-/// cursor, materialise the returned pointer as `chunk_base + aligned`.
+/// Fast path: chunk has room. Read the chunk base from its hot slot, commit the
+/// new cursor, materialise the returned pointer as `chunk_base + aligned`.
 fn emit_fast_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    globals: &ArenaGlobals<'ctx>,
     sites: &AllocSites<'ctx>,
     slot: PointerValue<'ctx>,
 ) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().position(sites.fast);
+    let base_slot = super::arena_inline::chunk_slots(cg)?.0;
     let base = expect_ptr(
-        cg.ir().load(
-            ptr_ty,
-            globals.chunk_base.as_pointer_value(),
-            labels::LL_ARENA_BASE_LOAD,
-        )?,
-        "arena chunk_base is a pointer",
+        cg.ir()
+            .load(ptr_ty, base_slot, labels::LL_ARENA_BASE_LOAD)?,
+        "arena chunk_base slot is a pointer",
     )?;
     // `@axle_arena_chunk_base` is mutable so `!invariant.load` would
     // be unsound; but the fits ULE check above implies the chunk was
@@ -227,6 +223,9 @@ fn emit_slow_path<'ctx, 'hir>(
         "arena slow-path cursor is i64",
     )?;
     cg.ir().store(slot, new_cur)?;
+    // `axle_arena_alloc_slow` wrote `chunk_base` / `chunk_end` through the
+    // addresses passed above, so the hot slots are stale from here on.
+    super::arena_inline::refill_chunk_slots(cg)?;
     cg.ir().br(sites.done)?;
     Ok((sites.slow, ptr))
 }

@@ -144,6 +144,11 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // slot to the global first. No-op outside an arena scope.
         arena_inline::sync_arena_cursor(cg)?;
         let site = cg.ir().call(fn_val, &arg_vals, label)?;
+        // The callee may have allocated, swapping the active chunk, and may have
+        // rewound to its own mark — either way the runtime wrote `chunk_base` /
+        // `chunk_end`, so this frame's cached pair is stale. No-op outside an
+        // arena scope.
+        arena_inline::refill_chunk_slots(cg)?;
         Ok(llvm_helpers::call_site_basic(site))
     }
 

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A call-free arena allocation loop must carry no thread-local traffic.
+//
+// The inlined bump path reads three pieces of arena state: the cursor, the
+// active chunk's base pointer, and its offset cap. All three live in
+// thread-local globals whose addresses are handed to `axle_arena_alloc_slow`,
+// and the loop stores through arena pointers — so LLVM cannot hoist the loads
+// on its own, at any level. Codegen keeps all three in entry-block slots whose
+// address never escapes; `mem2reg` then promotes them to φs on the loop header
+// and the fast path becomes register arithmetic.
+//
+// `prev` is what forces the allocation to be arena-tier rather than stack: the
+// object must outlive its iteration, so escape analysis cannot sink it. Reading
+// `prev.value` back is what makes a wrong chunk base observable as a wrong sum
+// rather than as a silently different pointer.
+
+class Node {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+fn run(n : i64) : i64 {
+    let prev : Node = new Node(0);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    while (i <= n) {
+        let cur : Node = new Node(i);
+        acc = acc + prev.value;
+        prev = cur;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // 20 000 nodes at 8 bytes each is several 64 KiB chunks, so the loop
+    // genuinely takes the slow path and swaps the active chunk more than once.
+    // Every iteration reads the *previous* node, so a base or cap left stale
+    // across a swap shows up as a wrong sum rather than as a pointer nobody
+    // looks at. 0 + 1 + … + 19999.
+    if (run(20000) != 199990000) { return 1; }
+    return 0;
+}

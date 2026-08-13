@@ -158,6 +158,11 @@ fn lower_llvm_call<'ctx, 'hir>(
     // over this frame's live arena objects. No-op outside an arena scope.
     arena_inline::sync_arena_cursor(cg)?;
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
+    // The callee may have allocated, swapping the active chunk, and may have
+    // rewound to its own mark — either way the runtime wrote `chunk_base` /
+    // `chunk_end`, so this frame's cached pair is stale. No-op outside an
+    // arena scope.
+    arena_inline::refill_chunk_slots(cg)?;
     // Stamp the LLVM `tail` qualifier on call sites sema proved
     // are eligible (tail-position Return + by-value-scalar args).
     // The qualifier permits (but doesn't force) tail-call
