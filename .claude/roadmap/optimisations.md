@@ -9,6 +9,38 @@
 
 ---
 
+## Alignement vectoriel — le pas suivant, chiffré et différé
+
+Un `Tx<L>.load(buf, i)` porte désormais l'alignement de l'**élément** :
+l'index est libre, donc l'adresse est `base + i·sizeof(elem)` et son
+alignement garanti est `gcd(align(base), sizeof(elem))`. Pour `f64x8` cela
+donne `align 8`.
+
+Le pas suivant serait `align 64` — l'alignement réel quand l'index est un
+multiple du nombre de voies (`f64x8.load(buf, c * 8)`, la forme de
+`simd_sort` et celle qu'`auto_vectorize` produit par construction). Le design,
+pour ne pas le redécouvrir :
+
+- **Analyse** : une passe `hir_analyses::index_divisibility`, réseau de
+  congruences `⊤ / MultipleOf(NonZeroU32) / ⊥`, jointure = pgcd, sur l'index
+  d'un `VectorBuiltin{Load|Store}`. Deux producteurs : le `c * 8` écrit à la
+  main (un `Mul(local, IntLiteral)`, prouvable en un match) et
+  `hir_passes::auto_vectorize`, qui connaît déjà son propre pas et peut
+  stamper `MultipleOf(lanes)` au moment où il réécrit la boucle.
+- **Champ HIR** : pas sur `HirCallTarget::VectorBuiltin` (qui décrit la
+  *cible*, pas le site) mais dans `CallSiteFacts` (`expr/call_effect.rs`), le
+  groupe boxé de faits par site, avec un accesseur fail-closed.
+- **Codegen** : `align = min(elem_align · témoin, lanes · sizeof(elem))`.
+
+**Pourquoi c'est différé.** Sur la cible mesurée le gain est `vmovaps` au lieu
+de `vmovups`, identiques sur adresse alignée depuis Sandy Bridge — zéro cycle.
+En face : un réseau, une ligne d'ordonnancement, un champ HIR et une nouvelle
+obligation de soundness dont l'échec est un `SIGSEGV`, pas un ralentissement.
+À reprendre si une cible strict-align est livrée, ou si un profil montre une
+pénalité de ligne de cache sur la boucle vectorielle.
+
+---
+
 ## Les quatre murs restants du `-O0`, avec leur maillon exact
 
 Établis en lisant le `.ll` des benchs collections. Chaque entrée nomme le

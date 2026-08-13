@@ -18,7 +18,7 @@ let v : f64x4 = f64x4.splat(0.0);
 // Literal-list constructor — exactly `lanes` args of the lane scalar.
 let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 
-// Typed `<lanes x elem>` load / store at `&buf[i]`, align=1. `load`
+// Typed `<lanes x elem>` load / store at `&buf[i]`, element-aligned. `load`
 // fabricates a vector (type-name receiver); `store` acts on one (value).
 let v : f64x4 = f64x4.load(buf, i);
 v.store(buf, i);
@@ -156,7 +156,7 @@ Bare type-name constructor; not a method.
 
 ### `Load` — `Tx<L>.load(buf, i)`
 
-Typed `<L x elem>` load at `&buf[i]`, `align 1`.
+Typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
 
 - **Arity**: 2.
 - **Args**: `(buf : elem[] | elem[N], i : integer)`. `check_array_buf_arg` peels indexable types and checks the element type (E0716 on mismatch); `check_integer_index_arg` accepts any integer width (codegen widens to `i64` via `compute_index_gep`).
@@ -164,11 +164,11 @@ Typed `<L x elem>` load at `&buf[i]`, `align 1`.
 - **Codegen**: `vector_builtins/memory.rs::lower_load`:
   1. `compute_index_gep` (the same helper scalar `buf[i]` uses) — handles static and dynamic arrays uniformly;
   2. `load <L x elem>, ptr %gep`;
-  3. `inst.set_alignment(1)` — the user-level contract on `&buf[i]` makes no alignment guarantee, so an aligned load would risk `SIGSEGV` on misaligned offsets.
+  3. `inst.set_alignment(elem_align_bytes(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `array::layout::elem_align_bytes`, the same one `attach_alloc_align` stamped on the allocation, so the access can never claim more than the buffer promised. An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still reads `align 1`, by the formula rather than a carve-out.
 
 ### `Store` — `v.store(buf, i)`
 
-Typed `<L x elem>` store at `&buf[i]`, `align 1`. Result is `Unit`.
+Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Unit`.
 
 - **Arity**: 3.
 - **Args**: `(buf : elem[] | elem[N], i : integer, v : Vec<elem, lanes>)`. Same buf/idx checks as `Load`; `v` validated via `shape.matches_vec`.
@@ -176,7 +176,7 @@ Typed `<L x elem>` store at `&buf[i]`, `align 1`. Result is `Unit`.
 - **Codegen**: `vector_builtins/memory.rs::lower_store`:
   1. `compute_index_gep`;
   2. `store <L x elem> %v, ptr %gep`;
-  3. `inst.set_alignment(1)`;
+  3. `inst.set_alignment(elem_align_bytes(elem))` — see `Load`;
   4. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
 
 ### `Fma` — `a.fma(b, c) = a * b + c`
@@ -390,7 +390,7 @@ codegen surfaces the breach through one of:
 - `VECTOR_BUILTIN_BAD_LANE_TYPE` — the `HirType::Vec` did not map to
   an LLVM vector type, or `Movemask` was called on a float-lane
   shape that codegen does not lower today.
-- `VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED` — the `set_alignment(1)`
+- `VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED` — the element-alignment `set_alignment`
   call on a `Load` / `Store` instruction failed (inkwell API drift).
 - `VECTOR_BUILTIN_NO_BASIC_VALUE` — an intrinsic call returned a
   non-basic value (LLVM API drift).

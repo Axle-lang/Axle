@@ -140,9 +140,25 @@ load-bearing:
   kill) so a capacity guard `probed < cap` composes with `probed >= 0` to prove
   `cap >= 1`.
 
+- **`close_selections`** (`consume.rs`) — a minimum `target = a < b ? a : b`
+  becomes `target >= 0` **only when the current state proves both operands
+  non-negative**. One is not enough: the minimum is the *other* one whenever
+  that one is smaller, so a single floor would be a claim about a value the
+  selection may never take. Its matching *upper* edges (`target <= a` and
+  `target <= b`, both true at once) are unconditional and come from
+  `seed_assign` instead — which is the whole point of the rule, since the
+  ordinary join of the two arms can only say `target <= max(a, b)`, a bound no
+  difference edge names. What makes it a minimum rather than an arbitrary
+  selection is that the comparison and the arms close on the same pair in the
+  operator's orientation; swap the arms and it is a maximum, which needs no
+  conditional step (`target >= a` is already one of its own edges).
+
 - **`close_products`** (`consume.rs`) — a *scaled* index `target = base * k + c`
   (`k >= 1`, `c >= 0`, either the `*` or the `<<` spelling) becomes
-  `target >= base + c >= 0`, the upward mirror of `close_quotients`. The graph
+  `target >= base + c >= 0`, the upward mirror of `close_quotients` (which
+  accepts both spellings of a halving in the same way — `(base + off) / k` and
+  `(base + off) >> s` are the same value for a non-negative dividend, which is
+  the premise it already gates on). The graph
   algebra is the kernel's `scale_bound`; `consume.rs` only says which assignments
   were recognised. Both premises are discharged against the state and **neither
   is optional**: `base >= 0` (a negative base reverses the scaling), and a
@@ -221,6 +237,36 @@ copy — a keyed entry does not follow a cloned subtree, and `inline_trivial` /
 generic instantiation renumber what they copy, so a discharge held only by node
 id would silently revert to "not proven" (safe) or attach to an unrelated node
 (not safe) after a copy.
+
+### The same discharge, read for its width consequence — `width_stamp.rs`
+
+`size_ctx::call_record` admits an index actual `X as TP` only after gating
+`TP >= the receiver's size width`, and the solve above then proves
+`0 <= X < ContainerSize(recv)`. Composed with `size_ceiling` — the accessor's
+declared return width, so `ContainerSize(recv) <= 2^(w-1) - 1` — those give
+`0 <= X <= 2^(TP-1) - 1`: the truncation `X as TP` keeps its operand's value.
+`relational::width_stamp` writes that on the cast as
+`HirCastExpr::narrowing_fit = SignedValue`, and codegen emits `trunc nsw`, which
+lets LLVM fold the `sext (trunc x)` round trip a narrow API forces on its
+callers. Measured at `-O0`: `dijkstra_heap` 4 of 14 truncations carried `nsw`,
+now 11; `graph_bfs_hashset` 9 of 10, now 10.
+
+The premise is **not** "a length fits in `i32`" — `ArrayList.len` is declared
+`i64`. It is that `size_ctx` equates `recv.size()` with the term
+`ContainerSize(recv)`, an equation every `Elided` this engine has ever stamped
+already rests on. If it fails, the program is already performing an unguarded
+out-of-bounds access, and the marginal harm of the `nsw` is turning a wrong value
+into poison in a program that is already writing out of bounds.
+
+The witness carries its provenance (`Stamped<NarrowingFit>`) because two passes
+write the field from premises that cannot see each other: `range` proves a
+*value* premise and rewrites its verdict every round, negative answers included,
+while a *width* premise holds for values the interval domain routes to ⊤ because
+they came out of memory. `range::carry::narrowing_fit` therefore rebuilds only
+its own verdict. What that exclusion protects is visible in `strmap_intensive`,
+whose unstamped truncations are SipHash digests cut down on purpose: a rise there
+would be a miscompile, not a win — which is why a truncation outside the index
+slot of a discharged bounded-accessor call is never in the set.
 
 ---
 

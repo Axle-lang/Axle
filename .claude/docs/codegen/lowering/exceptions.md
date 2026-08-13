@@ -96,6 +96,23 @@ Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the poll for calls proven
 non-throwing → zero cost for the normal hot path.
 
+That includes a **virtual** call. A trait dispatch reaches a closed set of
+bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
+`trait_vtables` rows, keyed on the receiver's `__type_id`, whose default arm
+calls `axle_panic_msg` and aborts — a receiver outside the set runs no body at
+all. So the join of `may_throw` over the rows bounds what the dispatch can
+raise, and if that set were wrong the `switch` would be wrong first. `may_throw`
+takes those rows as precise call edges rather than tainting every dispatching
+function `unresolvable` (which is what used to make one virtual call mark a
+whole caller chain as throwing), and the lowerer gates its merge-block poll on
+the same set. The table is not yet filled at `may_throw`'s position in the
+schedule, so it derives its own copy from `trait_vtables::build_table` — the
+same pure builder, so the two cannot disagree about which bodies are reachable.
+
+An **indirect** call through a function value stays conservative: Axle has no
+points-to analysis over function values, and assuming non-throwing there would
+drop a live poll and let an exception skip its handler.
+
 Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
 throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
 attribute) and `uses_exceptions` (per program, gates the class-registry
