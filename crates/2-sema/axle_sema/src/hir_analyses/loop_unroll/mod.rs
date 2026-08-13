@@ -26,10 +26,12 @@ mod small_unroll;
 mod strided;
 mod vector_main;
 
-use axle_common::limits::{AUTOVEC_INTERLEAVE_FACTOR, RANDOM_ACCESS_UNROLL_FACTOR};
+use axle_common::limits::{
+    AUTOVEC_INTERLEAVE_FACTOR, AUTOVEC_MIN_TRIP_COUNT, RANDOM_ACCESS_UNROLL_FACTOR,
+};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::LoopUnrollDirective;
 use axle_hir::{HirBlock, HirExpr, HirForPattern, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirTripCount, LoopUnrollDirective};
 use std::num::NonZeroU32;
 
 /// Walk every function body and stamp `meta.unroll_directive` on
@@ -47,16 +49,19 @@ impl HirVisitMut for LoopAnnotator {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         match &mut stmt.kind {
             HirStmtKind::While(w) => {
-                w.meta.unroll_directive = decide_no_induction(w.meta.vectorize_hint, &w.body);
+                w.meta.unroll_directive =
+                    decide_no_induction(w.meta.vectorize_hint, &w.body, w.meta.trip_count);
             }
             HirStmtKind::DoWhile(dw) => {
-                dw.meta.unroll_directive = decide_no_induction(dw.meta.vectorize_hint, &dw.body);
+                dw.meta.unroll_directive =
+                    decide_no_induction(dw.meta.vectorize_hint, &dw.body, dw.meta.trip_count);
             }
             HirStmtKind::ForLoop(fl) => {
                 // A C-style `for` has no for-of induction local, so the
                 // random-access/small-unroll combo never applies; the
                 // strided-scatter shape does not need one and still runs.
-                fl.meta.unroll_directive = decide_no_induction(fl.meta.vectorize_hint, &fl.body);
+                fl.meta.unroll_directive =
+                    decide_no_induction(fl.meta.vectorize_hint, &fl.body, fl.meta.trip_count);
             }
             HirStmtKind::ForOf(fo) => {
                 let induction = match &fo.pattern {
@@ -68,6 +73,7 @@ impl HirVisitMut for LoopAnnotator {
                     &fo.iterable,
                     &fo.body,
                     induction,
+                    fo.meta.trip_count,
                 );
             }
             _ => {}
@@ -78,12 +84,28 @@ impl HirVisitMut for LoopAnnotator {
     }
 }
 
+/// `true` when the loop is proven to run fewer times than a vector rewrite
+/// needs to pay for itself.
+///
+/// Reads the bound `trip_count` stamped rather than re-deriving one, and reads
+/// the same threshold `auto_vectorize` gates its own rewrite on
+/// ([`AUTOVEC_MIN_TRIP_COUNT`]) — one number, so "too small to vectorise" cannot
+/// mean two things. An unproven loop (`Unknown`) is not short: the default is to
+/// leave the back end alone.
+fn too_short_to_vectorize(trip_count: HirTripCount) -> bool {
+    match trip_count {
+        HirTripCount::Unknown => false,
+        HirTripCount::AtMost(n) => u64::from(n.get()) < AUTOVEC_MIN_TRIP_COUNT,
+    }
+}
+
 /// Decision for `while` / `do-while` / `for`: no induction-local
 /// available, so the random-access / small-unroll combo never
 /// triggers. The auto-vectorised main loop and strided-scatter apply.
 fn decide_no_induction(
     source: Option<axle_common::VectorizeHint>,
     body: &HirBlock,
+    trip_count: HirTripCount,
 ) -> LoopUnrollDirective {
     if let Some(h) = source {
         return LoopUnrollDirective::Source(h);
@@ -92,6 +114,15 @@ fn decide_no_induction(
     // load → arithmetic → store chain is serial across the back edge and
     // LLVM will not interleave a loop that already looks hand-vectorised.
     // Asking for several iterations in flight is what breaks the chain.
+    // A loop proven to run only a handful of times cannot repay a vector body
+    // plus its epilogue and a horizontal reduction — LLVM will assemble seven
+    // bytes that way if nobody says otherwise. Tested after the vector-main
+    // check so the loop `auto_vectorize` just emitted is never disabled: that
+    // transform only fires at or above the same threshold, so the two cannot
+    // disagree about one loop.
+    if too_short_to_vectorize(trip_count) {
+        return LoopUnrollDirective::NoVectorize;
+    }
     if vector_main::is_vector_main_body(body) {
         // `AUTOVEC_INTERLEAVE_FACTOR` is pinned non-zero by a
         // `const _: () = assert!` in `axle_common::limits`.
@@ -115,9 +146,13 @@ fn decide_for_with_induction(
     iterable: &HirExpr,
     body: &HirBlock,
     induction: Option<axle_hir::LocalId>,
+    trip_count: HirTripCount,
 ) -> LoopUnrollDirective {
     if let Some(h) = source {
         return LoopUnrollDirective::Source(h);
+    }
+    if too_short_to_vectorize(trip_count) {
+        return LoopUnrollDirective::NoVectorize;
     }
     if small_unroll::is_small_const_zero_to_n(iterable) && nested::contains_heavy_inner_loop(body) {
         return LoopUnrollDirective::Disable;
@@ -192,6 +227,7 @@ mod tests {
             &range_0_to(100),
             &random_access_body(),
             Some(LocalId::new(0)),
+            HirTripCount::Unknown,
         );
         assert_eq!(d, LoopUnrollDirective::Source(VectorizeHint::Enable));
     }
@@ -203,6 +239,7 @@ mod tests {
             &range_0_to(100),
             &random_access_body(),
             Some(LocalId::new(0)),
+            HirTripCount::Unknown,
         );
         let factor =
             NonZeroU32::new(RANDOM_ACCESS_UNROLL_FACTOR).expect("factor is non-zero in test");
@@ -211,20 +248,29 @@ mod tests {
 
     #[test]
     fn test_decide_for_with_induction_plain_loop_inherits() {
-        let d =
-            decide_for_with_induction(None, &range_0_to(100), &empty_body(), Some(LocalId::new(0)));
+        let d = decide_for_with_induction(
+            None,
+            &range_0_to(100),
+            &empty_body(),
+            Some(LocalId::new(0)),
+            HirTripCount::Unknown,
+        );
         assert_eq!(d, LoopUnrollDirective::Inherit);
     }
 
     #[test]
     fn test_decide_no_induction_source_hint_wins() {
-        let d = decide_no_induction(Some(VectorizeHint::Disable), &empty_body());
+        let d = decide_no_induction(
+            Some(VectorizeHint::Disable),
+            &empty_body(),
+            HirTripCount::Unknown,
+        );
         assert_eq!(d, LoopUnrollDirective::Source(VectorizeHint::Disable));
     }
 
     #[test]
     fn test_decide_no_induction_plain_loop_inherits() {
-        let d = decide_no_induction(None, &empty_body());
+        let d = decide_no_induction(None, &empty_body(), HirTripCount::Unknown);
         assert_eq!(d, LoopUnrollDirective::Inherit);
     }
 
@@ -249,8 +295,8 @@ mod tests {
         let factor =
             NonZeroU32::new(AUTOVEC_INTERLEAVE_FACTOR).expect("factor is non-zero in test");
         assert_eq!(
-            decide_no_induction(None, &body),
-            LoopUnrollDirective::Boost(factor)
+            decide_no_induction(None, &body, HirTripCount::Unknown),
+            LoopUnrollDirective::Boost(factor),
         );
     }
 
@@ -272,8 +318,8 @@ mod tests {
             Span::dummy(),
         );
         assert_eq!(
-            decide_no_induction(Some(VectorizeHint::Disable), &body),
-            LoopUnrollDirective::Source(VectorizeHint::Disable)
+            decide_no_induction(Some(VectorizeHint::Disable), &body, HirTripCount::Unknown),
+            LoopUnrollDirective::Source(VectorizeHint::Disable),
         );
     }
 }

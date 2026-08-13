@@ -117,18 +117,20 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             loop_arena_scope::compute,
             flips = loop_arena_scope
         ),
-        // Per-loop unroll/vectorize directive.
-        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
-        // Per-loop trip-count bound — the fact codegen's back-edge `!prof`
-        // weight reads. Sits with the other per-loop stamps and after the
-        // `auto_vectorize` transform (phase-ordered in `orchestrate`), so it
-        // sees the rewritten main loop and its residual tail rather than the
-        // pre-rewrite loop neither of them is. No `AnalysesRun` bit: an
-        // unproven loop keeps `HirTripCount::Unknown`, which is precisely the
-        // weight every loop carried before the pass existed, so an un-run pass
+        // Per-loop trip-count bound — read by codegen's back-edge `!prof` weight
+        // and by `loop_unroll` below, which is why it runs **first** of the two:
+        // a loop whose count is provably tiny cannot repay a vector body, and the
+        // directive pass can only know that if the bound is already stamped.
+        // Still after the `auto_vectorize` transform (phase-ordered in
+        // `orchestrate`), so it sees the rewritten main loop and its residual tail
+        // rather than the pre-rewrite loop neither of them is. No `AnalysesRun`
+        // bit: an unproven loop keeps `HirTripCount::Unknown`, which is precisely
+        // the weight every loop carried before the pass existed, so an un-run pass
         // forfeits a refinement and changes nothing else (like `range` /
         // `div_guard`).
         analysis!("trip_count", trip_count::run),
+        // Per-loop unroll/vectorize directive. Reads the trip count above.
+        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
         // Complete the index length-source stamp with the declaring local's
         // const buffer count — the second source of a length, which lowering
         // cannot see from the receiver type. No `AnalysesRun` bit: this pass
@@ -475,8 +477,8 @@ mod tests {
         "loop_shape",
         "alloc_routing",
         "loop_arena_scope",
-        "loop_unroll",
         "trip_count",
+        "loop_unroll",
         "len_source",
         "buf_count",
         "index_signedness",

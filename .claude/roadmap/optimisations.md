@@ -398,27 +398,23 @@ mem2reg/LICM/CSE sur field-loads (rechargés/probe), CSE cross-bloc (`i*i`, `x+1
 NaN-self-compare `sitofp` mort (math `sign`), double bounds-check sur le même index (simd_sort),
 tuple insert/extract (sinCos).
 
-### Une boucle prouvée minuscule ne doit pas être vectorisée
+### La queue courte de la stdlib porte encore sa décision dans la source
 
-`LoopUnrollDirective::NoVectorize` nomme désormais le fait émis
-(`vectorize.enable = false` + `unroll.disable`) et non son unique producteur, donc
-un second peut l'énoncer sans mentir. **Ce producteur manque encore** : la queue
-de `hashStringSeeded` et celle de `__stringEquals` portent un
-`@vectorize(disable)` écrit dans la source stdlib, parce que LLVM assemble sinon
-au plus 7 octets avec un décalage vectoriel variable et une réduction OR
-horizontale.
+`trip_count` tourne désormais **avant** `loop_unroll`, qui lit le compte stampé :
+une boucle prouvée sous `AUTOVEC_MIN_TRIP_COUNT` reçoit `NoVectorize`. Le
+mécanisme est en place et vérifié sur un `for (i of 0..4)`.
 
-Deux verrous, tous deux réels :
+Ce qui reste est la **preuve**, pas le mécanisme : `trip_count` ne prouve que la
+plage `for-of` littérale et le `while` qui double. Les deux queues de
+`text/hashing.axle` et `text/text.axle` sont des `while (j < rem)` à pas `+1`
+contre un local borné — donc encore `HirTripCount::Unknown`, et elles gardent leur
+`@vectorize(disable)` écrit dans la source.
 
-- `trip_count` ne prouve que deux formes (une plage `for-of` littérale, un `while`
-  qui double). Un `while (j < rem)` à pas `+1` contre un local borné demande de
-  lire l'intervalle de `rem` — que `range` calcule (position 21) mais ne stocke
-  que pour deux positions (arguments d'appel, opérandes de division).
-- `trip_count` tourne **après** `loop_unroll` (131 contre 121). L'échange est sans
-  danger a priori — ni l'une ne lit ce que l'autre stampe — mais il touche
-  `EXPECTED_ORDER` et ses deux tests.
-
-Le seuil existe déjà et n'a pas à être inventé : `AUTOVEC_MIN_TRIP_COUNT`.
+Le fait manquant : « pas `+1`, départ constant, sortie contre un local d'intervalle
+connu ⟹ `AtMost(hi(rem))` ». `range` calcule cet intervalle (position 21, avant
+`trip_count`) mais ne le stocke que pour deux positions — arguments d'appel et
+opérandes de division. Il faut soit une troisième position stampée, soit que
+`trip_count` demande l'intervalle au moment où il en a besoin.
 
 ### L'aller-retour `trunc`/`sext` d'une API plus étroite que ses appelants
 
