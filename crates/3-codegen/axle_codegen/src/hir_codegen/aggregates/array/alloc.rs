@@ -298,18 +298,20 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     };
     let size_v = match static_elem_size {
         Some(sz) => i64_ty.const_int(sz, false),
-        // Composite / user element type: no static byte size, so the
-        // width comes from the LLVM storage type. Reaching here means
-        // the count was a runtime value (the static path handles
-        // const-count sized arrays), so the `mul` below is a genuine
-        // instruction even with the symbolic `size_of()` operand — no
-        // const-expr in the bitcode.
-        None => cg
-            .mcg
-            .type_mapper
-            .array_elem_storage_type(elem)?
-            .size_of()
-            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
+        // Composite / user element type: no static byte size in the HIR view,
+        // so the width comes from the LLVM storage type — as a literal, read
+        // off the layout oracle. The `mul` below is a genuine instruction
+        // either way (the count is a runtime value here), but a
+        // constant-*expression* factor makes the product unreadable to
+        // `get_zero_extended_constant`, so the overflow check and the
+        // `dereferenceable_or_null` both decline for a composite element and
+        // attach for a scalar one — a difference in the element type, not in
+        // what is known about the allocation.
+        None => {
+            let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+            cg.value_alloc_size_i64(storage)
+                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+        }
     };
     let total_bytes =
         crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;

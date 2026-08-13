@@ -124,6 +124,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(self.context.i64_type().const_int(bytes, false))
     }
 
+    /// [`Self::struct_alloc_size_i64`] for any sized value type — an array's
+    /// element storage type, a coroutine frame — where the size is a *factor*
+    /// of the byte count rather than the whole of it.
+    ///
+    /// A symbolic operand costs the same there as it does alone: a runtime
+    /// `count * sizeof(elem)` is a genuine `mul` either way, but with a
+    /// constant-expression factor the product answers `None` to
+    /// `get_zero_extended_constant()`, so the overflow check and the
+    /// `dereferenceable_or_null` that read it both decline for a composite
+    /// element and attach for a scalar one — a difference in the element type,
+    /// not in what is known about the allocation.
+    pub(in crate::hir_codegen) fn value_alloc_size_i64(
+        &self,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> Option<IntValue<'ctx>> {
+        // `size_of()` is the sizedness question; the oracle answers the value.
+        inkwell::types::BasicType::size_of(&ty)?;
+        let bytes = self.abi_layout().abi_size(&ty);
+        Some(self.context.i64_type().const_int(bytes, false))
+    }
+
     /// Resolve the LLVM struct layout registered for `id` during
     /// `decl_types` Phase 1, or fail with `struct_layout_missing`.
     /// Every user `TypeId` is registered before any lowering reads its

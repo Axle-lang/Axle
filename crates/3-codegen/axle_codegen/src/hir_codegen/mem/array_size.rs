@@ -24,7 +24,6 @@ use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::HirType;
-use inkwell::types::BasicType;
 use inkwell::values::IntValue;
 
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
@@ -87,12 +86,18 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     }
     let size_v = match elem_size {
         Some(sz) => i64_ty.const_int(sz, false),
-        None => cg
-            .mcg
-            .type_mapper
-            .array_elem_storage_type(elem)?
-            .size_of()
-            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
+        // A composite element has no byte size in the HIR view; the LLVM
+        // storage type has one, and it is read as a literal off the layout
+        // oracle rather than as `size_of()`'s constant expression. The `mul`
+        // below is a genuine instruction either way, but a symbolic factor
+        // makes the product unreadable to `get_zero_extended_constant`, so the
+        // attributes downstream decline for a composite element and attach for
+        // a scalar one.
+        None => {
+            let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+            cg.value_alloc_size_i64(storage)
+                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+        }
     };
     // A *proven ceiling* on the count answers the same question the constant does,
     // one step weaker: if `ceiling * sizeof(T) + header` fits, then so does every
@@ -101,8 +106,10 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     // it, on the same element size the request is built from, so the two paths
     // cannot disagree about what fits.
     //
-    // Only when the element size is statically known: with a symbolic `size_of()`
-    // there is no number to test the ceiling against.
+    // Only when the element size is statically known *to the HIR*: the ceiling
+    // test compares against the same width the request was built from, and
+    // widening it to the layout oracle's answer would decide the overflow
+    // question on a different number than the one sema measured.
     if let (Some(hi), Some(sz)) = (count_ceiling, elem_size) {
         let fits = hi
             .checked_mul(sz)

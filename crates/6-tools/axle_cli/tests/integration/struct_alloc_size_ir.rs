@@ -24,6 +24,28 @@ use axle_codegen::OptLevel;
 const SAMPLE: &str =
     "tests/samples/compile_pass/l6_returned_object_is_dereferenceable_to_its_size.axle";
 
+/// The corpus-wide statement of the same property: no module in
+/// `tests/bench` may ship an unevaluated size expression. It catches the
+/// element-size sites the single-sample test above cannot see — an array of a
+/// *composite* element takes a different path, and its size reaches the
+/// `mul` as a factor rather than as the whole byte count.
+#[test]
+fn no_bench_module_ships_a_size_constant_expression() {
+    for sample in [
+        "tests/bench/algorithms/lru_cache/lru_cache.axle",
+        "tests/bench/collections/hashmap_string_owned/hashmap_string_owned.axle",
+        "tests/bench/memory/arena_micro/arena_micro.axle",
+    ] {
+        let ir = emit_ir(&workspace_root().join(sample), OptLevel::O0)
+            .unwrap_or_else(|e| panic!("O0 emit {sample}: {e}"));
+        assert_eq!(
+            ir.matches("ptrtoint (ptr getelementptr").count(),
+            0,
+            "{sample} ships an unevaluated size expression"
+        );
+    }
+}
+
 #[test]
 fn struct_allocation_size_is_a_literal_not_a_constant_expression() {
     let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O0)
