@@ -522,8 +522,18 @@ pub struct HirCastExpr {
     /// (`#[serde(default)]` keeps pre-field `stdlib_meta.bin` blobs
     /// deserialisable — the metadata tripwire in `reference.md` §14), which emits
     /// the plain truncation every cast carried before the stamp existed.
+    ///
+    /// It carries its provenance because two passes prove it from **different
+    /// premises**, and one of them must not overwrite the other. `range` proves
+    /// a *value* premise (the operand's interval fits the target window) and
+    /// rewrites its verdict every round, negative answers included. A width
+    /// premise — a length, or a value the relational engine bounded by one —
+    /// is invisible to an interval domain, which routes every memory read to ⊤;
+    /// its silence is ignorance, not a counter-example. See
+    /// [`crate::stamp::Stamped`] and `range::carry::narrowing_fit` for the
+    /// resulting who-wins rule.
     #[serde(default)]
-    pub narrowing_fit: signedness::NarrowingFit,
+    pub narrowing_fit: crate::stamp::Stamped<signedness::NarrowingFit>,
     /// Signedness of the **source** operand, stamped by sema from
     /// `expr.ty` and read by codegen's `expr::casts` to pick `sext` vs
     /// `zext` on an `IntWidening` and `sitofp` vs `uitofp` on an

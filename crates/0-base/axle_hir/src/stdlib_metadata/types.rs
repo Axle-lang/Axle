@@ -183,7 +183,13 @@ where
 /// positional, so a stale blob is read one position out. Rejecting it is the
 /// cheaper failure: a version bump costs a rebuild where a missed one costs a
 /// mis-decode.
-pub const CURRENT_SCHEMA_VERSION: u32 = 29;
+/// v30 widens that same `narrowing_fit` from a bare enum to a
+/// [`Stamped`](crate::stamp::Stamped), so the witness carries which pass proved
+/// it and under which premise — the two writers prove it from different
+/// premises and must not clear each other. Two bytes appended inside a
+/// positionally-encoded `HirExprKind`, so a v29 blob is read one position out
+/// from that point on and is rejected for the same reason v29 rejected v28.
+pub const CURRENT_SCHEMA_VERSION: u32 = 30;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

@@ -26,7 +26,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // the widening; every current scalar is signed, so the `sext`
         // path is taken today. Truncation is signedness-invariant.
         CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
-        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit),
+        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value),
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),

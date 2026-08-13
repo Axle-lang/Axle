@@ -38,7 +38,8 @@
 //! witness someone else proved.
 
 use axle_hir::{
-    CastKind, HirAccessor, HirCastExpr, HirExpr, HirExprKind, HirProgram, HirStmtKind, NarrowingFit,
+    CastKind, HirAccessor, HirCastExpr, HirExpr, HirExprKind, HirProgram, HirStmtKind,
+    NarrowingFit, PassId, Reason, Stamped,
 };
 
 use crate::hir_analyses::range::tyrange::int_type_range;
@@ -64,7 +65,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         // The narrowing must land on the width the accessor declares: that is the
         // width the container committed to, and the only one its invariant covers.
         if cast.kind == CastKind::IntTruncation && int_type_range(&cast.to) == Some(target) {
-            cast.narrowing_fit = NarrowingFit::SignedValue;
+            cast.narrowing_fit = Stamped::new(
+                NarrowingFit::SignedValue,
+                PassId::LengthNarrowing,
+                Reason::ContainerWidthBound,
+            );
         }
     }
 }

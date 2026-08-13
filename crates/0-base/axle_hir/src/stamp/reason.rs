@@ -104,6 +104,17 @@ pub enum Reason {
     /// Every access through this parameter is a write, and no read observes what
     /// was there before.
     WriteOnlyNoRead,
+
+    // ── narrowing width: why a truncation keeps its operand's value ────────
+    /// The operand's proven interval lies wholly inside the target type's value
+    /// window — a **value** premise, and the only one an interval domain can
+    /// supply.
+    OperandIntervalFitsTarget,
+    /// The value is bounded by a container's length, and that length is itself
+    /// bounded by the declared width of the accessor that returns it — a
+    /// **width** premise, which holds for values an interval domain sends to ⊤
+    /// because they came out of memory.
+    ContainerWidthBound,
 }
 
 impl Reason {
@@ -131,6 +142,8 @@ impl Reason {
             | Reason::ProvenPositiveDivisorRange
             | Reason::DivisorLoopInvariant
             | Reason::ProvenBoundIsInert
+            | Reason::OperandIntervalFitsTarget
+            | Reason::ContainerWidthBound
             | Reason::EveryReturnPathFreshAlloc
             | Reason::NoWriteThroughAndNoEscape
             | Reason::ProvenNonEscaping

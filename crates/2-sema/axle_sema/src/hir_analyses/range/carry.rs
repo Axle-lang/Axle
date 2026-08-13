@@ -141,12 +141,28 @@ fn arg_slot(iv: Interval, proven: bool) -> Stamped<ProvenRange> {
 /// that justified a stamp may not survive a later HIR shape, and a `nsw` the
 /// operand no longer earns is undefined behaviour rather than a stale
 /// optimisation.
+///
+/// That rewrite is scoped to **this pass's own verdict**. A witness proved from
+/// a width premise (`relational`'s container bound, `length_narrowing`'s
+/// accessor) is not something an interval round may refute: the interval domain
+/// routes every field read and call result to ⊤ by construction, so its silence
+/// about such a value carries no information at all. Clearing on that silence
+/// would make the stamp depend on which pass ran last, and `nonneg_params`
+/// re-runs the interpreter over a *subset* of bodies — so the answer would
+/// differ per function for no reason a reader could reconstruct.
 pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Option<Interval>) {
+    if !matches!(c.narrowing_fit.by, PassId::Lowering | PassId::Range) {
+        return;
+    }
     let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
     c.narrowing_fit = if fits {
-        NarrowingFit::SignedValue
+        Stamped::new(
+            NarrowingFit::SignedValue,
+            PassId::Range,
+            Reason::OperandIntervalFitsTarget,
+        )
     } else {
-        NarrowingFit::Unknown
+        Stamped::default()
     };
 }
 
