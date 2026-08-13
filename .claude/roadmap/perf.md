@@ -246,29 +246,6 @@ behaviour change.
   readability, not runtime. `post_call_check.rs:69-74` already attaches
   `BranchProfile::ExceptionUnwind` (1/2000), so the edges are off the hot path
   by construction.
-
-- **A duplicated rounding correction that never reaches machine code** — closed,
-  measured, and recorded so it is not re-opened. `const_div.rs:86-89` emits the
-  sign / bias / biased / quotient sequence once per operation, so `packed % 2²⁰`
-  and `packed / 2²⁰` on the same value emit it twice: four redundant integer
-  instructions in one block, surviving the `-O0` pipeline
-  (`always-inline,mem2reg,sroa,simplifycfg` — no `early-cse`, no `gvn`, no
-  `instcombine`). The block-scoped `arith_cache` cannot help: its key carries the
-  operator (`cache_keys.rs:53`), correctly, and no shift ever enters it.
-
-  It costs nothing anyway. `-O0` maps to `inkwell::OptimizationLevel::Less`
-  rather than `None` (`config.rs:82-83`, a documented choice), so MachineCSE runs
-  in the backend — and the assembly carries **one** `sarq $63`, not two. The
-  redundancy dies before code generation.
-
-  What would be worth doing, if a reason appears, is not a codegen cache but a
-  sema `div_mod_pair` idiom: `x % C` and `x / C` on the same stable place in one
-  block, quotient materialised once, remainder rewritten `x - q·C`. That reaches
-  all three division paths — pow2, constant magic-multiply
-  (`const_div.rs:155-158` recomputes the whole quotient), and runtime magic
-  (`magic_div.rs`, where the shared part is a 128-bit `mulhi`) — where a cache
-  keyed on the pow2 shape reaches one.
-
 - **Skip `stamp_type_id` on never-downcast classes** (E-3).
   Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, set by
   a sema scan ; codegen elides the type-id store at the alloc

@@ -591,7 +591,7 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
-  scopes). E0724 spawn-of-async is done and its code retired.
+  scopes).
 - **Unbounded awaited-recursion accept loop leaks frames.** The
   documented E0721 workaround (`async fn serve() { await accept();
   ...; await serve(); }`, no base case) never releases a parent's

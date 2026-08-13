@@ -113,98 +113,6 @@ répondre « bruit ». Étendue par passe observée : ±20 %, biais résiduel ~1
 
 ---
 
-## Relationnel — l'index *mis à l'échelle* (2026-08-04, landé + testé, sound)
-
-Lu depuis le `.ll` de `tests/bench/graphs/dijkstra_heap` — le bench restait lent
-et la question était de savoir ce qui s'appliquait vraiment. Réponse : le fold
-`realloc` s'applique (1 `@realloc` en O3, la boucle de copie disparue), les
-divisions sont toutes strength-reduced (0 `sdiv`/`srem`), tout est inliné, la
-somme finale est vectorisée. Les 4 `panic_oob` restants sont **honnêtes** :
-`adj[slot]`, `dist[node]`, `adj[k]`, `dist[v]` indexent tous par une valeur lue
-dans un `i32[]`, dont rien n'énonce l'intervalle.
-
-Le coût réel était ailleurs : ~11 instructions par `h.get(x) ?? 0` dans les
-boucles de sift, cinq fois par itération. Cause : l'enfant `2*i + 1` est un
-index **mis à l'échelle**, et le domaine ne savait borner qu'un index *pas à
-pas*. Ce qui a landé (détail dans `docs/sema/analyses/relational.md`) :
-
-- **`scale_bound`** (kernel, `zone.rs`) — `target := base·k + c ⟹ target ≥
-  base + c ≥ 0`, le miroir montant de la règle des quotients. Seul transfert du
-  fichier qui peut *échouer* : il décharge ses deux prémisses contre l'état et
-  dit laquelle a refusé. La seconde est une **garde de soundness**, pas de
-  précision — la multiplication déborde *vers le négatif*, exactement l'inverse
-  de ce que le transfert affirme, et rien en aval ne le rattrape (un index
-  débordé satisfait n'importe quel `idx < len` justement parce qu'il est très
-  négatif). Donc l'état doit prouver un plafond **constant** sur la base.
-- **Plafond de taille conteneur** — une classe dont le `.size()` reconnu renvoie
-  un `i32` ne peut pas annoncer plus que `i32::MAX`. Injecté par nœud à côté du
-  plancher `cs ≥ 0`, c'est lui qui transforme « borné par un conteneur » en
-  « borné par une constante », la seule chose qui décharge la prémisse ci-dessus.
-- **L'invariant de boucle `κ0 − i ≤ 0`** — jamais proposé auparavant (seule la
-  moitié haute l'était). Restreint aux bases d'un scaling / quotient : proposé
-  largement, le compte dépasse le cap et **tous** les candidats sont jetés, y
-  compris ceux qui marchaient.
-- **Le pin de la moitié basse au merge**, perdue au join pour la même raison que
-  la moitié haute (deux orthographes de la même relation).
-- La décharge de faute get/set ne consultait que le domaine pour sa borne
-  inférieure, là où le chemin d'accès tableau juste à côté consulte le domaine
-  **et** `nonneg`.
-
-Mesure : boîtes nullables de la boucle de sift 5 → 3 en O3 sur `dijkstra_heap`,
-et l'invariant de boucle refusé se vérifie désormais sur ses deux moitiés.
-
-**Ce qui reste ouvert — isolé à une seule inconnue, et une hypothèse corrigée.**
-
-Sur `heap_sift_scaled_index.axle` l'invariant `κ0 − i ≤ 0` **se vérifie** sur ses
-deux moitiés (`loopchk … base=true step=true`) et le transfert s'applique
-(`product … => Applied`), et pourtant aucun `?? 0` n'est retargeté : le dump HIR
-montre les quatre appels intacts dans `sift_down`.
-
-Première hypothèse, **fausse**, notée ici pour qu'elle ne soit pas re-parcourue :
-« le corps émis est la copie inlinée, pas celui qui a été analysé ». Non — le
-dump HIR est pris *après* la passe et *avant* tout inlining LLVM, et il montre
-les appels non transformés. Rien n'a été perdu entre l'analyse et l'émission ;
-la décharge n'a simplement jamais eu lieu.
-
-La trace `discharge` (`trace.rs`, ajoutée pour ça) donne la réponse par prémisse
-et sur les six sites elle dit la même chose : `lower(guard)=false
-lower(nonneg)=false`, avec `upper=true` sur deux d'entre eux. Donc **la borne
-inférieure vérifiée au header n'atteint pas les nœuds d'appel du corps**. C'est
-la seule inconnue restante, et c'est une question de propagation, pas de preuve :
-l'hypothèse est injectée par `meet_at` sur les arcs arrière du header, elle est
-vraie là, et elle n'est plus là quelques nœuds plus bas.
-
-Deux pistes déjà **écartées par mesure**, à ne pas re-parcourir :
-
-1. Élargir le pin du merge de `κ0 × idx` à `(κ0 ∪ idx) × idx` : 0 boîte gagnée,
-   et ça grossit l'ensemble d'arêtes stockées. Ce n'est donc pas le join du
-   header qui perd le fait.
-2. Le candidat `κ0 − i ≤ 0` tient au **tour 1** (`base=true step=true`) et meurt
-   au **tour 2** (`base=false step=false`). Le point de fixe est un plus-grand-
-   point-fixe (`on && holds`), donc un candidat désactivé ne revient jamais :
-   quelque chose sur quoi reposait le cas de base a été retiré entre les deux
-   tours. C'est *là* qu'il faut regarder, pas dans la propagation.
-
-En cherchant ça, un vrai trou a été bouché au passage (landé, sound, mais
-**inerte sur les formes essayées**, donc sans garde-fou dédié) : un actuel
-**littéral** ne contribuait aucun fait d'interface. Un littéral n'est pas un
-terme suivi, donc la récolte du dataflow ne le nomme pas — et comme une
-précondition ne survit que si *tous* les sites l'établissent, un seul
-`f(h, n, 0)` à côté d'un `f(h, n, start)` gardé suffisait à couler la
-précondition entière. `site_facts` émet maintenant les deux arêtes qui disent
-`Param(i) == k`. Vérifié sans régression, mais sur le cas minimal (`read(l, 0)`
-+ `read(l, 2)` sur un conteneur grossi 3 fois) la décharge ne bouge toujours pas
-alors que `entry_size_bounds read: gained 2 precondition(s)` : donc l'étape
-suivante est le **chaînon entre les entry-facts et la graine d'entrée du
-dataflow par fonction**, pas la récolte côté appelant.
-
-Tant que ce n'est pas tranché, le garde-fou de ce travail est côté kernel
-(5 tests, dont 3 refus) + les deux samples du corpus d'exécution ; il n'y a
-**pas** de test IR, parce qu'un test IR qui ne sépare pas les deux samples
-certifierait le vide.
-
----
-
 ## Relationnel — bornes interprocédurales (2026-07-30, landé + testé, sound)
 
 Extensions du moteur d'élision de bornes relationnel (`hir_analyses/relational`,
@@ -431,20 +339,6 @@ en `i32` ne peut pas dépasser `i32::MAX` — ce que
 `relational/size_ctx.rs:88 size_ceiling` calcule déjà pour les invariants de
 classe. Le rendre disponible au témoin de troncature couvrirait ces sites sans
 demander un intervalle à la valeur.
-
-### `random_access` sous-détecte par l'orthographe de l'index
-
-`hir_analyses/loop_unroll/random_access.rs:144` et `:155` ne retiennent un index que s'il est un
-`HirExprKind::Local` **nu**. La boucle 1-mer de `nucleotides` écrit `count1[seq[idx]]` — l'index est
-une `Index`, pas un `Local` — donc elle ne reçoit aucun boost, là où les quatre autres lient
-`let k` d'abord et prennent `Boost(8)`. Ce n'est pas un défaut `-O0` : le dump `-O3` montre la
-boucle 1-mer non déroulée elle aussi, sans métadonnée `!llvm.loop`. C'est le motif « dériver un fait
-de la propriété, jamais de l'orthographe ».
-
-Le fix est d'élargir la détection à l'index composé (`arr[autre[i]]` est un accès aléatoire au même
-titre). Sans corollaire de taille : la mesure dit que le facteur paie *le plus* sur les petites
-tables (chiffres et méthode dans la doc de `RANDOM_ACCESS_UNROLL_FACTOR`), donc élargir la détection
-aux 4 bins de la boucle 1-mer est un gain net, pas un arbitrage.
 
 ### Ce que les benchs ne doivent pas faire, et pourquoi
 
