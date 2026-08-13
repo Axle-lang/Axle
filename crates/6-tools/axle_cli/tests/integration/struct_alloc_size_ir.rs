@@ -1,0 +1,46 @@
+//! IR-text guard: a `new T()` allocation asks for a byte *literal*.
+//!
+//! inkwell spells `sizeof(%T)` as a constant expression —
+//! `ptrtoint (ptr getelementptr (%T, ptr null, i32 1) to i64)`. It is the
+//! right value and the wrong operand, and it costs twice.
+//!
+//! It survives. Nothing in the `-O0` pipeline folds a constant expression,
+//! so the allocation ships as an unevaluated `getelementptr`-on-null rather
+//! than a number, once per `new T()` and twice per arena site (the bump
+//! `add` and the slow-path argument).
+//!
+//! And it hides the number from the emitter itself. `emit_libc_malloc`
+//! attaches `dereferenceable_or_null(N)` only when it can read a count off
+//! the size operand, and `get_zero_extended_constant()` answers `None` for a
+//! constant expression — so the array path earned the attribute from its
+//! folded byte total while the struct path, allocating a size known since
+//! `decl_types`, silently declined it. The two halves of this guard are
+//! therefore the same fact seen from both ends: the expression is gone, and
+//! the attribute it was suppressing is present.
+
+use super::support::{emit_ir, workspace_root};
+use axle_codegen::OptLevel;
+
+const SAMPLE: &str =
+    "tests/samples/compile_pass/l6_returned_object_is_dereferenceable_to_its_size.axle";
+
+#[test]
+fn struct_allocation_size_is_a_literal_not_a_constant_expression() {
+    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O0)
+        .expect("O0 emit of the returned-object sample");
+
+    assert_eq!(
+        ir.matches("ptrtoint (ptr getelementptr").count(),
+        0,
+        "an allocation size must reach the module as a number, not as an \
+         unevaluated `getelementptr`-on-null:\n{ir}"
+    );
+    // The discriminating half. Dropping the expression is only worth doing
+    // because the number becomes readable: assert the attribute that
+    // readability unlocks, on the very `malloc` that used to decline it.
+    assert!(
+        ir.contains("dereferenceable_or_null(8) ptr @malloc(i64 8)"),
+        "a `new Point()` allocates a literal 8 bytes and must claim them — \
+         the attribute is what a readable size operand buys:\n{ir}"
+    );
+}

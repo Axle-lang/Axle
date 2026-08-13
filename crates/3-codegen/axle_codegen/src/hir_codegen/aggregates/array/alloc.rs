@@ -360,18 +360,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// bytes through [`Self::emit_libc_malloc`]. The `new T()` and
     /// spawn-thunk constructor paths share this so neither re-derives
     /// the struct size nor diverges on the `malloc` signature.
+    ///
+    /// The size is a literal ([`ProgramCodegen::struct_alloc_size_i64`]),
+    /// which is what lets `emit_libc_malloc` read a count off it and attach
+    /// `dereferenceable_or_null(N)` — the same attribute the array path
+    /// already earns from its folded byte total.
     pub(in crate::hir_codegen) fn emit_struct_malloc(
         &mut self,
         st: StructType<'ctx>,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let size = st
-            .size_of()
-            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
-        let size_i64 = self.ir().int_z_extend_or_bit_cast(
-            size,
-            self.context.i64_type(),
-            labels::LL_ALLOC_SIZE,
-        )?;
+        let size_i64 = self.struct_alloc_size_i64(st)?;
         // A whole struct, not an array element: no element width applies,
         // so the allocation claims only the alignment every allocator
         // guarantees and lets LLVM widen from the provenance.
