@@ -12,7 +12,7 @@
 //!      → `Boost(RANDOM_ACCESS_UNROLL_FACTOR)`.
 //!   4. for: the vector main loop `auto_vectorize` emitted
 //!      → `Boost(AUTOVEC_INTERLEAVE_FACTOR)`.
-//!   5. while/do-while/for: strided-scatter shape → `Scatter`.
+//!   5. while/do-while/for: strided-scatter shape → `NoVectorize`.
 //!   6. Default → `Inherit`.
 //!
 //! This pass runs after the `auto_vectorize` transform and overwrites
@@ -101,7 +101,7 @@ fn decide_no_induction(
         );
     }
     if strided::is_strided_scatter(body) {
-        return LoopUnrollDirective::Scatter;
+        return LoopUnrollDirective::NoVectorize;
     }
     LoopUnrollDirective::Inherit
 }
