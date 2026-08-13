@@ -113,54 +113,14 @@ répondre « bruit ». Étendue par passe observée : ±20 %, biais résiduel ~1
 
 ---
 
-## Relationnel — bornes interprocédurales (2026-07-30, landé + testé, sound)
+## Relationnel interprocédural — les trois pièces qui manquent
 
-Extensions du moteur d'élision de bornes relationnel (`hir_analyses/relational`,
-domaine kernel `axle_sema_kernel::relational`). SSOT technique :
-[`../docs/sema/analyses/relational.md`](../docs/sema/analyses/relational.md).
-Toutes fail-closed (write-monotone : la passe n'écrit que `Elided`) et gardées
-repro-first. Détail des garde-fous dans `perf.md` §6.4.
-
-- **Container-size floor `cs ≥ 0`** (`flow.rs` : `cs_floor`). Injecté à chaque
-  nœud (comme les nonneg-locals), le fait universel sain `κ0 − ContainerSize(recv)
-  ≤ 0`. Un `new C()` frais (`size == 0`) et une taille prouvée `recv.size() ≥ k`
-  (depuis `k` appends, via `CsEffect::Shift`) composent `size ≤ recv.size()` **à
-  travers κ0** — l'entry-fact interprocédural le lit au site d'appel en `MAX_HOPS`.
-  Résultat : l'entry-fact `n ≤ recv.size()` se prouve désormais **depuis la
-  croissance concrète du conteneur** (`v.add()×3 ⟹ cs ≥ 3`, `n = 2 ⟹ n < cs`),
-  pas seulement d'un guard syntaxique `if (n <= v.size())`. Coût `O(cs_keys)`/nœud,
-  zéro régression compile-time (dijkstra_heap -O0 ~0.7 s). Garde :
-  `relational_interproc_size_floor_covered` (appel **non-gardé** qui élide) +
-  13 tests unitaires kernel (`tests.rs` : composition via κ0, survie au shift
-  d'append, non-desserrage à la ré-injection, saturation, cycles, grille
-  brute-force avec arête-floor).
-- **Cast value-preserving sur un guard de taille** (`size_ctx::size_call_place` :
-  `peel_value_preserving_int_cast`). Un guard `if (i < (recv.size() as i64))` — le
-  shape courant quand l'index est `i64` et l'accesseur retourne `i32` — était
-  ignoré (aucune arête semée). Pèle un cast **élargissant/même-largeur** (une
-  taille est ≥ 0, l'ordre est préservé) ; laisse un cast **rétrécissant** en place
-  (il peut tronquer → unsound). Garde : `relational_interproc_dataflow_cast_*` +
-  le tripwire de soundness `relational_cast_{widening,narrowing}` (le narrowing
-  garde le check, sinon OOB).
-- **Visibilité de méthode = champ HIR stampé** (`HirFunction::visibility`, dérivé
-  du `__` par `Visibility::of_member_name` au build ; schema v20). `is_private`
-  lit le champ au lieu de re-parser le nom. Le discharge de positivité (`cap ≥ 1`)
-  se gate dessus : un setter **public** peut être appelé avec `0` de partout → son
-  discharge est unsound. Garde : `relational_positivity_public_setter_*`.
-- **Interproc-fault fail-closed** sur conteneur qui rétrécit (`is_non_shrinking`)
-  et échappée trait-dispatch (`TraitMethod` ouvre le monde comme `Indirect`).
-- **Place-rooted (params + locaux)** : `arr.data[i]` / `v.data[i]` élide d'un
-  invariant de classe instancié sur n'importe quelle place, pas seulement `self`
-  (`PlaceField`/`PlaceFieldLen`).
-- **Refacto** : le moteur de dataflow extrait en `flow.rs` (CONV-017) ; le module
-  de test kernel en `tests.rs`.
-
-**Reste (documenté, non attaqué cette passe — le gros/risqué)** : le join-recovery
+Trois pièces, toutes documentées et non attaquées, les deux premières fermant le
+gap perf de `dijkstra_heap` (1,34× vs C++) : le join-recovery
 intra `if (size < h.size()) set else add` (meet-drop, exige le sous-graphe
 size dans `close_over`) **et** le pont dataflow→`fault_lower` pour l'idiome
 `recv.get(i)`/`recv.set(i)` (fault_lower est un walk de guard syntaxique, ne lit
-pas la dataflow) — les deux ferment le gap perf `dijkstra_heap` (1.34× vs C++).
-Plus le résumé interprocédural général (`interface.rs`, substrat testé mais mort).
+pas la dataflow). Plus le résumé interprocédural général (`interface.rs`, substrat testé mais mort).
 
 ---
 
@@ -200,22 +160,6 @@ nucleotides `count[k]` (k-mer), euler10 `sieve[j]` (j=i*i, marking-store 60 Mo),
 - Pas de mem2reg/LICM/CSE sur les **field-loads** à -O0 (self.mask/keys/… rechargés/probe ;
   `i*i`, `sext k`, `x+1.0` recalculés) — le `cse`/`licm` sema ne couvre pas les loads de champ lowerés.
 - Réductions scalaires à -O0 (LLVM vectorise à -O2) ; casts non-CSE'd (`cse.rs:323` exclut les casts).
-
-### Corrigé cette passe (2026-07, 4 fixes, vérifiés sound + verts)
-- **Élision garde div** (`hir_analyses/div_guard.rs` + side-table `div_guard_safe`) : diviseur prouvé ≥1
-  (littéral ou local init≥1 + incréments monotones). euler7 `sdiv.guard` 1→0, euler3 peel supprimé.
-  **Perf-neutre à -O2** (garde idiv-bound, gratuite) — la « régression euler7 ~12 ms » était du bruit
-  de mesure ; euler7 désormais à parité (252 ≈ rust). Gain réel à -O0 + IR propre.
-- **`?? const → select`** branchless (flag `HirNullCoalesce.branchless`, prédicat `is_droppable_arith`).
-- **pow2 `/2^n`,`%2^n` non-biaisé** quand dividende prouvé ≥0 (`compute_nonneg_locals` réutilisé). -O0.
-- **Hygiène** `noalias`/`align`/`dereferenceable_or_null` sur mallocs de tableaux frais. (`!range` sur
-  `srem` **abandonné** : LLVM restreint `!range` à load/call/invoke → IR invalide.)
-
-### Notes de correction
-- math_intensive : divergence stdout `cbrt`/`hypot` vs cpp/rust (arrondi) — à trancher séparément.
-- nucleotides : **pas de régression** (A/B v0.4.1/0.4.2/0.4.3 = 272/278/280 ms, dans le bruit).
-
----
 
 ## Audit profond -O0/-O2 des 10 benchs (2026-07, 10 agents, post-range/purity/i32-mod)
 
