@@ -42,6 +42,7 @@ pub mod inline_decision;
 pub(crate) mod inline_expansion;
 pub mod intrinsic_lowering;
 pub mod len_source;
+pub mod length_narrowing;
 pub mod load_abi_attrs;
 pub mod loop_arena_scope;
 pub mod loop_bounds_hoist;

@@ -414,6 +414,24 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             nonneg_params::run,
             requires = &["range", "address_taken"]
         ),
+        // Witness the truncation a container's own size accessor returns
+        // (`return self.len as i32`), which no interval can reach: the domain
+        // routes a field read to ⊤. The bound is the accessor's declared width —
+        // a container handing its size back as `i32` cannot hold more than
+        // `i32::MAX` elements without its accessor lying about its own field.
+        //
+        // Placed here for two reasons that between them leave one window: after
+        // `accessor_shape`, whose stamp is the whole premise, and after
+        // `nonneg_params`, which re-interprets bodies through `range` and whose
+        // `carry::narrowing_fit` writes the negative answer too — a witness
+        // stamped earlier would be cleared on a final binary. No `AnalysesRun`
+        // bit: it only ever adds a witness, so an un-run pass keeps the
+        // unflagged truncation (correct, just unfolded).
+        analysis!(
+            "length_narrowing",
+            length_narrowing::run,
+            requires = &["accessor_shape", "nonneg_params"]
+        ),
         // Drop the `count < 0` guard of an array allocation whose count `range`
         // proved non-negative. `alloc_routing` owns the field but decides long
         // before any interval exists, so it can only see a literal; this asks the
@@ -511,6 +529,7 @@ mod tests {
         "intrinsic_lowering",
         "address_taken",
         "nonneg_params",
+        "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
         "hash_key_usage",
