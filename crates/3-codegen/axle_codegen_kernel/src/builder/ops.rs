@@ -18,10 +18,11 @@ use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntP
 
 use super::{FnBuilder, IrError, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
 
-/// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block
-/// to place the slot in. Each is a caller that has not positioned the
-/// builder inside a function, so none of them is recoverable — they are
-/// returned rather than asserted so the failure carries a diagnostic.
+/// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block to
+/// place the slot in. Each is a caller that has not positioned the builder
+/// inside a function — a fault in the call, not in the assembled IR, which is
+/// why they are returned as [`IrError::IllegalArgument`] rather than as a shape
+/// violation: the fix is at the call site and nowhere else.
 const ALLOCA_NO_BLOCK: &str = "alloca_in_entry: no block is positioned";
 /// See [`ALLOCA_NO_BLOCK`].
 const ALLOCA_NO_PARENT_FN: &str = "alloca_in_entry: positioned block has no parent function";
@@ -129,15 +130,24 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: T,
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        let block = self
-            .insert_block()
-            .ok_or_else(|| IrError::shape(ALLOCA_NO_BLOCK))?;
-        let function = block
-            .get_parent()
-            .ok_or_else(|| IrError::shape(ALLOCA_NO_PARENT_FN))?;
-        let entry = function
-            .get_first_basic_block()
-            .ok_or_else(|| IrError::shape(ALLOCA_NO_ENTRY))?;
+        let block = self.insert_block().ok_or_else(|| {
+            IrError::illegal_argument(
+                ALLOCA_NO_BLOCK,
+                "the builder is not positioned inside a function",
+            )
+        })?;
+        let function = block.get_parent().ok_or_else(|| {
+            IrError::illegal_argument(
+                ALLOCA_NO_PARENT_FN,
+                "the builder is not positioned inside a function",
+            )
+        })?;
+        let entry = function.get_first_basic_block().ok_or_else(|| {
+            IrError::illegal_argument(
+                ALLOCA_NO_ENTRY,
+                "the builder is not positioned inside a function",
+            )
+        })?;
         self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
     }
 

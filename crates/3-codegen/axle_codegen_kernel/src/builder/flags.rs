@@ -39,6 +39,13 @@ const NOT_AN_ADD: &str = "int_add_flags: the emitted instruction is not an `add`
 /// obligation to check the opcode before applying it.
 const NOT_A_TRUNC: &str = "int_truncate_flags: the emitted instruction is not a `trunc`";
 
+/// A target at least as wide as the source is not a truncation, and asking for
+/// one is a fault in the call: `build_int_truncate` would assemble something
+/// else and the opcode guard below would then report a shape violation for a
+/// mistake made one line earlier. Checked before anything is emitted, so the
+/// refusal names the cause instead of its consequence.
+const TRUNC_NOT_NARROWING: &str = "int_truncate_flags: the target is not narrower than the source";
+
 /// The no-overflow flags an integer addition or truncation carries.
 ///
 /// `nsw` (no signed wrap) and `nuw` (no unsigned wrap) are independent and
@@ -166,6 +173,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         flags: IntWrapFlags,
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
+        let (from_bits, to_bits) = (value.get_type().get_bit_width(), to.get_bit_width());
+        if to_bits >= from_bits {
+            return Err(IrError::illegal_argument(
+                TRUNC_NOT_NARROWING,
+                format!("i{from_bits} -> i{to_bits}"),
+            ));
+        }
         let narrowed = self.builder.build_int_truncate(value, to, name)?;
         if flags == IntWrapFlags::WRAPPING {
             return Ok(narrowed);
