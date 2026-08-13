@@ -111,7 +111,20 @@ impl OptLevel {
     /// 1-iteration fixpoint LLVM only guarantees inside `default<O…>`.)
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            Self::O0 => "always-inline,mem2reg,sroa,simplifycfg",
+            // `early-cse` is the one redundancy fold `-O0` gets. Nothing else in
+            // this spec removes a value computed twice, and codegen emits such
+            // pairs by construction: the sign-correction sequence of a `/` and a
+            // `%` on the same operands, a `sext` for a read GEP and the same
+            // `sext` for the write GEP beside it. Measured on the post-pipeline
+            // module — `dijkstra_heap` -19%, `graph_bfs_hashset` and
+            // `arraylist_intensive` -12%, `lru_cache` -11%.
+            //
+            // It pays for itself: the whole `-O0` pipeline costs 1.13 ms against
+            // 252 ms of `emit+link`, and a linear single-pass CSE shrinks exactly
+            // what that 252 ms has to write. `instcombine` stays out — run
+            // standalone it asserts a 1-iteration fixpoint LLVM only guarantees
+            // inside `default<O…>`.
+            Self::O0 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
             Self::O1 => "default<O1>",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
@@ -188,7 +201,7 @@ mod opt_level_tests {
     fn pass_pipeline_spec_o0_is_canonicalization() {
         assert_eq!(
             OptLevel::O0.pass_pipeline_spec(),
-            "always-inline,mem2reg,sroa,simplifycfg"
+            "always-inline,mem2reg,sroa,early-cse,simplifycfg"
         );
     }
 

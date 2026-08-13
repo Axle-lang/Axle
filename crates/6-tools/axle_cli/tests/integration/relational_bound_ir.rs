@@ -19,8 +19,13 @@
 //! Without the pass both keep the trap (equal counts), so the assertion fails —
 //! the fail-without-fix property. Compared at O0 so LLVM's own optimiser cannot
 //! fold the guard behind the pass's back.
+//! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
+//! passes proved, and the `-O0` pipeline now runs `early-cse`, which proves some
+//! of it by itself on samples this small — it elides the control's guards too,
+//! and the comparison stops separating the two. The raw module is the one place
+//! only sema has acted.
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir, emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/relational_transitive_covered.axle";
@@ -89,8 +94,8 @@ fn oob_mentions(ir: &str) -> usize {
 fn relational_transitive_chain_elides_covered_guard() {
     let covered = workspace_root().join(COVERED);
     let uncovered = workspace_root().join(UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit uncovered");
 
     // Both would guard `a[i]` without the pass; the closed `i < n <= a.length`
     // chain removes the covered sample's trap, so it has strictly fewer
@@ -114,8 +119,8 @@ fn relational_affine_offset_elides_neighbour_only_under_strict_bound() {
     // (which would be an out-of-bounds read).
     let strict = workspace_root().join(STENCIL);
     let nonstrict = workspace_root().join(STENCIL_OFF);
-    let s = emit_ir(&strict, OptLevel::O0).expect("O0 emit stencil");
-    let n = emit_ir(&nonstrict, OptLevel::O0).expect("O0 emit stencil off-by-one");
+    let s = emit_ir_raw(&strict, OptLevel::O0).expect("O0 emit stencil");
+    let n = emit_ir_raw(&nonstrict, OptLevel::O0).expect("O0 emit stencil off-by-one");
 
     assert!(
         oob_mentions(&s) < oob_mentions(&n),
@@ -135,8 +140,8 @@ fn relational_literal_lower_bound_elides_down_neighbour_only_under_ge_one() {
     // without eliding a below-zero access.
     let covered = workspace_root().join(DOWN_COVERED);
     let uncovered = workspace_root().join(DOWN_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit down covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit down uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit down covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit down uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -156,8 +161,8 @@ fn relational_modulo_by_length_elides_only_a_non_negative_dividend() {
     // negative lower bound — never eliding a possibly-negative slot.
     let covered = workspace_root().join(MOD_COVERED);
     let uncovered = workspace_root().join(MOD_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit modulo covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit modulo uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit modulo covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit modulo uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -179,8 +184,8 @@ fn relational_class_invariant_elides_masked_field_index_only_under_a_capacity_gu
     // rides a proven-non-negative mask, never eliding a `mask < 0` slot.
     let covered = workspace_root().join(MASK_COVERED);
     let uncovered = workspace_root().join(MASK_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit maskfield covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit maskfield uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit maskfield covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit maskfield uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -204,8 +209,8 @@ fn relational_addr_escaped_invariant_field_keeps_the_masked_check() {
     // fail-without-fix property, and a silent out-of-bounds read at runtime.
     let escaped = workspace_root().join(MASK_ADDR_ESCAPE);
     let covered = workspace_root().join(MASK_COVERED);
-    let e = emit_ir(&escaped, OptLevel::O0).expect("O0 emit maskfield addr-escape");
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit maskfield covered");
+    let e = emit_ir_raw(&escaped, OptLevel::O0).expect("O0 emit maskfield addr-escape");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit maskfield covered");
 
     assert!(
         oob_mentions(&e) > oob_mentions(&c),
@@ -228,8 +233,8 @@ fn relational_interprocedural_cap_positivity_elides_write_path_masked_index() {
     // discharge fires only when *every* call site is `>= 1`.
     let covered = workspace_root().join(WRITE_COVERED);
     let uncovered = workspace_root().join(WRITE_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit writepath covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit writepath uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit writepath covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit writepath uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -252,8 +257,8 @@ fn relational_class_invariant_elides_field_backed_array_index() {
     // consumed, not just verified.
     let covered = workspace_root().join(FIELDLEN_COVERED);
     let uncovered = workspace_root().join(FIELDLEN_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit fieldlen covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit fieldlen uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit fieldlen covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit fieldlen uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -281,8 +286,8 @@ fn relational_ctor_capacity_positivity_carries_through_a_constructor_parameter()
     // 55, so the covered side's elisions are checked by exit code too.
     let covered = workspace_root().join(CTOR_CAP_COVERED);
     let uncovered = workspace_root().join(CTOR_CAP_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit ctor-capacity covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit ctor-capacity uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit ctor-capacity covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit ctor-capacity uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -310,8 +315,8 @@ fn relational_shift_cancellation_bounds_an_index_carrying_a_variable_shift() {
     // the covered side's elisions answer to an exit code as well as a count.
     let covered = workspace_root().join(SHIFT_CANCEL_COVERED);
     let uncovered = workspace_root().join(SHIFT_CANCEL_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit shift-cancel covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit shift-cancel uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit shift-cancel covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit shift-cancel uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -371,8 +376,8 @@ fn relational_break_modelled_loop_elides_under_the_fallthrough_guard() {
     // break modelling both bail and keep the trap (equal counts) — fail-without.
     let covered = workspace_root().join(BREAK_COVERED);
     let uncovered = workspace_root().join(BREAK_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit break covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit break uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit break covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit break uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -394,8 +399,8 @@ fn relational_place_rooted_field_elides_arr_access_from_the_class_invariant() {
     // place-rooted access rides a real verified invariant, not the loop shape.
     let covered = workspace_root().join(PLACEFIELD_COVERED);
     let uncovered = workspace_root().join(PLACEFIELD_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit placefield covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit placefield uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit placefield covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit placefield uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -414,8 +419,8 @@ fn relational_place_rooted_field_elides_a_constructed_local() {
     // identical access keeps its check.
     let covered = workspace_root().join(PLACEFIELD_LOCAL_COVERED);
     let uncovered = workspace_root().join(PLACEFIELD_LOCAL_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit placefield-local covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit placefield-local uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit placefield-local covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit placefield-local uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -445,8 +450,9 @@ fn relational_positivity_discharges_only_for_a_private_setter() {
     // the per-argument discharge (uncovered would elide unsoundly).
     let covered = workspace_root().join(POSITIVITY_VIS_COVERED);
     let uncovered = workspace_root().join(POSITIVITY_VIS_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit positivity private-setter covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit positivity public-setter uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit positivity private-setter covered");
+    let u =
+        emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit positivity public-setter uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -473,8 +479,8 @@ fn relational_sift_counter_rebind_elides_under_the_recovered_length_bound() {
     // the guard behind the pass's back.
     let covered = workspace_root().join(SIFT_REBIND_COVERED);
     let uncovered = workspace_root().join(SIFT_REBIND_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit sift rebind covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit sift rebind uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit sift rebind covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit sift rebind uncovered");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
@@ -501,8 +507,8 @@ fn relational_grow_precondition_discharges_only_for_a_private_helper() {
     // out-of-bounds load). O0 so LLVM cannot fold behind the pass.
     let covered = workspace_root().join(GROW_PRECOND_COVERED);
     let uncovered = workspace_root().join(GROW_PRECOND_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit grow-precondition private");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit grow-precondition public");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit grow-precondition private");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit grow-precondition public");
 
     assert!(
         oob_mentions(&c) < oob_mentions(&u),

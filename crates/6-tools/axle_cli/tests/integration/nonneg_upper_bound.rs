@@ -15,8 +15,13 @@
 //! away entirely. This is the discriminating signal: with only the sign
 //! (the pre-generalisation behaviour) the `idx >= 1024` branch, and its
 //! `ret i32 -1`, would survive.
+//! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
+//! passes proved, and the `-O0` pipeline now runs `early-cse`, which proves some
+//! of it by itself on samples this small — it elides the control's guards too,
+//! and the comparison stops separating the two. The raw module is the one place
+//! only sema has acted.
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir, emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_interval_upper_bound.axle";
@@ -28,7 +33,12 @@ fn count(ir: &str, needle: &str) -> usize {
 #[test]
 fn nonneg_interval_upper_bound_emitted_and_folds_dead_guard() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o0 = emit_ir_raw(&sample, OptLevel::O0).expect("O0 emit");
+    // The pipeline's own answer at `-O0`, kept apart from the raw module above:
+    // one assertion is about what codegen *emitted* (the two assumes, visible
+    // only before any pass runs) and the next is about what the pipeline then
+    // *folded*. Reading both off one dump forces a choice between them.
+    let o0_opt = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
     // O0, no LLVM optimisation: codegen's own two assumes are both visible —
@@ -54,9 +64,9 @@ fn nonneg_interval_upper_bound_emitted_and_folds_dead_guard() {
     // -1` is gone. Holds already at O0 (sema folds against the proven
     // interval) and remains true once LLVM has run its full pipeline at O3.
     assert_eq!(
-        count(&o0, "ret i32 -1"),
+        count(&o0_opt, "ret i32 -1"),
         0,
-        "the finite upper bound proves the `-1` guard dead — folded at O0:\n{o0}"
+        "the finite upper bound proves the `-1` guard dead — folded at O0:\n{o0_opt}"
     );
     assert_eq!(
         count(&o3, "ret i32 -1"),

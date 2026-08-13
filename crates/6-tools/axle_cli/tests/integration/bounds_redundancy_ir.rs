@@ -21,8 +21,13 @@
 //! covered sample must carry strictly fewer `axle_panic_oob` traps than the
 //! uncovered control. Compared at O0 so LLVM's own optimiser cannot merge or
 //! delete guards behind the pass's back.
+//! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
+//! passes proved, and the `-O0` pipeline now runs `early-cse`, which proves some
+//! of it by itself on samples this small — it elides the control's guards too,
+//! and the comparison stops separating the two. The raw module is the one place
+//! only sema has acted.
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/bounds_redundancy_covered.axle";
@@ -39,8 +44,8 @@ fn oob_mentions(ir: &str) -> usize {
 fn bounds_redundancy_wide_first_elides_covered_guards() {
     let covered = workspace_root().join(COVERED);
     let uncovered = workspace_root().join(UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit uncovered");
 
     // Both samples declare `axle_panic_oob` once and would, without the pass,
     // guard all three accesses. Wide-first coverage removes two guards the
