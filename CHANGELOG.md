@@ -12,8 +12,9 @@ under **Breaking**.
 
 ## [Unreleased]
 
-Correctness fixes where the compiler told LLVM something that was not true, and
-a round of work on what a `-O0` build actually costs.
+Correctness fixes where the compiler told LLVM something that was not true —
+about what a pointer may alias, what a parameter may write, and what a value may
+be — plus a round of work on what a `-O0` build costs.
 
 ### Fixed
 - **A container no longer leaks the copy it made of a `string` key when a slot
@@ -50,8 +51,19 @@ a round of work on what a `-O0` build actually costs.
   from thread-local storage each iteration; and the `-O0` pipeline runs the one
   redundancy fold it was missing. These change no result — a `-O0` binary
   computes what it always did, with fewer instructions.
+- **Writing an element through a container no longer blocks optimisation across
+  the whole program.** An indexed store carried no alias tag — it was typed as
+  though it produced nothing, which classifies as *may alias anything* — so LLVM
+  had to assume every `ArrayList<T>.set` (and every `setUnchecked`) could touch
+  any memory at all, and stopped moving loads, hoisting them out of loops or
+  dropping dead ones across it. The matching read always carried its tag, so
+  this was the write side of every container, one-sided.
 - **`string` hashing and equality read machine words instead of bytes**, which
   is felt by every `HashMap<string, …>` and `HashSet<string>` lookup.
+- **Freeing a large buffer no longer reads as writing everything.** The huge-tier
+  release carried no description, so a call to it was assumed to clobber every
+  location the caller holds; it touches the buffer being freed and the
+  allocator's own bookkeeping, and now says so.
 - **A vector load or store is aligned to its element type** rather than to one
   byte, so an indexed `f64x8.load` no longer advertises the weakest possible
   alignment to the backend.
@@ -59,6 +71,13 @@ a round of work on what a `-O0` build actually costs.
   witnesses the truncation it performs, a shift by one is recognised as a
   halving and earns the same bound as a division, and the width established by a
   bounds proof is read back where a narrowing cast needs it.
+- **An allocation whose count is provably non-negative drops its sign check** —
+  including counts that are bounded without being written as a literal, such as
+  a `T[n]` under `if (n >= 0)` or a masked index.
+- **A loop proven to run a handful of times is no longer vectorised.** The trip
+  count is now established before the pass that decides, so a short loop stops
+  paying for a vector body, an epilogue and a horizontal reduction it cannot
+  repay.
 
 ## [0.8.1] - 2026-08-11
 
