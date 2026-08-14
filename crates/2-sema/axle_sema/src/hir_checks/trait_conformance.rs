@@ -71,7 +71,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // The full implements closure over the *whole base chain*: each
         // trait this class or any base implements, plus everything those
         // traits `extends`. A subclass inherits its bases' contracts, and
-        // `trait_vtables` builds a `(trait, subclass)` row for every one of
+        // `trait_dispatch_rows` builds a `(trait, subclass)` row for every one of
         // them keyed on the subclass's own `__type_id` — so an inherited
         // contract whose method the subclass *overrides* with an
         // incompatible signature must be re-verified here, or the row points

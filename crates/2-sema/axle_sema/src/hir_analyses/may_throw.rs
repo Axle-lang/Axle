@@ -44,7 +44,7 @@
 //! predicate implications, never re-walking a body (which would be
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
-use crate::hir_analyses::trait_vtables::build_table;
+use crate::hir_analyses::trait_dispatch_rows::build_table;
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -104,10 +104,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
     let stdlib_handle_classes = &program.stdlib_handle_classes;
-    // The dispatch rows, as a value. `program.trait_vtables` is not filled
+    // The dispatch rows, as a value. `program.trait_dispatch_rows` is not filled
     // until its own pass, far later in the schedule, so the table is derived
     // here from the same pure builder rather than read — see
-    // `trait_vtables::build_table` for why it must be that builder and not a
+    // `trait_dispatch_rows::build_table` for why it must be that builder and not a
     // second copy of the resolution.
     let vtables = build_table(program);
     for f in &program.functions {

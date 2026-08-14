@@ -9,7 +9,7 @@
 //! method, a free `HirFunction` (leading `self : HeapOwned<User(class)>`) is
 //! recorded in `HirProgram::trait_default_impls`. Method-call resolution
 //! reads that table as a fallback (`HirCallTarget::Function`), and
-//! `hir_analyses::trait_vtables` fills the same body into the class's
+//! `hir_analyses::trait_dispatch_rows` fills the same body into the class's
 //! dispatch row so a call through a trait-typed receiver dispatches to it.
 //! Codegen needs no change (CONV-001).
 //!
@@ -539,7 +539,7 @@ class Shape : Area {\n\
     /// graft here.
     ///
     /// This is not a miscompile: `resolve_type_method` /
-    /// `trait_vtables::build_row` both resolve the *real* class method
+    /// `trait_dispatch_rows::build_row` both resolve the *real* class method
     /// first and only fall back to `trait_default_impl_for` on a miss, so
     /// the inherited body is what every call site and vtable row actually
     /// dispatches to. The spurious graft is inert — reserved, lowered, and

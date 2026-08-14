@@ -678,7 +678,7 @@ and eliding its per-allocation tag store.
 
 A class is tagless iff it is a non-throwable `Class` that is: not in any
 inheritance relationship (no `base`, not a base), not a trait implementer
-(absent from `trait_vtables` / `trait_impl_closure`), never the receiver of
+(absent from `trait_dispatch_rows` / `trait_impl_closure`), never the receiver of
 a `TypeCheck`, and **not a stdlib class** (`stdlib_classes` — its layout is
 frozen in `stdlib.bc`, so the user unit must reproduce the header). Stored
 as the negative set so an un-run pass keeps every header (the safe
@@ -763,7 +763,7 @@ semantic drift.
 Per-**class** proof that a `Shared<T>` handle never crosses a `spawn`
 boundary, so its strong-count traffic can drop from an atomic
 increment/decrement to a plain load/add/sub/store. Runs **after**
-`trait_vtables` (it resolves a `spawn` through a trait-typed receiver to
+`trait_dispatch_rows` (it resolves a `spawn` through a trait-typed receiver to
 every concrete override via the finalised dispatch table).
 
 | Stamps onto | Field |
@@ -784,7 +784,7 @@ class set, then `thread_local = universe \ escaping`.
    spawned argument's own static class, plus every param / return /
    receiver class of the spawn's resolved target(s): a direct call
    (resolved through the shared `OwnershipFacts`), a virtual/trait
-   dispatch (every concrete override in `trait_vtables`), an explicit
+   dispatch (every concrete override in `trait_dispatch_rows`), an explicit
    constructor target, or a `spawn new Class(args)` allocation (recovered
    via `HirExpr::allocation_ctor_type`, since it lowers directly to a
    `HeapAlloc`, never a `Call`).
@@ -833,11 +833,11 @@ surfaces — would make a `Plain`-stamped class unsound.
 Program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>` —
 the functions referenced **other than as the callee of a direct call**,
 which codegen must keep on the C calling convention. Runs last (after
-`trait_vtables` fills the dispatch table and async lowering stamps
+`trait_dispatch_rows` fills the dispatch table and async lowering stamps
 `async_frame`) and unions the three indirect-reference edges the current
 HIR surface admits:
 
-- every `FunctionId` in a `trait_vtables` slot — trait dispatch selects
+- every `FunctionId` in a `trait_dispatch_rows` slot — trait dispatch selects
   the concrete body by the receiver's `__type_id` and calls it `ccc`;
 - every `spawn` target (the walked `Spawn` inner call / `new Class`
   ctor) — the synthesised `__axle_spawn_thunk_*` calls it `ccc`;

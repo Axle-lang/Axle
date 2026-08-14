@@ -13,8 +13,8 @@
 //! trait-typed slot is a normal class whose tag IS the leading header
 //! word at offset 0 (see `rtti_tag`). We load that word and `switch` on
 //! it to the concrete `FunctionId` for each implementing class, read
-//! from `program.trait_vtables[(trait, class)][method_index]` (filled
-//! by sema's `trait_vtables` analysis). Conformance makes the switch
+//! from `program.trait_dispatch_rows[(trait, class)][method_index]` (filled
+//! by sema's `trait_dispatch_rows` analysis). Conformance makes the switch
 //! exhaustive over the implementors; its default arm aborts through the
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
@@ -42,11 +42,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let rows = read::class::trait_vtable_rows(cg, trait_id, method_index);
+    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index);
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
         // class implements it; an empty dispatch table means the
-        // `trait_vtables` analysis and the type checker drifted.
+        // `trait_dispatch_rows` analysis and the type checker drifted.
         return Err(internal_err(msg::TRAIT_DISPATCH_NO_IMPLEMENTORS));
     }
 
@@ -126,7 +126,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 
     // Conformance makes the implementor set exhaustive, so no tag outside
-    // it can reach here. Should `trait_vtables` ever drift from the live
+    // it can reach here. Should `trait_dispatch_rows` ever drift from the live
     // class set, abort through the canonical `axle_panic_msg` helper —
     // which prints the diagnostic and aborts — rather than a bare
     // `unreachable` (silent UB: `ud2` at -O0, `undef`-poisoned control

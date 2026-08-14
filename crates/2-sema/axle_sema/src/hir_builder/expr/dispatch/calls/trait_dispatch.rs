@@ -27,7 +27,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, Type
 /// `iface_id`. Resolves `method` by name through `iface_id`'s contract and
 /// its `extends` closure (an inherited method dispatches against the
 /// trait that declares it, so its `method_index` lines up with that
-/// trait's `trait_vtables` row), type-checks the user args against
+/// trait's `trait_dispatch_rows` row), type-checks the user args against
 /// the contract signature, types the result by the contract return type,
 /// and emits [`HirCallTarget::TraitMethod`]. A method name absent from
 /// every reachable contract is rejected with `E0030`.
@@ -44,7 +44,7 @@ pub(super) fn trait_method_call(
     // a method declared on a super-trait (`InputStream extends
     // Closeable` → `close`) is dispatched against the trait that
     // *declares* it, so its `method_index` indexes that trait's
-    // `trait_vtables` row — the receiver's own contract may not carry
+    // `trait_dispatch_rows` row — the receiver's own contract may not carry
     // the slot at all. Cloning the matched signature releases the
     // immutable borrow on `ctx.program` so the arg-type diagnostics below
     // can call `ctx.err`.
@@ -62,7 +62,7 @@ pub(super) fn trait_method_call(
     };
 
     // Pull the declaring trait's implementors into the program so
-    // `trait_vtables` has a dispatch row per concrete receiver keyed
+    // `trait_dispatch_rows` has a dispatch row per concrete receiver keyed
     // on the trait that owns the slot — this call site may be the only
     // mention of it.
     if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(declaring_iface) {
@@ -75,7 +75,7 @@ pub(super) fn trait_method_call(
 
     // The receiver leads the HIR arg list so codegen has the object
     // pointer whose `__type_id` selects the concrete row in
-    // `trait_vtables`; the user args follow in declared order.
+    // `trait_dispatch_rows`; the user args follow in declared order.
     let call_args: Vec<HirExpr> = std::iter::once(receiver).chain(user_args).collect();
     let ret_ty = contract.return_type.clone();
     ctx.make_call(

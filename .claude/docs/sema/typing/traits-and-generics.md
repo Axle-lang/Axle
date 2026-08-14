@@ -29,8 +29,8 @@ instance). The trait surface carries:
   so `self.…` resolves). **Static dispatch** (concrete receiver) falls back
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
-  the omitted contract slot in `program.trait_vtables`
-  (`hir_analyses::trait_vtables::build_row`), so a `TraitMethod` call
+  the omitted contract slot in `program.trait_dispatch_rows`
+  (`hir_analyses::trait_dispatch_rows::build_row`), so a `TraitMethod` call
   finds a non-empty row. Codegen is unchanged (CONV-001). Residual edge
   (`roadmap/README.md` §5.11.2): a default body on a **cross-crate / stdlib**
   trait is not grafted — the body lives on the AST `TraitDecl`, and only the
@@ -55,7 +55,7 @@ service the contract:
 
 - **Conformance** — `hir_checks::trait_conformance` walks each class's
   `:` supertype closure (`collect_trait_closure`, the visited-set
-  walker shared with the vtable build so the two never disagree) and
+  walker shared with the dispatch-row build so the two never disagree) and
   requires a signature-exact body for every contract method — **E0026**
   (missing), **E0029** (signature mismatch). The check re-walks the full
   **base chain**, so an inherited / overriding method whose signature drifts
@@ -72,11 +72,11 @@ service the contract:
   shared class/struct/enum path).
 - **Vtables (value types)** — a struct / enum reaches a trait-typed slot by
   being **boxed** (below), so its dispatch row is the box's
-  `trait_vtables[(trait, box_class)]` row, not a raw `(trait, struct)` row.
+  `trait_dispatch_rows[(trait, box_class)]` row, not a raw `(trait, struct)` row.
   The box shim tail-calls the type's inherent method (or grafted default).
-- **Vtables** — `hir_analyses::trait_vtables` precomputes, for every
+- **Vtables** — `hir_analyses::trait_dispatch_rows` precomputes, for every
   `(trait, class)` pair, the row of concrete `FunctionId`s in contract
-  order into `HirProgram::trait_vtables`. A trait-typed call
+  order into `HirProgram::trait_dispatch_rows`. A trait-typed call
   (`HirCallTarget::TraitMethod`) keeps the receiver a plain object
   pointer; codegen selects the row by the receiver's runtime `__type_id`
   and indexes it by `method_index` — no fat pointer, zero ABI change.
@@ -107,8 +107,8 @@ body's own `self` slot to shape the receiver: a **pointer** `&self.value` for a
 struct or grafted-default body (struct methods take a pointer receiver), the
 **loaded value** for a primitive or by-value enum receiver. Each box is
 recorded in `HirProgram::trait_box_rows`; `hir_analyses::trait_box_synth`
-materialises its `trait_vtables[(trait, box_class)]` dispatch row (after
-`trait_vtables` rebuilds the class rows), so `expr/trait_dispatch.rs`
+materialises its `trait_dispatch_rows[(trait, box_class)]` dispatch row (after
+`trait_dispatch_rows` rebuilds the class rows), so `expr/trait_dispatch.rs`
 dispatches the box exactly like a class — **unchanged, zero ABI change**.
 Additive: class→trait stays zero-cost, and a throwable box never arises (the
 box is a plain class, so E0609 is unaffected).
@@ -153,7 +153,7 @@ A trait may itself name **super-traits** (`trait Reader : Closeable`), and
 the subtyping relation honours them: a value statically typed as a sub-trait
 flows into a super-trait slot. `assignability::is_subclass_of` routes a
 trait `sub` through `axle_hir::program::trait_chain_reaches` (the same walk
-the conformance/vtable build uses), so a `Reader` argument is accepted where
+the conformance/dispatch-row build uses), so a `Reader` argument is accepted where
 a `Closeable` is expected.
 
 ## Generics: full monomorphisation
@@ -217,9 +217,9 @@ satisfies the trait by any of three paths:
    the trait (`hir_checks/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that
    satisfies the bound *only* structurally (no `:` clause) gets its
-   `trait_vtables` row grafted at the instantiation site
+   `trait_dispatch_rows` row grafted at the instantiation site
    (`bounds::graft_structural_impl` records the implicit `: Trait` so the
-   vtable build emits a `(bound, class)` row), so a bounded call lowered to
+   dispatch-row build emits a `(bound, class)` row), so a bounded call lowered to
    `HirCallTarget::TraitMethod` dispatches correctly off the receiver's
    `__type_id` instead of hitting an empty row. The graft is restricted to a
    class providing a real body for **every** contract method
@@ -312,10 +312,10 @@ existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
 
 A trait with **zero implementing classes** would be an unguarded edge: its
-`trait_vtables` row set is empty (and it has no `impl_self_methods` /
+`trait_dispatch_rows` row set is empty (and it has no `impl_self_methods` /
 `trait_box_rows` implementor either), so a value typed as such a trait could
 never be dispatched and would ICE at codegen on that uncommon path.
-`hir_checks::value_trait_use` closes it: after `hir_analyses::trait_vtables`
+`hir_checks::value_trait_use` closes it: after `hir_analyses::trait_dispatch_rows`
 fills the three implementor surfaces, this read-only pass rejects **every
 value-position use** (parameter / field / return / local) of a
 zero-implementor trait with **E0605** (`trait_no_implementors`). Carried
@@ -345,7 +345,7 @@ lower to a guarded opaque pointer — `decl_types` / `types.rs` route
 `hir_checks::trait_field_gate` rejects the second case with **E0709**, run in
 `run_value_trait_check` alongside E0605 and gated off the LSP / stdlib paths.
 It tells a genuine class implementer from a box by `HirProgram::trait_box_rows`
-(`box_class`): a `(trait, class)` row in `trait_vtables` whose class is not a
+(`box_class`): a `(trait, class)` row in `trait_dispatch_rows` whose class is not a
 recorded box is a real implementer. Partitioned against E0605 (a trait with no
 implementor at all in a value position). The full owned/borrow-field lowering
 (carry a 3-way ownership on the field through the parser/AST, wrap the field
@@ -419,7 +419,7 @@ type (the stdlib declares no `Eq` / `Ord` / `Hashable` / `ToString` / `Clone`
 trait), so the parser posts **no `:` clause**: doing so would name a
 non-existent trait and surface a spurious **E0014**. A derived class therefore
 satisfies a `<T : Trait>` bound only by **structural conformance** (which, per
-the bounds section, still grafts a `trait_vtables` row at the use site). The
+the bounds section, still grafts a `trait_dispatch_rows` row at the use site). The
 follow-up, once such a trait exists (stdlib or built-in), is to add a hook in
 the parser that posts a `: <Trait>` supertype for the matching derivable — **not
 yet wired**.

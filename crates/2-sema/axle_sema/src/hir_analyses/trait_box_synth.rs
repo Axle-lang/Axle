@@ -1,5 +1,5 @@
 //! Primitive→trait box dispatch rows — materialise one
-//! `trait_vtables[(trait, box_class)]` entry per synthesised coercion box.
+//! `trait_dispatch_rows[(trait, box_class)]` entry per synthesised coercion box.
 //!
 //! Sema's call-argument coercion
 //! ([`crate::hir_builder::expr::dispatch::calls::trait_box`]) wraps a
@@ -8,12 +8,12 @@
 //! receiver pointer. That coercion records each box in
 //! [`axle_hir::HirProgram::trait_box_rows`] (the box class, its primitive,
 //! and the per-method unbox shims). It cannot fill the dispatch table at
-//! coercion time: [`super::trait_vtables`] **clears and rebuilds**
-//! `trait_vtables` from the concrete class set, which would drop any row
+//! coercion time: [`super::trait_dispatch_rows`] **clears and rebuilds**
+//! `trait_dispatch_rows` from the concrete class set, which would drop any row
 //! written earlier.
 //!
 //! Pipeline role: read-only over the synthesised boxes, write-only into
-//! `trait_vtables`. Registered immediately after `trait_vtables` in
+//! `trait_dispatch_rows`. Registered immediately after `trait_dispatch_rows` in
 //! [`super::run_all`] so the class rows are already in place and the box
 //! rows append onto a stable table. Idempotent — re-inserting the same key
 //! overwrites with the identical row.
@@ -26,7 +26,7 @@ use axle_hir::HirProgram;
 pub(crate) fn run(program: &mut HirProgram) {
     for row in &program.trait_box_rows {
         program
-            .trait_vtables
+            .trait_dispatch_rows
             .insert((row.trait_id, row.box_class), row.shims.clone());
     }
 }
@@ -37,7 +37,7 @@ mod tests {
     use axle_hir::{FunctionId, HirType, TraitBoxRow, TypeId};
 
     #[test]
-    fn test_run_box_row_materialised_into_trait_vtables() {
+    fn test_run_box_row_materialised_into_trait_dispatch_rows() {
         let mut p = HirProgram::new();
         let trait_id = TypeId::new(3);
         let box_class = TypeId::new(9);
@@ -49,13 +49,13 @@ mod tests {
             shims: vec![shim],
         });
         run(&mut p);
-        assert_eq!(p.trait_vtables[&(trait_id, box_class)], vec![shim]);
+        assert_eq!(p.trait_dispatch_rows[&(trait_id, box_class)], vec![shim]);
     }
 
     #[test]
     fn test_run_no_boxes_leaves_table_empty() {
         let mut p = HirProgram::new();
         run(&mut p);
-        assert!(p.trait_vtables.is_empty());
+        assert!(p.trait_dispatch_rows.is_empty());
     }
 }

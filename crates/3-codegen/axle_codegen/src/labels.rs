@@ -222,7 +222,7 @@ pub const LL_TRAIT_DISPATCH_DEFAULT: &str = "trait.default";
 pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
 /// Call-site label for the `axle_panic_msg` abort emitted on the
 /// switch's default arm (a receiver tag outside the implementor set —
-/// `trait_vtables` drift).
+/// `trait_dispatch_rows` drift).
 pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
 pub fn ll_trait_case(i: usize) -> String {

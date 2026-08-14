@@ -24,7 +24,7 @@
 //!   primitive or by-value enum receiver);
 //! * the box is recorded in [`axle_hir::HirProgram::trait_box_rows`] so
 //!   `hir_analyses::trait_box_synth` can materialise the
-//!   `trait_vtables[(trait, box_class)]` dispatch row.
+//!   `trait_dispatch_rows[(trait, box_class)]` dispatch row.
 //!
 //! The wrap is a `HeapAlloc` typed `HeapOwned<box>`; the escape analysis
 //! demotes it to a stack box when the value does not escape, and keeps it on

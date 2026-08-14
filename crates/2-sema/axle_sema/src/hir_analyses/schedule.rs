@@ -321,10 +321,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             flips = subclass_closure
         ),
         // Per-`(trait, class)` dispatch row.
-        analysis!("trait_vtables", trait_vtables::run, flips = trait_vtables),
+        analysis!(
+            "trait_dispatch_rows",
+            trait_dispatch_rows::run,
+            flips = trait_dispatch_rows
+        ),
         // Per-class "does this `Shared<T>` handle ever cross a `spawn`?"
         // fact — drives codegen's atomic vs. plain load/add/sub/store
-        // choice on the strong refcount. Reads the filled `trait_vtables`
+        // choice on the strong refcount. Reads the filled `trait_dispatch_rows`
         // table to resolve a `spawn` through a trait-typed receiver to
         // every concrete override, so it must run after it. No
         // `AnalysesRun` bit — an empty set (an un-run pass, or a program
@@ -333,18 +337,18 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         analysis!(
             "thread_locality",
             thread_locality::run,
-            requires = &["trait_vtables"]
+            requires = &["trait_dispatch_rows"]
         ),
-        // Primitive→trait coercion boxes. Reads/extends `trait_vtables`,
+        // Primitive→trait coercion boxes. Reads/extends `trait_dispatch_rows`,
         // which clears and rebuilds the table, so this must run after.
         // No `AnalysesRun` bit — verified through the dispatch it emits.
         analysis!(
             "trait_box_synth",
             trait_box_synth::run,
-            requires = &["trait_vtables"]
+            requires = &["trait_dispatch_rows"]
         ),
         // Per-trait concrete-implementer tag set — codegen's `x is Trait`
-        // membership test. Reads the finalised `trait_vtables` keys, so it
+        // membership test. Reads the finalised `trait_dispatch_rows` keys, so it
         // must run after `trait_box_synth` (which extends the table with
         // value-type coercion boxes).
         analysis!(
@@ -354,7 +358,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             flips = trait_impl_closure
         ),
         // Per-class "may drop the `__type_id` RTTI header" set. Reads the
-        // finalised trait dispatch tables (`trait_vtables` implementers +
+        // finalised trait dispatch tables (`trait_dispatch_rows` implementers +
         // `trait_impl_closure` boxes) to keep every tag-read class, so it
         // must run after `trait_impl_closure`. Stores the negative set, so
         // an un-run pass keeps every header (safe default).
@@ -386,15 +390,15 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             intrinsic_lowering::run,
             flips = intrinsic_lowering
         ),
-        // Which functions are referenced indirectly (a `trait_vtables`
+        // Which functions are referenced indirectly (a `trait_dispatch_rows`
         // slot, a `spawn` thunk, or an `async` resume) — codegen keeps
         // these on `ccc` and stamps `fastcc` on every other internal
-        // free function. Reads the filled `trait_vtables` table, so it
+        // free function. Reads the filled `trait_dispatch_rows` table, so it
         // must run after it.
         analysis!(
             "address_taken",
             address_taken::run,
-            requires = &["trait_vtables"],
+            requires = &["trait_dispatch_rows"],
             flips = address_taken
         ),
         // Interprocedural parameter non-negativity — seeds each fully-visible
@@ -519,7 +523,7 @@ mod tests {
         "load_abi_attrs",
         "inline_decision",
         "subclass_closure",
-        "trait_vtables",
+        "trait_dispatch_rows",
         "thread_locality",
         "trait_box_synth",
         "trait_impl_closure",

@@ -6,15 +6,15 @@
 //! trait capability (`if (m is Flies) { … }`). The test loads the
 //! object's leading `__type_id` tag and accepts it iff the tag names a
 //! concrete type in this set. Recomputing the set per `is` site by
-//! filtering `trait_vtables` would repeat the scan at every site; the
-//! set is shape-stable once `trait_vtables` (and the value-box synthesis
+//! filtering `trait_dispatch_rows` would repeat the scan at every site; the
+//! set is shape-stable once `trait_dispatch_rows` (and the value-box synthesis
 //! that extends it) are finalised, so it is computed once here and
 //! codegen reads `program.trait_impl_closure(trait)` by lookup — the
 //! trait-side mirror of `subclass_closure` for the class hierarchy.
 //!
 //! # Source of truth
 //!
-//! Every `(trait, concrete)` pair with a dispatch row in `trait_vtables`
+//! Every `(trait, concrete)` pair with a dispatch row in `trait_dispatch_rows`
 //! is an implementer — that table already unifies class implementers,
 //! inherited implementations, grafted trait defaults, and the primitive/
 //! struct/enum coercion boxes `trait_box_synth` materialises. Deriving
@@ -40,7 +40,7 @@ use axle_hir::{HirProgram, TypeId};
 pub(crate) fn run(program: &mut HirProgram) {
     program.trait_impl_closure.clear();
     let mut closure: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
-    for (trait_id, concrete) in program.trait_vtables.keys() {
+    for (trait_id, concrete) in program.trait_dispatch_rows.keys() {
         closure.entry(*trait_id).or_default().push(*concrete);
     }
     for ids in closure.values_mut() {
@@ -61,8 +61,10 @@ mod tests {
         let iface = TypeId::new(0);
         let a = TypeId::new(5);
         let b = TypeId::new(2);
-        p.trait_vtables.insert((iface, a), vec![FunctionId::new(1)]);
-        p.trait_vtables.insert((iface, b), vec![FunctionId::new(2)]);
+        p.trait_dispatch_rows
+            .insert((iface, a), vec![FunctionId::new(1)]);
+        p.trait_dispatch_rows
+            .insert((iface, b), vec![FunctionId::new(2)]);
         run(&mut p);
         assert_eq!(p.trait_impl_closure(iface), vec![b, a]);
     }
@@ -84,10 +86,11 @@ mod tests {
         let flies = TypeId::new(1);
         let bird = TypeId::new(4);
         let dog = TypeId::new(5);
-        p.trait_vtables
+        p.trait_dispatch_rows
             .insert((mob, bird), vec![FunctionId::new(1)]);
-        p.trait_vtables.insert((mob, dog), vec![FunctionId::new(2)]);
-        p.trait_vtables
+        p.trait_dispatch_rows
+            .insert((mob, dog), vec![FunctionId::new(2)]);
+        p.trait_dispatch_rows
             .insert((flies, bird), vec![FunctionId::new(3)]);
         run(&mut p);
         assert_eq!(p.trait_impl_closure(mob), vec![bird, dog]);

@@ -26,7 +26,7 @@
 //!
 //! The two are told apart by their implementor surface: a synthesised box
 //! class is recorded in `HirProgram::trait_box_rows` (`box_class`), so a
-//! `(trait, class)` row in `trait_vtables` whose class is **not** a box is a
+//! `(trait, class)` row in `trait_dispatch_rows` whose class is **not** a box is a
 //! genuine class implementer — the gated case. A trait implemented only
 //! through boxes (a primitive / value type) is left alone.
 //!
@@ -34,7 +34,7 @@
 //! implementor at all is E0605 (unusable value type, which also visits the
 //! field position); a trait with a genuine class implementer is E0709 here.
 //!
-//! Entry/exit: runs after `hir_analyses::{trait_vtables, trait_box_synth}`
+//! Entry/exit: runs after `hir_analyses::{trait_dispatch_rows, trait_box_synth}`
 //! (the implementor + box surfaces are final), alongside `value_trait_use`; it
 //! only pushes diagnostics, never mutating the program. Gated off the LSP /
 //! stdlib paths by its caller (`pipeline::orchestrate`).
@@ -52,10 +52,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     // through these is the memory-safe boxed-value field case, not gated.
     let box_classes: HashSet<TypeId> = program.trait_box_rows.iter().map(|r| r.box_class).collect();
     // Traits with at least one genuine (non-box) class implementer — the set a
-    // trait-typed field is gated against. `trait_vtables` is keyed
+    // trait-typed field is gated against. `trait_dispatch_rows` is keyed
     // `(trait, class)`; a class not in `box_classes` is a real implementer.
     let mut gated_traits: HashSet<TypeId> = HashSet::new();
-    for (trait_id, class_id) in program.trait_vtables.keys() {
+    for (trait_id, class_id) in program.trait_dispatch_rows.keys() {
         if !box_classes.contains(class_id) {
             gated_traits.insert(*trait_id);
         }
@@ -79,7 +79,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             if !gated_traits.contains(&trait_id) {
                 continue;
             }
-            // `gated_traits` only holds trait ids (drawn from `trait_vtables`
+            // `gated_traits` only holds trait ids (drawn from `trait_dispatch_rows`
             // trait keys), so this match always succeeds; it reads the name.
             let HirTypeDef::Trait { name, .. } = program.type_def(trait_id) else {
                 continue;

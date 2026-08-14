@@ -2,7 +2,7 @@
 //! `axle_has_exception` poll.
 //!
 //! A trait call dispatches to a **closed** set of bodies. Codegen emits a
-//! `switch` over exactly the `trait_vtables` rows, keyed on the receiver's
+//! `switch` over exactly the `trait_dispatch_rows` rows, keyed on the receiver's
 //! `__type_id`, and its default arm calls `axle_panic_msg` and aborts — a
 //! receiver outside the set runs no body at all. The join of `may_throw` over
 //! the rows is therefore an upper bound on what the dispatch can raise, and

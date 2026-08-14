@@ -34,7 +34,7 @@ pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
      should have rejected with E0705";
 pub const TRAIT_DISPATCH_NO_IMPLEMENTORS: &str =
     "HirCallTarget::TraitMethod reached codegen with an empty dispatch table — \
-     sema's `trait_vtables` analysis and the type checker drifted";
+     sema's `trait_dispatch_rows` analysis and the type checker drifted";
 pub const TRAIT_DISPATCH_NO_RECEIVER: &str =
     "trait dispatch call has no receiver argument — sema must prepend the \
      trait-typed receiver as the first HIR argument";

@@ -3,7 +3,7 @@
 //! strong-count traffic (`atomicrmw` + drop-edge `fence`) in favour of a
 //! plain load/add/sub/store.
 //!
-//! Entry: a whole [`HirProgram`] with `trait_vtables` filled (the analysis
+//! Entry: a whole [`HirProgram`] with `trait_dispatch_rows` filled (the analysis
 //! reads it to resolve a `spawn`-through-a-trait-typed-receiver dispatch to
 //! every concrete override). Exit — the per-class fact reaches codegen two
 //! ways, both derived from the same `thread_local` set so they can never
@@ -30,7 +30,7 @@
 //! 1. **Seed `escaping`** ([`seed`]) from every `Spawn` site: the spawned
 //!    argument's own static class, plus every param / return / receiver
 //!    class of the spawn's resolved target(s) — a direct call, a
-//!    virtual/trait dispatch (every concrete override in `trait_vtables`),
+//!    virtual/trait dispatch (every concrete override in `trait_dispatch_rows`),
 //!    or a `new Class(args)` allocation (its constructor).
 //! 2. **Seed `escaping`** from every `native`-bodied function's params /
 //!    return — the FFI boundary is a thread channel this analysis cannot

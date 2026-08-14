@@ -154,7 +154,7 @@ fn spawn_call_args(inner: &HirExpr) -> &[HirExpr] {
 /// Resolve `inner`'s call/allocation target and seed every concrete body's
 /// signature — a direct `Function`/`Method` call (via
 /// [`OwnershipFacts::resolve`]), a virtual/trait dispatch (every concrete
-/// override in `trait_vtables`), an explicit `Constructor` target, or a
+/// override in `trait_dispatch_rows`), an explicit `Constructor` target, or a
 /// `spawn new Class(args)` allocation (recovered via
 /// [`HirExpr::allocation_ctor_type`] — it lowers directly to a `HeapAlloc`,
 /// never a `Call`).
@@ -172,7 +172,7 @@ fn seed_spawn_target(
                 trait_id,
                 method_index,
             } => {
-                for ((iface, _class), row) in &program.trait_vtables {
+                for ((iface, _class), row) in &program.trait_dispatch_rows {
                     if iface != trait_id {
                         continue;
                     }

@@ -13,7 +13,7 @@
 //! `i32` receiver.
 //!
 //! A primitive carries no leading `__type_id` RTTI word, so trait dispatch
-//! has no row for it (`trait_vtables` is keyed on concrete *classes*) and
+//! has no row for it (`trait_dispatch_rows` is keyed on concrete *classes*) and
 //! codegen would hit an empty dispatch table. When the substituted receiver
 //! is a primitive that satisfies the bound through an `impl Self` body, this
 //! pass retargets the call to that primitive's static `impl Self` function

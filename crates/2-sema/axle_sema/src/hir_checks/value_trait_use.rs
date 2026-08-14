@@ -2,15 +2,15 @@
 //!
 //! Trait dispatch (`HirCallTarget::TraitMethod`) selects the concrete body by
 //! the receiver's runtime `__type_id`, reading the row from
-//! `program.trait_vtables[(trait, class)]` — or, for a primitive / boxed
+//! `program.trait_dispatch_rows[(trait, class)]` — or, for a primitive / boxed
 //! receiver, from `impl_self_methods` / `trait_box_rows`. A trait that no
 //! class, primitive, or box implements has none of those rows, so a value
 //! typed as that trait can never be dispatched: codegen would reach an empty
 //! dispatch table and ICE. This read-only pass rejects every value-position
 //! use (parameter / field / return / local) of such a trait with E0605.
 //!
-//! Entry/exit: runs after `hir_analyses::trait_vtables::run` (which fills
-//! `program.trait_vtables`), so the three implementor surfaces are final; it
+//! Entry/exit: runs after `hir_analyses::trait_dispatch_rows::run` (which fills
+//! `program.trait_dispatch_rows`), so the three implementor surfaces are final; it
 //! only pushes diagnostics, never mutating the program.
 
 use std::collections::HashSet;
@@ -79,12 +79,15 @@ fn consider(
 
 /// `true` when at least one class, primitive (`impl Self`), boxed value, or
 /// value type (struct / enum) implements `trait_id`. A class carries a
-/// `trait_vtables` row; a primitive an `impl_self_methods` entry; a coerced
+/// `trait_dispatch_rows` row; a primitive an `impl_self_methods` entry; a coerced
 /// value a `trait_box_rows` entry; and a struct / enum names the trait in its
 /// `implements` closure (its box is materialised only where it is actually
 /// coerced, so the declaration itself is the durable implementor surface).
 fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
-    program.trait_vtables.keys().any(|(t, _)| *t == trait_id)
+    program
+        .trait_dispatch_rows
+        .keys()
+        .any(|(t, _)| *t == trait_id)
         || program
             .impl_self_methods
             .iter()

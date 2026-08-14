@@ -542,7 +542,7 @@ fn internal_linkage_default_keeps_main_external() {
 
 /// `fastcc` is stamped on an internal, non-address-taken free function's
 /// `define` AND its direct `call` site, symmetrically; a function marked
-/// address-taken (standing in for a `trait_vtables` member, reached by
+/// address-taken (standing in for a `trait_dispatch_rows` member, reached by
 /// trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
 /// convention mismatch would fail the `module.verify()` that
 /// `compile_hir_to_ir_str` runs, so a clean emit is itself part of the

@@ -184,7 +184,7 @@ pub enum ErrorCode {
     /// A trait with no implementors anywhere in the program is used as a value
     /// type (parameter / field / return / local). Trait dispatch selects the
     /// concrete body by the receiver's runtime `__type_id`; with no dispatch
-    /// row in `trait_vtables` / `impl_self_methods` / `trait_box_rows` the call
+    /// row in `trait_dispatch_rows` / `impl_self_methods` / `trait_box_rows` the call
     /// has nothing to land on and codegen would ICE. Rejected in sema.
     E0605,
     /// A class satisfies a trait bound `<T: Trait>` only through *structural*

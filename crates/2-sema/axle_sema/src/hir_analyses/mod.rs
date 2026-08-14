@@ -73,8 +73,8 @@ pub mod template_body;
 pub mod termination;
 pub mod thread_locality;
 pub mod trait_box_synth;
+pub mod trait_dispatch_rows;
 pub mod trait_impl_closure;
-pub mod trait_vtables;
 pub mod trip_count;
 pub mod zero_init;
 

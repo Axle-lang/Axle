@@ -1,5 +1,12 @@
-//! Trait dispatch table — per `(trait, class)` the concrete
+//! Trait dispatch rows — per `(trait, class)` the concrete
 //! `FunctionId` to run for each trait method, in contract order.
+//!
+//! **Rows, not a vtable.** Nothing this pass produces reaches the binary:
+//! there is no table of function pointers, and codegen turns a row into a
+//! `switch` over `__type_id` whose arms are direct calls. The map answers
+//! "which body would each concrete type run" *at compile time* and dies with
+//! the compilation, which is why an analysis may treat a trait call as a
+//! closed set of ordinary call edges rather than an unresolvable indirect one.
 //!
 //! Axle has no fat pointers: a call through a trait-typed receiver
 //! ([`axle_hir::HirCallTarget::TraitMethod`]) keeps the receiver a
@@ -9,7 +16,7 @@
 //! **concrete** class that implements a trait, the row of concrete
 //! `FunctionId`s — one per method the trait contract declares, in the
 //! same order as `HirTypeDef::Trait.methods`. Codegen reads
-//! `program.trait_vtables[(trait, class)][method_index]`.
+//! `program.trait_dispatch_rows[(trait, class)][method_index]`.
 //!
 //! Every class implementing a trait gets a row, keyed by the receiver's
 //! runtime `__type_id`.
@@ -22,12 +29,12 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 
-/// Fill `program.trait_vtables` with one row per
+/// Fill `program.trait_dispatch_rows` with one row per
 /// `(trait, concrete class)` pair where the class implements the
 /// trait. Idempotent: clears the map first so repeated runs don't
 /// accumulate.
 pub(crate) fn run(program: &mut HirProgram) {
-    program.trait_vtables = build_table(program);
+    program.trait_dispatch_rows = build_table(program);
 }
 
 /// The dispatch table as a value, derived from nothing but what
@@ -39,7 +46,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// [`may_throw`](crate::hir_analyses::may_throw) is that caller: resolving a
 /// trait call to its implementors is the difference between one precise set
 /// of call edges and an `unresolvable` taint on every function that dispatches
-/// through a trait. It must not read `program.trait_vtables` for it — that
+/// through a trait. It must not read `program.trait_dispatch_rows` for it — that
 /// field is empty until this pass assigns it — and it must not re-derive the
 /// row, or the two answers can disagree about which body a call reaches while
 /// codegen's `switch` follows only one of them.
@@ -76,7 +83,7 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
             // A class-provided body (own or inherited) wins; otherwise the
             // contract method may be satisfied by a trait default grafted
             // onto the class (`trait_default_impls`), whose leading param is
-            // the class receiver — exactly the vtable-row call shape. Both
+            // the class receiver — exactly the dispatch-row call shape. Both
             // lookups are the shared `HirProgram` queries that static dispatch
             // and conformance use, so the row can never resolve a slot the
             // other paths would reject.
@@ -145,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn test_trait_vtables_row_in_contract_order() {
+    fn test_trait_dispatch_rows_in_contract_order() {
         let mut p = HirProgram::new();
         let reader = p.push_type(iface(
             "Reader",
@@ -160,7 +167,7 @@ mod tests {
         let read = p.push_function(method_fn("Mem", "read", HirType::I32));
         let mem = p.push_type(class("Mem", vec![reader], vec![close, read]));
         run(&mut p);
-        assert_eq!(p.trait_vtables[&(reader, mem)], vec![read, close]);
+        assert_eq!(p.trait_dispatch_rows[&(reader, mem)], vec![read, close]);
     }
 
     /// A subclass that inherits its trait implementation from a base
@@ -169,7 +176,7 @@ mod tests {
     /// runtime `__type_id`, and codegen's per-row `switch` would reach
     /// `default → unreachable` without it.
     #[test]
-    fn test_trait_vtables_inherited_impl_populates_subclass() {
+    fn test_trait_dispatch_rows_inherited_impl_populates_subclass() {
         let mut p = HirProgram::new();
         let reader = p.push_type(iface("Reader", vec![contract("read", HirType::I32)]));
         let read = p.push_function(method_fn("Base", "read", HirType::I32));
@@ -190,12 +197,12 @@ mod tests {
         });
         run(&mut p);
         assert_eq!(
-            p.trait_vtables[&(reader, derived)],
+            p.trait_dispatch_rows[&(reader, derived)],
             vec![read],
             "the subclass row resolves the inherited body through the base chain"
         );
         // The base keeps its own row too.
-        assert_eq!(p.trait_vtables[&(reader, base)], vec![read]);
+        assert_eq!(p.trait_dispatch_rows[&(reader, base)], vec![read]);
     }
 
     /// A class that omits a defaulted trait method still gets a complete
@@ -203,7 +210,7 @@ mod tests {
     /// recorded in `trait_default_impls`. Without this a call through a
     /// trait-typed receiver would hit an empty row and ICE in codegen.
     #[test]
-    fn test_trait_vtables_grafted_default_fills_omitted_slot() {
+    fn test_trait_dispatch_rows_grafted_default_fills_omitted_slot() {
         let mut p = HirProgram::new();
         let printable = p.push_type(iface(
             "Printable",
@@ -227,7 +234,7 @@ mod tests {
         });
         run(&mut p);
         assert_eq!(
-            p.trait_vtables[&(printable, label)],
+            p.trait_dispatch_rows[&(printable, label)],
             vec![show, print_default],
             "the omitted-but-defaulted slot resolves to the grafted body"
         );

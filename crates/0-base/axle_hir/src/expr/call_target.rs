@@ -29,7 +29,7 @@ pub enum HirCallTarget {
     /// the receiver as `User(trait_id)` and resolved the call to the
     /// `method_index`-th entry of that trait's `methods` contract.
     /// The concrete body to run is selected at codegen via the
-    /// receiver's runtime `__type_id` against `trait_vtables` —
+    /// receiver's runtime `__type_id` against `trait_dispatch_rows` —
     /// the receiver stays a plain object pointer (no fat pointer, zero
     /// ABI change). `trait_id` indexes `HirProgram::types`;
     /// `method_index` indexes `HirTypeDef::Trait.methods`.
