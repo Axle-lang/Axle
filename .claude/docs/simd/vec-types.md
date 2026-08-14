@@ -132,31 +132,31 @@ family — see [`builtins.md`](builtins.md) §"Errors".
 - [`vector-arith.md`](vector-arith.md) — `a + b` shape rules
 - [`target-features.md`](target-features.md) — which lane widths the host can execute
 
-## L'alignement d'un `load` / `store` indexé
+## The alignment of an indexed `load` / `store`
 
-Un `Tx<L>.load(buf, i)` porte l'alignement de l'**élément**, pas du vecteur :
-l'index est libre, donc l'adresse est `base + i·sizeof(elem)` et le seul
-alignement garanti est `gcd(align(base), sizeof(elem))`. Pour `f64x8` cela
-donne `align 8`.
+A `Tx<L>.load(buf, i)` carries the alignment of the **element**, not of the
+vector: the index is free, so the address is `base + i·sizeof(elem)` and the
+only guaranteed alignment is `gcd(align(base), sizeof(elem))`. For `f64x8` that
+is `align 8`.
 
-`align 64` — l'alignement réel quand l'index est un multiple du nombre de voies
-(`f64x8.load(buf, c * 8)`, la forme de `simd_sort` et celle qu'`auto_vectorize`
-produit par construction) — demanderait :
+`align 64` — the real alignment when the index is a multiple of the lane count
+(`f64x8.load(buf, c * 8)`, the shape `simd_sort` is written in and the one
+`auto_vectorize` produces by construction) — would need:
 
-- une passe `hir_analyses::index_divisibility`, réseau de congruences
-  `⊤ / MultipleOf(NonZeroU32) / ⊥`, jointure = pgcd, sur l'index d'un
-  `VectorBuiltin{Load|Store}`. Deux producteurs : le `c * 8` écrit à la main
-  (un `Mul(local, IntLiteral)`, prouvable en un match) et
-  `hir_passes::auto_vectorize`, qui connaît son propre pas et peut stamper
-  `MultipleOf(lanes)` en réécrivant la boucle ;
-- le champ dans `CallSiteFacts` (`expr/call_effect.rs`) — le groupe boxé de
-  faits **par site** — et non sur `HirCallTarget::VectorBuiltin`, qui décrit la
-  cible ;
-- côté codegen `align = min(elem_align · témoin, lanes · sizeof(elem))`.
+- a `hir_analyses::index_divisibility` pass: a congruence lattice
+  `⊤ / MultipleOf(NonZeroU32) / ⊥`, join = gcd, over the index of a
+  `VectorBuiltin{Load|Store}`. Two producers: the hand-written `c * 8` (a
+  `Mul(local, IntLiteral)`, provable in one match) and
+  `hir_passes::auto_vectorize`, which knows its own stride and can stamp
+  `MultipleOf(lanes)` as it rewrites the loop;
+- the field in `CallSiteFacts` (`expr/call_effect.rs`) — the boxed group of
+  **per-site** facts — and not on `HirCallTarget::VectorBuiltin`, which
+  describes the target;
+- on the codegen side, `align = min(elem_align · witness, lanes · sizeof(elem))`.
 
-**Ce n'est pas fait, et la mesure dit pourquoi.** Sur la cible mesurée le gain
-est `vmovaps` au lieu de `vmovups` — identiques sur adresse alignée depuis Sandy
-Bridge, zéro cycle. En face : un réseau, une ligne d'ordonnancement, un champ
-HIR et une obligation de soundness dont l'échec est un `SIGSEGV`, pas un
-ralentissement. À rouvrir si une cible strict-align est livrée, ou si un profil
-montre une pénalité de ligne de cache sur la boucle vectorielle.
+**It is not done, and the measurement says why.** On the measured target the
+gain is `vmovaps` instead of `vmovups` — identical on an aligned address since
+Sandy Bridge, zero cycles. Against that: a lattice, a schedule row, a HIR field
+and a soundness obligation whose failure is a `SIGSEGV` rather than a slowdown.
+Reopen if a strict-alignment target ships, or if a profile shows a cache-line
+penalty on the vector loop.

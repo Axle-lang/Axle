@@ -310,26 +310,24 @@ class id from the Rust side.
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
 - `crates/4-runtime/axle_runtime/README.md` — exception registry detail
 
-## Partager un épilogue d'unwind — les trois contraintes
+## Sharing an unwind epilogue — the three constraints
 
-`post_call_check.rs` crée deux blocs frais par appel instrumenté et remplit
-celui d'unwind sur place, donc deux sites qui déchargent la même chose portent
-deux copies. Les factoriser est possible, et trois contraintes le gouvernent —
-chacune vérifiée dans le code, aucune négociable :
+`post_call_check.rs` mints two fresh blocks per instrumented call and fills the
+unwind one in place, so two sites discharging the same thing carry two copies.
+Factoring them is possible, and three constraints govern it — each verified in
+the code, none negotiable:
 
-- **Clé par contenu, jamais par position.** `walker_ops.rs` frappe des ids de
-  nœuds frais par site, précisément pour que deux sites reçoivent des copies de
-  statements indépendantes. Un `HirNodeId` ne peut donc pas servir de clé
-  d'égalité : la clé est une empreinte structurelle du `Vec<HirStmt>` stampé,
-  modulo id.
-- **L'empreinte doit inclure les quatre profondeurs que lit
-  `unwind_chain::is_empty`** : profondeur de cleanup, profondeur de `defer`,
-  chaînes FFI possédées, marque d'arène. Deux sites à des profondeurs de
-  `synchronized` différentes qui partagent un bloc déverrouillent deux fois.
-- **L'argument de soundness est local aujourd'hui, et le partage le casse.**
-  `post_call_check.rs` lit « cette arête propage HORS de la frame, donc les
-  décrémentations du chemin normal ne sont jamais atteintes » — vrai parce que
-  le bloc appartient à un site dont la portée est connue. Un bloc partagé en
-  fait une affirmation sur l'union des sites entrants, à re-prouver. Le défaut
-  actuel protège contre un double free et accepte une fuite ; un bloc mal
-  partagé inverse exactement cela.
+- **Key by content, never by position.** `walker_ops.rs` mints fresh node ids
+  per site, precisely so that two sites get independent statement copies. A
+  `HirNodeId` therefore cannot serve as an equality key: the key is a structural
+  fingerprint of the stamped `Vec<HirStmt>`, modulo node id.
+- **The fingerprint must include the four depths `unwind_chain::is_empty`
+  reads**: cleanup depth, defer depth, owned FFI strings, arena mark. Two sites
+  at different `synchronized` depths sharing a block unlock twice.
+- **The soundness argument is local today, and sharing breaks it.**
+  `post_call_check.rs` reads "this edge propagates OUT of the frame, so the
+  normal-path decs are never reached" — true because the block belongs to one
+  site whose scope is known. A shared block turns that into a claim about the
+  union of entering sites, which has to be re-proven. The current default
+  protects against a double free and accepts a leak; a mis-shared block inverts
+  exactly that.

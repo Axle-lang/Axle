@@ -45,30 +45,29 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
 
-## Pourquoi il n'y a pas de tier `Never`
+## Why there is no `Never` tier
 
-À `-O0` le seul inliner qui tourne est `always-inline`, donc aucun modèle de
-coût ne peut peser la croissance de code contre l'appel supprimée : un budget
-transitif n'y a rien à quoi se raccrocher. Mesuré, seuil par seuil :
+At `-O0` the only inliner that runs is `always-inline`, so no cost model can
+weigh code growth against the call it removes: a transitive budget has nothing
+to hold on to. Measured, threshold by threshold:
 
-| geste | effet mesuré à `-O0` |
+| change | measured effect at `-O0` |
 |---|---|
-| démoter `StringBuilder.append` (propre 6, étendu 17) | `churn` **+157 %** |
-| démoter `StringBuilder._writeI64` (propre 15, étendu 31) | `int_format` **+22 %** |
-| démoter `hashStringSeeded` (propre 14, étendu 124) | `strmap_intensive` **+7,6 %** |
-| *ajouter* un corps au tier `Always` (seuil 16 → 48) | `hashmap_mixed` **+15,7 %** |
+| demote `StringBuilder.append` (own 6, expanded 17) | `churn` **+157 %** |
+| demote `StringBuilder._writeI64` (own 15, expanded 31) | `int_format` **+22 %** |
+| demote `hashStringSeeded` (own 14, expanded 124) | `strmap_intensive` **+7.6 %** |
+| *add* a body to the `Always` tier (threshold 16 → 48) | `hashmap_mixed` **+15.7 %** |
 
-La dernière ligne est la plus instructive : inliner **plus** coûte aussi, un
-gros corps replié dans une boucle chaude payant davantage en I-cache que
-l'appel qu'il remplace. Le tier `Always` est donc calibré, pas conservateur par
-défaut.
+The last row is the instructive one: inlining **more** costs too, a large body
+folded into a hot loop paying more in I-cache than the call it replaces. The
+`Always` tier is therefore calibrated, not conservative by default.
 
-Et aucun plafond de taille ne sépare les deux extrêmes : `hashStringSeeded`
-vaut 124, `StringBuilder.appendChar` 122. Un `noinline` utile doit donc porter
-sur autre chose que la taille — d'où le critère de garde amortie, qui ne peut
-mordre qu'à `-O1`+.
+And no size threshold separates the two extremes: `hashStringSeeded` measures
+124, `StringBuilder.appendChar` 122. A useful `noinline` must key on something
+other than size — hence the amortised-guard criterion, which can only bite at
+`-O1`+.
 
-**Protocole de mesure.** Un harnais qui fait toujours tourner A en premier a
-donné +1,7 % sur des binaires **identiques**. Alterner l'ordre à chaque passe,
-et valider le harnais sur une paire identique avant de lui faire confiance : il
-doit répondre « bruit ». Étendue par passe observée : ±20 %, biais résiduel ~1 %.
+**Measurement protocol.** A harness that always runs A first reported +1.7 % on
+**identical** binaries. Alternate the order each pass, and validate the harness
+on an identical pair before trusting it: it must answer "noise". Observed
+per-pass spread: ±20 %, residual bias ~1 %.
