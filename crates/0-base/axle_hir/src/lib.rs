@@ -60,6 +60,7 @@
 // === HIR modules ===
 pub mod analysis;
 pub mod build;
+pub mod decision;
 pub mod expr;
 pub mod facts;
 pub mod ids;
