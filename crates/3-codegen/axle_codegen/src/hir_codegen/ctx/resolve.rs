@@ -12,7 +12,7 @@ use crate::hir_codegen::slot::{LocalSlot, ParamSlot};
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{LocalId, ParamId};
-use inkwell::types::StructType;
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{IntValue, PointerValue};
 
 /// The coroutine frame is `async_lowering`'s sole parameter, minted as
@@ -117,30 +117,29 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         st: StructType<'ctx>,
     ) -> Result<IntValue<'ctx>, CodegenError> {
-        if st.size_of().is_none() {
-            return Err(internal_err(msg::runtime_alloc_size_unknown(st)));
-        }
-        let bytes = self.abi_layout().abi_size(&st);
-        Ok(self.context.i64_type().const_int(bytes, false))
+        self.type_alloc_size_i64(st.as_basic_type_enum())
+            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))
     }
 
-    /// [`Self::struct_alloc_size_i64`] for any sized value type — an array's
-    /// element storage type, a coroutine frame — where the size is a *factor*
-    /// of the byte count rather than the whole of it.
+    /// `getTypeAllocSize(ty)` as an `i64` literal, or `None` when `ty` is
+    /// unsized. The primitive [`Self::struct_alloc_size_i64`] adds its typed
+    /// error to.
     ///
-    /// A symbolic operand costs the same there as it does alone: a runtime
+    /// Also the answer where the size is a *factor* of a byte count rather
+    /// than the whole of it — an array's element storage type. A symbolic
+    /// operand costs the same there as it does alone: a runtime
     /// `count * sizeof(elem)` is a genuine `mul` either way, but with a
     /// constant-expression factor the product answers `None` to
     /// `get_zero_extended_constant()`, so the overflow check and the
     /// `dereferenceable_or_null` that read it both decline for a composite
     /// element and attach for a scalar one — a difference in the element type,
     /// not in what is known about the allocation.
-    pub(in crate::hir_codegen) fn value_alloc_size_i64(
+    pub(in crate::hir_codegen) fn type_alloc_size_i64(
         &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
     ) -> Option<IntValue<'ctx>> {
         // `size_of()` is the sizedness question; the oracle answers the value.
-        inkwell::types::BasicType::size_of(&ty)?;
+        ty.size_of()?;
         let bytes = self.abi_layout().abi_size(&ty);
         Some(self.context.i64_type().const_int(bytes, false))
     }

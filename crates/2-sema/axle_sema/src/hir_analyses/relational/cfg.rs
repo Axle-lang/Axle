@@ -49,18 +49,20 @@ mod wire;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
+use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg::shape::{
     alloc_class, place_field, place_of_binding, Mode,
 };
 use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
 use crate::hir_analyses::relational::decompose::{
-    mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
+    mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
+    Selection,
 };
 use crate::hir_analyses::relational::extract::len_of_target;
 use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
 use crate::hir_analyses::relational::record::Rec;
-use crate::hir_analyses::relational::seed::{seed_assign, selection_min_terms};
+use crate::hir_analyses::relational::seed::seed_assign;
 use crate::hir_analyses::relational::size_ctx::SizeCtx;
 use crate::hir_analyses::relational::terms::{KeyMap, Rel, Term};
 
@@ -276,18 +278,45 @@ impl<'a> Cfg<'a> {
                     self.cur.products.push((tk, bk, k, c));
                 }
             }
-            // A minimum `target = a < b ? a : b`: record the operand pair so the
-            // solver can add the `target >= 0` floor once it proves both of them
-            // non-negative. The upper edges came from `seed_assign`.
-            if let Some((a, b)) = selection_min_terms(rhs) {
-                if let (Some(tk), Some(ak), Some(bk)) = (
-                    self.keys.intern(target),
-                    self.keys.intern(a),
-                    self.keys.intern(b),
-                ) {
-                    self.cur.selections.push((tk, ak, bk));
+            // A selection `target = a < b ? a : b` (or its maximum mirror).
+            // Both effects come from one recognition: the edges that hold
+            // unconditionally, and — for a minimum — the operand pair whose
+            // `target >= 0` floor only the solved state can discharge.
+            //
+            // The upper edges of a minimum are `target <= a` AND `target <= b`,
+            // both true at once, which is the whole point: the ordinary join of
+            // the two arms can only say `target <= max(a, b)`, a bound no
+            // difference edge names. A maximum is the mirror, and needs no
+            // floor step — `target >= a` is already one of its own edges.
+            if let Some((then_arm, else_arm, kind)) = selection_operands(rhs) {
+                let pair = (operand_affine(then_arm), operand_affine(else_arm));
+                if let (Some((at, ao)), Some((bt, bo))) = pair {
+                    if let (Some(tk), Some(ak), Some(bk)) = (
+                        self.keys.intern(target),
+                        self.keys.intern(at),
+                        self.keys.intern(bt),
+                    ) {
+                        let (ao, bo) = (ao as i128, bo as i128);
+                        match kind {
+                            Selection::Min => {
+                                self.cur.assume.push((DiffKey::new(tk, ak), MaxBound(ao)));
+                                self.cur.assume.push((DiffKey::new(tk, bk), MaxBound(bo)));
+                                // The floor is `>= 0` only for a bare pair: an
+                                // offset would make it `>= min(ao, bo)`, a
+                                // different (and unneeded) fact.
+                                if ao == 0 && bo == 0 {
+                                    self.cur.selections.push((tk, ak, bk));
+                                }
+                            }
+                            Selection::Max => {
+                                self.cur.assume.push((DiffKey::new(ak, tk), MaxBound(-ao)));
+                                self.cur.assume.push((DiffKey::new(bk, tk), MaxBound(-bo)));
+                            }
+                        }
+                    }
                 }
             }
+
             // A genuine rebind `target = <other affine term>` (`i = parent`, `i =
             // size`) — never a self-shift (`i = i - 1`, handled by `shifts`): mark
             // `target` for *elimination* so a bound held only transitively through

@@ -14,8 +14,10 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-use super::arena_inline::{arena_globals, cursor_slot};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::arena_inline::{
+    arena_globals, chunk_slots, cursor_slot, refill_chunk_slots,
+};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -134,7 +136,7 @@ fn emit_bump_check<'ctx, 'hir>(
     // From the hot slot, not `@axle_arena_chunk_end`: the runtime is the only
     // writer, so a call-free loop reads one φ instead of a thread-local load
     // per iteration (`arena_inline::chunk_slots`).
-    let end_slot = super::arena_inline::chunk_slots(cg)?.1;
+    let end_slot = chunk_slots(cg)?.end;
     let end = expect_int(
         cg.ir().load(i64_ty, end_slot, labels::LL_ARENA_END_LOAD)?,
         "arena chunk_end slot is i64",
@@ -166,7 +168,7 @@ fn emit_fast_path<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().position(sites.fast);
-    let base_slot = super::arena_inline::chunk_slots(cg)?.0;
+    let base_slot = chunk_slots(cg)?.base;
     let base = expect_ptr(
         cg.ir()
             .load(ptr_ty, base_slot, labels::LL_ARENA_BASE_LOAD)?,
@@ -243,7 +245,7 @@ fn emit_slow_path<'ctx, 'hir>(
     cg.ir().store(slot, new_cur)?;
     // `axle_arena_alloc_slow` wrote `chunk_base` / `chunk_end` through the
     // addresses passed above, so the hot slots are stale from here on.
-    super::arena_inline::refill_chunk_slots(cg)?;
+    refill_chunk_slots(cg)?;
     cg.ir().br(sites.done)?;
     Ok((sites.slow, ptr))
 }

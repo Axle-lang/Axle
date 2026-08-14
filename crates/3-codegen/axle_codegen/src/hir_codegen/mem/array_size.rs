@@ -95,7 +95,7 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
         // a scalar one.
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-            cg.value_alloc_size_i64(storage)
+            cg.type_alloc_size_i64(storage)
                 .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
         }
     };

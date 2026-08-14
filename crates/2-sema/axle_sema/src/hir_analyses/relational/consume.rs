@@ -109,9 +109,10 @@ pub(super) fn close_quotients(d: &mut Dbc, quotients: &[(u32, u32, i128)]) {
 /// value the selection may never take. Mirrors [`close_masks`] and
 /// [`close_quotients`] — it adds nothing unless the premise holds.
 ///
-/// The matching upper edges are unconditional and arrive from `seed_assign`;
-/// this is the half that needs the solved state, which is why the rule is split
-/// across the two modules rather than living in one.
+/// The matching upper edges are unconditional, so the CFG builder pushes them
+/// straight onto the node's assume set from the same recognition
+/// (`decompose::selection_operands`); this is the half that needs the solved
+/// state, which is why the rule is split across the two modules.
 pub(super) fn close_selections(d: &mut Dbc, selections: &[(u32, u32, u32)]) {
     for &(target, a, b) in selections {
         if query_diff(d, 0, a, MAX_HOPS) <= 0 && query_diff(d, 0, b, MAX_HOPS) <= 0 {

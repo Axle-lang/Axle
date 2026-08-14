@@ -30,18 +30,16 @@ use axle_codegen::OptLevel;
 
 const SAMPLE: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thread_local.axle";
 
-/// The body of the basic block whose label is `label`, as one string.
-fn block<'a>(ir: &'a str, label: &str) -> &'a str {
-    let start = ir
-        .find(&format!("\n{label}:"))
-        .unwrap_or_else(|| panic!("block `{label}` is missing from the module:\n{ir}"));
-    let rest = &ir[start + 1..];
-    // A block runs to the next label or the end of the function.
-    let end = rest[label.len() + 1..]
-        .find("\n\n")
-        .map(|i| i + label.len() + 1)
-        .unwrap_or(rest.len());
-    &rest[..end]
+/// The basic block containing `needle`, as one string.
+///
+/// Blocks are separated by a blank line in LLVM's textual form, so a split on
+/// `"\n\n"` is the whole of it — no label parsing and no index arithmetic. The
+/// three blocks this test cares about are each named by something only they
+/// contain, which is also what keeps the assertions readable.
+fn block_with<'a>(ir: &'a str, needle: &str) -> &'a str {
+    ir.split("\n\n")
+        .find(|b| b.contains(needle))
+        .unwrap_or_else(|| panic!("no block contains `{needle}`:\n{ir}"))
 }
 
 #[test]
@@ -51,16 +49,13 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
 
     // The bump check lives in the block that computes `arena.fits`; the address
     // materialisation lives in `arena.fast`. Neither may touch a thread-local.
-    let fits_block = ir
-        .split("\n\n")
-        .find(|b| b.contains("arena.fits"))
-        .unwrap_or_else(|| panic!("no block computes `arena.fits`:\n{ir}"));
+    let fits_block = block_with(&ir, "arena.fits");
     assert!(
         !fits_block.contains("@axle_arena_chunk_end"),
         "the bump check must read the cap from its slot, not the thread-local:\n{fits_block}"
     );
 
-    let fast = block(&ir, "arena.fast");
+    let fast = block_with(&ir, "arena.fast.ptr");
     assert!(
         !fast.contains("@axle_arena_chunk_base"),
         "the fast path must read the chunk base from its slot:\n{fast}"
@@ -73,7 +68,7 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
     // The discriminating half: the loads still exist, on the cold edge that
     // needs them. An implementation that simply stopped reading the globals
     // would pass the assertions above and allocate out of a stale chunk.
-    let slow = block(&ir, "arena.slow");
+    let slow = block_with(&ir, "@axle_arena_alloc_slow");
     assert!(
         slow.contains("@axle_arena_chunk_base") && slow.contains("@axle_arena_chunk_end"),
         "the slow path must refill both slots after the runtime swapped the \

@@ -104,6 +104,64 @@ pub(super) fn quotient_operand(e: &HirExpr) -> Option<(Term, i64)> {
     }
 }
 
+/// Which extremum a selection computes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Selection {
+    /// Below both operands.
+    Min,
+    /// Above both operands.
+    Max,
+}
+
+/// A ternary that selects an extremum **of its own comparison's operands**,
+/// as `(then_arm, else_arm, which)`.
+///
+/// The shape has to close on itself to be an extremum: the comparison's two
+/// sides and the two arms must be the same pair, in the orientation the
+/// operator names. `a < b ? a : b` is a minimum; swap the arms and it is a
+/// maximum; compare one pair and select from another and it is neither, which
+/// is why the arms are matched *against the operands* rather than counted.
+/// That matching is what a consumer's soundness rests on — a maximum handed
+/// the minimum's edges claims `target <= b` for the larger of the two.
+///
+/// Equality-inclusive operators (`<=`, `>=`) pick the same value as their
+/// strict forms whenever the operands differ, and either one when they are
+/// equal — an extremum in both cases, so both are accepted.
+///
+/// Borrows rather than clones: this runs on every assignment the CFG walk
+/// visits, and the answer is a shape verdict about subtrees the caller
+/// already holds.
+pub(super) fn selection_operands(e: &HirExpr) -> Option<(&HirExpr, &HirExpr, Selection)> {
+    let HirExprKind::Ternary(c) = &e.kind else {
+        return None;
+    };
+    let HirExprKind::CmpBinary(cmp) = &c.cond.kind else {
+        return None;
+    };
+    let then_is_lhs = same_operand(&c.then_expr, &cmp.lhs) && same_operand(&c.else_expr, &cmp.rhs);
+    let then_is_rhs = same_operand(&c.then_expr, &cmp.rhs) && same_operand(&c.else_expr, &cmp.lhs);
+    // The `then` arm takes the side the operator's true-branch names, or the
+    // other one. Anything else (an unrelated condition, a mismatched pair, an
+    // equality test) names no extremum.
+    let kind = match (cmp.op, then_is_lhs, then_is_rhs) {
+        (CmpOp::Less | CmpOp::LessEq, true, _) => Selection::Min,
+        (CmpOp::Less | CmpOp::LessEq, _, true) => Selection::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, true, _) => Selection::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, _, true) => Selection::Min,
+        _ => return None,
+    };
+    Some((&c.then_expr, &c.else_expr, kind))
+}
+
+/// Whether two operands name the same tracked term with the same offset — the
+/// identity check [`selection_operands`] closes its shape on.
+fn same_operand(a: &HirExpr, b: &HirExpr) -> bool {
+    match (operand_affine(a), operand_affine(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
 /// A product `base * k + c` — the scaled, offset form of a tracked term,
 /// returned as `(base, k, c)` with `k >= 1` and `c >= 0`.
 ///

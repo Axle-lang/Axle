@@ -146,7 +146,9 @@ load-bearing:
   that one is smaller, so a single floor would be a claim about a value the
   selection may never take. Its matching *upper* edges (`target <= a` and
   `target <= b`, both true at once) are unconditional and come from
-  `seed_assign` instead — which is the whole point of the rule, since the
+  the CFG builder's own recognition instead (`decompose::selection_operands`,
+  beside the mask / quotient / product recognisers) — which is the whole point
+  of the rule, since the
   ordinary join of the two arms can only say `target <= max(a, b)`, a bound no
   difference edge names. What makes it a minimum rather than an arbitrary
   selection is that the comparison and the arms close on the same pair in the

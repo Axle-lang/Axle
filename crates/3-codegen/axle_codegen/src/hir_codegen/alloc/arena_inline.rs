@@ -51,6 +51,24 @@ use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, get_or_define_tls_global};
 
+/// The two entry-block slots holding the active chunk's start address and its
+/// offset cap — the pair [`chunk_slots`] creates and [`refill_chunk_slots`]
+/// keeps current. `EmitState` holds one per function; the type lives here,
+/// with the mechanism that gives it meaning.
+///
+/// Named rather than a `(PointerValue, PointerValue)`: both are slot pointers,
+/// so only position would tell them apart at a call site, and reading the cap
+/// where the base belongs computes `chunk_end + offset` as an address — an
+/// allocation handed out past the end of the chunk, with no trap.
+#[derive(Clone, Copy)]
+pub(crate) struct ChunkSlots<'ctx> {
+    /// Slot holding the chunk's base pointer — the GEP base of the fast path.
+    pub(crate) base: PointerValue<'ctx>,
+    /// Slot holding the chunk's offset cap, which the bump check compares the
+    /// new cursor against. An *offset*, not an address.
+    pub(crate) end: PointerValue<'ctx>,
+}
+
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
 // ─────────────────────────────────────────────────────────────────
@@ -177,7 +195,7 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
 /// refilled together by [`refill_chunk_slots`], so the pair cannot skew.
 pub(super) fn chunk_slots<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<(PointerValue<'ctx>, PointerValue<'ctx>), CodegenError> {
+) -> Result<ChunkSlots<'ctx>, CodegenError> {
     if let Some(slots) = cg.state.bindings.arena_chunk_slots {
         return Ok(slots);
     }
@@ -187,9 +205,10 @@ pub(super) fn chunk_slots<'ctx, 'hir>(
         .ir()
         .alloca_in_entry(ptr_ty, labels::LL_ARENA_BASE_SLOT)?;
     let end = cg.ir().alloca_in_entry(i64_ty, labels::LL_ARENA_END_SLOT)?;
-    cg.state.bindings.arena_chunk_slots = Some((base, end));
+    let slots = ChunkSlots { base, end };
+    cg.state.bindings.arena_chunk_slots = Some(slots);
     refill_chunk_slots(cg)?;
-    Ok((base, end))
+    Ok(slots)
 }
 
 /// Reload the chunk base / cap slots from their globals.
@@ -217,7 +236,7 @@ pub(super) fn chunk_slots<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn refill_chunk_slots(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
-    let Some((base_slot, end_slot)) = cg.state.bindings.arena_chunk_slots else {
+    let Some(slots) = cg.state.bindings.arena_chunk_slots else {
         return Ok(());
     };
     let i64_ty = cg.context.i64_type();
@@ -228,13 +247,13 @@ pub(in crate::hir_codegen) fn refill_chunk_slots(
         g.chunk_base.as_pointer_value(),
         labels::LL_ARENA_BASE_LOAD,
     )?;
-    cg.ir().store(base_slot, base)?;
+    cg.ir().store(slots.base, base)?;
     let end = cg.ir().load(
         i64_ty,
         g.chunk_end.as_pointer_value(),
         labels::LL_ARENA_END_LOAD,
     )?;
-    cg.ir().store(end_slot, end)?;
+    cg.ir().store(slots.end, end)?;
     Ok(())
 }
 

@@ -166,7 +166,7 @@ pub(super) struct SolveOutcome {
 /// whatever holds — `i < recv.size()`, `off ≤ n`, `lo ≤ hi` — rather than one
 /// distinguished relation. κ0 is included, so non-negativity crosses the
 /// boundary like anything else.
-pub(super) fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc {
+fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc {
     // (caller-side key, callee-side canonical key) for every interface term this
     // call site can name.
     let mut pairs: Vec<(u32, u32)> = vec![(0, 0)]; // κ0 maps to itself

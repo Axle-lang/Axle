@@ -104,17 +104,25 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
     let stdlib_handle_classes = &program.stdlib_handle_classes;
-    // The dispatch rows, as a value. `program.trait_dispatch_rows` is not filled
-    // until its own pass, far later in the schedule, so the table is derived
-    // here from the same pure builder rather than read — see
-    // `trait_dispatch_rows::build_table` for why it must be that builder and not a
-    // second copy of the resolution.
-    let vtables = build_table(program);
+    // The dispatch rows, as a value. `program.trait_dispatch_rows` is not
+    // filled until its own pass, far later in the schedule, so the table is
+    // derived here from the same pure builder rather than read — see
+    // `trait_dispatch_rows::build_table` for why it must be that builder and
+    // not a second copy of the resolution.
+    //
+    // Re-keyed by trait: the table is keyed `(trait, class)`, so answering
+    // "every body this trait's slot `i` can reach" from it means a full scan,
+    // once per trait call site in the program. The scan is done once here.
+    let mut rows_by_trait: HashMap<TypeId, Vec<&Vec<FunctionId>>> = HashMap::new();
+    let table = build_table(program);
+    for ((trait_id, _class), row) in &table {
+        rows_by_trait.entry(*trait_id).or_default().push(row);
+    }
     for f in &program.functions {
         let mut scanner = BodyScanner {
             ctor_lookup: &ctor_lookup,
             program: &*program,
-            vtables: &vtables,
+            rows_by_trait: &rows_by_trait,
             stdlib_handle_classes,
             direct_throw: false,
             unresolvable: false,
@@ -168,9 +176,10 @@ struct BodyScanner<'a> {
     /// `resolve_call_fid` to a precise call edge instead of an
     /// `unresolvable` taint.
     program: &'a HirProgram,
-    /// Dispatch rows keyed `(trait, class)`, so a `TraitMethod` target
-    /// resolves to the closed set of bodies codegen's `switch` can reach.
-    vtables: &'a HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+    /// Every implementing class' dispatch row, grouped by trait, so a
+    /// `TraitMethod` target resolves to the closed set of bodies codegen's
+    /// `switch` can reach in one lookup rather than a scan of the whole table.
+    rows_by_trait: &'a HashMap<TypeId, Vec<&'a Vec<FunctionId>>>,
     /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
     /// synthesised FFI `_new()` — registered in `program.functions`
     /// under the mangled symbol, NOT `ctor_of(name)`, so it never
@@ -299,12 +308,10 @@ impl<'a> HirVisit for BodyScanner<'a> {
                     // caller chain as throwing.
                     let idx = *method_index as usize;
                     let mut resolved = false;
-                    for ((iface, _class), row) in self.vtables {
-                        if iface == trait_id {
-                            if let Some(fid) = row.get(idx) {
-                                self.callees.insert(*fid);
-                                resolved = true;
-                            }
+                    for row in self.rows_by_trait.get(trait_id).into_iter().flatten() {
+                        if let Some(fid) = row.get(idx) {
+                            self.callees.insert(*fid);
+                            resolved = true;
                         }
                     }
                     // No row for the trait at all: the table and the type

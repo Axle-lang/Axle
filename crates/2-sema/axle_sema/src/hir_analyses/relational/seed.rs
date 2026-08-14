@@ -7,7 +7,7 @@
 //! CFG builder ([`crate::hir_analyses::relational::cfg`]) owns the node / mode context and only calls this
 //! in `Build`.
 
-use axle_hir::{ArithOp, CmpOp, HirExpr, HirExprKind};
+use axle_hir::{ArithOp, HirExpr, HirExprKind};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::decompose::{len_term_of, operand_affine};
@@ -81,37 +81,6 @@ pub(super) fn seed_assign(
             }
         }
     }
-    // Selection bound — `target = a < b ? a : b` is a minimum, and a minimum is
-    // below **both** its operands at once. Two edges, both unconditionally true,
-    // where the ordinary join of the two arms keeps neither: the join can only
-    // say `target <= max(a, b)`, which no difference edge names.
-    //
-    // The guard is what makes it a minimum rather than an arbitrary selection,
-    // so the comparison and the arms have to agree — `a < b ? a : b` is one,
-    // `a < b ? b : a` is a maximum, and `c ? a : b` for an unrelated `c` is
-    // neither. Recognised by that shape, never by a callee's name: a `min`
-    // spelled as a helper call, a ternary or an `if` is the same fact, and only
-    // the shape is a property of the program.
-    if let Some((lo, hi, kind)) = selection_operands(rhs) {
-        if let (Some(t), Some(a), Some(b)) = (
-            keys.intern(target),
-            operand_affine(&lo).and_then(|(t, o)| keys.intern(t).map(|k| (k, o as i128))),
-            operand_affine(&hi).and_then(|(t, o)| keys.intern(t).map(|k| (k, o as i128))),
-        ) {
-            match kind {
-                // min: target − a ≤ off_a and target − b ≤ off_b.
-                Selection::Min => {
-                    assume.push((DiffKey::new(t, a.0), MaxBound(a.1)));
-                    assume.push((DiffKey::new(t, b.0), MaxBound(b.1)));
-                }
-                // max: the mirror — a − target ≤ −off_a and b − target ≤ −off_b.
-                Selection::Max => {
-                    assume.push((DiffKey::new(a.0, t), MaxBound(-a.1)));
-                    assume.push((DiffKey::new(b.0, t), MaxBound(-b.1)));
-                }
-            }
-        }
-    }
     // malloc-length: `target = malloc<T>(count)` ⟹ `length(target) == count` —
     // the equality the constructor's `self.keys = malloc<K>(cap)` needs so the
     // class invariant can be inferred. Positivity-free (the element count is
@@ -124,94 +93,5 @@ pub(super) fn seed_assign(
                 assume.push((DiffKey::new(b, a), MaxBound(-coff))); // count − len ≤ −coff
             }
         }
-    }
-}
-
-/// The two operand terms of a recognised **minimum**, for the state-conditional
-/// half of the rule.
-///
-/// The upper edges (`target <= a`, `target <= b`) are unconditional and belong
-/// here, in the seeder. The lower one does not: a minimum is `>= 0` exactly when
-/// *both* its operands are, which only the solved state at that point can say —
-/// so it lives with the other conditional steps, in
-/// [`consume::close_selections`](crate::hir_analyses::relational::consume::close_selections).
-/// A maximum needs no such step: `target >= a` is already one of its own edges,
-/// so a non-negative operand carries the floor transitively.
-pub(super) fn selection_min_terms(rhs: &HirExpr) -> Option<(Term, Term)> {
-    let (lo, hi, kind) = selection_operands(rhs)?;
-    if kind != Selection::Min {
-        return None;
-    }
-    // Only a bare pair contributes: an offset would make the floor `>= off`
-    // rather than `>= 0`, which is a different (and unneeded) fact.
-    match (operand_affine(&lo)?, operand_affine(&hi)?) {
-        ((a, 0), (b, 0)) => Some((a, b)),
-        _ => None,
-    }
-}
-
-/// Which extremum a recognised selection computes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Selection {
-    /// Below both operands.
-    Min,
-    /// Above both operands.
-    Max,
-}
-
-/// A ternary that selects an extremum of its own two comparison operands,
-/// returned as `(first_operand, second_operand, which)`.
-///
-/// The shape has to close on itself to be an extremum: the comparison's two
-/// sides and the two arms must be the *same pair*, taken in the orientation the
-/// operator names. `a < b ? a : b` is a minimum; swap the arms and it is a
-/// maximum; compare one pair and select from another and it is neither, which is
-/// why the arms are matched against the operands rather than merely counted.
-///
-/// Equality-inclusive operators (`<=`, `>=`) select the same value as their
-/// strict forms whenever the two differ, and either operand when they are equal
-/// — an extremum in both cases, so both are accepted.
-fn selection_operands(e: &HirExpr) -> Option<(HirExpr, HirExpr, Selection)> {
-    let HirExprKind::Ternary(c) = &e.kind else {
-        return None;
-    };
-    let HirExprKind::CmpBinary(cmp) = &c.cond.kind else {
-        return None;
-    };
-    // `lhs OP rhs ? then : else`, with `{then, else}` the same pair as
-    // `{lhs, rhs}`. Which extremum follows from the operator and from which
-    // side the `then` arm took.
-    let then_is_lhs = same_operand(&c.then_expr, &cmp.lhs) && same_operand(&c.else_expr, &cmp.rhs);
-    let then_is_rhs = same_operand(&c.then_expr, &cmp.rhs) && same_operand(&c.else_expr, &cmp.lhs);
-    let picks_lesser = match cmp.op {
-        CmpOp::Less | CmpOp::LessEq => then_is_lhs,
-        CmpOp::Greater | CmpOp::GreaterEq => then_is_rhs,
-        _ => return None,
-    };
-    let picks_greater = match cmp.op {
-        CmpOp::Less | CmpOp::LessEq => then_is_rhs,
-        CmpOp::Greater | CmpOp::GreaterEq => then_is_lhs,
-        _ => return None,
-    };
-    let kind = if picks_lesser {
-        Selection::Min
-    } else if picks_greater {
-        Selection::Max
-    } else {
-        return None;
-    };
-    Some((
-        c.then_expr.as_ref().clone(),
-        c.else_expr.as_ref().clone(),
-        kind,
-    ))
-}
-
-/// Whether two operand expressions name the same tracked term with the same
-/// offset — the identity check the selection shape closes on.
-fn same_operand(a: &HirExpr, b: &HirExpr) -> bool {
-    match (operand_affine(a), operand_affine(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => false,
     }
 }
