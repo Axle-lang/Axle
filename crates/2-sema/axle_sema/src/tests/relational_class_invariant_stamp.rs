@@ -83,6 +83,43 @@ fn invariants_of(source: &str, class_name: &str) -> Vec<HirClassInvariant> {
         .unwrap_or_default()
 }
 
+/// A container that grows **through a temporary** — the shape every real grow
+/// helper has, because the new buffer has to be filled before it replaces the
+/// old one. `let nd : i64[] = malloc<i64>(n)` lowers `nd` to a pointer, not to
+/// an array type, so a rule that gates on the array *spelling* fires on the
+/// constructor's direct `self.data = malloc(…)` and misses this one.
+const GROWS_THROUGH_A_TEMPORARY: &str = r#"
+class Buf {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    fn __grow(mut self) : void {
+        let newCap : i64 = self.cap * 2;
+        let nd : i64[] = malloc<i64>(newCap);
+        let i : i64 = 0;
+        while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
+        self.data = nd;
+        self.cap = newCap;
+    }
+    fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) { self.__grow(); }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.push(1);
+    return 0;
+}
+"#;
+
 /// Is `hi - lo <= bound` among the published edges?
 fn holds(edges: &[HirClassInvariant], hi: HirFieldTerm, lo: HirFieldTerm, bound: i128) -> bool {
     edges
@@ -129,5 +166,24 @@ fn test_a_method_that_breaks_the_relation_withdraws_it() {
     assert!(
         !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
         "an invariant one method breaks must not be published, got {edges:?}"
+    );
+}
+
+#[test]
+fn test_a_container_that_grows_through_a_temporary_keeps_its_buffer_relation() {
+    // `cap == data.length` across a grow that goes through a local. The
+    // capacity relation is what every field-rooted access rests on, and losing
+    // it costs the whole class: with nothing tying `FieldLen(data)` to the new
+    // capacity, the helper's exit carries no relation at all, and the
+    // assume-guarantee fixpoint then withdraws every candidate naming either
+    // term — not just the buffer ones.
+    let edges = invariants_of(GROWS_THROUGH_A_TEMPORARY, "Buf");
+    assert!(
+        holds(&edges, HirFieldTerm::FieldLen(0), HirFieldTerm::Field(2), 0),
+        "data.length <= cap must survive a grow through a temporary, got {edges:?}"
+    );
+    assert!(
+        holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
+        "cap <= data.length must survive a grow through a temporary, got {edges:?}"
     );
 }

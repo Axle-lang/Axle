@@ -33,7 +33,18 @@ pub(super) fn seed_assign(
     // and each side's length is killed independently when *its* name is rebound —
     // `self.data = malloc(…)` drops `FieldLen(data)` and leaves `Len(oldData)`,
     // which is right: `oldData` still points at the old buffer.
-    if matches!(rhs.ty, axle_hir::HirType::Array { .. }) {
+    //
+    // The gate asks whether the value **denotes a buffer**, not whether its type
+    // is spelled `T[]`. A grow helper writes its new buffer through a local, and
+    // `let nd : i8[] = malloc<i8>(n)` lowers that local to `i8*` — so a test for
+    // the array spelling passes on the constructor's direct
+    // `self.data = malloc(…)` and fails on every rebind that goes through a
+    // temporary, which is the shape every grow helper has. Losing it there costs
+    // the whole class invariant: with no edge tying `FieldLen(data)` to the new
+    // capacity, the exit carries no relation at all and every candidate naming
+    // either term is withdrawn.
+    let denotes_buffer = rhs.ty.peel_array().is_some() || rhs.ty.peel_pointer().is_some();
+    if denotes_buffer {
         if let (Some(lt), Some(lr)) = (len_of_target(target), len_term_of(rhs)) {
             if lt != lr {
                 if let (Some(a), Some(b)) = (keys.intern(lt), keys.intern(lr)) {
