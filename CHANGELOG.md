@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.8.2] - 2026-08-14
 
 Correctness fixes where the compiler told LLVM something that was not true —
 about what a pointer may alias, what a parameter may write, and what a value may
