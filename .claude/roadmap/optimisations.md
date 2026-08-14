@@ -9,150 +9,38 @@
 
 ---
 
-## Alignement vectoriel — le pas suivant, chiffré et différé
+## Relationnel interprocédural — les pièces qui manquent
 
-Un `Tx<L>.load(buf, i)` porte désormais l'alignement de l'**élément** :
-l'index est libre, donc l'adresse est `base + i·sizeof(elem)` et son
-alignement garanti est `gcd(align(base), sizeof(elem))`. Pour `f64x8` cela
-donne `align 8`.
-
-Le pas suivant serait `align 64` — l'alignement réel quand l'index est un
-multiple du nombre de voies (`f64x8.load(buf, c * 8)`, la forme de
-`simd_sort` et celle qu'`auto_vectorize` produit par construction). Le design,
-pour ne pas le redécouvrir :
-
-- **Analyse** : une passe `hir_analyses::index_divisibility`, réseau de
-  congruences `⊤ / MultipleOf(NonZeroU32) / ⊥`, jointure = pgcd, sur l'index
-  d'un `VectorBuiltin{Load|Store}`. Deux producteurs : le `c * 8` écrit à la
-  main (un `Mul(local, IntLiteral)`, prouvable en un match) et
-  `hir_passes::auto_vectorize`, qui connaît déjà son propre pas et peut
-  stamper `MultipleOf(lanes)` au moment où il réécrit la boucle.
-- **Champ HIR** : pas sur `HirCallTarget::VectorBuiltin` (qui décrit la
-  *cible*, pas le site) mais dans `CallSiteFacts` (`expr/call_effect.rs`), le
-  groupe boxé de faits par site, avec un accesseur fail-closed.
-- **Codegen** : `align = min(elem_align · témoin, lanes · sizeof(elem))`.
-
-**Pourquoi c'est différé.** Sur la cible mesurée le gain est `vmovaps` au lieu
-de `vmovups`, identiques sur adresse alignée depuis Sandy Bridge — zéro cycle.
-En face : un réseau, une ligne d'ordonnancement, un champ HIR et une nouvelle
-obligation de soundness dont l'échec est un `SIGSEGV`, pas un ralentissement.
-À reprendre si une cible strict-align est livrée, ou si un profil montre une
-pénalité de ligne de cache sur la boucle vectorielle.
-
----
-
-## Les quatre murs restants du `-O0`, avec leur maillon exact
-
-Établis en lisant le `.ll` des benchs collections. Chaque entrée nomme le
-maillon vérifié, pas une hypothèse.
-
-### A. `arr.size.ovf` — le stamp existe, le producteur manque
-
-Le mécanisme complet est en place : `nonneg_values` porte l'intervalle,
-`read::program::proven_count_ceiling` le lit, `mem/array_size.rs` émet le
-produit nu quand le plafond tient. Ce qui manque est **une borne supérieure sur
-les comptes réels**, et deux exclusions de passe l'empêchent :
-
-- **`range` saute tout `carried_body`** (`hir_analyses/range/mod.rs:217` et
-  `:248`). Donc `HashMap.__rehashInto` / `HashSet.__rehashInto` /
-  `ArrayList.__growTo` n'ont **aucune** entrée dans `nonneg_values` : ni la
-  garde de signe ni celle de débordement ne peut tomber, ce qui est
-  exactement les 6 `umul` + 6 `uadd` + 6 paniques de `__rehashInto`.
-  Le motif documenté du skip est une collision d'ids, et
-  `method_clone.rs:229` appelle `refresh_block_ids` — **la collision a été
-  supprimée, le skip est resté**. `range/mod.rs:230-238` donne une seconde
-  justification qui ne parle que d'élision de bornes et contredit celle de
-  `method_clone.rs:223-225`. Lever le skip demande une mesure A/B :
-  `assume_utility` émettrait de nouveaux `llvm.assume` dans ces corps.
-- **`malloc_check_downgrade` s'abstient sur un build stdlib**
-  (`malloc_check_downgrade.rs:47-50`) alors que `range` n'a pas ce gate — donc
-  au build stdlib le plafond fonctionne et la garde de signe non.
-
-Et même levé, `newCap` reste un **paramètre** : `nonneg_params` doit pouvoir
-semer une méthode de classe, ce qui n'est pas établi.
-
-Ce qu'un nouveau producteur de plafond doit exiger, sans exception : `lo ≥ 0`
-prouvé, `hi` fini et convertible en `u64`, `hi × sizeof(elem) + header` en
-arithmétique vérifiée sur **le même** `elem_size` que la requête, et plancher
-et plafond issus du **même intervalle convergé**. Les deux gardes se couvrent
-mutuellement — un plafond sans plancher retire les deux filets d'un coup.
-
-### B. Les 5 `panic_oob` de `strmap_intensive` — le vocabulaire d'interface
-
-Ils sont dans `StringBuilder._writeI64` / `._reverseRange`
-(`text/text.axle:1006-1048`), pas dans le bench. La chaîne attendue est une
-postcondition de `_reserve` (`self.len + 20 ≤ self.cap`) et une précondition de
-`_reverseRange` (`hi ≤ self.data.length`) — **deux relations sur les champs du
-receveur**. `whole_program/keys.rs:52-65` n'énumère que `Term::Param(i)` et
-`Term::ContainerSize(Place::Param(i))`, et `interface.rs:27` fixe
-`TERMS_PER_PARAM = 3` : il n'existe **aucun terme d'interface pour un champ du
-receveur ni pour la longueur d'un de ses tampons**, alors que
-`terms::PlaceField` / `PlaceFieldLen` existent déjà. Le fait ne peut pas être
-énoncé, dans aucun des deux sens. C'est l'item interprocédural déjà garé, pas
-une régression.
-
-### C. Les gardes de nullité au teardown — la question à trancher d'abord
-
-`DropArray { has_header: true }` calcule `ptr - 16` et le passe à `libc::free`
-**sans garde de nullité** (`alloc/free.rs:76-90`). Or `emit_dec.rs:104-115`
-route la **même population de locaux** vers `FreeArray`, qui en porte une. Les
-deux ne peuvent pas être justes : soit l'enregistrement de `drop_insertion`
-prouve la non-nullité (⇒ la garde de `FreeArray` est morte pour ces locaux,
-gratuitement), soit `DropArray` est une corruption de tas préexistante.
-Répondre à ça coûte zéro et décide de tout le reste du chantier.
-
-Le fait à stamper, si une passe est nécessaire : « tout store dans ce champ y
-écrit un propriétaire frais non-nul, et le constructeur y écrit sur son chemin
-dominant ». Défaut = `MaybeNull` = garder la garde ; un `ProvenNonNull` faux
-donne `free(ptr - 16)` sur null, une corruption silencieuse jusqu'au `malloc`
-suivant. Dépend de `ctor_init` (son gate `!may_throw` couvre l'unwind d'un
-`self.field = <expr throwant>`) et doit sauter `is_template_body`.
-Le `reclaim.is_null` de `put` est **irréductible** : la distinction
-« jamais occupé » / « tombstone » vit dans un tableau d'octets parallèle que
-le compilateur ne modélise pas.
-
-### D. Le tier `Never` — ce que la mesure autorise et interdit
-
-Le moteur de décision est unifié (une échelle par question, formes de
-reconnaissance supprimées, gardes arena/cycle uniformes). Ce qui reste ouvert est
-le tier `noinline`, et la mesure en a déjà borné la forme.
-
-**À `-O0`, aucun budget transitif ne peut démoter quoi que ce soit.** Le seul
-inliner qui y tourne est `always-inline`, donc il n'y a aucun modèle de coût pour
-peser la croissance de code contre l'appel qu'elle supprime. Mesuré, seuil par
-seuil :
-
-| geste | effet mesuré à `-O0` |
-|---|---|
-| démoter `StringBuilder.append` (own 6, étendu 17) | `churn` **+157 %** |
-| démoter `StringBuilder._writeI64` (own 15, étendu 31) | `int_format` **+22 %** |
-| démoter `hashStringSeeded` (own 14, étendu 124) | `strmap_intensive` **+7,6 %** |
-| *ajouter* un corps au tier `Always` (seuil 16 → 48) | `hashmap_mixed` **+15,7 %** |
-
-La dernière ligne est la plus instructive : inliner **plus** coûte aussi, un gros
-corps replié dans une boucle chaude payant davantage en I-cache que l'appel qu'il
-remplace. Le tier `Always` est donc calibré, pas conservateur par défaut.
-
-Et aucun plafond ne peut séparer les deux extrêmes : `hashStringSeeded` vaut 124,
-`StringBuilder.appendChar` 122. Un `noinline` utile doit donc porter sur autre
-chose que la taille — d'où le critère de garde amortie, et son application qui ne
-peut mordre qu'à `-O1`+.
-
-**Protocole de mesure.** Un harnais qui fait toujours tourner A en premier a
-donné +1,7 % sur des binaires **identiques**. Alterner l'ordre à chaque passe, et
-valider le harnais sur une paire identique avant de lui faire confiance : il doit
-répondre « bruit ». Étendue par passe observée : ±20 %, biais résiduel ~1 %.
-
----
-
-## Relationnel interprocédural — les trois pièces qui manquent
-
-Trois pièces, toutes documentées et non attaquées, les deux premières fermant le
+Cinq pièces, toutes documentées et non attaquées. Les deux premières ferment le
 gap perf de `dijkstra_heap` (1,34× vs C++) : le join-recovery
 intra `if (size < h.size()) set else add` (meet-drop, exige le sous-graphe
 size dans `close_over`) **et** le pont dataflow→`fault_lower` pour l'idiome
 `recv.get(i)`/`recv.set(i)` (fault_lower est un walk de guard syntaxique, ne lit
-pas la dataflow). Plus le résumé interprocédural général (`interface.rs`, substrat testé mais mort).
+pas la dataflow). Plus le résumé interprocédural général (`interface.rs`, substrat
+testé mais mort).
+
+Deux autres, établies en lisant le `.ll` des benchs collections :
+
+- **Semer un paramètre de méthode de classe.** `arr.size.ovf` a tout son
+  mécanisme (`nonneg_values` porte l'intervalle, `read::program::proven_count_ceiling`
+  le lit, `mem/array_size.rs` émet le produit nu) et il lui manque un plafond sur
+  les comptes réels. Le `newCap` de `__rehashInto` / `__growTo` est un
+  **paramètre**, et `nonneg_params` ne sème pas les méthodes de classe. Le skip
+  `carried_body` de `range` a été soupçonné puis **mesuré inerte** : levé, il ne
+  change pas d'un caractère l'IR `-O0` de `hashmap_mixed`, `hashset_intensive`
+  ni `strmap_intensive`. Un nouveau producteur de plafond doit exiger, sans
+  exception : `lo ≥ 0` prouvé, `hi` fini et convertible en `u64`,
+  `hi × sizeof(elem) + header` en arithmétique vérifiée sur **le même**
+  `elem_size` que la requête, et plancher et plafond issus du **même** intervalle
+  convergé — un plafond sans plancher retire les deux filets d'un coup.
+- **Un terme d'interface pour un champ du receveur.** Les 5 `panic_oob` de
+  `strmap_intensive` sont dans `StringBuilder._writeI64` / `._reverseRange`
+  (`text/text.axle`), pas dans le bench. La chaîne attendue est une postcondition
+  de `_reserve` et une précondition de `_reverseRange`, **deux relations sur les
+  champs du receveur** ; `whole_program/keys.rs` n'énumère que `Term::Param(i)` et
+  `Term::ContainerSize(Place::Param(i))`, et `TERMS_PER_PARAM = 3`. Le fait ne
+  peut être énoncé dans aucun des deux sens, alors que `terms::PlaceField` /
+  `PlaceFieldLen` existent déjà.
 
 ---
 

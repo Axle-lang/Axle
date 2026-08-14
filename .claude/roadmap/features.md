@@ -578,16 +578,13 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 
 - **Reactor refinements.** The event loop waits on the OS event queue
   (epoll / kqueue / event ports / IOCP behind `concurrency/io_poller.rs`),
-  and the multi-loop substrate is in place: `TaskTable` is a
-  `thread_local!` `RefCell` (`thread.rs`'s `TASKS`, reached by
-  `with_tasks`), the reactor's `Poller` / `ARMED` / `EVENTS` are
-  thread-locals, and `spawn` of an `async fn` drives a coroutine on the
-  worker's own loop. Two levers left: the offload pool is fixed at 4
-  workers (`OFFLOAD_POOL_SIZE`) — size it to `available_parallelism()`;
-  and there is no shared-listener story for N loops — an accept fan-out
-  over `SO_REUSEPORT` (or a hand-off channel) is what an N-core server
-  still needs, since each loop today can only serve the sockets it
-  itself accepted.
+  and the multi-loop substrate is in place (`TaskTable`, `Poller`, `ARMED`
+  and `EVENTS` are thread-locals; `spawn` of an `async fn` drives a
+  coroutine on the worker's own loop). Two levers left: the offload pool is
+  fixed at 4 workers (`OFFLOAD_POOL_SIZE`) — size it to
+  `available_parallelism()`; and a loop can only serve the sockets it
+  accepted itself, so an N-core server still needs an accept fan-out over
+  `SO_REUSEPORT` or a hand-off channel.
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
@@ -601,12 +598,11 @@ state machines (`hir_passes/async_lowering`, runtime pump in
   frame reuse for self-recursive async fns (mirror of `self_tail_call`
   TRE for the sync world) or an explicit doc caveat against using this
   pattern for a long-running service until measured.
-- **No work-stealing across loops.** Each thread owns its `TaskTable`
-  and reactor, so N loops scale by partitioning work at `spawn` time and
-  nothing rebalances afterwards: a loop that ends up with the slow
-  connections stays slow while a sibling idles. A handle also cannot
-  migrate (it is absent from any other thread's table — E0729 blocks the
-  static cases). Work-stealing would need a shareable task entry and a
+- **No work-stealing across loops.** Each thread owns its `TaskTable` and
+  reactor, so N loops partition work at `spawn` time and nothing rebalances:
+  a loop holding the slow connections stays slow while a sibling idles. A
+  handle cannot migrate either (absent from any other thread's table; E0729
+  blocks the static cases). Needs a shareable task entry and a
   handle→owner-loop map; neither is designed.
 - **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
   match-expression arms): `normalize` deliberately does not hoist

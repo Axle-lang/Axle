@@ -309,3 +309,27 @@ class id from the Rust side.
 - [`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md) — E0005 checked propagation
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
 - `crates/4-runtime/axle_runtime/README.md` — exception registry detail
+
+## Partager un épilogue d'unwind — les trois contraintes
+
+`post_call_check.rs` crée deux blocs frais par appel instrumenté et remplit
+celui d'unwind sur place, donc deux sites qui déchargent la même chose portent
+deux copies. Les factoriser est possible, et trois contraintes le gouvernent —
+chacune vérifiée dans le code, aucune négociable :
+
+- **Clé par contenu, jamais par position.** `walker_ops.rs` frappe des ids de
+  nœuds frais par site, précisément pour que deux sites reçoivent des copies de
+  statements indépendantes. Un `HirNodeId` ne peut donc pas servir de clé
+  d'égalité : la clé est une empreinte structurelle du `Vec<HirStmt>` stampé,
+  modulo id.
+- **L'empreinte doit inclure les quatre profondeurs que lit
+  `unwind_chain::is_empty`** : profondeur de cleanup, profondeur de `defer`,
+  chaînes FFI possédées, marque d'arène. Deux sites à des profondeurs de
+  `synchronized` différentes qui partagent un bloc déverrouillent deux fois.
+- **L'argument de soundness est local aujourd'hui, et le partage le casse.**
+  `post_call_check.rs` lit « cette arête propage HORS de la frame, donc les
+  décrémentations du chemin normal ne sont jamais atteintes » — vrai parce que
+  le bloc appartient à un site dont la portée est connue. Un bloc partagé en
+  fait une affirmation sur l'union des sites entrants, à re-prouver. Le défaut
+  actuel protège contre un double free et accepte une fuite ; un bloc mal
+  partagé inverse exactement cela.

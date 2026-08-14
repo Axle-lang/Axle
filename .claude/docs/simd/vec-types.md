@@ -131,3 +131,32 @@ family — see [`builtins.md`](builtins.md) §"Errors".
 - [`builtins.md`](builtins.md) — the operations on `Vec<elem, lanes>`
 - [`vector-arith.md`](vector-arith.md) — `a + b` shape rules
 - [`target-features.md`](target-features.md) — which lane widths the host can execute
+
+## L'alignement d'un `load` / `store` indexé
+
+Un `Tx<L>.load(buf, i)` porte l'alignement de l'**élément**, pas du vecteur :
+l'index est libre, donc l'adresse est `base + i·sizeof(elem)` et le seul
+alignement garanti est `gcd(align(base), sizeof(elem))`. Pour `f64x8` cela
+donne `align 8`.
+
+`align 64` — l'alignement réel quand l'index est un multiple du nombre de voies
+(`f64x8.load(buf, c * 8)`, la forme de `simd_sort` et celle qu'`auto_vectorize`
+produit par construction) — demanderait :
+
+- une passe `hir_analyses::index_divisibility`, réseau de congruences
+  `⊤ / MultipleOf(NonZeroU32) / ⊥`, jointure = pgcd, sur l'index d'un
+  `VectorBuiltin{Load|Store}`. Deux producteurs : le `c * 8` écrit à la main
+  (un `Mul(local, IntLiteral)`, prouvable en un match) et
+  `hir_passes::auto_vectorize`, qui connaît son propre pas et peut stamper
+  `MultipleOf(lanes)` en réécrivant la boucle ;
+- le champ dans `CallSiteFacts` (`expr/call_effect.rs`) — le groupe boxé de
+  faits **par site** — et non sur `HirCallTarget::VectorBuiltin`, qui décrit la
+  cible ;
+- côté codegen `align = min(elem_align · témoin, lanes · sizeof(elem))`.
+
+**Ce n'est pas fait, et la mesure dit pourquoi.** Sur la cible mesurée le gain
+est `vmovaps` au lieu de `vmovups` — identiques sur adresse alignée depuis Sandy
+Bridge, zéro cycle. En face : un réseau, une ligne d'ordonnancement, un champ
+HIR et une obligation de soundness dont l'échec est un `SIGSEGV`, pas un
+ralentissement. À rouvrir si une cible strict-align est livrée, ou si un profil
+montre une pénalité de ligne de cache sur la boucle vectorielle.

@@ -44,3 +44,31 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 - [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
+
+## Pourquoi il n'y a pas de tier `Never`
+
+À `-O0` le seul inliner qui tourne est `always-inline`, donc aucun modèle de
+coût ne peut peser la croissance de code contre l'appel supprimée : un budget
+transitif n'y a rien à quoi se raccrocher. Mesuré, seuil par seuil :
+
+| geste | effet mesuré à `-O0` |
+|---|---|
+| démoter `StringBuilder.append` (propre 6, étendu 17) | `churn` **+157 %** |
+| démoter `StringBuilder._writeI64` (propre 15, étendu 31) | `int_format` **+22 %** |
+| démoter `hashStringSeeded` (propre 14, étendu 124) | `strmap_intensive` **+7,6 %** |
+| *ajouter* un corps au tier `Always` (seuil 16 → 48) | `hashmap_mixed` **+15,7 %** |
+
+La dernière ligne est la plus instructive : inliner **plus** coûte aussi, un
+gros corps replié dans une boucle chaude payant davantage en I-cache que
+l'appel qu'il remplace. Le tier `Always` est donc calibré, pas conservateur par
+défaut.
+
+Et aucun plafond de taille ne sépare les deux extrêmes : `hashStringSeeded`
+vaut 124, `StringBuilder.appendChar` 122. Un `noinline` utile doit donc porter
+sur autre chose que la taille — d'où le critère de garde amortie, qui ne peut
+mordre qu'à `-O1`+.
+
+**Protocole de mesure.** Un harnais qui fait toujours tourner A en premier a
+donné +1,7 % sur des binaires **identiques**. Alterner l'ordre à chaque passe,
+et valider le harnais sur une paire identique avant de lui faire confiance : il
+doit répondre « bruit ». Étendue par passe observée : ±20 %, biais résiduel ~1 %.

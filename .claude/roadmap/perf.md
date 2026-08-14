@@ -219,33 +219,12 @@ behaviour change.
   **deliberately** bypasses the chain (see its top doc) ; any
   unified-epilogue implementation must preserve that escape
   hatch.
-  **Its unwind half, and the constraints it must carry.** The same
-  duplication exists on the unwind side: `post_call_check.rs:66-67` mints two
-  fresh blocks per instrumented call and fills the unwind one in place, so
-  `dijkstra_heap` at `-O0` carries 12 `post_call.unwind` edges and 12 inlined
-  `__dtor` exits. Factoring them shares one preuve with A-5 and must not be
-  attempted separately, because the hard part is the same and would be paid
-  twice. Three constraints, each verified:
-  - **Key by content, never by position.** `walker_ops.rs:64` mints fresh node
-    ids per site precisely so two sites get independent statement copies, so a
-    `HirNodeId` cannot serve as an equality key. The key is a structural
-    fingerprint of the stamped `Vec<HirStmt>` modulo node id.
-  - **It must include the four depths `unwind_chain::is_empty` reads**
-    (`unwind_chain.rs:49-54`): cleanup depth, defer depth, owned FFI strings,
-    arena mark. Two sites at different `synchronized` depths sharing a block
-    unlock twice.
-  - **The soundness argument is local today and the sharing breaks it.**
-    `post_call_check.rs:122-129` reads "this edge propagates OUT of the frame,
-    so the normal-path decs are never reached" — true because the block belongs
-    to one site whose scope is known. A shared block makes it a claim about the
-    union of entering sites, and it has to be re-proven. The current default
-    protects against a double free and accepts a leak
-    (`walker_ops.rs:77-79`); a mis-shared block inverts exactly that.
-
-  Worth its own line in the risk column: the gain is binary size and IR
-  readability, not runtime. `post_call_check.rs:69-74` already attaches
-  `BranchProfile::ExceptionUnwind` (1/2000), so the edges are off the hot path
-  by construction.
+  Its unwind half rides the same proof and must not be attempted apart from it
+  (12 duplicated `post_call.unwind` edges in `dijkstra_heap` at `-O0`); the
+  three constraints a shared epilogue must satisfy are in
+  [`../docs/codegen/lowering/exceptions.md`](../docs/codegen/lowering/exceptions.md).
+  The gain is binary size, not runtime — those edges already carry
+  `BranchProfile::ExceptionUnwind` (1/2000).
 - **Skip `stamp_type_id` on never-downcast classes** (E-3).
   Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, set by
   a sema scan ; codegen elides the type-id store at the alloc
