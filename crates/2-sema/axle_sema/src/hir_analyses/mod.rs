@@ -58,6 +58,7 @@ pub(crate) mod nonneg_facts;
 pub mod nonneg_params;
 pub mod param_abi_attrs;
 pub mod param_ref_attrs;
+pub(crate) mod pass_watch;
 pub mod positive_range;
 pub mod purity;
 pub mod range;
@@ -99,7 +100,7 @@ pub(crate) fn run_all(
     errors: &mut Vec<SemanticError>,
 ) {
     match schedule::analyses_schedule() {
-        Ok(schedule) => schedule.run(program, &mut (), &(), prof),
+        Ok(schedule) => schedule.run_observed(program, &mut (), &(), prof, pass_watch::observer()),
         Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
     }
 }

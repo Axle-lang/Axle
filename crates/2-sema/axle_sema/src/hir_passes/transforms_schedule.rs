@@ -14,6 +14,7 @@
 //! within each half is authored as the row order — the kernel never
 //! re-sorts.
 
+use crate::hir_analyses::pass_watch;
 use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
 use axle_common::{Profiler, SimdCapabilities};
@@ -233,7 +234,13 @@ pub(crate) fn run_pre_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match pre_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
+        Ok(schedule) => schedule.run_observed(
+            program,
+            &mut config.inputs(),
+            &config.transforms,
+            prof,
+            pass_watch::observer(),
+        ),
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -248,7 +255,13 @@ pub(crate) fn run_post_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match post_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
+        Ok(schedule) => schedule.run_observed(
+            program,
+            &mut config.inputs(),
+            &config.transforms,
+            prof,
+            pass_watch::observer(),
+        ),
         Err(e) => report_schedule_error(errors, &e),
     }
 }
