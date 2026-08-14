@@ -120,6 +120,42 @@ fn main() : i32 {
 }
 "#;
 
+/// A container whose growth is a **call-site product** — `__growTo(self.cap * 2)`,
+/// the shape `ArrayList` has. The grow transfer recognises the product where it
+/// is passed, so `cap' >= cap` is provable and the length relations survive the
+/// helper. This is the shape that carries the full invariant, and nothing else
+/// in the suite pins that it still does.
+const GROWS_BY_A_CALL_SITE_PRODUCT: &str = r#"
+class Buf {
+    data : i8[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 16;
+        self.len = 0;
+        self.data = malloc<i8>(16);
+    }
+    fn __growTo(mut self, newCap : i64) : void {
+        let nd : i8[] = malloc<i8>(newCap);
+        let i : i64 = 0;
+        while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
+        self.data = nd;
+        self.cap = newCap;
+    }
+    fn push(mut self, v : i8) : void {
+        if (self.len + 1 > self.cap) { self.__growTo(self.cap * 2); }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.push(1);
+    return 0;
+}
+"#;
+
 /// Is `hi - lo <= bound` among the published edges?
 fn holds(edges: &[HirClassInvariant], hi: HirFieldTerm, lo: HirFieldTerm, bound: i128) -> bool {
     edges
@@ -185,5 +221,33 @@ fn test_a_container_that_grows_through_a_temporary_keeps_its_buffer_relation() {
     assert!(
         holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
         "cap <= data.length must survive a grow through a temporary, got {edges:?}"
+    );
+}
+
+#[test]
+fn test_growth_through_a_call_site_product_carries_the_length_relations() {
+    // The load-bearing pair. `len <= data.length` is what puts a container's own
+    // `self.data[self.len]` in bounds, and it stands on `len <= cap` surviving
+    // the grow — which needs `cap' >= cap`, which the grow transfer proves from
+    // the product it sees at the call site.
+    //
+    // A container that instead computes its new capacity *inside* the helper —
+    // a doubling `while` loop, the shape `StringBuilder::_reserve` has — reaches
+    // `cap == data.length` and stops there: nothing relates the loop's result to
+    // the old capacity, so `len <= cap` is withdrawn at the helper. Both shapes
+    // are in the stdlib, and only this one is understood.
+    let edges = invariants_of(GROWS_BY_A_CALL_SITE_PRODUCT, "Buf");
+    assert!(
+        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        "len <= cap must survive the grow, got {edges:?}"
+    );
+    assert!(
+        holds(&edges, HirFieldTerm::FieldLen(0), HirFieldTerm::Field(2), 0)
+            && holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
+        "cap == data.length must survive the grow, got {edges:?}"
+    );
+    assert!(
+        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
+        "len <= data.length is what bounds `self.data[self.len]`, got {edges:?}"
     );
 }
