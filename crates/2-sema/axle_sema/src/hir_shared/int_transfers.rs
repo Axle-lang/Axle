@@ -27,12 +27,13 @@
 //! round-trip test to see whether bits were lost) and every arm has to remember
 //! to; here the hazard has no way to arise.
 //!
-//! Two consequences worth stating, because they used to be sema's decisions:
+//! Two consequences worth stating, because they are the domain's to make and
+//! not sema's:
 //!
 //! - **No literal peeking.** `x & mask` is bounded by whichever operand is
 //!   provably non-negative, mask or not ([`Interval::bitand`]), and a shift by a
 //!   *range* of counts is a transfer of its own ([`Interval::shl_by`] /
-//!   [`Interval::shr_by`]). Asking "is this operand a literal?" was a question
+//!   [`Interval::shr_by`]). Asking "is this operand a literal?" is a question
 //!   about spelling standing in for a question about value.
 //! - **One wrap frontier.** The three operators that can wrap (`+ − ×`) and the
 //!   left shift are confined to the *result type's* window by

@@ -138,8 +138,8 @@ fn arg_slot(iv: Interval, proven: bool) -> Stamped<ProvenRange> {
 /// not a proof that a value fits.
 ///
 /// Written on every stamping round, including the negative answer: the interval
-/// that justified a stamp may not survive a later HIR shape, and a `nsw` the
-/// operand no longer earns is undefined behaviour rather than a stale
+/// that justified a stamp may not survive a later HIR shape, and a `nsw` an
+/// operand does not earn is undefined behaviour rather than a stale
 /// optimisation.
 ///
 /// That rewrite is scoped to **this pass's own verdict**. A witness proved from

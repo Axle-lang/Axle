@@ -130,10 +130,10 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 ///
 /// Each arm names a kernel narrowing and nothing else. What `i <= n` does to an
 /// upper bound — and what it does at `i64::MAX`, where the exclusive form cannot
-/// be represented — is the domain's business: the previous version spelled the
-/// six predicates out over `checked_add`, and an over-narrowed bound there elides
-/// a check the value needs. `i != n` is no longer a documented no-op either; the
-/// kernel peels the point when it sits on an endpoint.
+/// be represented — is the domain's business: spelling the six predicates out
+/// over `checked_add` puts an over-narrowed bound one edit away, and an
+/// over-narrowed bound elides a check the value needs. `i != n` is not a no-op
+/// either — the kernel peels the point when it sits on an endpoint.
 fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i64, scope: &mut BoundsScope) {
     let bound = Interval::constant(i128::from(n));
     match op {

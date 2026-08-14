@@ -20,28 +20,30 @@
 //!
 //! - **No wrap frontier.** The endpoints were checked against `i64`, never
 //!   against the expression's own type, so with `x : i8` in `[0, 127]` the range
-//!   of `x + 100` came back `[100, 227]` while the register holds `-29`. Against
-//!   a 256-slot buffer that range fits `[0, 256)` — the shape of an elision on a
-//!   negative index. **Measured, it did not fire**: a narrow-typed index reaches
-//!   the elision decision behind the widening cast it wears, and neither this
-//!   file's `_` arm nor its predecessor's descends into a `Cast`, so the range
-//!   came back unknown and the guard stayed. The hole was closed by an accident
-//!   of coverage. The shared table confines every wrapping operator to
-//!   [`int_type_range`] of the result type, so adding the `Cast` arm — an obvious
-//!   precision win — no longer needs anyone to remember why it was safe not to.
+//!   of `x + 100` reads `[100, 227]` while the register holds `-29`. Against a
+//!   256-slot buffer that range fits `[0, 256)` — the shape of an elision on a
+//!   negative index. **Measured, it does not fire**: a narrow-typed index reaches
+//!   the elision decision behind the widening cast it wears, and this file's `_`
+//!   arm does not descend into a `Cast`, so the range reads unknown and the
+//!   guard stays. Coverage, not soundness, is what holds it — which is the
+//!   argument. The shared table confines every wrapping operator to
+//!   [`int_type_range`] of the result type, so a `Cast` arm — an obvious
+//!   precision win — is safe by construction rather than by anyone recalling
+//!   why its absence was.
 //! - **A bound could come out of ⊥.** An empty count range (contradictory
-//!   narrowing, `i >= 64 && i < 10`) let the old shift arm read a `checked_shr`
-//!   failure as a zero and answer `[0, 1)` — "this shift is exactly zero" — from a
-//!   program point that does not execute. [`super::check_index_access`] collapses
+//!   narrowing, `i >= 64 && i < 10`) lets a hand-written shift arm read a
+//!   `checked_shr` failure as a zero and answer `[0, 1)` — "this shift is
+//!   exactly zero" — from a //!   program point that does not execute. [`super::check_index_access`] collapses
 //!   an empty range downstream, so again nothing fired; the kernel refuses ⊥ at
 //!   the source instead, which is what `nonneg_facts` does on the analysis side
 //!   for the same reason.
 //!
-//! Neither was a live miscompile, and both were one edit away from becoming one.
+//! Neither is a live miscompile in the hand-written form; both are one edit
+//! away from becoming one, which is the whole argument for the shared table.
 //!
 //! Precision moved with it: `Or` / `Xor` are bounded by the kernel's all-ones
-//! cover rather than a doubled maximum, and `&` no longer needs one operand to be
-//! a literal.
+//! cover rather than a doubled maximum, and `&` is bounded by whichever operand
+//! is provably non-negative, literal or not.
 
 use super::BoundsScope;
 use super::IntRange;

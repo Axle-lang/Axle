@@ -5,7 +5,7 @@
 //! reordering or removing an entry breaks serialised HIR (the id is
 //! serialised, not the name). Every lookup — name, id, return type,
 //! arity — derives from this one table, so the name array and the
-//! `return_type_for` if-else chain no longer drift.
+//! `return_type_for` chain cannot drift apart.
 
 use crate::BuiltinId;
 use axle_common::abi::fn_name;
