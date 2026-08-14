@@ -34,7 +34,7 @@ use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, re
 use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
 use crate::hir_analyses::relational::grow_precondition::precondition_edges;
 use crate::hir_analyses::relational::invariant_solve::{
-    edge_holds_at_exits, exit_state, field_edges, solve_body,
+    edge_at_exits, exit_state, field_edges, solve_body, ExitVerdict,
 };
 use crate::hir_analyses::relational::positivity::{positivity_invariants, ClassScope};
 use crate::hir_analyses::relational::terms::Term;
@@ -43,6 +43,57 @@ use crate::hir_analyses::relational::trace;
 /// A class-invariant edge over field terms: `hi - lo <= c`, holding at every
 /// method's entry (and re-established at every exit).
 pub(super) type InvEdge = (Term, Term, i128);
+
+/// Why one method withdrew one candidate.
+///
+/// The tier used to report a count — `16 -> 2` — and a count says a set shrank
+/// and nothing about why. Diagnosing one withdrawal cost a session of bisecting
+/// hand-written Axle: private helper against public, with the copy loop and
+/// without, with the conditional and without, down to a four-statement body.
+/// Every one of those questions is answered by naming *which method* dropped
+/// *which edge* by *which route*.
+///
+/// The three routes are three different repairs, which is why they are not one
+/// "failed": make the body analysable, supply the premise its exit is missing,
+/// or nothing at all because the body cannot name the terms.
+///
+/// The vocabulary is the decision journal's (`Outcome::Declined(Blocker)` with
+/// its `what_would_unblock`): when that lands here, the sink changes and the
+/// vocabulary does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Refusal {
+    /// The solver could not model the body, so every edge naming a field it
+    /// rebinds went with it. Repair: make the body analysable.
+    Unmodellable,
+    /// The body does not intern both terms, so it states nothing about this
+    /// edge. Repair: none — it has nothing to say.
+    TermNotNamed,
+    /// The solver ran and the exit state does not carry the edge, with the
+    /// tightest bound it did prove. Repair: supply the premise that exit is
+    /// missing.
+    NotReProven { proven: i128 },
+}
+
+impl Refusal {
+    /// The short name a report prints and a reader greps for.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Refusal::Unmodellable => "unmodellable",
+            Refusal::TermNotNamed => "term-not-named",
+            Refusal::NotReProven { .. } => "not-re-proven",
+        }
+    }
+
+    /// What would let this candidate through — the premise, never a restatement
+    /// of the refusal.
+    pub(super) fn what_would_unblock(self) -> &'static str {
+        match self {
+            Refusal::Unmodellable => "make the body analysable, or stop it rebinding the field",
+            Refusal::TermNotNamed => "nothing — this body never names both terms",
+            Refusal::NotReProven { .. } => "give this exit the premise that relates the two terms",
+        }
+    }
+}
 
 /// Per grow helper, the entry precondition its **own** bounds solve may assume —
 /// the edges [`verify`] already assumes to let it re-establish the class
@@ -321,7 +372,16 @@ fn verify(
                 // Modellable: keep only the edges it re-proves at every exit.
                 Some((scan, out)) => {
                     for (i, &e) in candidates.iter().enumerate() {
-                        verdict[i] &= edge_holds_at_exits(&scan, &out, e);
+                        if !verdict[i] {
+                            continue;
+                        }
+                        let refusal = match edge_at_exits(&scan, &out, e) {
+                            ExitVerdict::Held => continue,
+                            ExitVerdict::TermNotNamed => Refusal::TermNotNamed,
+                            ExitVerdict::NotCarried { proven } => Refusal::NotReProven { proven },
+                        };
+                        verdict[i] = false;
+                        trace::invariant_refusal(class.0, &f.name, refusal, e);
                     }
                 }
                 // Unmodellable: it might break any relation naming a field it
@@ -330,7 +390,10 @@ fn verify(
                 // `keys.length == cap`.
                 None => {
                     for (i, &e) in candidates.iter().enumerate() {
-                        verdict[i] &= !edge_names_field(e, &rebound);
+                        if verdict[i] && edge_names_field(e, &rebound) {
+                            verdict[i] = false;
+                            trace::invariant_refusal(class.0, &f.name, Refusal::Unmodellable, e);
+                        }
                     }
                 }
             }

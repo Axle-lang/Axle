@@ -20,21 +20,48 @@ use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::terms::KeyMap;
 use crate::hir_analyses::relational::{St, MAX_HOPS};
 
-/// `true` when `edge` holds at every reachable exit of the solved body.
-pub(super) fn edge_holds_at_exits(scan: &Cfg, out: &[St], edge: InvEdge) -> bool {
+/// Why a body did not re-establish a candidate — the answer, not the fact that
+/// there was none.
+///
+/// The three are three different problems and send a reader to three different
+/// places, which is the whole reason they are separated: `TermNotNamed` says the
+/// body cannot speak about the edge at all, `NotCarried` says it spoke and the
+/// exit did not carry it, and the caller adds the third
+/// ([`Refusal::Unmodellable`]) when the solver never ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExitVerdict {
+    /// Every reachable exit carries the edge.
+    Held,
+    /// This body interns neither term, so it states nothing about the edge —
+    /// distinct from stating something weaker.
+    TermNotNamed,
+    /// The solver ran and the exit state does not carry the edge, with the
+    /// tightest bound it *did* prove at the worst exit. That number is the
+    /// datum: `c + 1` is one missing unit, `i128::MAX` is no relation at all.
+    NotCarried { proven: i128 },
+}
+
+/// What every reachable exit of the solved body says about `edge`.
+pub(super) fn edge_at_exits(scan: &Cfg, out: &[St], edge: InvEdge) -> ExitVerdict {
     let (hi, lo, c) = edge;
     let (Some(hk), Some(lk)) = (scan.keys.get(hi), scan.keys.get(lo)) else {
-        return false;
+        return ExitVerdict::TermNotNamed;
     };
+    let mut worst: Option<i128> = None;
     for &e in scan.exits() {
         if let Lifted::Facts(d) = &out[e] {
-            if query_diff(d, hk, lk, MAX_HOPS) > c {
-                return false;
+            let proven = query_diff(d, hk, lk, MAX_HOPS);
+            if proven > c && worst.is_none_or(|w| proven > w) {
+                worst = Some(proven);
             }
         }
     }
-    true
+    match worst {
+        Some(proven) => ExitVerdict::NotCarried { proven },
+        None => ExitVerdict::Held,
+    }
 }
+
 /// Run the field-term must-dataflow over a (cloned) function body, entry-seeded
 /// with `entry_edges` and re-injecting `reinject_edges` after each barrier.
 /// Returns the scan (for its keymap) + per-node out-states, or `None` when the
