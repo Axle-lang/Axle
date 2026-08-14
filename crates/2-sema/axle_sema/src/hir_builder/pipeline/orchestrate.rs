@@ -105,6 +105,11 @@ impl<'a> SemaPipeline<'a> {
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.
         cfg.simd_capabilities = ctx.simd_capabilities;
+        // Requested by a caller comparing two compilations of one source: the
+        // only way to say what a pass bought is to run without it.
+        for t in &ctx.disabled_transforms {
+            cfg.transforms.disable(*t);
+        }
         Self {
             ctx,
             cfg,

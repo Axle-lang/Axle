@@ -32,6 +32,7 @@ pub mod safe_field_narrow;
 pub mod self_tail_call;
 pub mod slot_class;
 pub mod strength_reduce;
+pub(crate) mod transform;
 pub mod transforms_schedule;
 pub mod uninit_alloc;
 

@@ -8,6 +8,7 @@ use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
+use crate::Transform;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
@@ -47,6 +48,10 @@ pub(crate) struct LowerCtx {
     /// so `Call` shapes survive for hover / signature-help. Default
     /// `true` (compilation paths get the perf win).
     pub inline_trivial: bool,
+    /// Transforms to run without — see
+    /// [`AnalyzeOptions::disabled_transforms`](crate::AnalyzeOptions). Owned,
+    /// because the context outlives the caller's slice.
+    pub disabled_transforms: Vec<Transform>,
     /// `true` when the post-pipeline `main_present` checker should
     /// emit `E0001` for programs lacking an entry point. CLI /
     /// codegen turn this on; LSP / partial-edit analysis flips it
@@ -141,6 +146,7 @@ impl LowerCtx {
             errors: Vec::new(),
             is_stdlib_module: false,
             inline_trivial: true,
+            disabled_transforms: Vec::new(),
             require_main: true,
             strict_error_model: false,
             naming: NamingCache::default(),
