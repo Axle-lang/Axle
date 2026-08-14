@@ -180,3 +180,6 @@ mod trait_dispatch_poll_ir;
 
 #[path = "integration/arena_hot_slots_ir.rs"]
 mod arena_hot_slots_ir;
+
+#[path = "integration/attribution_ir.rs"]
+mod attribution_ir;

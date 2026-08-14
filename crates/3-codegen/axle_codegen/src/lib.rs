@@ -30,6 +30,7 @@
 #![allow(clippy::doc_overindented_list_items)]
 
 pub mod abi_resolver;
+pub mod attribution;
 pub mod binary;
 mod bitcode_link;
 mod compiler;
