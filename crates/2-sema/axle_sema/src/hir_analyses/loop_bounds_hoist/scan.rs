@@ -8,10 +8,12 @@
 //! analysis and the guard rewrite are identical and live here.
 
 use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_stmt,
     HirVisit, HirVisitMut,
 };
+use axle_hir::Reason;
 use axle_hir::{
     refresh_subtree_ids, BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind,
     HirLValue, HirStmt, HirStmtKind, LocalId, NodeIdAllocator,
@@ -360,12 +362,36 @@ impl GuardFlipper<'_> {
     }
 }
 
+/// One access's verdict, as the journal reports it.
+///
+/// A refusal here means the preheader precheck did not cover this access — the
+/// index is not the loop's induction variable, or the receiver was not among
+/// the arrays the precheck proved. Both are the same missing premise from the
+/// reader's side: nothing hoisted covers it.
+fn hoist_decision(node: u32, elided: bool) -> Decision {
+    Decision {
+        pass: "loop_bounds_hoist",
+        function: None,
+        node: (node != 0).then_some(node),
+        subject: Subject::BoundsCheck,
+        outcome: if elided {
+            Outcome::Applied(Reason::HoistedPrecheck)
+        } else {
+            Outcome::Declined(Blocker::NoUpperRelation)
+        },
+        detail: "preheader precheck coverage".to_string(),
+    }
+}
+
 impl HirVisitMut for GuardFlipper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
-            if self.should_elide(&i.receiver, &i.idx, i.check) {
+            let elide = self.should_elide(&i.receiver, &i.idx, i.check);
+            if elide {
                 i.check = BoundsCheckPolicy::Elided;
             }
+            let node = expr.id.0;
+            record(move || hoist_decision(node, elide));
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -378,9 +404,11 @@ impl HirVisitMut for GuardFlipper<'_> {
             ..
         } = lvalue
         {
-            if self.should_elide(receiver, idx, *check) {
+            let elide = self.should_elide(receiver, idx, *check);
+            if elide {
                 *check = BoundsCheckPolicy::Elided;
             }
+            record(move || hoist_decision(0, elide));
         }
         walk_hir_lvalue_mut(self, lvalue);
     }

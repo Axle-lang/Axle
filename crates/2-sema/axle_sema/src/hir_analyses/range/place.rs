@@ -19,7 +19,8 @@ use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
 use crate::hir_analyses::range::env::{receiver_static_len, Env};
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, Reason};
 use axle_sema_kernel::interval::Interval;
 
 /// Descend an assignment target: stamp nested index write sites and apply
@@ -60,9 +61,42 @@ pub(crate) fn maybe_elide(
     idx: Interval,
     check: &mut BoundsCheckPolicy,
 ) {
-    if let Some(n) = receiver_static_len(ctx, receiver) {
-        if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
-            *check = BoundsCheckPolicy::Elided;
-        }
+    // Recorded on every path, and the two refusals are deliberately distinct:
+    // an unknown length and an index too wide send a reader to opposite ends of
+    // their program. Without them a surviving check says only that the interval
+    // engine did not conclude, which is what the check already said.
+    let Some(n) = receiver_static_len(ctx, receiver) else {
+        note(
+            receiver.id.0,
+            Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+            "the receiver has no length this engine can read".to_string(),
+        );
+        return;
+    };
+    if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
+        *check = BoundsCheckPolicy::Elided;
+        note(
+            receiver.id.0,
+            Outcome::Applied(Reason::StaticRangeBelowLength),
+            format!("index in {idx:?}, length {n}"),
+        );
+    } else {
+        note(
+            receiver.id.0,
+            Outcome::Declined(Blocker::OperandIntervalTooWide),
+            format!("index in {idx:?} is not contained in [0, {n})"),
+        );
     }
+}
+
+/// File the value-range engine's verdict for one access.
+fn note(node: u32, outcome: Outcome, detail: String) {
+    record(move || Decision {
+        pass: "range",
+        function: None,
+        node: Some(node),
+        subject: Subject::BoundsCheck,
+        outcome,
+        detail,
+    });
 }

@@ -47,6 +47,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, NarrowingFit, PassId, Reason, Stamped,
@@ -88,6 +89,17 @@ impl HirVisitMut for WidthStamper<'_> {
                                 PassId::Relational,
                                 Reason::ContainerWidthBound,
                             );
+                            let id = arg.id.0;
+                            record(move || Decision {
+                                pass: "relational",
+                                function: None,
+                                node: Some(id),
+                                subject: Subject::NarrowingWidth,
+                                outcome: Outcome::Applied(Reason::ContainerWidthBound),
+                                detail: "index of a discharged bounded call, peeled under the \
+                                         receiver's size width"
+                                    .to_string(),
+                            });
                         }
                     }
                 }

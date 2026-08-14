@@ -37,6 +37,8 @@
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
 use std::collections::HashSet;
 
@@ -65,16 +67,41 @@ pub(super) fn decide(
     recursive: &HashSet<FunctionId>,
     sizes: &ExpandedSizes,
 ) -> InlineHint {
+    let hint = verdict(f, recursive, sizes);
+    // Recorded on every path. A function left at `None` used to leave nothing
+    // behind at all — "why was this not inlined" had no answer but this
+    // function's own source and a threshold constant.
+    let fid = f.id.0;
+    let expanded = expanded_size(f, sizes);
+    let opaque = f.is_native || f.is_async;
+    record(move || Decision {
+        pass: "inline_decision",
+        function: Some(fid),
+        node: None,
+        subject: Subject::Inline,
+        outcome: match hint {
+            InlineHint::Always => Outcome::Applied(Reason::NonRetainingAndCallerDominated),
+            InlineHint::Hint => Outcome::Applied(Reason::ProvenBoundIsInert),
+            InlineHint::None if opaque => Outcome::Declined(Blocker::BodyNotAnalysable),
+            InlineHint::None => Outcome::Declined(Blocker::BodyTooLarge),
+        },
+        detail: format!("expanded body is {expanded} statement(s)"),
+    });
+    hint
+}
+
+/// The tier itself, with no recording — kept apart so the verdict reads as one
+/// expression and the journal cannot change it.
+fn verdict(f: &HirFunction, recursive: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
     if folds_into_caller(f, recursive) {
         return InlineHint::Always;
     }
-    let expanded = expanded_size(f, sizes);
     // A user `inline fn` escalates to at least `Hint` whatever its size — the
     // request is explicit, and `Hint` only raises LLVM's threshold.
-    if f.is_inline || expanded <= INLINE_HINT_STMT_THRESHOLD {
+    if f.is_inline || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD {
         return InlineHint::Hint;
     }
     InlineHint::None

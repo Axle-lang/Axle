@@ -21,6 +21,8 @@
 //! dedicated variant.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck};
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
@@ -323,6 +325,30 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
         // for a constant total — cannot apply.
         (None, _) | (_, None) => HirAllocStrategy::LibcMalloc,
     };
+    // Recorded on every path. A buffer that stayed on libc when a reader
+    // expected the huge tier left nothing behind saying which half of the
+    // premise — a constant count, a sized element — was missing.
+    let is_huge = strategy == HirAllocStrategy::HugeAlloc;
+    let static_total = const_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
+    // The count expression anchors the verdict: it is the node the caller
+    // wrote and the one whose shape decided the tier.
+    let node = m.count.id.0;
+    record(move || Decision {
+        pass: "alloc_routing",
+        function: None,
+        node: Some(node),
+        subject: Subject::AllocationTier,
+        outcome: if is_huge {
+            Outcome::Applied(Reason::HugeTierExactSize)
+        } else if static_total {
+            // A known total that simply sits below the threshold is not a
+            // missing premise; it is the threshold answering.
+            Outcome::Applied(Reason::DeclaringInitConstCount)
+        } else {
+            Outcome::Declined(Blocker::SizeNotStatic)
+        },
+        detail: format!("{strategy:?}, {runtime_check:?}"),
+    });
     (strategy, runtime_check)
 }
 

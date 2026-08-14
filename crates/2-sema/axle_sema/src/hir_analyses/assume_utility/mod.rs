@@ -55,11 +55,15 @@
 
 use std::collections::{HashMap, HashSet};
 
+mod narrow;
+
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirNodeId, HirProgram, PassId, ProvenRange, Reason,
+    HirNodeId, HirProgram,
 };
+use narrow::narrow_inert_arg_ranges;
 
 /// Fill [`HirProgram::assume_suppressed`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -70,55 +74,23 @@ pub(crate) fn run(program: &mut HirProgram) {
     // keeps a reader able to tell "nothing was proved here" from "a bound was
     // proved and deliberately not announced", which a second set cannot.
     narrow_inert_arg_ranges(program, &inert);
+    // A withheld assume is the one refusal this compiler already distinguished
+    // structurally, through the negative set below. The journal makes it
+    // answerable without knowing the set exists — and states that it is a
+    // *choice*, not a gap: the bound holds, no consumer would read it.
+    for node in &inert {
+        let id = node.0;
+        record(move || Decision {
+            pass: "assume_utility",
+            function: None,
+            node: Some(id),
+            subject: Subject::Assume,
+            outcome: Outcome::Declined(Blocker::ProvenButNothingWouldUseIt),
+            detail: "bound proven; no consumer compares, branches on or indexes with it"
+                .to_string(),
+        });
+    }
     program.assume_suppressed = inert;
-}
-
-/// Narrow every argument range named by `inert` from `Proven` to
-/// [`ProvenRange::ProvenButInert`] — the bound stays, the announcement is
-/// withheld.
-///
-/// Narrowing only, never restoring: `range` assigns each call's whole
-/// `arg_ranges` list on the run that fills the set this pass filters, so an
-/// argument dropped from `inert` gets its `Proven` back from there, and this
-/// pass never has to reconstruct a reason it did not write.
-fn narrow_inert_arg_ranges(program: &mut HirProgram, inert: &HashSet<HirNodeId>) {
-    if inert.is_empty() {
-        return;
-    }
-    let mut w = InertNarrower { inert };
-    for f in &mut program.functions {
-        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
-    }
-}
-
-struct InertNarrower<'a> {
-    inert: &'a HashSet<HirNodeId>,
-}
-
-impl axle_hir::visitor::HirVisitMut for InertNarrower<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let HirExprKind::Call(call) = &mut expr.kind {
-            // The argument ids are read before the summary is borrowed mutably.
-            // An absent or empty `arg_ranges` means nothing was proved at this
-            // call, and there is nothing to withhold.
-            let ids: Vec<HirNodeId> = call.args.iter().map(|a| a.id).collect();
-            if let Some(site) = call.effect.site.as_mut() {
-                for (arg_id, slot) in ids.iter().zip(site.arg_ranges.iter_mut()) {
-                    if !self.inert.contains(arg_id) {
-                        continue;
-                    }
-                    if let ProvenRange::Proven(iv) = slot.value {
-                        slot.refine(
-                            ProvenRange::ProvenButInert(iv),
-                            PassId::AssumeUtility,
-                            Reason::ProvenBoundIsInert,
-                        );
-                    }
-                }
-            }
-        }
-        axle_hir::visitor::walk_hir_expr_mut(self, expr);
-    }
 }
 
 /// Per function, the parameter positions whose *value* the body can act on:
@@ -449,6 +421,7 @@ mod tests {
     use axle_hir::{
         CmpOp, HirBlock, HirCmpBinary, HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
     };
+    use axle_hir::{PassId, ProvenRange, Reason};
     use axle_sema_kernel::interval::Interval;
 
     const ARG: u32 = 900;

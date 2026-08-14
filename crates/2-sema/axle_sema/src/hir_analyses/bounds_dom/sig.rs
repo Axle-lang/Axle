@@ -19,6 +19,25 @@
 //! against the identical compile-time length. Any access it cannot match
 //! keeps the conservative guard.
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
+
+/// File this pass's verdict for one access.
+///
+/// A local helper rather than a `Decision` literal at each site: three of the
+/// four fields are the same every time, and a nine-line struct at a `return`
+/// buries the control flow it is reporting on.
+fn note(node: u32, outcome: Outcome, detail: &'static str) {
+    record(move || Decision {
+        pass: "bounds_dom",
+        function: None,
+        node: Some(node),
+        subject: Subject::BoundsCheck,
+        outcome,
+        detail: detail.to_string(),
+    });
+}
+
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, LocalId, ScalarSignedness, UnaryOp,
 };
@@ -79,18 +98,46 @@ pub(crate) fn note_index(
     idx: &HirExpr,
     check: &mut BoundsCheckPolicy,
 ) {
+    // The receiver anchors the verdict to a node a reader can find: an access
+    // is reached from an expression and from an assignment target, and only
+    // the receiver is an addressable HIR node on both paths.
+    let node = receiver.id.0;
     if !receiver_has_const_len(receiver, buf_counts) {
+        // The receiver's element count is not a compile-time constant, so no
+        // dominating access can stand in for this one.
+        note(
+            node,
+            Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+            "receiver has no constant element count",
+        );
         return;
     }
     let (Some(base), Some(index)) = (base_of(receiver), idx_of(idx)) else {
+        note(
+            node,
+            Outcome::Declined(Blocker::NoUpperRelation),
+            "access is not a bare `base[index]` this walk can key on",
+        );
         return;
     };
     let sig = Sig { base, index };
     if seen.contains(&sig) {
         if matches!(*check, BoundsCheckPolicy::Checked) {
             *check = BoundsCheckPolicy::Elided;
+            note(
+                node,
+                Outcome::Applied(Reason::DominatingGuard),
+                "an identical access dominates this one",
+            );
         }
     } else {
+        // The first of its signature: nothing dominates it, so it carries the
+        // check the later ones will not need.
+        note(
+            node,
+            Outcome::Declined(Blocker::NoUpperRelation),
+            "first access of its signature — nothing dominates it",
+        );
         seen.insert(sig, ());
     }
 }

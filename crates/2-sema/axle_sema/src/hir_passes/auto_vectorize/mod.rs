@@ -126,7 +126,9 @@ mod reduce;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::Reason;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
     HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
@@ -188,7 +190,31 @@ impl HirVisitMut for Vectorizer<'_> {
         // a new statement kind can't hide a loop from this pass.
         walk_hir_block_mut(self, block);
         for i in 0..block.stmts.len() {
-            if let Some(mut rewritten) = self.try_vectorize(&block.stmts[i]) {
+            // Only a loop is a candidate; anything else is not a refusal.
+            let candidate = matches!(
+                block.stmts[i].kind,
+                axle_hir::HirStmtKind::ForOf(_) | axle_hir::HirStmtKind::ForLoop(_)
+            );
+            let attempt = self.try_vectorize(&block.stmts[i]);
+            if candidate {
+                let won = attempt.is_some();
+                record(move || Decision {
+                    pass: "auto_vectorize",
+                    function: None,
+                    node: None,
+                    subject: Subject::Vectorisation,
+                    outcome: if won {
+                        Outcome::Applied(Reason::LoopInvariantVerified)
+                    } else {
+                        // The legality gate refused: the trip count is not a
+                        // profitable multiple, a bound is not duplicable, or an
+                        // access could not be proven in range.
+                        Outcome::Declined(Blocker::TripCountUnknown)
+                    },
+                    detail: "loop vectorisation legality".to_string(),
+                });
+            }
+            if let Some(mut rewritten) = attempt {
                 // The rewrite reads the loop it replaces and reuses its parts —
                 // the bound in the main range, in the tail range and in the
                 // aligned trip count; the body in both loops. Every such reuse is

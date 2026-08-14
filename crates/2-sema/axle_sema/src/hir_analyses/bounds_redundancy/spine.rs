@@ -11,6 +11,8 @@
 //! the id they end up carrying is the one the builder mints for that payload, so
 //! nothing here chooses a node number.
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
 
 use crate::hir_analyses::bounds_redundancy::access::{affine_of, base_of};
@@ -101,9 +103,25 @@ impl Scan<'_> {
                 }
             }
             Mode::Stamp => {
-                if self.elide.contains(&self.access_ix) {
+                let elided = self.elide.contains(&self.access_ix);
+                if elided {
                     *check = BoundsCheckPolicy::Elided;
                 }
+                let node = receiver.id.0;
+                record(move || Decision {
+                    pass: "bounds_redundancy",
+                    function: None,
+                    node: Some(node),
+                    subject: Subject::BoundsCheck,
+                    outcome: if elided {
+                        Outcome::Applied(Reason::DominatingGuard)
+                    } else {
+                        // The spine found no dominating guard covering this
+                        // offset — the premise, not the symptom.
+                        Outcome::Declined(Blocker::NoUpperRelation)
+                    },
+                    detail: "redundancy spine".to_string(),
+                });
             }
         }
         self.access_ix += 1;
