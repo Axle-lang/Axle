@@ -14,6 +14,13 @@
 //! organisational and changes no call site.
 
 // mem/ — allocation, reference counting, stack-frame pooling.
+/// Counting stand-ins for the libc allocator, reached only when a build was
+/// compiled with `--alloc-stats` (which redirects the module's allocator
+/// declarations onto them). Linked into every program, called by none of the
+/// ordinary ones.
+#[allow(unsafe_code)]
+#[path = "mem/alloc_stats.rs"]
+pub mod alloc_stats;
 #[allow(unsafe_code)]
 #[path = "mem/arena.rs"]
 pub mod arena;

@@ -82,6 +82,13 @@ impl Compiler {
         crate::pin_reloc_flags(&module, self.reloc_mode());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
+        // After the merge, so the tally covers stdlib and runtime allocations
+        // and not only the user's; before the pass pipeline, so the redirected
+        // declarations keep carrying the `allockind` / `alloc-family`
+        // attributes LLVM reasons about allocators through.
+        if self.alloc_stats() {
+            axle_codegen_kernel::redirect::redirect_allocators(&module);
+        }
         // Import native hot leaves as `available_externally` (gated to `-O ≥ 1`
         // on a host target inside the method) so `run_passes` inlines them.
         // Kept out of `extra_bitcodes` because those blobs are merged verbatim,

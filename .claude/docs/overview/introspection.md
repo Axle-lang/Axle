@@ -88,10 +88,48 @@ took. Its four values are four different situations: *changed something*, *ran,
 changed nothing*, *gated out* (a configuration, not a program), and *not
 observed* (a lowering phase, which is timed like a pass but decides nothing).
 
+## `--alloc-stats` — what the program actually asked the allocator for
+
+Everything above is static: a tier stamped on the HIR, a symbol resolved from a
+table. None of it says how many times a site *ran*, and a site that allocates
+once and a site that allocates three times per iteration are the same stamp.
+
+`axle build --alloc-stats` closes that. The build redirects the **linked**
+module's allocator declarations — `malloc` / `calloc` / `realloc` / `free` —
+onto counting stand-ins in `axle_runtime::alloc_stats`, which print at exit:
+
+```
+axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
+axle-alloc-stats: hist 8=2000 16=1000
+```
+
+Three properties are deliberate:
+
+- **It redirects the declaration, not the call sites.** A `call` references the
+  callee value, so renaming the declaration moves every reference at once —
+  there is no per-site walk that could miss one
+  (`axle_codegen_kernel::redirect`). The declaration keeps its `allockind` /
+  `alloc-family` attributes, so LLVM still reasons about it as an allocator.
+- **It runs after the stdlib and runtime bitcodes are folded in**, so a
+  collection's allocations are counted, not just the user's. That is where the
+  interesting numbers live.
+- **Off costs nothing.** The redirect *is* the instrumentation: without the
+  flag the emitted code calls `malloc` exactly as before and the linker drops
+  the shims. Nothing is gated at runtime because nothing is compiled in.
+
+The counts are exact; the **duration is not the program's** — each allocation
+pays a call and two atomics. Time is measured with the flag off, shape with it
+on. Guarded end-to-end by `axle_cli`'s `alloc_stats` integration pair: one test
+that the tally matches what the program did, one that a plain build says
+nothing.
+
 ## What this does not cover
 
 - **The LLVM pipeline.** Everything above is what *Axle* decided. Why
   `instcombine` did or did not fire is outside the record.
+- **Arena and shared allocations, in the tally.** The redirect covers the libc
+  four. A bump into an existing arena chunk is not a `malloc` and is not
+  counted; the chunk itself is.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at

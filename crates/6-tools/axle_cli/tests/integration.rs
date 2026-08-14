@@ -70,6 +70,9 @@ mod emit;
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
 
+#[path = "integration/alloc_stats.rs"]
+mod alloc_stats;
+
 #[path = "integration/bool_store_width_ir.rs"]
 mod bool_store_width_ir;
 

@@ -19,6 +19,18 @@ pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";
 
+// Counting stand-ins for the four libc allocator entries, defined in
+// `axle_runtime::alloc_stats`. A `--alloc-stats` build redirects the linked
+// module's allocator *declarations* onto these names, so the tally covers
+// stdlib and runtime allocations as well as the user's; an ordinary build
+// never names them and the linker drops them. Paired with the libc constants
+// above in `axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, the one place
+// the pairing is written down.
+pub const STATS_MALLOC: &str = "__axle_stats_malloc";
+pub const STATS_CALLOC: &str = "__axle_stats_calloc";
+pub const STATS_REALLOC: &str = "__axle_stats_realloc";
+pub const STATS_FREE: &str = "__axle_stats_free";
+
 // Axle printf variants (also standard names, just typed versions)
 pub const PRINTF_0: &str = "axle_printf_0";
 pub const PRINTF_S: &str = "axle_printf_s";

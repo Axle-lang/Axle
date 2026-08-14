@@ -110,6 +110,13 @@ pub(crate) enum Commands {
         #[arg(long)]
         timings: bool,
 
+        /// Count the produced program's allocations and print the tally to
+        /// its stderr when it exits. Covers stdlib and runtime allocations
+        /// as well as the program's own. The counting costs a call and two
+        /// atomics per allocation, so measure *time* without it.
+        #[arg(long = "alloc-stats")]
+        alloc_stats: bool,
+
         /// Verbosity level. `-v` prints per-phase timings (same as
         /// `--timings`); higher counts reserved for future use.
         #[arg(short = 'v', long, action = clap::ArgAction::Count)]

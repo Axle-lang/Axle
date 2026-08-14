@@ -23,8 +23,14 @@ use std::os::raw::{c_char, c_int};
 
 /// __axle_exit(code) - terminate program with exit code
 /// (prefixed __axle_ to avoid shadowing C stdlib exit)
+///
+/// The single point every compiled program leaves through, which is what makes
+/// it the place the allocation tally is written from. `report` reads one
+/// counter and returns when nothing was counted, so an ordinary build pays a
+/// relaxed load once, at exit.
 #[no_mangle]
 pub extern "C" fn __axle_exit(code: i32) -> ! {
+    crate::alloc_stats::report();
     std::process::exit(code)
 }
 

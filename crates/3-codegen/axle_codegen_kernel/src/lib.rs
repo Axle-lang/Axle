@@ -82,6 +82,7 @@ pub mod layout;
 pub mod link;
 pub mod metadata;
 pub mod native_ir;
+pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
 pub mod target;

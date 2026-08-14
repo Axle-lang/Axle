@@ -97,6 +97,13 @@ pub struct Compiler {
     /// Explicit `"target-features"` override from `--target-features`,
     /// paired with [`Compiler::target_cpu`].
     target_features: Option<String>,
+    /// Intent bit: this build counts its allocations. Redirects the linked
+    /// module's allocator declarations onto the runtime's counting stand-ins
+    /// (`axle_codegen_kernel::redirect::redirect_allocators`), which then
+    /// report at exit. Off by default, and off is byte-identical to a build
+    /// that has never heard of the flag — the redirect is the whole mechanism,
+    /// so there is nothing to pay for when it does not run.
+    alloc_stats: bool,
 }
 
 impl Compiler {
@@ -116,7 +123,23 @@ impl Compiler {
             final_exe: false,
             target_cpu: None,
             target_features: None,
+            alloc_stats: false,
         }
+    }
+
+    /// Count this build's allocations and report them at exit.
+    ///
+    /// A diagnostic build: the shims add a call and two atomics per allocation,
+    /// so its *counts* are exact and its *duration* is not the program's. Time
+    /// is measured with this off.
+    pub fn with_alloc_stats(mut self, on: bool) -> Self {
+        self.alloc_stats = on;
+        self
+    }
+
+    /// Whether the allocator redirect runs on the linked module.
+    pub(crate) fn alloc_stats(&self) -> bool {
+        self.alloc_stats
     }
 
     /// Add an external library to link (e.g. `SDL2`), decorated per
