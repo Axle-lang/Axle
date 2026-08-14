@@ -1,0 +1,76 @@
+# Allocation baseline
+
+What the bench set asks the allocator for, measured with `axle build
+--alloc-stats -O2` (see [`.claude/docs/overview/introspection.md`](../../.claude/docs/overview/introspection.md)).
+Regenerate with:
+
+```bash
+axle build tests/bench/<cat>/<name>/<name>.axle --alloc-stats -O2 -o <name>
+./<name> 2>&1 >/dev/null | grep axle-alloc-stats
+```
+
+`hist` bands are labelled by the power of two the band starts at: `8=3000000`
+means three million allocations of 8..15 bytes.
+
+## What the counters cover
+
+Every allocator entry the **compiled module** calls: `malloc` / `calloc` /
+`realloc` / `free` plus the huge tier (`__axle_runtime_huge_alloc` and its
+pair). Two gaps, both structural rather than oversights:
+
+- **Runtime-internal allocations are invisible.** The arena's chunks and
+  `Shared<T>`'s blocks are allocated by Rust code inside the runtime staticlib,
+  not by a call the module emits, so no module-level redirect reaches them.
+  `arena_micro` and `shared_rc_micro` therefore report nothing — they are not
+  allocation-free, they are allocation-*elsewhere*.
+- **String frees are undercounted.** An owned string is released through
+  `axle_string_free`, a runtime function; its `free` happens inside the
+  staticlib. On the string-heavy rows below, read `frees` as a floor. The
+  `allocs` column has no such caveat.
+
+## The set
+
+| Bench | allocs | bytes | frees | reallocs | mean | dominant band |
+|---|---|---|---|---|---|---|
+| word_freq_topk | 3 000 030 | 53 477 054 | 30 | 0 | 17 | **8 = 3 000 000** |
+| hashmap_string_owned | 500 034 | 46 298 362 | 34 | 0 | 92 | **8 = 500 000** |
+| hashmap_string | 500 028 | 16 992 567 | 28 | 0 | 33 | **8 = 500 000** |
+| hashmap_mixed | 74 354 | 746 808 752 | 74 354 | 0 | 10 043 | 256/1024/4096 = 14 400 each |
+| strmap_intensive | 40 049 | 3 333 248 | 20 049 | 20 000 | 83 | **32 = 40 000** |
+| set_jaccard | 70 | 93 193 728 | 70 | 0 | 1 331 338 | spread |
+| lru_cache | 23 | 18 683 440 | 23 | 0 | 812 323 | spread |
+| hashmap_int | 22 | 34 909 280 | 22 | 0 | 1 586 785 | spread |
+| hashset_intensive | 22 | 18 481 632 | 22 | 0 | 840 074 | spread |
+| lzw_compress | 25 | 86 560 912 | 25 | 0 | 3 462 436 | spread |
+| arraylist_intensive | 19 | 33 554 672 | 1 | **18** | 1 766 035 | geometric, one per doubling |
+| rabin_karp_multi | 15 | 32 786 720 | 15 | 0 | 2 185 781 | spread |
+| sliding_window_distinct | 13 | 20 371 568 | 13 | 0 | 1 567 043 | spread |
+| sort_int | 3 | 32 000 112 | 2 | 1 | 10 666 704 | 8 MiB × 2 |
+| nucleotides | 2 | 136 262 144 | 2 | 0 | 68 131 072 | 128 MiB × 1 |
+| arena_micro | — | — | — | — | — | allocates in the arena (uncounted) |
+| shared_rc_micro | — | — | — | — | — | allocates in the shared tier (uncounted) |
+
+## What it says
+
+**The set splits in two, and only one half has a problem.**
+
+Thirteen of the seventeen benches allocate *fewer than a hundred times* for
+tens of megabytes. Their buffers are large, few, and long-lived: the geometric
+growth of a collection, one buffer per phase. There is no allocation problem
+there and no recycler would find one — `nucleotides` moves 136 MB in two calls.
+
+Four benches allocate in the millions, and they have one shape in common: a
+tiny block, in the 8..32-byte band, taken and released per element.
+`word_freq_topk` takes three million of them at a mean of 17 bytes.
+
+**The growth idiom is already handled.** `arraylist_intensive` performs 18
+reallocs for 19 allocations, and `strmap_intensive` 20 000 for 40 049: sema's
+realloc-idiom recogniser rewrites the stdlib's malloc + copy + free growth into
+`realloc`, so a doubling can extend the block in place instead of copying it.
+That lever is spent, not available.
+
+**The uniform tiny block is the target.** Millions of same-sized short-lived
+allocations are exactly what a size-classed recycler collapses into a pointer
+pop, and exactly what a denser object layout removes outright. That is the
+signal the next phases are aimed at — and it is a stronger one than the static
+reading predicted, because it is dominated by *strings*, not by class objects.

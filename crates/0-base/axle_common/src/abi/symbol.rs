@@ -31,6 +31,18 @@ pub const STATS_CALLOC: &str = "__axle_stats_calloc";
 pub const STATS_REALLOC: &str = "__axle_stats_realloc";
 pub const STATS_FREE: &str = "__axle_stats_free";
 
+// The huge tier is redirected too, and for a reason the libc four do not
+// show: `__axle_runtime_huge_alloc` / `_huge_free` are *runtime* functions,
+// so the `libc::malloc` / `libc::free` they perform happens inside the
+// staticlib, where no module-level redirect can see it. Leaving them out
+// makes every array-heavy program read as allocating and never freeing — a
+// tally that is not merely incomplete but misleading. `_huge_free` is handed
+// the block's byte size, so this pair is also the one place the counters can
+// tell how many bytes came back.
+pub const STATS_HUGE_ALLOC: &str = "__axle_stats_huge_alloc";
+pub const STATS_HUGE_CALLOC: &str = "__axle_stats_huge_calloc";
+pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
+
 // Axle printf variants (also standard names, just typed versions)
 pub const PRINTF_0: &str = "axle_printf_0";
 pub const PRINTF_S: &str = "axle_printf_s";

@@ -50,6 +50,12 @@ static FREE_CALLS: AtomicU64 = AtomicU64::new(0);
 /// Calls that went through `realloc` — counted apart because a growth that
 /// extends in place is the one allocation shape that costs no new block.
 static REALLOC_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Bytes returned through the one deallocator that is told a size
+/// (`__axle_runtime_huge_free`). Deliberately partial: `free` is handed a
+/// pointer alone, and recovering its size would need a side table this must not
+/// carry. Read as a floor on what came back, never as the complement of
+/// [`ALLOC_BYTES`].
+static FREED_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Requested-size histogram. A flat array of atomics rather than a lock: the
 /// shim sits in front of `malloc`, so it must not be able to block.
@@ -125,6 +131,48 @@ pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
     libc::free(ptr);
 }
 
+/// Counting stand-in for `__axle_runtime_huge_alloc`.
+///
+/// The huge tier needs its own pair: it is a *runtime* function, so the
+/// `libc::malloc` it performs happens inside the staticlib where a module-level
+/// redirect cannot reach it.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the huge allocator's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
+    note_alloc(size as u64);
+    crate::memory::__axle_runtime_huge_alloc(size)
+}
+
+/// Counting stand-in for `__axle_runtime_huge_calloc`.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the huge allocator's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
+    note_alloc((nmemb as u64).saturating_mul(size as u64));
+    crate::memory::__axle_runtime_huge_calloc(nmemb, size)
+}
+
+/// Counting stand-in for `__axle_runtime_huge_free`.
+///
+/// The one deallocator handed a byte count, which makes it the only place these
+/// counters can say how much memory came *back*. Everything else can be asked
+/// how much went out.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the huge deallocator's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
+    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+    FREED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
+    crate::memory::__axle_runtime_huge_free(ptr, size)
+}
+
 /// Write the tally to stderr, or nothing at all when no shim ever ran.
 ///
 /// Called from `__axle_exit`, the single point every compiled program leaves
@@ -139,12 +187,14 @@ pub fn report() {
     }
     let bytes = ALLOC_BYTES.load(Ordering::Relaxed);
     eprintln!(
-        "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={}",
+        "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={} \
+         sized_freed_bytes={}",
         calls,
         bytes,
         FREE_CALLS.load(Ordering::Relaxed),
         REALLOC_CALLS.load(Ordering::Relaxed),
         bytes / calls,
+        FREED_BYTES.load(Ordering::Relaxed),
     );
     let mut line = String::from("axle-alloc-stats: hist");
     for (i, slot) in HISTOGRAM.iter().enumerate() {

@@ -55,22 +55,33 @@ pub enum RedirectOutcome {
     TargetExists,
 }
 
-/// The four libc allocator entries and their counting stand-ins.
+/// Every allocator entry a compiled module can call, paired with its counting
+/// stand-in.
 ///
-/// Written down once, here, rather than at the call site: a redirect that
-/// covers three of the four leaves a build reporting fewer allocations than it
-/// performed, which reads as a result. The names come from
-/// [`axle_common::abi::symbol`], so the pair cannot drift from the symbol the
+/// Written down once, here, rather than at the call site: a table that covers
+/// six of the seven leaves a build reporting less than it did, which reads as a
+/// result rather than as a gap. The names come from
+/// [`axle_common::abi::symbol`], so a pair cannot drift from the symbol the
 /// back-end emits or from the one the runtime defines.
 ///
-/// `free` is redirected alongside the three allocating entries because the gap
-/// between allocations and frees is itself a reading — a build that allocates
-/// far more than it frees is holding memory, whatever its peak looks like.
-pub const ALLOCATOR_REDIRECTS: [(&str, &str); 4] = [
+/// Two families, for two different reasons:
+///
+/// * **The libc four.** `free` is redirected alongside the three allocating
+///   entries because the gap between allocations and frees is itself a reading
+///   — a build that allocates far more than it frees is holding memory,
+///   whatever its peak looks like.
+/// * **The huge tier.** `__axle_runtime_huge_alloc` and its pair are runtime
+///   functions, so the `libc::malloc` / `libc::free` they perform happens
+///   inside the staticlib where no module-level redirect reaches it. Omitting
+///   them made every array-heavy program read as allocating and never freeing.
+pub const ALLOCATOR_REDIRECTS: [(&str, &str); 7] = [
     (abi::symbol::MALLOC, abi::symbol::STATS_MALLOC),
     (abi::symbol::CALLOC, abi::symbol::STATS_CALLOC),
     (abi::symbol::REALLOC, abi::symbol::STATS_REALLOC),
     (abi::symbol::FREE, abi::symbol::STATS_FREE),
+    (abi::symbol::HUGE_ALLOC, abi::symbol::STATS_HUGE_ALLOC),
+    (abi::symbol::HUGE_CALLOC, abi::symbol::STATS_HUGE_CALLOC),
+    (abi::symbol::HUGE_FREE, abi::symbol::STATS_HUGE_FREE),
 ];
 
 /// Redirect every allocator entry this module references onto its counting
@@ -184,20 +195,38 @@ mod tests {
         assert!(module.get_function("alloc").is_some(), "left in place");
     }
 
-    /// Every allocating entry a module can reference is in the table. A build
-    /// that redirects three of the four reports fewer allocations than it
-    /// performed — a number that is wrong in the direction of looking good,
-    /// which is the failure this test exists to make impossible.
+    /// Every allocator entry a module can reference is in the table. A build
+    /// that redirects six of the seven reports less than it did — a number
+    /// wrong in the direction of looking good, which is the failure this test
+    /// exists to make impossible. The huge tier is listed for a reason its own
+    /// absence hid: it freed through the runtime, so leaving it out made an
+    /// array-heavy program read as never freeing.
     #[test]
-    fn test_allocator_redirects_cover_every_libc_entry() {
+    fn test_allocator_redirects_cover_every_allocator_entry() {
         let sources: Vec<&str> = ALLOCATOR_REDIRECTS.iter().map(|(from, _)| *from).collect();
         for entry in [
             abi::symbol::MALLOC,
             abi::symbol::CALLOC,
             abi::symbol::REALLOC,
             abi::symbol::FREE,
+            abi::symbol::HUGE_ALLOC,
+            abi::symbol::HUGE_CALLOC,
+            abi::symbol::HUGE_FREE,
         ] {
             assert!(sources.contains(&entry), "`{entry}` is not redirected");
+        }
+    }
+
+    /// Each source is redirected once and each target used once. A repeated
+    /// entry would leave the second redirect finding its target occupied and
+    /// silently doing nothing.
+    #[test]
+    fn test_allocator_redirects_have_no_duplicate() {
+        for (i, (from, to)) in ALLOCATOR_REDIRECTS.iter().enumerate() {
+            for (other_from, other_to) in ALLOCATOR_REDIRECTS.iter().skip(i + 1) {
+                assert_ne!(from, other_from, "`{from}` is redirected twice");
+                assert_ne!(to, other_to, "`{to}` is a target twice");
+            }
         }
     }
 

@@ -127,9 +127,12 @@ nothing.
 
 - **The LLVM pipeline.** Everything above is what *Axle* decided. Why
   `instcombine` did or did not fire is outside the record.
-- **Arena and shared allocations, in the tally.** The redirect covers the libc
-  four. A bump into an existing arena chunk is not a `malloc` and is not
-  counted; the chunk itself is.
+- **Runtime-internal allocations, in the tally.** The redirect covers every
+  allocator entry the *module* calls — the libc four plus the huge tier. The
+  arena's chunks, `Shared<T>`'s blocks and a string buffer's release happen
+  inside the runtime staticlib, where no module-level rename reaches them. So
+  `arena_micro` reports nothing, and a string-heavy program's `frees` column is
+  a floor. Its `allocs` column is not.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at
