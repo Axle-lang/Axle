@@ -1014,6 +1014,45 @@ fn test_matrix_llvm_stage_keeps_the_difference_through_o3() {
 }
 
 #[test]
+fn test_matrix_llvm_stage_counts_an_event_at_its_call_site_not_its_declaration() {
+    // Every runtime symbol the module might branch to is declared at column
+    // zero, and the declaration survives the removal of the last call site.
+    // The loop below indexes a four-slot array over `0..4`: the proof holds,
+    // no `axle_panic_oob` call is emitted, and the module still declares one.
+    // A count taken over the whole text reports `bounds_traps: 1` there — a
+    // floor the metric can never go below, which reads as "one trap left"
+    // exactly where the answer is none. `allocations` is asserted alongside it
+    // because it is the same reading on a symbol that IS called once: the
+    // array's `@malloc`, plus its declaration, reported two.
+    const ONE_ALLOC_NO_TRAP: &str = "fn main() : i32 {\n\
+                                     \x20   let a : i32[] = [1, 2, 3, 4];\n\
+                                     \x20   let s : i32 = 0;\n\
+                                     \x20   for (i of 0..4) { s = s + a[i]; }\n\
+                                     \x20   return s;\n\
+                                     }\n";
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "stage": "llvm",
+            "sources": [{ "label": "proven", "inline": ONE_ALLOC_NO_TRAP }],
+            "configs": [{ "label": "O0", "opt": 0 }],
+        }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let c = cell(&r, "proven", "O0");
+    assert_eq!(
+        count(c, "bounds_traps"),
+        0,
+        "the module declares the trap and never calls it: {c}"
+    );
+    assert_eq!(
+        count(c, "allocations"),
+        1,
+        "one array, one malloc — the declaration is not a second one: {c}"
+    );
+}
+
+#[test]
 fn test_matrix_hir_stage_sees_a_transform_the_llvm_stage_cannot() {
     // Turning a sema fold off and reading only the IR says "no difference",
     // because the LLVM pipeline folds the same expression itself. That is the

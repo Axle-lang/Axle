@@ -62,6 +62,21 @@ That is the honest measure of what a sema proof is worth: nothing on a program
 LLVM can constant-fold end to end, and two traps plus five instructions on one
 it cannot see through — which is the shape a real program has.
 
+**`opt` moves the backend, `without` moves sema.** A cell's optimisation level is
+handed to the codegen pipeline; the sema schedule runs the same at every level,
+so a `hir` row is identical across `-O0`…`-O3` by construction. The sema axis is
+`without`, and reading an unchanged `hir` row across opt levels as "no pass
+fired" is reading the wrong axis.
+
+**An event counter reads call sites, not declarations.** `bounds_traps`,
+`allocations` and `exception_polls` count what the body *does*: a module declares
+every runtime symbol it might branch to, and that declaration outlives the last
+call site, so counting it reports one trap on a function whose proof removed
+them all — a floor the metric can never reach zero from, on the one question it
+exists to answer. `nullable_boxes` is read over the whole module on purpose: it
+counts a *type*, and a `{ i1, i64 }` in a signature is a box that crosses the ABI
+whether or not this module ever builds one.
+
 ## `axle_trace` — the path the compiler took
 
 The profiler's ordered samples joined to the journal's verdicts, per pass:

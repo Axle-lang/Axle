@@ -32,6 +32,30 @@ use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
 use axle_sema::Transform;
 use serde_json::{json, Value};
 
+/// The instruction lines of a module: indented, and not a comment.
+///
+/// LLVM indents the body of a `define` and starts a `declare`, a type, an
+/// attribute group and a metadata node at column zero, so this is the whole
+/// separation between what the module *does* and what it merely names.
+fn body_lines(ir: &str) -> impl Iterator<Item = &str> {
+    ir.lines()
+        .filter(|l| l.starts_with("  ") && !l.trim_start().starts_with(';'))
+}
+
+/// Occurrences of `needle` at the sites that execute it.
+///
+/// A module declares every runtime symbol it might branch to, and the
+/// declaration outlives the last call site: a function whose bounds proof
+/// removed every trap still carries `declare void @axle_panic_oob(i64, i64)`.
+/// Counting that line reports one trap on code that has none — and since the
+/// metric exists to separate "the guard is gone" from "the guard is one line
+/// down", a count that can never reach zero answers neither. The same holds
+/// for `@malloc` and the exception poll: the declaration names an event this
+/// module may never perform.
+fn at_use_sites(ir: &str, needle: &str) -> usize {
+    body_lines(ir).map(|l| l.matches(needle).count()).sum()
+}
+
 /// What one cell measured: named counts, in a fixed order.
 ///
 /// A vector rather than a struct with one field per metric, because the metrics
@@ -47,20 +71,19 @@ impl Counts {
     /// something a diff of two dumps would surface as a single line.
     fn of_ir(ir: &str) -> Self {
         Counts(vec![
-            (
-                "instructions",
-                ir.lines()
-                    .filter(|l| l.starts_with("  ") && !l.trim_start().starts_with(';'))
-                    .count(),
-            ),
-            ("bounds_traps", ir.matches("axle_panic_oob").count()),
-            ("nsw_truncs", ir.matches(" = trunc nsw ").count()),
-            ("truncs", ir.matches(" = trunc ").count()),
-            ("exception_polls", ir.matches("axle_has_exception").count()),
+            ("instructions", body_lines(ir).count()),
+            ("bounds_traps", at_use_sites(ir, "axle_panic_oob")),
+            ("nsw_truncs", at_use_sites(ir, " = trunc nsw ")),
+            ("truncs", at_use_sites(ir, " = trunc ")),
+            ("exception_polls", at_use_sites(ir, "axle_has_exception")),
             (
                 "allocations",
-                ir.matches("@malloc(").count() + ir.matches("@realloc(").count(),
+                at_use_sites(ir, "@malloc(") + at_use_sites(ir, "@realloc("),
             ),
+            // Read over the whole module, unlike the four above: a nullable box
+            // is a *type*, and a `{ i1, i64 }` in a signature is one that
+            // crosses the ABI whether or not this module ever builds it. The
+            // others name an event, which only a call site performs.
             ("nullable_boxes", ir.matches("{ i1, i64 }").count()),
         ])
     }
