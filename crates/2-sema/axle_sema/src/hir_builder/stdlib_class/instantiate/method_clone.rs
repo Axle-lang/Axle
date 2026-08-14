@@ -219,10 +219,10 @@ fn substitute_body_types(
         // rest on (`nonneg_values`, `div_guard_safe`, codegen's per-node caches).
         // A cloned body that kept the template's ids collides with the template
         // *and* with every sibling instance — `HashMap<i64, i64>.put` and
-        // `HashMap<string, i32>.put` carried the same ids as each other. That
-        // collision is why `range` skips a `carried_body` outright, and skipping
-        // it is why a container's masked index and its allocation counts are
-        // never proven.
+        // `HashMap<string, i32>.put` would carry the same ids as each other.
+        // The refresh below is what makes that impossible; `range`'s own skip
+        // of a `carried_body` rests on the frozen-decision argument stated
+        // there, not on this.
         //
         // Nothing is carried over: a clone is a key in none of the id-keyed
         // tables to begin with, and every one of them is rebuilt per compile.
