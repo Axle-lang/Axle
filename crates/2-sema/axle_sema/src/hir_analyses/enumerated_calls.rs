@@ -48,7 +48,7 @@
 //! therefore loses an elision, never opens one.
 //!
 //! The same reasoning is why override and trait-slot membership are read off
-//! `program.types` here instead of the `subclass_closure` / `trait_vtables`
+//! `program.types` here instead of the `subclass_closure` / `trait_dispatch_rows`
 //! tables: both are stamped after 231, and `address_taken` itself is computed
 //! after a pass that synthesises functions, so moving them earlier would make
 //! *them* blind rather than making this reachable.

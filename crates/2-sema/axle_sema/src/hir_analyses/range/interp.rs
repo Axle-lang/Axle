@@ -212,14 +212,20 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             let _ = exec_stmt(ctx, inner, env.clone(), false);
             env
         }
-        // Compiler-inserted releases and control markers carry no user
-        // index site and write no tracked scalar local — pass the env
-        // through unchanged.
+        // A reclaim reads the slot the store beside it writes: an index site,
+        // compiler-inserted or not, so its index needs an interval like any
+        // other.
+        HirStmtKind::ReclaimSlot { place, .. } => {
+            eval(ctx, &mut env, place, stamp);
+            env
+        }
+        // Compiler-inserted releases and control markers carry no
+        // index site of their own and write no tracked scalar local — pass the
+        // env through unchanged.
         HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }

@@ -37,6 +37,7 @@
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
 
+pub(crate) mod int_transfers;
 pub(crate) mod local_writes;
 pub(crate) mod ownership_facts;
 pub(crate) mod param_capture;

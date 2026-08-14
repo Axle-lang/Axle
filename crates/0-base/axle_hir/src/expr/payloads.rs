@@ -510,6 +510,30 @@ pub struct HirCastExpr {
     pub expr: Box<HirExpr>,
     pub to: HirType,
     pub kind: CastKind,
+    /// Whether a narrowing keeps its operand's value — stamped by sema's
+    /// `hir_analyses::range` from the operand's proven interval and read by
+    /// codegen's `expr::casts` to emit the truncation with `nsw`.
+    ///
+    /// The fact is not about the cast, it is about the **round trip**: an API
+    /// narrower than its callers' values produces `sext (trunc x)` once inlining
+    /// brings the two together, and nothing in the IR says the high bits were
+    /// unused, so the pair survives every pipeline. `nsw` is what lets LLVM fold
+    /// it back to `x`. Defaults to [`NarrowingFit::Unknown`]
+    /// (`#[serde(default)]` keeps pre-field `stdlib_meta.bin` blobs
+    /// deserialisable — the metadata tripwire in `reference.md` §14), which emits
+    /// the plain truncation every cast carried before the stamp existed.
+    ///
+    /// It carries its provenance because two passes prove it from **different
+    /// premises**, and one of them must not overwrite the other. `range` proves
+    /// a *value* premise (the operand's interval fits the target window) and
+    /// rewrites its verdict every round, negative answers included. A width
+    /// premise — a length, or a value the relational engine bounded by one —
+    /// is invisible to an interval domain, which routes every memory read to ⊤;
+    /// its silence is ignorance, not a counter-example. See
+    /// [`crate::stamp::Stamped`] and `range::carry::narrowing_fit` for the
+    /// resulting who-wins rule.
+    #[serde(default)]
+    pub narrowing_fit: crate::stamp::Stamped<signedness::NarrowingFit>,
     /// Signedness of the **source** operand, stamped by sema from
     /// `expr.ty` and read by codegen's `expr::casts` to pick `sext` vs
     /// `zext` on an `IntWidening` and `sitofp` vs `uitofp` on an

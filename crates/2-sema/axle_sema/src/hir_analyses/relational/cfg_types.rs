@@ -22,6 +22,15 @@ pub(super) struct ArgKeys {
     /// The argument's own difference key, as an index / size operand — a bare
     /// binding, or the binding under a peeled value-preserving cast.
     pub(super) own: Option<u32>,
+    /// `own` was reached through a **narrowing** cast that `size_ctx`'s width
+    /// gate admitted (`X as TP`, `TP >= the receiver's size width`).
+    ///
+    /// Carried to the point where the obligation's verdict is known, because
+    /// only there do both halves of the width witness exist: the gate says the
+    /// cast cannot truncate anything the size bounds, and the verdict says this
+    /// index *is* bounded by the size. Read by
+    /// [`width_stamp`](super::width_stamp), never by the solver.
+    pub(super) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(super) container_size: Option<u32>,
 }
@@ -39,6 +48,11 @@ pub(super) struct PendingCall {
     pub(super) callee: axle_hir::FunctionId,
     /// Per argument position, its [`ArgKeys`].
     pub(super) args: Vec<ArgKeys>,
+    /// Per field index of the **receiver**, the caller-local keys naming that
+    /// field and its length — what binds a callee's `self.<f>` to the storage
+    /// the caller wrote. Empty for a free-function call, and short whenever the
+    /// caller holds no key for a field: a missing entry costs a proof only.
+    pub(super) recv_fields: Vec<FieldKeys>,
 }
 
 /// A resolved call site recorded during the CFG build — the bridge the
@@ -59,6 +73,20 @@ pub(super) struct CallSiteRec {
     pub(super) callee: axle_hir::FunctionId,
     /// Per argument position, its [`ArgKeys`].
     pub(super) args: Vec<ArgKeys>,
+    /// Per field index of the **receiver**, the caller-local keys naming that
+    /// field and its length — what binds a callee's `self.<f>` to the storage
+    /// the caller wrote. Empty for a free-function call, and short whenever the
+    /// caller holds no key for a field: a missing entry costs a proof only.
+    pub(super) recv_fields: Vec<FieldKeys>,
+}
+
+/// The caller-local keys for one field of a call's receiver.
+#[derive(Clone, Copy, Default)]
+pub(super) struct FieldKeys {
+    /// `<receiver>.<f>` — the scalar field itself.
+    pub(super) own: Option<u32>,
+    /// `(<receiver>.<f>).length` — the element count of a buffer field.
+    pub(super) len: Option<u32>,
 }
 
 /// Everything one CFG node carries: the relational facts the solver's transfer
@@ -126,6 +154,12 @@ pub(super) struct Payload {
     /// small enough that the product cannot wrap. The upward mirror of
     /// [`Self::quotients`], for the sift-child index `l = 2 * i + 1`.
     pub(super) products: Vec<(u32, u32, i128, i128)>,
+    /// `(target_key, a_key, b_key)` for a `target = a < b ? a : b` minimum: the
+    /// solver adds `target >= 0` **iff** it proves both operands non-negative
+    /// there. The upper half (`target <= a`, `target <= b`) is unconditional and
+    /// seeded directly; only this floor needs the state, so it joins
+    /// [`Self::masks`] / [`Self::quotients`] as a conditional step.
+    pub(super) selections: Vec<(u32, u32, u32)>,
 }
 
 /// A recognised call's proven effect on a container's `ContainerSize` term.

@@ -176,7 +176,20 @@ where
 /// field: a glibc abort, previously reachable only when the caller *bound* the
 /// result. One byte appended per function entry, so every export after it shifts
 /// and a v27 blob must be rejected rather than read one position out.
-pub const CURRENT_SCHEMA_VERSION: u32 = 28;
+/// v29 adds `HirCastExpr::narrowing_fit`, the witness that a narrowing cast
+/// keeps its operand's value. It is `#[serde(default)]`, so a v28 blob decodes
+/// into the `Unknown` default and would merely lose the `nsw` on the stdlib's own
+/// truncations — but the field sits inside `HirExprKind`, whose bincode layout is
+/// positional, so a stale blob is read one position out. Rejecting it is the
+/// cheaper failure: a version bump costs a rebuild where a missed one costs a
+/// mis-decode.
+/// v30 widens that same `narrowing_fit` from a bare enum to a
+/// [`Stamped`](crate::stamp::Stamped), so the witness carries which pass proved
+/// it and under which premise — the two writers prove it from different
+/// premises and must not clear each other. Two bytes appended inside a
+/// positionally-encoded `HirExprKind`, so a v29 blob is read one position out
+/// from that point on and is rejected for the same reason v29 rejected v28.
+pub const CURRENT_SCHEMA_VERSION: u32 = 30;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

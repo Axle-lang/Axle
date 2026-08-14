@@ -156,21 +156,35 @@ pub const HUGE_PAGE_MIN_BYTES: u64 = 2 * 1024 * 1024;
 /// call based on its own cost model).
 pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 
-/// Maximum top-level statement count in a function body for sema to
-/// stamp `InlineHint::Hint` (soft inline suggestion). Above the
-/// threshold the inline decision falls back to `InlineHint::None`
-/// and LLVM's cost model takes over.
-pub const INLINE_HINT_STMT_THRESHOLD: usize = 5;
+/// Maximum recursive statement count in a function body for sema to stamp
+/// `InlineHint::Hint` (soft inline suggestion). Above it the decision falls
+/// back to `InlineHint::None` and LLVM's cost model takes over.
+///
+/// Measured on the **expanded** count, because that is the body LLVM's cost
+/// model sees — its `alwaysinline` callees have already landed in it. Wider than
+/// [`INLINE_ALWAYS_STMT_THRESHOLD`], since "worth suggesting" contains "small
+/// enough to force".
+///
+/// Set from the shape it exists to rank: `dijkstra_heap`'s `heap_pop` expands to
+/// 32 against `heap_push`'s 26, and both are hot. A budget below 32 drops the
+/// larger of a matched pair to no hint at all, which is what the old
+/// top-level-only count did in reverse — it gave `heap_pop` a hint precisely
+/// because its nesting hid its size.
+pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
-/// Maximum recursive statement count (statements at every nesting depth,
-/// not just top-level) for sema to stamp `InlineHint::Always` on a small,
-/// non-recursive, non-arena function. At `-O0` the only inliner that runs
-/// is the `always-inline` pass, so folding these small bodies has to be
+/// Maximum recursive statement count (statements at every nesting depth, not
+/// just top-level) for sema to stamp `InlineHint::Always`. At `-O0` the only
+/// inliner that runs is `always-inline`, so folding a small body has to be
 /// requested explicitly here — LLVM's cost-model inliner never runs.
-/// A *moderate* budget: large enough to fold hot leaf helpers with a loop
-/// (e.g. a Collatz-length kernel), small enough to bound code growth and
-/// compile time. Distinct from [`INLINE_HINT_STMT_THRESHOLD`], which is a
-/// top-level-only count driving the softer `Hint`.
+///
+/// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
+/// small enough to bound code growth and compile time. Measured in both
+/// directions — raising it to 48 cost `hashmap_mixed` 15.7% (a large body folded
+/// into a hot loop pays more in I-cache than the call it replaced), and the
+/// **expanded** count cannot drive this tier at all: every body whose expansion
+/// is pathological is one `-O0` still wants folded, because `-O0` has no cost
+/// model to weigh the growth against the call it removes. Demoting
+/// `StringBuilder.append` (own 6, expanded 17) cost `churn` 157%.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Maximum count `N` for sema to stack-promote a `T[N]` literal in
@@ -331,10 +345,21 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
 /// Unroll factor stamped on a `for-of` loop whose body holds a
 /// non-affine indexed read (the index is not the induction variable):
-/// several in-flight loads hide DRAM latency. Read by
+/// several iterations in flight break the serial dependence between the
+/// index computation and the load-modify-store it feeds. Read by
 /// `hir_analyses::loop_unroll`. Distinct in meaning from
 /// [`AUTOVEC_MIN_TRIP_COUNT`] even though the value coincides — this is
 /// a tuning factor for the unroll directive, not a vectorisation gate.
+///
+/// What it buys is instruction-level parallelism, **not** the cache miss.
+/// Measured on a 300 M-iteration scatter histogram at `-O3`, the factor's gain
+/// against the same loop with no directive *falls* as the table grows: −63 % at
+/// 64 bytes, −62 % at 16 KiB, −45 % at 256 KiB, −34 % at 4 MiB, −9 % at 64 MiB.
+/// A table that fits L1 is where it pays most, because there the load is cheap
+/// enough that the chain is the whole cost. So the factor is **not** gated on the
+/// table's size: a floor at the L1 size, which the miss-latency reading would
+/// call for, costs 12 % on `tests/bench/algorithms/nucleotides` — its four
+/// smaller histograms are exactly the ones a floor would drop.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
 /// Lane width, in bits, an AVX2 host executes natively (`f32x8`,

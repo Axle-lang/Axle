@@ -412,7 +412,7 @@ pub struct HirProgram {
     ///
     /// Sound only under a closed world: an entry absent for a function whose
     /// callers cannot all be enumerated (an indirect or trait-dispatched call
-    /// reaches it through a vtable, escaping the call-site scan) — the writer
+    /// reaches it through a dispatch row, escaping the call-site scan) — the writer
     /// fails closed by recording nothing there. An empty store assumes nothing.
     ///
     /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
@@ -449,21 +449,31 @@ pub struct HirProgram {
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
-    /// Trait dispatch table, keyed by `(trait, class)`. For a
+    /// Trait dispatch rows, keyed by `(trait, class)`. For a
     /// class that implements `trait`, the entry lists the concrete
     /// `FunctionId` to run for each trait method, indexed in the
     /// same order as `HirTypeDef::Trait.methods`. Codegen selects
     /// the row by the receiver's runtime `__type_id` and indexes it by
-    /// the call's `method_index`. Empty until the trait-vtable
+    /// the call's `method_index`. Empty until the trait-dispatch-row
     /// analysis fills it; the field exists ahead of that so call sites
-    /// don't churn. Sema's trait-vtable pass is the sole writer.
-    pub trait_vtables: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+    /// don't churn. Sema's trait-dispatch-row pass is the sole writer.
+    ///
+    /// **Not a vtable**, despite what dispatch through a trait usually means.
+    /// Nothing here is emitted: no table of function pointers exists in the
+    /// binary, the receiver stays a plain object pointer (no fat pointer, no
+    /// ABI change), and codegen resolves the row *at compile time* into a
+    /// `switch` over `__type_id` whose arms are **direct** calls. This map is
+    /// the compiler's own answer to "which body would each concrete type run",
+    /// and it dies with the compilation — which is also what lets an analysis
+    /// treat a trait call as a closed set of ordinary call edges
+    /// (`hir_analyses::may_throw`) rather than an unresolvable indirect one.
+    pub trait_dispatch_rows: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
 
     /// For each trait `TypeId`, every concrete type whose runtime
     /// `__type_id` implements it (class implementers plus `trait_box_synth`
     /// value boxes), sorted by `TypeId.0`. Codegen's `x is Trait`
     /// membership test reads `trait_impl_closure(trait)` instead of
-    /// re-deriving the set from `trait_vtables` (CONV-001) — the trait-side
+    /// re-deriving the set from `trait_dispatch_rows` (CONV-001) — the trait-side
     /// mirror of `subclass_closure`. Sole writer: sema's
     /// `hir_analyses::trait_impl_closure`, run after `trait_box_synth`.
     pub trait_impl_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
@@ -583,14 +593,14 @@ pub struct HirProgram {
     pub class_when_methods: Vec<WhenMethod>,
 
     /// Primitive→trait coercion boxes (§5.11.5); `trait_box_synth`
-    /// materialises one `trait_vtables` row per entry. See [`TraitBoxRow`].
+    /// materialises one `trait_dispatch_rows` row per entry. See [`TraitBoxRow`].
     pub trait_box_rows: Vec<TraitBoxRow>,
 
     /// FunctionIds whose LLVM function is referenced **other than as the
-    /// callee of a direct call** — held in a `trait_vtables` dispatch row,
+    /// callee of a direct call** — held in a `trait_dispatch_rows` dispatch row,
     /// captured by a `spawn` thunk, or registered as an `async` coroutine
     /// resume with the runtime. Such a function is reached through a path
-    /// codegen emits with the C calling convention (a vtable/`spawn`/
+    /// codegen emits with the C calling convention (a dispatch-row/`spawn`/
     /// runtime edge), so its declaration must keep `ccc`.
     ///
     /// Codegen's calling-convention policy reads this set: an `Internal`,

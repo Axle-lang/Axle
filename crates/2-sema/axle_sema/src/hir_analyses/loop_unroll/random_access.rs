@@ -1,9 +1,29 @@
 //! Random-access detector.
 //!
-//! Identifies loops whose body holds an indexed read `arr[v]` where
-//! `v` is a local that is **not** the for-of induction variable.
-//! Such loads are likely to miss cache; bumping the unroll factor
-//! lets multiple outstanding loads hide DRAM latency.
+//! Identifies loops whose body holds an indexed read whose index is
+//! **scattered** with respect to the for-of induction variable — it moves, but
+//! not in step with the loop. Such a read sits at the end of a serial chain —
+//! compute the index, then load, then store it back — and bumping the unroll
+//! factor puts several of those chains in flight at once.
+//!
+//! What counts as scattered is [`super::scatter_index::classify`]'s answer, and
+//! asking it of the whole index expression is what makes the detector see a
+//! *composed* index. `count1[seq[idx]]` scatters exactly as `count2[k]` does
+//! after `let k = seq[idx] * 4 + seq[idx + 1]`; only the second names its index.
+//! Reading the index's shape instead — a bare non-induction `Local` — answers
+//! for the spelling and misses the first.
+//!
+//! **The win is the chain, not the cache miss**, and the difference decides
+//! whether the table's size belongs in the condition. It does not: measured on
+//! a scatter histogram at `-O3`, the factor pays most where the table fits L1
+//! (−63 % at 64 bytes, −45 % at 256 KiB, −9 % at 64 MiB), so a floor on the
+//! table's byte size — which a miss-latency reading calls for — removes the
+//! boost exactly where it is worth the most. Doing it costs 12 % on
+//! `tests/bench/algorithms/nucleotides`, whose four smaller histograms are the
+//! ones such a floor drops. The numbers live on
+//! [`axle_common::limits::RANDOM_ACCESS_UNROLL_FACTOR`]; what belongs here is
+//! that this detector reports a read on its **shape** alone, and deliberately
+//! asks nothing about how large the table is.
 //!
 //! A read-modify-write target (`arr[v] += 1`, `arr[v]++`) counts as such a
 //! read: the slot is loaded before it is stored. A plain store target
@@ -19,158 +39,176 @@
 //! bearing, missing one is benign — the trade-off is intentional, not
 //! an oversight.
 
-use std::collections::HashSet;
-
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-/// `true` when `body` contains an indexed read whose index local
-/// differs from the for-of `induction` local.
+use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
+
+/// `true` when `body` contains an indexed read whose index is scattered with
+/// respect to the for-of `induction` local.
 pub(super) fn has_non_affine_indexed_read(body: &HirBlock, induction: LocalId) -> bool {
-    let mut indexed_locals: HashSet<u32> = HashSet::new();
-    collect_block(body, &mut indexed_locals);
-    indexed_locals.iter().any(|id| *id != induction.0)
+    let mut scan = Scan {
+        induction,
+        found: false,
+    };
+    scan.block(body);
+    scan.found
 }
 
-fn collect_block(b: &HirBlock, indexed: &mut HashSet<u32>) {
-    for s in &b.stmts {
-        collect_stmt(s, indexed);
-    }
-    if let Some(tail) = &b.result {
-        collect_expr(tail, indexed);
-    }
+/// The walk's state: the induction local every index is classified against, and
+/// whether one has already answered [`IndexClass::Scattered`] — the walk stops
+/// descending once it has, since one such read decides the loop.
+struct Scan {
+    induction: LocalId,
+    found: bool,
 }
 
-fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
-    match &s.kind {
-        HirStmtKind::Expression(e) => {
-            if let HirExprKind::Assign(a) = &e.kind {
-                collect_lvalue_write(&a.target, indexed);
-                collect_expr(&a.value, indexed);
-                return;
-            }
-            if let HirExprKind::Compound(c) = &e.kind {
-                collect_lvalue_rmw(&c.target, indexed);
-                collect_expr(&c.value, indexed);
-                return;
-            }
-            if let HirExprKind::IncDec(d) = &e.kind {
-                collect_lvalue_rmw(&d.target, indexed);
-                return;
-            }
-            collect_expr(e, indexed);
+impl Scan {
+    /// Record `idx`, used as the index of a read, when it scatters.
+    fn index(&mut self, idx: &HirExpr) {
+        if classify(idx, self.induction) == IndexClass::Scattered {
+            self.found = true;
         }
-        HirStmtKind::VariableDecl(d) => {
-            if let Some(init) = &d.init {
-                collect_expr(init, indexed);
-            }
-        }
-        HirStmtKind::If(s) => {
-            collect_expr(&s.condition, indexed);
-            collect_block(&s.then_block, indexed);
-            if let Some(eb) = s.else_block() {
-                collect_block(eb, indexed);
-            }
-            if let Some(elif) = s.else_if() {
-                collect_stmt(elif, indexed);
-            }
-        }
-        HirStmtKind::While(w) => {
-            collect_expr(&w.condition, indexed);
-            collect_block(&w.body, indexed);
-        }
-        HirStmtKind::DoWhile(d) => {
-            collect_block(&d.body, indexed);
-            collect_expr(&d.condition, indexed);
-        }
-        HirStmtKind::ForOf(f) => collect_block(&f.body, indexed),
-        HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed),
-        HirStmtKind::Block(b) => collect_block(b, indexed),
-        HirStmtKind::Return(Some(e)) => collect_expr(e, indexed),
-        HirStmtKind::Throw(t) => collect_expr(&t.value, indexed),
-        HirStmtKind::Free(e) => collect_expr(e, indexed),
-        // No indexed read this detector tracks, or a sub-tree it does
-        // not descend into. Enumerated explicitly (no wildcard) so a
-        // new `HirStmtKind` forces a decision here.
-        HirStmtKind::Return(None)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
-        | HirStmtKind::Synchronized(_)
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::CloseStdlibHandle { .. }
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropOwnedObject { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropArray { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => {}
     }
 }
 
-/// The target of a plain store (`a[v] = x`). The slot is written, never
-/// read, so the target's own index contributes no load; only an indexed
-/// read *buried inside* the receiver / index (`a[helper[j]] = x`) does.
-fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>) {
-    match lv {
-        HirLValue::Index { receiver, idx, .. } => {
-            collect_expr(receiver, indexed);
-            collect_expr(idx, indexed);
+impl Scan {
+    fn block(&mut self, b: &HirBlock) {
+        for s in &b.stmts {
+            self.stmt(s);
         }
-        HirLValue::Field { receiver, .. } => collect_expr(receiver, indexed),
-        HirLValue::Deref(e) => collect_expr(e, indexed),
-        // A bare `Local` / `Param` write target carries no indexed read.
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
-    }
-}
-
-/// The target of a read-modify-write (`a[v] += x`, `a[v]++`, and the
-/// `a[v] = a[v] OP x` long-hand sema rebuilds into the same node). Unlike a
-/// plain store the slot is *loaded* before it is written, so an indexed
-/// target is exactly the cache-missing load this detector exists to find —
-/// its index local is stamped just as `collect_expr`'s own `Index` arm
-/// stamps a stand-alone read's.
-fn collect_lvalue_rmw(lv: &HirLValue, indexed: &mut HashSet<u32>) {
-    if let HirLValue::Index { idx, .. } = lv {
-        if let HirExprKind::Local(LocalId(id)) = &idx.kind {
-            indexed.insert(*id);
+        if let Some(tail) = &b.result {
+            self.expr(tail);
         }
     }
-    collect_lvalue_write(lv, indexed);
-}
 
-fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>) {
-    use axle_hir::HirIndexExpr;
-    match &e.kind {
-        HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
-            if let HirExprKind::Local(LocalId(id)) = &idx.kind {
-                indexed.insert(*id);
+    fn stmt(&mut self, s: &HirStmt) {
+        match &s.kind {
+            HirStmtKind::Expression(e) => {
+                if let HirExprKind::Assign(a) = &e.kind {
+                    self.lvalue_write(&a.target);
+                    self.expr(&a.value);
+                    return;
+                }
+                if let HirExprKind::Compound(c) = &e.kind {
+                    self.lvalue_rmw(&c.target);
+                    self.expr(&c.value);
+                    return;
+                }
+                if let HirExprKind::IncDec(d) = &e.kind {
+                    self.lvalue_rmw(&d.target);
+                    return;
+                }
+                self.expr(e);
             }
-            collect_expr(receiver, indexed);
-            collect_expr(idx, indexed);
+            HirStmtKind::VariableDecl(d) => {
+                if let Some(init) = &d.init {
+                    self.expr(init);
+                }
+            }
+            HirStmtKind::If(s) => {
+                self.expr(&s.condition);
+                self.block(&s.then_block);
+                if let Some(eb) = s.else_block() {
+                    self.block(eb);
+                }
+                if let Some(elif) = s.else_if() {
+                    self.stmt(elif);
+                }
+            }
+            HirStmtKind::While(w) => {
+                self.expr(&w.condition);
+                self.block(&w.body);
+            }
+            HirStmtKind::DoWhile(d) => {
+                self.block(&d.body);
+                self.expr(&d.condition);
+            }
+            HirStmtKind::ForOf(f) => self.block(&f.body),
+            HirStmtKind::ForLoop(f) => self.block(&f.body),
+            HirStmtKind::Block(b) => self.block(b),
+            HirStmtKind::Return(Some(e)) => self.expr(e),
+            HirStmtKind::Throw(t) => self.expr(&t.value),
+            HirStmtKind::Free(e) => self.expr(e),
+            // No indexed read this detector tracks, or a sub-tree it does
+            // not descend into. Enumerated explicitly (no wildcard) so a
+            // new `HirStmtKind` forces a decision here.
+            HirStmtKind::Return(None)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
-        HirExprKind::Assign(a) => {
-            collect_lvalue_write(&a.target, indexed);
-            collect_expr(&a.value, indexed);
+    }
+
+    /// The target of a plain store (`a[v] = x`). The slot is written, never
+    /// read, so the target's own index contributes no load; only an indexed
+    /// read *buried inside* the receiver / index (`a[helper[j]] = x`) does.
+    fn lvalue_write(&mut self, lv: &HirLValue) {
+        match lv {
+            HirLValue::Index { receiver, idx, .. } => {
+                self.expr(receiver);
+                self.expr(idx);
+            }
+            HirLValue::Field { receiver, .. } => self.expr(receiver),
+            HirLValue::Deref(e) => self.expr(e),
+            // A bare `Local` / `Param` write target carries no indexed read.
+            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         }
-        HirExprKind::Compound(c) => {
-            collect_lvalue_rmw(&c.target, indexed);
-            collect_expr(&c.value, indexed);
+    }
+
+    /// The target of a read-modify-write (`a[v] += x`, `a[v]++`, and the
+    /// `a[v] = a[v] OP x` long-hand sema rebuilds into the same node). Unlike a
+    /// plain store the slot is *loaded* before it is written, so an indexed
+    /// target is exactly the scattered load this detector exists to find — its
+    /// index is classified just as [`Self::expr`]'s own `Index` arm classifies a
+    /// stand-alone read's.
+    fn lvalue_rmw(&mut self, lv: &HirLValue) {
+        if let HirLValue::Index { idx, .. } = lv {
+            self.index(idx);
         }
-        HirExprKind::IncDec(d) => collect_lvalue_rmw(&d.target, indexed),
-        // Every other shape descends through `walk_expr_children`, whose
-        // own `_ => {}` arm bounds the conservative under-detection
-        // documented on this module.
-        _ => walk_expr_children(e, &mut |sub| collect_expr(sub, indexed)),
+        self.lvalue_write(lv);
+    }
+
+    fn expr(&mut self, e: &HirExpr) {
+        use axle_hir::HirIndexExpr;
+        match &e.kind {
+            HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
+                self.index(idx);
+                self.expr(receiver);
+                self.expr(idx);
+            }
+            HirExprKind::Assign(a) => {
+                self.lvalue_write(&a.target);
+                self.expr(&a.value);
+            }
+            HirExprKind::Compound(c) => {
+                self.lvalue_rmw(&c.target);
+                self.expr(&c.value);
+            }
+            HirExprKind::IncDec(d) => self.lvalue_rmw(&d.target),
+            // Every other shape descends through `walk_expr_children`, whose
+            // own `_ => {}` arm bounds the conservative under-detection
+            // documented on this module.
+            _ => walk_expr_children(e, &mut |sub| self.expr(sub)),
+        }
     }
 }
 

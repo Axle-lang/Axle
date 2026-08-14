@@ -117,18 +117,20 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             loop_arena_scope::compute,
             flips = loop_arena_scope
         ),
-        // Per-loop unroll/vectorize directive.
-        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
-        // Per-loop trip-count bound — the fact codegen's back-edge `!prof`
-        // weight reads. Sits with the other per-loop stamps and after the
-        // `auto_vectorize` transform (phase-ordered in `orchestrate`), so it
-        // sees the rewritten main loop and its residual tail rather than the
-        // pre-rewrite loop neither of them is. No `AnalysesRun` bit: an
-        // unproven loop keeps `HirTripCount::Unknown`, which is precisely the
-        // weight every loop carried before the pass existed, so an un-run pass
+        // Per-loop trip-count bound — read by codegen's back-edge `!prof` weight
+        // and by `loop_unroll` below, which is why it runs **first** of the two:
+        // a loop whose count is provably tiny cannot repay a vector body, and the
+        // directive pass can only know that if the bound is already stamped.
+        // Still after the `auto_vectorize` transform (phase-ordered in
+        // `orchestrate`), so it sees the rewritten main loop and its residual tail
+        // rather than the pre-rewrite loop neither of them is. No `AnalysesRun`
+        // bit: an unproven loop keeps `HirTripCount::Unknown`, which is precisely
+        // the weight every loop carried before the pass existed, so an un-run pass
         // forfeits a refinement and changes nothing else (like `range` /
         // `div_guard`).
         analysis!("trip_count", trip_count::run),
+        // Per-loop unroll/vectorize directive. Reads the trip count above.
+        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
         // Complete the index length-source stamp with the declaring local's
         // const buffer count — the second source of a length, which lowering
         // cannot see from the receiver type. No `AnalysesRun` bit: this pass
@@ -319,10 +321,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             flips = subclass_closure
         ),
         // Per-`(trait, class)` dispatch row.
-        analysis!("trait_vtables", trait_vtables::run, flips = trait_vtables),
+        analysis!(
+            "trait_dispatch_rows",
+            trait_dispatch_rows::run,
+            flips = trait_dispatch_rows
+        ),
         // Per-class "does this `Shared<T>` handle ever cross a `spawn`?"
         // fact — drives codegen's atomic vs. plain load/add/sub/store
-        // choice on the strong refcount. Reads the filled `trait_vtables`
+        // choice on the strong refcount. Reads the filled `trait_dispatch_rows`
         // table to resolve a `spawn` through a trait-typed receiver to
         // every concrete override, so it must run after it. No
         // `AnalysesRun` bit — an empty set (an un-run pass, or a program
@@ -331,18 +337,18 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         analysis!(
             "thread_locality",
             thread_locality::run,
-            requires = &["trait_vtables"]
+            requires = &["trait_dispatch_rows"]
         ),
-        // Primitive→trait coercion boxes. Reads/extends `trait_vtables`,
+        // Primitive→trait coercion boxes. Reads/extends `trait_dispatch_rows`,
         // which clears and rebuilds the table, so this must run after.
         // No `AnalysesRun` bit — verified through the dispatch it emits.
         analysis!(
             "trait_box_synth",
             trait_box_synth::run,
-            requires = &["trait_vtables"]
+            requires = &["trait_dispatch_rows"]
         ),
         // Per-trait concrete-implementer tag set — codegen's `x is Trait`
-        // membership test. Reads the finalised `trait_vtables` keys, so it
+        // membership test. Reads the finalised `trait_dispatch_rows` keys, so it
         // must run after `trait_box_synth` (which extends the table with
         // value-type coercion boxes).
         analysis!(
@@ -352,7 +358,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             flips = trait_impl_closure
         ),
         // Per-class "may drop the `__type_id` RTTI header" set. Reads the
-        // finalised trait dispatch tables (`trait_vtables` implementers +
+        // finalised trait dispatch tables (`trait_dispatch_rows` implementers +
         // `trait_impl_closure` boxes) to keep every tag-read class, so it
         // must run after `trait_impl_closure`. Stores the negative set, so
         // an un-run pass keeps every header (safe default).
@@ -384,15 +390,15 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             intrinsic_lowering::run,
             flips = intrinsic_lowering
         ),
-        // Which functions are referenced indirectly (a `trait_vtables`
+        // Which functions are referenced indirectly (a `trait_dispatch_rows`
         // slot, a `spawn` thunk, or an `async` resume) — codegen keeps
         // these on `ccc` and stamps `fastcc` on every other internal
-        // free function. Reads the filled `trait_vtables` table, so it
+        // free function. Reads the filled `trait_dispatch_rows` table, so it
         // must run after it.
         analysis!(
             "address_taken",
             address_taken::run,
-            requires = &["trait_vtables"],
+            requires = &["trait_dispatch_rows"],
             flips = address_taken
         ),
         // Interprocedural parameter non-negativity — seeds each fully-visible
@@ -411,6 +417,24 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             "nonneg_params",
             nonneg_params::run,
             requires = &["range", "address_taken"]
+        ),
+        // Witness the truncation a container's own size accessor returns
+        // (`return self.len as i32`), which no interval can reach: the domain
+        // routes a field read to ⊤. The bound is the accessor's declared width —
+        // a container handing its size back as `i32` cannot hold more than
+        // `i32::MAX` elements without its accessor lying about its own field.
+        //
+        // Placed here for two reasons that between them leave one window: after
+        // `accessor_shape`, whose stamp is the whole premise, and after
+        // `nonneg_params`, which re-interprets bodies through `range` and whose
+        // `carry::narrowing_fit` writes the negative answer too — a witness
+        // stamped earlier would be cleared on a final binary. No `AnalysesRun`
+        // bit: it only ever adds a witness, so an un-run pass keeps the
+        // unflagged truncation (correct, just unfolded).
+        analysis!(
+            "length_narrowing",
+            length_narrowing::run,
+            requires = &["accessor_shape", "nonneg_params"]
         ),
         // Drop the `count < 0` guard of an array allocation whose count `range`
         // proved non-negative. `alloc_routing` owns the field but decides long
@@ -475,8 +499,8 @@ mod tests {
         "loop_shape",
         "alloc_routing",
         "loop_arena_scope",
-        "loop_unroll",
         "trip_count",
+        "loop_unroll",
         "len_source",
         "buf_count",
         "index_signedness",
@@ -499,7 +523,7 @@ mod tests {
         "load_abi_attrs",
         "inline_decision",
         "subclass_closure",
-        "trait_vtables",
+        "trait_dispatch_rows",
         "thread_locality",
         "trait_box_synth",
         "trait_impl_closure",
@@ -509,6 +533,7 @@ mod tests {
         "intrinsic_lowering",
         "address_taken",
         "nonneg_params",
+        "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
         "hash_key_usage",

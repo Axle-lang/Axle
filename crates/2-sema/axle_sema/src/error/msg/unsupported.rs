@@ -9,7 +9,7 @@
 //! compilation never reaches it. A few ride other checks that need a
 //! later analysis: the `spawn` codes (E0710-E0713) come from the
 //! concurrency checks, and E0709 (trait-typed field) from
-//! `hir_checks::trait_field_gate`, which needs the `trait_vtables`
+//! `hir_checks::trait_field_gate`, which needs the `trait_dispatch_rows`
 //! implementor surface. E0709 differs in kind: a trait-typed field *is*
 //! lowered by codegen (to an object pointer), just without the dropped
 //! ownership / value-box semantics — so it has no `*_LEAKED_PAST_SEMA`

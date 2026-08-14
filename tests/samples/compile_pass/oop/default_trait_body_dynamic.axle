@@ -3,7 +3,7 @@
 // (dynamic dispatch), not only on a concrete value. `Counter` defaults
 // `doubled()`; `C` provides `base()` but omits `doubled()`, so the default
 // is grafted. `run` takes a `Counter`, and `c.doubled()` selects the body by
-// the receiver's runtime type id — `trait_vtables` fills the omitted slot
+// the receiver's runtime type id — `trait_dispatch_rows` fills the omitted slot
 // with the grafted default, so this dispatches instead of hitting an empty
 // row (which previously ICE'd in codegen). 3*2+1 = 7.
 trait Counter {

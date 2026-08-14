@@ -340,7 +340,7 @@ reproduced with a minimal program through `axle build` + run):
   I could not build):** `hir_checks::trait_field_gate` rejects a trait field
   whose trait has a genuine **non-box class implementer** with **E0709**,
   telling a real implementer from a §5.11.5 box via `trait_box_rows.box_class`
-  (a `(trait, class)` `trait_vtables` key whose class is not a box). Run in
+  (a `(trait, class)` `trait_dispatch_rows` key whose class is not a box). Run in
   `run_value_trait_check` alongside E0605, gated off LSP/stdlib. Partition:
   zero-implementor field → E0605, class-implementer field → E0709,
   boxed-only-value field → **allowed** (so the escaping sample stays green —

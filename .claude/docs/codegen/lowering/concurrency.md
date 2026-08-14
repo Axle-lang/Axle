@@ -37,6 +37,24 @@ let t : Task<i32> = spawn computeFn(42, "hello");
 Before `axle_thread_spawn`, codegen emits a `Release` fence so the
 parent's pre-spawn writes are visible to the worker.
 
+### The three thunk bodies — `SpawnKind`
+
+`thunk::build_thunk` unpacks the args struct the same way for all three,
+then diverges on the stamped `SpawnKind` before the common
+`axle_spawn_args_free` + `ret` tail:
+
+| `SpawnKind` | Body |
+|---|---|
+| `Function(target)` | plain `call`, then `widen_call_result` |
+| `Constructor { ctor, struct_ty, class_id }` | `emit_ctor_alloc_call` (malloc + memset + ctor), then `widen_call_result` |
+| `AsyncCoroutine { resume, frame_type }` | `spawn` of an `async fn`: build and register the coroutine frame **on the worker thread** (`coro_create::build_coro_frame_and_register`, so the worker's own thread-local task table and reactor are the ones created here), then `axle_coro_await` it to completion. No `widen_value_to_i64` — `axle_coro_await` already returns the widened `i64`, so the `.join()` narrow round-trips against the same `T`. |
+
+`widen_call_result` boxes a composite result (`Tuple` / `User` / `Array`)
+through `axle_spawn_args_alloc`, guarded by an `axle_has_exception()` poll:
+with a throw pending the runtime discards the return value, so boxing would
+orphan the allocation — that path returns `i64 0` instead. A scalar or
+pointer goes straight through `widen_value_to_i64`.
+
 ## Async world — `CoroCreate` lowering (`coro_create.rs`)
 
 Calling an `async fn` runs nothing. Sema's `async_lowering` transform

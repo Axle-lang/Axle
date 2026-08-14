@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A one-byte element needs no checked multiply to size its buffer.
+//
+// `count * sizeof(T)` is emitted through `@llvm.umul.with.overflow.i64` so a
+// wrapping product cannot under-allocate. For `sizeof(T) == 1` there is no
+// product: the byte count *is* the element count, and it cannot overflow
+// whatever the count already holds. The intrinsic, its overflow bit and the
+// branch they feed are then all emitted for a step that does not exist — and
+// `-O0` runs no instcombine to notice afterwards.
+//
+// The count must not be a literal: a constant one folds the whole size
+// computation at compile time (`checked_mul`) and never reaches the intrinsic,
+// so the sample would prove nothing. It is accumulated in a loop, which leaves
+// codegen an SSA value.
+//
+// The `i64` buffer beside it is the control: its element is eight bytes, the
+// product is real, and its multiply must stay.
+
+fn main() : i32 {
+    let n : i64 = 0;
+    for (i of 0..48) {
+        n = n + 1;
+    }
+
+    let bytes : i8[] = malloc<i8>(n);
+    bytes[7] = 3 as i8;
+
+    let words : i64[] = malloc<i64>(n);
+    words[7] = 9;
+
+    let total : i64 = (bytes[7] as i64) + words[7];
+    free(bytes);
+    free(words);
+
+    if (total != 12) {
+        return 1;
+    }
+    return 0;
+}

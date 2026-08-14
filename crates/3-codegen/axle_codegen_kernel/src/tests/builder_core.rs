@@ -230,17 +230,19 @@ fn test_alloca_in_entry_inserts_before_the_existing_entry_code() {
 }
 
 #[test]
-fn test_alloca_in_entry_without_a_positioned_block_is_a_shape_error() {
+fn test_alloca_in_entry_without_a_positioned_block_refuses_the_call() {
     let ctx = Context::create();
     let builder = ctx.create_builder();
     let fb = FnBuilder::new(&ctx, &builder);
 
-    // No insert block means no function to find an entry in: a typed error,
-    // not the panic an `.unwrap()` on `insert_block()` would give.
+    // No insert block means no function to find an entry in. It is refused as
+    // an *illegal argument* rather than a shape violation: nothing was
+    // assembled, the call itself was wrong, and the distinction is what tells a
+    // reader to look at the caller instead of at the emitted module.
     assert!(matches!(
         fb.alloca_in_entry(ctx.i64_type(), "s"),
-        Err(IrError::Shape {
-            invariant: "alloca_in_entry: no block is positioned",
+        Err(IrError::IllegalArgument {
+            what: "alloca_in_entry: no block is positioned",
             ..
         })
     ));

@@ -12,8 +12,8 @@ use crate::hir_codegen::slot::{LocalSlot, ParamSlot};
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{LocalId, ParamId};
-use inkwell::types::StructType;
-use inkwell::values::PointerValue;
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::values::{IntValue, PointerValue};
 
 /// The coroutine frame is `async_lowering`'s sole parameter, minted as
 /// `ParamId(0)` (`FRAME_PARAM`); the resume signature is `i64 resume(frame*)`.
@@ -92,6 +92,56 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn abi_layout(&self) -> axle_codegen_kernel::AbiLayout {
         let dl = self.mcg.module.get_data_layout();
         axle_codegen_kernel::AbiLayout::from_data_layout(&dl.as_str().to_string_lossy())
+    }
+
+    /// `sizeof(st)` as an `i64` **literal**, for the allocators that take a
+    /// byte count.
+    ///
+    /// inkwell's `StructType::size_of()` answers with a constant
+    /// *expression* — `ptrtoint (ptr getelementptr (%T, ptr null, i32 1) to
+    /// i64)` — which is a correct value and a poor operand. It survives
+    /// verbatim wherever no constant-folding pass runs (the `-O0` pipeline is
+    /// canonicalization only), and, worse, it answers `None` to
+    /// `get_zero_extended_constant()`, so every consumer that gates on a
+    /// known count silently declines: `emit_libc_malloc`'s
+    /// `dereferenceable_or_null(N)` is attached for an array allocation and
+    /// dropped for a struct one, purely because of how the same number was
+    /// spelled. [`AbiLayout::abi_size`] is `getTypeAllocSize`, exactly what
+    /// that expression evaluates to, so this is a change of spelling and not
+    /// of value.
+    ///
+    /// `size_of()` still runs, as the *sizedness* check: it is the one thing
+    /// it answers that the layout oracle does not, and querying the size of
+    /// an opaque type is not a question `TargetData` may be asked.
+    pub(in crate::hir_codegen) fn struct_alloc_size_i64(
+        &self,
+        st: StructType<'ctx>,
+    ) -> Result<IntValue<'ctx>, CodegenError> {
+        self.type_alloc_size_i64(st.as_basic_type_enum())
+            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))
+    }
+
+    /// `getTypeAllocSize(ty)` as an `i64` literal, or `None` when `ty` is
+    /// unsized. The primitive [`Self::struct_alloc_size_i64`] adds its typed
+    /// error to.
+    ///
+    /// Also the answer where the size is a *factor* of a byte count rather
+    /// than the whole of it — an array's element storage type. A symbolic
+    /// operand costs the same there as it does alone: a runtime
+    /// `count * sizeof(elem)` is a genuine `mul` either way, but with a
+    /// constant-expression factor the product answers `None` to
+    /// `get_zero_extended_constant()`, so the overflow check and the
+    /// `dereferenceable_or_null` that read it both decline for a composite
+    /// element and attach for a scalar one — a difference in the element type,
+    /// not in what is known about the allocation.
+    pub(in crate::hir_codegen) fn type_alloc_size_i64(
+        &self,
+        ty: BasicTypeEnum<'ctx>,
+    ) -> Option<IntValue<'ctx>> {
+        // `size_of()` is the sizedness question; the oracle answers the value.
+        ty.size_of()?;
+        let bytes = self.abi_layout().abi_size(&ty);
+        Some(self.context.i64_type().const_int(bytes, false))
     }
 
     /// Resolve the LLVM struct layout registered for `id` during

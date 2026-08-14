@@ -174,24 +174,6 @@ fn __rotl64(x : i64, n : i64) : i64 {
     return (x << n) | (x >>> (64 - n));
 }
 
-/**
- * The little-endian 64-bit word at byte offset `off`. The caller
- * guarantees `off + 8 <= byteLength(s)`.
- *
- * @param s     source string
- * @param off   byte offset of the word's first byte
- */
-fn __leWord64(s : string, off : i64) : i64 {
-    let w : i64 = 0;
-    let j : i64 = 0;
-    while (j < 8) {
-        let b : i64 = (__string_byte_at(s, off + j) as i64) & 255;
-        w = w | (b << (j * 8));
-        j = j + 1;
-    }
-    return w;
-}
-
 // ─── Seeded backend — HashDoS-safe table hashing ──────────────
 
 /**
@@ -233,23 +215,43 @@ fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
     let length : i64 = __string_byte_len(s);
     let state : SipState = new SipState(k0, k1);
 
-    // Whole 64-bit blocks, little-endian.
+    // Whole 64-bit blocks, one load each. `i < blocks` gives
+    // `i * 8 + 8 <= length`, which is `__string_word_at`'s obligation.
     let blocks : i64 = length / 8;
     let i : i64 = 0;
     while (i < blocks) {
-        state.absorb(__leWord64(s, i * 8));
+        state.absorb(__string_word_at(s, i * 8));
         i = i + 1;
     }
 
     // The tail word carries the message length in its top byte, so two
-    // messages differing only by trailing zero bytes cannot collide.
+    // messages differing only by trailing zero bytes cannot collide. The
+    // remaining bytes sit below it: at most 7, so they never reach byte 7.
     let done : i64 = blocks * 8;
+    let rem : i64 = length - done;
     let b : i64 = (length & 255) << 56;
-    let j : i64 = 0;
-    while (done + j < length) {
-        let byte : i64 = (__string_byte_at(s, done + j) as i64) & 255;
-        b = b | (byte << (j * 8));
-        j = j + 1;
+    if (rem > 0) {
+        if (length >= 8) {
+            // One overlapping load instead of up to 7 byte loads: the word at
+            // `length - 8` ends on the message's last byte, so shifting the
+            // leading `8 - rem` bytes out leaves exactly the tail, zero-filled
+            // above. The shift must be logical — an arithmetic one would smear
+            // the sign bit of the overlapped word across the high bytes. `rem`
+            // is in `1..7` here, so the shift amount stays under 64.
+            b = b | (__string_word_at(s, length - 8) >>> ((8 - rem) * 8));
+        } else {
+            // A message shorter than one word has nothing to overlap with,
+            // so its bytes are read one at a time. At most 7 iterations:
+            // vectorising that is a variable vector shift plus a horizontal OR
+            // reduction to assemble seven bytes, which LLVM will do unasked.
+            let j : i64 = 0;
+            @vectorize(disable)
+            while (j < rem) {
+                let byte : i64 = (__string_byte_at(s, j) as i64) & 255;
+                b = b | (byte << (j * 8));
+                j = j + 1;
+            }
+        }
     }
     state.absorb(b);
 

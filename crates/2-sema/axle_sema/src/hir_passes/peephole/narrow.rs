@@ -324,6 +324,7 @@ mod tests {
                 to,
                 kind,
                 signedness,
+                narrowing_fit: Default::default(),
             }),
         )
     }

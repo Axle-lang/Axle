@@ -102,6 +102,25 @@ pub(super) fn close_quotients(d: &mut Dbc, quotients: &[(u32, u32, i128)]) {
     }
 }
 
+/// Materialise the floor a minimum proves — `target = a < b ? a : b` is `>= 0`
+/// when **both** operands are — but only where the current state proves both.
+/// One non-negative operand is not enough: the minimum is the *other* one
+/// whenever that one is smaller, so a single floor would be a claim about a
+/// value the selection may never take. Mirrors [`close_masks`] and
+/// [`close_quotients`] — it adds nothing unless the premise holds.
+///
+/// The matching upper edges are unconditional, so the CFG builder pushes them
+/// straight onto the node's assume set from the same recognition
+/// (`decompose::selection_operands`); this is the half that needs the solved
+/// state, which is why the rule is split across the two modules.
+pub(super) fn close_selections(d: &mut Dbc, selections: &[(u32, u32, u32)]) {
+    for &(target, a, b) in selections {
+        if query_diff(d, 0, a, MAX_HOPS) <= 0 && query_diff(d, 0, b, MAX_HOPS) <= 0 {
+            tighten(d, DiffKey::new(0, target), 0); // 0 − target ≤ 0  (target ≥ 0)
+        }
+    }
+}
+
 /// Apply the kernel's affine-scaling transfer to each recognised
 /// `target = base * k + c` — the upward mirror of [`close_quotients`], and what
 /// carries the sift-**child** index `l = 2 * i + 1` the way the quotient rule

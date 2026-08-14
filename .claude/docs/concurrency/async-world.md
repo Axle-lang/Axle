@@ -1,34 +1,46 @@
 # Async world — `async fn` / `Future<T>`
 
 Calling an `async fn` runs nothing. It registers a coroutine state machine
-in the task table and returns a `Future<T>` handle. `await f` enters the
-cooperative **event loop** on the calling thread: every registered machine
-advances round-robin, each running to its next suspension point, so N
-coroutines interleave on ONE thread.
+in **this thread's** task table and returns a `Future<T>` handle. `await f`
+enters the cooperative **event loop** of the awaiting thread: every machine
+registered there advances round-robin, each running to its next suspension
+point, so N coroutines interleave on that one thread. Another OS thread runs
+its own independent loop over its own table and reactor — see
+[`README.md`](README.md) §"Execution model".
+
+A suspension point does not have to be another coroutine. The `__pend`
+slot holds whatever handle the `await` names, and the `AwaitRuntime` stamp
+on the re-entry `HirAwait` says how to consume it: `Future<T>` →
+`axle_coro_await` (`AwaitRuntime::Coro`), `Task<T>` → `axle_thread_await`
+(`AwaitRuntime::Thread`). So an `async fn` may `spawn` a thread and
+`.join()` it across a suspension (`async_joins_task.axle`).
 
 ---
 
 ## Accept-loop idiom: awaited recursion (and its frame cost)
 
-`async_check`'s E0721 rejects `await` inside any structured loop, so the
-literal canonical server shape —
-`while (true) { let c = await listener.acceptAsync(); }` — does not
-compile. The idiom the shipped samples use instead is **awaited
-recursion**: an `async fn` that awaits one accept, handles it, then
-awaits a recursive call to itself for the next connection (`preregister_signatures`
-types the recursive/forward call as `Future<T>` up front — see
-[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
-§"IO as futures" — so this is the documented "await-server-by-recursion"
-pattern, not an incidental workaround).
+`async_check`'s E0721 rejects `await` inside a structured loop **in an
+`async fn` body** (the gate is scoped by `in_async_body: f.is_async`), so
+the literal canonical server shape —
+`while (true) { let c = await listener.acceptAsync(); }` — does not compile
+inside an `async fn`. In an ordinary function it does: `main` may loop over
+an array of futures and `await` each one, as `async_four_worlds.axle` does
+twice.
 
-This is the only accept-loop idiom available today. Each recursion level's
-frame stays live until its own recursive call resolves, so an unbounded
-server (no base case, ever-running, the real "forever" case) accumulates
-one live frame per historical connection for the process lifetime — a real
-resource-growth concern for a long-running service, not just a style
-preference. It is unverified at scale: no long-running `compile_pass`
-sample exists, only a bounded `n = 50` load test
-(`tests/samples/compile_pass/concurrency/async_many_clients_one_thread.axle`).
+The idiom the shipped async servers use is **awaited recursion**: an
+`async fn` that awaits one accept, handles it, then awaits a recursive call
+to itself for the next connection (`preregister_signatures` types the
+recursive/forward call as `Future<T>` up front — see
+[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+§"IO as futures").
+
+Each recursion level's frame stays live until its own recursive call
+resolves, so an unbounded server (no base case, ever-running, the real
+"forever" case) accumulates one live frame per connection it has served,
+for the process lifetime — a real resource-growth concern for a long-running
+service, not just a style preference. It is unverified at scale: no
+long-running `compile_pass` sample exists, only a bounded `n = 50` load
+test (`tests/samples/compile_pass/concurrency/async_many_clients_one_thread.axle`).
 
 ---
 
@@ -50,32 +62,52 @@ becomes roughly:
 fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
     while (true) {
         if (__frame.__state == 0) {
-            __frame.__pend_0 = partA(__frame.x);      // register the inner future
-            __frame.__state = 1; return 0             // suspend
+            __frame.__pend_0 = partA(__frame.x);     // register the inner future
+            __frame.__state = 1;
+            return;                                  // suspend
         } else if (__frame.__state == 1) {
-            if !isDone(__frame.__pend_0) { return 0 } // re-entry guard
-            let r = await __frame.__pend_0;
-            __frame.__state = DONE; return widen(r + "!")
+            if (!isDone(__frame.__pend_0)) { return; }   // re-entry guard
+            __frame.__aw0 = await __frame.__pend_0;
+            __frame.__state = DONE;
+            return __frame.__aw0 + "!";
         }
     }
 }
 ```
 
 Key invariants:
-- `__state` lives at word 0 of the heap frame (field index 0).
-- Params and frame-resident locals follow at fields 1..N.
-- A suspension `return 0` signals "not done yet" to the scheduler.
-- A final `return widened_result` with `__state = DONE` signals completion.
+- `__state` lives at word 0 of the heap frame
+  (`axle_hir::naming::ASYNC_STATE_FIELD_INDEX == 0`).
+- Params and frame-resident locals follow at fields 1..N; one `__pend_k`
+  per await site is appended as the segmenter discovers them.
+- The state constants are `axle_common::abi::ASYNC_STATE_START == 0` and
+  `ASYNC_STATE_DONE == -1`; suspension states are the arm indices between.
+- Every yield the machine emits is a **bare `return;`**
+  (`HirStmtKind::Return(None)`) — the suspend, the re-entry guard's early
+  yield, the fall-off terminator and the dispatch fallback are the same
+  node. The resume function's `effective_return_type` is `I64`, so codegen
+  turns that bare return into the `0` the scheduler reads as "not done".
+- A final `return <expr>` with `__state = DONE` signals completion; the
+  value is widened to `i64` by the same convention the spawn thunk uses.
 
-Five sub-modules: `normalize` (hoist every `await` into its own
-`let __awN = await …;` statement — the segmenter's single suspension
-shape), `frame` (synthesise the `__AsyncFrame$f` struct: `__state` at
-field 0, params, hoisted locals, then one `__pend_k` per await site),
-`rewrite` (`RefRewriter` — every `Local` / `Param` becomes a
-frame-field access, every `Return` is prefixed with the
-`__state = DONE` store), `segments` (split the statement stream at the
-await sites and assemble the `while(true)` dispatch machine), `mod`
-(orchestrate).
+Five sub-modules plus `mod` (orchestrate): `normalize` (hoist every `await`
+into its own `let __awN = await …;` statement — the segmenter's single
+suspension shape), `frame` (synthesise the `__AsyncFrame$f` struct:
+`__state` at field 0, params, hoisted locals, then one `__pend_k` per await
+site), `rewrite` (`RefRewriter` — every `Local` / `Param` becomes a
+frame-field access, every `Return` is prefixed with the `__state = DONE`
+store; `rewrite_unwind_cleanups` re-points the snapshotted cleanup
+statements at the frame fields), `extract` (the pure statement analysis that
+recognises the suspension shape and mints the `return;` terminators),
+`segments` (split the statement stream at the await sites and assemble the
+`while(true) { if (__state == k) … }` dispatch machine, including the join
+arms an `if` with awaits in its branches needs).
+
+A segmenter / frame-builder drift (an unappendable pend slot, an await
+handle that is neither `Future` nor `Task`, an empty transition target) is
+reported as a typed E0001 `pass_schedule_invalid` diagnostic and takes a
+well-formed degenerate path, so the program is rejected before codegen
+rather than miscompiled.
 
 See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 
@@ -100,7 +132,7 @@ See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ---
 
-## Runtime — event loop (`axle_runtime::concurrency::coro/`)
+## Runtime — event loop (`axle_runtime::coro`, files under `src/concurrency/coro/`)
 
 Split into six sub-modules:
 
@@ -115,12 +147,18 @@ Split into six sub-modules:
 
 The event loop is driven from `axle_coro_await` (`coro/consume.rs`), which
 alternates two engines until the awaited handle resolves:
-1. `coro_round::run_one_round` drains the runnable coroutines from the
-   `TaskTable` and resumes each (the coroutine resume engine).
-2. `coro_scheduler.rs` owns the IO reactor and park: it attempts all pending
-   IO futures (non-blocking syscall round via `advance_io_round`) and, if
-   nothing progressed, parks to the nearest timer deadline via `poll_fds` —
-   `WSAPoll` (Windows) or `poll(2)` (Unix) — watching all pending IO fds.
+1. `coro_round::run_one_round` drains the runnable coroutines from this
+   thread's `TaskTable` and resumes each (the coroutine resume engine).
+2. `coro_scheduler.rs` owns the IO reactor step and the park:
+   `advance_io_round` settles the handles the OS event queue already
+   reported ready, and when a whole round makes no progress `park_idle` /
+   `park_idle_until` block — on `io_poller::wait_ready` when any fd is
+   armed, otherwise on the offload completion notify or a plain sleep —
+   capped by the nearest timer deadline and by `MAX_PARK` (50 ms).
+
+The reactor is `io_poller`, one persistent `Poller` from the `polling`
+crate per thread (epoll / kqueue / event ports / IOCP behind one API); there
+is no hand-rolled per-OS `poll(2)` / `WSAPoll` path.
 
 ### Frame teardown
 

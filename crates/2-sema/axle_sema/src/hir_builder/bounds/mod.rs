@@ -172,16 +172,24 @@ pub(crate) fn check_index_access(
         _ => r,
     };
     match (r.lo, r.hi, static_len) {
-        (Some(lo), _, _) if lo < 0 => {
+        // Rejected only when **every** value is negative: `[lo, hi)` is entirely
+        // below zero exactly when `hi <= 0`. A range that merely *reaches* below
+        // zero (a signed `i % 32` is `[-31, 31]`, a mixed-sign product spans both
+        // ways) describes an index that may well be valid, and refusing it would
+        // reject a running program; that is what the runtime guard is for.
+        //
+        // Reading `lo < 0` instead — "may be negative" — was safe only while the
+        // domain rarely produced a spanning range, which is a property of how
+        // weak the inference was rather than of what the diagnostic means.
+        (_, Some(hi), _) if hi <= 0 => {
             errors.push(SemanticError::index_negative(span));
             facts(BoundsCheckPolicy::Checked)
         }
         // Out of bounds when the (exclusive) top `hi` exceeds the length.
-        // Tested in the unsigned domain — `hi` is already `>= 0` here (a
-        // negative `lo < hi` is caught above, an empty range collapsed to
-        // unknown), so `hi as u64` is exact and a length past `i64::MAX`
-        // can't wrap `n as i64` negative into a false positive. A separate
-        // `lo >= n` term is redundant: `lo < hi <= n` already implies
+        // Tested in the unsigned domain — `hi > 0` here, because the arm above
+        // catches every `hi <= 0` — so `hi as u64` is exact and a length past
+        // `i64::MAX` cannot wrap `n as i64` negative into a false positive. A
+        // separate `lo >= n` term is redundant: `lo < hi <= n` already implies
         // `lo < n`.
         (Some(lo), Some(hi), Some(n)) if (hi as u64) > n => {
             errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));

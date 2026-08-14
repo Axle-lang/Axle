@@ -25,12 +25,24 @@ post-call poll, and the constructor's exception would be swallowed. A
 stdlib handle class' missing `ctor_of` (its synthesised `throws`-free
 `_new`) is not a taint; a genuine unresolved ctor stays conservative.
 
-A `HirCallTarget::Lambda` or `Import` target taints the calling function
-**conservatively** (`may_throw = true`): a lambda body is opaque to this
-positional scan and an import is an unresolved cross-module callee, so the
-concrete throws-behaviour is unknown here. Assuming it non-throwing would let
-the caller skip its post-call unwind poll and swallow an exception, so the
-unknown cases err toward tainting.
+A `HirCallTarget::Lambda`, `Import` or `Indirect` target taints the calling
+function **conservatively** (`may_throw = true`): a lambda body is opaque to
+this positional scan, an import is an unresolved cross-module callee, and Axle
+has no points-to analysis over function values — so the concrete
+throws-behaviour is unknown here. Assuming it non-throwing would let the caller
+skip its post-call unwind poll and swallow an exception, so the unknown cases
+err toward tainting.
+
+A `HirCallTarget::TraitMethod` is **not** among them. The set of bodies such a
+call can reach is closed: codegen emits a `switch` over exactly the
+`trait_dispatch_rows` entries for that trait, keyed on the receiver's
+`__type_id`, whose default arm aborts — a receiver outside the set runs no body
+at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
+call edge, and the fixpoint joins them. Tainting instead would mark every
+function containing a virtual call as throwing, and its callers with it. The
+rows are not filled at this pass's position in the schedule, so it derives its
+own copy from the same pure `trait_dispatch_rows::build_table` — one copy of
+the resolution, so the two cannot disagree about which bodies are reachable.
 
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
@@ -130,7 +142,7 @@ both of which the fixpoint closes:
   `willreturn` deletes it and falls through to `unreachable`.
 
 A call whose target does not resolve to a **user** function is opaque — a
-native/FFI declaration, a vtable or indirect target, a builtin, or a
+native/FFI declaration, a trait-dispatched or indirect target, a builtin, or a
 `new Foo()` constructor edge — and denies both proofs. This mirrors the
 rule LLVM applies when inferring `willreturn` itself. Compiler-inserted
 destructor edges are not modelled, so an infinite loop in a `__dtor`

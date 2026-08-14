@@ -298,18 +298,20 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     };
     let size_v = match static_elem_size {
         Some(sz) => i64_ty.const_int(sz, false),
-        // Composite / user element type: no static byte size, so the
-        // width comes from the LLVM storage type. Reaching here means
-        // the count was a runtime value (the static path handles
-        // const-count sized arrays), so the `mul` below is a genuine
-        // instruction even with the symbolic `size_of()` operand — no
-        // const-expr in the bitcode.
-        None => cg
-            .mcg
-            .type_mapper
-            .array_elem_storage_type(elem)?
-            .size_of()
-            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
+        // Composite / user element type: no static byte size in the HIR view,
+        // so the width comes from the LLVM storage type — as a literal, read
+        // off the layout oracle. The `mul` below is a genuine instruction
+        // either way (the count is a runtime value here), but a
+        // constant-*expression* factor makes the product unreadable to
+        // `get_zero_extended_constant`, so the overflow check and the
+        // `dereferenceable_or_null` both decline for a composite element and
+        // attach for a scalar one — a difference in the element type, not in
+        // what is known about the allocation.
+        None => {
+            let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+            cg.type_alloc_size_i64(storage)
+                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+        }
     };
     let total_bytes =
         crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;
@@ -360,18 +362,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// bytes through [`Self::emit_libc_malloc`]. The `new T()` and
     /// spawn-thunk constructor paths share this so neither re-derives
     /// the struct size nor diverges on the `malloc` signature.
+    ///
+    /// The size is a literal ([`ProgramCodegen::struct_alloc_size_i64`]),
+    /// which is what lets `emit_libc_malloc` read a count off it and attach
+    /// `dereferenceable_or_null(N)` — the same attribute the array path
+    /// already earns from its folded byte total.
     pub(in crate::hir_codegen) fn emit_struct_malloc(
         &mut self,
         st: StructType<'ctx>,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let size = st
-            .size_of()
-            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
-        let size_i64 = self.ir().int_z_extend_or_bit_cast(
-            size,
-            self.context.i64_type(),
-            labels::LL_ALLOC_SIZE,
-        )?;
+        let size_i64 = self.struct_alloc_size_i64(st)?;
         // A whole struct, not an array element: no element width applies,
         // so the allocation claims only the alignment every allocator
         // guarantees and lets LLVM widen from the provenance.

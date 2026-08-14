@@ -1,7 +1,7 @@
 //! RTTI layout analysis — which classes may **drop** their `__type_id`
 //! header slot.
 //!
-//! Entry: a whole [`HirProgram`] after `trait_vtables` / `trait_box_synth`
+//! Entry: a whole [`HirProgram`] after `trait_dispatch_rows` / `trait_box_synth`
 //! / `trait_impl_closure` have finalised the dispatch tables. Exit:
 //! [`HirProgram::tagless_classes`] — the set of class `TypeId`s codegen
 //! may lay out with **no** RTTI header — and the same verdict stated on each
@@ -29,7 +29,7 @@
 //! * it has a base (upcast-able) or is itself a base (a base-typed
 //!   reference can hold it);
 //! * it implements a trait, or appears as a trait implementer / value box
-//!   in `trait_vtables` / `trait_impl_closure` (trait dispatch reads its
+//!   in `trait_dispatch_rows` / `trait_impl_closure` (trait dispatch reads its
 //!   tag);
 //! * it is the static receiver class of some `TypeCheck`, or the target
 //!   `against` of one (defensive — an `is` that typechecks already forces
@@ -124,7 +124,7 @@ fn collect_polymorphic(program: &HirProgram) -> HashSet<TypeId> {
     // implementer's `TypeId`; every implementer (class or synthesised
     // value box) therefore needs its tag. Reading the finalised tables
     // rather than re-deriving the sets (CONV-001).
-    for (trait_id, class_id) in program.trait_vtables.keys() {
+    for (trait_id, class_id) in program.trait_dispatch_rows.keys() {
         needs.insert(*trait_id);
         needs.insert(*class_id);
     }

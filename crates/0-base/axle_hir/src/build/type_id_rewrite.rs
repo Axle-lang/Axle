@@ -1195,6 +1195,7 @@ mod tests {
                 to: HirType::User(tid(3)),
                 kind: crate::ops::CastKind::Reinterpret,
                 signedness: Default::default(),
+                narrowing_fit: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

@@ -144,21 +144,6 @@ impl Interval {
         }
     }
 
-    /// `self & mask` for a **constant** `mask`. A non-negative mask bounds the
-    /// result to `[0, mask]` (every set bit is within `mask`), the exact fact a
-    /// power-of-two-sized hash table's `slot = h & (cap-1)` relies on. A
-    /// negative mask is not bounded this way → ⊤.
-    pub fn and_mask(self, mask: i128) -> Interval {
-        if self.is_empty() {
-            return Interval::Empty;
-        }
-        if mask >= 0 {
-            Interval::range(0, mask)
-        } else {
-            Interval::top()
-        }
-    }
-
     /// `self % c` for a **constant non-zero** `c`. When the dividend is proven
     /// non-negative the result is `[0, |c|-1]`; otherwise the signed remainder
     /// spans `[-(|c|-1), |c|-1]`. `c == 0` yields ⊤ (the caller keeps the guard).
@@ -211,103 +196,38 @@ impl Interval {
         }
     }
 
-    /// `self << shift` for a **constant** `shift` in `[0, 127]`, saturating.
-    /// Equivalent to `self * 2^shift`.
-    pub fn shl_const(self, shift: u32) -> Interval {
-        if shift >= 127 {
-            // Beyond i128 precision — only 0 stays 0; be conservative.
-            return match self {
-                Interval::Range { lo: 0, hi: 0 } => Interval::constant(0),
-                Interval::Empty => Interval::Empty,
-                _ => Interval::top(),
-            };
-        }
-        let factor = 1i128 << shift;
-        self.mul(Interval::constant(factor))
-    }
-
-    /// `self / other` — truncated (toward-zero) integer division. Conservative:
-    /// truncated division by any non-zero `y` never grows magnitude
-    /// (`|x / y| <= |x|`), so the dividend's own magnitude bounds the quotient;
-    /// when the divisor keeps one definite sign the quotient's sign is pinned
-    /// too, and a straddling operand widens to `[-mag, mag]`. A zero in the
-    /// divisor is the caller's `div_guard` responsibility (it is simply absent
-    /// from the value set here), and the `INT_MIN / -1` overflow cannot arise in
-    /// the i128 endpoint arithmetic (every finite value's magnitude fits with
-    /// headroom — the sentinel-aware [`mag_bound`] never bare-negates).
+    /// `self / other` — truncated (toward-zero) integer division.
+    ///
+    /// Exact on the endpoints whenever the divisor excludes zero and every
+    /// endpoint is finite: the real quotient over a box whose divisor keeps one
+    /// sign attains its extremes at the corners, and truncation is monotone
+    /// non-decreasing, so `min`/`max` of the four corner quotients *is* the
+    /// quotient's range. `[100, 200] / [4, 4]` is `[25, 50]`, not `[0, 200]`.
+    ///
+    /// The magnitude bound is the fallback, not the answer: truncated division
+    /// by any non-zero `y` never grows magnitude (`|x / y| <= |x|`), so the
+    /// dividend's own magnitude bounds the quotient, with the sign pinned
+    /// wherever both operands keep one. That is what an infinite endpoint or a
+    /// divisor straddling zero falls back to — the direction that loses
+    /// precision, never soundness.
+    ///
+    /// A zero divisor **traps**, so no value it would have produced is in the
+    /// result set: [`peel_zero_divisor`] removes it before either bound is
+    /// computed, which is what lets `[0, 100] / [0, 5]` stay non-negative
+    /// instead of widening to `[-100, 100]` on a divisor that is only *possibly*
+    /// zero. Discharging the trap is the caller's `div_guard` business; ignoring
+    /// it here would be the same claim made twice, inconsistently.
+    ///
+    /// The `INT_MIN / -1` overflow cannot arise in the i128 endpoint arithmetic:
+    /// every finite value of a source-level integer type divides with headroom,
+    /// and the sentinel-aware [`mag_bound`] never bare-negates.
     #[allow(clippy::should_implement_trait)]
     pub fn div(self, other: Interval) -> Interval {
-        match (self, other) {
+        match (self, peel_zero_divisor(other)) {
             (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
             (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
-                let m = mag_bound(a, b);
-                let dividend_nonneg = a >= 0;
-                let dividend_nonpos = b <= 0;
-                let divisor_pos = c >= 1;
-                let divisor_neg = d <= -1;
-                match (dividend_nonneg, dividend_nonpos, divisor_pos, divisor_neg) {
-                    // Matching signs (nonneg/pos, nonpos/neg) ⇒ nonneg quotient.
-                    (true, _, true, _) | (_, true, _, true) => Interval::range(0, m),
-                    // Opposing signs ⇒ nonpos quotient.
-                    (true, _, _, true) | (_, true, true, _) => Interval::range(sat_neg(m), 0),
-                    // Either operand straddles zero ⇒ the sign is undetermined.
-                    _ => Interval::range(sat_neg(m), m),
-                }
+                div_corners(a, b, c, d).unwrap_or_else(|| div_by_magnitude(a, b, c, d))
             }
-        }
-    }
-
-    /// `self >> shift` — arithmetic (sign-propagating) right shift, i.e. floor
-    /// division by `2^shift`. Floor is monotone increasing and dividing by a
-    /// positive power of two is monotone in the dividend, so the transfer is
-    /// exact on the endpoints: `[lo >> shift, hi >> shift]`.
-    #[allow(clippy::should_implement_trait)]
-    pub fn shr(self, shift: u32) -> Interval {
-        match self {
-            Interval::Empty => Interval::Empty,
-            Interval::Range { lo, hi } => Interval::range(sat_shr(lo, shift), sat_shr(hi, shift)),
-        }
-    }
-
-    /// `self | mask` for a **constant** `mask`. A non-negative dividend OR'd with
-    /// a non-negative mask stays in `[max(lo, mask), all-ones]`: every result
-    /// carries `mask`'s bits (so `>= mask`) and each original bit (so `>= lo`),
-    /// and sets no bit above the top bit of `hi | mask`. A sign bit on either
-    /// side makes the two's-complement OR span ⊤.
-    pub fn bitor_mask(self, mask: i128) -> Interval {
-        match self {
-            Interval::Empty => Interval::Empty,
-            Interval::Range { lo, hi } if lo >= 0 && (0..POS_INF).contains(&mask) => {
-                let hi_bound = if hi == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(hi | mask)
-                };
-                Interval::range(lo.max(mask), hi_bound)
-            }
-            _ => Interval::top(),
-        }
-    }
-
-    /// `self ^ other` — conservative. Two non-negative operands XOR to a
-    /// non-negative result no wider in bits than either, so it lands in
-    /// `[0, all-ones]` over the top bit of `self.hi | other.hi`. A sign bit on
-    /// either operand spans ⊤.
-    #[allow(clippy::should_implement_trait)]
-    pub fn bitxor(self, other: Interval) -> Interval {
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d })
-                if a >= 0 && c >= 0 =>
-            {
-                let hi = if b == POS_INF || d == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(b | d)
-                };
-                Interval::range(0, hi)
-            }
-            _ => Interval::top(),
         }
     }
 
@@ -326,4 +246,65 @@ impl Interval {
             }
         }
     }
+}
+
+/// Drop the trapping `0` from a divisor's value set. A division by zero produces
+/// no value, so a divisor of `[0, d]` bounds the quotient exactly as `[1, d]`
+/// does; `[0, 0]` produces nothing at all (⊥). A divisor straddling zero keeps
+/// its shape — the remaining set is not contiguous, and an interval that
+/// pretended otherwise would claim a sign neither half has.
+fn peel_zero_divisor(divisor: Interval) -> Interval {
+    match divisor {
+        Interval::Range { lo: 0, hi: 0 } => Interval::Empty,
+        Interval::Range { lo: 0, hi } => Interval::range(1, hi),
+        Interval::Range { lo, hi: 0 } => Interval::range(lo, -1),
+        other => other,
+    }
+}
+
+/// The exact quotient range from the four corner quotients, or `None` when the
+/// box does not admit one: an infinite endpoint (no corner to divide) or a
+/// divisor that includes zero (the quotient is undefined for a member of the
+/// box, so no bound over it is meaningful).
+///
+/// `c >= 1` or `d <= -1` is exactly "the divisor excludes zero", and it is also
+/// what makes every corner divisor non-zero — the two divisions below cannot
+/// trap.
+fn div_corners(a: i128, b: i128, c: i128, d: i128) -> Option<Interval> {
+    if [a, b, c, d].iter().any(|v| !is_finite(*v)) {
+        return None;
+    }
+    if !(c >= 1 || d <= -1) {
+        return None;
+    }
+    let qs = [a / c, a / d, b / c, b / d];
+    let lo = qs.iter().copied().min()?;
+    let hi = qs.iter().copied().max()?;
+    Some(Interval::range(lo, hi))
+}
+
+/// The magnitude fallback: `|x / y| <= |x|` for any non-zero `y`, with the sign
+/// pinned wherever both operands keep one. Reached only for an infinite endpoint
+/// or a divisor straddling zero — [`peel_zero_divisor`] has already run, so a
+/// divisor that merely *touched* zero arrives here with a definite sign.
+fn div_by_magnitude(a: i128, b: i128, c: i128, d: i128) -> Interval {
+    let m = mag_bound(a, b);
+    let dividend_nonneg = a >= 0;
+    let dividend_nonpos = b <= 0;
+    let divisor_pos = c >= 1;
+    let divisor_neg = d <= -1;
+    match (dividend_nonneg, dividend_nonpos, divisor_pos, divisor_neg) {
+        // Matching signs (nonneg/pos, nonpos/neg) ⇒ nonneg quotient.
+        (true, _, true, _) | (_, true, _, true) => Interval::range(0, m),
+        // Opposing signs ⇒ nonpos quotient.
+        (true, _, _, true) | (_, true, true, _) => Interval::range(sat_neg(m), 0),
+        // Either operand straddles zero ⇒ the sign is undetermined.
+        _ => Interval::range(sat_neg(m), m),
+    }
+}
+
+/// Neither ∓∞ sentinel — the precondition every endpoint arithmetic here needs
+/// before it may divide.
+fn is_finite(v: i128) -> bool {
+    v != NEG_INF && v != POS_INF
 }

@@ -84,7 +84,7 @@ pub(super) fn verify(
 /// When a class argument provides a real body for *every* contract method of
 /// `bound` (`class_provides_all_trait_methods`) but never wrote
 /// `implements Bound`, record the implicit `implements` so
-/// `hir_analyses::trait_vtables` builds a complete `(bound, class)` dispatch
+/// `hir_analyses::trait_dispatch_rows` builds a complete `(bound, class)` dispatch
 /// row for it. Without this a bounded call lowered to
 /// `HirCallTarget::TraitMethod` reaches codegen with no row for the receiver's
 /// `__type_id` and aborts at the dispatch's default arm.

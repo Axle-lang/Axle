@@ -44,10 +44,12 @@
 //! predicate implications, never re-walking a body (which would be
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
+use crate::hir_analyses::trait_dispatch_rows::build_table;
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -102,10 +104,25 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
     let stdlib_handle_classes = &program.stdlib_handle_classes;
+    // The dispatch rows, as a value. `program.trait_dispatch_rows` is not
+    // filled until its own pass, far later in the schedule, so the table is
+    // derived here from the same pure builder rather than read — see
+    // `trait_dispatch_rows::build_table` for why it must be that builder and
+    // not a second copy of the resolution.
+    //
+    // Re-keyed by trait: the table is keyed `(trait, class)`, so answering
+    // "every body this trait's slot `i` can reach" from it means a full scan,
+    // once per trait call site in the program. The scan is done once here.
+    let mut rows_by_trait: HashMap<TypeId, Vec<&Vec<FunctionId>>> = HashMap::new();
+    let table = build_table(program);
+    for ((trait_id, _class), row) in &table {
+        rows_by_trait.entry(*trait_id).or_default().push(row);
+    }
     for f in &program.functions {
         let mut scanner = BodyScanner {
             ctor_lookup: &ctor_lookup,
             program: &*program,
+            rows_by_trait: &rows_by_trait,
             stdlib_handle_classes,
             direct_throw: false,
             unresolvable: false,
@@ -159,6 +176,10 @@ struct BodyScanner<'a> {
     /// `resolve_call_fid` to a precise call edge instead of an
     /// `unresolvable` taint.
     program: &'a HirProgram,
+    /// Every implementing class' dispatch row, grouped by trait, so a
+    /// `TraitMethod` target resolves to the closed set of bodies codegen's
+    /// `switch` can reach in one lookup rather than a scan of the whole table.
+    rows_by_trait: &'a HashMap<TypeId, Vec<&'a Vec<FunctionId>>>,
     /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
     /// synthesised FFI `_new()` — registered in `program.functions`
     /// under the mangled symbol, NOT `ctor_of(name)`, so it never
@@ -271,12 +292,35 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
-                HirCallTarget::TraitMethod { .. } => {
-                    // A trait call can dispatch to any implementing
-                    // class body — without resolving the concrete target
-                    // the precise edge is unknown, so stay conservative
-                    // (the caller emits its post-call poll).
-                    self.unresolvable = true;
+                HirCallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                } => {
+                    // A trait call dispatches to a CLOSED set of bodies:
+                    // codegen emits a `switch` over exactly these rows, keyed
+                    // on the receiver's `__type_id`, whose default arm calls
+                    // `axle_panic_msg` and aborts (`expr::trait_dispatch`). A
+                    // receiver outside the set therefore never runs any body
+                    // at all, so the join over the set bounds what can throw
+                    // — and if the set were wrong, the dispatch would be
+                    // wrong first. Taking every edge instead of a taint is
+                    // what stops a single trait call from marking its whole
+                    // caller chain as throwing.
+                    let idx = *method_index as usize;
+                    let mut resolved = false;
+                    for row in self.rows_by_trait.get(trait_id).into_iter().flatten() {
+                        if let Some(fid) = row.get(idx) {
+                            self.callees.insert(*fid);
+                            resolved = true;
+                        }
+                    }
+                    // No row for the trait at all: the table and the type
+                    // checker disagree, which is the drift `trait_dispatch`
+                    // refuses to emit for. Stay conservative rather than
+                    // claim an empty join proves nothing throws.
+                    if !resolved {
+                        self.unresolvable = true;
+                    }
                 }
                 HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => {
                     // An indirect call through a function value has no
@@ -582,6 +626,67 @@ mod tests {
         assert!(
             !p.may_throw.contains(&make_id),
             "a non-throwing ctor must not taint the caller"
+        );
+    }
+
+    /// `compute` is a recompute, not an accumulation — and something already
+    /// depends on that: `hir_passes::licm` calls it mid-pipeline, on top of the
+    /// scheduled run.
+    ///
+    /// The property is that both outputs are reassigned wholesale, so a taint
+    /// cannot survive the disappearance of what seeded it. Verified by removing
+    /// the edge and re-running: the caller's taint goes with the callee's.
+    #[test]
+    fn test_compute_is_a_recompute_not_an_accumulation() {
+        let mut p = HirProgram::new();
+        // `caller` is tainted only through its edge to `throwy`.
+        p.push_function(dummy_fn(
+            "throwy",
+            empty_block(),
+            vec![HirType::User(axle_hir::TypeId::new(1))],
+        ));
+        let callee = p.functions[0].id;
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(callee),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), Span::dummy())],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("caller", body, vec![]));
+        let caller = p.functions[1].id;
+
+        compute(&mut p);
+        assert!(p.may_throw.contains(&caller), "the edge taints the caller");
+        let once = p.may_throw.clone();
+        compute(&mut p);
+        assert_eq!(p.may_throw, once, "a second run must change nothing");
+        assert!(
+            p.functions
+                .iter()
+                .all(|f| f.may_throw == p.may_throw.contains(&f.id)),
+            "the per-function mirror stays in lockstep with the table"
+        );
+
+        // Drop the edge, as `fault_lower` does when it retargets a bounded
+        // accessor to a raw access, and the caller's taint must drop with it.
+        p.functions[1].body = empty_block();
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&caller),
+            "a taint whose only source is gone does not survive a recompute"
+        );
+        assert!(
+            p.may_throw.contains(&callee),
+            "the callee still declares it throws"
         );
     }
 }

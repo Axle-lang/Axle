@@ -414,7 +414,7 @@ pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did
 /// Runtime panic message for the trait-dispatch `switch` default arm.
 /// Conformance (`hir_checks::trait_conformance`) makes the implementor
 /// set exhaustive, so no `__type_id` outside it can reach the default;
-/// should the `trait_vtables` table ever drift from the live class set,
+/// should the `trait_dispatch_rows` table ever drift from the live class set,
 /// this surfaces a diagnostic instead of LLVM `unreachable` UB.
 pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
     "trait dispatch: receiver __type_id matched no implementor (vtable drift)";

@@ -359,21 +359,15 @@ fn stdlib_handle_new<'ctx, 'hir>(
 // Small helpers
 // ─────────────────────────────────────────────────────────────────
 
-/// `sizeof(st)` as an `i64` LLVM value. The arena and shared
-/// allocators both take an `i64` size; this helper centralises the
-/// `size_of()` lookup + the zext-or-bitcast to keep the per-variant
-/// emission functions short.
+/// `sizeof(st)` as an `i64` LLVM value. The arena and shared allocators
+/// both take an `i64` size; the literal comes from
+/// [`ProgramCodegen::struct_alloc_size_i64`], which documents why a
+/// constant expression is the wrong operand here.
 fn struct_size_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    let size = st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
-    let i64_ty = cg.context.i64_type();
-    Ok(cg
-        .ir()
-        .int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
+    cg.struct_alloc_size_i64(st)
 }
 
 /// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI

@@ -3,7 +3,7 @@
 // functions (`combine`, `doubleUp`, `use_reader`) are emitted `fastcc`
 // on both their definition and every direct call site. A trait method
 // reached through a trait-typed receiver (`Mem::read` via `use_reader`'s
-// `r.read()`) sits in a `trait_vtables` slot, so it stays `ccc` on the
+// `r.read()`) sits in a `trait_dispatch_rows` slot, so it stays `ccc` on the
 // dispatch switch and its definition alike. If the decl and a call site
 // ever disagreed on the convention, the arguments / return value would
 // be read from the wrong registers and this end-to-end result would be

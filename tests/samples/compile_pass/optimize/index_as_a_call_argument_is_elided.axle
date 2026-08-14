@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// An index spelled as a **call argument** poses the same bounds obligation as
+// the same index spelled as an initialiser. Arguments are evaluated in the
+// node's in-state — the state accesses are discharged against — before the
+// callee is entered at all, so the relational engine's spine walk descends into
+// them.
+//
+// The shape is a hand-rolled open-addressing table: parallel field buffers, a
+// copy loop bounded by the old capacity, and the three reads handed straight to
+// a helper as arguments. `sink(self.keys[r], self.vals[r])` and
+// `let k = self.keys[r]; sink(k, …)` differ only in where the index is written,
+// and the bound is the same in both — so an elision that depends on the spelling
+// is not an elision of the fact.
+class Table {
+    keys : i64[];
+    vals : i64[];
+    cap  : i64;
+    acc  : i64;
+
+    constructor(n : i64) {
+        self.cap = n;
+        self.keys = malloc<i64>(n);
+        self.vals = malloc<i64>(n);
+        self.acc = 0;
+    }
+
+    fn absorb(mut self, k : i64, v : i64) : void {
+        self.acc = self.acc + k * 2 + v;
+    }
+
+    fn fill(mut self) : void {
+        let i : i64 = 0;
+        while (i < self.cap) { self.keys[i] = i; self.vals[i] = i + 1; i = i + 1; }
+    }
+
+    /// The shape under test: both reads are bare call arguments.
+    fn sweepViaArgs(mut self) : void {
+        let r : i64 = 0;
+        while (r < self.cap) {
+            self.absorb(self.keys[r], self.vals[r]);
+            r = r + 1;
+        }
+    }
+
+    /// The control the engine already handled: the same reads through locals.
+    fn sweepViaLocals(mut self) : void {
+        let r : i64 = 0;
+        while (r < self.cap) {
+            let k : i64 = self.keys[r];
+            let v : i64 = self.vals[r];
+            self.absorb(k, v);
+            r = r + 1;
+        }
+    }
+
+    fn total(self) : i64 { return self.acc; }
+}
+
+fn main() : i32 {
+    let a : Table = new Table(48);
+    a.fill();
+    a.sweepViaArgs();
+    let b : Table = new Table(48);
+    b.fill();
+    b.sweepViaLocals();
+    if (a.total() != b.total()) { return 1; }
+    if (a.total() != 3432) { return 2; }
+    return 0;
+}

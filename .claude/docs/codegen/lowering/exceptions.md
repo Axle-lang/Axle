@@ -96,6 +96,23 @@ Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the poll for calls proven
 non-throwing → zero cost for the normal hot path.
 
+That includes a **virtual** call. A trait dispatch reaches a closed set of
+bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
+`trait_dispatch_rows` rows, keyed on the receiver's `__type_id`, whose default arm
+calls `axle_panic_msg` and aborts — a receiver outside the set runs no body at
+all. So the join of `may_throw` over the rows bounds what the dispatch can
+raise, and if that set were wrong the `switch` would be wrong first. `may_throw`
+takes those rows as precise call edges rather than tainting every dispatching
+function `unresolvable` (which is what used to make one virtual call mark a
+whole caller chain as throwing), and the lowerer gates its merge-block poll on
+the same set. The table is not yet filled at `may_throw`'s position in the
+schedule, so it derives its own copy from `trait_dispatch_rows::build_table` — the
+same pure builder, so the two cannot disagree about which bodies are reachable.
+
+An **indirect** call through a function value stays conservative: Axle has no
+points-to analysis over function values, and assuming non-throwing there would
+drop a live poll and let an exception skip its handler.
+
 Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
 throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
 attribute) and `uses_exceptions` (per program, gates the class-registry
@@ -292,3 +309,25 @@ class id from the Rust side.
 - [`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md) — E0005 checked propagation
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
 - `crates/4-runtime/axle_runtime/README.md` — exception registry detail
+
+## Sharing an unwind epilogue — the three constraints
+
+`post_call_check.rs` mints two fresh blocks per instrumented call and fills the
+unwind one in place, so two sites discharging the same thing carry two copies.
+Factoring them is possible, and three constraints govern it — each verified in
+the code, none negotiable:
+
+- **Key by content, never by position.** `walker_ops.rs` mints fresh node ids
+  per site, precisely so that two sites get independent statement copies. A
+  `HirNodeId` therefore cannot serve as an equality key: the key is a structural
+  fingerprint of the stamped `Vec<HirStmt>`, modulo node id.
+- **The fingerprint must include the four depths `unwind_chain::is_empty`
+  reads**: cleanup depth, defer depth, owned FFI strings, arena mark. Two sites
+  at different `synchronized` depths sharing a block unlock twice.
+- **The soundness argument is local today, and sharing breaks it.**
+  `post_call_check.rs` reads "this edge propagates OUT of the frame, so the
+  normal-path decs are never reached" — true because the block belongs to one
+  site whose scope is known. A shared block turns that into a claim about the
+  union of entering sites, which has to be re-proven. The current default
+  protects against a double free and accepts a leak; a mis-shared block inverts
+  exactly that.

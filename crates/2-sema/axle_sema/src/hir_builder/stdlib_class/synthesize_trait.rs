@@ -134,7 +134,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
 }
 
 /// Materialise every stdlib class that directly implements `iface_name`,
-/// so `trait_vtables` can build a dispatch row per concrete receiver.
+/// so `trait_dispatch_rows` can build a dispatch row per concrete receiver.
 /// A dispatch may be the only mention of the trait (a decorator over
 /// a trait-typed field never names a concrete class), so nothing else
 /// pulls the implementors in. Called from the dispatch call site to stay

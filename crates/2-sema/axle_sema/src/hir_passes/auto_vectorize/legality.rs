@@ -92,13 +92,6 @@ pub(super) fn is_pure_bound(expr: &HirExpr) -> bool {
     )
 }
 
-pub(super) fn as_int_literal(expr: &HirExpr) -> Option<i64> {
-    match &expr.kind {
-        HirExprKind::IntLiteral(n) => Some(*n),
-        _ => None,
-    }
-}
-
 /// `true` when vectorising an indexed access to `buf` across `[lo, hi)` /
 /// `[lo, hi]` cannot drop a runtime bounds guard that the scalar access
 /// (store to the destination, or load from a source) would have emitted.
@@ -140,7 +133,7 @@ pub(super) fn index_bounds_proven_safe(
     // iteration) is a literal ≤ buf_count. For inclusive (`lo..=hi`),
     // the exclusive equivalent is `hi + 1`, so the condition is
     // `hi + 1 <= buf_count`, i.e. `hi < buf_count`.
-    match as_int_literal(hi) {
+    match hi.as_int_literal() {
         Some(h) if h >= 0 => {
             if inclusive {
                 (h as u64) < buf_count
@@ -433,8 +426,8 @@ mod tests {
 
     #[test]
     fn test_as_int_literal_extracts_only_literals() {
-        assert_eq!(as_int_literal(&lit(-5)), Some(-5));
-        assert_eq!(as_int_literal(&local_expr(0)), None);
+        assert_eq!(lit(-5).as_int_literal(), Some(-5));
+        assert_eq!(local_expr(0).as_int_literal(), None);
     }
 
     // ── source bounds ───────────────────────────────────────────────

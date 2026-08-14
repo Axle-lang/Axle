@@ -9,146 +9,59 @@
 
 ---
 
-## Relationnel — l'index *mis à l'échelle* (2026-08-04, landé + testé, sound)
+## Relationnel interprocédural — les pièces qui manquent
 
-Lu depuis le `.ll` de `tests/bench/graphs/dijkstra_heap` — le bench restait lent
-et la question était de savoir ce qui s'appliquait vraiment. Réponse : le fold
-`realloc` s'applique (1 `@realloc` en O3, la boucle de copie disparue), les
-divisions sont toutes strength-reduced (0 `sdiv`/`srem`), tout est inliné, la
-somme finale est vectorisée. Les 4 `panic_oob` restants sont **honnêtes** :
-`adj[slot]`, `dist[node]`, `adj[k]`, `dist[v]` indexent tous par une valeur lue
-dans un `i32[]`, dont rien n'énonce l'intervalle.
-
-Le coût réel était ailleurs : ~11 instructions par `h.get(x) ?? 0` dans les
-boucles de sift, cinq fois par itération. Cause : l'enfant `2*i + 1` est un
-index **mis à l'échelle**, et le domaine ne savait borner qu'un index *pas à
-pas*. Ce qui a landé (détail dans `docs/sema/analyses/relational.md`) :
-
-- **`scale_bound`** (kernel, `zone.rs`) — `target := base·k + c ⟹ target ≥
-  base + c ≥ 0`, le miroir montant de la règle des quotients. Seul transfert du
-  fichier qui peut *échouer* : il décharge ses deux prémisses contre l'état et
-  dit laquelle a refusé. La seconde est une **garde de soundness**, pas de
-  précision — la multiplication déborde *vers le négatif*, exactement l'inverse
-  de ce que le transfert affirme, et rien en aval ne le rattrape (un index
-  débordé satisfait n'importe quel `idx < len` justement parce qu'il est très
-  négatif). Donc l'état doit prouver un plafond **constant** sur la base.
-- **Plafond de taille conteneur** — une classe dont le `.size()` reconnu renvoie
-  un `i32` ne peut pas annoncer plus que `i32::MAX`. Injecté par nœud à côté du
-  plancher `cs ≥ 0`, c'est lui qui transforme « borné par un conteneur » en
-  « borné par une constante », la seule chose qui décharge la prémisse ci-dessus.
-- **L'invariant de boucle `κ0 − i ≤ 0`** — jamais proposé auparavant (seule la
-  moitié haute l'était). Restreint aux bases d'un scaling / quotient : proposé
-  largement, le compte dépasse le cap et **tous** les candidats sont jetés, y
-  compris ceux qui marchaient.
-- **Le pin de la moitié basse au merge**, perdue au join pour la même raison que
-  la moitié haute (deux orthographes de la même relation).
-- La décharge de faute get/set ne consultait que le domaine pour sa borne
-  inférieure, là où le chemin d'accès tableau juste à côté consulte le domaine
-  **et** `nonneg`.
-
-Mesure : boîtes nullables de la boucle de sift 5 → 3 en O3 sur `dijkstra_heap`,
-et l'invariant de boucle refusé se vérifie désormais sur ses deux moitiés.
-
-**Ce qui reste ouvert — isolé à une seule inconnue, et une hypothèse corrigée.**
-
-Sur `heap_sift_scaled_index.axle` l'invariant `κ0 − i ≤ 0` **se vérifie** sur ses
-deux moitiés (`loopchk … base=true step=true`) et le transfert s'applique
-(`product … => Applied`), et pourtant aucun `?? 0` n'est retargeté : le dump HIR
-montre les quatre appels intacts dans `sift_down`.
-
-Première hypothèse, **fausse**, notée ici pour qu'elle ne soit pas re-parcourue :
-« le corps émis est la copie inlinée, pas celui qui a été analysé ». Non — le
-dump HIR est pris *après* la passe et *avant* tout inlining LLVM, et il montre
-les appels non transformés. Rien n'a été perdu entre l'analyse et l'émission ;
-la décharge n'a simplement jamais eu lieu.
-
-La trace `discharge` (`trace.rs`, ajoutée pour ça) donne la réponse par prémisse
-et sur les six sites elle dit la même chose : `lower(guard)=false
-lower(nonneg)=false`, avec `upper=true` sur deux d'entre eux. Donc **la borne
-inférieure vérifiée au header n'atteint pas les nœuds d'appel du corps**. C'est
-la seule inconnue restante, et c'est une question de propagation, pas de preuve :
-l'hypothèse est injectée par `meet_at` sur les arcs arrière du header, elle est
-vraie là, et elle n'est plus là quelques nœuds plus bas.
-
-Deux pistes déjà **écartées par mesure**, à ne pas re-parcourir :
-
-1. Élargir le pin du merge de `κ0 × idx` à `(κ0 ∪ idx) × idx` : 0 boîte gagnée,
-   et ça grossit l'ensemble d'arêtes stockées. Ce n'est donc pas le join du
-   header qui perd le fait.
-2. Le candidat `κ0 − i ≤ 0` tient au **tour 1** (`base=true step=true`) et meurt
-   au **tour 2** (`base=false step=false`). Le point de fixe est un plus-grand-
-   point-fixe (`on && holds`), donc un candidat désactivé ne revient jamais :
-   quelque chose sur quoi reposait le cas de base a été retiré entre les deux
-   tours. C'est *là* qu'il faut regarder, pas dans la propagation.
-
-En cherchant ça, un vrai trou a été bouché au passage (landé, sound, mais
-**inerte sur les formes essayées**, donc sans garde-fou dédié) : un actuel
-**littéral** ne contribuait aucun fait d'interface. Un littéral n'est pas un
-terme suivi, donc la récolte du dataflow ne le nomme pas — et comme une
-précondition ne survit que si *tous* les sites l'établissent, un seul
-`f(h, n, 0)` à côté d'un `f(h, n, start)` gardé suffisait à couler la
-précondition entière. `site_facts` émet maintenant les deux arêtes qui disent
-`Param(i) == k`. Vérifié sans régression, mais sur le cas minimal (`read(l, 0)`
-+ `read(l, 2)` sur un conteneur grossi 3 fois) la décharge ne bouge toujours pas
-alors que `entry_size_bounds read: gained 2 precondition(s)` : donc l'étape
-suivante est le **chaînon entre les entry-facts et la graine d'entrée du
-dataflow par fonction**, pas la récolte côté appelant.
-
-Tant que ce n'est pas tranché, le garde-fou de ce travail est côté kernel
-(5 tests, dont 3 refus) + les deux samples du corpus d'exécution ; il n'y a
-**pas** de test IR, parce qu'un test IR qui ne sépare pas les deux samples
-certifierait le vide.
-
----
-
-## Relationnel — bornes interprocédurales (2026-07-30, landé + testé, sound)
-
-Extensions du moteur d'élision de bornes relationnel (`hir_analyses/relational`,
-domaine kernel `axle_sema_kernel::relational`). SSOT technique :
-[`../docs/sema/analyses/relational.md`](../docs/sema/analyses/relational.md).
-Toutes fail-closed (write-monotone : la passe n'écrit que `Elided`) et gardées
-repro-first. Détail des garde-fous dans `perf.md` §6.4.
-
-- **Container-size floor `cs ≥ 0`** (`flow.rs` : `cs_floor`). Injecté à chaque
-  nœud (comme les nonneg-locals), le fait universel sain `κ0 − ContainerSize(recv)
-  ≤ 0`. Un `new C()` frais (`size == 0`) et une taille prouvée `recv.size() ≥ k`
-  (depuis `k` appends, via `CsEffect::Shift`) composent `size ≤ recv.size()` **à
-  travers κ0** — l'entry-fact interprocédural le lit au site d'appel en `MAX_HOPS`.
-  Résultat : l'entry-fact `n ≤ recv.size()` se prouve désormais **depuis la
-  croissance concrète du conteneur** (`v.add()×3 ⟹ cs ≥ 3`, `n = 2 ⟹ n < cs`),
-  pas seulement d'un guard syntaxique `if (n <= v.size())`. Coût `O(cs_keys)`/nœud,
-  zéro régression compile-time (dijkstra_heap -O0 ~0.7 s). Garde :
-  `relational_interproc_size_floor_covered` (appel **non-gardé** qui élide) +
-  13 tests unitaires kernel (`tests.rs` : composition via κ0, survie au shift
-  d'append, non-desserrage à la ré-injection, saturation, cycles, grille
-  brute-force avec arête-floor).
-- **Cast value-preserving sur un guard de taille** (`size_ctx::size_call_place` :
-  `peel_value_preserving_int_cast`). Un guard `if (i < (recv.size() as i64))` — le
-  shape courant quand l'index est `i64` et l'accesseur retourne `i32` — était
-  ignoré (aucune arête semée). Pèle un cast **élargissant/même-largeur** (une
-  taille est ≥ 0, l'ordre est préservé) ; laisse un cast **rétrécissant** en place
-  (il peut tronquer → unsound). Garde : `relational_interproc_dataflow_cast_*` +
-  le tripwire de soundness `relational_cast_{widening,narrowing}` (le narrowing
-  garde le check, sinon OOB).
-- **Visibilité de méthode = champ HIR stampé** (`HirFunction::visibility`, dérivé
-  du `__` par `Visibility::of_member_name` au build ; schema v20). `is_private`
-  lit le champ au lieu de re-parser le nom. Le discharge de positivité (`cap ≥ 1`)
-  se gate dessus : un setter **public** peut être appelé avec `0` de partout → son
-  discharge est unsound. Garde : `relational_positivity_public_setter_*`.
-- **Interproc-fault fail-closed** sur conteneur qui rétrécit (`is_non_shrinking`)
-  et échappée trait-dispatch (`TraitMethod` ouvre le monde comme `Indirect`).
-- **Place-rooted (params + locaux)** : `arr.data[i]` / `v.data[i]` élide d'un
-  invariant de classe instancié sur n'importe quelle place, pas seulement `self`
-  (`PlaceField`/`PlaceFieldLen`).
-- **Refacto** : le moteur de dataflow extrait en `flow.rs` (CONV-017) ; le module
-  de test kernel en `tests.rs`.
-
-**Reste (documenté, non attaqué cette passe — le gros/risqué)** : le join-recovery
+Cinq pièces, toutes documentées et non attaquées. Les deux premières ferment le
+gap perf de `dijkstra_heap` (1,34× vs C++) : le join-recovery
 intra `if (size < h.size()) set else add` (meet-drop, exige le sous-graphe
 size dans `close_over`) **et** le pont dataflow→`fault_lower` pour l'idiome
 `recv.get(i)`/`recv.set(i)` (fault_lower est un walk de guard syntaxique, ne lit
-pas la dataflow) — les deux ferment le gap perf `dijkstra_heap` (1.34× vs C++).
-Plus le résumé interprocédural général (`interface.rs`, substrat testé mais mort).
+pas la dataflow). Plus le résumé interprocédural général (`interface.rs`, substrat
+testé mais mort).
+
+Deux autres, établies en lisant le `.ll` des benchs collections :
+
+- **Semer un paramètre de méthode de classe.** `arr.size.ovf` a tout son
+  mécanisme (`nonneg_values` porte l'intervalle, `read::program::proven_count_ceiling`
+  le lit, `mem/array_size.rs` émet le produit nu) et il lui manque un plafond sur
+  les comptes réels. Le `newCap` de `__rehashInto` / `__growTo` est un
+  **paramètre**, et `nonneg_params` ne sème pas les méthodes de classe. Le skip
+  `carried_body` de `range` a été soupçonné puis **mesuré inerte** : levé, il ne
+  change pas d'un caractère l'IR `-O0` de `hashmap_mixed`, `hashset_intensive`
+  ni `strmap_intensive`. Un nouveau producteur de plafond doit exiger, sans
+  exception : `lo ≥ 0` prouvé, `hi` fini et convertible en `u64`,
+  `hi × sizeof(elem) + header` en arithmétique vérifiée sur **le même**
+  `elem_size` que la requête, et plancher et plafond issus du **même** intervalle
+  convergé — un plafond sans plancher retire les deux filets d'un coup.
+- **La croissance n'est reconnue qu'à un seul endroit.** Le transfert de
+  croissance prouve `cap' ≥ cap` en lisant le produit `self.cap * k` **au site
+  d'appel** (`grow.rs` : `GrowHelper` exige que la valeur vienne d'un paramètre,
+  `scaled_self_field` lit l'argument). Un conteneur qui calcule sa nouvelle
+  capacité *dans* le helper est invisible à ce transfert. Les deux formes sont
+  dans la stdlib, mesuré au caractère près sur le même invariant à 16 candidats :
+
+  | forme | vérifié | `len ≤ cap` |
+  |---|---|---|
+  | `ArrayList.__growTo(self.cap * 2)` | 16 → **7** | oui, plus `len ≤ data.length` |
+  | `StringBuilder._reserve` (doublement en boucle) | 16 → 6 | **non** |
+
+  `len ≤ data.length` est ce qui borne `self.data[self.len]` — d'où les 5
+  `panic_oob` de `strmap_intensive`. Aligner la stdlib n'est **pas** la sortie :
+  `_reserve` doit couvrir `need` d'un seul coup, et une boucle d'appels
+  `__growTo` ferait un malloc+copie par doublement. Ce qui manque côté
+  compilateur est l'invariant de boucle monotone `newcap ≥ self.cap` à travers
+  `while (newcap < need) { newcap = newcap * 2; }` — base et pas, la forme que
+  le tier whole-program propose déjà (`wp_loop_check`) et que le solve
+  d'invariant de classe n'a pas.
+
+- **Un terme d'interface pour un champ du receveur.** Les 5 `panic_oob` de
+  `strmap_intensive` sont dans `StringBuilder._writeI64` / `._reverseRange`
+  (`text/text.axle`), pas dans le bench. La chaîne attendue est une postcondition
+  de `_reserve` et une précondition de `_reverseRange`, **deux relations sur les
+  champs du receveur** ; `whole_program/keys.rs` n'énumère que `Term::Param(i)` et
+  `Term::ContainerSize(Place::Param(i))`, et `TERMS_PER_PARAM = 3`. Le fait ne
+  peut être énoncé dans aucun des deux sens, alors que `terms::PlaceField` /
+  `PlaceFieldLen` existent déjà.
 
 ---
 
@@ -188,22 +101,6 @@ nucleotides `count[k]` (k-mer), euler10 `sieve[j]` (j=i*i, marking-store 60 Mo),
 - Pas de mem2reg/LICM/CSE sur les **field-loads** à -O0 (self.mask/keys/… rechargés/probe ;
   `i*i`, `sext k`, `x+1.0` recalculés) — le `cse`/`licm` sema ne couvre pas les loads de champ lowerés.
 - Réductions scalaires à -O0 (LLVM vectorise à -O2) ; casts non-CSE'd (`cse.rs:323` exclut les casts).
-
-### Corrigé cette passe (2026-07, 4 fixes, vérifiés sound + verts)
-- **Élision garde div** (`hir_analyses/div_guard.rs` + side-table `div_guard_safe`) : diviseur prouvé ≥1
-  (littéral ou local init≥1 + incréments monotones). euler7 `sdiv.guard` 1→0, euler3 peel supprimé.
-  **Perf-neutre à -O2** (garde idiv-bound, gratuite) — la « régression euler7 ~12 ms » était du bruit
-  de mesure ; euler7 désormais à parité (252 ≈ rust). Gain réel à -O0 + IR propre.
-- **`?? const → select`** branchless (flag `HirNullCoalesce.branchless`, prédicat `is_droppable_arith`).
-- **pow2 `/2^n`,`%2^n` non-biaisé** quand dividende prouvé ≥0 (`compute_nonneg_locals` réutilisé). -O0.
-- **Hygiène** `noalias`/`align`/`dereferenceable_or_null` sur mallocs de tableaux frais. (`!range` sur
-  `srem` **abandonné** : LLVM restreint `!range` à load/call/invoke → IR invalide.)
-
-### Notes de correction
-- math_intensive : divergence stdout `cbrt`/`hypot` vs cpp/rust (arrondi) — à trancher séparément.
-- nucleotides : **pas de régression** (A/B v0.4.1/0.4.2/0.4.3 = 272/278/280 ms, dans le bruit).
-
----
 
 ## Audit profond -O0/-O2 des 10 benchs (2026-07, 10 agents, post-range/purity/i32-mod)
 
@@ -258,7 +155,10 @@ euler1 : `sum += i` gardé par `i%3==0||i%5==0`, 250M iters, **scalaire** (axle-
 LLVM dé-selectionne même la forme branchless -O0 en branche à -O2. **Fait sema** : prouver que
 l'accu i64 ne déborde pas sur un pas vectoriel (range analysis) + reconnaître la réduction
 masquée. **Owner** : nouveau `transforms/reduction.rs` (S2.6, émet 4 accus i64 + `select`-mask +
-`vector.reduce.add` + tail) gaté sur la range — `auto_vectorize` n'a **pas** de chemin réduction.
+`vector.reduce.add` + tail) gaté sur la range. ⚠️ `auto_vectorize` **a** un chemin réduction
+(`hir_passes/auto_vectorize/reduce.rs`) : ce qu'il ne fait pas est la réduction **masquée**, et son
+corps de boucle est un `Assign` sur un accumulateur vectoriel, pas un `VectorOp::Store` — d'où le
+fait que `loop_unroll::vector_main` l'ait longtemps ignoré.
 
 ### M6 — Idiomes exception / effet / inline (survit -O2)
 - **arraylist `set()` poll `axle_has_exception`** (500K appels PLT, **le coût/iter le plus élevé**) :
@@ -289,7 +189,58 @@ string" en sema.
 ### -O0-only (LLVM corrige à -O2 ; confort debug uniquement)
 mem2reg/LICM/CSE sur field-loads (rechargés/probe), CSE cross-bloc (`i*i`, `x+1.0`, `sext`),
 NaN-self-compare `sitofp` mort (math `sign`), double bounds-check sur le même index (simd_sort),
-1-mer loop non déroulée (nucleotides), tuple insert/extract (sinCos).
+tuple insert/extract (sinCos).
+
+### La queue courte de la stdlib porte encore sa décision dans la source
+
+`trip_count` tourne désormais **avant** `loop_unroll`, qui lit le compte stampé :
+une boucle prouvée sous `AUTOVEC_MIN_TRIP_COUNT` reçoit `NoVectorize`. Le
+mécanisme est en place et vérifié sur un `for (i of 0..4)`.
+
+Ce qui reste est la **preuve**, pas le mécanisme : `trip_count` ne prouve que la
+plage `for-of` littérale et le `while` qui double. Les deux queues de
+`text/hashing.axle` et `text/text.axle` sont des `while (j < rem)` à pas `+1`
+contre un local borné — donc encore `HirTripCount::Unknown`, et elles gardent leur
+`@vectorize(disable)` écrit dans la source.
+
+Le fait manquant : « pas `+1`, départ constant, sortie contre un local d'intervalle
+connu ⟹ `AtMost(hi(rem))` ». `range` calcule cet intervalle (position 21, avant
+`trip_count`) mais ne le stocke que pour deux positions — arguments d'appel et
+opérandes de division. Il faut soit une troisième position stampée, soit que
+`trip_count` demande l'intervalle au moment où il en a besoin.
+
+### L'aller-retour `trunc`/`sext` d'une API plus étroite que ses appelants
+
+`HirCastExpr::narrowing_fit` fait émettre `trunc nsw` là où `range` prouve que
+l'opérande tient dans la cible, et LLVM replie alors `sext (trunc nsw x)` en `x`.
+91 troncatures du corpus le portent. **Les sites que les revues d'IR citent n'en
+font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans les deux
+boucles de sift) et `graph_bfs_hashset` (`queue.size() as i64` par tour) gardent
+leurs comptes de `trunc`/`sext` inchangés, parce que leurs valeurs viennent de la
+mémoire ou d'une taille de conteneur et qu'aucun intervalle ne les borne.
+
+Le pont manquant est une preuve de **largeur**, pas de valeur : une taille rendue
+en `i32` ne peut pas dépasser `i32::MAX` — ce que
+`relational/size_ctx.rs:88 size_ceiling` calcule déjà pour les invariants de
+classe. Le rendre disponible au témoin de troncature couvrirait ces sites sans
+demander un intervalle à la valeur.
+
+### Ce que les benchs ne doivent pas faire, et pourquoi
+
+Deux gestes qui rendraient des benchs plus rapides sont écartés, pour que la raison ne soit pas
+re-découverte à chaque audit :
+
+- **Masquer l'index k-mer** (`count8[k & 65535]`) tue bien les 33 bounds checks du dump `-O3`,
+  et le masque est un no-op sémantique (la séquence est générée en programme, `seq[i] ∈ [0,3]`,
+  donc `k` est déjà dans la plage). Mais en C et C++ il n'y a aucun check à retirer : le masque y
+  **ajoute** un `and`. Le geste transfère donc un coût des langages checkés vers les autres. Et
+  surtout il effacerait le seul signal end-to-end des items M2 / S1.1b, qui possèdent ce check
+  comme un chantier de range-analysis sur les éléments d'un tableau.
+- **La forme roulante du k-mer** (`k = ((k << 2) | seq[idx]) & mask`) est exacte et ~40 % plus
+  rapide dans les quatre langages, mais elle supprime un axe que l'en-tête nomme — et elle ne rend
+  pas le bench « plus bande passante » : 680 Mo en ~0,3 s font 2,3 Go/s, soit un dixième d'un débit
+  stream mono-cœur. Le bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
+  voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
 
 ### Déjà shippé cette session — VALIDÉ firant par l'audit
 range bounds-elision sur tableaux **statiques** (nucleotides `seq[idx…idx+7]`, hashmap_string

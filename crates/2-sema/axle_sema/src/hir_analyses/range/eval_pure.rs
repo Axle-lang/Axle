@@ -8,18 +8,19 @@
 //! is never tighter than reality — the property that keeps the induction seed
 //! and the guard narrowing sound.
 //!
-//! That property needs `+ − ×` confined to the result type, exactly as
-//! [`super::eval`] confines them: over-approximating the *math* value is not
-//! over-approximating the *concrete* one, because Axle integers wrap. With
-//! `x : i32` in `[0, i32::MAX]`, the math interval of `x + 1` is
-//! `[1, i32::MAX+1]` — which claims the value is positive while the register
-//! holds `i32::MIN`. A bound that excludes the value it bounds is not a wider
-//! bound, and both consumers here feed index elision.
+//! Its arithmetic is [`super::arith`]'s table, the same one [`super::eval`]
+//! reads. Restating it here is what let the two diverge on `Div` and on a
+//! variable `Mod` divisor: a loop whose guard is read by one evaluator and whose
+//! body by the other then carries two ranges for one value. The confinement of
+//! `+ − ×` to the result type lives there with its reasoning — over-approximating
+//! the *math* value is not over-approximating the *concrete* one, because Axle
+//! integers wrap.
 
 use crate::hir_analyses::range::env::{env_get, Env};
-use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
+use crate::hir_analyses::range::tyrange::int_type_range;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind};
+use crate::hir_shared::int_transfers;
+use axle_hir::{CastKind, HirExpr, HirExprKind};
 use axle_sema_kernel::interval::Interval;
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
@@ -31,22 +32,7 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
             let r = eval_pure(ctx, env, &b.rhs);
-            let self_ty_range = int_type_range(&expr.ty);
-            match b.op {
-                // `+ - *` wrap in two's complement, so the math interval is a
-                // sound value bound only when it wholly fits the result type —
-                // the same confinement `eval` applies to these three ops.
-                ArithOp::Add => fit_or_top(l.add(r), self_ty_range),
-                ArithOp::Sub => fit_or_top(l.sub(r), self_ty_range),
-                ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
-                // `x % C`: the remainder magnitude is `< |C|` and follows the
-                // dividend's sign, so it fits the operand type and cannot wrap.
-                ArithOp::Mod => match b.rhs.as_int_literal() {
-                    Some(c) => l.rem_const(c as i128),
-                    None => Interval::top(),
-                },
-                ArithOp::Div => Interval::top(),
-            }
+            int_transfers::arith_binary(b.op, l, r, int_type_range(&expr.ty))
         }
         HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => {
             eval_pure(ctx, env, &c.expr)
@@ -61,6 +47,7 @@ mod tests {
     use crate::hir_analyses::range::env::Env;
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
+    use axle_hir::ArithOp;
     use axle_hir::{
         HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ScalarSignedness,
     };
@@ -263,27 +250,28 @@ mod tests {
         );
     }
 
-    /// The other direction of the `Mod` rule: a **non-literal** divisor is not
-    /// modelled here at all (unlike `eval`, which uses `rem_by`), so the result
-    /// is ⊤. Pinning this keeps the two evaluators' differing `Mod` rules
-    /// visible — a reader must not assume `eval_pure` matches `eval`.
+    /// A **non-literal** divisor still bounds the remainder: it follows the
+    /// dividend's sign and cannot exceed it, which is `rem_by`'s answer and the
+    /// one `eval` gives. The two evaluators must agree on a bound — a loop whose
+    /// guard is read by one and whose body is read by the other would otherwise
+    /// carry two different ranges for the same value.
     #[test]
-    fn test_eval_pure_mod_by_non_literal_divisor_is_top() {
+    fn test_eval_pure_mod_by_non_literal_divisor_follows_the_dividend() {
         let e = env_with(0, Interval::range(0, 1000));
         assert_eq!(
             eval_pure(&ctx(), &e, &arith(ArithOp::Mod, local(0), local(1))),
-            Interval::top()
+            Interval::range(0, 1000)
         );
     }
 
-    /// `Div` is unmodelled by design — the fourth `ArithOp` arm must fall to ⊤
-    /// rather than borrow `Mod`'s reasoning.
+    /// `Div` divides the endpoints, same as `eval`: `[0, 1000] / 8` is
+    /// `[0, 125]`, not the dividend's own bound and not ⊤.
     #[test]
-    fn test_eval_pure_div_is_top() {
+    fn test_eval_pure_div_divides_the_endpoints() {
         let e = env_with(0, Interval::range(0, 1000));
         assert_eq!(
             eval_pure(&ctx(), &e, &arith(ArithOp::Div, local(0), int_lit(8))),
-            Interval::top()
+            Interval::range(0, 125)
         );
     }
 
@@ -301,6 +289,7 @@ mod tests {
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
                 signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
             }),
         );
         assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::range(0, 100));
@@ -322,6 +311,7 @@ mod tests {
                 to: HirType::I32,
                 kind: CastKind::IntTruncation,
                 signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
             }),
         );
         assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::top());

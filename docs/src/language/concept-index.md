@@ -45,6 +45,8 @@ section covers it.
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
 | `spawn` / `Task<T>` / `.join()` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |
 | `async fn` / `Future<T>` / `await` | [Multithreading → Async functions](../concurrency/multithreading.md#async-functions) |
+| `await all` / `Async::all` (join a `Future<T>[]`) | [Multithreading → Joining a set of futures](../concurrency/multithreading.md) |
+| `Async::sleep(ms)` (cooperative delay) | [Multithreading → Async world](../concurrency/multithreading.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
 | `native fn` | [FFI → native fn](../interop/ffi.md#native-fn--link_name) |
@@ -139,7 +141,8 @@ section covers it.
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0719`, `E0721`–`E0725` | Concurrency verbs + async structural gates | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0719`, `E0721`–`E0726`, `E0728`–`E0729` | Concurrency verbs + async structural gates + handle portability | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Multithreading → `await all`](../concurrency/multithreading.md) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 
 ## Editor and tooling

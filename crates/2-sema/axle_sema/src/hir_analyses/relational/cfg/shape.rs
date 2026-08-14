@@ -46,12 +46,13 @@ impl HirVisit for CallEffectScan<'_> {
                     self.caps.push((k, cap));
                 }
             }
-            if let Some((callee, args)) = self.ctx.call_record(c, self.keys) {
+            if let Some((callee, args, recv_fields)) = self.ctx.call_record(c, self.keys) {
                 self.calls
                     .push(crate::hir_analyses::relational::cfg_types::PendingCall {
                         hir_node: e.id,
                         callee,
                         args,
+                        recv_fields,
                     });
             }
         }

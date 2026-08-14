@@ -158,6 +158,38 @@ impl RefcountAtomicity {
     }
 }
 
+/// What sema proved about a **narrowing** integer cast's operand.
+///
+/// Stamped by `axle_sema::hir_analyses::range` on `HirCastExpr::narrowing_fit`
+/// and read by `axle_codegen`'s `expr::casts`, which turns the proven case into
+/// LLVM's `trunc nsw`. The value it unlocks is not in the cast itself but in the
+/// round trip a narrow API forces on its callers: `sext (trunc x)` folds to `x`
+/// only when the truncation is flagged, and stays otherwise, at every
+/// optimisation level.
+///
+/// **Which way the error runs, and it is asymmetric here.** A missing stamp
+/// costs the fold — a truncation and a sign-extension per call. A *wrong* stamp
+/// is undefined behaviour: LLVM takes the flag as a promise and the truncated
+/// value becomes poison for every use when the promise is false. So the stamp is
+/// written only from a non-⊥ interval that provably fits the target width, and
+/// the default is [`Self::Unknown`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum NarrowingFit {
+    /// Nothing proven — emit the plain truncation. The default, and the answer
+    /// for every non-narrowing cast kind.
+    #[default]
+    Unknown,
+    /// The operand's proven range fits the target width, so the narrowing keeps
+    /// the signed value: `sext (trunc x) == x`, which is `nsw`.
+    ///
+    /// Only the signed reading is claimed. `nuw` would additionally need the
+    /// operand proven non-negative, and no `zext` of a truncation exists to fold
+    /// today — every Axle scalar integer is signed, so the widening back is
+    /// always a `sext`. The day an unsigned scalar type appears, that path wants
+    /// its own variant rather than a second reading of this one.
+    SignedValue,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

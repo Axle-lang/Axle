@@ -300,12 +300,20 @@ mod depth_and_inline {
         );
     }
 
-    /// The soft top-level `Hint` budget is strictly below the recursive
-    /// `Always` budget — the softer signal covers smaller bodies.
+    /// The two inline budgets rank one scale, and their order is the coherence of
+    /// the tiers: `Hint` is the **wider**, because "worth suggesting to LLVM"
+    /// contains "small enough to force inline".
+    ///
+    /// The reverse order held while `Hint` counted top-level statements and
+    /// `Always` counted them recursively — the softer tier was then the stricter
+    /// one, reachable only by a body whose nesting hid its size.
     #[test]
-    fn test_inline_hint_budget_below_always_budget() {
-        assert!(limits::INLINE_HINT_STMT_THRESHOLD < limits::INLINE_ALWAYS_STMT_THRESHOLD);
-        assert!(limits::INLINE_HINT_STMT_THRESHOLD > 0);
+    fn test_inline_budgets_rank_one_scale() {
+        assert!(limits::INLINE_ALWAYS_STMT_THRESHOLD > 0);
+        assert!(
+            limits::INLINE_ALWAYS_STMT_THRESHOLD <= limits::INLINE_HINT_STMT_THRESHOLD,
+            "a body small enough to force inline is small enough to suggest"
+        );
     }
 
     /// The variadic string-concat gate is 3: at 2 parts the binary call is

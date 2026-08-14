@@ -212,8 +212,8 @@ prepend its exception header and shift the tag — see
 `trait_dispatch::lower` loads that tag and emits a `switch` with one
 case block per implementing class, keyed by `TypeId.0` and sorted for a
 bit-reproducible build. Each case calls the concrete `FunctionId` read
-from `program.trait_vtables[(trait, class)][method_index]` (filled by
-sema's `trait_vtables` analysis); a non-Unit result funnels through a
+from `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by
+sema's `trait_dispatch_rows` analysis); a non-Unit result funnels through a
 stack slot the cases store into and the merge reads back, sidestepping a
 phi. After the merge, `exceptions::emit_post_call_unwind_check` polls
 once for an exception any case body may have stashed.
@@ -236,7 +236,7 @@ locals, leak-free); a boxed value element is conservatively leaked
 
 **The drift trap.** Conformance (`hir_checks::trait_conformance`) makes
 the implementor set exhaustive, so no live tag reaches the `switch`
-default arm. Should `trait_vtables` ever drift from the live class set,
+default arm. Should `trait_dispatch_rows` ever drift from the live class set,
 the default arm aborts through the canonical `call_builder::emit_panic_msg`
 (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`, label
 `LL_TRAIT_DISPATCH_ABORT`) — which prints the diagnostic and aborts via
@@ -306,9 +306,9 @@ shape; sema stamps it and codegen reads the field:
 - **Trait implementer set** — `x is Trait` (`expr::rtti::type_check`)
   reads `HirProgram::trait_impl_closure(trait) -> Vec<TypeId>` (stamped by
   sema's `hir_analyses::trait_impl_closure` from the finalised
-  `trait_vtables` keys) for the accept set of the `(tag == c1) || …`
+  `trait_dispatch_rows` keys) for the accept set of the `(tag == c1) || …`
   membership chain, instead of re-deriving the implementer set from
-  `trait_vtables`. The trait-side mirror of the catch closure. A
+  `trait_dispatch_rows`. The trait-side mirror of the catch closure. A
   trait-typed receiver reads its `__type_id` as the leading i32 at offset
   0 (every implementer is a header class); a class receiver routes
   through `tag_slot_ptr`.

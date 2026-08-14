@@ -70,6 +70,15 @@ mod emit;
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
 
+#[path = "integration/bool_store_width_ir.rs"]
+mod bool_store_width_ir;
+
+#[path = "integration/index_access_visibility_ir.rs"]
+mod index_access_visibility_ir;
+
+#[path = "integration/slot_release_ir.rs"]
+mod slot_release_ir;
+
 #[path = "integration/native_ir_inline.rs"]
 mod native_ir_inline;
 
@@ -153,3 +162,21 @@ mod string_temp_release_ir;
 
 #[path = "integration/fused_entries_ir.rs"]
 mod fused_entries_ir;
+
+#[path = "integration/byte_buffer_size_ir.rs"]
+mod byte_buffer_size_ir;
+
+#[path = "integration/narrowing_cast_nsw_ir.rs"]
+mod narrowing_cast_nsw_ir;
+
+#[path = "integration/vector_access_align_ir.rs"]
+mod vector_access_align_ir;
+
+#[path = "integration/struct_alloc_size_ir.rs"]
+mod struct_alloc_size_ir;
+
+#[path = "integration/trait_dispatch_poll_ir.rs"]
+mod trait_dispatch_poll_ir;
+
+#[path = "integration/arena_hot_slots_ir.rs"]
+mod arena_hot_slots_ir;

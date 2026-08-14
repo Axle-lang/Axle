@@ -284,7 +284,7 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
 
 /// Convert the sema-stamped `LoopUnrollDirective` into the
 /// `Option<VectorizeHint>` shape `HirLoopBuilder::with_vectorize_hint`
-/// expects. `Scatter` maps to `Disable` so the strided-scatter shape
+/// expects. `NoVectorize` maps to `Disable` so a shape proven counter-productive
 /// is not auto-vectorised.
 pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     directive: axle_hir::LoopUnrollDirective,
@@ -295,7 +295,7 @@ pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
         axle_hir::LoopUnrollDirective::Source(h) => Some(h),
         axle_hir::LoopUnrollDirective::Disable => Some(VectorizeHint::UnrollDisable),
         axle_hir::LoopUnrollDirective::Boost(n) => Some(VectorizeHint::Unroll(n.get())),
-        axle_hir::LoopUnrollDirective::Scatter => Some(VectorizeHint::Disable),
+        axle_hir::LoopUnrollDirective::NoVectorize => Some(VectorizeHint::Disable),
     }
 }
 

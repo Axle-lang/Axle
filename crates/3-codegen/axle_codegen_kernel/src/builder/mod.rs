@@ -36,10 +36,35 @@ pub enum IrError {
         /// the kernel only refuses to throw it away.
         detail: Option<String>,
     },
+    /// The **caller** handed an argument the operation is not defined on.
+    ///
+    /// Distinct from [`Self::Shape`], and the distinction is the point: a
+    /// `Shape` says the assembled IR came out other than expected — something
+    /// about LLVM, or about a value that travelled from elsewhere. This says the
+    /// call itself was wrong before any IR existed, so the fix is at the call
+    /// site and nowhere else. Collapsing the two sends a reader looking at the
+    /// emitted module for a mistake that is in the line above it.
+    IllegalArgument {
+        /// The operation and the parameter it refused, worded once as a
+        /// `&'static str` so a matcher compares against the same constant.
+        what: &'static str,
+        /// What the caller actually passed — the value that makes the refusal
+        /// actionable rather than a category.
+        got: String,
+    },
 }
 
 impl IrError {
     /// A structural refusal whose invariant is the whole story.
+    /// An argument the operation is not defined on. `got` is rendered by the
+    /// caller because only it knows how to name the value it passed.
+    pub fn illegal_argument(what: &'static str, got: impl Into<String>) -> Self {
+        IrError::IllegalArgument {
+            what,
+            got: got.into(),
+        }
+    }
+
     pub fn shape(invariant: &'static str) -> Self {
         IrError::Shape {
             invariant,

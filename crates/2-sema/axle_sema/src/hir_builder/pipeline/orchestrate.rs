@@ -362,7 +362,7 @@ impl<'a> SemaPipeline<'a> {
     /// trait-typed field holding a genuine class implementer, not fully
     /// lowered) — both gated off the LSP/stdlib paths, where implementors
     /// legitimately live in another unit and no codegen runs. Both read the
-    /// analyses' `trait_vtables` / `trait_box_rows`, so they run here after
+    /// analyses' `trait_dispatch_rows` / `trait_box_rows`, so they run here after
     /// `run_analyses`. E0605 covers the zero-implementor field; E0709 the
     /// class-implementer field (a boxed value field, §5.11.5, is left to
     /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.

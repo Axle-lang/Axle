@@ -1,7 +1,7 @@
 //! Address-taken function analysis — which functions are referenced
 //! **other than as the callee of a direct call**.
 //!
-//! Entry: a whole [`HirProgram`] (after `trait_vtables` has filled the
+//! Entry: a whole [`HirProgram`] (after `trait_dispatch_rows` has filled the
 //! dispatch table and async lowering has stamped `async_frame`). Exit:
 //! [`HirProgram::address_taken`] — the set of [`FunctionId`]s codegen
 //! must keep on the C calling convention.
@@ -15,7 +15,7 @@
 //! function reached through an edge codegen emits with `ccc` must be
 //! excluded. Three such edges exist:
 //!
-//! - a **`trait_vtables` slot** — `expr/trait_dispatch.rs` selects the
+//! - a **`trait_dispatch_rows` slot** — `expr/trait_dispatch.rs` selects the
 //!   concrete body by the receiver's `__type_id` and calls it with `ccc`;
 //! - a **`spawn` thunk** — the synthesised `__axle_spawn_thunk_*` calls
 //!   its target with `ccc` (`concurrency/thunk.rs`);
@@ -45,17 +45,17 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.address_taken = collect(program);
 }
 
-/// The union of the three indirect-reference edges (vtable slot, spawn
+/// The union of the three indirect-reference edges (dispatch-row slot, spawn
 /// thunk target, async resume). Reads the already-computed
-/// `trait_vtables` result rather than re-deriving dispatch rows.
+/// `trait_dispatch_rows` result rather than re-deriving dispatch rows.
 fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     let mut scanner = SpawnScanner {
         program,
         taken: HashSet::new(),
     };
 
-    // Vtable slots: every concrete body a trait dispatch can select.
-    for fids in program.trait_vtables.values() {
+    // Dispatch-row slots: every concrete body a trait dispatch can select.
+    for fids in program.trait_dispatch_rows.values() {
         scanner.taken.extend(fids.iter().copied());
     }
 
@@ -239,11 +239,11 @@ mod tests {
     }
 
     #[test]
-    fn test_address_taken_vtable_method_is_taken() {
-        // A concrete body sitting in a trait_vtables slot is address-taken.
+    fn test_address_taken_dispatch_row_method_is_taken() {
+        // A concrete body sitting in a trait_dispatch_rows slot is address-taken.
         let mut p = HirProgram::new();
         p.push_function(leaf_fn(0, "Impl::speak"));
-        p.trait_vtables
+        p.trait_dispatch_rows
             .insert((TypeId::new(1), TypeId::new(2)), vec![FunctionId::new(0)]);
         run(&mut p);
         assert!(p.address_taken.contains(&FunctionId::new(0)));

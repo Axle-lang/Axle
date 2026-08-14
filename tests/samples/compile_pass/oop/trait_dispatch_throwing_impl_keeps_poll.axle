@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// The control for `trait_dispatch_no_throw_skips_poll.axle`: one
+// implementor of the same trait CAN throw, so the dispatch's merged path
+// must keep its `axle_has_exception` poll.
+//
+// The receiver that actually runs never throws at runtime — that is the
+// point. The set of reachable bodies is what decides the poll, not the
+// path taken, so a poll that disappeared here would mean the elision is
+// reading the concrete receiver rather than the vtable rows.
+
+exception Negative : ParseException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+trait Scorer {
+    fn score(self) : i32 ! Negative;
+}
+
+class Flat : Scorer {
+    base : i32;
+
+    constructor(base : i32) {
+        self.base = base;
+    }
+
+    fn score(self) : i32 ! Negative {
+        return self.base;
+    }
+}
+
+class Guarded : Scorer {
+    base : i32;
+
+    constructor(base : i32) {
+        self.base = base;
+    }
+
+    fn score(self) : i32 ! Negative {
+        if (self.base < 0) {
+            throw Negative("negative base");
+        }
+        return self.base + 1;
+    }
+}
+
+fn total(s : Scorer) : i32 ! Negative {
+    return s.score();
+}
+
+fn main() : i32 {
+    let a : Flat = new Flat(7);
+    let b : Guarded = new Guarded(10);
+    let ra : i32 = total(a) catch _ { -1; };
+    let rb : i32 = total(b) catch _ { -1; };
+    if (ra != 7) { return 1; }
+    if (rb != 11) { return 2; }
+    return 0;
+}

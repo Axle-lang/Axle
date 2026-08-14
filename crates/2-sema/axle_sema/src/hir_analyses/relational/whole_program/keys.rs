@@ -33,6 +33,12 @@ pub(super) fn site_key(cs: &CallSiteRec, canonical: u32) -> Option<u32> {
         terms::Term::ContainerSize(terms::Place::Param(i)) => {
             cs.args.get(i as usize)?.container_size
         }
+        // A callee's `self.<f>` is the caller's `<receiver>.<f>`: the same
+        // storage under two spellings, which is exactly what a canonical key
+        // exists to bridge. `None` when the caller holds no key for it — the
+        // relation then does not cross, which proves less and never more.
+        terms::Term::Field(f) => cs.recv_fields.get(f as usize)?.own,
+        terms::Term::FieldLen(f) => cs.recv_fields.get(f as usize)?.len,
         _ => None,
     }
 }
@@ -51,6 +57,16 @@ pub(super) fn local_key(unit: &Unit, canonical: u32) -> Option<u32> {
 /// keys — the projection basis for its exit summary.
 pub(super) fn interface_basis(unit: &Unit) -> Vec<(u32, u32)> {
     let mut out = vec![(0u32, 0u32)];
+    // The receiver's own fields. A class states its helpers' contracts over
+    // them — `self.len + k <= self.cap` — and a basis of parameters alone
+    // projects every one of those away before the summary is stored.
+    for f in 0..interface::RECEIVER_FIELDS {
+        for term in [terms::Term::Field(f), terms::Term::FieldLen(f)] {
+            if let (Some(c), Some(l)) = (interface::canonical_key(term), unit.scan.keys.get(term)) {
+                out.push((c, l));
+            }
+        }
+    }
     for i in 0..unit.param_count as u32 {
         for term in [
             terms::Term::Param(i),

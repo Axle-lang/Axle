@@ -49,13 +49,15 @@ mod wire;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
+use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg::shape::{
     alloc_class, place_field, place_of_binding, Mode,
 };
 use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
 use crate::hir_analyses::relational::decompose::{
-    mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
+    mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
+    Selection,
 };
 use crate::hir_analyses::relational::extract::len_of_target;
 use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
@@ -181,6 +183,7 @@ impl<'a> Cfg<'a> {
                     hir_node: call.hir_node,
                     callee: call.callee,
                     args: call.args,
+                    recv_fields: call.recv_fields,
                 });
             }
         }
@@ -276,6 +279,45 @@ impl<'a> Cfg<'a> {
                     self.cur.products.push((tk, bk, k, c));
                 }
             }
+            // A selection `target = a < b ? a : b` (or its maximum mirror).
+            // Both effects come from one recognition: the edges that hold
+            // unconditionally, and — for a minimum — the operand pair whose
+            // `target >= 0` floor only the solved state can discharge.
+            //
+            // The upper edges of a minimum are `target <= a` AND `target <= b`,
+            // both true at once, which is the whole point: the ordinary join of
+            // the two arms can only say `target <= max(a, b)`, a bound no
+            // difference edge names. A maximum is the mirror, and needs no
+            // floor step — `target >= a` is already one of its own edges.
+            if let Some((then_arm, else_arm, kind)) = selection_operands(rhs) {
+                let pair = (operand_affine(then_arm), operand_affine(else_arm));
+                if let (Some((at, ao)), Some((bt, bo))) = pair {
+                    if let (Some(tk), Some(ak), Some(bk)) = (
+                        self.keys.intern(target),
+                        self.keys.intern(at),
+                        self.keys.intern(bt),
+                    ) {
+                        let (ao, bo) = (ao as i128, bo as i128);
+                        match kind {
+                            Selection::Min => {
+                                self.cur.assume.push((DiffKey::new(tk, ak), MaxBound(ao)));
+                                self.cur.assume.push((DiffKey::new(tk, bk), MaxBound(bo)));
+                                // The floor is `>= 0` only for a bare pair: an
+                                // offset would make it `>= min(ao, bo)`, a
+                                // different (and unneeded) fact.
+                                if ao == 0 && bo == 0 {
+                                    self.cur.selections.push((tk, ak, bk));
+                                }
+                            }
+                            Selection::Max => {
+                                self.cur.assume.push((DiffKey::new(ak, tk), MaxBound(-ao)));
+                                self.cur.assume.push((DiffKey::new(bk, tk), MaxBound(-bo)));
+                            }
+                        }
+                    }
+                }
+            }
+
             // A genuine rebind `target = <other affine term>` (`i = parent`, `i =
             // size`) — never a self-shift (`i = i - 1`, handled by `shifts`): mark
             // `target` for *elimination* so a bound held only transitively through
@@ -328,6 +370,21 @@ impl<'a> Cfg<'a> {
         if matches!(target, Term::Field(_) | Term::PlaceField(_, _)) {
             if let Some(k) = len_of_target(target).and_then(|t| self.keys.intern(t)) {
                 self.cur.projects.push(k);
+            }
+            // The field itself, for the same reason. A rebind of `self.cap`
+            // severs every chain routed through it, and the rehash copy loop is
+            // one: its bound is `oldSlot < oldCap == cap == keys.length`, taken
+            // into locals before `self.cap = newCap` replaces both ends. Killing
+            // `cap` without eliminating it first drops the middle of that chain.
+            //
+            // Not on a self-shift (`self.len = self.len + 1`): `shifts` moves
+            // such a bound by the offset instead of killing it, and projecting
+            // would compose against a value the shift is about to redefine.
+            let shifts_itself = operand_affine(rhs).is_some_and(|(t, _)| t == target);
+            if !shifts_itself {
+                if let Some(k) = self.keys.intern(target) {
+                    self.cur.projects.push(k);
+                }
             }
         }
     }

@@ -14,6 +14,7 @@ use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval::POS_INF;
 use axle_sema_kernel::relational::{query_diff, DiffKey, MaxBound};
 
+use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::whole_program::keys::{interface_basis, site_key};
 use crate::hir_analyses::relational::whole_program::{in_state_of, Assumed, Round, Unit};
 use crate::hir_analyses::relational::MAX_HOPS;
@@ -34,7 +35,7 @@ pub(super) fn call_sites_of(
     let mut out = Vec::new();
     for (caller, unit) in units.iter().enumerate() {
         for cs in unit.scan.call_sites().iter().filter(|c| c.callee == callee) {
-            let keys = (0..=(3 * callee_params as u32))
+            let keys = (0..interface::canonical_key_bound(callee_params))
                 .filter_map(|c| site_key(cs, c).map(|l| (c, l)))
                 .collect();
             out.push(SiteRef {

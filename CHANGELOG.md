@@ -10,6 +10,75 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.2] - 2026-08-14
+
+Correctness fixes where the compiler told LLVM something that was not true —
+about what a pointer may alias, what a parameter may write, and what a value may
+be — plus a round of work on what a `-O0` build costs.
+
+### Fixed
+- **A container no longer leaks the copy it made of a `string` key when a slot
+  is removed and the container later grows.** `remove` marked the slot as a
+  tombstone without releasing what it held, and the growth path carries over
+  only live slots and frees the old buffer flat — so the container's own copy
+  died with it. The window is exactly *remove, then rehash*; teardown always
+  covered it. Affects `HashMap` and `HashSet` keyed by `string`.
+- **A buffer written through a parameter is no longer marked read-only.** A
+  parameter whose *interior* address escapes — the shape behind
+  `core::bytes::putStr`, where the address is handed to a copy that writes
+  through it — was treated as only read, which licenses LLVM to keep a value
+  the copy has since overwritten. Taking an interior address now counts as an
+  escape.
+- **A field handed to `free` is no longer also advertised as never null.** The
+  emitted IR claimed `nonnull` and `dereferenceable` on a pointer loaded from a
+  zero-initialised struct and freed two instructions later. Nothing acted on the
+  contradiction until a redundancy pass forwarded the zero into the load.
+- **An unreachable value no longer reads as an unbounded one** in the interval
+  domain, where a logical shift folded "not provably non-negative" together with
+  "cannot happen". A contradiction that answers *unbounded* is how a bound comes
+  to be licensed by code that never runs; bounds and division guards rest on
+  this domain.
+- **A call through a trait is no longer treated as an unknown callee** by the
+  throws analysis: the implementer set is closed and known, so a program that
+  cannot raise stops paying for exception checks that can never fire.
+- **A relational minimum is now bounded below by both of its operands**, not one.
+
+### Changed
+- **`-O0` builds are smaller and do less work.** Allocation sizes are emitted as
+  numbers instead of expressions LLVM has to fold; a narrowing cast that
+  provably keeps its value says so, and LLVM folds the widen/narrow round trip;
+  the arena's chunk base and capacity ride registers instead of being reloaded
+  from thread-local storage each iteration; and the `-O0` pipeline runs the one
+  redundancy fold it was missing. These change no result — a `-O0` binary
+  computes what it always did, with fewer instructions.
+- **Writing an element through a container no longer blocks optimisation across
+  the whole program.** An indexed store carried no alias tag — it was typed as
+  though it produced nothing, which classifies as *may alias anything* — so LLVM
+  had to assume every `ArrayList<T>.set` (and every `setUnchecked`) could touch
+  any memory at all, and stopped moving loads, hoisting them out of loops or
+  dropping dead ones across it. The matching read always carried its tag, so
+  this was the write side of every container, one-sided.
+- **`string` hashing and equality read machine words instead of bytes**, which
+  is felt by every `HashMap<string, …>` and `HashSet<string>` lookup.
+- **Freeing a large buffer no longer reads as writing everything.** The huge-tier
+  release carried no description, so a call to it was assumed to clobber every
+  location the caller holds; it touches the buffer being freed and the
+  allocator's own bookkeeping, and now says so.
+- **A vector load or store is aligned to its element type** rather than to one
+  byte, so an indexed `f64x8.load` no longer advertises the weakest possible
+  alignment to the backend.
+- **More bounds checks are proven away**: a container's size accessor now
+  witnesses the truncation it performs, a shift by one is recognised as a
+  halving and earns the same bound as a division, and the width established by a
+  bounds proof is read back where a narrowing cast needs it.
+- **An allocation whose count is provably non-negative drops its sign check** —
+  including counts that are bounded without being written as a literal, such as
+  a `T[n]` under `if (n >= 0)` or a masked index.
+- **A loop proven to run a handful of times is no longer vectorised.** The trip
+  count is now established before the pass that decides, so a short loop stops
+  paying for a vector body, an epilogue and a horizontal reduction it cannot
+  repay.
+
 ## [0.8.1] - 2026-08-11
 
 A release about who owns a `string` and who pays for a bounds check. A container

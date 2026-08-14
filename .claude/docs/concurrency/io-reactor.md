@@ -27,9 +27,11 @@ pub trait IoPollable: Send {
 
 Readiness comes from the OS event queue via the `polling` crate (epoll on
 Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one
-API, no per-OS reactor code). `io_poller` holds one persistent `Poller` and
-an `ARMED` count of live registrations. An IO future's fd is registered
-**oneshot**, keyed by the future's `i64` handle:
+API, no per-OS reactor code). `io_poller` holds one persistent `Poller`, an
+`ARMED` count of live registrations and a reusable `Events` buffer — all
+three `thread_local!`, one reactor per event-loop thread, matching the
+per-thread `TaskTable` ([`handle-space.md`](handle-space.md)). An IO
+future's fd is registered **oneshot**, keyed by the future's `i64` handle:
 
 - **`arm(id, interest)`** — `poller.add(fd, {read|write}(id))` when the op
   first parks (a fd already registered degrades to `rearm`, never an error).
@@ -53,11 +55,20 @@ an `ARMED` count of live registrations. An IO future's fd is registered
 Each round, `coro_scheduler::advance_io_round` drains the thread-local `READY`
 set the last park filled (empty ⇒ no-op, the common case during a progress
 burst) and, for each ready handle:
-1. `remove_io(id)` from the table (one lock; a stale id — settled/cancelled
-   since the park — is skipped).
-2. `try_complete` lock-free, then:
+1. `remove_io(id)` from the table (one `with_tasks` borrow; a stale id —
+   settled/cancelled since the park — is skipped).
+2. `settle_io` → `try_complete` **outside** the table borrow, since the
+   completion syscall and the `epoll_ctl` re-arm must not serialise behind
+   it. Then:
    - `Some(result)` → `disarm(fd)`, settle to `Done` (wakes waiters);
    - `None` (spurious / partial) → `rearm(fd)`, reinsert as `Io`.
+3. A second `with_tasks` borrow reinserts every outcome at once.
+
+`settle_io` is the single attempt→entry transition, shared with
+`register_io_eager`'s fast path, and it wraps `try_complete` in
+`catch_unwind`: a stray panic in stdlib-native poll code becomes a settled
+`IllegalStateException` instead of unwinding across the `extern "C"`
+boundary.
 
 No drain-all, no per-round rescan: the round touches only the fds that fired.
 
@@ -69,8 +80,10 @@ has_armed()`, calls `io_poller::wait_ready` — one `epoll_pwait`/`kevent`/
 `GetQueuedCompletionStatus` that returns only the ready handles into `READY`.
 When no fd is armed (only offload / thread joins), it blocks on the offload
 completion notify or `thread::sleep(timeout)`. The reactor logic is
-OS-agnostic; the only per-OS line is the raw-handle borrow in
-`concurrency/io_poller.rs` (a Unix `RawFd` vs a Windows `RawSocket`).
+OS-agnostic; the only per-OS code is `io_poller`'s raw-handle trio
+(`add_raw` / `modify_raw` / `delete_raw`, `#[cfg(unix)]` vs
+`#[cfg(windows)]`) over the `RawSocketHandle` alias — a Unix `RawFd`, a
+Windows `SOCKET` as `u64` (`coro/io.rs`).
 
 ### Platform seam
 

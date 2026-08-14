@@ -48,6 +48,12 @@ const QUOTIENT_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_covered.axle";
 const QUOTIENT_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_quotient_uncovered.axle";
+const QUOTIENT_SHIFT_COVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_quotient_shift_covered.axle";
+const SELECTION_MIN_COVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_selection_min_covered.axle";
+const SELECTION_MAX_UNCOVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_selection_max_uncovered.axle";
 const INDEX_CAST_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_index_cast_covered.axle";
 const INDEX_CAST_UNCOVERED: &str =
@@ -73,6 +79,16 @@ fn nullable_boxes(ir: &str) -> usize {
 /// gone once the write retargets to the raw unchecked store.
 fn oob_throws(ir: &str) -> usize {
     ir.matches("IndexOutOfBoundsException").count()
+}
+
+/// The post-call exception polls a throwing callee obliges its caller to emit.
+///
+/// This is the *caller's* half of a discharge, and it was guarded nowhere: a
+/// retarget that removed the call while leaving the poll behind would satisfy
+/// every other assertion in this file. The poll is an opaque call plus a
+/// thread-local flag read, on whatever path the accessor sat on.
+fn exception_polls(ir: &str) -> usize {
+    ir.matches("@axle_has_exception").count()
 }
 
 #[test]
@@ -288,5 +304,79 @@ fn relational_interproc_set_discharge_elides_bounded_write_throw() {
          covered throws = {}, uncovered throws = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
         oob_throws(&c),
         oob_throws(&u),
+    );
+}
+
+/// Discharging a bounded accessor takes its caller's poll with it.
+///
+/// `fault_lower` retargets `h.set(i, v)` to a raw store, so the call — and the
+/// obligation to ask the runtime whether it threw — is gone with it. The control
+/// cannot discharge and keeps both.
+///
+/// Read at `-O0`, because the poll is emitted by codegen: this is a claim about
+/// what sema licensed, not about what LLVM later folded away.
+#[test]
+fn relational_interproc_discharge_removes_the_caller_exception_poll() {
+    let c =
+        emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O0).expect("O0 emit set covered");
+    let u = emit_ir(&workspace_root().join(SET_UNCOVERED), OptLevel::O0)
+        .expect("O0 emit set uncovered");
+    assert!(
+        exception_polls(&u) > 0,
+        "the control must keep a poll, or this test measures nothing:\n{u}"
+    );
+    assert!(
+        exception_polls(&c) < exception_polls(&u),
+        "a discharged write leaves no call to poll after: covered = {}, \
+         uncovered = {}\ncovered IR:\n{c}",
+        exception_polls(&c),
+        exception_polls(&u),
+    );
+}
+
+/// The same rule, reached through the other spelling of a halving.
+///
+/// `(i - 1) >> 1` and `(i - 1) / 2` compute the same value for a non-negative
+/// dividend, which is the premise `close_quotients` already gates on. Firing for
+/// one and not the other would make the elision depend on how the source spelt
+/// the halving — and the shift is the spelling the hash-probe and midpoint
+/// idioms use. Compared against the *same* control as its `/` twin, so a change
+/// that broke the rule outright would redden both tests rather than swap which
+/// one passes. Fails without the shift arm of `decompose::quotient_operand`
+/// (the covered box goes 0 -> 3).
+#[test]
+fn relational_quotient_rule_reads_a_shift_as_the_same_halving() {
+    let covered = workspace_root().join(QUOTIENT_SHIFT_COVERED);
+    let uncovered = workspace_root().join(QUOTIENT_UNCOVERED);
+    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit quotient shift covered");
+    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit quotient uncovered");
+    assert!(
+        nullable_boxes(&c) < nullable_boxes(&u),
+        "a `>> 1` halving must earn the same bound a `/ 2` one does:\n\
+         covered boxes = {}, uncovered boxes = {}",
+        nullable_boxes(&c),
+        nullable_boxes(&u),
+    );
+}
+
+/// A minimum is below both its operands at once, and the ordinary join of the
+/// two arms keeps neither bound — it can only say `j <= max(a, b)`, which no
+/// difference edge names. The control swaps the two arms so the same shape
+/// selects the *larger*, which the guard `a < h.size()` does not bound: a
+/// recogniser that saw "a ternary over the compared pair" without checking
+/// which arm went with which side would fold that one too, and the fold would
+/// be an unguarded read past the end. Fails without the rule (covered 0 -> 3).
+#[test]
+fn relational_selection_rule_bounds_a_minimum_but_not_a_maximum() {
+    let covered = workspace_root().join(SELECTION_MIN_COVERED);
+    let uncovered = workspace_root().join(SELECTION_MAX_UNCOVERED);
+    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit selection min covered");
+    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit selection max uncovered");
+    assert!(
+        nullable_boxes(&c) < nullable_boxes(&u),
+        "a minimum must earn the bound its operand carries, and a maximum must \
+         not:\n covered boxes = {}, uncovered boxes = {}",
+        nullable_boxes(&c),
+        nullable_boxes(&u),
     );
 }

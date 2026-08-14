@@ -360,7 +360,26 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      out. The size below does not move: the new byte lands in
     //      `HirFunctionExport`'s existing tail padding — which is exactly why the
     //      snapshot cannot be the only gate and the version is pinned separately.
-    const PINNED_SCHEMA_VERSION: u32 = 28;
+    // v29: `narrowing_fit` added to `HirCastExpr` — whether a narrowing cast's
+    //      operand provably fits the narrower width, so codegen can emit the
+    //      truncation as `trunc nsw` and LLVM can fold the `sext (trunc x)` round
+    //      trip a narrow API forces on its callers. `#[serde(default)]`, so a v28
+    //      blob would decode — but the field sits inside `HirExprKind`, whose
+    //      layout is positional, so it would be read one position out. The sizes
+    //      below do not move: the new byte lands in existing tail padding, which
+    //      is again why the version is pinned separately from the snapshot.
+    // v30: that same `narrowing_fit` widened from a bare enum to a
+    //      `Stamped<NarrowingFit>` — the value plus which pass proved it and
+    //      under which premise. Two passes now write it from premises that
+    //      cannot see each other: `range` proves the operand's *interval* fits
+    //      the target and rewrites its verdict every round, while `relational`
+    //      and `length_narrowing` prove a *width* bound on a value the interval
+    //      domain sends to ⊤ because it came out of memory. Without the
+    //      provenance the interval round would clear the width witness on its
+    //      own ignorance. Two bytes appended inside the positionally-encoded
+    //      `HirExprKind`, so a v29 blob is read one position out from that point
+    //      on — the same failure v29 rejected v28 for.
+    const PINNED_SCHEMA_VERSION: u32 = 30;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

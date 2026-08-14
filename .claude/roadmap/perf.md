@@ -219,6 +219,12 @@ behaviour change.
   **deliberately** bypasses the chain (see its top doc) ; any
   unified-epilogue implementation must preserve that escape
   hatch.
+  Its unwind half rides the same proof and must not be attempted apart from it
+  (12 duplicated `post_call.unwind` edges in `dijkstra_heap` at `-O0`); the
+  three constraints a shared epilogue must satisfy are in
+  [`../docs/codegen/lowering/exceptions.md`](../docs/codegen/lowering/exceptions.md).
+  The gain is binary size, not runtime — those edges already carry
+  `BranchProfile::ExceptionUnwind` (1/2000).
 - **Skip `stamp_type_id` on never-downcast classes** (E-3).
   Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, set by
   a sema scan ; codegen elides the type-id store at the alloc

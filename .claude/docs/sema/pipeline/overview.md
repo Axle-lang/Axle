@@ -111,7 +111,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    positive_range · loop_invariant_divisor                 │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
-│    inline_decision · subclass_closure · trait_vtables      │
+│    inline_decision · subclass_closure · trait_dispatch_rows      │
 │    thread_locality · trait_box_synth · trait_impl_closure  │
 │    rtti_layout · shared_weak_usage · loop_bounds_hoist     │
 │    intrinsic_lowering · address_taken · nonneg_params      │
@@ -120,7 +120,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    program.assert_well_formed / assert_analyses_ran        │
 │    / validate_references                                   │
 │    then value_trait_use::check — E0605, gated              │
-│    require_main && !is_stdlib_module (needs trait_vtables) │
+│    require_main && !is_stdlib_module (needs trait_dispatch_rows) │
 └────────────────────────────────────────────────────────────┘
 ```
 

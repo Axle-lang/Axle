@@ -1,11 +1,32 @@
-//! Memory ops: `Load` / `Store` — typed `<NxT>` access at `&buf[i]`
-//! with `align=1`.
+//! Memory ops: `Load` / `Store` — typed `<NxT>` access at `&buf[i]`,
+//! aligned to the **element**, not to the vector.
 //!
 //! Both reuse `crate::hir_codegen::mem::compute_index_gep` so static
 //! (`T[N]`) and dynamic (`T[]`) backing storage are handled exactly
-//! like a scalar `buf[i]` access. The forced `align 1` matches the
-//! user-level contract — `f32x8.load(buf, i)` accepts arbitrary `i`,
-//! so an aligned load would risk SIGSEGV on misaligned offsets.
+//! like a scalar `buf[i]` access.
+//!
+//! ## The alignment written on the access
+//!
+//! Sema pins `buf` to `elem[]` / `elem[N]` for the same `elem` the lane
+//! carries (`vector_builtins::shape::check_array_buf_arg` gates HIR
+//! construction on it), and `i` is a free *element* index, so the address is
+//! `base + i·sizeof(elem)` and its guaranteed alignment is
+//! `gcd(align(base), sizeof(elem))`. Every backing-storage tier aligns the
+//! base to at least the element — `ARRAY_HEADER_SIZE` is a multiple of 16 and
+//! `attach_alloc_align` stamps `layout::elem_align_bytes` on the allocation,
+//! a static `T[N]` is naturally `alignof(T)` — so the gcd is the element
+//! alignment, and that is what both ops write.
+//!
+//! The two neighbouring claims are both wrong. Claiming the *vector*
+//! alignment is unsound for an arbitrary `i`: `f32x8.load(buf, 1)` is
+//! 4-aligned, not 32-aligned. Claiming `1` is sound but false — it asserts
+//! the address may be odd, which no target can exploit and a strict-align
+//! target must legalise against, splitting one `<8 x double>` access into
+//! per-byte traffic. Reusing `elem_align_bytes` rather than asking the LLVM
+//! lane type is deliberate: it is the *same number* the allocation promised,
+//! so the access can never claim more than the buffer was aligned to.
+//! An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still
+//! reads `align 1` — by the formula, not by a carve-out.
 //!
 //! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
 //!
@@ -31,10 +52,18 @@
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array::elem_align_bytes;
+use crate::hir_codegen::mem::{compute_index_gep, IndexAccess};
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
+
+/// The alignment a `<L x T>` access at a free element index `i` is entitled
+/// to: the element's own, per the module `//!`.
+fn lane_align(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> u32 {
+    elem_align_bytes(cg, &shape.elem.to_hir_type())
+}
 
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`.
 pub(super) fn lower_load<'ctx, 'hir>(
@@ -50,23 +79,18 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // `f32x8.load(buf, i)` reads L lanes from `i`; a single-element
     // bounds guard would be wrong, and the intrinsic is explicitly
     // unchecked. Always elide.
-    let access = crate::hir_codegen::mem::IndexAccess::unchecked(cg, buf, idx);
-    let gep = crate::hir_codegen::mem::compute_index_gep(
-        cg,
-        access,
-        labels::LL_VEC_GEP,
-        labels::LL_VEC_GEP,
-    )?;
+    let access = IndexAccess::unchecked(cg, buf, idx);
+    let gep = compute_index_gep(cg, access, labels::LL_VEC_GEP, labels::LL_VEC_GEP)?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
     // `build_load <NxT>` always produces a `VectorValue` whose
-    // `.as_instruction()` is the backing `load` op. Override its
-    // alignment to 1 — the user-level `f32x8.load(buf, i)` has no
-    // alignment contract on `&buf[i]`.
+    // `.as_instruction()` is the backing `load` op. Override the vector
+    // type's own alignment down to the element's — `&buf[i]` is only
+    // element-aligned for a free `i`.
     let inst = expect_vector(loaded, "vector builtin load produces a vector value")?
         .as_instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    inst.set_alignment(1)
+    inst.set_alignment(lane_align(cg, shape))
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
     Ok(loaded)
 }
@@ -75,7 +99,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
 /// Returns `Unit` (lowered as the `i8` constant zero).
 pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _shape: VectorShape,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 3 {
@@ -85,16 +109,11 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let idx = &args[1];
     let val_expr = &args[2];
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
-    let access = crate::hir_codegen::mem::IndexAccess::unchecked(cg, buf, idx);
-    let gep = crate::hir_codegen::mem::compute_index_gep(
-        cg,
-        access,
-        labels::LL_VEC_GEP,
-        labels::LL_VEC_GEP,
-    )?;
+    let access = IndexAccess::unchecked(cg, buf, idx);
+    let gep = compute_index_gep(cg, access, labels::LL_VEC_GEP, labels::LL_VEC_GEP)?;
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
-    inst.set_alignment(1)
+    inst.set_alignment(lane_align(cg, shape))
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
     // Store returns `Unit` — represented as the `i8` constant zero
     // so value-flow stays uniform with scalar statements.

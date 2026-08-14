@@ -58,8 +58,8 @@ pub use payloads::{
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::HirReallocSource;
 pub use signedness::{
-    BoundsCheckPolicy, HirLenSource, IndexSignedness, RangeSignedness, RefcountAtomicity,
-    ScalarSignedness,
+    BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
+    RefcountAtomicity, ScalarSignedness,
 };
 pub use unwind_edge::{UnwindCleanups, UnwindEdge};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};

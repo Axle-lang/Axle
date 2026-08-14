@@ -5,7 +5,7 @@
 //! reordering or removing an entry breaks serialised HIR (the id is
 //! serialised, not the name). Every lookup — name, id, return type,
 //! arity — derives from this one table, so the name array and the
-//! `return_type_for` if-else chain no longer drift.
+//! `return_type_for` chain cannot drift apart.
 
 use crate::BuiltinId;
 use axle_common::abi::fn_name;
@@ -161,6 +161,12 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         name: fn_name::STRING_BYTE_AT,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I32),
+        effect: BuiltinEffect::PURE,
+    },
+    BuiltinSpec {
+        name: fn_name::STRING_WORD_AT,
+        arity: Arity::Exact(2),
+        ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
     },
     BuiltinSpec {

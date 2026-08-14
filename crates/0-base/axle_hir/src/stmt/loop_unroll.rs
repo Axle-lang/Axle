@@ -34,7 +34,14 @@ pub enum LoopUnrollDirective {
     /// benefits from a higher unroll factor than LLVM's default.
     Boost(NonZeroU32),
 
-    /// `llvm.loop.vectorize.enable = false` + `unroll.disable` — for
-    /// patterns proven counter-productive in SIMD (strided scatters).
-    Scatter,
+    /// `llvm.loop.vectorize.enable = false` + `unroll.disable`.
+    ///
+    /// Named for what it emits, not for the reason that produces it: two
+    /// different proofs want this same directive. A **strided scatter** is
+    /// counter-productive in SIMD (the detector that exists today), and a loop
+    /// whose trip count is provably tiny cannot repay a vector body plus an
+    /// epilogue — LLVM will assemble seven bytes with a variable vector shift and
+    /// a horizontal reduction if nobody says otherwise. A directive named after
+    /// one of its producers makes the second one either lie or duplicate it.
+    NoVectorize,
 }

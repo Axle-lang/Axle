@@ -95,6 +95,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
                 expr: Box::new(arg),
                 to: HirType::I32,
                 kind: axle_hir::CastKind::IntWidening,
+                narrowing_fit: Default::default(),
             }),
         );
     } else if matches!(arg.ty, HirType::F32) {
@@ -106,6 +107,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
                 expr: Box::new(arg),
                 to: HirType::F64,
                 kind: axle_hir::CastKind::FloatWidening,
+                narrowing_fit: Default::default(),
             }),
         );
     }

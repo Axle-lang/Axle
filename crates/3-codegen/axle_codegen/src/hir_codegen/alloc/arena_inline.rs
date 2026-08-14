@@ -51,6 +51,24 @@ use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, get_or_define_tls_global};
 
+/// The two entry-block slots holding the active chunk's start address and its
+/// offset cap — the pair [`chunk_slots`] creates and [`refill_chunk_slots`]
+/// keeps current. `EmitState` holds one per function; the type lives here,
+/// with the mechanism that gives it meaning.
+///
+/// Named rather than a `(PointerValue, PointerValue)`: both are slot pointers,
+/// so only position would tell them apart at a call site, and reading the cap
+/// where the base belongs computes `chunk_end + offset` as an address — an
+/// allocation handed out past the end of the chunk, with no trap.
+#[derive(Clone, Copy)]
+pub(crate) struct ChunkSlots<'ctx> {
+    /// Slot holding the chunk's base pointer — the GEP base of the fast path.
+    pub(crate) base: PointerValue<'ctx>,
+    /// Slot holding the chunk's offset cap, which the bump check compares the
+    /// new cursor against. An *offset*, not an address.
+    pub(crate) end: PointerValue<'ctx>,
+}
+
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
 // ─────────────────────────────────────────────────────────────────
@@ -162,7 +180,81 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
         .alloca_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
     cg.ir().store(slot, cursor)?;
     cg.state.bindings.arena_cursor_slot = Some(slot);
+    // Same discipline for the chunk's base / cap, whose loads the fast path
+    // would otherwise repeat every iteration.
+    chunk_slots(cg)?;
     Ok(mark)
+}
+
+/// Get-or-create the entry `alloca`s holding the active chunk's base pointer
+/// and offset cap, seeded from the globals at the current position.
+///
+/// Mirrors [`cursor_slot`], and mirrors it deliberately: the two answer the
+/// same question about the same chunk, and a base cached against a cap that is
+/// not its own would allocate past the end of a chunk. Created together, and
+/// refilled together by [`refill_chunk_slots`], so the pair cannot skew.
+pub(super) fn chunk_slots<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<ChunkSlots<'ctx>, CodegenError> {
+    if let Some(slots) = cg.state.bindings.arena_chunk_slots {
+        return Ok(slots);
+    }
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.opaque_ptr_type();
+    let base = cg
+        .ir()
+        .alloca_in_entry(ptr_ty, labels::LL_ARENA_BASE_SLOT)?;
+    let end = cg.ir().alloca_in_entry(i64_ty, labels::LL_ARENA_END_SLOT)?;
+    let slots = ChunkSlots { base, end };
+    cg.state.bindings.arena_chunk_slots = Some(slots);
+    refill_chunk_slots(cg)?;
+    Ok(slots)
+}
+
+/// Reload the chunk base / cap slots from their globals.
+///
+/// Why they are cached at all: LLVM cannot hoist these two thread-local loads
+/// out of an allocation loop on its own, at any level. The globals' addresses
+/// are handed to `axle_arena_alloc_slow`, and the loop stores through arena
+/// pointers, so alias analysis must assume a store may have written them — a
+/// call-free loop reloaded both every iteration. In slots whose address never
+/// escapes, `mem2reg` promotes them to φs and the fast path becomes register
+/// arithmetic.
+///
+/// Called at every point the **runtime** can have swapped the active chunk:
+/// the inlined slow path, the cold reset branch, and after any call. The fast
+/// path never writes these two, so nothing else can invalidate them.
+///
+/// The after-a-call refill is the conservative choice, and deliberately so. One
+/// could argue a callee always leaves them as it found them — it marks at
+/// entry, and a chunk swap bumps `chunks_len`, so its own reset takes the cold
+/// branch and restores the pre-call chunk. That argument is sound and rests on
+/// four separate invariants, one of which (`axle_arena_reset` zeroing all three
+/// globals) the runtime header marks as bypassable by design. Re-loading costs
+/// exactly the two loads this frame emits today at every call site, and the win
+/// this exists for is the call-free loop, where it costs nothing at all.
+pub(in crate::hir_codegen) fn refill_chunk_slots(
+    cg: &mut ProgramCodegen,
+) -> Result<(), CodegenError> {
+    let Some(slots) = cg.state.bindings.arena_chunk_slots else {
+        return Ok(());
+    };
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.opaque_ptr_type();
+    let g = arena_globals(cg)?;
+    let base = cg.ir().load(
+        ptr_ty,
+        g.chunk_base.as_pointer_value(),
+        labels::LL_ARENA_BASE_LOAD,
+    )?;
+    cg.ir().store(slots.base, base)?;
+    let end = cg.ir().load(
+        i64_ty,
+        g.chunk_end.as_pointer_value(),
+        labels::LL_ARENA_END_LOAD,
+    )?;
+    cg.ir().store(slots.end, end)?;
+    Ok(())
 }
 
 /// Get-or-create the entry `alloca` holding this scope's bump cursor. Normally
@@ -315,6 +407,9 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
         )?;
         cg.ir().store(slot, rewound)?;
     }
+    // It also popped the excess chunks, so the active chunk — and with it the
+    // base / cap the fast path caches — is no longer the one the slots hold.
+    refill_chunk_slots(cg)?;
     cg.ir().br(done)?;
 
     cg.ir().position(done);

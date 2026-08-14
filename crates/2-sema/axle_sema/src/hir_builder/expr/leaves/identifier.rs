@@ -133,6 +133,7 @@ fn nullable_smart_cast(
             expr: Box::new(base),
             to: peeled,
             kind: CastKind::NullableUnwrap,
+            narrowing_fit: Default::default(),
         }),
     ))
 }

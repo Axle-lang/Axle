@@ -147,19 +147,19 @@ pub(in crate::hir_codegen) fn exception_registrations(
 }
 
 /// The `(class, concrete FunctionId)` rows for every class implementing
-/// `trait_id`, at vtable slot `method_index`.
+/// `trait_id`, at dispatch-row slot `method_index`.
 ///
 /// Sorted by `TypeId.0` so the emitted dispatch switch has a deterministic
 /// case order across builds. An empty result means no class implements the
 /// trait, and the dispatch folds to its default arm.
-pub(in crate::hir_codegen) fn trait_vtable_rows(
+pub(in crate::hir_codegen) fn trait_dispatch_rows(
     cg: &ProgramCodegen<'_, '_>,
     trait_id: TypeId,
     method_index: u32,
 ) -> Vec<(TypeId, FunctionId)> {
     let mut rows: Vec<(TypeId, FunctionId)> = cg
         .hir
-        .trait_vtables
+        .trait_dispatch_rows
         .iter()
         .filter(|((tid, _), _)| *tid == trait_id)
         .filter_map(|((_, class), fids)| fids.get(method_index as usize).map(|f| (*class, *f)))

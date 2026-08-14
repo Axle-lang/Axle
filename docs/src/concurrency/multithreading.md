@@ -91,7 +91,7 @@ concurrent coroutines is routine.
 | Dimension | Thread world (`spawn` / `Task<T>`) | Async world (`async fn` / `Future<T>`) |
 |---|---|---|
 | Unit | OS thread | coroutine state machine |
-| Parallelism | **true** — N cores run at once | **none** — one thread, interleaved |
+| Parallelism | **true** — N cores run at once | **none within one loop** — interleaved on its thread |
 | Scheduling | pre-emptive (the OS) | cooperative (yields at `await`) |
 | Cost per unit | a stack, ~1–8 MiB | a heap frame, ~hundreds of bytes |
 | Practical ceiling | ~hundreds | tens of thousands |
@@ -116,10 +116,21 @@ world.
 | Thousands of concurrent connections | `async fn` / `Future<T>` |
 | CPU crunch *inside* an async pipeline | `async fn` that `spawn`s a `Task` |
 
-The worlds **compose**: an `async fn` can `spawn` a `Task`, launch
-real parallel work, and `.join()` it back across a suspension. The
-coroutine sleeps while the thread crunches; the event loop drives
-other machines in the meantime.
+The worlds **compose**, in both directions:
+
+- An `async fn` can `spawn` a `Task`, launch real parallel work, and
+  `.join()` it back across a suspension. The coroutine sleeps while the
+  thread crunches; the event loop drives other machines in the meantime.
+- `spawn` can target an `async fn`. The worker thread gets **its own**
+  event loop — its own task table, its own reactor — drives that coroutine
+  to completion there, and hands the result back through the `Task<T>`.
+  That is how you put more than one core to work on async code: N spawned
+  threads, N independent loops, no shared scheduler to contend on.
+
+A future handle belongs to the loop that minted it, though: pass a
+`Future<T>` or `Task<T>` *itself* to another thread and the handle is
+unknown there. The compiler already blocks the compile-time cases — a
+handle is not a portable `spawn` / `await` payload (E0729).
 
 ---
 
@@ -324,6 +335,40 @@ When `await futures[0]` starts the loop, all 1000 machines hit
 `Async::sleep` in the first few rounds. The loop parks until the timer
 fires — and all 1000 complete together.
 
+### Joining a set of futures — `await all`
+
+Awaiting futures one by one already runs them concurrently, but you often
+want the *whole set* as a single value. `await all` (sugar for
+`Async::all(…)`) joins a `Future<T>[]` into one `Future<T[]>`:
+
+```axle
+async fn fetch(id : i32) : i32 {
+    await Async::sleep(1);
+    return id * 2;
+}
+
+fn main() : i32 {
+    let futures : Future<i32>[] = [ fetch(1), fetch(2), fetch(3) ];
+    let results : i32[] = await all futures;
+    return results[0] + results[1] + results[2] - 12;   // 2 + 4 + 6
+}
+```
+
+The results come back in **array order**, not completion order. Two
+properties are worth knowing:
+
+- The joined handle is an ordinary `Future<T[]>`. `Async::all(futures)`
+  mints it without awaiting anything, so you can store it in a variable,
+  pass it to another function, return it, and `await` it later — exactly
+  like the future of any `async fn`.
+- If several children throw, the one with the **lowest array index** wins,
+  even if another failed sooner. Every child is still driven to a terminal
+  state so its resources are released; the losing outcomes are discarded.
+
+`await all 5` or `await all` over an `i32[]` is **E0738** — the operand
+must be an array of futures. Calling `Async::all` with anything other than
+that one argument is **E0739**.
+
 ### Concurrent HTTP health checks
 
 ```axle
@@ -476,6 +521,33 @@ async fn processRequest(raw : string) : string ! IOException {
 }
 ```
 
+The other direction works too: `spawn` an `async fn` and the worker thread
+drives that coroutine on its own event loop. This is how async work spreads
+over several cores — one loop per thread, nothing shared between them:
+
+```axle
+async fn crunch(n : i32) : i32 {
+    await Async::sleep(0);
+    return n * n;
+}
+
+fn main() : i32 {
+    let jobs : Task<i32>[4];
+    for (i of 0..4) {
+        jobs[i] = spawn crunch(i);   // 4 threads, 4 independent loops
+    }
+    let total : i32 = 0;
+    for (j of 0..4) {
+        total = total + jobs[j].join();
+    }
+    return total - 14;               // 0 + 1 + 4 + 9
+}
+```
+
+Each loop's futures are private to its thread, so don't hand a `Future<T>`
+or `Task<T>` handle *itself* to another thread — the compiler rejects the
+static cases as a non-portable handle payload (E0729).
+
 ---
 
 ## Restrictions
@@ -489,12 +561,23 @@ drive the event loop inline.
 | E0721 | `await` or `.timeout(ms)` inside a loop | Make the loop body a recursive `async fn` |
 | E0722 | `await` or `.timeout(ms)` inside `defer` / `try`-`finally` / `synchronized` | Restructure; bare `try`/`catch` is fine |
 | E0723 | `async fn main` | `main` is the event-loop driver — it can't itself be a coroutine |
-| E0724 | `spawn` of an `async fn` | Coroutines are single-threaded; use `async fn` inside `async fn` instead |
 | E0725 | Arena allocation inside `async fn` | Use heap allocation (`new`) instead |
 | E0726 | `async fn` with no suspension point | Add an `await`, or drop `async` |
-| E0719 | `await` on a `Task<T>` | Use `.join()` |
+
+These apply anywhere, not only inside an `async fn`:
+
+| Error | Construct | Workaround |
+|---|---|---|
+| E0719 | `await` on a `Task<T>` (or `.join()` on a `Future<T>`) | Match the verb to the world: `.join()` a task, `await` a future |
+| E0728 | `await` of something that is not a `Future<T>` | Drop the `await` — `.timeout(ms)` already resolves the future |
 | E0510 | Double `.join()` or double `await` | A handle is one-shot |
+| E0734 | A capturing closure passed to `spawn`, or held live across an `await` | Pass the captured values as parameters instead |
 | E0729 | `spawn` / `await` of a function whose result can't cross the handle | Return a *portable* result (scalar, string, struct/tuple/fixed-array, class instance / `Shared<T>`, stdlib handle); box anything else behind `new` |
+| E0738 | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` | Pass an array of futures |
+| E0739 | `Async::all` with more or fewer than one argument | `Async::all(futures)` takes exactly the array |
+
+`spawn` of an `async fn` is **allowed** — the worker thread runs the
+coroutine on its own event loop.
 
 A result handed back from a `spawn`ed `Task` or an `async fn`'s
 `Future` travels across the thread/coroutine boundary through a uniform
@@ -549,7 +632,9 @@ An `async fn` is rewritten into a flat state machine before codegen.
 Its locals move into a heap frame (word 0 is `__state`); each
 suspension point becomes a numbered state; the resume function
 dispatches on `__state` and returns `0` ("still running") or the
-widened result ("done"). Exceptions thrown inside a coroutine are
+widened result ("done"). Each OS thread that drives coroutines keeps
+its own task registry and its own reactor, so two loops never take a
+lock on each other's behalf. Exceptions thrown inside a coroutine are
 captured (class + message) in a `Done` entry and re-thrown on the
 consuming thread at the `await`, so a `try`/`catch` around the
 `await` intercepts them naturally. When the coroutine finishes (by

@@ -48,7 +48,7 @@ pub(super) use rel_trace;
 use axle_hir::HirNodeId;
 use axle_sema_kernel::bounds::{Obligation, Verdict};
 
-use crate::hir_analyses::relational::invariant::InvEdge;
+use crate::hir_analyses::relational::invariant::{InvEdge, Refusal};
 use axle_sema_kernel::relational::ScaleOutcome;
 
 /// Trace one edge harvested into a call site's interface facts — the caller
@@ -212,4 +212,28 @@ pub(super) fn no_converge(fname: &str) {
 /// `size <= recv.size()` (every call site discharged it).
 pub(super) fn entry_bounds(fname: &str, n: usize) {
     rel_trace!("entry_facts `{fname}`: gained {n} precondition(s) size<=recv.size()");
+}
+
+/// One candidate withdrawn by one method, and the route it went out by.
+///
+/// `assume-guarantee verify: 16 -> 2` says a set shrank; this says which method
+/// took which edge, what it did prove instead, and what would let it through.
+/// The three routes are three different repairs, so a reader who greps one is
+/// not reading the other two.
+pub(super) fn invariant_refusal(class: u32, method: &str, refusal: Refusal, e: InvEdge) {
+    if !enabled() {
+        return;
+    }
+    let proved = match refusal {
+        Refusal::NotReProven { proven } => format!(" (proved {proven}, needed {})", e.2),
+        Refusal::Unmodellable | Refusal::TermNotNamed => String::new(),
+    };
+    eprintln!(
+        "[rel] inv T{class} refuse[{}] by {method}: {:?} - {:?} <= {}{proved} — {}",
+        refusal.label(),
+        e.0,
+        e.1,
+        e.2,
+        refusal.what_would_unblock()
+    );
 }

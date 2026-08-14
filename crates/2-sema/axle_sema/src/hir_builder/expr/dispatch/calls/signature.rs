@@ -190,6 +190,7 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
             expr: Box::new(inner),
             to: pty.clone(),
             kind: CastKind::NullableWrap,
+            narrowing_fit: Default::default(),
         }),
     };
 }
@@ -246,6 +247,7 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
             expr: Box::new(inner),
             to: pty.clone(),
             kind,
+            narrowing_fit: Default::default(),
         }),
     };
 }

@@ -14,7 +14,7 @@
 //! predicate [`is_fastcc_eligible`] — never one without the other.
 //!
 //! Eligibility reads sema's stamped [`HirProgram::address_taken`]
-//! (CONV-001): a function reached through a `trait_vtables` slot, a
+//! (CONV-001): a function reached through a `trait_dispatch_rows` slot, a
 //! `spawn` thunk, or an `async` resume is called by codegen / the
 //! runtime with `ccc`, so it is excluded. The predicate further
 //! restricts to `HirFunctionKind::Free` because constructors,

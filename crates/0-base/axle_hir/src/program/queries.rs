@@ -210,7 +210,7 @@ impl HirProgram {
     /// transitively `extends` (visit order, each trait once).
     ///
     /// The single set both conformance (`hir_checks::trait_conformance`) and
-    /// the vtable build (`hir_analyses::trait_vtables`) iterate — so the
+    /// the vtable build (`hir_analyses::trait_dispatch_rows`) iterate — so the
     /// contract a class must satisfy and the `(trait, class)` dispatch rows
     /// emitted for it are taken over identical trait sets and can never
     /// diverge.
@@ -358,7 +358,7 @@ pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target
 /// Collect `start` and every trait reachable from it through `extends`
 /// into `out` (visit order, each trait once) — the single source of truth
 /// shared by sema's conformance check (`hir_checks::trait_conformance`)
-/// and its trait-vtable build (`hir_analyses::trait_vtables`).
+/// and its trait-vtable build (`hir_analyses::trait_dispatch_rows`).
 ///
 /// Both passes must agree on exactly which traits a starting trait pulls
 /// in transitively: conformance decides which contract methods a class

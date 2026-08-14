@@ -90,5 +90,6 @@ the second-iteration double-await).
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0510 detailed
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) — how codegen lowers `await`
 - [`../transforms/async-lowering.md`](../transforms/async-lowering.md) — the
-  sibling `async_check` structural gates (E0721–E0726) that run right after
-  `double_await`, before the async-lowering transform rewrites the bodies
+  sibling `async_check` structural gates (E0721–E0723, E0725–E0726; E0724 is
+  retired) that run right after `double_await`, before the async-lowering
+  transform rewrites the bodies

@@ -1,60 +1,52 @@
 //! Stamp `HirFunction::inline_hint` for every function.
 //!
-//! The function-shape test is a sema-level decision ("codegen reads,
-//! sema decides"): a function qualifies for `alwaysinline` iff its
-//! body is a single `return <leaf-or-arith-tree>;`. Codegen reads the
-//! stamp rather than inspecting the body.
+//! One rule per tier, and each reads the count its own question needs:
 //!
-//! The accepted shapes — all "small wrapper" patterns whose inline
-//! cost is trivially smaller than the `call` overhead they replace:
+//! | tier | condition | why that count |
+//! |---|---|---|
+//! | `Always` | body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
+//! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`], or `inline fn` | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
+//! | `None` | anything larger | |
 //!
-//! 1. **Leaf return** — `return <arith-tree-of-literals-and-params>;`.
-//!    Original shape; covers constants (`fn pi() { return 3.14; }`)
-//!    and arithmetic one-liners (`fn maxF(a, b) { return a + b; }`).
+//! The expanded count is [`super::inline_expansion`]'s: what a body becomes once
+//! every `Always` callee is folded in. Measured, it cannot drive the `Always`
+//! tier — every body whose expansion is pathological is one `-O0` still wants
+//! folded. `StringBuilder.append` reads as 6 statements and expands to 17;
+//! withdrawing its stamp cost `churn` 157%.
 //!
-//! 2. **Thin wrapper** — `return <fn(args)>;` or
-//!    `return <fn(args) as T>;` where every arg is a pure-arith leaf.
-//!    Covers libm wrappers (`fn sin(x) { return libm::sin(x); }`)
-//!    and casting wrappers
-//!    (`fn round(x) { return libm::round(x) as i64; }`). Without
-//!    this rule each transcendental call paid a thunk-call to the
-//!    wrapper + a tail-call to libm; with it the call site jumps
-//!    straight to libm.
+//! What it *does* fix is the `Hint` tier, which used to count top-level
+//! statements only. Two tiers then ranked the same body on two scales, and the
+//! softer one ended up stricter than the harder one — reachable only by a body
+//! whose nesting hid its size: `dijkstra_heap`'s `heap_pop` earned a hint from 5
+//! top-level statements while measuring 20 of its own and expanding to 32. On one
+//! scale the pair reads correctly — `heap_push` takes `Always` because its body is
+//! smaller (10), `heap_pop` takes `Hint`.
 //!
-//! 3. **Branch-then-return** — `if (cond) { return X; } return Y;`
-//!    where `cond`/X/Y are all pure-arith leaves. Covers
-//!    `absI64` / `minI64` / `maxI64` / `signI64` and similar
-//!    branchy primitives. LLVM's inliner cost model would refuse
-//!    to inline an `External`-linkage function this size; the
-//!    explicit `alwaysinline` overrides that.
+//! There is no shape recognition here. A `return <leaf>`, a `return g(args)`
+//! wrapper and an `if (c) return X; return Y` all measure 1 to 4 statements, so
+//! the body budget already covers them — and it covers them under the *same*
+//! gates, where the shape test bypassed both: a trivial body using an arena took
+//! `Always` and had its arena scope merged into every caller's.
 //!
-//! 4. **Small non-recursive body** — any function whose recursive
-//!    statement count is ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`], that is not
-//!    on a direct-call cycle ([`super::call_graph`]), does not use an
-//!    arena, and is neither native nor async. This is the `-O0` lever:
-//!    the only inliner that runs at `-O0` is the `always-inline` pass, so
-//!    a hot leaf helper with a loop (which shapes 1–3 never match) is
-//!    folded only if stamped `Always` here. Excludes cycle members
-//!    (`alwaysinline` on a recursive function is an LLVM hard error) and
-//!    `uses_arena` functions (inlining would merge the callee's arena
-//!    scope into the caller and could defeat its per-call reset).
+//! Note what this does **not** claim. A wrapper is judged by its own body, so
+//! `return g(args)` is `Always` however large `g` is. Charging it what `g` brings
+//! is what the expanded count would do, and measurement forbids it here: at `-O0`
+//! that is the difference between a fold and a call, with nothing to weigh it
+//! against.
 
 use crate::hir_analyses::call_graph;
+use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
-use axle_hir::stmt::HirIfStmt;
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, InlineHint,
-};
+use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
 use std::collections::HashSet;
 
 /// Build the direct-call cycle set once, then stamp `inline_hint` for
 /// every function against it.
 pub(crate) fn run(program: &mut HirProgram) {
     let recursive = call_graph::recursive_functions(program);
+    let sizes = inline_expansion::expanded_sizes(program, &recursive);
     for f in program.functions.iter_mut() {
-        f.inline_hint = decide(f, &recursive);
+        f.inline_hint = decide(f, &recursive, &sizes);
     }
 }
 
@@ -64,194 +56,73 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// in (rather than recomputed per function) so `run` builds it once, and
 /// so test fixtures can drive the cycle case with an explicit set.
 ///
-/// Four-tier decision:
-///   - `Always`: the trivial-inline shapes 1–3 in the module header,
-///     OR shape 4 (small non-recursive non-arena body) — all gated on
-///     the function not being on a call cycle.
-///   - `Hint`: bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
-///     statements that don't qualify for `Always`, OR any function the
-///     source marked `inline fn` (an explicit user request escalates to
-///     at least `Hint`).
-///   - `None`: anything larger.
-pub(super) fn decide(f: &HirFunction, recursive: &HashSet<FunctionId>) -> InlineHint {
+/// `sizes` is the per-program expanded-count table; a function it does not name
+/// falls back to its own body count, which is never the smaller answer.
+///
+/// The tiers and the count each reads are in the module header.
+pub(super) fn decide(
+    f: &HirFunction,
+    recursive: &HashSet<FunctionId>,
+    sizes: &ExpandedSizes,
+) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    let on_cycle = recursive.contains(&f.id);
-    // Shapes 1–3 (trivial one-liners) and shape 4 (small body) both
-    // demand the function is not on a call cycle.
-    if !on_cycle
-        && (is_trivial(f, f.id)
-            || (!f.uses_arena && body_size(&f.body) <= INLINE_ALWAYS_STMT_THRESHOLD))
-    {
+    if folds_into_caller(f, recursive) {
         return InlineHint::Always;
     }
-    // A user `inline fn` escalates to at least `Hint` regardless of
-    // body size; absent the keyword, the size heuristic decides.
-    if f.is_inline || body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
+    let expanded = expanded_size(f, sizes);
+    // A user `inline fn` escalates to at least `Hint` whatever its size — the
+    // request is explicit, and `Hint` only raises LLVM's threshold.
+    if f.is_inline || expanded <= INLINE_HINT_STMT_THRESHOLD {
         return InlineHint::Hint;
     }
     InlineHint::None
 }
 
-/// Approximate body size — top-level statements only. A nested
-/// block counts as one statement; recursing inside would mis-
-/// classify short outer bodies whose inner block is large. Drives the
-/// softer `Hint` tier only.
-fn body_stmt_count(body: &HirBlock) -> usize {
-    body.stmts.len() + usize::from(body.result.is_some())
+/// What the body reaches once every `Always` callee has been folded in,
+/// computed once per program by [`inline_expansion`]. A function the table does
+/// not name falls back to its own count — never a smaller answer.
+fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
+    sizes
+        .get(&f.id)
+        .copied()
+        .unwrap_or_else(|| f.body.stmt_count())
 }
 
-/// Recursive statement count — statements at every nesting depth (a loop
-/// body, `if` arms, nested blocks all count). This is the real size proxy
-/// for the `Always` shape-4 budget: a body with few top-level statements
-/// but a large nested loop must NOT be judged small. Rides `HirVisit` so a
-/// new `HirStmtKind` is counted automatically (CONV-028).
-fn body_size(body: &HirBlock) -> usize {
-    let mut counter = StmtCounter { count: 0 };
-    walk_hir_block(&mut counter, body);
-    counter.count
-}
-
-/// Counts every statement in a body at any depth.
-struct StmtCounter {
-    count: usize,
-}
-
-impl HirVisit for StmtCounter {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.count += 1;
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-/// `true` iff the body matches one of the inline-friendly shapes
-/// documented at the top of this file. `self_id` is the owning
-/// function's id, threaded so a direct self-recursive thin wrapper
-/// (`return self(args);`) is excluded — `alwaysinline` on a function
-/// that calls itself is an LLVM hard error ("alwaysinline could not be
-/// inlined"), and the recursion is legal source.
-fn is_trivial(f: &HirFunction, self_id: FunctionId) -> bool {
-    if let Some(expr) = single_return_expr(&f.body) {
-        return is_inline_friendly_return(expr, self_id);
-    }
-    // The branch-then-return shape only admits pure-arith-leaf
-    // conditions and returns (no `Call`), so it can never be a
-    // self-recursive call — no `self_id` guard needed there.
-    is_branch_return_shape(&f.body)
-}
-
-/// Predicate for the single-return body — accepts a pure-arith
-/// leaf (original rule), a thin call wrapper, or a cast of either.
-/// A call to `self_id` (direct self-recursion) is rejected.
-fn is_inline_friendly_return(expr: &HirExpr, self_id: FunctionId) -> bool {
-    is_inline_friendly_return_depth(expr, self_id, 0)
-}
-
-/// A "trivial" body cannot reasonably nest more than a handful of
-/// casts (sema's coercer collapses chains), but the recursion isn't
-/// structurally bounded — depth-cap it so a pathological HIR (manual
-/// HIR construction in tests, future passes synthesising long cast
-/// chains) can't blow the stack.
-const MAX_CAST_DEPTH: u8 = 8;
-
-fn is_inline_friendly_return_depth(expr: &HirExpr, self_id: FunctionId, depth: u8) -> bool {
-    if expr.is_pure_arith_leaf() {
-        return true;
-    }
-    match &expr.kind {
-        // A thin wrapper qualifies only when it forwards to *another*
-        // function: `return self(args);` is direct self-recursion, and
-        // `alwaysinline` on a self-recursive function is rejected by LLVM.
-        HirExprKind::Call(call) => {
-            !matches!(&call.target, HirCallTarget::Function(fid) if *fid == self_id)
-                && call.args.iter().all(HirExpr::is_pure_arith_leaf)
-        }
-        HirExprKind::Cast(cast) if depth < MAX_CAST_DEPTH => {
-            is_inline_friendly_return_depth(&cast.expr, self_id, depth + 1)
-        }
-        _ => false,
-    }
-}
-
-/// Predicate for the `if (cmp) { return X; } return Y;` shape.
-/// Both branches must produce pure-arith-leaf returns; the
-/// condition itself must be a pure-arith leaf so the inliner sees
-/// no hidden side effects.
-fn is_branch_return_shape(body: &HirBlock) -> bool {
-    if body.result.is_some() || body.stmts.len() != 2 {
+/// `true` when `f`'s body lands in **every** caller — the `Always` tier, asked as
+/// one question.
+///
+/// Both readers of that tier ask it here. [`decide`] asks about the function
+/// under judgement; [`super::inline_expansion`] asks whether one callee's body
+/// arrives in its caller, which is the same predicate seen from the other end.
+/// Written twice, the two can drift apart while each looks right on its own —
+/// and then the tier that stamps `alwaysinline` and the budget that predicts the
+/// stamped size disagree about what a body costs.
+///
+/// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
+/// an arena body folded into its caller merges the two arena scopes; a native or
+/// async body has no Axle-side body to fold at all.
+pub(super) fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>) -> bool {
+    if f.is_native || f.is_async || f.uses_arena || recursive.contains(&f.id) {
         return false;
     }
-    let HirStmtKind::If(if_node) = &body.stmts[0].kind else {
-        return false;
-    };
-    if !is_simple_then_return_if(if_node) {
-        return false;
-    }
-    let HirStmtKind::Return(Some(tail)) = &body.stmts[1].kind else {
-        return false;
-    };
-    tail.is_pure_arith_leaf()
-}
-
-/// Predicate for the `if (leaf-cmp) { return <leaf>; }` half of the
-/// branch-then-return shape. Rejects `else` / `else if` chains and
-/// any non-leaf condition or return body — the inliner only fires
-/// on the absI64-style match where the cost is two LLVM IR
-/// instructions plus a conditional branch.
-fn is_simple_then_return_if(if_node: &HirIfStmt) -> bool {
-    if if_node.else_if().is_some() {
-        return false;
-    }
-    if let Some(else_block) = if_node.else_block() {
-        if !else_block.stmts.is_empty() || else_block.result.is_some() {
-            return false;
-        }
-    }
-    if !if_node.condition.is_pure_arith_leaf() {
-        return false;
-    }
-    then_branch_is_leaf_return(&if_node.then_block)
-}
-
-/// `true` iff `then_branch` is a single `return <leaf>;` statement.
-/// Matches the `absI64` / `minI64` shape exactly — anything else
-/// (compound body, nested if, statement-then-return, …) falls
-/// through to the standard inliner cost model.
-fn then_branch_is_leaf_return(then_block: &HirBlock) -> bool {
-    if then_block.stmts.len() != 1 || then_block.result.is_some() {
-        return false;
-    }
-    let HirStmtKind::Return(Some(expr)) = &then_block.stmts[0].kind else {
-        return false;
-    };
-    expr.is_pure_arith_leaf()
-}
-
-fn single_return_expr(body: &HirBlock) -> Option<&HirExpr> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    match &body.stmts[0] {
-        HirStmt {
-            kind: HirStmtKind::Return(Some(expr)),
-            ..
-        } => Some(expr),
-        _ => None,
-    }
+    f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirStmt};
+    use axle_hir::{HirCallTarget, HirStmtKind};
 
-    /// A body larger than `INLINE_ALWAYS_STMT_THRESHOLD`, so shape 4
-    /// (small-body `Always`) cannot fire and the softer tiers alone
-    /// decide — isolating the `is_inline` escalation and the `None`
-    /// fallback.
+    /// A body past **every** budget, so neither tier can fire on size and the
+    /// `is_inline` escalation and the `None` fallback are isolated. Sized off
+    /// the widest threshold rather than a literal, so raising a budget cannot
+    /// quietly turn this into a `Hint` body and take the `None` case with it.
     fn large_body() -> HirBlock {
-        let stmts = (0..(INLINE_ALWAYS_STMT_THRESHOLD + 3))
+        let stmts = (0..(INLINE_HINT_STMT_THRESHOLD + 3))
             .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
             .collect();
         HirBlock::new(stmts, Span::dummy())
@@ -264,7 +135,10 @@ mod tests {
             is_inline: true,
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Hint);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Hint
+        );
     }
 
     #[test]
@@ -273,7 +147,10 @@ mod tests {
             body: large_body(),
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::None);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::None
+        );
     }
 
     #[test]
@@ -284,7 +161,10 @@ mod tests {
             is_native: true,
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::None);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::None
+        );
     }
 
     /// Shape 4: a small non-recursive, non-arena body with a loop (which
@@ -302,7 +182,10 @@ mod tests {
             body,
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Always);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Always
+        );
     }
 
     /// The same small body, but the function sits on a call cycle: it must
@@ -320,7 +203,10 @@ mod tests {
             ..Default::default()
         };
         let recursive = HashSet::from([id]);
-        assert_eq!(decide(&f, &recursive), InlineHint::Hint);
+        assert_eq!(
+            decide(&f, &recursive, &ExpandedSizes::new()),
+            InlineHint::Hint
+        );
     }
 
     /// A small `uses_arena` body is excluded from shape-4 `Always`
@@ -337,7 +223,10 @@ mod tests {
             uses_arena: true,
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Hint);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Hint
+        );
     }
 
     /// `return f(arg);` where `f` is the function itself (direct
@@ -383,7 +272,10 @@ mod tests {
         // cycle; the cycle set (not the shape check) is what forbids
         // `Always` and keeps it at the size-based `Hint`.
         let recursive = HashSet::from([self_id]);
-        assert_eq!(decide(&f, &recursive), InlineHint::Hint);
+        assert_eq!(
+            decide(&f, &recursive, &ExpandedSizes::new()),
+            InlineHint::Hint
+        );
     }
 
     /// The same thin-wrapper shape forwarding to a *different* function
@@ -421,6 +313,59 @@ mod tests {
             return_type: HirType::I64,
             ..Default::default()
         };
-        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Always);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Always
+        );
+    }
+
+    /// A trivial body that uses an arena must not claim `Always`.
+    ///
+    /// The shape test ran *before* the `uses_arena` gate, so a one-liner reaching
+    /// into an arena was folded into every caller — merging the callee's arena
+    /// scope into the caller's and defeating its per-call reset. The gates now
+    /// apply to every candidate, because there is only one route to the tier.
+    #[test]
+    fn test_decide_trivial_arena_body_is_not_always() {
+        let f = HirFunction {
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+                Span::dummy(),
+            ),
+            uses_arena: true,
+            ..Default::default()
+        };
+        let sizes = ExpandedSizes::from([(f.id, 1)]);
+        assert_ne!(
+            decide(&f, &HashSet::new(), &sizes),
+            InlineHint::Always,
+            "an arena body folded into its caller merges the two arena scopes"
+        );
+    }
+
+    /// The two tiers rank one body on one scale, so the softer tier can never be
+    /// the stricter one: any body `Always` accepts, `Hint` accepts too.
+    #[test]
+    fn test_decide_always_bodies_are_a_subset_of_hint_bodies() {
+        for n in 0..=INLINE_HINT_STMT_THRESHOLD + 4 {
+            let f = HirFunction {
+                body: HirBlock::new(
+                    (0..n)
+                        .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
+                        .collect(),
+                    Span::dummy(),
+                ),
+                ..Default::default()
+            };
+            let sizes = ExpandedSizes::from([(f.id, n)]);
+            let tier = decide(&f, &HashSet::new(), &sizes);
+            if n <= INLINE_ALWAYS_STMT_THRESHOLD {
+                assert_eq!(tier, InlineHint::Always, "body of {n} statements");
+            } else if n <= INLINE_HINT_STMT_THRESHOLD {
+                assert_eq!(tier, InlineHint::Hint, "body of {n} statements");
+            } else {
+                assert_eq!(tier, InlineHint::None, "body of {n} statements");
+            }
+        }
     }
 }

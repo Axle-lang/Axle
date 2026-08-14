@@ -113,6 +113,15 @@ impl Walker<'_> {
                     span,
                 );
             }
+            // `DropArray` frees `ptr - ARRAY_HEADER_SIZE` with no null guard,
+            // where the `FreeArray` beside it carries one. That asymmetry is
+            // sound because the two serve different populations, not the same
+            // one: a binding reaches here only with a registered buffer plan —
+            // its initialiser *was* the tracked allocation — and sema refuses
+            // to assign `null` to a `T[]` slot, so it cannot become null before
+            // the scope ends. The guarded `FreeArray` below covers the other
+            // population, a dynamic `T[]` with no plan (a field read, a call
+            // result), whose provenance says nothing about nullness.
             return HirStmt::new(
                 HirStmtKind::DropArray {
                     ptr: inner,

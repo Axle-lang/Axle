@@ -219,10 +219,10 @@ fn substitute_body_types(
         // rest on (`nonneg_values`, `div_guard_safe`, codegen's per-node caches).
         // A cloned body that kept the template's ids collides with the template
         // *and* with every sibling instance — `HashMap<i64, i64>.put` and
-        // `HashMap<string, i32>.put` carried the same ids as each other. That
-        // collision is why `range` skips a `carried_body` outright, and skipping
-        // it is why a container's masked index and its allocation counts are
-        // never proven.
+        // `HashMap<string, i32>.put` would carry the same ids as each other.
+        // The refresh below is what makes that impossible; `range`'s own skip
+        // of a `carried_body` rests on the frozen-decision argument stated
+        // there, not on this.
         //
         // Nothing is carried over: a clone is a key in none of the id-keyed
         // tables to begin with, and every one of them is rebuilt per compile.
@@ -254,6 +254,15 @@ fn substitute_body_types(
         // be inc'd twice) AND on `store_inc_allowed` (a public mutator, not
         // an internal rehash/grow helper — see
         // `element_ownership::internal_helper_fids`).
+        // A source-spelled `releaseSlot` is honoured wherever it is written,
+        // including an internal helper: unlike a store, it is the container
+        // asking. It runs first, which is what discriminates it from the
+        // reclaims inserted below — every `ReclaimSlot` present now came from
+        // the source with its disposition undecided, every later one is born
+        // resolved.
+        if new_fn.carried_body {
+            super::element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
+        }
         if new_fn.carried_body && store_inc_allowed {
             super::element_ownership::insert_element_incs(&mut new_fn.body, ids);
             // Sibling of the store-inc: drop the displaced element before each

@@ -154,9 +154,16 @@ fn lower_unchecked_set(
         // assertion, so there is no length for anything to read.
         len_source: axle_hir::HirLenSource::Unknown,
     };
+    // Typed from the **element**, as a checked `arr[i] = v` is typed from its
+    // lvalue (`expr::assignment::lower`). Codegen hands this type to `typed_store`
+    // and reads it twice: the TBAA tree keys on it, and `Unit` classifies as
+    // `AliasClass::Unknown`, which attaches no tag at all; and
+    // `array_storage::widen_to_storage` decides the `i1 -> i8` widening from it, so
+    // a `bool` element reached its byte slot at `i1` width with seven bits the
+    // LangRef leaves undefined.
     ctx.make_expr(
         span,
-        HirType::Unit,
+        elem,
         HirExprKind::Assign(HirAssignExpr {
             target,
             value: Box::new(value),

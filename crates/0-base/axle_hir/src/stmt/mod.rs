@@ -168,6 +168,29 @@ pub struct HirBlock {
 }
 
 impl HirBlock {
+    /// Statements at **every nesting depth** — a loop body, both `if` arms and a
+    /// nested block all count. Rides [`crate::visitor::HirVisit`], so a new
+    /// `HirStmtKind` is counted without anyone editing this (CONV-028).
+    ///
+    /// A property of the block, not of an analysis, which is why it lives here:
+    /// two analyses asking a body's size must get one answer. When the count and
+    /// a threshold it feeds are read in two places, the two can disagree about
+    /// what a body costs while both look right.
+    pub fn stmt_count(&self) -> usize {
+        struct Counter {
+            count: usize,
+        }
+        impl crate::visitor::HirVisit for Counter {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                self.count += 1;
+                crate::visitor::walk_hir_stmt(self, stmt);
+            }
+        }
+        let mut c = Counter { count: 0 };
+        crate::visitor::walk_hir_block(&mut c, self);
+        c.count
+    }
+
     /// An empty statement-position block (no statements, no tail
     /// expression) carrying `span`.
     pub fn empty(span: Span) -> Self {

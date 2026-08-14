@@ -46,9 +46,14 @@ pub(in crate::hir_codegen) fn memory_effect_spec(effect: MemoryEffect) -> Option
             Access::None,
             Access::None,
         ),
+        // Read-write on inaccessible memory alone — the allocator / thread /
+        // syscall shape. Narrower than the default on three of the four
+        // locations, which is the point of the variant: a caller's load of a
+        // module global stays live across the call.
+        M::InaccessibleMem => (Access::None, Access::ReadWrite, Access::None, Access::None),
         // Full read-write everywhere is LLVM's implicit default — attach
         // nothing so the verifier keeps the conservative shape.
-        M::InaccessibleMem | M::Unknown => return None,
+        M::Unknown => return None,
     };
     Some(MemoryEffectSpec {
         argmem,
@@ -84,11 +89,22 @@ mod tests {
         assert_eq!(spec.pack(), 4);
     }
 
-    /// The default-equivalent variants return `None` so the caller skips
-    /// the attach entirely (no redundant `memory(…)` over LLVM's default).
+    /// `InaccessibleMem` touches inaccessible memory read-write and nothing else
+    /// — `3 << 2 = 12`. What matters is that it maps to a spec **at all**: one
+    /// location out of four is narrower than LLVM's default, so a `None` here
+    /// discards the whole lever.
     #[test]
-    fn default_equivalent_variants_are_skipped() {
-        assert_eq!(memory_effect_spec(MemoryEffect::InaccessibleMem), None);
+    fn inaccessible_mem_packs_to_inaccessible_readwrite() {
+        let spec = memory_effect_spec(MemoryEffect::InaccessibleMem)
+            .expect("InaccessibleMem maps to a spec — it is narrower than the default");
+        assert_eq!(spec.pack(), 12);
+        assert_eq!(spec.other, Access::None);
+    }
+
+    /// `Unknown` is the one genuinely default-equivalent variant: the caller
+    /// skips the attach so no redundant `memory(…)` restates LLVM's default.
+    #[test]
+    fn unknown_effect_is_skipped() {
         assert_eq!(memory_effect_spec(MemoryEffect::Unknown), None);
     }
 

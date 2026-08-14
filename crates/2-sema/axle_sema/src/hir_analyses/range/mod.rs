@@ -38,7 +38,7 @@ mod eval;
 mod eval_pure;
 mod interp;
 mod place;
-mod tyrange;
+pub(crate) mod tyrange;
 
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};

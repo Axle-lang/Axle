@@ -761,13 +761,48 @@ fn __stringHashCode(s : string) : i32 {
 /**
  * Byte-exact equality (no case folding, no Unicode normalisation).
  *
+ * Every `==` between two `string`s lands here, so it is the hottest loop a
+ * string-keyed table has. Once the lengths are known equal the comparison is a
+ * memory compare of a known extent, and it is done **eight bytes at a time**:
+ * one `i64` load per side per word instead of one byte load per side per byte.
+ * The tail is a single overlapping word — re-reading bytes already found equal
+ * costs nothing and removes the loop.
+ *
+ * It does not delegate to `bytesMatchAt`, which is shared with `indexOf` /
+ * `startsWith` / `endsWith` / `replace` and must keep answering for an arbitrary
+ * offset and a needle shorter than its haystack.
+ *
  * @param a    first string to compare
  * @param b    second string to compare
  */
 fn __stringEquals(a : string, b : string) : bool {
-    let lenA : i64 = __string_byte_len(a);
-    if (lenA != __string_byte_len(b)) { return false; }
-    return bytesMatchAt(a, b, lenA, 0);
+    let len : i64 = __string_byte_len(a);
+    if (len != __string_byte_len(b)) { return false; }
+
+    // Whole words. `i + 8 <= len` is `__string_word_at`'s obligation, stated as
+    // the loop condition itself.
+    let i : i64 = 0;
+    while (i + 8 <= len) {
+        if (__string_word_at(a, i) != __string_word_at(b, i)) { return false; }
+        i = i + 8;
+    }
+    if (i == len) { return true; }
+
+    if (len >= 8) {
+        // One overlapping word ending on the last byte. The bytes it re-reads
+        // were already compared equal, so a mismatch here can only come from the
+        // tail.
+        return __string_word_at(a, len - 8) == __string_word_at(b, len - 8);
+    }
+
+    // A string shorter than one word has nothing to overlap with: at most 7
+    // bytes, and vectorising that costs more than it saves.
+    @vectorize(disable)
+    while (i < len) {
+        if (__string_byte_at(a, i) != __string_byte_at(b, i)) { return false; }
+        i = i + 1;
+    }
+    return true;
 }
 
 /**

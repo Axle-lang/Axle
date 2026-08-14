@@ -31,7 +31,7 @@ pub struct AnalysesRun {
     pub load_abi_attrs: bool,
     pub inline_decision: bool,
     pub subclass_closure: bool,
-    pub trait_vtables: bool,
+    pub trait_dispatch_rows: bool,
     pub trait_impl_closure: bool,
     pub rtti_layout: bool,
     pub shared_weak_usage: bool,

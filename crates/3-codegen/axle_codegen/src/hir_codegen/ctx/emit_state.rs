@@ -16,6 +16,7 @@
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::ProgramCodegen;
+use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
 use axle_codegen_kernel::DenseMap;
@@ -218,6 +219,16 @@ pub(crate) struct BindingState<'ctx> {
     /// (`ProgramCodegen::sync_arena_cursor`) and at the scope-exit rewind.
     /// `None` until the mark creates it.
     pub(crate) arena_cursor_slot: Option<PointerValue<'ctx>>,
+    /// Entry-block `alloca`s holding the active chunk's **base pointer** and
+    /// **offset cap**, as `(base, end)`.
+    ///
+    /// The same discipline as [`Self::arena_cursor_slot`], with the direction of
+    /// ownership reversed: the fast path only *reads* these two and the runtime
+    /// is their sole writer, so they are refilled after a runtime write rather
+    /// than flushed before one. `arena_inline::refill_chunk_slots` owns the
+    /// enumeration of those points and the argument for it. `None` until the
+    /// mark creates them.
+    pub(crate) arena_chunk_slots: Option<ChunkSlots<'ctx>>,
     /// `true` while the program-entry function is being lowered.
     /// Sourced from the HIR (`HirFunction::is_program_entry`) at `emit_body`
     /// entry so the unwind terminator doesn't depend on LLVM-side

@@ -15,6 +15,7 @@
 //! methods); [`super::check_index_access`] reads them to pick the policy.
 
 use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use axle_sema_kernel::scope::ScopeStack;
 
 /// Identity of an array *place* whose `.length` bounds an index — the
@@ -56,6 +57,10 @@ pub(crate) struct IntRange {
 }
 
 impl IntRange {
+    /// The singleton `[v, v+1)`. Test-only since the inference builds its
+    /// singletons in the kernel domain (`Interval::constant`); it stays because it
+    /// is the readable spelling of an exact expectation.
+    #[cfg(test)]
     pub(crate) fn exact(v: i64) -> Self {
         Self {
             lo: Some(v),
@@ -76,14 +81,54 @@ impl IntRange {
     pub(crate) fn unknown() -> Self {
         Self { lo: None, hi: None }
     }
+
+    /// This range as the kernel's closed interval — the **one** place the
+    /// half-open convention is translated.
+    ///
+    /// `hi` is exclusive here and inclusive there, so the upper endpoint loses
+    /// one. The subtraction is done in `i128`, where no `i64` bound can overflow
+    /// it, which is the first thing the kernel domain buys: an endpoint that
+    /// cannot be represented saturates to an infinity instead of wrapping into a
+    /// tighter bound than the truth.
+    pub(crate) fn to_interval(&self) -> Interval {
+        let lo = self.lo.map_or(NEG_INF, i128::from);
+        let hi = self.hi.map_or(POS_INF, |h| i128::from(h) - 1);
+        // `Interval::range` normalises: `lo > hi` after the decrement means an
+        // empty half-open range, which is ⊥.
+        Interval::range(lo, hi)
+    }
+
+    /// The half-open range of a kernel interval — the inverse translation.
+    ///
+    /// Two answers degrade to "unknown" rather than to a number: ⊥, because an
+    /// unreachable state is not a bound and this type has no way to say so, and
+    /// an endpoint outside `i64`, because clamping it would state a bound the
+    /// value does not respect. Both directions lose an elision and neither can
+    /// license one.
+    pub(crate) fn from_interval(iv: Interval) -> Self {
+        let Interval::Range { lo, hi } = iv else {
+            return Self::unknown();
+        };
+        // The sentinels are tested before any arithmetic touches them: `+∞` *is*
+        // `i128::MAX`, so turning the inclusive bound back into an exclusive one
+        // would overflow on the very value that means "no bound". The saturating
+        // endpoint arithmetic lives inside the kernel; a conversion at its edge
+        // has to name the sentinels itself.
+        Self {
+            lo: (lo != NEG_INF).then(|| i64::try_from(lo).ok()).flatten(),
+            hi: (hi != POS_INF)
+                .then(|| i64::try_from(hi + 1).ok())
+                .flatten(),
+        }
+    }
 }
 
 /// Per-binding range table over a [`ScopeStack`] so `if` / `for-of`
 /// frames propagate constraints without leaking them to siblings. The
 /// frame-stack mechanism lives in the kernel; this type adds the
-/// range-specific narrowing (`constrain_hi`/`constrain_lo` tighten the
-/// innermost binding in place via [`ScopeStack::get_mut`], seeding a
-/// fresh top-frame entry on a miss).
+/// range-specific narrowing ([`BoundsScope::narrow_local`] tightens the
+/// binding through a kernel interval narrowing, seeding a fresh top-frame
+/// entry from ⊤ on a miss).
 #[derive(Debug, Default)]
 pub(crate) struct BoundsScope {
     scope: ScopeStack<u32, IntRange>,
@@ -127,35 +172,32 @@ impl BoundsScope {
         self.scope.insert(id.0, range);
     }
 
-    /// Tighten the upper bound of `id` (used when `propagate` sees
-    /// `i < N`). Tightens the innermost binding in place; on a miss,
-    /// seeds a fresh entry in the top frame.
-    pub(crate) fn constrain_hi(&mut self, id: LocalId, hi: i64) {
-        if let Some(r) = self.scope.get_mut(&id.0) {
-            r.hi = Some(r.hi.map(|e| e.min(hi)).unwrap_or(hi));
-        } else {
-            self.scope.insert(
-                id.0,
-                IntRange {
-                    lo: None,
-                    hi: Some(hi),
-                },
-            );
-        }
-    }
-
-    /// Symmetric to `constrain_hi` for `i >= N` / `i > N`.
-    pub(crate) fn constrain_lo(&mut self, id: LocalId, lo: i64) {
-        if let Some(r) = self.scope.get_mut(&id.0) {
-            r.lo = Some(r.lo.map(|e| e.max(lo)).unwrap_or(lo));
-        } else {
-            self.scope.insert(
-                id.0,
-                IntRange {
-                    lo: Some(lo),
-                    hi: None,
-                },
-            );
+    /// Tighten `id`'s recorded range by a kernel narrowing.
+    ///
+    /// The caller names the *predicate* (`narrow_lt`, `narrow_ge`, …) and the
+    /// kernel decides what it does to the endpoints — including the saturation a
+    /// hand-written version has to remember: `i <= n` needs `n + 1` as an
+    /// exclusive upper, which overflows at `i64::MAX`, and an over-narrowed `hi`
+    /// there would elide a bounds check the value needs.
+    ///
+    /// A local with no entry starts from ⊤, so a first constraint seeds a
+    /// one-sided range exactly as a fresh binding did.
+    pub(crate) fn narrow_local(
+        &mut self,
+        id: LocalId,
+        narrowing: impl FnOnce(Interval) -> Interval,
+    ) {
+        let existing = self.scope.get(&id.0);
+        let had_entry = existing.is_some();
+        let current = existing.map_or_else(Interval::top, |r| r.to_interval());
+        let next = IntRange::from_interval(narrowing(current));
+        // An entry that asserts nothing is not recorded: `range_of` returning
+        // `Some` must mean something is known, and `i != 7` against an unrecorded
+        // local narrows ⊤ to ⊤. An *existing* entry is overwritten even by an
+        // unknown, because that is how a contradiction (`i >= 10 && i < 5`) erases
+        // the bound it contradicts instead of leaving half of it standing.
+        if had_entry || next != IntRange::unknown() {
+            self.scope.insert(id.0, next);
         }
     }
 
@@ -245,15 +287,28 @@ mod tests {
         assert_eq!(r.hi, None);
     }
 
+    /// A narrowing tightens the recorded range in place and leaves the other
+    /// end alone — `i < 10` against `[0, 100)` keeps the proven `lo`.
     #[test]
-    fn scope_constrain_tightens_existing() {
+    fn scope_narrow_local_tightens_existing() {
         let mut s = BoundsScope::new();
         let id = LocalId::new(0);
         s.bind_local(id, IntRange::from_range(0, 100));
-        s.constrain_hi(id, 10);
+        s.narrow_local(id, |iv| iv.narrow_lt(Interval::constant(10)));
         let r = s.range_of(id).unwrap();
         assert_eq!(r.hi, Some(10));
         assert_eq!(r.lo, Some(0));
+    }
+
+    /// A local with no entry starts from ⊤, so a first constraint seeds a
+    /// one-sided range rather than being dropped.
+    #[test]
+    fn scope_narrow_local_seeds_an_unrecorded_local() {
+        let mut s = BoundsScope::new();
+        let id = LocalId::new(4);
+        s.narrow_local(id, |iv| iv.narrow_ge(Interval::constant(3)));
+        let r = s.range_of(id).unwrap();
+        assert_eq!((r.lo, r.hi), (Some(3), None));
     }
 
     #[test]

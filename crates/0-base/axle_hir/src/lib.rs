@@ -95,8 +95,9 @@ pub use expr::{
     HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirReallocSource,
     HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs,
-    MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity,
-    ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
+    MutationRef, NarrowingFit, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness,
+    RefcountAtomicity, ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge, VectorElem,
+    VectorOp, VectorShape,
 };
 pub use facts::{
     ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,

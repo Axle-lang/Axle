@@ -137,6 +137,13 @@ impl From<axle_codegen_kernel::IrError> for CodegenError {
                 Some(d) => internal_err(msg::ir_shape_violation_detailed(invariant, &d)),
                 None => internal_err(msg::ir_shape_violation(invariant)),
             },
+            // A call the kernel is not defined on — same typed internal error,
+            // because both are a compiler fault the user can do nothing about,
+            // but the message carries the argument so the report names the call
+            // site's mistake rather than the IR it would have produced.
+            axle_codegen_kernel::IrError::IllegalArgument { what, got } => {
+                internal_err(msg::ir_shape_violation_detailed(what, &got))
+            }
         }
     }
 }

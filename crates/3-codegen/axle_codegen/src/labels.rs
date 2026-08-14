@@ -28,6 +28,12 @@ pub const LL_ARENA_MARK_CUR_LOAD: &str = "arena.mark.cur";
 /// The entry `alloca` holding the bump cursor (mem2reg-promoted); the fast
 /// path bumps it instead of the `@axle_arena_cursor` thread-local.
 pub const LL_ARENA_CURSOR_SLOT: &str = "arena.cursor.slot";
+/// Entry-block slot holding the active chunk's base pointer — the hoisted
+/// counterpart of the `@axle_arena_chunk_base` thread-local load.
+pub const LL_ARENA_BASE_SLOT: &str = "arena.base.slot";
+/// Entry-block slot holding the active chunk's offset cap — paired with
+/// [`LL_ARENA_BASE_SLOT`], never refilled apart from it.
+pub const LL_ARENA_END_SLOT: &str = "arena.end.slot";
 /// Cold scratch alloca for `axle_arena_alloc_slow`'s cursor out-param, copied
 /// into the slot with a plain store so the slot's address never escapes.
 pub const LL_ARENA_SLOW_CUR: &str = "arena.slow.cur";
@@ -216,7 +222,7 @@ pub const LL_TRAIT_DISPATCH_DEFAULT: &str = "trait.default";
 pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
 /// Call-site label for the `axle_panic_msg` abort emitted on the
 /// switch's default arm (a receiver tag outside the implementor set —
-/// `trait_vtables` drift).
+/// `trait_dispatch_rows` drift).
 pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
 pub fn ll_trait_case(i: usize) -> String {

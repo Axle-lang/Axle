@@ -24,8 +24,25 @@
 use crate::hir_analyses::relational::terms::{Place, Term};
 
 /// How many interface terms each parameter contributes: itself, its physical
-/// `Len`, its logical `ContainerSize`. κ0 occupies the single slot before them.
+/// `Len`, its logical `ContainerSize`.
 const TERMS_PER_PARAM: u32 = 3;
+
+/// How many of the receiver's fields the interface carries, in each of the two
+/// shapes (`self.<f>` and `(self.<f>).length`).
+///
+/// A receiver field is the term a class's own helpers state everything in:
+/// `_reserve` guarantees `self.len + k <= self.cap`, `__growTo` is handed
+/// `self.cap * factor`, and neither fact can cross a call boundary written only
+/// over parameters. The count is a cap, not a property of any class — a field
+/// index past it simply carries no interface fact, which costs a proof and
+/// never soundness.
+pub(super) const RECEIVER_FIELDS: u32 = 8;
+
+/// The first key of the parameter block. The receiver block sits **before** the
+/// parameters, and deliberately: [`canonical_term`] decodes a stored key knowing
+/// only the layout, and a receiver block placed after the parameters could not
+/// be found without also knowing the callee's parameter count.
+const PARAM_BASE: u32 = 1 + 2 * RECEIVER_FIELDS;
 
 /// A function's interface terms — the param-rooted terms a caller can name at a
 /// call site: each parameter, its physical length `Len`, its logical size
@@ -44,6 +61,12 @@ const TERMS_PER_PARAM: u32 = 3;
 #[cfg(test)]
 fn interface_terms(param_count: usize) -> Vec<Term> {
     let mut ts = vec![Term::Zero];
+    for f in 0..RECEIVER_FIELDS {
+        ts.push(Term::Field(f));
+    }
+    for f in 0..RECEIVER_FIELDS {
+        ts.push(Term::FieldLen(f));
+    }
     for i in 0..param_count as u32 {
         ts.push(Term::Param(i));
         ts.push(Term::Len(Place::Param(i)));
@@ -61,11 +84,31 @@ fn interface_terms(param_count: usize) -> Vec<Term> {
 pub(super) fn canonical_key(term: Term) -> Option<u32> {
     match term {
         Term::Zero => Some(0),
-        Term::Param(i) => Some(1 + TERMS_PER_PARAM * i),
-        Term::Len(Place::Param(i)) => Some(2 + TERMS_PER_PARAM * i),
-        Term::ContainerSize(Place::Param(i)) => Some(3 + TERMS_PER_PARAM * i),
+        Term::Field(f) if f < RECEIVER_FIELDS => Some(1 + f),
+        Term::FieldLen(f) if f < RECEIVER_FIELDS => Some(1 + RECEIVER_FIELDS + f),
+        Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * i),
+        Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * i),
+        Term::ContainerSize(Place::Param(i)) => Some(PARAM_BASE + 2 + TERMS_PER_PARAM * i),
         _ => None,
     }
+}
+
+/// One past the last canonical key a callee with `param_count` parameters can
+/// produce — the range a consumer enumerates to walk a whole interface.
+///
+/// Lives here because it *is* the layout. A consumer that spells the stride
+/// itself goes stale the moment the layout gains a term, and silently: the
+/// keys past its own bound simply never match, so the facts stated over them
+/// vanish instead of failing.
+pub(super) fn canonical_key_bound(param_count: usize) -> u32 {
+    PARAM_BASE + TERMS_PER_PARAM * param_count as u32
+}
+
+/// Every canonical key rooted at the receiver — both shapes of every carried
+/// field. The unit the receiver's own soundness gate forgets: a body that can
+/// write `self` invalidates what was stated about all of it, not one field.
+pub(super) fn receiver_field_keys() -> Vec<u32> {
+    (1..PARAM_BASE).collect()
 }
 
 /// Every canonical key rooted at parameter `i` — the parameter itself, its
@@ -73,7 +116,7 @@ pub(super) fn canonical_key(term: Term) -> Option<u32> {
 /// a parameter (reassigns it, takes its address), *nothing* stated about it
 /// survives, so the gate drops the whole group rather than one relation.
 pub(super) fn param_keys(i: u32) -> [u32; TERMS_PER_PARAM as usize] {
-    let base = 1 + TERMS_PER_PARAM * i;
+    let base = PARAM_BASE + TERMS_PER_PARAM * i;
     [base, base + 1, base + 2]
 }
 
@@ -85,8 +128,15 @@ pub(super) fn canonical_term(key: u32) -> Term {
     if key == 0 {
         return Term::Zero;
     }
-    let i = (key - 1) / TERMS_PER_PARAM;
-    match (key - 1) % TERMS_PER_PARAM {
+    if key < 1 + RECEIVER_FIELDS {
+        return Term::Field(key - 1);
+    }
+    if key < PARAM_BASE {
+        return Term::FieldLen(key - 1 - RECEIVER_FIELDS);
+    }
+    let rel = key - PARAM_BASE;
+    let i = rel / TERMS_PER_PARAM;
+    match rel % TERMS_PER_PARAM {
         0 => Term::Param(i),
         1 => Term::Len(Place::Param(i)),
         _ => Term::ContainerSize(Place::Param(i)),
@@ -126,6 +176,21 @@ mod tests {
     }
 
     #[test]
+    fn test_the_key_bound_is_exactly_the_layout_s_width() {
+        // The bound and the layout are one fact stated twice, so this is what
+        // keeps them one. A consumer enumerates `0..bound` to walk an interface:
+        // a bound that lags the layout drops the keys past it in silence, since
+        // a key that never matches simply carries no relation.
+        for param_count in 0..4 {
+            assert_eq!(
+                canonical_key_bound(param_count) as usize,
+                interface_terms(param_count).len(),
+                "the walk range must cover every key the layout produces"
+            );
+        }
+    }
+
+    #[test]
     fn test_canonical_term_round_trips_every_key() {
         // A reader interprets a stored summary knowing only the parameter count,
         // so the inverse must be exact for every key the layout can produce.
@@ -137,19 +202,51 @@ mod tests {
     }
 
     #[test]
-    fn test_a_non_param_rooted_term_has_no_canonical_key() {
+    fn test_a_term_the_caller_cannot_name_has_no_canonical_key() {
         // An internal term is not nameable by the caller, so a summary that
         // carried one would reference something the call site cannot see.
-        // Dropping them is what makes the projection sound.
+        // Dropping them is what makes the projection sound. A *local*-rooted
+        // place is internal by construction; a receiver field is not — the call
+        // site names it through the receiver it wrote.
         for internal in [
             Term::Local(3),
-            Term::Field(1),
-            Term::FieldLen(1),
             Term::Len(Place::Local(2)),
             Term::ContainerSize(Place::Local(2)),
             Term::PlaceField(Place::Local(0), 1),
+            Term::PlaceFieldLen(Place::Local(0), 1),
         ] {
             assert_eq!(canonical_key(internal), None, "{internal:?}");
+        }
+    }
+
+    #[test]
+    fn test_a_receiver_field_past_the_cap_carries_no_interface_fact() {
+        // The cap is a budget, not a claim about any class. Past it the term is
+        // simply not an interface term, which costs a proof; answering a key
+        // would alias whatever sits at that position for another shape.
+        assert_eq!(canonical_key(Term::Field(RECEIVER_FIELDS)), None);
+        assert_eq!(canonical_key(Term::FieldLen(RECEIVER_FIELDS)), None);
+        assert!(canonical_key(Term::Field(RECEIVER_FIELDS - 1)).is_some());
+        assert!(canonical_key(Term::FieldLen(RECEIVER_FIELDS - 1)).is_some());
+    }
+
+    #[test]
+    fn test_receiver_field_keys_is_the_whole_receiver_group_and_no_parameter_key() {
+        // The unit the receiver's soundness gate forgets: both shapes of every
+        // carried field, and nothing rooted at a parameter.
+        let group = receiver_field_keys();
+        for f in 0..RECEIVER_FIELDS {
+            for t in [Term::Field(f), Term::FieldLen(f)] {
+                let k = canonical_key(t).expect("a carried field has a key");
+                assert!(group.contains(&k), "{t:?} missing from the group");
+            }
+        }
+        assert!(!group.contains(&0), "κ0 is shared, never forgotten");
+        for i in 0..4u32 {
+            assert!(
+                param_keys(i).iter().all(|k| !group.contains(k)),
+                "the receiver group must not reach parameter {i}"
+            );
         }
     }
 
