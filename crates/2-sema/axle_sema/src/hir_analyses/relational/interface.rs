@@ -68,6 +68,17 @@ pub(super) fn canonical_key(term: Term) -> Option<u32> {
     }
 }
 
+/// One past the last canonical key a callee with `param_count` parameters can
+/// produce — the range a consumer enumerates to walk a whole interface.
+///
+/// Lives here because it *is* the layout. A consumer that spells the stride
+/// itself goes stale the moment the layout gains a term, and silently: the keys
+/// past its own bound simply never match, so the facts stated over them vanish
+/// rather than fail.
+pub(super) fn canonical_key_bound(param_count: usize) -> u32 {
+    1 + TERMS_PER_PARAM * param_count as u32
+}
+
 /// Every canonical key rooted at parameter `i` — the parameter itself, its
 /// length, its size. The unit a soundness gate forgets: when a body invalidates
 /// a parameter (reassigns it, takes its address), *nothing* stated about it
@@ -122,6 +133,21 @@ mod tests {
                     "{term:?} at position {position}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn test_the_key_bound_is_exactly_the_layout_s_width() {
+        // The bound and the layout are one fact stated twice, so this is what
+        // keeps them one. A consumer enumerates `0..bound` to walk an interface:
+        // a bound that lags the layout drops the keys past it in silence, since
+        // a key that never matches simply carries no relation.
+        for param_count in 0..4 {
+            assert_eq!(
+                canonical_key_bound(param_count) as usize,
+                interface_terms(param_count).len(),
+                "the walk range must cover every key the layout produces"
+            );
         }
     }
 
