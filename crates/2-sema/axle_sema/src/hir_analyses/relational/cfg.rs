@@ -183,6 +183,7 @@ impl<'a> Cfg<'a> {
                     hir_node: call.hir_node,
                     callee: call.callee,
                     args: call.args,
+                    recv_fields: call.recv_fields,
                 });
             }
         }

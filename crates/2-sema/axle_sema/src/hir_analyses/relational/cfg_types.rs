@@ -48,6 +48,11 @@ pub(super) struct PendingCall {
     pub(super) callee: axle_hir::FunctionId,
     /// Per argument position, its [`ArgKeys`].
     pub(super) args: Vec<ArgKeys>,
+    /// Per field index of the **receiver**, the caller-local keys naming that
+    /// field and its length — what binds a callee's `self.<f>` to the storage
+    /// the caller wrote. Empty for a free-function call, and short whenever the
+    /// caller holds no key for a field: a missing entry costs a proof only.
+    pub(super) recv_fields: Vec<FieldKeys>,
 }
 
 /// A resolved call site recorded during the CFG build — the bridge the
@@ -68,6 +73,20 @@ pub(super) struct CallSiteRec {
     pub(super) callee: axle_hir::FunctionId,
     /// Per argument position, its [`ArgKeys`].
     pub(super) args: Vec<ArgKeys>,
+    /// Per field index of the **receiver**, the caller-local keys naming that
+    /// field and its length — what binds a callee's `self.<f>` to the storage
+    /// the caller wrote. Empty for a free-function call, and short whenever the
+    /// caller holds no key for a field: a missing entry costs a proof only.
+    pub(super) recv_fields: Vec<FieldKeys>,
+}
+
+/// The caller-local keys for one field of a call's receiver.
+#[derive(Clone, Copy, Default)]
+pub(super) struct FieldKeys {
+    /// `<receiver>.<f>` — the scalar field itself.
+    pub(super) own: Option<u32>,
+    /// `(<receiver>.<f>).length` — the element count of a buffer field.
+    pub(super) len: Option<u32>,
 }
 
 /// Everything one CFG node carries: the relational facts the solver's transfer

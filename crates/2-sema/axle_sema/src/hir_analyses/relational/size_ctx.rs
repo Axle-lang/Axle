@@ -18,9 +18,10 @@ use std::collections::HashSet;
 use axle_hir::{CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect};
-use crate::hir_analyses::relational::decompose::{operand_affine, operand_term, place_of};
+use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect, FieldKeys};
+use crate::hir_analyses::relational::decompose::{is_self, operand_affine, operand_term, place_of};
 use crate::hir_analyses::relational::grow::MethodTable;
+use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::size_effect::{length_accessor_fids, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
@@ -44,6 +45,34 @@ pub(super) struct SizeCtx<'a> {
     size_bits: std::collections::HashMap<axle_hir::TypeId, u32>,
     effects: &'a SizeEffects,
     table: &'a MethodTable,
+}
+
+/// How a receiver spells its own fields — the one thing that differs between a
+/// `self.helper(...)` call and an `other.helper(...)` one.
+#[derive(Clone, Copy)]
+enum FieldSpelling {
+    /// The caller is a method on the same class: its `self.<f>` is `Field(f)`.
+    SelfRooted,
+    /// The receiver is a bare place: its `<p>.<f>` is `PlaceField(p, f)`.
+    Rooted(Place),
+}
+
+impl FieldSpelling {
+    /// The term naming the field itself.
+    fn own(self, f: u32) -> Term {
+        match self {
+            FieldSpelling::SelfRooted => Term::Field(f),
+            FieldSpelling::Rooted(p) => Term::PlaceField(p, f),
+        }
+    }
+
+    /// The term naming that field's element count.
+    fn len(self, f: u32) -> Term {
+        match self {
+            FieldSpelling::SelfRooted => Term::FieldLen(f),
+            FieldSpelling::Rooted(p) => Term::PlaceFieldLen(p, f),
+        }
+    }
 }
 
 impl<'a> SizeCtx<'a> {
@@ -188,7 +217,7 @@ impl<'a> SizeCtx<'a> {
         &self,
         c: &HirCallExpr,
         keys: &mut KeyMap,
-    ) -> Option<(axle_hir::FunctionId, Vec<ArgKeys>)> {
+    ) -> Option<(axle_hir::FunctionId, Vec<ArgKeys>, Vec<FieldKeys>)> {
         let callee = call_fid(c, self.table)?;
         // The width the receiver's logical size fits in — the gate for peeling a
         // narrowing index cast `idx as TP` (sound iff `TP >= size width`, so an
@@ -207,7 +236,40 @@ impl<'a> SizeCtx<'a> {
                 }
             })
             .collect();
-        Some((callee, args))
+        Some((callee, args, self.receiver_field_keys(c, keys)))
+    }
+
+    /// The caller-local keys for the receiver's fields — what lets a callee's
+    /// `self.<f>` name storage the caller can also name.
+    ///
+    /// `keys.get`, never `intern`: this reads facts the caller already tracks
+    /// rather than minting a key per field of every receiver at every call
+    /// site, which would grow the key space by the width of every class in the
+    /// program for facts most of them never state.
+    fn receiver_field_keys(&self, c: &HirCallExpr, keys: &KeyMap) -> Vec<FieldKeys> {
+        let Some(recv) = c.args.first() else {
+            return Vec::new();
+        };
+        // Two spellings of one storage. A caller that is itself a method on the
+        // class calls `self.helper(...)`, and its own `self.<f>` interns as the
+        // self-rooted `Field` — never as a place-rooted one, because `self` is
+        // not a bare place. That is the shape a container's grow helper is
+        // always reached through, so reading only the place-rooted spelling
+        // would carry facts for every receiver except the one that matters.
+        let spelling = if is_self(recv) {
+            FieldSpelling::SelfRooted
+        } else {
+            match place_of(recv) {
+                Some(p) => FieldSpelling::Rooted(p),
+                None => return Vec::new(),
+            }
+        };
+        (0..interface::RECEIVER_FIELDS)
+            .map(|f| FieldKeys {
+                own: keys.get(spelling.own(f)),
+                len: keys.get(spelling.len(f)),
+            })
+            .collect()
     }
 
     /// The index term an argument names, peeling a **narrowing** integer cast

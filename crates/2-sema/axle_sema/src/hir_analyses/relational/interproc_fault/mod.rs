@@ -163,8 +163,19 @@ pub(super) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
         // stated against its size past the first mutating iteration — the loop
         // header re-checks against the fixed entry value, never a live size.
         let mut doomed: Vec<u32> = Vec::new();
-        for p in mutated_or_addressed_params(f) {
-            doomed.extend(interface::param_keys(p));
+        let mutated = mutated_or_addressed_params(f);
+        for p in &mutated {
+            doomed.extend(interface::param_keys(*p));
+        }
+        // The receiver's group, under the same rule and for the same reason. A
+        // method's `self` is parameter 0, and a body that can rebind it or take
+        // its address no longer holds the storage the caller named — so nothing
+        // stated over `self.<f>` survives, and the gate drops the whole group
+        // rather than one field. A *field* write is not this case: `kill_keys`
+        // already retires `Field`/`FieldLen` at the write, exactly as it does
+        // for a place-rooted field.
+        if mutated.contains(&0) {
+            doomed.extend(interface::receiver_field_keys());
         }
         for (pos, _) in f.params.iter().enumerate() {
             if !self_effects.effect(f.id, pos).is_non_shrinking() {
