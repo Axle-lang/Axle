@@ -156,49 +156,6 @@ fn main() : i32 {
 }
 "#;
 
-/// A container whose helper computes its own new capacity — a floor clamp and a
-/// doubling `while`, the shape one allocation must use to cover an arbitrary
-/// request (`StringBuilder::_reserve`, `ByteArrayOutputStream::__grow`). Nothing
-/// crosses the interface for a caller to constrain, so the growth has to be read
-/// from the helper's own body.
-const GROWS_INSIDE_THE_HELPER: &str = r#"
-class Buf {
-    data : i8[];
-    len  : i64;
-    cap  : i64;
-    constructor() {
-        self.cap = 16;
-        self.len = 0;
-        self.data = malloc<i8>(16);
-    }
-    fn __reserve(mut self, extra : i64) : void {
-        let need : i64 = self.len + extra;
-        if (need <= self.cap) { return; }
-        let newcap : i64 = self.cap;
-        if (newcap < 16) { newcap = 16; }
-        while (newcap < need) {
-            newcap = newcap * 2;
-        }
-        let bigger : i8[] = malloc<i8>(newcap);
-        let i : i64 = 0;
-        while (i < self.len) { bigger[i] = self.data[i]; i = i + 1; }
-        self.data = bigger;
-        self.cap = newcap;
-    }
-    fn pushOne(mut self, b : i8) : void {
-        self.__reserve(1);
-        self.data[self.len] = b;
-        self.len = self.len + 1;
-    }
-}
-
-fn main() : i32 {
-    let b : Buf = new Buf();
-    b.pushOne(65);
-    return 0;
-}
-"#;
-
 /// Is `hi - lo <= bound` among the published edges?
 fn holds(edges: &[HirClassInvariant], hi: HirFieldTerm, lo: HirFieldTerm, bound: i128) -> bool {
     edges
@@ -292,34 +249,5 @@ fn test_growth_through_a_call_site_product_carries_the_length_relations() {
     assert!(
         holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
         "len <= data.length is what bounds `self.data[self.len]`, got {edges:?}"
-    );
-}
-
-#[test]
-fn test_a_helper_that_grows_its_own_capacity_carries_the_length_relations() {
-    // The same three relations as the call-site form, from a helper whose new
-    // capacity never crosses its interface. Three shapes have to be read for
-    // this, and each is a place monotonicity hides:
-    //
-    //   * `newcap = newcap * 2` — self-referential and not affine, so the
-    //     additive shift rule cannot carry it and the term is killed once per
-    //     iteration, taking every relation the loop entry established.
-    //   * `if (newcap < 16) { newcap = 16; }` — a floor clamp is `max`, which
-    //     never decreases; written as a bare assignment it is not monotone at
-    //     all, so the guard is what makes it one.
-    //   * `self.cap = newcap` — the helper's growth is its own body, so no
-    //     argument at any call site can be the evidence.
-    let edges = invariants_of(GROWS_INSIDE_THE_HELPER, "Buf");
-    assert!(
-        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
-        "len <= cap must survive a helper that grows itself, got {edges:?}"
-    );
-    assert!(
-        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
-        "len <= data.length is what bounds `self.data[self.len]`, got {edges:?}"
-    );
-    assert!(
-        holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
-        "cap <= data.length must survive too, got {edges:?}"
     );
 }

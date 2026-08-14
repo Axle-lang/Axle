@@ -36,9 +36,7 @@ use axle_hir::{
 
 use crate::hir_analyses::relational::decompose::is_self;
 use crate::hir_analyses::relational::extract::reassigned_terms;
-use crate::hir_analyses::relational::grow::{
-    scaled_self_field, GrowHelper, GrowSource, MethodTable,
-};
+use crate::hir_analyses::relational::grow::{scaled_self_field, GrowHelper, MethodTable};
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::terms::Term;
 
@@ -66,24 +64,17 @@ pub(super) fn precondition_edges(
         if f != helper.field || c > 0 || !done.insert(x) {
             continue;
         }
-        // Only a parameter-sourced helper has a precondition to state: the
-        // relation is `X <= <that parameter>`, and a helper computing its own
-        // new capacity puts no such term on its interface. Its growth is proven
-        // from its body instead (`GrowSource::MonotoneLocal`).
-        let GrowSource::Param(param) = helper.source else {
-            continue;
-        };
         if discharges(
             helper_fid,
             x,
             helper.field,
-            param as usize,
+            helper.param as usize,
             positivity_fields,
             fns,
             class,
             table,
         ) {
-            out.push((Term::Field(x), Term::Param(param), 0));
+            out.push((Term::Field(x), Term::Param(helper.param), 0));
         }
     }
     out
