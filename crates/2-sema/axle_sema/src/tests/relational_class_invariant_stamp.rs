@@ -156,6 +156,44 @@ fn main() : i32 {
 }
 "#;
 
+/// A helper that *looks* like it grows the capacity and does not: it reads the
+/// field into a local and writes it straight back. `fill` then advances `len`
+/// past a capacity that never moves.
+///
+/// The tripwire for reading "the helper writes a value that cannot be smaller"
+/// as "the helper grew the field". The capacity-doubling transfer concludes the
+/// **strict** `t < cap'`, which it earns from a `* k` (`k >= 2`); a value that
+/// merely does not shrink earns nothing. Reading it as a growth published
+/// `len <= 0` and `len <= cap - 16` on this very class — both false after the
+/// first `fill`, and a licence to drop the check that catches it.
+const A_HELPER_THAT_DOES_NOT_GROW: &str = r#"
+class Buf {
+    data : i8[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 16;
+        self.len = 0;
+        self.data = malloc<i8>(16);
+    }
+    fn __noop(mut self) : void {
+        let n : i64 = self.cap;
+        self.cap = n;
+    }
+    fn fill(mut self) : void {
+        self.__noop();
+        self.len = self.len + 1;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    let i : i64 = 0;
+    while (i < 100) { b.fill(); i = i + 1; }
+    return 0;
+}
+"#;
+
 /// Is `hi - lo <= bound` among the published edges?
 fn holds(edges: &[HirClassInvariant], hi: HirFieldTerm, lo: HirFieldTerm, bound: i128) -> bool {
     edges
@@ -249,5 +287,26 @@ fn test_growth_through_a_call_site_product_carries_the_length_relations() {
     assert!(
         holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
         "len <= data.length is what bounds `self.data[self.len]`, got {edges:?}"
+    );
+}
+
+#[test]
+fn test_a_helper_that_only_fails_to_shrink_is_not_a_growth() {
+    // Anti-OOB. `fill` drives `len` to 100 against a capacity fixed at 16, so
+    // every relation bounding `len` — by `cap`, by the buffer, or by a constant
+    // — is false, and publishing one lets a consumer drop the check that would
+    // catch it.
+    let edges = invariants_of(A_HELPER_THAT_DOES_NOT_GROW, "Buf");
+    assert!(
+        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        "len <= cap is false here and must not be published, got {edges:?}"
+    );
+    assert!(
+        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
+        "len <= data.length is false here too, got {edges:?}"
+    );
+    assert!(
+        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Zero, 0),
+        "len is unbounded here; `len <= 0` would be absurd, got {edges:?}"
     );
 }
