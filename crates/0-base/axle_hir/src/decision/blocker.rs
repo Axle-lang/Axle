@@ -54,6 +54,10 @@ pub enum Blocker {
     /// The loop body contains a call, which may do anything to the terms the
     /// hoist would rely on.
     LoopContainsCall,
+    /// The loop's bound is re-evaluated every iteration but would be prechecked
+    /// once, and the body writes a place it reads — so the prechecked value is
+    /// not the value the later iterations run against.
+    BoundNotLoopInvariant,
 
     // ── the width / narrowing family ──────────────────────────────────────
     /// The operand's interval does not fit the target type's window.
@@ -136,6 +140,9 @@ impl Blocker {
             Blocker::DivisorNotLoopInvariant => "hoist the divisor's assignment out of the loop",
             Blocker::TripCountUnknown => "give the loop a bound the trip-count analysis can read",
             Blocker::LoopContainsCall => "hoist the call, or accept the per-iteration guard",
+            Blocker::BoundNotLoopInvariant => {
+                "stop the body writing what the bound reads, or bind the bound before the loop"
+            }
             Blocker::OperandIntervalTooWide => {
                 "narrow the operand's range, or widen the target type"
             }

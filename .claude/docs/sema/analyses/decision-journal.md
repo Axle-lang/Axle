@@ -90,6 +90,19 @@ hook where the verdict lands over one per exit: `loop_unroll` has eleven
 `return`s and one place the value is stamped, and hooking the latter covers
 every path by construction.
 
+**One hook at the verdict covers the paths *through* the walk, not the paths
+that never enter it.** `loop_bounds_hoist` files a verdict per access from the
+walk that rewrites the guards — which runs only on a loop that passed every
+soundness gate. A loop rejected *at* a gate recorded nothing, and the pass was
+absent from the journal exactly where it was the one that decided: a reader
+asking why a counted loop kept its per-iteration guard saw `range` and
+`bounds_dom` decline, which they also do on the same loop when the hoist
+succeeds. A gate that returns before the stamping walk needs its own hook, filed
+once for the region and anchored at the term the reader has to change (the
+loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
+was never a hoist candidate is not a missing premise, and reporting one for
+every loop in the program buries the refusals someone asked for.
+
 ### What the fingerprint does and does not claim
 
 It walks `decision::fields::for_each` — the same enumeration the annotated dump
@@ -126,3 +139,4 @@ to compare them, and two runs on two threads must not interleave their records.
 | a stamp change moves the fingerprint | `pass_watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
 | an uninstrumented pass still reports | `axle_mcp` `test_trace_covers_every_pass_not_only_the_instrumented_ones` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
+| a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

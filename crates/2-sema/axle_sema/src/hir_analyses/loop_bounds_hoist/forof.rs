@@ -4,6 +4,8 @@
 use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
 use super::scan::{commit_hoist, scan_body};
+use super::verdict::loop_declined;
+use axle_hir::decision::Blocker;
 use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
 
 /// Try to hoist the per-iteration `arr[i]` guards of a `for (i of L..n)`
@@ -21,12 +23,18 @@ pub(super) fn hoist_for_of(fo: &mut HirForOfStmt, ids: &mut NodeIdAllocator) {
     let facts = scan_body(induction, &fo.body);
     // A user call / concurrency op / buffer release in the body → the array
     // could move or be freed under the hoisted precheck.
-    if facts.may_relocate_array {
+    if let Some(relocator) = facts.relocator {
+        loop_declined(&bound, Blocker::LoopContainsCall, relocator);
         return;
     }
     // The bound is re-evaluated each iteration but prechecked once; it must
     // be loop-invariant, else the loop could run past the prechecked length.
     if !bound_is_invariant(&bound, &facts.mutated) {
+        loop_declined(
+            &bound,
+            Blocker::BoundNotLoopInvariant,
+            "the body writes a place the range bound reads",
+        );
         return;
     }
     fo.bounds_prechecks = commit_hoist(induction, facts, &bound, &mut fo.body, ids);

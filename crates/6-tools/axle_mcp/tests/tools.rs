@@ -672,6 +672,88 @@ fn test_why_not_names_the_missing_premise_and_the_fix() {
     );
 }
 
+/// A pass that abandons a whole loop must say so.
+///
+/// `loop_bounds_hoist` files a verdict per access, from the walk that rewrites
+/// the guards — which only runs on a loop that passed every gate. A loop
+/// rejected *at* a gate therefore recorded nothing, and the pass was absent
+/// from the journal exactly where it was the one that decided: the reader saw
+/// `range` and `bounds_dom` decline, which they also do when the hoist
+/// succeeds, and had no way to tell the two apart.
+///
+/// Here the body calls a callee too large to inline, so the array could be
+/// reallocated under a single preheader precheck and every `a[i]` keeps its
+/// guard. The refusal must name that call.
+#[test]
+fn test_why_not_names_the_loop_the_hoist_abandoned() {
+    // `scale` carries a loop, so `inline_trivial` leaves the call standing.
+    const CALL_IN_BODY: &str = "fn scale(v : i32, f : i32) : i32 {\n\
+                                \x20   let acc : i32 = 0;\n\
+                                \x20   for (let k : i32 = 0; k < f; k = k + 1) { acc = acc + v; }\n\
+                                \x20   return acc;\n\
+                                }\n\
+                                fn main() : i32 {\n\
+                                \x20   let a : i32[] = [0, 0, 0, 0];\n\
+                                \x20   let f : i32 = 2;\n\
+                                \x20   for (i of 0..4) { a[i] = scale(3, f); }\n\
+                                \x20   return a[3];\n\
+                                }\n";
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": CALL_IN_BODY, "target": "not:bounds" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/declined")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let hoist = rows
+        .iter()
+        .find(|d| d.pointer("/pass").and_then(Value::as_str) == Some("loop_bounds_hoist"))
+        .unwrap_or_else(|| {
+            panic!("the pass that abandoned the loop filed no refusal: {r}");
+        });
+    assert_eq!(
+        hoist.pointer("/why").and_then(Value::as_str),
+        Some("LoopContainsCall"),
+        "the refusal must name the premise: {hoist}"
+    );
+    assert!(
+        hoist
+            .pointer("/detail")
+            .and_then(Value::as_str)
+            .is_some_and(|d| d.contains("call")),
+        "the detail must name the body shape that has to go: {hoist}"
+    );
+
+    // The discriminating half: inline the callee and the same loop hoists, so
+    // the refusal above is this pass's verdict on this loop and not a row it
+    // files everywhere.
+    const NO_CALL_IN_BODY: &str = "fn main() : i32 {\n\
+                                   \x20   let a : i32[] = [0, 0, 0, 0];\n\
+                                   \x20   let s : i32 = 0;\n\
+                                   \x20   for (i of 0..4) { a[i] = 3; s = s + a[i]; }\n\
+                                   \x20   return s;\n\
+                                   }\n";
+    let ok = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": NO_CALL_IN_BODY, "target": "fn:main" }),
+    );
+    assert_eq!(verdict(&ok), "pass", "{ok}");
+    let applied = ok
+        .pointer("/data/decisions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .any(|d| {
+            d.pointer("/pass").and_then(Value::as_str) == Some("loop_bounds_hoist")
+                && d.pointer("/outcome").and_then(Value::as_str) == Some("applied")
+        });
+    assert!(applied, "the call-free loop must hoist: {ok}");
+}
+
 /// The discriminating half: the same shape with a literal divisor is *applied*,
 /// so `not:` is reporting a real verdict rather than everything it sees.
 #[test]
