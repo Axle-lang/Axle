@@ -201,6 +201,21 @@ expect_gate pass check_no_inline_abi_symbol.sh \
     "${FIXTURES}/no_inline_abi_symbol/good" \
     "the labels table, and call sites naming both tables, are accepted"
 
+# check_no_temporal_marker — the gate had no fixture at all, and its audit-ID
+# shape `[A-Z]-[0-9][0-9]` cannot tell an audit tag from `R-01`…`R-09`, the
+# permanent layering rules ARCHITECTURE.md is written in. The exemption is what
+# needs proving in both directions: a rule ID alone is fine, and a rule ID does
+# not buy silence for a real marker sharing its line.
+expect_gate fail check_no_temporal_marker.sh \
+    "${FIXTURES}/no_temporal_marker/bad_sprint_marker" \
+    "a sprint-dated comment is rejected"
+expect_gate fail check_no_temporal_marker.sh \
+    "${FIXTURES}/no_temporal_marker/bad_marker_beside_a_rule_id" \
+    "a TODO sharing a line with R-04 is still rejected"
+expect_gate pass check_no_temporal_marker.sh \
+    "${FIXTURES}/no_temporal_marker/good" \
+    "a comment citing the permanent layering rules is accepted"
+
 # check_test_module_is_last — the gate that keeps the OTHER gates honest, so
 # both blind spots it was written for must be caught, and a legitimate file
 # whose test module embeds Axle source (raw and plain string literals, whose

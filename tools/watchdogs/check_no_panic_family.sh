@@ -37,6 +37,7 @@ TARGETS=(
     "${ROOT}/crates/3-codegen/axle_codegen/src"
     "${ROOT}/crates/6-tools/axle_cli/src"
     "${ROOT}/crates/6-tools/axle_lsp/src"
+    "${ROOT}/crates/6-tools/axle_mcp/src"
 )
 
 # Panic-family macro invocations plus empty `.expect("")`.
