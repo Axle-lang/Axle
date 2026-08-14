@@ -610,3 +610,781 @@ fn test_spy_accesses_honor_max() {
         .unwrap_or_default();
     assert_eq!(accesses.len(), 1, "{r}");
 }
+
+/// `why:` is the mode that answers what sema *decided*, not what the code says.
+/// An indexed read must state its bounds-check verdict and where its element
+/// count comes from — facts the plain `fn:` slice does not carry, which is the
+/// whole reason the mode exists.
+#[test]
+fn test_hir_why_mode_annotates_the_decisions() {
+    const SRC: &str =
+        "fn peek(a : i64[], i : i32) : i64 { return a[i]; }\nfn main() : i32 { return 0; }";
+    let why = axle_mcp::call_tool("axle_hir", &json!({ "inline": SRC, "mode": "why:peek" }));
+    assert_eq!(verdict(&why), "pass", "{why}");
+    let text = why
+        .pointer("/data/hir")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(text.contains("// check="), "no bounds verdict in:\n{text}");
+    assert!(text.contains("// len="), "no length source in:\n{text}");
+
+    // The discriminating half: the plain slice of the same function says none
+    // of it, so the assertions above cannot be passing on the code alone.
+    let plain = axle_mcp::call_tool("axle_hir", &json!({ "inline": SRC, "mode": "fn:peek" }));
+    let plain_text = plain
+        .pointer("/data/hir")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(
+        !plain_text.contains("// check="),
+        "the plain slice must stay decision-free:\n{plain_text}"
+    );
+}
+
+/// The mode that did not exist: a refusal that names the missing premise.
+///
+/// `a / b` cannot be strength-reduced because `b` is not a literal. Before the
+/// journal that left nothing behind but the absence of the node from a set —
+/// the answer was "read div_guard's source". Now it is a query, and it says
+/// what would unblock it.
+#[test]
+fn test_why_not_names_the_missing_premise_and_the_fix() {
+    const SRC: &str =
+        "fn q(a : i64, b : i64) : i64 { return a / b; }\nfn main() : i32 { return 0; }";
+    let r = axle_mcp::call_tool("axle_why", &json!({ "inline": SRC, "target": "not:div" }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let first = r.pointer("/data/declined/0").cloned().unwrap_or_default();
+    assert_eq!(
+        first.pointer("/outcome").and_then(Value::as_str),
+        Some("declined")
+    );
+    assert_eq!(
+        first.pointer("/why").and_then(Value::as_str),
+        Some("DivisorNotLiteral"),
+        "the refusal must name the premise, not the symptom: {r}"
+    );
+    assert!(
+        first
+            .pointer("/unblocked_by")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty()),
+        "a refusal must say what would supply the premise: {r}"
+    );
+}
+
+/// The discriminating half: the same shape with a literal divisor is *applied*,
+/// so `not:` is reporting a real verdict rather than everything it sees.
+#[test]
+fn test_why_summary_counts_both_outcomes() {
+    const SRC: &str =
+        "fn q(a : i64, b : i64) : i64 { return (a / 2) + (a / b); }\nfn main() : i32 { return 0; }";
+    let r = axle_mcp::call_tool("axle_why", &json!({ "inline": SRC, "target": "summary" }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/by_subject")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let div = rows
+        .iter()
+        .find(|row| row.pointer("/subject").and_then(Value::as_str) == Some("div guard"))
+        .cloned()
+        .expect("the div guard subject is reported");
+    assert!(
+        div.pointer("/applied").and_then(Value::as_u64).unwrap_or(0) >= 1,
+        "{r}"
+    );
+    assert!(
+        div.pointer("/declined")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "{r}"
+    );
+}
+
+/// The grid, and the discipline that makes it readable: a cell equal to the
+/// baseline reports an empty delta, a cell that differs names only the fields
+/// that moved.
+///
+/// `-O3` against `-O0` is the axis whose effect is beyond doubt; the transform
+/// axis is guarded where it lives, in `axle_sema`'s `TransformsToggle`.
+#[test]
+fn test_matrix_reports_only_what_differs() {
+    const SRC: &str = "fn q(n : i64) : i64 {\n\
+                       \x20   let acc : i64 = 0;\n\
+                       \x20   let i : i64 = 0;\n\
+                       \x20   while (i < n) { acc = acc + (n * 4); i = i + 1; }\n\
+                       \x20   return acc;\n\
+                       }\n\
+                       fn main() : i32 { return q(4) as i32; }";
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "sources": [{ "label": "loop", "inline": SRC }],
+            "configs": [{ "label": "O0", "opt": 0 }, { "label": "O3", "opt": 3 }],
+        }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let cells = r
+        .pointer("/data/cells")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(cells.len(), 2, "one source x two configs: {r}");
+    assert!(
+        cells[0]
+            .pointer("/delta")
+            .and_then(Value::as_array)
+            .is_some_and(|d| d.is_empty()),
+        "the baseline cell must differ from itself in nothing: {r}"
+    );
+    assert!(
+        cells[1]
+            .pointer("/delta")
+            .and_then(Value::as_array)
+            .is_some_and(|d| !d.is_empty()),
+        "-O3 must differ from -O0 somewhere: {r}"
+    );
+}
+
+/// A misspelled transform is rejected, not ignored. A run that silently kept
+/// the full pipeline would report "this pass changes nothing" — a wrong answer
+/// shaped exactly like a real one.
+#[test]
+fn test_matrix_rejects_an_unknown_transform() {
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "sources": [{ "inline": "fn main() : i32 { return 0; }" }],
+            "configs": [{ "without": ["licmm"] }],
+        }),
+    );
+    assert_eq!(verdict(&r), "fail", "{r}");
+    assert_eq!(
+        r.pointer("/error/class").and_then(Value::as_str),
+        Some("TOOL")
+    );
+}
+
+/// The journal spans passes, not one. A single program should surface the
+/// verdicts of several — that breadth is what makes `summary` a map of where
+/// to look rather than a report on one analysis.
+#[test]
+fn test_why_summary_spans_several_passes() {
+    const SRC: &str = "fn q(a : i64, b : i64) : i64 {\n\
+                       \x20   let xs : i64[] = malloc<i64>(8);\n\
+                       \x20   return (a / b) + xs[0];\n\
+                       }\n\
+                       fn main() : i32 { return 0; }";
+    let r = axle_mcp::call_tool("axle_why", &json!({ "inline": SRC, "target": "summary" }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/by_subject")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let passes: std::collections::HashSet<&str> = rows
+        .iter()
+        .filter_map(|row| row.pointer("/pass").and_then(Value::as_str))
+        .collect();
+    assert!(
+        passes.len() >= 2,
+        "one program should surface more than one pass's verdicts, got {passes:?}: {r}"
+    );
+}
+
+/// The join that had never been made: the profiler knows which passes ran, the
+/// journal knows what they concluded, and neither alone answers "where in the
+/// pipeline did my program stop being optimised".
+#[test]
+fn test_trace_joins_the_pass_order_with_its_verdicts() {
+    const SRC: &str =
+        "fn q(a : i64, b : i64) : i64 { return a / b; }\nfn main() : i32 { return 0; }";
+    let r = axle_mcp::call_tool("axle_trace", &json!({ "inline": SRC }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        rows.len() > 10,
+        "the analyses schedule alone is dozens of passes: {r}"
+    );
+
+    // Ordered: the sequence is the pipeline, not a set.
+    let seqs: Vec<u64> = rows
+        .iter()
+        .filter_map(|x| x.pointer("/seq").and_then(Value::as_u64))
+        .collect();
+    assert!(
+        seqs.windows(2).all(|w| w[0] < w[1]),
+        "rows must be in pass order: {r}"
+    );
+
+    // And joined: `div_guard` ran AND refused, which is the whole point —
+    // either half alone would leave the reader guessing.
+    let div = rows
+        .iter()
+        .find(|x| x.pointer("/pass").and_then(Value::as_str) == Some("div_guard"))
+        .cloned()
+        .expect("div_guard is in the schedule");
+    assert!(
+        div.pointer("/declined")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "the pass ran and its refusal must show on its own row: {r}"
+    );
+}
+
+/// Coverage is total for "did this pass do anything", and deep only where a
+/// pass was instrumented. Both tiers must show, or the answer is misleading: a
+/// reader would take silence for "this pass is irrelevant".
+///
+/// The rows that legitimately carry no verdict are the lowering *phases*
+/// (`register-names`, `freeze`, …) — they are timed like passes but decide
+/// nothing, so the assertions below name scheduled passes rather than
+/// demanding every row speak.
+#[test]
+fn test_trace_covers_every_pass_not_only_the_instrumented_ones() {
+    const SRC: &str =
+        "fn q(a : i64, b : i64) : i64 { return a / b; }\nfn main() : i32 { return 0; }";
+    let r = axle_mcp::call_tool("axle_trace", &json!({ "inline": SRC, "max": 2000 }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let row = |name: &str| -> Value {
+        rows.iter()
+            .find(|x| x.pointer("/pass").and_then(Value::as_str) == Some(name))
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let effect = |name: &str| -> String {
+        row(name)
+            .pointer("/effect")
+            .and_then(Value::as_str)
+            .unwrap_or("not observed")
+            .to_string()
+    };
+    let sites = |name: &str| -> u64 {
+        let x = row(name);
+        x.pointer("/applied").and_then(Value::as_u64).unwrap_or(0)
+            + x.pointer("/declined").and_then(Value::as_u64).unwrap_or(0)
+    };
+
+    // The claim: a pass nobody instrumented still reports whether it did
+    // anything. Three of them, from both schedules, so this cannot pass on one
+    // lucky row. The observer's answer is the `effect` field — it is a
+    // statement about the pass, not a per-site verdict, and counting it as one
+    // would give every scheduled pass a decision it never took.
+    for pass in ["subclass_closure", "rtti_layout", "slot_class"] {
+        assert_ne!(
+            effect(pass),
+            "not observed",
+            "`{pass}` has no hook of its own and must still report from the \
+             schedule-level observer: {r}"
+        );
+        assert_eq!(
+            sites(pass),
+            0,
+            "`{pass}` is uninstrumented, so it must contribute no per-site \
+             verdicts — the observer's row is not one: {r}"
+        );
+    }
+
+    // And an instrumented pass reports its own verdicts on top of the
+    // observer's: the deep tier is additive, not a replacement.
+    assert_ne!(effect("div_guard"), "not observed", "{r}");
+    assert!(
+        sites("div_guard") >= 1,
+        "an instrumented pass reports per-site verdicts of its own: {r}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The two questions the introspection surface exists to answer, as fixtures.
+// ---------------------------------------------------------------------------
+
+/// The same access, elidable and not, one character apart. `i >= 1` proves the
+/// lower half of `a[i - 1]`; `i >= 0` does not. `now()` is a native call, so
+/// the index is opaque to the LLVM pipeline and the difference cannot be
+/// recovered downstream — which is what makes the pair a measurement of the
+/// sema proof rather than of LLVM's constant folding.
+const ELIDE_PAIR: &str = r#"
+use std::system::now;
+
+fn down(a : i32[], i : i64) : i32 ! IndexOutOfBoundsException {
+    if (i >= LOWER && i < a.length) {
+        return a[i - 1];
+    }
+    return -1;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    let i : i64 = (now() % 3) + 1;
+    return down(a, i);
+}
+"#;
+
+fn elidable() -> String {
+    ELIDE_PAIR.replace("LOWER", "1")
+}
+
+fn not_elidable() -> String {
+    ELIDE_PAIR.replace("LOWER", "0")
+}
+
+fn cell<'a>(r: &'a Value, source: &str, config: &str) -> &'a Value {
+    r.pointer("/data/cells")
+        .and_then(Value::as_array)
+        .and_then(|cells| {
+            cells.iter().find(|c| {
+                c.get("source").and_then(Value::as_str) == Some(source)
+                    && c.get("config").and_then(Value::as_str) == Some(config)
+            })
+        })
+        .unwrap_or_else(|| panic!("no cell {source}/{config} in {r}"))
+}
+
+fn count(c: &Value, name: &str) -> u64 {
+    c.pointer(&format!("/counts/{name}"))
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| panic!("no count `{name}` in {c}"))
+}
+
+#[test]
+fn test_matrix_hir_stage_separates_an_elided_index_from_a_kept_one() {
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "stage": "hir",
+            "sources": [
+                { "label": "elidable", "inline": elidable() },
+                { "label": "kept", "inline": not_elidable() },
+            ],
+            "configs": [{ "label": "O0" }],
+        }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let e = cell(&r, "elidable", "O0");
+    let k = cell(&r, "kept", "O0");
+    assert_eq!(count(e, "elided_indices"), 1, "the proof should fire: {e}");
+    assert_eq!(count(e, "checked_indices"), 0, "{e}");
+    assert_eq!(count(k, "elided_indices"), 0, "one character apart: {k}");
+    assert_eq!(count(k, "checked_indices"), 1, "{k}");
+}
+
+#[test]
+fn test_matrix_llvm_stage_keeps_the_difference_through_o3() {
+    // The bounds trap the sema proof removed must still be absent after the
+    // whole LLVM pipeline has run. Without an opaque index this assertion
+    // would hold vacuously — both variants fold to the same thing — so the
+    // kept side asserts the traps are actually there at O3 too.
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "stage": "llvm",
+            "sources": [
+                { "label": "elidable", "inline": elidable() },
+                { "label": "kept", "inline": not_elidable() },
+            ],
+            "configs": [{ "label": "O0", "opt": 0 }, { "label": "O3", "opt": 3 }],
+        }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    for cfg in ["O0", "O3"] {
+        assert_eq!(
+            count(cell(&r, "elidable", cfg), "bounds_traps"),
+            0,
+            "the proven access must carry no trap at {cfg}: {r}"
+        );
+        assert!(
+            count(cell(&r, "kept", cfg), "bounds_traps") > 0,
+            "the unproven access must keep its trap at {cfg} — if this is 0, \
+             the index was not opaque and the pair measures nothing: {r}"
+        );
+    }
+}
+
+#[test]
+fn test_matrix_hir_stage_sees_a_transform_the_llvm_stage_cannot() {
+    // Turning a sema fold off and reading only the IR says "no difference",
+    // because the LLVM pipeline folds the same expression itself. That is the
+    // reading that makes a working toggle look broken, so both stages are
+    // asserted here together: HIR moves, LLVM does not.
+    const FOLDABLE: &str = "fn main() : i32 {\n\
+                            \x20   let a : i64 = 2 + 3 * 4;\n\
+                            \x20   return a as i32;\n\
+                            }\n";
+    let grid = |stage: &str| {
+        axle_mcp::call_tool(
+            "axle_matrix",
+            &json!({
+                "stage": stage,
+                "sources": [{ "label": "s", "inline": FOLDABLE }],
+                "configs": [
+                    { "label": "on" },
+                    { "label": "off", "without": ["const_fold"] },
+                ],
+            }),
+        )
+    };
+    let hir = grid("hir");
+    assert!(
+        count(cell(&hir, "s", "off"), "arithmetic") > count(cell(&hir, "s", "on"), "arithmetic"),
+        "const_fold off must leave the arithmetic unfolded in the HIR: {hir}"
+    );
+    let llvm = grid("llvm");
+    assert_eq!(
+        count(cell(&llvm, "s", "off"), "instructions"),
+        count(cell(&llvm, "s", "on"), "instructions"),
+        "the LLVM pipeline folds it either way — if this ever differs, the \
+         claim in this test's comment has changed: {llvm}"
+    );
+}
+
+#[test]
+fn test_matrix_all_cells_failing_reports_the_cell_diagnostic() {
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "sources": [{ "label": "bad", "inline": BAD }],
+            "configs": [{ "label": "O0" }],
+        }),
+    );
+    assert_eq!(verdict(&r), "fail", "{r}");
+    let summary = r.get("summary").and_then(Value::as_str).unwrap_or("");
+    assert!(
+        summary.contains("bad/O0") && summary.contains('E'),
+        "the grid must name the failing cell and carry its diagnostic, \
+         not just say nothing compiled: {summary}"
+    );
+}
+
+#[test]
+fn test_why_fn_reports_the_bounds_refusal_taken_inside_that_function() {
+    // A per-site verdict recorded with no node is unreachable from `fn:`,
+    // which is the query a reader actually types. `down` is where the kept
+    // check lives, so the refusal must surface there.
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": not_elidable(), "target": "fn:down", "max": 40 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let decisions = r
+        .pointer("/data/decisions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let bounds: Vec<&Value> = decisions
+        .iter()
+        .filter(|d| d.get("subject").and_then(Value::as_str) == Some("bounds check"))
+        .collect();
+    assert!(
+        !bounds.is_empty(),
+        "`fn:down` must report the bounds verdicts taken inside it: {r}"
+    );
+    assert!(
+        bounds.iter().any(|d| {
+            d.get("outcome").and_then(Value::as_str) == Some("declined")
+                && d.get("unblocked_by").and_then(Value::as_str).is_some()
+        }),
+        "a refusal must name what would unblock it: {r}"
+    );
+}
+
+#[test]
+fn test_why_not_names_the_missing_premise_of_the_kept_check() {
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": not_elidable(), "target": "not:bounds", "max": 40 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let declined = r
+        .pointer("/data/declined")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        declined
+            .iter()
+            .any(|d| { d.get("why").and_then(Value::as_str) == Some("IndexNotProvenNonNegative") }),
+        "the half of the proof that is missing is the lower one, and the \
+         refusal must say so rather than restating that the check is there: {r}"
+    );
+}
+
+#[test]
+fn test_why_fn_reports_a_whole_function_verdict_with_no_site() {
+    // `inline_decision` records against the function, not a node. Scoping
+    // `fn:` on nodes alone drops it, so "why was this not inlined" came back
+    // empty for the very function the verdict was filed against.
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": elidable(), "target": "fn:down", "max": 60 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let decisions = r
+        .pointer("/data/decisions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        decisions
+            .iter()
+            .any(|d| d.get("pass").and_then(Value::as_str) == Some("inline_decision")),
+        "the inline verdict for `down` must be reachable from `fn:down`: {r}"
+    );
+}
+
+#[test]
+fn test_matrix_unknown_stage_is_refused() {
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "stage": "assembly",
+            "sources": [{ "label": "s", "inline": VALID }],
+        }),
+    );
+    assert_eq!(verdict(&r), "fail", "{r}");
+    assert_eq!(
+        r.pointer("/error/class").and_then(Value::as_str),
+        Some("TOOL"),
+        "an unknown stage is the caller's mistake, not the code's: {r}"
+    );
+}
+
+/// The observer reaches an analysis nobody instrumented and reports that it
+/// changed the program — end to end, through the real schedule.
+///
+/// It does **not** isolate the fingerprint's field coverage: `relational` also
+/// rewrites shapes, so this still passes if the fingerprint stops hashing stamp
+/// *values*. That property is pinned where it can be isolated, on a program
+/// with one stamp flipped and nothing else
+/// (`axle_sema::hir_analyses::pass_watch`).
+#[test]
+fn test_pass_effect_reports_an_uninstrumented_analysis_as_having_changed_something() {
+    let r = axle_mcp::call_tool(
+        "axle_trace",
+        &json!({ "inline": elidable(), "filter": "relational", "max": 100 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let rows = r
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let effects: Vec<&str> = rows
+        .iter()
+        .filter_map(|x| x.pointer("/effect").and_then(Value::as_str))
+        .collect();
+    assert!(
+        effects.contains(&"changed something"),
+        "`relational` changes this sample and carries no hook of its own, so \
+         the schedule-level observer is the only thing that can say so: {r}"
+    );
+}
+
+/// Every recorded pass name must be a row the schedule actually ran.
+///
+/// `Decision::pass` is a `&'static str` on purpose — the schedule table is the
+/// single source of those names, and a parallel enum would be a second one to
+/// drift against. What a string cannot do is fail to compile when misspelled,
+/// so the join is asserted instead: a verdict whose pass matches no pipeline
+/// row is unreachable from `axle_trace` and invisible in every per-pass report,
+/// silently, because an empty answer is a legitimate answer everywhere else.
+#[test]
+fn test_every_recorded_pass_name_matches_a_scheduled_pass() {
+    let src = elidable();
+    let trace = axle_mcp::call_tool("axle_trace", &json!({ "inline": src, "max": 2000 }));
+    let scheduled: Vec<String> = trace
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r.pointer("/pass").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !scheduled.is_empty(),
+        "the pipeline must not be empty: {trace}"
+    );
+
+    // Every per-site verdict in the journal, by the pass that filed it.
+    let why = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": src, "target": "summary", "max": 500 }),
+    );
+    let recorded: Vec<String> = why
+        .pointer("/data/by_subject")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r.pointer("/pass").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !recorded.is_empty(),
+        "the deep tier must have recorded something: {why}"
+    );
+
+    for pass in &recorded {
+        assert!(
+            scheduled.contains(pass),
+            "`{pass}` filed a verdict but is not a scheduled pass — the name \
+             does not join, so the verdict is invisible: {scheduled:?}"
+        );
+    }
+}
+
+/// A heap allocation that never leaves its frame, beside one that is returned.
+/// The pass decides both, and until it recorded them the difference between a
+/// stack value and a heap value was invisible in every report.
+const ESCAPE_PAIR: &str = r#"
+class Point {
+    x : i64;
+    y : i64;
+}
+
+fn confined() : i64 {
+    let p : Point = new Point();
+    p.x = 3;
+    p.y = 4;
+    return p.x + p.y;
+}
+
+fn escaping() : Point {
+    let q : Point = new Point();
+    q.x = 1;
+    return q;
+}
+
+fn main() : i32 {
+    let r : Point = escaping();
+    return (confined() + r.x) as i32;
+}
+"#;
+
+#[test]
+fn test_why_reports_both_sides_of_the_stack_promotion() {
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": ESCAPE_PAIR, "target": "summary", "max": 200 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let row = r
+        .pointer("/data/by_subject")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter().find(|x| {
+                x.pointer("/pass").and_then(Value::as_str) == Some("escape_promote")
+                    && x.pointer("/subject").and_then(Value::as_str) == Some("allocation tier")
+            })
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("escape_promote filed no allocation verdict: {r}"));
+
+    // Both halves, because either alone is the answer to a different question:
+    // "why is this on the heap" needs the refusal, "did my value stay on the
+    // stack" needs the application.
+    assert!(
+        row.pointer("/applied").and_then(Value::as_u64).unwrap_or(0) >= 1,
+        "the confined allocation must be reported as promoted: {row}"
+    );
+    assert!(
+        row.pointer("/declined")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "the returned allocation must be reported as refused: {row}"
+    );
+}
+
+#[test]
+fn test_why_not_names_the_escape_as_the_reason_for_the_heap() {
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": ESCAPE_PAIR, "target": "not:allocation", "max": 50 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let declined = r
+        .pointer("/data/declined")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        declined
+            .iter()
+            .any(|d| d.get("why").and_then(Value::as_str) == Some("EscapesFrame")),
+        "a value returned from its frame must be reported as escaping, not \
+         merely as `heap`: {r}"
+    );
+}
+
+#[test]
+fn test_why_reports_the_value_range_engine_separately_from_the_relational_one() {
+    // Both decide bounds checks and they disagree on this sample — the
+    // interval engine cannot prove `i - 1 >= 0` from `i >= 1` and the
+    // difference-bound engine can. A report that named only "bounds check"
+    // without the pass would show one verdict contradicting the other.
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": elidable(), "target": "summary", "max": 200 }),
+    );
+    let passes: Vec<&str> = r
+        .pointer("/data/by_subject")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter(|x| x.pointer("/subject").and_then(Value::as_str) == Some("bounds check"))
+                .filter_map(|x| x.pointer("/pass").and_then(Value::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        passes.contains(&"range"),
+        "the interval engine must report: {r}"
+    );
+    assert!(
+        passes.contains(&"relational"),
+        "the difference-bound engine must report: {r}"
+    );
+}
+
+/// Every tool advertises `inline`, `file` and `project` through `input_props`,
+/// so honouring only one of them is a contract stated and not kept: the caller
+/// gets a compile of the empty string and a diagnostic about the wrong thing.
+#[test]
+fn test_trace_accepts_a_file_input_like_every_other_tool() {
+    let dir = std::env::temp_dir().join("axle_mcp_trace_input");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("traced.axle");
+    std::fs::write(&path, elidable()).expect("fixture written");
+
+    let r = axle_mcp::call_tool(
+        "axle_trace",
+        &json!({ "file": path.to_string_lossy(), "max": 2000 }),
+    );
+    assert_eq!(verdict(&r), "pass", "a file input must compile: {r}");
+    let rows = r
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        rows.len() > 20,
+        "the pipeline must be the real one, not a compile of nothing: {r}"
+    );
+    let _ = std::fs::remove_file(&path);
+}

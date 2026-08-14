@@ -31,16 +31,29 @@ fn input_fail(message: String) -> CompileFail {
 /// Resolve the request's `input` into an analysed [`Unit`]. Exactly one
 /// of `inline` / `file` / `project` must be present.
 pub fn compile_input(args: &Value) -> Result<Unit, CompileFail> {
+    compile_input_profiled(args, None)
+}
+
+/// [`compile_input`], reporting into a caller's profiler.
+///
+/// Every tool resolves its input here, including the ones that also want the
+/// pass order. A tool reading `inline` itself would advertise `file` and
+/// `project` in its schema — `input_props` puts them there — and silently
+/// compile nothing when given one.
+pub fn compile_input_profiled(
+    args: &Value,
+    profiler: Option<&axle_common::Profiler>,
+) -> Result<Unit, CompileFail> {
     if let Some(src) = args.get("inline").and_then(Value::as_str) {
-        return super::compile_once(src, "<inline>.axle");
+        return super::compile_once_profiled(src, "<inline>.axle", &[], profiler);
     }
     if let Some(file) = args.get("file").and_then(Value::as_str) {
         let content = std::fs::read_to_string(file)
             .map_err(|e| input_fail(format!("cannot read file `{file}`: {e}")))?;
-        return super::compile_once(&content, file);
+        return super::compile_once_profiled(&content, file, &[], profiler);
     }
     if let Some(dir) = args.get("project").and_then(Value::as_str) {
-        return compile_project(dir);
+        return compile_project(dir, profiler);
     }
     Err(input_fail(
         "input must specify one of `inline`, `file`, or `project`".to_string(),
@@ -49,7 +62,10 @@ pub fn compile_input(args: &Value) -> Result<Unit, CompileFail> {
 
 /// Compile a multi-crate project directory into one merged HIR, capturing
 /// typed diagnostics against the offending crate's source.
-fn compile_project(dir: &str) -> Result<Unit, CompileFail> {
+fn compile_project(
+    dir: &str,
+    profiler: Option<&axle_common::Profiler>,
+) -> Result<Unit, CompileFail> {
     let meta = super::stdlib_metadata().ok_or_else(|| CompileFail {
         phase: Phase::Toolchain(
             "embedded stdlib metadata failed to decode — reinstall axle-mcp".to_string(),
@@ -90,6 +106,7 @@ fn compile_project(dir: &str) -> Result<Unit, CompileFail> {
     }
 
     let mut opts = AnalyzeOptions::with_stdlib(meta);
+    opts.profiler = profiler;
     opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_workspace(&crate_inputs, opts) {
         Ok(hir) => Ok(Unit {

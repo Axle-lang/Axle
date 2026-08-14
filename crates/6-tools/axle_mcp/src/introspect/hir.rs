@@ -12,7 +12,7 @@ use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
 use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef, SlotClass};
-use axle_sema::pretty::{pretty_hir, pretty_type};
+use axle_sema::pretty::{pretty_hir_with, pretty_type, DumpDetail};
 use serde_json::{json, Value};
 
 /// Route a HIR query to its mode. An empty mode defaults to `summary`.
@@ -22,14 +22,27 @@ pub fn render(unit: &Unit, mode: &str, budget: &Budget) -> Envelope {
         return summary(hir);
     }
     if let Some(name) = mode.strip_prefix("fn:") {
-        return one_function(hir, name);
+        return one_function(hir, name, DumpDetail::CodeOnly);
+    }
+    // The same slice, plus what sema decided about it — the bounds-check
+    // verdict, the element-count source, the narrowing witness and who proved
+    // it. Separate from `fn:` because "what does this do" and "what did sema
+    // conclude" are different questions and the second is far denser.
+    if let Some(name) = mode.strip_prefix("why:") {
+        return one_function(hir, name, DumpDetail::WithDecisions);
     }
     if mode == "full" {
-        return full(hir, budget);
+        return full(hir, budget, DumpDetail::CodeOnly);
+    }
+    if mode == "full-decisions" {
+        return full(hir, budget, DumpDetail::WithDecisions);
     }
     Envelope::new(
         Verdict::Fail,
-        format!("unknown hir mode `{mode}` (expected: summary | fn:<name> | full)"),
+        format!(
+            "unknown hir mode `{mode}` \
+             (expected: summary | fn:<name> | why:<name> | full | full-decisions)"
+        ),
     )
     .with_error(ErrorInfo::tool(
         "E_BAD_MODE",
@@ -156,11 +169,11 @@ fn summary(hir: &HirProgram) -> Envelope {
     }))
 }
 
-fn one_function(hir: &HirProgram, name: &str) -> Envelope {
+fn one_function(hir: &HirProgram, name: &str, detail: DumpDetail) -> Envelope {
     let Some(index) = hir.functions.iter().position(|f| f.name == name) else {
         return Envelope::new(Verdict::Empty, format!("no function `{name}`"));
     };
-    let dump = pretty_hir(hir);
+    let dump = pretty_hir_with(hir, detail);
     match slice_function(&dump, index) {
         Some(block) => {
             Envelope::pass(format!("HIR of `{name}`")).with_data(json!({ "hir": block }))
@@ -169,8 +182,8 @@ fn one_function(hir: &HirProgram, name: &str) -> Envelope {
     }
 }
 
-fn full(hir: &HirProgram, budget: &Budget) -> Envelope {
-    let dump = pretty_hir(hir);
+fn full(hir: &HirProgram, budget: &Budget, detail: DumpDetail) -> Envelope {
+    let dump = pretty_hir_with(hir, detail);
     let (text, truncated) = clamp(&dump, budget.full_bytes);
     Envelope::pass(format!("full HIR — {} function(s)", hir.functions.len()))
         .with_data(json!({ "hir": text }))

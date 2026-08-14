@@ -14,7 +14,7 @@
 pub mod diag;
 mod input;
 
-pub use input::compile_input;
+pub use input::{compile_input, compile_input_profiled};
 
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -101,6 +101,12 @@ impl CompileFail {
         }
     }
 
+    /// One line naming the phase that failed — what a matrix cell reports
+    /// instead of a whole diagnostic set it has no room to print.
+    pub fn summary_line(self) -> String {
+        self.into_envelope().summary
+    }
+
     /// The set of diagnostic codes this failure carries — the `Exxxx`
     /// codes for a sema failure, or a phase tag for the others. Drives
     /// `axle_expect_fail`'s comparison.
@@ -147,6 +153,33 @@ fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
 /// diagnostics. The stdlib metadata + host SIMD capabilities are wired
 /// exactly as the CLI pipeline wires them, so results match `axle build`.
 pub fn compile_once(source: &str, path: &str) -> Result<Unit, CompileFail> {
+    compile_once_without(source, path, &[])
+}
+
+/// [`compile_once`], with the named transforms turned off.
+///
+/// The A/B knob: the only way to say what a pass bought is to compile the same
+/// source without it. Every other entry point routes through here with an empty
+/// slice, so the two paths cannot drift.
+pub fn compile_once_without(
+    source: &str,
+    path: &str,
+    without: &[axle_sema::Transform],
+) -> Result<Unit, CompileFail> {
+    compile_once_profiled(source, path, without, None)
+}
+
+/// [`compile_once_without`], reporting into a caller's profiler.
+///
+/// The profiler is what `axle_trace` reads for the pass order — it is already
+/// threaded end to end through `AnalyzeOptions::with_profiler`, so the path
+/// costs nothing but passing it along.
+pub fn compile_once_profiled(
+    source: &str,
+    path: &str,
+    without: &[axle_sema::Transform],
+    profiler: Option<&axle_common::Profiler>,
+) -> Result<Unit, CompileFail> {
     let meta = match stdlib_metadata() {
         Some(m) => m,
         None => {
@@ -173,6 +206,8 @@ pub fn compile_once(source: &str, path: &str) -> Result<Unit, CompileFail> {
 
     let mut opts = AnalyzeOptions::with_stdlib(meta);
     opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    opts.disabled_transforms = without;
+    opts.profiler = profiler;
     match axle_sema::analyze_with_opts(&program, opts) {
         Ok(hir) => Ok(Unit {
             hir,

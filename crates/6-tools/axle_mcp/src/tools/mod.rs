@@ -50,8 +50,7 @@ fn tool(name: &str, description: &str, properties: Value) -> Value {
 /// token-economy contract: verdict-first, filtered by `mode`.
 pub fn list_json() -> Value {
     let opt = json!({ "type": "integer", "minimum": 0, "maximum": 3, "description": "codegen optimisation level (0..3), default 0" });
-    let mode_hir =
-        json!({ "type": "string", "description": "summary (default) | fn:<name> | spy | full" });
+    let mode_hir = json!({ "type": "string", "description": "summary (default) | fn:<name> | why:<name> | spy | full | full-decisions" });
     let mode_llvm = json!({ "type": "string", "description": "summary (default) | fn:<name> | grep:<pattern> | full" });
     let mode_ast =
         json!({ "type": "string", "description": "summary (default) | decl:<name> | full" });
@@ -85,7 +84,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_hir",
-            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts, locals split immutable/mutable, plus globals & types) | fn:<name> (one function) | spy (every read/write site of a binding — needs `fn`+`name`) | full (bounded). Never dumps the whole program blindly.",
+            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts, locals split immutable/mutable, plus globals & types) | fn:<name> (one function) | why:<name> (that function annotated with what sema DECIDED about it — bounds-check verdict, element-count source, narrowing witness — and which pass proved each, where the field records it) | spy (every read/write site of a binding — needs `fn`+`name`) | full (bounded) | full-decisions (full, annotated). Never dumps the whole program blindly.",
             input_props(&[
                 ("mode", mode_hir),
                 ("budget", budget.clone()),
@@ -100,13 +99,42 @@ pub fn list_json() -> Value {
                 ("mode", mode_llvm),
                 ("opt", opt.clone()),
                 ("budget", budget.clone()),
-                ("max", grep_max),
+                ("max", grep_max.clone()),
             ]),
         ),
         tool(
             "axle_ast",
             "Inspect the parsed AST, filtered (lex+parse only, pre-sema). `mode`: summary (declarations) | decl:<name> | full (bounded). Single-source only (inline | file).",
             input_props(&[("mode", mode_ast), ("budget", budget)]),
+        ),
+        tool(
+            "axle_trace",
+            "The path the compiler took: every pass that ran, in order, with its time and a tally of what it concluded (applied) against what it refused (declined). `pass`: a substring filter. A pass that decided nothing still appears — 'ran and concluded nothing' distinguishes a pass that declined everywhere from one that never saw the shape. Use axle_why for the per-site records.",
+            input_props(&[
+                ("pass", json!({ "type": "string", "description": "substring filter on the pass label; omit for all" })),
+                ("max", grep_max.clone()),
+            ]),
+        ),
+        tool(
+            "axle_matrix",
+            "A/B/C/D/E: compile N sources under M configurations and report ONLY what differs. `sources`: [{label?, inline|file}]. `configs`: [{label?, opt?: 0..3, without?: [transform labels]}] — `without` runs the pipeline with those HIR transforms OFF, which is how you attribute an effect to a pass instead of guessing (disable `licm`, see what changed). Each cell reports counts as a delta from the baseline; identical cells report nothing. `stage` picks what is counted: llvm (instructions, bounds traps, nsw truncs, exception polls, allocations, nullable boxes) or hir (nodes, arithmetic, literals, calls, checked/elided indices, allocations). Read both — a sema transform the LLVM pipeline redoes moves the HIR and leaves the IR identical, so llvm alone cannot separate a pass that does nothing from a pass whose work the LLVM pipeline redoes. An unknown transform label or stage is rejected, never ignored.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "sources": { "type": "array", "description": "[{label?, inline|file}] — the code variants to compare" },
+                    "configs": { "type": "array", "description": "[{label?, opt?: 0..3, without?: [\"licm\", \"cse\", ...]}] — defaults to a single -O0 run" },
+                    "stage": { "type": "string", "description": "llvm (default) | hir — what each cell counts" },
+                },
+                "required": ["sources"],
+            }),
+        ),
+        tool(
+            "axle_why",
+            "Why the compiler did — or did NOT do — a thing. Answers from what THIS compilation recorded, not a re-derivation. `target`: summary (what was decided, by pass and subject) | not:<subject> (every refusal, each naming the missing premise and what would supply it — e.g. not:bounds, not:div, not:* ) | fn:<name> (every decision inside one function) | ir:<ssa-name> (the HIR node behind an emitted value, and what was decided about it). Reports conclusions, never dumps.",
+            input_props(&[
+                ("target", json!({ "type": "string", "description": "summary (default) | not:<subject> | fn:<name> | ir:<ssa-name>" })),
+                ("max", grep_max),
+            ]),
         ),
         tool(
             "axle_facts",
@@ -178,6 +206,9 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "axle_llvm" => handlers::llvm(args),
         "axle_ast" => handlers::ast(args),
         "axle_facts" => handlers::facts(args),
+        "axle_why" => handlers::why(args),
+        "axle_matrix" => handlers::matrix(args),
+        "axle_trace" => handlers::trace(args),
         "axle_verify" => handlers::verify(args),
         "axle_expect_fail" => handlers::expect_fail(args),
         "sandbox_new" => sandbox::new_session(args),
