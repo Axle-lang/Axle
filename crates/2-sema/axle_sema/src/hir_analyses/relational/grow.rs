@@ -39,6 +39,7 @@ use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::decompose::is_self;
 use crate::hir_analyses::relational::extract::body_has_field_barrier;
+use crate::hir_analyses::relational::grow_monotone::monotone_locals;
 use crate::hir_analyses::relational::terms::Term;
 use crate::hir_analyses::relational::MAX_HOPS;
 
@@ -51,8 +52,29 @@ use crate::hir_analyses::relational::MAX_HOPS;
 #[derive(Clone)]
 pub(super) struct GrowHelper {
     pub(super) field: u32,
-    pub(super) param: u32,
+    pub(super) source: GrowSource,
     pub(super) rebound: Vec<u32>,
+}
+
+/// Where a grow-helper's new capacity comes from — the two places a container
+/// writes the same growth.
+///
+/// A caller can only constrain what crosses the interface, so a helper taking
+/// the new capacity as a parameter is proven at its call sites
+/// (`__growTo(self.cap * 2)`). A helper that computes it internally
+/// (`while (newcap < need) { newcap = newcap * 2; }`, the shape one allocation
+/// must use to cover an arbitrary request) exposes nothing to constrain — the
+/// growth has to be read from its own body instead. Both end at the same
+/// transfer, because both establish the same thing: the field's new value is at
+/// least its old one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GrowSource {
+    /// `self.F = <parameter p>` — the caller supplies the new value, and the
+    /// transfer fires only where that argument is `self.F * k`.
+    Param(u32),
+    /// `self.F = L`, where `L` starts at `self.F` and every write to it only
+    /// grows it. The helper is the whole evidence; no argument is read.
+    MonotoneLocal,
 }
 
 /// A syntactic grow-call candidate found in a CFG node — a `Call` whose argument
@@ -61,9 +83,18 @@ pub(super) struct GrowHelper {
 /// is trusted.
 #[derive(Clone, Copy)]
 pub(super) struct GrowRec {
-    pub(super) field: u32,
-    pub(super) arg_pos: usize,
+    pub(super) evidence: Evidence,
     pub(super) callee: GrowCallee,
+}
+
+/// What a call site offers a grow-helper's validation.
+#[derive(Clone, Copy)]
+pub(super) enum Evidence {
+    /// An argument spelled `self.<field> * k` at `arg_pos`.
+    ScaledArg { field: u32, arg_pos: usize },
+    /// Nothing but the call itself — enough for a helper whose growth is
+    /// internal, and rejected for one whose growth is its argument.
+    CallItself,
 }
 
 /// The resolvable part of a call target (a grow-helper is never called
@@ -101,12 +132,18 @@ pub(super) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>) {
                         for (arg_pos, arg) in c.args.iter().enumerate() {
                             if let Some(field) = scaled_self_field(arg) {
                                 self.0.push(GrowRec {
-                                    field,
-                                    arg_pos,
+                                    evidence: Evidence::ScaledArg { field, arg_pos },
                                     callee,
                                 });
                             }
                         }
+                        // The call on its own, for a helper that carries its own
+                        // evidence. Validation refuses it for every other kind,
+                        // so recording it costs one entry and admits nothing.
+                        self.0.push(GrowRec {
+                            evidence: Evidence::CallItself,
+                            callee,
+                        });
                     }
                 }
             }
@@ -130,7 +167,17 @@ pub(super) fn validated_helper<'a>(
         GrowCallee::Method { class, method } => *table.get(&(class, method))?,
     };
     let h = helpers.get(&fid)?;
-    (h.field == rec.field && h.param as usize == rec.arg_pos).then_some(h)
+    match (h.source, rec.evidence) {
+        // The caller's argument is the evidence, so it must name exactly the
+        // field this helper rebinds, from exactly the position it reads.
+        (GrowSource::Param(p), Evidence::ScaledArg { field, arg_pos }) => {
+            (h.field == field && p as usize == arg_pos).then_some(h)
+        }
+        // The helper's own body is the evidence; any self-receiving call to it
+        // grows the field it names.
+        (GrowSource::MonotoneLocal, _) => Some(h),
+        _ => None,
+    }
 }
 
 /// The validated grow cap-key list per CFG node: the interned key of each field a
@@ -156,7 +203,7 @@ pub(super) fn node_grow_keys(
             p.grows
                 .iter()
                 .filter_map(|r| {
-                    validated_helper(r, helpers, table).map(|h| (r.field, h.rebound.clone()))
+                    validated_helper(r, helpers, table).map(|h| (h.field, h.rebound.clone()))
                 })
                 .collect()
         })
@@ -234,27 +281,31 @@ pub(super) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
         if body_has_field_barrier(&f.body) {
             continue;
         }
-        // field -> (rebind count, the single param it was set from)
-        let mut rebinds: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
+        let monotone = monotone_locals(&f.body);
+        // field -> (rebind count, where its single new value came from)
+        let mut rebinds: HashMap<u32, (u32, Option<GrowSource>)> = HashMap::new();
         for_each_self_field_store(&f.body, |field, rhs| {
             let entry = rebinds.entry(field).or_insert((0, None));
             entry.0 += 1;
             entry.1 = match &rhs.kind {
-                HirExprKind::Param(p) => Some(p.0),
+                HirExprKind::Param(p) => Some(GrowSource::Param(p.0)),
+                HirExprKind::Local(l) if monotone.get(&l.0) == Some(&field) => {
+                    Some(GrowSource::MonotoneLocal)
+                }
                 _ => None,
             };
         });
         let rebound: Vec<u32> = rebinds.keys().copied().collect();
-        for (field, (count, param)) in &rebinds {
+        for (field, (count, source)) in &rebinds {
             if *count == 1 {
-                if let Some(param) = param {
+                if let Some(source) = source {
                     // A method may be a grow-helper for more than one field
                     // (`__rehashInto` sets `cap = newCap`); the first such field
                     // is enough — the transfer only needs the `F` the call's
                     // argument names, matched at the call site.
                     out.entry(f.id).or_insert(GrowHelper {
                         field: *field,
-                        param: *param,
+                        source: *source,
                         rebound: rebound.clone(),
                     });
                 }
@@ -307,7 +358,7 @@ fn self_field_scaled_by(field_expr: &HirExpr, mult: &HirExpr) -> Option<u32> {
 }
 
 /// The field index of a `self.<field>` scalar read.
-fn self_field(e: &HirExpr) -> Option<u32> {
+pub(super) fn self_field(e: &HirExpr) -> Option<u32> {
     match &e.kind {
         HirExprKind::Field(fa) if is_self(&fa.receiver) => Some(fa.index),
         _ => None,

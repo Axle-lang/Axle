@@ -48,6 +48,7 @@ mod fault_summary;
 mod field_mutation;
 mod flow;
 mod grow;
+mod grow_monotone;
 mod read_solved;
 mod width_stamp;
 

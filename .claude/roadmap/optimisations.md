@@ -33,27 +33,6 @@ Deux autres, établies en lisant le `.ll` des benchs collections :
   `hi × sizeof(elem) + header` en arithmétique vérifiée sur **le même**
   `elem_size` que la requête, et plancher et plafond issus du **même** intervalle
   convergé — un plafond sans plancher retire les deux filets d'un coup.
-- **La croissance n'est reconnue qu'à un seul endroit.** Le transfert de
-  croissance prouve `cap' ≥ cap` en lisant le produit `self.cap * k` **au site
-  d'appel** (`grow.rs` : `GrowHelper` exige que la valeur vienne d'un paramètre,
-  `scaled_self_field` lit l'argument). Un conteneur qui calcule sa nouvelle
-  capacité *dans* le helper est invisible à ce transfert. Les deux formes sont
-  dans la stdlib, mesuré au caractère près sur le même invariant à 16 candidats :
-
-  | forme | vérifié | `len ≤ cap` |
-  |---|---|---|
-  | `ArrayList.__growTo(self.cap * 2)` | 16 → **7** | oui, plus `len ≤ data.length` |
-  | `StringBuilder._reserve` (doublement en boucle) | 16 → 6 | **non** |
-
-  `len ≤ data.length` est ce qui borne `self.data[self.len]` — d'où les 5
-  `panic_oob` de `strmap_intensive`. Aligner la stdlib n'est **pas** la sortie :
-  `_reserve` doit couvrir `need` d'un seul coup, et une boucle d'appels
-  `__growTo` ferait un malloc+copie par doublement. Ce qui manque côté
-  compilateur est l'invariant de boucle monotone `newcap ≥ self.cap` à travers
-  `while (newcap < need) { newcap = newcap * 2; }` — base et pas, la forme que
-  le tier whole-program propose déjà (`wp_loop_check`) et que le solve
-  d'invariant de classe n'a pas.
-
 - **Un terme d'interface pour un champ du receveur.** Les 5 `panic_oob` de
   `strmap_intensive` sont dans `StringBuilder._writeI64` / `._reverseRange`
   (`text/text.axle`), pas dans le bench. La chaîne attendue est une postcondition
