@@ -14,27 +14,31 @@ means three million allocations of 8..15 bytes.
 
 ## What the counters cover
 
-Every allocator entry the **compiled module** calls: `malloc` / `calloc` /
-`realloc` / `free` plus the huge tier (`__axle_runtime_huge_alloc` and its
-pair). Two gaps, both structural rather than oversights:
+Every allocator entry the **compiled module** calls: the libc four (`malloc` /
+`calloc` / `realloc` / `free`), the huge tier (`__axle_runtime_huge_alloc` and
+its pair), and the string-buffer recycler (`axle_string_pool_alloc` / `_free`).
+The redirect runs after every body has been folded into the module — the merged
+bitcodes *and* the imported native leaves — because a fold that lands after it
+reintroduces references the rename never saw. Two notes on reading the result:
 
 - **Runtime-internal allocations are invisible.** The arena's chunks and
   `Shared<T>`'s blocks are allocated by Rust code inside the runtime staticlib,
   not by a call the module emits, so no module-level redirect reaches them.
   `arena_micro` and `shared_rc_micro` therefore report nothing — they are not
   allocation-free, they are allocation-*elsewhere*.
-- **String frees are undercounted.** An owned string is released through
-  `axle_string_free`, a runtime function; its `free` happens inside the
-  staticlib. On the string-heavy rows below, read `frees` as a floor. The
-  `allocs` column has no such caveat.
+- **More frees than allocs is not a bug.** A static string literal lives in
+  read-only data and is never allocated, but every binding that holds one still
+  reaches the release path at scope exit, where the tag makes it a no-op. Those
+  calls are counted: they are calls the program made. `hashmap_string` allocates
+  500 028 buffers and performs 700 028 releases for exactly that reason.
 
 ## The set
 
 | Bench | allocs | bytes | frees | reallocs | mean | dominant band |
 |---|---|---|---|---|---|---|
-| word_freq_topk | 3 000 030 | 53 477 054 | 30 | 0 | 17 | **8 = 3 000 000** |
-| hashmap_string_owned | 500 034 | 46 298 362 | 34 | 0 | 92 | **8 = 500 000** |
-| hashmap_string | 500 028 | 16 992 567 | 28 | 0 | 33 | **8 = 500 000** |
+| word_freq_topk | 3 000 030 | 53 477 054 | 3 200 030 | 0 | 17 | **8 = 3 000 000** |
+| hashmap_string_owned | 500 034 | 46 298 362 | 1 000 034 | 0 | 92 | **8 = 500 000** |
+| hashmap_string | 500 028 | 16 992 567 | 700 028 | 0 | 33 | **8 = 500 000** |
 | hashmap_mixed | 74 354 | 746 808 752 | 74 354 | 0 | 10 043 | 256/1024/4096 = 14 400 each |
 | strmap_intensive | 40 049 | 3 333 248 | 20 049 | 20 000 | 83 | **32 = 40 000** |
 | set_jaccard | 70 | 93 193 728 | 70 | 0 | 1 331 338 | spread |
@@ -44,9 +48,9 @@ pair). Two gaps, both structural rather than oversights:
 | lzw_compress | 25 | 86 560 912 | 25 | 0 | 3 462 436 | spread |
 | arraylist_intensive | 19 | 33 554 672 | 1 | **18** | 1 766 035 | geometric, one per doubling |
 | rabin_karp_multi | 15 | 32 786 720 | 15 | 0 | 2 185 781 | spread |
-| sliding_window_distinct | 13 | 20 371 568 | 13 | 0 | 1 567 043 | spread |
-| sort_int | 3 | 32 000 112 | 2 | 1 | 10 666 704 | 8 MiB × 2 |
-| nucleotides | 2 | 136 262 144 | 2 | 0 | 68 131 072 | 128 MiB × 1 |
+| sliding_window_distinct | 11 | 20 092 992 | 11 | 0 | 1 826 635 | spread |
+| sort_int | 3 | 32 000 112 | 2 | 1 | 10 666 704 | 8 MiB x 2 |
+| nucleotides | 2 | 136 262 144 | 2 | 0 | 68 131 072 | 128 MiB x 1 |
 | arena_micro | — | — | — | — | — | allocates in the arena (uncounted) |
 | shared_rc_micro | — | — | — | — | — | allocates in the shared tier (uncounted) |
 

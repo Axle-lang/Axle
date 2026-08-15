@@ -31,8 +31,26 @@
 //! back-end and the runtime already read; *whether* to run a redirect is the
 //! back-end's decision and the only part of this that lives outside here.
 
+use crate::builder::{IrError, IrResult};
 use axle_common::abi;
 use inkwell::module::Module;
+
+/// The refusal when a redirect is asked for with an empty symbol name. An empty
+/// name matches nothing and would read as [`RedirectOutcome::Absent`] — a
+/// well-formed "nothing to do" answer to a malformed question.
+pub const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
+
+/// The refusal when a symbol is redirected onto itself. Harmless to perform and
+/// impossible to mean, so it is a mistake at the call site rather than a state
+/// of the module.
+pub const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
+
+/// The refusal when a table entry could not be applied for a reason that is
+/// *about the module*: the source carries a body here, or the target name is
+/// already taken. Either means the module is not the one the caller believed it
+/// was redirecting, and continuing produces a half-instrumented artefact that
+/// looks exactly like a whole one.
+pub const ERR_REDIRECT_REFUSED: &str = "a redirect could not be applied to this module";
 
 /// Why a redirect did not happen.
 ///
@@ -58,9 +76,9 @@ pub enum RedirectOutcome {
 /// Every allocator entry a compiled module can call, paired with its counting
 /// stand-in.
 ///
-/// Written down once, here, rather than at the call site: a table that covers
-/// six of the seven leaves a build reporting less than it did, which reads as a
-/// result rather than as a gap. The names come from
+/// Written down once, here, rather than at the call site: a table missing one
+/// entry leaves a build reporting less than it did, which reads as a result
+/// rather than as a gap. The names come from
 /// [`axle_common::abi::symbol`], so a pair cannot drift from the symbol the
 /// back-end emits or from the one the runtime defines.
 ///
@@ -74,7 +92,12 @@ pub enum RedirectOutcome {
 ///   functions, so the `libc::malloc` / `libc::free` they perform happens
 ///   inside the staticlib where no module-level redirect reaches it. Omitting
 ///   them made every array-heavy program read as allocating and never freeing.
-pub const ALLOCATOR_REDIRECTS: [(&str, &str); 7] = [
+/// * **The string-buffer recycler.** Not a libc entry at all, but the entry a
+///   string buffer actually goes through — and the one the corpus allocates
+///   millions of times. Omitting it made `word_freq_topk` report thirty
+///   allocations where it performs three million: an allocation the compiler
+///   routed somewhere new is not one that stopped happening.
+pub const ALLOCATOR_REDIRECTS: [(&str, &str); 9] = [
     (abi::symbol::MALLOC, abi::symbol::STATS_MALLOC),
     (abi::symbol::CALLOC, abi::symbol::STATS_CALLOC),
     (abi::symbol::REALLOC, abi::symbol::STATS_REALLOC),
@@ -82,6 +105,14 @@ pub const ALLOCATOR_REDIRECTS: [(&str, &str); 7] = [
     (abi::symbol::HUGE_ALLOC, abi::symbol::STATS_HUGE_ALLOC),
     (abi::symbol::HUGE_CALLOC, abi::symbol::STATS_HUGE_CALLOC),
     (abi::symbol::HUGE_FREE, abi::symbol::STATS_HUGE_FREE),
+    (
+        abi::symbol::STRING_POOL_ALLOC,
+        abi::symbol::STATS_STRING_POOL_ALLOC,
+    ),
+    (
+        abi::symbol::STRING_POOL_FREE,
+        abi::symbol::STATS_STRING_POOL_FREE,
+    ),
 ];
 
 /// Redirect every allocator entry this module references onto its counting
@@ -90,39 +121,85 @@ pub const ALLOCATOR_REDIRECTS: [(&str, &str); 7] = [
 /// Intended to run on the *linked* module — after the stdlib and runtime
 /// bitcodes are folded in — so the tally covers their allocations too. An
 /// allocator the module never references is simply absent (see
-/// [`RedirectOutcome::Absent`]), so a count below four is normal.
-pub fn redirect_allocators(module: &Module<'_>) -> usize {
+/// [`RedirectOutcome::Absent`]), so a count below the table's length is normal:
+/// no single program calls every entry.
+///
+/// # Errors
+///
+/// See [`redirect_symbols`]: an entry refused for a reason about the module is
+/// an error, an entry the module never references is not.
+pub fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
     redirect_symbols(module, &ALLOCATOR_REDIRECTS)
 }
 
 /// Apply a table of redirects, returning how many were performed.
 ///
-/// Every pair is attempted; a pair that finds nothing to do does not stop the
-/// others, because the table describes a family of symbols and a given module
-/// references an arbitrary subset of it.
-pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> usize {
-    pairs
-        .iter()
-        .filter(|(from, to)| redirect_symbol(module, from, to) == RedirectOutcome::Redirected)
-        .count()
+/// A pair the module never references is skipped and the others still run —
+/// the table describes a family of symbols and any given module references an
+/// arbitrary subset of it. Every *other* non-application is an error, because
+/// it says the module differs from what the caller was redirecting: a symbol it
+/// expected to be an external declaration is defined here, or the name it was
+/// redirecting onto is occupied. Both leave a partially redirected module,
+/// which is indistinguishable from a fully redirected one by inspection and
+/// wrong in a direction — fewer observations than were made — that reads as a
+/// result.
+///
+/// # Errors
+///
+/// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
+/// [`IrError::Shape`] for a pair refused by the state of the module.
+pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
+    let mut applied = 0usize;
+    for (from, to) in pairs {
+        match redirect_symbol(module, from, to)? {
+            RedirectOutcome::Redirected => applied += 1,
+            RedirectOutcome::Absent => {}
+            refused => {
+                return Err(IrError::Shape {
+                    invariant: ERR_REDIRECT_REFUSED,
+                    detail: Some(format!("`{from}` -> `{to}`: {refused:?}")),
+                })
+            }
+        }
+    }
+    Ok(applied)
 }
 
 /// Point every reference to `from` at the name `to`.
 ///
 /// Returns what happened; see [`RedirectOutcome`]. The operation is idempotent
 /// in the useful sense: a second call with the same pair finds `from` absent.
-pub fn redirect_symbol(module: &Module<'_>, from: &str, to: &str) -> RedirectOutcome {
+///
+/// # Errors
+///
+/// [`IrError::IllegalArgument`] when the pair itself is malformed — an empty
+/// name, or a symbol redirected onto itself. Neither describes a state of the
+/// module, so neither is a [`RedirectOutcome`]: they are mistakes one line up,
+/// and returning `Absent` for them would answer a question nobody asked.
+pub fn redirect_symbol(module: &Module<'_>, from: &str, to: &str) -> IrResult<RedirectOutcome> {
+    if from.is_empty() || to.is_empty() {
+        return Err(IrError::IllegalArgument {
+            what: ERR_EMPTY_SYMBOL,
+            got: format!("`{from}` -> `{to}`"),
+        });
+    }
+    if from == to {
+        return Err(IrError::IllegalArgument {
+            what: ERR_REDIRECT_TO_SELF,
+            got: from.to_string(),
+        });
+    }
     let Some(decl) = module.get_function(from) else {
-        return RedirectOutcome::Absent;
+        return Ok(RedirectOutcome::Absent);
     };
     if decl.count_basic_blocks() > 0 {
-        return RedirectOutcome::IsDefinition;
+        return Ok(RedirectOutcome::IsDefinition);
     }
     if module.get_function(to).is_some() {
-        return RedirectOutcome::TargetExists;
+        return Ok(RedirectOutcome::TargetExists);
     }
     decl.as_global_value().set_name(to);
-    RedirectOutcome::Redirected
+    Ok(RedirectOutcome::Redirected)
 }
 
 #[cfg(test)]
@@ -156,7 +233,7 @@ mod tests {
         let ctx = Context::create();
         let module = module_calling_a_declaration(&ctx);
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc"),
+            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::Redirected
         );
         let ir = module.print_to_string().to_string();
@@ -172,7 +249,7 @@ mod tests {
         let ctx = Context::create();
         let module = ctx.create_module("empty");
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc"),
+            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::Absent
         );
     }
@@ -189,18 +266,19 @@ mod tests {
         builder.position_at_end(entry);
         builder.build_return(None).expect("ret builds");
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc"),
+            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::IsDefinition
         );
         assert!(module.get_function("alloc").is_some(), "left in place");
     }
 
     /// Every allocator entry a module can reference is in the table. A build
-    /// that redirects six of the seven reports less than it did — a number
-    /// wrong in the direction of looking good, which is the failure this test
-    /// exists to make impossible. The huge tier is listed for a reason its own
-    /// absence hid: it freed through the runtime, so leaving it out made an
-    /// array-heavy program read as never freeing.
+    /// that covers all but one reports less than it did — a number wrong in the
+    /// direction of looking good, which is the failure this test exists to make
+    /// impossible. Two entries are here because their absence was measured: the
+    /// huge tier freed through the runtime, so an array-heavy program read as
+    /// never freeing; and the string recycler, so `word_freq_topk` reported
+    /// thirty allocations where it performs three million.
     #[test]
     fn test_allocator_redirects_cover_every_allocator_entry() {
         let sources: Vec<&str> = ALLOCATOR_REDIRECTS.iter().map(|(from, _)| *from).collect();
@@ -212,6 +290,8 @@ mod tests {
             abi::symbol::HUGE_ALLOC,
             abi::symbol::HUGE_CALLOC,
             abi::symbol::HUGE_FREE,
+            abi::symbol::STRING_POOL_ALLOC,
+            abi::symbol::STRING_POOL_FREE,
         ] {
             assert!(sources.contains(&entry), "`{entry}` is not redirected");
         }
@@ -248,10 +328,56 @@ mod tests {
             ctx.void_type().fn_type(&[ptr.into()], false),
             None,
         );
-        assert_eq!(redirect_allocators(&module), 2);
+        assert_eq!(
+            redirect_allocators(&module).expect("a well-formed table"),
+            2
+        );
         assert!(module.get_function(abi::symbol::STATS_MALLOC).is_some());
         assert!(module.get_function(abi::symbol::STATS_FREE).is_some());
         assert!(module.get_function(abi::symbol::MALLOC).is_none());
+    }
+
+    /// A malformed pair is a mistake one line up, not a state of the module, so
+    /// it is an error rather than an `Absent` that reads as "nothing to do".
+    #[test]
+    fn test_redirect_symbol_refuses_a_malformed_pair() {
+        let ctx = Context::create();
+        let module = module_calling_a_declaration(&ctx);
+        assert!(matches!(
+            redirect_symbol(&module, "", "counted_alloc"),
+            Err(IrError::IllegalArgument {
+                what: ERR_EMPTY_SYMBOL,
+                ..
+            })
+        ));
+        assert!(matches!(
+            redirect_symbol(&module, "alloc", "alloc"),
+            Err(IrError::IllegalArgument {
+                what: ERR_REDIRECT_TO_SELF,
+                ..
+            })
+        ));
+    }
+
+    /// A table entry refused by the module stops the batch. The alternative is a
+    /// partially redirected module, which looks exactly like a whole one and
+    /// under-reports — a wrong answer shaped like a right one.
+    #[test]
+    fn test_redirect_symbols_refuses_to_half_apply_a_table() {
+        let ctx = Context::create();
+        let module = ctx.create_module("defined");
+        let f = module.add_function("alloc", ctx.void_type().fn_type(&[], false), None);
+        let entry = ctx.append_basic_block(f, "entry");
+        let builder = ctx.create_builder();
+        builder.position_at_end(entry);
+        builder.build_return(None).expect("ret builds");
+        assert!(matches!(
+            redirect_symbols(&module, &[("alloc", "counted_alloc")]),
+            Err(IrError::Shape {
+                invariant: ERR_REDIRECT_REFUSED,
+                ..
+            })
+        ));
     }
 
     /// Redirecting onto a name that already exists would need the two
@@ -262,7 +388,7 @@ mod tests {
         let module = module_calling_a_declaration(&ctx);
         module.add_function("counted_alloc", ctx.void_type().fn_type(&[], false), None);
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc"),
+            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::TargetExists
         );
     }

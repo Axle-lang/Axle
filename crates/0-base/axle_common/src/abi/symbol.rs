@@ -32,6 +32,11 @@ pub const MEMSET: &str = "memset";
 /// rests on. It returns null on failure exactly as `malloc` did, so an
 /// out-of-memory stays a raised `IllegalStateException`.
 pub const STRING_POOL_ALLOC: &str = "axle_string_pool_alloc";
+/// The release half of [`STRING_POOL_ALLOC`]. `axle_string_free` calls it by a
+/// literal of the same spelling — that module compiles standalone into an
+/// inlinable IR leaf and cannot import this table — so a divergence between the
+/// two is a link error, not a silent miscount.
+pub const STRING_POOL_FREE: &str = "axle_string_pool_free";
 
 // Counting stand-ins for the four libc allocator entries, defined in
 // `axle_runtime::alloc_stats`. A `--alloc-stats` build redirects the linked
@@ -56,6 +61,14 @@ pub const STATS_FREE: &str = "__axle_stats_free";
 pub const STATS_HUGE_ALLOC: &str = "__axle_stats_huge_alloc";
 pub const STATS_HUGE_CALLOC: &str = "__axle_stats_huge_calloc";
 pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
+
+// The string-buffer recycler is an allocator like any other, and counting the
+// libc entries without it made a program that allocates three million string
+// buffers report thirty. An allocation the compiler routes somewhere new is not
+// an allocation that stopped happening — the tool that says otherwise is worse
+// than no tool.
+pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
+pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
 
 // Axle printf variants (also standard names, just typed versions)
 pub const PRINTF_0: &str = "axle_printf_0";

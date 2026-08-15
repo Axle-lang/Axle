@@ -11,7 +11,10 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
 
-use crate::attr_plan::{apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan, ReturnAttrPlan};
+use crate::attr_plan::{
+    allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
+    ReturnAttrPlan, ERR_ALLOCATOR_RETURNS_NON_POINTER, ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
+};
 use crate::attributes::{Access, AttrKind, MemoryEffectSpec};
 use crate::IrError;
 
@@ -298,4 +301,77 @@ fn test_fn_attr_plan_param_merges_contributions_into_one_slot() {
         },
         "a plan is comparable as a whole — that is what makes a derivation testable"
     );
+}
+
+/// The allocator role, as a value. Asserted by equality rather than by reading
+/// printed IR, which is the reason the kernel models an attribute set as data:
+/// a role that silently loses `noalias` is a role whose callers are optimised
+/// against a fact that is no longer stated, and no substring search would say so.
+#[test]
+fn test_allocator_plan_states_every_fact_a_malloc_declaration_carries() {
+    let plan = allocator_plan();
+    assert_eq!(plan.ret.attrs, vec![AttrKind::Noalias]);
+    assert_eq!(
+        plan.allocsize,
+        Some(AllocSizePlan {
+            elt_size_arg: 0,
+            num_elts_arg: None,
+        })
+    );
+    assert_eq!(
+        plan.fn_attrs,
+        vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn]
+    );
+    assert!(
+        plan.strings.is_empty(),
+        "`alloc-family` / `allockind` pair an allocator with a deallocator this          plan does not name; claiming them asserts a relationship that does not hold"
+    );
+}
+
+/// A callee that is not allocator-shaped is refused at the call. The size check
+/// is not a nicety: `allocsize(0)` on a non-integer parameter is not valid IR,
+/// so the alternative to this refusal is a module the verifier rejects far from
+/// the line that caused it.
+#[test]
+fn test_apply_allocator_attrs_refuses_a_callee_that_is_not_one() {
+    let ctx = Context::create();
+    let module = ctx.create_module("not_allocators");
+    let ptr_ty = ctx.ptr_type(inkwell::AddressSpace::default());
+
+    let returns_int = module.add_function(
+        "returns_int",
+        ctx.i64_type().fn_type(&[ctx.i64_type().into()], false),
+        None,
+    );
+    assert!(matches!(
+        apply_allocator_attrs(&ctx, returns_int),
+        Err(IrError::IllegalArgument {
+            what: ERR_ALLOCATOR_RETURNS_NON_POINTER,
+            ..
+        })
+    ));
+
+    let sized_by_pointer = module.add_function(
+        "sized_by_ptr",
+        ptr_ty.fn_type(&[ptr_ty.into()], false),
+        None,
+    );
+    assert!(matches!(
+        apply_allocator_attrs(&ctx, sized_by_pointer),
+        Err(IrError::IllegalArgument {
+            what: ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
+            ..
+        })
+    ));
+
+    let real = module.add_function(
+        "real",
+        ptr_ty.fn_type(&[ctx.i64_type().into()], false),
+        None,
+    );
+    assert!(apply_allocator_attrs(&ctx, real).is_ok());
+    assert!(module
+        .print_to_string()
+        .to_string()
+        .contains("noalias ptr @real"));
 }

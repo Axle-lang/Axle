@@ -148,6 +148,79 @@ impl FnAttrPlan {
 /// [`IrError::Shape`] when a parameter slot is past the function's arity, or
 /// when an `align` operand is not a non-zero power of two within LLVM's
 /// range. In both cases the function is left exactly as it was found.
+/// The refusal when a would-be allocator does not return a pointer.
+pub const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
+    "allocator attributes need a pointer-returning callee";
+
+/// The refusal when parameter 0 — the one `allocsize(0)` names as the byte
+/// count — is not an integer.
+pub const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
+    "allocator attributes need an integer size in parameter 0";
+
+/// The attribute set LLVM reads off a libc `malloc`: a `noalias` result of
+/// `allocsize(0)` bytes, from a callee that neither unwinds, frees, nor fails
+/// to return.
+///
+/// A back-end that routes its allocations through its own entry point loses
+/// every one of those facts, and with them what its callers were optimised
+/// against: that a fresh block aliases nothing live. Written as a plan rather
+/// than as a sequence of calls so the role is a *value* — comparable, and
+/// testable by equality instead of by searching printed IR.
+///
+/// The `alloc-family` / `allockind` **string** attributes are deliberately not
+/// part of it. They exist to pair an allocator with a deallocator so LLVM can
+/// delete a dead pair, and only the caller knows whether its release path is
+/// the one such a pairing would name — claiming the family for an allocator
+/// released by some other symbol asserts a relationship that does not hold.
+pub fn allocator_plan() -> FnAttrPlan {
+    FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
+        allocsize: Some(AllocSizePlan {
+            elt_size_arg: 0,
+            num_elts_arg: None,
+        }),
+        ret: ReturnAttrPlan {
+            attrs: vec![AttrKind::Noalias],
+            dereferenceable: None,
+        },
+        ..Default::default()
+    }
+}
+
+/// Stamp [`allocator_plan`] on a declaration that can bear it.
+///
+/// # Errors
+///
+/// [`IrError::IllegalArgument`] when the callee is not allocator-shaped: the
+/// plan describes *an allocator*, so a callee returning something other than a
+/// pointer, or whose parameter 0 is not the integer `allocsize(0)` names as the
+/// byte count, is a mis-stamp. The second is not even valid IR. Refusing at the
+/// call is the difference between a diagnostic and a module the verifier
+/// rejects a hundred lines later.
+pub fn apply_allocator_attrs<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+) -> IrResult<()> {
+    let ty = llvm_fn.get_type();
+    if !ty.get_return_type().is_some_and(|r| r.is_pointer_type()) {
+        return Err(IrError::IllegalArgument {
+            what: ERR_ALLOCATOR_RETURNS_NON_POINTER,
+            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+        });
+    }
+    if !ty
+        .get_param_types()
+        .first()
+        .is_some_and(|p| p.is_int_type())
+    {
+        return Err(IrError::IllegalArgument {
+            what: ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
+            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+        });
+    }
+    apply_fn_plan(context, llvm_fn, &allocator_plan())
+}
+
 pub fn apply_fn_plan<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,

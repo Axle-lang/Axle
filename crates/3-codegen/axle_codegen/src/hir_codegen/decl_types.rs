@@ -50,34 +50,42 @@ pub(super) fn declare_all<'ctx, 'hir>(
 /// Reorder a type's field types into the slots sema assigned them.
 ///
 /// The permutation is `logical -> slot`, so each type is *placed at* its slot
-/// rather than read from it — inverting it here rather than in sema keeps the
-/// table in the direction every reader wants, since `phys_field_index` answers
-/// "where did field N go" and nothing asks "what lives in slot N".
+/// rather than read from it — keeping the table in the direction every other
+/// reader wants, since `phys_field_index` answers "where did field N go" and
+/// nothing asks "what lives in slot N".
 ///
 /// A type sema declined to permute has no entry and comes back untouched: the
 /// identity is the default at every step of this feature, so a packing that
 /// does not happen costs density and nothing else.
+///
+/// A table that is **not a permutation** is the one case that cannot be waved
+/// through. Two fields on one slot is a layout every access then addresses
+/// wrongly, with no diagnostic and no crash — the most expensive shape of bug
+/// this compiler can produce. It is unreachable by construction (one pass
+/// writes the table, as a sort), so this is not a defence against sema; it is a
+/// refusal to let an impossible state become a silent one.
 fn permute<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     id: TypeId,
     tys: Vec<BasicTypeEnum<'ctx>>,
-) -> Vec<BasicTypeEnum<'ctx>> {
+) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
     let Some(slots) = read::class::field_slots(cg, id) else {
-        return tys;
+        return Ok(tys);
     };
-    if slots.len() != tys.len() {
-        // A permutation that does not describe this field list is not a layout
-        // this can honour. Falling back to declaration order is the one choice
-        // that is still *a* consistent layout — and `phys_field_index` reads
-        // the same table, so it would disagree; the mismatch is unreachable
-        // (one pass writes both) and this is the inert way to say so.
-        return tys;
-    }
-    let mut placed = tys.clone();
+    // `None` marks a slot nothing has claimed; a duplicate slot therefore
+    // leaves one behind, and the collect below is what reports it.
+    let mut placed: Vec<Option<BasicTypeEnum<'ctx>>> = vec![None; tys.len()];
     for (logical, ty) in tys.into_iter().enumerate() {
-        placed[slots[logical] as usize] = ty;
+        let slot = slots[logical] as usize;
+        if slot >= placed.len() || placed[slot].is_some() {
+            return Err(internal_err(msg::field_slots_not_a_permutation(id)));
+        }
+        placed[slot] = Some(ty);
     }
     placed
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
 }
 
 /// LLVM field types for a type def's body, or `None` when the type is
@@ -99,12 +107,12 @@ fn body_field_types<'ctx>(
     def: &HirTypeDef,
 ) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
     let body = match def {
-        HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, fields)?),
+        HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, fields)?)?,
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
             let tag = cg.context.i32_type().as_basic_type_enum();
             // Permuted before the tag is placed, so the header stays outside
             // the packing — `phys_field_index` composes the two the same way.
-            let mut tys = permute(cg, id, map_field_types(cg, fields)?);
+            let mut tys = permute(cg, id, map_field_types(cg, fields)?)?;
             if cg.class_has_rtti_header(id) {
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.

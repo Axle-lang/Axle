@@ -40,6 +40,17 @@ pub fn array_count_exceeds_llvm_limit(n: u64) -> String {
     )
 }
 
+/// `hir_analyses::field_layout` recorded a field permutation that is not one:
+/// two fields claim the same slot, or a slot is out of range. Every field
+/// access is addressed through that table, so the layout it describes would be
+/// wrong everywhere and reported nowhere.
+pub fn field_slots_not_a_permutation(id: axle_hir::TypeId) -> String {
+    format!(
+        "field_layout produced a non-permutation for TypeId({}): two fields share a slot",
+        id.0
+    )
+}
+
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)

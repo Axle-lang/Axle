@@ -7,41 +7,53 @@
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{FunctionId, HirTypeDef, RttiLayout, TypeId};
 
+/// The permutation sema assigned `id`'s fields, in declaration order, or
+/// `None` when the type is laid out as written.
+///
+/// **The only reader of the map**, and therefore the only place the table's
+/// applicability is decided. Two readers with two admissibility rules is how a
+/// layout gets applied to the struct body and not to an access, or the reverse:
+/// each would be locally reasonable and together they would place two fields on
+/// one slot, silently. So the length agreement with the type's own field list
+/// is checked here, once, and every consumer inherits the same answer.
+///
+/// An absent — or inapplicable — entry *is* the identity permutation, which is
+/// what makes a type sema declined, or a program compiled before the analysis
+/// existed, lay out exactly as declared.
+pub(in crate::hir_codegen) fn field_slots<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir [u32]> {
+    let slots = cg.hir.field_slots.get(&id)?;
+    (slots.len() == field_count(cg, id)).then_some(slots.as_slice())
+}
+
 /// The physical slot a field of `id` occupies, given its declaration index.
 ///
-/// Sema packs a type by descending alignment (`hir_analyses::field_layout`)
-/// and records the permutation; a type it left alone has no entry, and an
-/// absent entry *is* the identity — so a program compiled before that analysis
-/// existed, or one whose type it declined to permute, is laid out exactly as
-/// declared. An out-of-range index falls back to itself for the same reason:
-/// this reads a layout decision, and a layout decision that cannot be found is
-/// the one that was always there.
+/// Derived from [`field_slots`] rather than from the map, so a table this
+/// codegen would not apply wholesale is not applied piecewise either.
 pub(in crate::hir_codegen) fn field_slot(
     cg: &ProgramCodegen<'_, '_>,
     id: TypeId,
     logical: u32,
 ) -> u32 {
-    cg.hir
-        .field_slots
-        .get(&id)
+    field_slots(cg, id)
         .and_then(|slots| slots.get(logical as usize).copied())
         .unwrap_or(logical)
 }
 
-/// The whole permutation for `id`, in declaration order, or `None` when sema
-/// laid the type out as written.
-///
-/// The slot-per-field reader ([`field_slot`]) answers where one field went,
-/// which is what every access needs; this answers where they *all* went, which
-/// is what the one site that emits the struct body needs. Two readers for the
-/// same stamp rather than one, because a caller that had to rebuild the vector
-/// from repeated single lookups would be recomputing a fact sema already
-/// stated in that shape.
-pub(in crate::hir_codegen) fn field_slots<'hir>(
-    cg: &ProgramCodegen<'_, 'hir>,
-    id: TypeId,
-) -> Option<&'hir [u32]> {
-    cg.hir.field_slots.get(&id).map(|slots| slots.as_slice())
+/// How many stored fields `id` declares — the length any permutation of them
+/// must have. Zero for a definition that stores none, which is also the length
+/// no permutation can match, so such a type is never permuted.
+fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
+    match cg.type_def(id) {
+        Some(
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. },
+        ) => fields.len(),
+        _ => 0,
+    }
 }
 
 /// Whether `id` names a stdlib **handle** class: an instance is the `i64`

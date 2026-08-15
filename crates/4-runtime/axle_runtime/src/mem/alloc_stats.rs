@@ -173,6 +173,37 @@ pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
     crate::memory::__axle_runtime_huge_free(ptr, size)
 }
 
+/// Counting stand-in for the string-buffer recycler's allocation.
+///
+/// The recycler is where a string buffer is actually taken from, so leaving it
+/// uncounted made a program that allocates three million of them report thirty.
+/// Routing an allocation somewhere new does not make it stop happening, and a
+/// counter that says otherwise is worse than no counter.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the pool's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_string_pool_alloc(total: usize) -> *mut c_void {
+    note_alloc(total as u64);
+    // SAFETY: forwarded verbatim.
+    unsafe { crate::string_cache::axle_string_pool_alloc(total) as *mut c_void }
+}
+
+/// Counting stand-in for the string-buffer recycler's release. Sized, like the
+/// huge tier's, so the bytes that came back are counted with it.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the pool's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total: usize) {
+    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+    FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
+    // SAFETY: forwarded verbatim.
+    unsafe { crate::string_cache::axle_string_pool_free(base as *mut u8, total) }
+}
+
 /// Write the tally to stderr, or nothing at all when no shim ever ran.
 ///
 /// Called from `__axle_exit`, the single point every compiled program leaves

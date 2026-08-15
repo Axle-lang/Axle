@@ -85,32 +85,6 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-/// Give the string pool's allocator the same properties LLVM reads off a libc
-/// `malloc` declaration.
-///
-/// Without them the recycler would be an opaque call returning a pointer that
-/// might alias anything, and the `memcpy` that follows it — the reason this
-/// clone is emitted inline at all — would be optimised against nothing. The set
-/// mirrors what `malloc` carries: a `noalias` result of `allocsize(0)` bytes,
-/// from a callee that neither unwinds, frees, nor fails to return.
-///
-/// The `alloc-family` / `allockind` *string* attributes are deliberately left
-/// off. They exist to pair an allocator with its deallocator so LLVM can delete
-/// a dead pair; this buffer is released through `axle_string_pool_free`, which
-/// no such pairing names, so claiming the family would assert a relationship
-/// that does not hold.
-fn stamp_allocator_attrs<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
-) {
-    use axle_codegen_kernel::{apply_fn_allocsize, apply_fn_attr, apply_return_attr, AttrKind};
-    apply_return_attr(cg.context, llvm_fn, AttrKind::Noalias);
-    apply_fn_allocsize(cg.context, llvm_fn, 0, None);
-    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
-    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nofree);
-    apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
-}
-
 /// The blocks of the clone, allocated up front so each guard can branch to
 /// `slow` before its successor is filled.
 struct CloneSites<'ctx> {
@@ -228,7 +202,7 @@ fn emit_copy<'ctx, 'hir>(
     // and this callee cannot run a user callback that would allocate arena.
     let alloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let pool_alloc = cg.declare_runtime_fn(symbol::STRING_POOL_ALLOC, alloc_ty)?;
-    stamp_allocator_attrs(cg, pool_alloc);
+    axle_codegen_kernel::apply_allocator_attrs(cg.context, pool_alloc)?;
     let site = cg
         .ir()
         .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
