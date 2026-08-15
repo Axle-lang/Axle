@@ -168,6 +168,41 @@ fn use_it(v : i64) : i64 {
     assert!(!inlined(ADOPTED, "Holder", 0));
 }
 
+/// `p?.a` on a receiver that really can be null. The null-guarded read does not
+/// reach through: it loads the field into a slot and yields the slot's value,
+/// which is the child's address in a `Wrap | null` somebody may keep. A
+/// sub-object has no address to hand over, so the field is refused.
+///
+/// The receiver must be genuinely nullable or the fixture proves nothing:
+/// `safe_field_narrow` rewrites `?.` on a provably non-null receiver back into
+/// a plain `Field`, and no `SafeField` reaches this analysis at all.
+#[test]
+fn test_field_inline_refuses_a_child_read_through_a_null_guard() {
+    const GUARDED: &str = r#"
+class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Pair {
+    a : Wrap;
+    b : Wrap;
+    constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
+}
+fn use_it(v : i64) : i64 {
+    let p : Pair = new Pair(v, v + 1);
+    let maybe : Pair | null = p;
+    let w : Wrap | null = maybe?.a;
+    if (w == null) { return 0; }
+    return p.b.value;
+}
+"#;
+    assert!(
+        !inlined(GUARDED, "Pair", 0),
+        "`a` is materialised as a `Wrap | null` the caller keeps"
+    );
+    assert!(
+        inlined(GUARDED, "Pair", 1),
+        "`b` is untouched — the refusal is per field, not per class"
+    );
+}
+
 /// A `Shared<T>` field is a handle to a block other owners may hold. Inlining
 /// it would point every co-owner into a parent none of them owns.
 #[test]

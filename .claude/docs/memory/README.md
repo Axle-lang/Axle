@@ -25,6 +25,10 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [`tiers/`](tiers/) — one file per tier (stack, heap, huge-alloc, arena, shared-refcount) + overview
 - [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508, `own ↔ Shared<T>` transitions
 - [`runtime/`](runtime/) — allocator routing, destructors + defer, ABI parameter attributes
+- **Not allocating at all** — an owned child that lives and dies with its
+  parent needs no allocation of its own. Which ones qualify, and how the
+  remaining fields are then packed:
+  [`../sema/analyses/object-layout.md`](../sema/analyses/object-layout.md).
 - **Measuring it** — the tier a site got is static and readable from the HIR;
   how many times that site *ran* is not. `axle build --alloc-stats` counts the
   produced program's allocations (stdlib and runtime included) and prints the
