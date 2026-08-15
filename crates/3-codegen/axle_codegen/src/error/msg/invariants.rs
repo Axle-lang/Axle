@@ -51,6 +51,19 @@ pub fn field_slots_not_a_permutation(id: axle_hir::TypeId) -> String {
     )
 }
 
+/// A write to a field `hir_analyses::field_inline` folded into its parent gave
+/// it something other than a fresh allocation. The gate that chose the field
+/// admits it only when *every* write is one, because a value from anywhere else
+/// is a value somebody may still hold — so the sub-object has nowhere to be
+/// built from, and building it anyway would move an object out from under its
+/// owner.
+pub fn inlined_field_write_is_not_fresh(id: axle_hir::TypeId) -> String {
+    format!(
+        "an inlined field of TypeId({}) was assigned a value that is not a fresh allocation",
+        id.0
+    )
+}
+
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)

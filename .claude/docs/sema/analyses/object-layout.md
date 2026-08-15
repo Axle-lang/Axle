@@ -33,6 +33,23 @@ Keeping them apart is what makes the decision reviewable on its own: an
 eligibility bug is a use-after-free, and it should not have to be read through
 a layout diff to be seen.
 
+### What codegen does with it
+
+Through one reader, `read::class::inlined_child`, and nowhere else:
+
+| Site | Without the fold | With it |
+|---|---|---|
+| `decl_types::map_field_types` | `ptr` | `%T.Child` by value — and bodies are emitted in topological order, since LLVM cannot size a struct holding an opaque one |
+| `mem::field` (read) | GEP, then load | the GEP **is** the value: a class value is its address |
+| `assignment` (write) | allocate, then store the pointer | `alloc::construct_in_place` at the GEP — this is where the allocation disappears |
+| `stmt::dispatcher` (`Free`) | `free(self.f)` | nothing: a sub-object goes away with its parent |
+
+One ordering is load-bearing and only appears on this path: the constructor's
+**arguments are evaluated before the storage is zeroed**. Over a fresh
+allocation the order is unobservable; over a live sub-object,
+`self.a = new Wrap(self.a.value + 1)` reads the very bytes the memset is about
+to clear.
+
 ### The gate
 
 Every clause is stated as a reason to **refuse**, because that is the safe
@@ -43,7 +60,8 @@ a dangling pointer.
 |---|---|
 | owned class field | `Shared<T>` / `Weak<T>` — a co-owner's handle would point into a parent it does not own |
 | child is monomorphic (`tagless_classes`) | a child addressable as a base whose layout the parent does not have |
-| neither side stdlib / throwable / an `async fn` frame | the three frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame) |
+| neither side stdlib / throwable / async frame / `native` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
+| neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |
 | the child has no destructor | an overwrite skipping a teardown the pointer field performed |
 | never read except **through** | `f(p.a)`, `return p.a`, `q.x = p.a`, `&p.a`, `p?.a` |

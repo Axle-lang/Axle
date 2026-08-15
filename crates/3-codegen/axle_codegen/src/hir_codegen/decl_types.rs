@@ -17,10 +17,11 @@ use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirField, HirProgram, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
+use std::collections::HashSet;
 
 pub(super) fn declare_all<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    hir: &HirProgram,
+    hir: &'hir HirProgram,
 ) -> Result<(), CodegenError> {
     // Phase 1 — one opaque named struct per type id, so Phase 2 can
     // reference any `User(TypeId)` (including self- and mutually-
@@ -34,17 +35,85 @@ pub(super) fn declare_all<'ctx, 'hir>(
     // Phase 2 — set each concrete body. Traits carry no stored
     // fields (vtable lowering is a later pass) and stay opaque; every
     // other variant resolves its Phase-1 struct and fills it.
-    for (id, def) in &hir.types {
-        let Some(body) = body_field_types(cg, *id, def)? else {
+    for (id, def) in body_order(cg, hir) {
+        let Some(body) = body_field_types(cg, id, def)? else {
             continue;
         };
         cg.mcg
             .type_mapper
             .user_type(id.0)
-            .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), *id)))?
+            .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), id)))?
             .set_body(&body, false);
     }
     Ok(())
+}
+
+/// The order Phase 2 must fill bodies in: a type that stores a child **inside**
+/// itself comes after that child.
+///
+/// Declaration order is enough for every pointer field — a Phase-1 opaque
+/// struct is a perfectly good pointee, which is what makes mutual recursion
+/// work at all. It is not enough for a sub-object: LLVM cannot size a struct
+/// that contains an opaque one, so the child's body has to exist first.
+///
+/// A depth-first walk over the inline edges alone, which terminates because
+/// `field_inline` already dropped every cycle — a class containing itself by
+/// value has no size, and that is the analysis's problem, not this one's. The
+/// `visiting` guard is not a second cycle check; it is what keeps a cycle that
+/// somehow survived from hanging the compiler instead of producing a diagnostic
+/// elsewhere.
+fn body_order<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    hir: &'hir HirProgram,
+) -> Vec<(TypeId, &'hir HirTypeDef)> {
+    let mut done: HashSet<TypeId> = HashSet::new();
+    let mut order: Vec<(TypeId, &HirTypeDef)> = Vec::with_capacity(hir.types.len());
+    for (id, _) in &hir.types {
+        visit_body(cg, hir, *id, &mut done, &mut HashSet::new(), &mut order);
+    }
+    order
+}
+
+/// Push `id`'s children before `id`. `visiting` holds the current DFS path.
+fn visit_body<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    hir: &'hir HirProgram,
+    id: TypeId,
+    done: &mut HashSet<TypeId>,
+    visiting: &mut HashSet<TypeId>,
+    order: &mut Vec<(TypeId, &'hir HirTypeDef)>,
+) {
+    if done.contains(&id) || !visiting.insert(id) {
+        return;
+    }
+    if read::class::has_inlined_children(cg, id) {
+        for logical in 0..field_count_of(hir, id) {
+            if let Some(child) = read::class::inlined_child(cg, id, logical) {
+                visit_body(cg, hir, child, done, visiting, order);
+            }
+        }
+    }
+    visiting.remove(&id);
+    if done.insert(id) {
+        if let Some(def) = hir.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d) {
+            order.push((id, def));
+        }
+    }
+}
+
+/// Declared field count of `id`, read off the program rather than through the
+/// codegen context so [`body_order`] can run before any body is set.
+fn field_count_of(hir: &HirProgram, id: TypeId) -> u32 {
+    hir.types
+        .iter()
+        .find(|(t, _)| *t == id)
+        .map(|(_, def)| match def {
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. } => fields.len() as u32,
+            _ => 0,
+        })
+        .unwrap_or(0)
 }
 
 /// Reorder a type's field types into the slots sema assigned them.
@@ -107,12 +176,12 @@ fn body_field_types<'ctx>(
     def: &HirTypeDef,
 ) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
     let body = match def {
-        HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, fields)?)?,
+        HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, id, fields)?)?,
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
             let tag = cg.context.i32_type().as_basic_type_enum();
             // Permuted before the tag is placed, so the header stays outside
             // the packing — `phys_field_index` composes the two the same way.
-            let mut tys = permute(cg, id, map_field_types(cg, fields)?)?;
+            let mut tys = permute(cg, id, map_field_types(cg, id, fields)?)?;
             if cg.class_has_rtti_header(id) {
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.
@@ -189,14 +258,28 @@ fn union_storage<'ctx>(
     Ok(elem.array_type(n))
 }
 
-/// Map each `HirField` to its LLVM type, in declaration order.
+/// Map each `HirField` of `host` to its LLVM type, in declaration order.
+///
+/// One field type does not come from the field's own `HirType`: a child sema
+/// folded into its parent is a `%T.Child` sitting in the struct, where
+/// `HeapOwned<Child>` still spells a pointer. The type is the *declaration*; the
+/// storage is what `inline_fields` decided, and this is where the two part.
 fn map_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
+    host: TypeId,
     fields: &[HirField],
 ) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
     fields
         .iter()
-        .map(|f| cg.mcg.type_mapper.map(&f.ty))
+        .enumerate()
+        .map(
+            |(logical, f)| match read::class::inlined_child(cg, host, logical as u32) {
+                Some(child) => cg
+                    .resolve_struct_type(child)
+                    .map(|st| st.as_basic_type_enum()),
+                None => cg.mcg.type_mapper.map(&f.ty),
+            },
+        )
         .collect()
 }
 

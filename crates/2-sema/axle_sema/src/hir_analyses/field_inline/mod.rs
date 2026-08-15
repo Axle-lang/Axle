@@ -40,10 +40,16 @@
 //!   `rtti_layout` proves can never have its RTTI tag read, i.e. can never flow
 //!   into an `is` check or a trait dispatch. A polymorphic child could be
 //!   addressed as a base whose layout the parent does not have.
-//! * **Neither side is stdlib, throwable, or an async frame.** Layouts frozen in
-//!   `stdlib.bc`, the runtime's `ExceptionPayload` ABI, and the coroutine
-//!   frame's — the same three exclusions [`super::field_layout`] makes, for the
-//!   same reasons.
+//! * **Neither side is stdlib, throwable, an async frame, or `native`.**
+//!   Layouts frozen in `stdlib.bc`, the runtime's `ExceptionPayload` ABI, the
+//!   coroutine frame's, and the C one an author declared — the same exclusions
+//!   [`super::field_layout`] makes, for the same reasons.
+//! * **Neither side is part of a class hierarchy.** Inheritance is flattened, so
+//!   a derived class re-lists its base's fields in its own layout while every
+//!   access still names the base as the field's `origin`: a decision keyed on
+//!   the declaring class would reach two layouts and be applied to one. And a
+//!   field typed as a base may hold a subclass instance, whose bytes do not fit
+//!   a slot sized for the base.
 //! * **Every write gives the field a freshly allocated child.** A value that
 //!   came from anywhere else is a value somebody else may still hold, and
 //!   inlining it would move an object out from under its owner. Both write
@@ -87,11 +93,15 @@
 //! declares `f` is exempt — and nothing broader is, because a user-written
 //! `drop()` can hand the child anywhere.
 //!
-//! # This decides; it does not yet move anything
+//! # This decides; codegen moves
 //!
-//! Codegen reads [`HirProgram::inline_fields`] when it lays a class out. Until
-//! it does, this analysis is inert by construction: an empty set and a full one
-//! produce the same program.
+//! Codegen reads [`HirProgram::inline_fields`] through one function,
+//! `read::class::inlined_child`, and everything follows from it: the parent's
+//! LLVM body holds a `%T.Child` instead of a pointer, a read of the field
+//! returns the GEP rather than loading through it, a write constructs into that
+//! GEP instead of allocating, and the synthesised destructor's `free` of the
+//! field emits nothing. An empty set produces exactly the program this
+//! compiler emitted before the analysis existed.
 
 mod gate;
 mod scan;

@@ -153,6 +153,36 @@ Three properties hold this together:
   whose offsets C computes looks exactly like any other. See
   [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
 
+## An owned child can live inside its parent
+
+A class-typed field is a pointer to a separate allocation — unless
+`hir_analyses::field_inline` proved the child is created by the parent and
+never observed apart from it, in which case the parent holds it **by value**:
+
+```text
+class Pair { a : Wrap; b : Wrap; }
+  as declared   { ptr, ptr }              three allocations, two indirections
+  as emitted    { %T.Wrap, %T.Wrap }      one allocation, one cache line
+```
+
+`read::class::inlined_child` is the single reader of that decision, and four
+sites consult it: `map_field_types` emits the child's struct type instead of a
+pointer, `mem::field` returns the GEP instead of loading through it (a class
+value *is* its address, so a sub-object's value is its address in the parent),
+the assignment path constructs into that GEP instead of allocating, and the
+`Free` arm of the statement dispatcher emits nothing for such a field.
+
+Two consequences for this file specifically:
+
+- **Bodies are emitted in topological order.** A Phase-1 opaque struct is a
+  perfectly good *pointee*, which is what makes mutual recursion work; it is not
+  a member LLVM can size. `decl_types::body_order` walks the inline edges —
+  which `field_inline` already proved acyclic — so a child's body exists before
+  its parent references it.
+- **The set is per-program and user-only.** Stdlib types, throwables, async
+  frames, `native` types and anything in a class hierarchy are excluded; an
+  absent entry is the pointer field every class had before.
+
 ## Caching
 
 `HashMap<HirType, BasicTypeEnum>` cache to avoid re-walking complex types.

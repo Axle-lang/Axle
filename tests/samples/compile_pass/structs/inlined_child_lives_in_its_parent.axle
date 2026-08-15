@@ -1,0 +1,116 @@
+// EXPECTED_EXIT: 0
+// An owned child stored *inside* its parent, read back through every route.
+//
+// `class Pair { a : Wrap; b : Wrap; }` is written as three objects and emitted
+// as one: `hir_analyses::field_inline` proves both children are created by the
+// parent's constructor and never observed apart from it, so codegen lays them
+// out as sub-objects. Two allocations disappear, and `p.a.value` becomes a
+// constant offset where it was an offset, a dependent load, and another offset.
+//
+// The change is supposed to be invisible, which is exactly what nothing else in
+// the corpus would notice — the program's *answer* is the same whether the
+// children are folded in or not. So every field carries a distinct value and
+// every one is read back, through each shape the parent can take: a heap
+// object handed across a call boundary, a `Shared<T>`, and an array element.
+// A sub-object addressed as though it were still a pointer reads the first
+// eight bytes of the wrong thing, which only a differing value exposes.
+//
+// `Loose` is the control. Its child is handed to a function, so the gate
+// refuses it and the field stays a pointer — the two classes are otherwise
+// identical, and both must give the same answers.
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+class Pair {
+    a : Wrap;
+    b : Wrap;
+
+    constructor(v1 : i64, v2 : i64) {
+        self.a = new Wrap(v1);
+        self.b = new Wrap(v2);
+    }
+
+    fn total(self) : i64 {
+        return self.a.value + self.b.value;
+    }
+}
+
+class Loose {
+    a : Wrap;
+
+    constructor(v : i64) {
+        self.a = new Wrap(v);
+    }
+}
+
+// Handed the child as a value: the address escapes into a callee whose
+// lifetime the analysis does not bound, so `Loose::a` is refused.
+fn keep(w : Wrap) : i64 {
+    return w.value;
+}
+
+// Across a call boundary so nothing can scalarise the parent away.
+fn build(v : i64) : Pair {
+    return new Pair(v, v + 1);
+}
+
+fn main() : i32 {
+    // A heap parent, its children read through the parent and through a method.
+    let p : Pair = build(10);
+    if (p.a.value != 10) {
+        return 1;
+    }
+    if (p.b.value != 11) {
+        return 2;
+    }
+    if (p.total() != 21) {
+        return 3;
+    }
+
+    // A refcounted parent: the sub-objects ride the same block.
+    let s : Shared<Pair> = new shared Pair(100, 200);
+    if (s.a.value != 100) {
+        return 4;
+    }
+    if (s.b.value != 200) {
+        return 5;
+    }
+
+    // Array elements: the parent's own size is what strides the buffer, so a
+    // sub-object that was not counted in it would alias its neighbour.
+    let arr : Pair[] = malloc<Pair>(3);
+    let k : i64 = 0;
+    while (k < 3) {
+        arr[k] = new Pair(k, k + 50);
+        k = k + 1;
+    }
+    if (arr[0].a.value != 0) {
+        return 6;
+    }
+    if (arr[2].a.value != 2) {
+        return 7;
+    }
+    if (arr[2].b.value != 52) {
+        return 8;
+    }
+    if (arr[1].b.value != 51) {
+        return 9;
+    }
+    free(arr);
+
+    // The control: a refused field still reads back the same way.
+    let l : Loose = new Loose(7);
+    if (keep(l.a) != 7) {
+        return 10;
+    }
+    if (l.a.value != 7) {
+        return 11;
+    }
+
+    return 0;
+}

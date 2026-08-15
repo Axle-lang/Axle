@@ -103,3 +103,35 @@ wrong with the build: the two groups ran on a machine in two different states,
 one of them still settling from a toolchain rebuild. Alternating the pair inside
 one loop is what made the numbers repeatable, and it reversed the sign of the
 conclusion.
+
+## Result — the child in the parent
+
+The other half of the tiny-block problem is the one no recycler reaches: an
+allocation that should not happen. `hir_analyses::field_inline` folds an owned
+child into its parent when the child is created by the parent and never
+observed apart from it, so `class Pair { a : Wrap; b : Wrap; }` is one object
+rather than three.
+
+Measured on a 2 M-iteration loop building a `Pair` per turn and reading both
+children, `-O2` for the counts and `-O3` best-of-nine **interleaved** for the
+time:
+
+| | allocations | time |
+|---|---|---|
+| children folded in | 2 000 001 | 46 ms |
+| children behind pointers | 6 000 001 | 106 ms |
+| | **−67 %** | **−57 %** |
+
+The control is the *same program*. Its only difference is a never-taken branch
+that hands a child to a function — enough to disqualify the field, and nothing
+the hot path executes. Comparing against a differently-written loop would have
+measured the rewrite instead of the layout.
+
+Both numbers come from one compiler. An A/B across two builds could not measure
+this one: `--alloc-stats` is itself newer than the baseline the comparison would
+need, so the "before" binary has no counters to read.
+
+**What this does not reach.** The string-buffer band above is untouched by it: a
+string buffer is not an owned child of anything, and the four benches that
+allocate in the millions allocate *strings*. The two results are additive
+because they target different halves of the same measurement.

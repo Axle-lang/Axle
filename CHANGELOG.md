@@ -124,6 +124,17 @@ be — plus a round of work on what a `-O0` build costs.
 - **A relational minimum is now bounded below by both of its operands**, not one.
 
 ### Changed
+- **An owned child now lives inside its parent.** `class Pair { a : Wrap;
+  b : Wrap; }` was three heap objects and two indirections; it is now one
+  object, and `p.a.value` is a fixed offset instead of a dependent load. The
+  compiler folds a class-typed field into its parent when the child is created
+  by that parent and never observed apart from it — passed to a function,
+  returned, stored elsewhere, or read through `?.` all keep the old pointer
+  field, as do refcounted `Shared<T>` fields, anything in a class hierarchy,
+  and anything marked `native`. On a loop building one such object per
+  iteration: **three times fewer allocations, 57 % less wall clock**. Nothing
+  to write differently — the same source gets the denser layout.
+
 - **`-O0` builds are smaller and do less work.** Allocation sizes are emitted as
   numbers instead of expressions LLVM has to fold; a narrowing cast that
   provably keeps its value says so, and LLVM folds the widen/narrow round trip;

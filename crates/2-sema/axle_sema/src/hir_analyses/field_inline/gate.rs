@@ -25,9 +25,10 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldRef, TypeId> {
         .iter()
         .filter_map(|f| f.async_frame)
         .collect();
+    let hierarchical = hierarchical_classes(program);
     let mut out = HashMap::new();
     for (id, def) in &program.types {
-        if !host_admits(program, *id, def, &frames) {
+        if !host_admits(program, *id, def, &frames, &hierarchical) {
             continue;
         }
         let HirTypeDef::Class { fields, .. } = def else {
@@ -35,7 +36,7 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldRef, TypeId> {
         };
         for (index, field) in fields.iter().enumerate() {
             if let Some(child) = owned_class(&field.ty) {
-                if child_admits(program, child, &with_destructor, &frames) {
+                if child_admits(program, child, &with_destructor, &frames, &hierarchical) {
                     out.insert((*id, index as u32), child);
                 }
             }
@@ -44,19 +45,49 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldRef, TypeId> {
     out
 }
 
+/// Every class that shares a layout with another: it has a base, or something
+/// has it as one.
+///
+/// Inheritance is flattened, so a derived class re-lists its base's fields in
+/// its **own** layout while every access to one still names the base as the
+/// field's `origin`. A decision keyed on the declaring class therefore reaches
+/// two layouts and is applied to one — the derived class emits the pointer the
+/// declaration spells, the access addresses the sub-object the base was given,
+/// and the read lands on the first bytes of the wrong object. No crash, no
+/// diagnostic.
+///
+/// A subclass is disqualifying in the other direction too: `f : Wrap` may hold
+/// a `new Wrap2()`, and folding *that* into the parent writes a derived
+/// object's bytes into a slot sized for its base.
+///
+/// Both directions are answered by one set, because the property that matters —
+/// "is this class's layout the only one carrying these fields" — is symmetric.
+fn hierarchical_classes(program: &HirProgram) -> HashSet<TypeId> {
+    let mut out = HashSet::new();
+    for (id, def) in &program.types {
+        if let HirTypeDef::Class { base: Some(b), .. } = def {
+            out.insert(*id);
+            out.insert(*b);
+        }
+    }
+    out
+}
+
 /// Whether a class may hold an inlined child: a user class, not throwable, not
-/// stdlib, and not an `async fn` frame.
+/// stdlib, not an `async fn` frame, and not part of a class hierarchy.
 fn host_admits(
     program: &HirProgram,
     id: TypeId,
     def: &HirTypeDef,
     frames: &HashSet<TypeId>,
+    hierarchical: &HashSet<TypeId>,
 ) -> bool {
     matches!(def, HirTypeDef::Class { .. })
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
         && !program.frozen_layout_types.contains(&id)
         && !frames.contains(&id)
+        && !hierarchical.contains(&id)
 }
 
 /// Whether a class may *be* inlined: everything [`host_admits`] requires, plus
@@ -67,6 +98,7 @@ fn child_admits(
     id: TypeId,
     with_destructor: &HashSet<TypeId>,
     frames: &HashSet<TypeId>,
+    hierarchical: &HashSet<TypeId>,
 ) -> bool {
     program.tagless_classes.contains(&id)
         && !program.class_is_throwable(id)
@@ -78,6 +110,11 @@ fn child_admits(
         // side may be walking. Refused on both sides for the same reason.
         && !program.frozen_layout_types.contains(&id)
         && !frames.contains(&id)
+        // A class in a hierarchy shares its fields with another layout — see
+        // `hierarchical_classes`. `tagless_classes` is not the same question:
+        // it says the RTTI tag is never *read*, which a base whose subclass is
+        // only ever used concretely can satisfy while still having one.
+        && !hierarchical.contains(&id)
         // A destructor makes an overwrite a skipped teardown. Without one the
         // child holds nothing to release, so constructing over it is a field
         // overwrite and nothing else.

@@ -24,6 +24,20 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     value: &HirExpr,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // A field whose child lives inside its parent has no pointer slot to store
+    // into: the write *is* the construction. Decided before the lvalue is
+    // resolved, because the two paths want the same GEP for opposite reasons —
+    // one to store through, one to build in.
+    if let HirLValue::Field {
+        receiver,
+        index,
+        origin,
+    } = target
+    {
+        if crate::hir_codegen::read::class::inlined_child(cg, *origin, *index).is_some() {
+            return super::assign_into_inlined_field(cg, receiver, *index, *origin, value);
+        }
+    }
     let ptr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
     // Coerce to the slot width before store — sema accepts narrower

@@ -221,6 +221,68 @@ fn use_it(v : i64) : i64 {
     assert!(!inlined(SHARED, "Holder", 0));
 }
 
+/// A class in a hierarchy shares its fields with another layout, so no field of
+/// it is folded — on either side of the relationship.
+///
+/// Inheritance is flattened: `Derived` re-lists `Base`'s fields in its own
+/// layout, while every access to one still names `Base` as the field's origin.
+/// A decision keyed on the declaring class therefore reaches two layouts and is
+/// applied to one — `Derived` emits the pointer its declaration spells, the
+/// access addresses the sub-object `Base` was given, and the read lands on the
+/// first bytes of the wrong object. `tests/samples/compile_pass/memory/
+/// inherited_owned_field_freed_once.axle` is where that surfaced.
+#[test]
+fn test_field_inline_refuses_a_field_of_a_class_in_a_hierarchy() {
+    const INHERITED: &str = r#"
+class Inner { n : i64; constructor(v : i64) { self.n = v; } }
+class Base {
+    inner : Inner;
+    constructor(v : i64) { self.inner = new Inner(v); }
+}
+class Derived : Base {
+    tag : i64;
+    constructor(v : i64) { super(v); self.tag = 7; }
+}
+fn use_it(v : i64) : i64 {
+    let d : Derived = new Derived(v);
+    return d.inner.n + d.tag;
+}
+"#;
+    assert!(
+        !inlined(INHERITED, "Base", 0),
+        "`Base::inner` is re-listed in `Derived`'s layout, which the decision would not reach"
+    );
+}
+
+/// The other direction of the same rule: a field typed as a base may hold a
+/// subclass instance, and a subclass's bytes do not fit a slot sized for its
+/// base. `tagless_classes` does not answer this — it says the RTTI tag is never
+/// *read*, which a base whose subclass is only ever used concretely satisfies
+/// while still having one.
+#[test]
+fn test_field_inline_refuses_a_child_that_has_a_subclass() {
+    const SUBCLASSED: &str = r#"
+class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class BigWrap : Wrap {
+    extra : i64;
+    constructor(v : i64) { super(v); self.extra = v; }
+}
+class Holder {
+    a : Wrap;
+    constructor(v : i64) { self.a = new Wrap(v); }
+}
+fn use_it(v : i64) : i64 {
+    let b : BigWrap = new BigWrap(v);
+    let h : Holder = new Holder(v);
+    return h.a.value + b.extra;
+}
+"#;
+    assert!(
+        !inlined(SUBCLASSED, "Holder", 0),
+        "`Wrap` has a subclass, so a `Wrap`-typed slot cannot be sized for what it may hold"
+    );
+}
+
 /// A class cannot contain itself by value. The direct cycle is the one a size
 /// computation would not terminate on.
 #[test]

@@ -17,14 +17,19 @@ use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
 use std::process::Command;
 
-/// A loop whose body allocates a `Pair` and, inside its constructor, two
-/// `Wrap`s — three heap objects per iteration, none of which can be scalarised
-/// away because `make` hands the object back across a call boundary.
+/// A loop whose body builds a `Pair` holding two `Wrap`s, handed back across a
+/// call boundary so nothing can scalarise it away.
 ///
-/// `ITERATIONS` allocations is a floor, not the total: the stdlib and runtime
-/// bodies folded into the same module allocate too, and the redirect counts
-/// them by design. Asserting the floor ties the test to the program's semantics
-/// instead of to an incidental sum that any stdlib edit would move.
+/// Written as three heap objects per iteration; emitted as **one**.
+/// `hir_analyses::field_inline` folds both children into the parent — they are
+/// created by its constructor and only ever reached *through* — so the loop
+/// makes `ITERATIONS` allocations, not `ITERATIONS * 3`. That is what the
+/// counter is here to show: the tier of every site is readable from the HIR,
+/// and how many times a site *ran* is not.
+///
+/// `ITERATIONS` is a floor rather than the total, because the stdlib and
+/// runtime bodies folded into the same module allocate too and the redirect
+/// counts them by design. The ceiling is what has teeth.
 const ITERATIONS: u64 = 100;
 
 const CHURN: &str = r#"
@@ -93,7 +98,7 @@ fn field(report: &str, key: &str) -> u64 {
 }
 
 /// The instrumented build reports a tally that matches what the program did:
-/// at least three allocations per iteration, and every one of them freed.
+/// one object per iteration — not the three it declares — and every one freed.
 #[test]
 fn test_alloc_stats_build_reports_the_programs_allocations() {
     let (code, stderr) = build_and_run(true, "on");
@@ -105,8 +110,17 @@ fn test_alloc_stats_build_reports_the_programs_allocations() {
 
     let allocs = field(report, "allocs");
     assert!(
-        allocs >= ITERATIONS * 3,
-        "three objects per iteration is the floor, got {allocs}: {report}"
+        allocs >= ITERATIONS,
+        "the parent is still one allocation per iteration, got {allocs}: {report}"
+    );
+    // The assertion with teeth. Declared, this loop is three objects an
+    // iteration; emitted, the two children live inside the parent and only the
+    // parent is allocated. A regression in `field_inline` — or in the codegen
+    // that reads it — puts the other two back, and nothing else in the corpus
+    // would notice, because the program's *answer* is unchanged either way.
+    assert!(
+        allocs < ITERATIONS * 3,
+        "both children are folded into the parent, so the loop must allocate          well under three per iteration, got {allocs}: {report}"
     );
     // Nothing here leaks, so the two counters meet. A gap would be the finding,
     // which is exactly why `free` is redirected alongside the allocators.

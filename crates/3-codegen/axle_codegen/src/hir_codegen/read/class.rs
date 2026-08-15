@@ -42,6 +42,57 @@ pub(in crate::hir_codegen) fn field_slot(
         .unwrap_or(logical)
 }
 
+/// The class stored **inside** `host` at declaration index `logical`, or `None`
+/// when that field holds a pointer like every other one.
+///
+/// **The only reader of `inline_fields`**, for the reason [`field_slots`] is
+/// the only reader of its map: the layout of the struct body and the addressing
+/// of one of its fields are two consumers of one answer, and two consumers that
+/// each decide applicability is how a field ends up laid out inline and
+/// addressed as a pointer — a load of the first eight bytes of an object, with
+/// no crash and no diagnostic.
+///
+/// So both the sema decision *and* the shape it needs are checked here, once. A
+/// field sema chose whose type is not `HeapOwned<User>` answers `None`: the set
+/// says which fields, the type says what they are, and inlining needs both to
+/// agree.
+pub(in crate::hir_codegen) fn inlined_child(
+    cg: &ProgramCodegen<'_, '_>,
+    host: TypeId,
+    logical: u32,
+) -> Option<TypeId> {
+    if !cg
+        .hir
+        .inline_fields
+        .get(&host)
+        .is_some_and(|set| set.contains(&logical))
+    {
+        return None;
+    }
+    let fields = match cg.type_def(host)? {
+        HirTypeDef::Struct { fields, .. }
+        | HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. } => fields,
+        _ => return None,
+    };
+    match &fields.get(logical as usize)?.ty {
+        axle_hir::HirType::HeapOwned(inner) => match inner.as_ref() {
+            axle_hir::HirType::User(child) => Some(*child),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `host` stores any child inline — the question the type declaration
+/// asks to know whether its body must be emitted after its children's.
+pub(in crate::hir_codegen) fn has_inlined_children(
+    cg: &ProgramCodegen<'_, '_>,
+    host: TypeId,
+) -> bool {
+    (0..field_count(cg, host) as u32).any(|i| inlined_child(cg, host, i).is_some())
+}
+
 /// How many stored fields `id` declares — the length any permutation of them
 /// must have. Zero for a definition that stores none, which is also the length
 /// no permutation can match, so such a type is never permuted.

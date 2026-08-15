@@ -76,6 +76,9 @@ mod alloc_stats;
 #[path = "integration/field_packing_ir.rs"]
 mod field_packing_ir;
 
+#[path = "integration/inlined_child_ir.rs"]
+mod inlined_child_ir;
+
 #[path = "integration/bool_store_width_ir.rs"]
 mod bool_store_width_ir;
 
