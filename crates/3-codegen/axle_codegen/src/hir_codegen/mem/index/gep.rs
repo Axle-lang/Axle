@@ -77,6 +77,63 @@ impl<'a> IndexAccess<'a> {
     }
 }
 
+/// How the receiver of an `arr[i]` is addressed.
+///
+/// A read may resolve an aggregate receiver by lowering it to a value and
+/// spilling that into a temporary: the copy holds the same bytes, so the load
+/// answers the same thing. **A write may not.** The store would land on the
+/// temporary and be discarded with it — a lost mutation, with no diagnostic and
+/// no crash, which is the shape `self.slots[i] = v` took on an inline `T[N]`
+/// field until this distinction existed.
+///
+/// So the two callers ask different questions of the same dispatcher, and the
+/// answer is a property of the caller rather than of the receiver — an enum
+/// rather than a bare `bool` (CONV-015).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum Addressing {
+    /// The pointer is loaded through. A faithful copy will do.
+    Value,
+    /// The pointer is stored through, or its address escapes (`&arr[i]`). It
+    /// must address the receiver's own storage.
+    Place,
+}
+
+/// Everything about the emission that is the *caller's* choice rather than the
+/// access's: how the receiver is addressed, and what the two emitted values are
+/// called.
+///
+/// Grouped because they travel together and the two labels are same-typed
+/// neighbours whose swap would be silent (CONV-013/014).
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct GepPlan<'a> {
+    /// Read-through or written-through — see [`Addressing`].
+    pub addressing: Addressing,
+    /// Name for the spilled receiver temporary, when one is needed.
+    pub tmp_label: &'a str,
+    /// Name for the emitted `getelementptr`.
+    pub gep_label: &'a str,
+}
+
+impl<'a> GepPlan<'a> {
+    /// A plan for a read: the receiver may be copied.
+    pub fn read(tmp_label: &'a str, gep_label: &'a str) -> Self {
+        Self {
+            addressing: Addressing::Value,
+            tmp_label,
+            gep_label,
+        }
+    }
+
+    /// A plan for a write or an address-of: the receiver's own storage.
+    pub fn place(tmp_label: &'a str, gep_label: &'a str) -> Self {
+        Self {
+            addressing: Addressing::Place,
+            tmp_label,
+            gep_label,
+        }
+    }
+}
+
 /// Shared GEP computation for `arr[i]` — used by both the read path
 /// ([`super::read::index`]) and the write path
 /// ([`crate::hir_codegen::assignment::lvalue_ptr`] for `HirLValue::Index`), so
@@ -93,8 +150,7 @@ impl<'a> IndexAccess<'a> {
 pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: IndexAccess<'_>,
-    tmp_label: &str,
-    gep_label: &str,
+    plan: GepPlan<'_>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let IndexAccess {
         receiver,
@@ -156,7 +212,12 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             v
         }
     };
-    let ptr = receiver::receiver_base_ptr(cg, receiver, tmp_label)?;
+    // The addressing mode is the caller's, not the receiver's: the same
+    // `self.slots` is a copy to read from and a place to write to.
+    let ptr = match plan.addressing {
+        Addressing::Value => receiver::receiver_base_ptr(cg, receiver, plan.tmp_label)?,
+        Addressing::Place => receiver::place_base_ptr(cg, receiver, plan.tmp_label)?,
+    };
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical
     // `getelementptr inbounds i32, ptr %buf, i32 %col`. Reuse the
@@ -282,7 +343,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `idx_val` is within the allocation and `element_gep`'s inbounds
     // precondition holds. inkwell's GEP builders are `unsafe` only as an API
     // boundary: they emit a non-dereferencing address computation.
-    let gep = unsafe { cg.ir().element_gep(shape, ptr, idx_val, gep_label)? };
+    let gep = unsafe { cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)? };
     cg.record_gep(key, gep);
     Ok(gep)
 }

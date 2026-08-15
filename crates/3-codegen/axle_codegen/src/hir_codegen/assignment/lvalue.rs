@@ -78,7 +78,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
 /// pointer.
 ///
 /// The receiver is resolved to the pointer addressing its *backing
-/// storage* via [`crate::hir_codegen::mem::field_receiver_base_ptr`],
+/// storage* via [`crate::hir_codegen::mem::place_base_ptr`],
 /// so the store lands on the real slot: a by-value `struct`
 /// local/param resolves to its own alloca — `p.x = …` mutates `p` in
 /// place (value-type field semantics) — and a heap-pointer receiver (a
@@ -94,7 +94,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let origin_ty = axle_hir::TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
-    let recv_ptr = mem::field_receiver_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
+    let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
     // Shift past the class `__type_id` header (no-op for structs), then
     // route through the shared `cached_struct_field_gep` so a read of
     // `obj.x` followed by `obj.x = …` (or vice versa) inside the same
@@ -113,5 +113,6 @@ pub(super) fn index_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: mem::IndexAccess<'_>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    mem::compute_index_gep(cg, access, labels::LL_LV_ARR_TMP, labels::LL_LV_IDX)
+    let plan = mem::GepPlan::place(labels::LL_LV_ARR_TMP, labels::LL_LV_IDX);
+    mem::compute_index_gep(cg, access, plan)
 }

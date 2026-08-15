@@ -1,0 +1,129 @@
+// EXPECTED_EXIT: 0
+// Writing through an inline array field, read back through the object.
+//
+// `class Box { slots : i64[4]; }` holds its array *inside* itself, so
+// `self.slots[i] = v` must address the object's own storage. Resolving that
+// receiver the way a read resolves it — lower it to a value, spill the copy
+// into a temporary, GEP into the temporary — puts the store in a buffer whose
+// lifetime ends on the next line. The write is lost, silently: no diagnostic,
+// no crash, and the field reads back as whatever it held before.
+//
+// Nothing else in the corpus notices, because the shape looks like every other
+// index write. So each case here writes a *distinct* value and reads it back:
+// the zeros a lost write leaves behind are the failure.
+//
+// The nested cases are the same question one level down. `outer.inner.slots[i]`
+// and `grid[r][c]` each resolve a receiver that is itself an inline aggregate,
+// so a place resolver that handled only the outermost step would pass the first
+// case and fail these.
+
+class Box {
+    slots : i64[4];
+    n : i64;
+
+    constructor() {
+        self.n = 0;
+    }
+
+    fn push(mut self, v : i64) : void {
+        self.slots[self.n] = v;
+        self.n = self.n + 1;
+    }
+
+    fn get(self, i : i64) : i64 {
+        return self.slots[i];
+    }
+}
+
+// An inline array field one level down: the write must reach through the
+// parent to the child's own storage.
+class Outer {
+    inner : Box;
+    tag : i64;
+
+    constructor(t : i64) {
+        self.inner = new Box();
+        self.tag = t;
+    }
+}
+
+fn main() : i32 {
+    // The direct case: written through a method, read through another.
+    let b : Box = new Box();
+    b.push(7);
+    b.push(9);
+    b.push(11);
+    if (b.n != 3) {
+        return 1;
+    }
+    if (b.get(0) != 7) {
+        return 2;
+    }
+    if (b.get(1) != 9) {
+        return 3;
+    }
+    if (b.get(2) != 11) {
+        return 4;
+    }
+
+    // The same field written from outside the class, read back from inside.
+    b.slots[3] = 13;
+    if (b.get(3) != 13) {
+        return 5;
+    }
+    // And read back from outside, so neither route is the only one checked.
+    if (b.slots[0] != 7) {
+        return 6;
+    }
+
+    // One level down: the receiver of the index is itself a field.
+    let o : Outer = new Outer(42);
+    o.inner.push(21);
+    o.inner.slots[1] = 23;
+    if (o.inner.get(0) != 21) {
+        return 7;
+    }
+    if (o.inner.slots[1] != 23) {
+        return 8;
+    }
+    // The sibling field must be untouched — a write that landed on the wrong
+    // offset would show up here rather than as a zero.
+    if (o.tag != 42) {
+        return 9;
+    }
+
+    // A local inline array, written and read directly. This is the case that
+    // already worked; it is here so a regression that broke it would be told
+    // apart from one that broke only the field cases.
+    let flat : i64[4] = [0 as i64, 0 as i64, 0 as i64, 0 as i64];
+    flat[2] = 31;
+    if (flat[2] != 31) {
+        return 10;
+    }
+
+    // An array of objects, each holding an inline array: the element is
+    // addressed by index, and its field by another. Two place resolutions.
+    let boxes : Box[] = malloc<Box>(2);
+    let k : i64 = 0;
+    while (k < 2) {
+        boxes[k] = new Box();
+        boxes[k].push(50 + k);
+        k = k + 1;
+    }
+    if (boxes[0].get(0) != 50) {
+        return 11;
+    }
+    if (boxes[1].get(0) != 51) {
+        return 12;
+    }
+    boxes[1].slots[2] = 61;
+    if (boxes[1].slots[2] != 61) {
+        return 13;
+    }
+    if (boxes[0].slots[2] != 0) {
+        return 14;
+    }
+    free(boxes);
+
+    return 0;
+}

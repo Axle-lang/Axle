@@ -53,7 +53,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
-use crate::hir_codegen::mem::{compute_index_gep, IndexAccess};
+use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
@@ -80,7 +80,8 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // bounds guard would be wrong, and the intrinsic is explicitly
     // unchecked. Always elide.
     let access = IndexAccess::unchecked(cg, buf, idx);
-    let gep = compute_index_gep(cg, access, labels::LL_VEC_GEP, labels::LL_VEC_GEP)?;
+    let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+    let gep = compute_index_gep(cg, access, plan)?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
     // `build_load <NxT>` always produces a `VectorValue` whose
@@ -110,7 +111,9 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let val_expr = &args[2];
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
     let access = IndexAccess::unchecked(cg, buf, idx);
-    let gep = compute_index_gep(cg, access, labels::LL_VEC_GEP, labels::LL_VEC_GEP)?;
+    // A store: the lanes must land in the buffer, not in a copy of it.
+    let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+    let gep = compute_index_gep(cg, access, plan)?;
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
     inst.set_alignment(lane_align(cg, shape))

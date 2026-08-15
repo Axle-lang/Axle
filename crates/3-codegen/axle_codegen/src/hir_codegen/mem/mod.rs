@@ -35,8 +35,10 @@ pub(in crate::hir_codegen) use array_size::{
 };
 pub(super) use field::{field, safe_field};
 pub(in crate::hir_codegen) use index::cached_struct_field_gep;
-pub(super) use index::{array_len, compute_index_gep, index, stamped_array_len, IndexAccess};
-pub(in crate::hir_codegen) use index::{field_receiver_base_ptr, receiver_base_ptr};
+pub(super) use index::{
+    array_len, compute_index_gep, index, stamped_array_len, GepPlan, IndexAccess,
+};
+pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
 pub(super) use malloc_array::malloc_array;
 pub(in crate::hir_codegen) use malloc_array::{
     dynamic_array_alloc_base, header_slot, malloc_array_core,

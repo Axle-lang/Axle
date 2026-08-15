@@ -8,7 +8,7 @@
 //! Read/write asymmetry: this read path spills a by-value receiver to a
 //! throwaway alloca via `as_ptr_or_spill`, whereas the write path resolves
 //! the receiver's real backing pointer through
-//! `index::receiver::field_receiver_base_ptr` so the store lands in the
+//! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
 use super::cached_struct_field_gep;
