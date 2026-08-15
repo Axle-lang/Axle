@@ -334,6 +334,12 @@ impl Walker<'_> {
         // `Field`/`Index` peeling would over-collapse a `let a = obj.buf`
         // onto `obj`'s allocation.
         if let Some(plan) = decl.init.as_ref().and_then(classify_array_buffer_init) {
+            // Recorded before the skips, not after. The skips decide who owes
+            // the release; the plan describes the allocation, and a binding
+            // the user frees by hand needs it most — that `free(a)` is the
+            // only release the buffer will get, and without the plan it aims
+            // at the payload instead of the `[capacity|length]` base.
+            self.buffer_plans.insert(decl.local, plan);
             let is_alias = decl
                 .init
                 .as_ref()

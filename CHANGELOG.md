@@ -17,6 +17,15 @@ about what a pointer may alias, what a parameter may write, and what a value may
 be — plus a round of work on what a `-O0` build costs.
 
 ### Fixed
+- **`free(buf)` on a `malloc<T>(n)` buffer now releases the allocation instead
+  of a pointer 16 bytes inside it.** The buffer is laid out
+  `[ capacity | length | data… ]` and the binding holds the data pointer, so
+  the block the allocator owns starts earlier; the emitted free aimed at the
+  data. That is heap corruption, not a failed call — it surfaces as a crash
+  somewhere after the free rather than at it. Above 2 MiB the same free also
+  handed an `mmap`'d region to `libc::free`; it is now unmapped at its exact
+  original size. Only a hand-written `free()` was affected: the scope-exit
+  release the compiler inserts has always been correct.
 - **A container no longer leaks the copy it made of a `string` key when a slot
   is removed and the container later grows.** `remove` marked the slot as a
   tombstone without releasing what it held, and the growth path carries over

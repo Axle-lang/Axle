@@ -520,6 +520,7 @@ fn rewrite_function(
             freed
         },
         array_drops: HashMap::new(),
+        buffer_plans: HashMap::new(),
         owned_closure_env_locals: HashSet::new(),
         owned_closure_env_drops: HashMap::new(),
         facts: tables.facts,
@@ -658,6 +659,16 @@ pub(super) struct Walker<'a> {
     /// with their tier-aware drop plan (header + libc/huge size). Filled
     /// in `handle_stmt`, read by `emit_dec`.
     pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
+    /// Every heap array-buffer local's drop plan, whatever the scope-exit
+    /// gate decided — the superset [`Self::array_drops`] is filtered out of.
+    ///
+    /// Kept apart because the two answer different questions. `array_drops`
+    /// asks *does this scope owe a release*, and an explicitly freed binding
+    /// answers no. This asks *what shape is the allocation behind this local*,
+    /// and the answer is the same whoever performs the release — which is what
+    /// a user's `free(a)` needs, since it must aim at `ptr - ARRAY_HEADER_SIZE`
+    /// and use the tier's own deallocator exactly as the scope-exit drop would.
+    pub(super) buffer_plans: HashMap<LocalId, ArrayBufferDrop>,
     /// Enum `TypeId`s with at least one owning (`string`) payload field.
     /// A local of such an enum gets a scope-exit `DropEnumPayload`.
     pub(super) owning_enums: &'a HashSet<TypeId>,

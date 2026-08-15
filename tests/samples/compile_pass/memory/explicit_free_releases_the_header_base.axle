@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A hand-written `free(buf)` must release the allocation, not the payload.
+//
+// `malloc<T>(n)` lays out `[ capacity | length | data… ]` and hands back the
+// data pointer, so the block the allocator owns starts ARRAY_HEADER_SIZE bytes
+// earlier. Nothing in the binding says so: `promote_array_size` types such a
+// local `HeapOwned<T>`, the same spelling a single `new T()` object carries.
+// A free that reads the header-ness off that type therefore released
+// `base + 16` — an interior pointer, which is heap corruption rather than a
+// failed call, and shows up as a crash somewhere after the free rather than at
+// it.
+//
+// The second buffer is the tier control. Past 2 MiB the allocation is mmap'd,
+// so its release must be `__axle_runtime_huge_free(base, exact_size)` —
+// handing an mmap'd region to `libc::free` is a deallocator mismatch even when
+// the address is right.
+//
+// Both counts are accumulated in a loop rather than written as literals: a
+// constant count lets the front end fold the size, and the point is the
+// address the free aims at, not the size it computes.
+
+fn main() : i32 {
+    let small_count : i64 = 0;
+    for (i of 0..48) {
+        small_count = small_count + 1;
+    }
+    let bytes : i8[] = malloc<i8>(small_count);
+    bytes[0] = 3 as i8;
+    bytes[47] = 4 as i8;
+    let small_total : i64 = (bytes[0] as i64) + (bytes[47] as i64);
+    free(bytes);
+
+    let huge_count : i64 = 0;
+    for (j of 0..1048576) {
+        huge_count = huge_count + 1;
+    }
+    let words : i64[] = malloc<i64>(huge_count); // 8 MiB → mmap tier
+    words[0] = 5;
+    words[1048575] = 6;
+    let huge_total : i64 = words[0] + words[1048575];
+    free(words);
+
+    if (small_total != 7) {
+        return 1;
+    }
+    if (huge_total != 11) {
+        return 2;
+    }
+    return 0;
+}
