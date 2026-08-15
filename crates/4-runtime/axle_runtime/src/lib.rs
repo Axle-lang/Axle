@@ -24,6 +24,11 @@ pub mod alloc_stats;
 #[allow(unsafe_code)]
 #[path = "mem/arena.rs"]
 pub mod arena;
+/// Thread-local size-classed block recycler — the mechanism behind
+/// `shared_cache` and the string-buffer pool, with no user of its own.
+#[allow(unsafe_code)]
+#[path = "mem/block_cache.rs"]
+pub(crate) mod block_cache;
 #[allow(unsafe_code)]
 #[path = "mem/frame_pool.rs"]
 pub(crate) mod frame_pool;

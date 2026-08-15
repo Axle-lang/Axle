@@ -58,9 +58,8 @@
 //! neither entry point re-enters the cache (a cache miss / overflow calls the
 //! global allocator, never back through these functions).
 
-use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
+use crate::block_cache::BlockCache;
 use std::cell::UnsafeCell;
-use std::ptr;
 
 /// Payload alignment, in lock-step with `shared_obj::ALIGN`. Every cached
 /// block is `class_bytes`-sized at this alignment; `class_bytes` is always a
@@ -81,64 +80,26 @@ const NUM_CLASSES: usize = 64;
 /// the global allocator. `NUM_CLASSES * CLASS_STEP` = 1024.
 const MAX_CACHED_BYTES: usize = NUM_CLASSES * CLASS_STEP;
 
-/// Maximum blocks retained per class per thread. Bounds a free-heavy phase:
-/// the worst-case resident cache is `DEPTH_CAP * Σ class_bytes` per thread
-/// (~2 MiB with every class saturated — unreachable in practice, where only a
-/// handful of classes are live). Past the cap a freed block is returned to the
-/// allocator instead of pooled, mirroring the arena freelist's chunk cap.
-const DEPTH_CAP: u32 = 64;
+/// This tier's instance of the recycler. The mechanism — the LIFO, the class
+/// rounding, the depth cap — is [`BlockCache`]; what belongs here is the grain
+/// a `Shared<T>` block needs and the two ABI symbols the leaves call.
+type Cache = BlockCache<ALIGN, CLASS_STEP, NUM_CLASSES>;
 
-/// Per-thread cache: one intrusive LIFO head + live depth per size class. A
-/// cached block stores the next block's base pointer in its own first word
-/// (the block is dead, so reusing its storage is sound).
-struct Cache {
-    heads: [*mut u8; NUM_CLASSES],
-    depth: [u32; NUM_CLASSES],
-}
+const _: () = assert!(Cache::MAX_CACHED_BYTES == MAX_CACHED_BYTES);
 
 thread_local! {
     /// Per-thread block cache. `UnsafeCell` rather than `RefCell`: TLS is
     /// single-mutator and neither entry point re-enters, so the runtime
     /// borrow check would be dead weight on every alloc/free.
-    static CACHE: UnsafeCell<Cache> = const {
-        UnsafeCell::new(Cache {
-            heads: [ptr::null_mut(); NUM_CLASSES],
-            depth: [0; NUM_CLASSES],
-        })
-    };
-}
-
-/// Round `total` up to the next [`CLASS_STEP`] multiple — the physical size a
-/// class allocates. `total` is always `>= HEADER_SIZE` (16), so the result is
-/// `>= CLASS_STEP`.
-#[inline]
-fn class_bytes(total: usize) -> usize {
-    (total + (CLASS_STEP - 1)) & !(CLASS_STEP - 1)
-}
-
-/// Zero-based class index for a `class_bytes`-sized block, or `None` when the
-/// size is outside the pooled range (too large, so it bypasses the cache).
-#[inline]
-fn class_index(class_bytes: usize) -> Option<usize> {
-    if class_bytes == 0 || class_bytes > MAX_CACHED_BYTES {
-        return None;
-    }
-    Some(class_bytes / CLASS_STEP - 1)
-}
-
-/// The backing layout for a `class_bytes`-sized block, or `None` when
-/// `class_bytes` cannot form a valid `Layout` (overflow past `isize::MAX`).
-#[inline]
-fn class_layout(class_bytes: usize) -> Option<Layout> {
-    Layout::from_size_align(class_bytes, ALIGN).ok()
+    static CACHE: UnsafeCell<Cache> = const { UnsafeCell::new(Cache::EMPTY) };
 }
 
 /// Allocate a `total`-byte `Shared<T>` block (header + payload), returning the
 /// **base** pointer of an uninitialised, `ALIGN`-aligned block of at least
 /// `total` bytes — from this thread's free-list when a matching class is
 /// cached, else from the global allocator. **Out-of-memory aborts the
-/// process** (`handle_alloc_error`), the same policy as `axle_shared_alloc` /
-/// `Rc::new`. `total` must be `> 0` (the caller rejects zero-size requests).
+/// process**, the same policy as `axle_shared_alloc` / `Rc::new`. `total` must
+/// be `> 0` (the caller rejects zero-size requests).
 ///
 /// # Safety
 /// `extern "C"` ABI boundary. The returned block is owned by the caller, which
@@ -146,42 +107,15 @@ fn class_layout(class_bytes: usize) -> Option<Layout> {
 /// `total` (or one rounding to the same class) so the dealloc layout matches.
 #[no_mangle]
 pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
-    let class = class_bytes(total);
-    let Some(layout) = class_layout(class) else {
-        // `class_bytes` overflowed a valid `Layout` — a request no allocator
-        // can satisfy. Treat it as OOM, matching `axle_shared_alloc`.
-        handle_alloc_error(Layout::new::<u8>());
-    };
-    if let Some(idx) = class_index(class) {
-        // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-        let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
-        let head = cache.heads[idx];
-        if !head.is_null() {
-            // Pop: the cached block's first word holds the next base pointer.
-            // SAFETY: `head` is a live cached block of `class` bytes (>= 16),
-            // so its first 8-byte word is in-bounds and was written by a prior
-            // push with the same alignment.
-            let next = unsafe { *(head as *const *mut u8) };
-            cache.heads[idx] = next;
-            cache.depth[idx] -= 1;
-            return head;
-        }
-    }
-    // Miss (or an un-pooled large class): fall through to the allocator.
-    // SAFETY: `layout` is non-zero (`class >= CLASS_STEP`) and well-aligned.
-    let mem = unsafe { alloc(layout) };
-    if mem.is_null() {
-        handle_alloc_error(layout);
-    }
-    mem
+    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
+    let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
+    unsafe { cache.alloc(total) }
 }
 
 /// Return a `total`-byte block (its **base** pointer) to this thread's
 /// free-list, or to the global allocator when the class is full or un-pooled.
 /// `total` must be the same value (or one rounding to the same class) that
-/// [`axle_shared_cache_alloc`] served the block for, so the class — and thus
-/// the `dealloc` layout on an overflow — matches the original allocation. A
-/// null `base` is a no-op.
+/// [`axle_shared_cache_alloc`] served the block for. A null `base` is a no-op.
 ///
 /// # Safety
 /// `extern "C"` ABI boundary. `base` must be a live block previously returned
@@ -189,37 +123,30 @@ pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
 /// referenced by anyone.
 #[no_mangle]
 pub unsafe extern "C" fn axle_shared_cache_free(base: *mut u8, total: usize) {
-    if base.is_null() {
-        return;
-    }
-    let class = class_bytes(total);
-    if let Some(idx) = class_index(class) {
-        // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-        let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
-        if cache.depth[idx] < DEPTH_CAP {
-            // Push: stash the current head in the block's first word, then make
-            // the block the new head. SAFETY: `base` owns >= `class` (>= 16)
-            // bytes, so its first 8-byte word is in-bounds and aligned.
-            unsafe { *(base as *mut *mut u8) = cache.heads[idx] };
-            cache.heads[idx] = base;
-            cache.depth[idx] += 1;
-            return;
-        }
-        // Class full: fall through and return the block to the allocator.
-    }
-    // Un-pooled (large) or over the cap: dealloc directly. A missing layout
-    // (overflow) is unreachable — `base` was allocated, so its class formed a
-    // valid layout — but drop the block rather than risk a bad `dealloc`.
-    if let Some(layout) = class_layout(class) {
-        // SAFETY: `base` was allocated with this exact `class_layout` by
-        // `axle_shared_cache_alloc` (identical rounding on both sides).
-        unsafe { dealloc(base, layout) };
-    }
+    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
+    let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
+    unsafe { cache.free(base, total) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block_cache::DEPTH_CAP;
+    use std::alloc::{dealloc, Layout};
+    use std::ptr;
+
+    /// The three helpers the bodies below call by name. Thin wrappers over the
+    /// generic mechanism, kept so this module's assertions read as statements
+    /// about the `Shared<T>` instance rather than about `BlockCache`.
+    fn class_bytes(total: usize) -> usize {
+        Cache::class_bytes(total)
+    }
+    fn class_index(class_bytes: usize) -> Option<usize> {
+        Cache::class_index(class_bytes)
+    }
+    fn class_layout(class_bytes: usize) -> Option<Layout> {
+        Layout::from_size_align(class_bytes, ALIGN).ok()
+    }
 
     /// `class_bytes` rounds a total up to the next `CLASS_STEP` and leaves an
     /// exact multiple untouched — the invariant that makes every block in a
@@ -319,7 +246,7 @@ mod tests {
             // Drain the class: at most `cap` allocations may come from the
             // pool (the retained chain); the cache must not have grown past it.
             let idx = class_index(class_bytes(64)).unwrap();
-            let depth = CACHE.with(|c| unsafe { (*c.get()).depth[idx] });
+            let depth = CACHE.with(|c| unsafe { (*c.get()).depth(idx) });
             assert!(
                 depth <= DEPTH_CAP,
                 "retained depth {depth} must not exceed the cap {DEPTH_CAP}"
@@ -421,7 +348,7 @@ mod tests {
                 unsafe { axle_shared_cache_free(*b, 64) };
             }
             let idx = class_index(class_bytes(64)).unwrap();
-            let depth = CACHE.with(|c| unsafe { (*c.get()).depth[idx] });
+            let depth = CACHE.with(|c| unsafe { (*c.get()).depth(idx) });
             assert_eq!(depth, DEPTH_CAP, "exactly the cap must be retained");
             // Drain the pool for real so the thread leaves no cached blocks.
             let layout = class_layout(class_bytes(64)).unwrap();
