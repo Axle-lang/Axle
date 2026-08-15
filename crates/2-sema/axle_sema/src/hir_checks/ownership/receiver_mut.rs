@@ -14,7 +14,6 @@
 
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
-use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram,
@@ -36,10 +35,13 @@ pub(crate) fn check_function(
     ) {
         return;
     }
-    let Some(recv) = f.params.first() else {
+    let Some(recv) = f
+        .receiver_param()
+        .and_then(|id| f.params.iter().find(|p| p.id == id))
+    else {
         return;
     };
-    if recv.name != SELF_PARAM_NAME || recv.ownership != OwnershipKind::Borrowed {
+    if recv.ownership != OwnershipKind::Borrowed {
         return;
     }
     let mut checker = ReceiverChecker {
@@ -88,13 +90,15 @@ impl HirVisit for ReceiverChecker<'_> {
                     if let Some(recv_arg) = call.args.first() {
                         if self.expr_roots_at_receiver(recv_arg) {
                             let callee = self.program.function(fid);
-                            let mutates = callee.params.first().is_some_and(|p| {
-                                p.name == SELF_PARAM_NAME
-                                    && matches!(
+                            let mutates = callee
+                                .receiver_param()
+                                .and_then(|id| callee.params.iter().find(|p| p.id == id))
+                                .is_some_and(|p| {
+                                    matches!(
                                         p.ownership,
                                         OwnershipKind::Mutable | OwnershipKind::Owned
                                     )
-                            });
+                                });
                             if mutates {
                                 self.errors.push(SemanticError::receiver_readonly_call(
                                     self.in_method,

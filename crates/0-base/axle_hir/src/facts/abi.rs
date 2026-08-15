@@ -29,6 +29,9 @@ pub enum SelfAbiKind {
     None,
     /// `self` is a pointer to the instance — the ordinary method shape.
     Pointer,
+    /// `self` is the receiver itself, passed by value: a primitive `impl Self`
+    /// method, whose receiver is an `i64` / `f64` / … rather than an address.
+    Value,
     /// `self` is the integer registry index of a stdlib handle-class instance.
     /// The native side takes the integer; there is no pointer anywhere.
     HandleIndex,
@@ -47,7 +50,10 @@ impl SelfAbiKind {
     pub fn stripped_leading_params(self) -> usize {
         match self {
             SelfAbiKind::SynthesizedNotPassed => 1,
-            SelfAbiKind::None | SelfAbiKind::Pointer | SelfAbiKind::HandleIndex => 0,
+            SelfAbiKind::None
+            | SelfAbiKind::Pointer
+            | SelfAbiKind::Value
+            | SelfAbiKind::HandleIndex => 0,
         }
     }
 }

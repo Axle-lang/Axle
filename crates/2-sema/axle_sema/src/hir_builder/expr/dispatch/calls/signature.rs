@@ -8,46 +8,36 @@ use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator};
 
-/// Fixed signature table for non-variadic builtins. Variadic ones
-/// (`print`, `println`) are accepted with any arg count/type here.
+/// Check a builtin call against the arity its own table entry declares.
+///
+/// [`axle_hir::builtins::arity_for`] and not the builtin's *name*: `BUILTINS`
+/// is where a builtin's shape is stated, and its header says every lookup —
+/// name, id, return type, arity — derives from that one table so the pieces
+/// cannot drift apart. Re-deriving the arity by translating the id back into a
+/// name and comparing two string literals left every builtin outside those two
+/// literals unchecked, and would have left every builtin added later unchecked
+/// too.
 pub(super) fn check_builtin_signature(
     ctx: &mut LowerCtx,
     id: axle_hir::BuiltinId,
     args: &[HirExpr],
     span: Span,
 ) {
-    use axle_hir::builtins::name_for;
-    let name = match name_for(id) {
-        Some(n) => n,
-        None => return,
-    };
-    // Only the typed-variadic `__print` / `__println` builtins need a
-    // bespoke arity / type check here — every other prelude entry
-    // (`exit`, `sleep`, `now`, …) reaches dispatch through the
-    // standard free-function path with a real stdlib signature.
-    //
-    // Format: (name, expected_params, variadic).
-    let sig: (&[HirType], bool) = match name {
-        "__print" | "__println" => (&[], true),
-        _ => return,
-    };
-    let (params, variadic) = sig;
-    if !variadic && params.len() != args.len() {
-        ctx.err(SemanticError::wrong_argument_count(
-            params.len(),
-            args.len(),
-            span,
-        ));
+    use axle_hir::builtins::Arity;
+    // An id past the table is not this check's business — resolution never
+    // produced one, and inventing a diagnostic for it would report the
+    // compiler's own bug as the user's.
+    let Some(arity) = axle_hir::builtins::arity_for(id) else {
         return;
-    }
-    for (arg, pty) in args.iter().zip(params.iter()) {
-        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            let exp = ctx.pretty_type(pty);
-            let got = ctx.pretty_type(&arg.ty);
-            ctx.err(SemanticError::builtin_arg_type_mismatch(
-                name, &exp, &got, arg.span,
-            ));
-        }
+    };
+    let got = args.len();
+    let shortfall = match arity {
+        Arity::Exact(n) if got != n as usize => Some(n as usize),
+        Arity::AtLeast(n) if got < n as usize => Some(n as usize),
+        Arity::Exact(_) | Arity::AtLeast(_) | Arity::Variadic => None,
+    };
+    if let Some(expected) = shortfall {
+        ctx.err(SemanticError::wrong_argument_count(expected, got, span));
     }
 }
 

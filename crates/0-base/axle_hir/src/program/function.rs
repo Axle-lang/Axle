@@ -572,6 +572,48 @@ impl HirFunction {
         }
     }
 
+    /// The parameter that carries the implicit receiver, if this function has
+    /// one.
+    ///
+    /// **The single point that answers "which parameter is `self`".** Both
+    /// facts it reads are *declared* by the pass that gave the function its
+    /// receiver, at the moment it did so — neither is recovered from a
+    /// spelling. Comparing `p.name` against `"self"` reads instead a string
+    /// chosen for the reader, and a rename of that convention would silently
+    /// turn every receiver into an ordinary parameter — which is how a
+    /// `nocapture` / `readonly` gets stamped on a receiver written through.
+    ///
+    /// Two facts rather than one because the two producers stamp different
+    /// ones, and neither is complete alone:
+    ///
+    /// * [`HirFunctionKind::self_param`] — the AST→HIR builder names the
+    ///   receiver's [`ParamId`] on the kind of every method, constructor and
+    ///   destructor it lowers.
+    /// * [`Self::self_abi`] — the shape the receiver crosses the ABI in, which
+    ///   the two producers that leave the kind `Free` state instead: a stdlib
+    ///   method synthesised from metadata (call-site dispatch reads the `Free`
+    ///   kind to decide whether to inject a receiver) and a trait-default or
+    ///   primitive `impl Self` body. Anything other than
+    ///   [`SelfAbiKind::None`] is a receiver, and it is always `params[0]`.
+    ///
+    /// A function with neither has no receiver: a free function, or a
+    /// `static fn`, whose first parameter is an ordinary argument.
+    pub fn receiver_param(&self) -> Option<ParamId> {
+        if let Some(id) = self.kind.self_param() {
+            return Some(id);
+        }
+        if self.self_abi == crate::facts::SelfAbiKind::None {
+            return None;
+        }
+        self.params.first().map(|p| p.id)
+    }
+
+    /// Whether `id` names this function's implicit receiver. See
+    /// [`Self::receiver_param`].
+    pub fn is_receiver(&self, id: ParamId) -> bool {
+        self.receiver_param() == Some(id)
+    }
+
     /// `true` when this is a `__`-private member: its stamped
     /// [`Self::visibility`] is [`Visibility::Private`]. The language's privacy
     /// convention — a `__`-prefixed method is rejected at any call site outside

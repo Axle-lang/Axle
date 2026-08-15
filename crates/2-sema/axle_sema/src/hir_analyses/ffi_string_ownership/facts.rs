@@ -7,7 +7,6 @@
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use crate::hir_shared::param_capture::captured_params_with;
 use crate::hir_shared::string_facts::OwnedStringProducers;
-use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::{HirCallTarget, HirProgram};
 use std::collections::HashSet;
 
@@ -245,11 +244,7 @@ fn non_retaining_params(
             if f.is_native || f.is_async || f.async_frame.is_some() {
                 return Vec::new();
             }
-            let self_id = f
-                .params
-                .first()
-                .filter(|p| p.name == SELF_PARAM_NAME)
-                .map(|p| p.id.0);
+            let self_id = f.receiver_param().map(|id| id.0);
             let captured = captured_params_with(&f.body, self_id, &borrows_for_the_call);
             f.params
                 .iter()

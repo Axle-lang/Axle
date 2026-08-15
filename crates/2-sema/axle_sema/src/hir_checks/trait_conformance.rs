@@ -15,7 +15,6 @@
 //!   return type do not match the contract.
 //!
 use crate::error::SemanticError;
-use axle_hir::naming::LLVM_SEP;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
@@ -103,20 +102,19 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 }
 
 /// Whether `class_id` was synthesised from stdlib metadata rather than
-/// declared in this compilation unit. Such a class carries at least one
-/// `native` method whose name is the FFI-mangled link symbol (no
-/// [`LLVM_SEP`]); a user/local class declares dotted `Class.method`
-/// bodies and never a native-mangled one.
+/// declared in this compilation unit — read off
+/// [`ClassOrigin`](axle_hir::ClassOrigin), which the synthesising pass stamps
+/// at the moment it creates the class.
+///
+/// It used to be inferred from a method name: a `native` method whose name
+/// carried no `.` was taken as evidence of the FFI mangling. That premise is
+/// gone — a synthesised stdlib method now keeps its source name and puts the
+/// FFI symbol in `link_name` — so the inference reads a fact about the past.
 fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
-    let (HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. }) =
-        program.type_def(class_id)
-    else {
-        return false;
-    };
-    methods.iter().any(|&fid| {
-        let f = program.function(fid);
-        f.is_native && !f.name.contains(LLVM_SEP)
-    })
+    program
+        .type_def(class_id)
+        .class_facts()
+        .is_some_and(|f| f.origin.is_stdlib_synthesized())
 }
 
 /// Check that concrete type `type_id` (a class, struct, or enum) provides a

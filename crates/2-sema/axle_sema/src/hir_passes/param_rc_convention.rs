@@ -49,7 +49,6 @@
 
 use crate::hir_shared::param_capture::captured_params;
 use axle_common::OwnershipKind;
-use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention};
 use std::collections::HashMap;
@@ -70,11 +69,7 @@ pub fn run(program: &mut HirProgram) {
         if f.is_native || f.is_async || f.async_frame.is_some() || f.carried_body {
             continue;
         }
-        let self_id = f
-            .params
-            .first()
-            .filter(|p| p.name == SELF_PARAM_NAME)
-            .map(|p| p.id.0);
+        let self_id = f.receiver_param().map(|id| id.0);
         let captured = captured_params(&f.body, self_id);
         let fid = f.id.0;
         for (i, p) in f.params.iter_mut().enumerate() {
