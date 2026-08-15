@@ -135,3 +135,64 @@ need, so the "before" binary has no counters to read.
 string buffer is not an owned child of anything, and the four benches that
 allocate in the millions allocate *strings*. The two results are additive
 because they target different halves of the same measurement.
+
+## Where the next lever is, and where it is not
+
+Three candidates were measured rather than argued. Two do not earn their cost;
+the numbers are here so the next reader does not re-derive them.
+
+### Counting allocations is not counting time
+
+The recycler above already collapsed a string allocation into a pointer pop, so
+*removing* one of those allocations now saves a pop and a `memcpy`, not a
+`malloc`. Measured: **11.5 ns** per clone-and-release of a short string. That
+reframes anything phrased as "N million allocations removed" — the honest unit
+after a recycler lands is milliseconds, not counts.
+
+### `word_freq_topk`, decomposed
+
+`-O3`, best of five, against a variant whose `put` is skipped on an existing key:
+
+| | ms |
+|---|---|
+| whole benchmark | 425 |
+| the 2 800 000 redundant `put`s | 198 |
+| — of which clone + reclaim (removable) | 32 |
+| — of which second hash + probe + key compare | 166 |
+
+The loop is `getOrDefault(w, 0)` then `put(w, c + 1)`: the idiomatic counter,
+and it hashes and probes the same key **twice**. That second probe is 39 % of
+the benchmark and no allocator work touches it.
+
+- **Eliding the container's key copy on an overwrite** — a `ContainerMove`
+  variant plus a callee-side clone on the insert path — buys the 32 ms line,
+  **7.5 %**. `container_acquire`'s own module doc records two prior attempts at
+  callee-side ownership, each of which produced a use-after-free.
+- **Fusing the lookup/update pair into one upsert** buys both lines, **~45 %**,
+  and needs no change to the program. It is an idiom recognition of the kind
+  `realloc_idiom` / `abs_idiom` / `array_idioms` already do, with the usual
+  conditions: a re-evaluable key expression and no intervening mutation.
+
+### Inlining the `Shared<T>` block cache: measured, and declined
+
+`axle_shared_cache_alloc` is an out-of-line call inside an otherwise inlined
+leaf, because a standalone-compiled leaf cannot name a crate-local
+`thread_local!`. Isolated, the difference is real:
+
+| the cache operation alone | ns per alloc+free pair |
+|---|---|
+| out-of-line, TLS resolved per call | 1.55 |
+| inlined, TLS hoistable out of the loop | 0.27 |
+
+On the full Axle pair — allocate, construct, refcount, free — that is 3.7 ns
+today and ~2.4 ns inlined, **−35 % on `Shared<T>` churn**. It is also 0 % here:
+`word_freq_topk` allocates no `Shared<T>` at all.
+
+It is declined on structure, not on the number. Codegen cannot simply hand the
+leaf its globals: `available_externally` means two copies of the leaf exist and
+only one sees them, so codegen would have to emit the *whole* path — including
+the refcount header stores. The header layout would then be written down twice,
+in `shared_obj.rs` and in emitted IR, on the hot allocation path. The arena
+escapes this because what codegen owns there is a **cursor** — a number — while
+Rust keeps the chunks and frees them. There is no equivalent split here: the
+cache's head pointer *is* the ownership.
