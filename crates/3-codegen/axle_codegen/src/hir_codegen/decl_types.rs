@@ -47,9 +47,42 @@ pub(super) fn declare_all<'ctx, 'hir>(
     Ok(())
 }
 
+/// Reorder a type's field types into the slots sema assigned them.
+///
+/// The permutation is `logical -> slot`, so each type is *placed at* its slot
+/// rather than read from it — inverting it here rather than in sema keeps the
+/// table in the direction every reader wants, since `phys_field_index` answers
+/// "where did field N go" and nothing asks "what lives in slot N".
+///
+/// A type sema declined to permute has no entry and comes back untouched: the
+/// identity is the default at every step of this feature, so a packing that
+/// does not happen costs density and nothing else.
+fn permute<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    id: TypeId,
+    tys: Vec<BasicTypeEnum<'ctx>>,
+) -> Vec<BasicTypeEnum<'ctx>> {
+    let Some(slots) = read::class::field_slots(cg, id) else {
+        return tys;
+    };
+    if slots.len() != tys.len() {
+        // A permutation that does not describe this field list is not a layout
+        // this can honour. Falling back to declaration order is the one choice
+        // that is still *a* consistent layout — and `phys_field_index` reads
+        // the same table, so it would disagree; the mismatch is unreachable
+        // (one pass writes both) and this is the inert way to say so.
+        return tys;
+    }
+    let mut placed = tys.clone();
+    for (logical, ty) in tys.into_iter().enumerate() {
+        placed[slots[logical] as usize] = ty;
+    }
+    placed
+}
+
 /// LLVM field types for a type def's body, or `None` when the type is
-/// left opaque (traits). Field order is preserved so
-/// `HirFieldExpr.index` stays a 0-based user-visible offset.
+/// left opaque (traits). Field order follows the slots sema assigned; the
+/// user-visible index is translated by `phys_field_index` at every access.
 ///
 /// Per variant: `Class` carries the hidden `__type_id : i32` RTTI slot —
 /// **leading** (index 0) for a normal class so its tag is readable through
@@ -66,10 +99,12 @@ fn body_field_types<'ctx>(
     def: &HirTypeDef,
 ) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
     let body = match def {
-        HirTypeDef::Struct { fields, .. } => map_field_types(cg, fields)?,
+        HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, fields)?),
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
             let tag = cg.context.i32_type().as_basic_type_enum();
-            let mut tys = map_field_types(cg, fields)?;
+            // Permuted before the tag is placed, so the header stays outside
+            // the packing — `phys_field_index` composes the two the same way.
+            let mut tys = permute(cg, id, map_field_types(cg, fields)?);
             if cg.class_has_rtti_header(id) {
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.

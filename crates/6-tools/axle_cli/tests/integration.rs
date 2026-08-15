@@ -73,6 +73,9 @@ mod tbaa_o3;
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
 
+#[path = "integration/field_packing_ir.rs"]
+mod field_packing_ir;
+
 #[path = "integration/bool_store_width_ir.rs"]
 mod bool_store_width_ir;
 

@@ -34,6 +34,7 @@ pub struct AnalysesRun {
     pub trait_dispatch_rows: bool,
     pub trait_impl_closure: bool,
     pub rtti_layout: bool,
+    pub field_layout: bool,
     pub shared_weak_usage: bool,
     pub template_body: bool,
     pub intrinsic_lowering: bool,

@@ -118,6 +118,38 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
+## Field order is a stamped decision, not the declaration
+
+A type's fields are emitted in the order **sema assigned**, not the order they
+were written. `hir_analyses::field_layout` packs each type by descending
+alignment and records the permutation in `HirProgram::field_slots`; codegen
+reads it and emits the body in slot order.
+
+```text
+struct M { a : i8; b : i64; c : i8; }
+  as declared   { i8, i64, i8 }   24 bytes, 14 of them padding
+  as emitted    { i64, i8, i8 }   16 bytes
+```
+
+Three properties hold this together:
+
+- **One translation point.** `HirFieldExpr.index` still counts in declaration
+  order everywhere — sema, the synthesised destructor, the stdlib metadata.
+  `ProgramCodegen::phys_field_index` is the single place it becomes a slot, and
+  it composes two independent displacements: sema's permutation among the user
+  fields, then the `__type_id` header in front of all of them. Reading a header
+  count off `phys_field_index(ty, 0)` was correct only while the map was a
+  shift; `class_header_slots` answers it as a fact instead.
+- **Absent means identity.** A type sema declined to permute has no entry, and
+  no entry *is* declaration order — so an un-run analysis, or an excluded type,
+  lays out exactly as before. A layout optimisation degrades to no optimisation,
+  never to a wrong offset.
+- **What is excluded, and why.** Stdlib types (layout frozen in the embedded
+  `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
+  throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
+  ABI), and `async fn` frames (an ABI shared with the coroutine runtime, which
+  resumes a frame it did not lay out).
+
 ## Caching
 
 `HashMap<HirType, BasicTypeEnum>` cache to avoid re-walking complex types.

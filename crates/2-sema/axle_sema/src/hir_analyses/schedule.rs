@@ -368,6 +368,16 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             requires = &["trait_impl_closure"],
             flips = rtti_layout
         ),
+        // Per-type field permutation, packing by descending alignment. Reads
+        // only the type table, which is final by here; stores the permutation
+        // as a side table whose absent entry *is* the identity, so an un-run
+        // pass lays every type out exactly as declared.
+        analysis!(
+            "field_layout",
+            field_layout::run,
+            requires = &["rtti_layout"],
+            flips = field_layout
+        ),
         // Whole-program "creates no `Weak<T>`" proof — lets the last-strong
         // drop skip the atomic weak decrement. Reads only HIR shape (bodies +
         // types), so it has no analysis dependency.
@@ -528,6 +538,7 @@ mod tests {
         "trait_box_synth",
         "trait_impl_closure",
         "rtti_layout",
+        "field_layout",
         "shared_weak_usage",
         "loop_bounds_hoist",
         "intrinsic_lowering",

@@ -53,10 +53,11 @@ fn physical_field_descs(
         // this origin; opt them out of path-aware TBAA.
         _ => return None,
     };
-    // `phys_field_index(origin, 0)` is the number of leading header
-    // slots (1 for a normal class's `__type_id`, 0 otherwise) — reused
-    // here so the header offset is never hard-coded.
-    let header_slots = cg.phys_field_index(origin, 0);
+    // The number of leading header slots (1 for a normal class's
+    // `__type_id`, 0 otherwise), read as a fact so the offset is never
+    // hard-coded — and never re-derived from `phys_field_index(origin, 0)`,
+    // which stopped meaning this the moment sema could permute the fields.
+    let header_slots = cg.class_header_slots(origin);
     // A class def (Class / Exception) that carries no leading header is
     // a throwable: its `__type_id` tag trails the user fields.
     let is_class_def = matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. });

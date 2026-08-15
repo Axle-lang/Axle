@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// Every field of a mixed-alignment type, written and read back.
+//
+// `hir_analyses::field_layout` lays these out by descending alignment rather
+// than in declaration order, so `Mixed`'s `wide` moves ahead of `first` and
+// `Boxed`'s two pointers move ahead of its bytes. The permutation is supposed
+// to be invisible: `HirFieldExpr.index` still counts in declaration order and
+// codegen translates it at the single point that addresses a field.
+//
+// Invisible is exactly what nothing else in the corpus would notice, which is
+// why this sample reads back *every* field and gives each a distinct value. A
+// permutation applied to the layout but not to an access — or applied twice —
+// swaps two fields, and a swap is only observable if the values differ and
+// every one of them is checked.
+//
+// The interleaving is deliberate: narrow, wide, narrow, wide. A layout bug that
+// happened to be an identity on a sorted declaration order still shows up here.
+
+struct Mixed {
+    first : i8;
+    wide : i64;
+    second : i8;
+    middle : i32;
+    third : bool;
+}
+
+class Boxed {
+    tag : i8;
+    left : i64;
+    flag : bool;
+    right : i64;
+    small : i32;
+
+    constructor(t : i8, l : i64, f : bool, r : i64, s : i32) {
+        self.tag = t;
+        self.left = l;
+        self.flag = f;
+        self.right = r;
+        self.small = s;
+    }
+}
+
+fn main() : i32 {
+    let m : Mixed = Mixed {
+        first: 1 as i8,
+        wide: 2,
+        second: 3 as i8,
+        middle: 4,
+        third: true,
+    };
+    if (m.first != 1 as i8) { return 1; }
+    if (m.wide != 2) { return 2; }
+    if (m.second != 3 as i8) { return 3; }
+    if (m.middle != 4) { return 4; }
+    if (!m.third) { return 5; }
+
+    let b : Boxed = new Boxed(11 as i8, 12, true, 13, 14);
+    if (b.tag != 11 as i8) { return 6; }
+    if (b.left != 12) { return 7; }
+    if (!b.flag) { return 8; }
+    if (b.right != 13) { return 9; }
+    if (b.small != 14) { return 10; }
+
+    // A write after construction, through the same translation, on a field the
+    // packing moved: the store and the load must agree on where it went.
+    b.left = 99;
+    b.tag = 21 as i8;
+    if (b.left != 99) { return 11; }
+    if (b.tag != 21 as i8) { return 12; }
+    if (b.right != 13) { return 13; }
+
+    return 0;
+}

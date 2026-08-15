@@ -7,6 +7,43 @@
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{FunctionId, HirTypeDef, RttiLayout, TypeId};
 
+/// The physical slot a field of `id` occupies, given its declaration index.
+///
+/// Sema packs a type by descending alignment (`hir_analyses::field_layout`)
+/// and records the permutation; a type it left alone has no entry, and an
+/// absent entry *is* the identity — so a program compiled before that analysis
+/// existed, or one whose type it declined to permute, is laid out exactly as
+/// declared. An out-of-range index falls back to itself for the same reason:
+/// this reads a layout decision, and a layout decision that cannot be found is
+/// the one that was always there.
+pub(in crate::hir_codegen) fn field_slot(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+    logical: u32,
+) -> u32 {
+    cg.hir
+        .field_slots
+        .get(&id)
+        .and_then(|slots| slots.get(logical as usize).copied())
+        .unwrap_or(logical)
+}
+
+/// The whole permutation for `id`, in declaration order, or `None` when sema
+/// laid the type out as written.
+///
+/// The slot-per-field reader ([`field_slot`]) answers where one field went,
+/// which is what every access needs; this answers where they *all* went, which
+/// is what the one site that emits the struct body needs. Two readers for the
+/// same stamp rather than one, because a caller that had to rebuild the vector
+/// from repeated single lookups would be recomputing a fact sema already
+/// stated in that shape.
+pub(in crate::hir_codegen) fn field_slots<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir [u32]> {
+    cg.hir.field_slots.get(&id).map(|slots| slots.as_slice())
+}
+
 /// Whether `id` names a stdlib **handle** class: an instance is the `i64`
 /// registry index the native side consumes, never a struct pointer. The single
 /// answer to the question, so every consumer routes through one lookup.

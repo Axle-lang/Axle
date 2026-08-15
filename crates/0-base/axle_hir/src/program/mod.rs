@@ -492,6 +492,27 @@ pub struct HirProgram {
     /// `ProgramCodegen::class_has_rtti_header`.
     pub tagless_classes: std::collections::HashSet<TypeId>,
 
+    /// Physical slot of each field, by declaration index, for every type whose
+    /// fields are laid out in an order other than the one they were written in.
+    ///
+    /// `field_slots[&ty][logical]` is the position that field occupies in the
+    /// emitted struct body. Packing a type by descending alignment removes the
+    /// padding declaration order leaves behind — a `{ i8, i64, i8 }` written as
+    /// such costs 24 bytes, of which 14 are padding, and 16 when packed.
+    ///
+    /// A **side table keyed by type, not a field on `HirField`**, for the same
+    /// reason [`Self::tagless_classes`] is a set: the default — an absent entry
+    /// — is the identity permutation, so an un-run analysis lays every type out
+    /// exactly as it did before. A layout optimisation must degrade to *no*
+    /// optimisation, never to a wrong offset.
+    ///
+    /// A type present here is one sema decided to permute; a type absent from
+    /// it is not "unanalysed" but "laid out as declared", and the two are the
+    /// same thing to every reader. Sole writer: `hir_analyses::field_layout`;
+    /// read only through `ProgramCodegen::phys_field_index`, the single
+    /// translation point between a source field index and an LLVM slot.
+    pub field_slots: std::collections::HashMap<TypeId, Vec<u32>>,
+
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
     /// also returned for any absent key) when the type has no
