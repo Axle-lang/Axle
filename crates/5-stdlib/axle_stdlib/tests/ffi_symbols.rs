@@ -379,7 +379,16 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      own ignorance. Two bytes appended inside the positionally-encoded
     //      `HirExprKind`, so a v29 blob is read one position out from that point
     //      on — the same failure v29 rejected v28 for.
-    const PINNED_SCHEMA_VERSION: u32 = 30;
+    // v31: `upsert_role` added to `HirFunction` — the part a method declared it
+    //      plays in its container's lookup-then-update, from `@upsert("…")`.
+    //      `hir_passes::upsert_idiom` reads roles, never method names, so the
+    //      declaration is the only thing that reaches it — and a generic stdlib
+    //      container ships its methods as `generic_body`, a whole serialised
+    //      `HirFunction`. `#[serde(default)]`, so a v30 blob would decode, but
+    //      `HirFunction` is positional like everything else here and would be
+    //      read one field out from that point on. Rejecting it is the cheaper
+    //      failure, for the same reason every version above was bumped.
+    const PINNED_SCHEMA_VERSION: u32 = 31;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

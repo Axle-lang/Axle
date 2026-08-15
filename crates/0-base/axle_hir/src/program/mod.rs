@@ -34,7 +34,8 @@ pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
 pub use binding::{
-    ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
+    SlotClass, UpsertRole,
 };
 pub use class_facts::ClassFacts;
 pub use class_invariant::{HirClassInvariant, HirFieldTerm};
@@ -132,6 +133,7 @@ pub struct HirProgram {
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
+
     /// Stdlib methods whose declared `string` result carries **no ownership
     /// proof**: the metadata says the method has an Axle body (not an
     /// `#[axle_native]` shim), and that body is compiled into

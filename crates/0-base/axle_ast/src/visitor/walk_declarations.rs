@@ -300,6 +300,7 @@ mod tests {
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: Vec::new(),
         }
     }
 

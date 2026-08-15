@@ -17,6 +17,7 @@
 //! Each `convert_*` boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
+use super::declared::Declared;
 use super::lower_param::lower_param;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -89,12 +90,8 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// verbatim, enabling direct libc / libm bindings without a Rust
     /// wrapper.
     link_name: Option<String>,
-    /// Floating-point contraction mode from a `@fast` / `@strict`
-    /// annotation. Defaults to `Contract` (fma fusion, nothing else);
-    /// `@fast` opts the whole function into `reassoc`/`nnan`/… and
-    /// `@strict` pins strict IEEE-754. Read by codegen's fast-math
-    /// flag stampers.
-    fp_mode: axle_hir::FpMode,
+    /// What the declaration's annotations decided — see [`Declared`].
+    declared: Declared,
     /// Generic type-parameter names for a generic free function. Non-empty
     /// marks the abstract template (skipped by codegen, instantiated per call).
     type_params: Vec<String>,
@@ -130,11 +127,7 @@ impl<'a> HirFunctionBuilder<'a> {
             pin_class: None,
             kind_template: KindTemplate::Free,
             link_name: None,
-            // The builder's own default; the real value is threaded in via
-            // `.fp_mode()`. Spelled `Contract` (not `::default()`) so the
-            // HirFunction-literal watchdog doesn't false-positive on this
-            // builder-struct field, which shares the name.
-            fp_mode: axle_hir::FpMode::Contract,
+            declared: Declared::default(),
             type_params: Vec::new(),
         }
     }
@@ -155,10 +148,9 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// Stamp the FP contraction mode from a `@fast` / `@strict`
-    /// annotation. Codegen reads it to attach LLVM fast-math flags.
-    pub(in super::super) fn fp_mode(mut self, fp_mode: axle_hir::FpMode) -> Self {
-        self.fp_mode = fp_mode;
+    /// Stamp what the declaration's annotations decided. See [`Declared`].
+    pub(in super::super) fn declared(mut self, declared: Declared) -> Self {
+        self.declared = declared;
         self
     }
 
@@ -255,7 +247,7 @@ impl<'a> HirFunctionBuilder<'a> {
             pin_class,
             kind_template,
             link_name,
-            fp_mode,
+            declared,
             type_params,
         } = self;
 
@@ -436,7 +428,8 @@ impl<'a> HirFunctionBuilder<'a> {
             span,
             self_abi,
             link_name,
-            fp_mode,
+            fp_mode: declared.fp_mode,
+            upsert_role: declared.upsert_role,
             type_params,
             ..Default::default()
         }

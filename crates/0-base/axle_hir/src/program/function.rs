@@ -6,6 +6,7 @@
 use super::accessor::HirAccessor;
 use super::binding;
 use super::binding::HirParameter;
+use super::binding::UpsertRole;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
 use crate::stdlib_metadata::Visibility;
@@ -449,6 +450,14 @@ pub struct HirFunction {
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.
     pub link_name: Option<String>,
+    /// The part this method plays in its container's lookup-then-update, as
+    /// its author declared it with `@upsert("…")` — see [`UpsertRole`].
+    ///
+    /// `None` for every function that declared nothing, which is nearly all of
+    /// them, and `None` is what makes `hir_passes::upsert_idiom` leave a
+    /// container alone. The compiler never infers a role from a method's name.
+    #[serde(default)]
+    pub upsert_role: Option<UpsertRole>,
     /// `Some(kind)` when this is a faithful libm `native fn` whose
     /// `@link_name` maps 1:1 to an `@llvm.<op>.f64` intrinsic
     /// (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`). Codegen's

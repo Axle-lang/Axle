@@ -16,6 +16,7 @@ fn test_declaration_function() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
 
     let decl = Declaration::new(

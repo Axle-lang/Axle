@@ -211,6 +211,17 @@ impl<'a> SemaPipeline<'a> {
             prof,
             analysis::returns_owned_string::compute,
         );
+        // Fuse `let v = m.getOrDefault(k, d); m.put(k, f(v));` into one probe.
+        // Must precede `container-acquire`: that pass is what inserts the key
+        // copy at the `put` site, and running first means the `put` it sees is
+        // already the one inside the miss arm — so the copy lands on the insert
+        // path without this pass having to move anything.
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "upsert-idiom",
+            prof,
+            transforms::upsert_idiom::run,
+        );
         // Decide, at each container-mutator call site, whether the `string`
         // argument's buffer can be handed over or must be copied. Must precede
         // `materialize-temps`: that pass binds nested temporaries to names, and

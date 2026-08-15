@@ -80,6 +80,7 @@ impl Parser {
             is_inline: header.is_inline,
             is_static: header.is_static,
             generic_params: header.generic_params,
+            annotations: Vec::new(),
         }))
     }
 

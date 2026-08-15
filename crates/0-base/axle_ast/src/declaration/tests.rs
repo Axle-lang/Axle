@@ -17,6 +17,7 @@ fn test_declaration_creation() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),
@@ -84,6 +85,7 @@ fn test_function_decl() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
     assert_eq!(func.name, "add");
     assert_eq!(func.params.len(), 2);

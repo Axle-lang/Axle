@@ -45,6 +45,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │      (which chains escape::promote_arena_allocations)      │
 │    Plus, run directly by orchestrate::run before checks:   │
 │    returns_owned_string::compute  (string-return ownership)│
+│    upsert_idiom::run        (fuse a container's lookup +   │
+│                              insert on one key into one    │
+│                              probe — before the clone      │
+│                              exists, so it need not move)  │
 │    container_acquire::run   (clone a container element's   │
 │                              string arg where its source   │
 │                              survives — before the hoist   │
@@ -133,7 +137,20 @@ calls) and `ffi_string_ownership::compute` (before async lowering rewrites
 `let x = <native call>` into a frame-field store). Both still flip their
 `analyses_run` bit so `assert_analyses_ran` holds.
 
-One **transform** runs there for the same reason. `container_acquire::run` wraps a
+Two **transforms** run there for the same reason.
+
+`upsert_idiom::run` fuses a lookup followed by an insert on the same container
+and the same key into a single probe plus a hit/miss branch. It reads which of a
+container's methods play which part from the `@upsert("…")` roles their author
+declared (`HirFunction::upsert_role`, `UpsertRole`) — never from a method name,
+so a container defined in user code earns the fusion on the same terms the
+stdlib's `HashMap` does. It runs **before** `container_acquire` so the key clone
+does not exist yet: `container_acquire` then sees the insert already sitting in
+the miss arm and puts the clone there, on the branch that keeps it. Running after
+instead would mean finding the clone, moving it into a branch, and keeping its
+release in step.
+
+`container_acquire::run` wraps a
 container mutator's `string` argument in `__string_clone` wherever the argument's
 source survives the call, and hands a producer's buffer over bare. It reads
 `returns_owned_string`'s verdict, so it follows it; and it must precede

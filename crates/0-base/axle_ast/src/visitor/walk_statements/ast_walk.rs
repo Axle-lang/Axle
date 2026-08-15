@@ -776,6 +776,7 @@ mod tests {
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: Vec::new(),
         };
         let decl = Declaration::new(
             DeclarationKind::Function(inner_func),
@@ -1026,6 +1027,7 @@ mod tests {
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: Vec::new(),
         };
         let decl = Declaration::new(
             DeclarationKind::Function(func),

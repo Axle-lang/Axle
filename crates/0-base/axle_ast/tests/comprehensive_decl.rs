@@ -18,6 +18,7 @@ fn test_decl_function_simple() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),
@@ -57,6 +58,7 @@ fn test_decl_function_with_params() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),

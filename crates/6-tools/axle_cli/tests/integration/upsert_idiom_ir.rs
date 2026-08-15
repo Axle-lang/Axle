@@ -1,0 +1,102 @@
+//! The fused lookup-then-update, counted on the emitted HIR.
+//!
+//! `tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle`
+//! checks that the fusion is *invisible* — every count it produces is asserted.
+//! That is the correctness half, and it is the half that would still pass if the
+//! fusion never happened: the program computes the same numbers either way.
+//!
+//! So the effect is asserted here, where it is visible. Counting is the point.
+//! "A probe exists somewhere" passes on a build that fused nothing and on one
+//! that fused a shape it should have refused; the sample is written so the
+//! expected count is exact — two pairs may fuse, six may not.
+
+use super::support::{emit_hir, workspace_root};
+
+/// The corpus sample this counts. Its two fusable pairs and its six refusals
+/// are the same file, so the assertions below are a difference rather than a
+/// claim.
+const SAMPLE: &str = "tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle";
+
+/// The lowered HIR of `main` — the only function the sample's pairs live in.
+fn main_hir() -> String {
+    let hir = emit_hir(&workspace_root().join(SAMPLE)).expect("emit hir");
+    let start = hir
+        .find(": main {")
+        .unwrap_or_else(|| panic!("no `main` in the emitted HIR:\n{hir}"));
+    let rest = &hir[start..];
+    let end = rest.find("\n    },").unwrap_or(rest.len());
+    rest[..end].to_string()
+}
+
+/// Three pairs fuse, and only three. A fourth would mean a gate stopped
+/// refusing — which the sample's own return codes would not catch, because a
+/// wrongly-fused refusal case computes the same answer right up until the shape
+/// it protects against actually occurs.
+///
+/// One of the three straddles an inert `if`, so the count also stands against
+/// the opposite failure: a pass that only paired adjacent statements would find
+/// two and miss the shape it was written for.
+#[test]
+fn test_upsert_fuses_exactly_the_eligible_pairs() {
+    let hir = main_hir();
+    let probes = hir.matches("let __slot").count();
+    assert_eq!(
+        probes, 3,
+        "expected one probe per eligible pair and none for the five refused shapes — got {probes} in:\n{hir}"
+    );
+}
+
+/// The user-declared container fuses too. This is the whole mechanism: `Tally`
+/// spells none of its methods the way the stdlib does, and the compiler reads
+/// only the `@upsert` roles it declared. An implementation that recognised the
+/// pair by name would leave this one alone and still pass the test above.
+#[test]
+fn test_upsert_fuses_a_container_declared_in_user_code() {
+    let hir = main_hir();
+    assert!(
+        hir.lines()
+            .any(|l| l.contains("let __slot") && l.contains("Tally::")),
+        "the probe of the user-declared container must be emitted — got:\n{hir}"
+    );
+}
+
+/// The key copy lands on the insert path only.
+///
+/// It is `container_acquire` that inserts it, not this pass — but only because
+/// this pass runs first and hands it a `put` already sitting inside the miss
+/// arm. Asserted here because that ordering is the reason the fusion is worth
+/// anything on a `HashMap<string, V>`: a copy per iteration would cost more than
+/// the probe it saves.
+#[test]
+fn test_upsert_leaves_the_key_copy_on_the_miss_path() {
+    let hir = main_hir();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let lines: Vec<&str> = hir.lines().collect();
+
+    // The fused counting loop, found by the probe binding this pass mints. Only
+    // its clones are the claim: the sample's six refused pairs keep their own
+    // unconditional copies, correctly, and counting those would fail whatever
+    // the fusion did.
+    let probe = lines
+        .iter()
+        .position(|l| l.contains("let __slot") && l.contains("HashMap"))
+        .unwrap_or_else(|| panic!("no fused stdlib pair in:\n{hir}"));
+    let body_indent = indent(lines[probe]);
+    let end = lines[probe..]
+        .iter()
+        .position(|l| !l.trim().is_empty() && indent(l) < body_indent)
+        .map_or(lines.len(), |off| probe + off);
+
+    let clones: Vec<&&str> = lines[probe..end]
+        .iter()
+        .filter(|l| l.contains("__strtmp"))
+        .collect();
+    assert!(
+        !clones.is_empty(),
+        "the `string` key must still be copied when it is inserted — got:\n{hir}"
+    );
+    assert!(
+        clones.iter().all(|l| indent(l) > body_indent),
+        "the key copy must sit inside the miss arm, not on the path every iteration takes — got:\n{hir}"
+    );
+}

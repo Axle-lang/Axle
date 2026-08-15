@@ -36,7 +36,7 @@ reintroduces references the rename never saw. Two notes on reading the result:
 
 | Bench | allocs | bytes | frees | reallocs | mean | dominant band |
 |---|---|---|---|---|---|---|
-| word_freq_topk | 3 000 030 | 53 477 054 | 3 200 030 | 0 | 17 | **8 = 3 000 000** |
+| word_freq_topk | 150 030 | 13 718 124 | 350 030 | 0 | 91 | **8 = 150 000** |
 | hashmap_string_owned | 500 034 | 46 298 362 | 1 000 034 | 0 | 92 | **8 = 500 000** |
 | hashmap_string | 500 028 | 16 992 567 | 700 028 | 0 | 33 | **8 = 500 000** |
 | hashmap_mixed | 74 354 | 746 808 752 | 74 354 | 0 | 10 043 | 256/1024/4096 = 14 400 each |
@@ -63,9 +63,13 @@ tens of megabytes. Their buffers are large, few, and long-lived: the geometric
 growth of a collection, one buffer per phase. There is no allocation problem
 there and no recycler would find one — `nucleotides` moves 136 MB in two calls.
 
-Four benches allocate in the millions, and they have one shape in common: a
+Three benches allocate in the millions, and they have one shape in common: a
 tiny block, in the 8..32-byte band, taken and released per element.
-`word_freq_topk` takes three million of them at a mean of 17 bytes.
+
+`word_freq_topk` takes 150 030 — one per *distinct* key rather than one per
+update, because the copy a container makes of a key it stores is emitted on the
+insert branch only, and `hir_passes::upsert_idiom` is what puts an insert branch
+there. The full A/B is under "Result — the fused upsert" below.
 
 **The growth idiom is already handled.** `arraylist_intensive` performs 18
 reallocs for 19 allocations, and `strmap_intensive` 20 000 for 40 049: sema's
@@ -168,10 +172,28 @@ the benchmark and no allocator work touches it.
   variant plus a callee-side clone on the insert path — buys the 32 ms line,
   **7.5 %**. `container_acquire`'s own module doc records two prior attempts at
   callee-side ownership, each of which produced a use-after-free.
-- **Fusing the lookup/update pair into one upsert** buys both lines, **~45 %**,
-  and needs no change to the program. It is an idiom recognition of the kind
-  `realloc_idiom` / `abs_idiom` / `array_idioms` already do, with the usual
-  conditions: a re-evaluable key expression and no intervening mutation.
+- **Fusing the lookup/update pair into one upsert** buys both lines, and needs
+  no change to the program. Landed as `hir_passes::upsert_idiom`; measured
+  below.
+
+### Result — the fused upsert
+
+`-O3`, best of five, three paired rounds. The A/B withholds the five
+`@upsert` annotations from `collections/hashmap.axle` and rebuilds, so the two
+compilers differ by five declarations and nothing else:
+
+| | before | after | delta |
+|---|---|---|---|
+| round 1 | 533 ms | 312 ms | −41 % |
+| round 2 | 560 ms | 286 ms | −49 % |
+| round 3 | 460 ms | 286 ms | −38 % |
+| allocations | 3 000 030 | 150 030 | **−95 %** |
+
+Both predicted lines arrive, and the allocation collapse is the larger surprise:
+one copy per *distinct* key instead of one per update, because the pass leaves an
+insert branch for `container_acquire` to put the copy in. The three rounds differ
+more on the "before" side than the "after" — the unfused build spends its extra
+time in the allocator, which is the part that varies with machine state.
 
 ### Inlining the `Shared<T>` block cache: measured, and declined
 

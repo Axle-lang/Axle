@@ -189,7 +189,12 @@ where
 /// premises and must not clear each other. Two bytes appended inside a
 /// positionally-encoded `HirExprKind`, so a v29 blob is read one position out
 /// from that point on and is rejected for the same reason v29 rejected v28.
-pub const CURRENT_SCHEMA_VERSION: u32 = 30;
+/// v31 adds [`crate::HirFunction::upsert_role`], the part a method declared it
+/// plays in its container's lookup-then-update. It rides inside the
+/// `generic_body` a generic stdlib class carries, and `HirFunction` is encoded
+/// positionally like everything else here — so a v30 blob is read one position
+/// out from that field on, and is rejected rather than mis-decoded.
+pub const CURRENT_SCHEMA_VERSION: u32 = 31;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

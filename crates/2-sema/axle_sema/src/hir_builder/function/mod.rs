@@ -22,10 +22,12 @@
 //! builder places a placeholder id in the struct until that happens.
 
 pub(super) mod builder;
+mod declared;
 mod fp_mode;
 pub(super) mod lower_param;
 mod throws;
 mod trait_methods;
+mod upsert_role;
 
 pub(crate) use trait_methods::{
     convert_default_method, convert_default_method_value, convert_impl_self_method,
@@ -117,7 +119,7 @@ pub(crate) fn convert(
                 None
             }
         };
-        let fp_mode = fp_mode::resolve_fp_mode(ctx, annotations, span);
+        let declared = declared::resolve(ctx, annotations, span);
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
@@ -126,7 +128,7 @@ pub(crate) fn convert(
             .native_flag(decl.is_native)
             .inline_flag(decl.is_inline)
             .with_link_name(link_name)
-            .fp_mode(fp_mode)
+            .declared(declared)
             .with_type_params(type_params.clone())
             .build(&decl.body)
     })
@@ -172,6 +174,7 @@ pub(crate) fn convert_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
+    let declared = declared::resolve(ctx, &decl.annotations, span);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -179,6 +182,7 @@ pub(crate) fn convert_method(
         .async_flag(decl.is_async)
         .native_flag(decl.is_native)
         .inline_flag(decl.is_inline)
+        .declared(declared)
         .pin_class(mc.class_type_id);
     let builder = if is_instance {
         builder
@@ -229,6 +233,7 @@ pub(crate) fn convert_struct_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
+    let declared = declared::resolve(ctx, &decl.annotations, span);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -236,6 +241,7 @@ pub(crate) fn convert_struct_method(
         .async_flag(decl.is_async)
         .native_flag(decl.is_native)
         .inline_flag(decl.is_inline)
+        .declared(declared)
         .pin_class(mc.class_type_id);
     let self_ownership = if is_instance {
         decl.params[0].ownership
@@ -415,6 +421,7 @@ mod tests {
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: vec![],
         }
     }
 

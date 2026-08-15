@@ -120,6 +120,7 @@ class HashMap<K, V> {
      * @param key    lookup key; `==` equality decides the target slot
      * @param value  value bound to `key`, overwriting any prior binding
      */
+    @upsert("insert")
     fn put(mut self, key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
         const groupWidth : i64 = 16;
@@ -434,6 +435,7 @@ class HashMap<K, V> {
      * @param key           key to look up; matched by `==`
      * @param defaultValue  value returned unchanged when `key` is absent
      */
+    @upsert("lookup")
     fn getOrDefault(self, key : K, defaultValue : V) : V {
         // The probe below is `__locate`'s, written out a second time rather
         // than delegated, and the duplication is **required** rather than
@@ -499,6 +501,7 @@ class HashMap<K, V> {
      *
      * @param key  key to look up; matched by `==`
      */
+    @upsert("probe")
     fn __locate(self, key : K) : i64 {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         const groupWidth : i64 = 16;
@@ -551,6 +554,25 @@ class HashMap<K, V> {
     }
 
     /**
+     * The value in `slot`, or `defaultValue` when `slot` is `-1`.
+     *
+     * `getOrDefault` expressed against an already-spent probe. It exists so
+     * the rewrite has one call to emit where it would otherwise have to build
+     * a conditional: the branch is written here, in Axle, type-checked and
+     * testable like any other body, rather than assembled by hand as HIR.
+     *
+     * @param slot          a slot `__locate` returned, or `-1`
+     * @param defaultValue  returned unchanged when `slot` is negative
+     */
+    @upsert("slot_read")
+    fn __valueAtOr(self, slot : i64, defaultValue : V) : V {
+        if (slot < 0) {
+            return defaultValue;
+        }
+        return self.values[slot];
+    }
+
+    /**
      * Replace the value in an occupied slot. No probe, no hash, and **no key
      * copy** — the key already in the slot is kept, which is the whole
      * saving over `put` on a key that is already present.
@@ -562,6 +584,7 @@ class HashMap<K, V> {
      * @param slot   a slot `__locate` returned
      * @param value  the value to store
      */
+    @upsert("slot_write")
     fn __setValueAt(mut self, slot : i64, value : V) : void {
         self.values[slot] = value;
     }

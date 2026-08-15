@@ -192,3 +192,6 @@ mod arena_hot_slots_ir;
 
 #[path = "integration/attribution_ir.rs"]
 mod attribution_ir;
+
+#[path = "integration/upsert_idiom_ir.rs"]
+mod upsert_idiom_ir;

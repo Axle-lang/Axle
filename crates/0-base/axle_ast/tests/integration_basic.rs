@@ -14,6 +14,7 @@ fn test_create_simple_program() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
 
     let decl = Declaration::new(
@@ -88,6 +89,7 @@ fn test_create_function_with_parameters() {
         is_inline: false,
         is_static: false,
         generic_params: vec![],
+        annotations: Vec::new(),
     };
 
     assert_eq!(func.params.len(), 2);
