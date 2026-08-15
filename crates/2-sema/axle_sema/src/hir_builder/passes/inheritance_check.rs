@@ -168,6 +168,7 @@ mod tests {
             when_blocks: vec![],
             is_exception,
             is_native: false,
+            annotations: Vec::new(),
         }
     }
 

@@ -72,6 +72,7 @@ impl Parser {
             // field. There is nothing for `native` to add and no spelling to
             // reach this with.
             is_native: false,
+            annotations: Vec::new(),
         }))
     }
 }

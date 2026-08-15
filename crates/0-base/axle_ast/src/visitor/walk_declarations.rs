@@ -297,10 +297,10 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             is_native: false,
+            annotations: Vec::new(),
             is_inline: false,
             is_static: false,
             generic_params: vec![],
-            annotations: Vec::new(),
         }
     }
 
@@ -517,6 +517,7 @@ mod tests {
             when_blocks: vec![],
             is_exception: false,
             is_native: false,
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -562,6 +563,7 @@ mod tests {
             }],
             is_exception: false,
             is_native: false,
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -616,6 +618,7 @@ mod tests {
             when_blocks: vec![],
             is_exception: false,
             is_native: false,
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -642,6 +645,7 @@ mod tests {
             when_blocks: vec![],
             is_exception: false,
             is_native: false,
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);

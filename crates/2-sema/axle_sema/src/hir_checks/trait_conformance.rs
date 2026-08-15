@@ -186,15 +186,18 @@ fn impl_throws_within_contract(
     func: &HirFunction,
     contract: &HirTraitMethod,
 ) -> bool {
-    use crate::hir_checks::exception_check::{is_checked, thrown_name_chain, type_name};
+    use crate::hir_checks::exception_check::{
+        is_checked, thrown_chains, thrown_name_chain, type_name,
+    };
     let contract_names: Vec<String> = contract
         .throws
         .iter()
         .filter_map(|t| type_name(program, t))
         .collect();
     func.throws.iter().all(|thrown| {
+        let (id_chain, _) = thrown_chains(program, thrown);
         let chain = thrown_name_chain(program, thrown);
-        !is_checked(&chain) || contract_names.iter().any(|c| chain.contains(c))
+        !is_checked(program, &id_chain) || contract_names.iter().any(|c| chain.contains(c))
     })
 }
 
@@ -567,6 +570,7 @@ mod tests {
             traits,
             fields: Vec::new(),
             methods,
+            checked: false,
             span: sp(),
         }
     }
@@ -709,15 +713,16 @@ mod tests {
             "Reader",
             vec![contract("read", vec![], HirType::I32)],
         ));
-        // Register a throwable type named `IOException` — a canonical
-        // checked-exception name (`CHECKED_EXCEPTION_NAMES`) so the
-        // throws-check actually engages.
+        // Register a throwable that declares itself checked, so the
+        // throws-check actually engages. The name is the familiar one for the
+        // reader; what makes it checked is the stamp beside it.
         let io_exc_id = p.push_type(HirTypeDef::Exception {
             name: "IOException".into(),
             base: None,
             traits: vec![],
             fields: vec![],
             methods: vec![],
+            checked: true,
             span: sp(),
         });
         assert!(

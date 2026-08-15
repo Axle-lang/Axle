@@ -13,10 +13,10 @@ fn test_declaration_function() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
-        annotations: Vec::new(),
     };
 
     let decl = Declaration::new(
@@ -69,6 +69,7 @@ fn test_declaration_class() {
         when_blocks: vec![],
         is_exception: false,
         is_native: false,
+        annotations: Vec::new(),
     };
 
     let decl = Declaration::new(

@@ -126,6 +126,9 @@ pub(in crate::hir_builder) fn synthesize(
             traits,
             fields: fields.clone(),
             methods: Vec::new(),
+            // Read back from the marker the stdlib build recorded, exactly as
+            // `is_exception` is. Only the root that declared it carries it.
+            checked: class_export.is_checked,
             span,
         }
     } else {
@@ -205,7 +208,19 @@ pub(in crate::hir_builder) fn synthesize(
     // (`self.message = message`) so `super(message)` / `new X(msg)` link
     // and store the message; a handle class keeps the native `_new` stub
     // that maps to its Rust FFI symbol.
-    let message_field_index = fields.iter().position(|f| f.name == "message");
+    // The message sits at the index the ABI pins it to, which the runtime's
+    // `ExceptionPayload` and codegen's native-throw load both static-assert
+    // against. Read that index rather than searching the layout for the name:
+    // the offset already has one source of truth, and the name was a fourth
+    // derivation of it that nothing tied to the other three.
+    //
+    // The slot must exist and hold a `string`: a field-less throwable — the
+    // root `Object`, or a user class `extends Object` — has no message and
+    // keeps its zero-argument constructor.
+    let message_field_index = fields
+        .get(axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+        .filter(|f| matches!(f.ty, axle_hir::HirType::String))
+        .map(|_| axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize);
     let ctor_fid = if is_exception_heap {
         match message_field_index {
             Some(idx) => Some(register_exception_ctor(

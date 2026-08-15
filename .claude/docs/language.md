@@ -986,6 +986,25 @@ Non-async lambdas ship (see §Closures); an `async { … }` expression
 capture as an `async` lambda, so both stay E0700/E0701-gated. See
 [`.claude/roadmap/README.md`](../roadmap/README.md).
 
+## Checked exceptions
+
+An exception root declares its own contract:
+
+```axle
+@checked
+exception IOException {}
+
+exception FileNotFoundException : IOException {}   // checked, through its base
+```
+
+`@checked` says every function that may throw this exception must declare it in
+its error set. Only **roots** carry the marker: a subclass is checked because an
+ancestor is, which the base chain answers, so nothing restates it. An exception
+without the marker anywhere in its ancestry propagates undeclared.
+
+The rule binds the lenient path — the standard library's own compilation. User
+code is strict regardless: every throwable is declared or caught.
+
 ## Telling the compiler what a container's methods do
 
 A keyed container written the ordinary way is asked for the same key twice:

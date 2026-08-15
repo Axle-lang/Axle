@@ -137,12 +137,15 @@ impl Parser {
 
         let mut kind = kind;
         self.expand_derives(&mut kind, &annotations, start)?;
-        // A function is read for its annotations through its own declaration,
-        // because a *method* has no enclosing `Declaration` to carry them. So a
-        // free function's are put where a method's are, and one code path in
-        // sema serves both.
-        if let DeclarationKind::Function(f) = &mut kind {
-            f.annotations.clone_from(&annotations);
+        // A declaration's annotations are copied onto the item itself, so a
+        // consumer holding only the item reads them the same way as one holding
+        // the `Declaration`. Load-bearing for a *method*, which has no enclosing
+        // `Declaration` at all, and for a class, whose metadata prediscovery
+        // sees only the `ClassDecl`.
+        match &mut kind {
+            DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
+            DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),
+            _ => {}
         }
 
         let mut decl = Declaration::new(kind, start, id);

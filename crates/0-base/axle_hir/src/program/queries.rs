@@ -618,6 +618,7 @@ mod tests {
             traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            checked: false,
             span: Span::dummy(),
         });
         let derived = p.push_type(HirTypeDef::Exception {
@@ -626,6 +627,7 @@ mod tests {
             traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            checked: false,
             span: Span::dummy(),
         });
         assert!(p.class_is_throwable(root));

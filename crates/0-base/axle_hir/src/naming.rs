@@ -260,26 +260,6 @@ pub fn synthetic_arg_name(i: usize) -> String {
 /// releasable handle.
 pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
 
-/// Subset of [`STDLIB_EXCEPTION_NAMES`] that follow the
-/// "checked-exception" rule: every function that may throw one of
-/// these (directly or by extending one) must list it in its
-/// `throws` clause — sema's `exception_check::is_checked` keys on
-/// this list. Mirrors a conventional `IOException` hierarchy plus the
-/// async/networking additions. Unchecked exceptions
-/// (`NullPointerException`, `IllegalArgumentException`, …) stay
-/// outside the contract and can propagate unannotated.
-pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
-    "IOException",
-    "FileNotFoundException",
-    "EOFException",
-    "SocketException",
-    "ConnectException",
-    "HttpException",
-    "ParseException",
-    "InterruptedException",
-    "TimeoutException",
-];
-
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.
@@ -405,20 +385,5 @@ mod tests {
     fn synthetic_arg_name_formats_index() {
         assert_eq!(synthetic_arg_name(0), "arg0");
         assert_eq!(synthetic_arg_name(5), "arg5");
-    }
-
-    /// `CHECKED_EXCEPTION_NAMES` documents itself as a subset of
-    /// `STDLIB_EXCEPTION_NAMES`, but the two lists are hand-maintained.
-    /// Lock the inclusion so adding a checked exception without also
-    /// registering it as a stdlib exception fails here rather than
-    /// drifting silently.
-    #[test]
-    fn checked_exceptions_are_a_subset_of_stdlib_exceptions() {
-        for name in CHECKED_EXCEPTION_NAMES {
-            assert!(
-                STDLIB_EXCEPTION_NAMES.contains(name),
-                "checked exception `{name}` is missing from STDLIB_EXCEPTION_NAMES",
-            );
-        }
     }
 }

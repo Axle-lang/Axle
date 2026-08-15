@@ -1,5 +1,6 @@
 //! Class declarations, their members, and constructors.
 
+use super::annotation::Annotation;
 use super::function::{FunctionDecl, GenericParam, Parameter};
 use super::struct_decl::StructField;
 use crate::statement::Block;
@@ -24,6 +25,14 @@ pub struct ClassDecl {
     /// call, this is to a layout: a declaration that the shape belongs to the
     /// other side of the boundary and is not the compiler's to improve.
     pub is_native: bool,
+    /// Annotations written above this declaration.
+    ///
+    /// Also present on the enclosing [`crate::Declaration`]; kept here so a
+    /// consumer holding only the `ClassDecl` — the stdlib build's metadata
+    /// prediscovery, sema's type lowering — reads them the same way, and so a
+    /// class is no different from a struct, which has carried its own since the
+    /// beginning.
+    pub annotations: Vec<Annotation>,
 }
 
 /// A `when T: A + B { fn … }` conditional-method group inside a generic

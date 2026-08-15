@@ -14,10 +14,10 @@ fn test_declaration_creation() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
-        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),
@@ -82,10 +82,10 @@ fn test_function_decl() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
-        annotations: Vec::new(),
     };
     assert_eq!(func.name, "add");
     assert_eq!(func.params.len(), 2);
@@ -103,6 +103,7 @@ fn test_class_decl() {
         when_blocks: vec![],
         is_exception: false,
         is_native: false,
+        annotations: Vec::new(),
     };
     assert_eq!(class.name, "Animal");
 }

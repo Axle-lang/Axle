@@ -15,10 +15,10 @@ fn test_decl_function_simple() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
-        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),
@@ -55,10 +55,10 @@ fn test_decl_function_with_params() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
-        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Function(func),
@@ -161,6 +161,7 @@ fn test_decl_class_simple() {
         when_blocks: vec![],
         is_exception: false,
         is_native: false,
+        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),
@@ -185,6 +186,7 @@ fn test_decl_class_with_base() {
         when_blocks: vec![],
         is_exception: false,
         is_native: false,
+        annotations: Vec::new(),
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),

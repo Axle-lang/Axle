@@ -382,6 +382,10 @@ fn class_export(
         method_slots: generic_method_slots(hir, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
         is_exception,
+        // The `@checked` verdict travels for the same reason `is_exception`
+        // does: `HirTypeDef` is not serialized, and the user side rebuilds the
+        // variant from this entry.
+        is_checked: matches!(def, axle_hir::HirTypeDef::Exception { checked: true, .. }),
     })
 }
 

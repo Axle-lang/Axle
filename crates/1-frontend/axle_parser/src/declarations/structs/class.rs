@@ -47,6 +47,7 @@ impl Parser {
             when_blocks,
             is_exception: false,
             is_native,
+            annotations: Vec::new(),
         }))
     }
 

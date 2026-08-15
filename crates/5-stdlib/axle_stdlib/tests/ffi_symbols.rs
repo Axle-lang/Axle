@@ -268,6 +268,45 @@ fn stdlib_meta_deserializes_with_current_schema() {
     }
 }
 
+/// The `@checked` marker written in `lang.axle` reaches the embedded blob.
+///
+/// Nothing else notices if it does not. `is_checked` gates only the lenient
+/// stdlib path, so a verdict that silently became `false` everywhere makes the
+/// compiler *more* permissive: the stdlib build still succeeds, every sample
+/// still passes, and the checked-exception contract is simply gone. This is the
+/// one place the wiring — annotation → `build.rs` → `stdlib_meta.bin` — is
+/// asserted, and it is asserted as a difference: a root that declares the marker
+/// against a sibling that does not.
+#[test]
+fn checked_exception_roots_carry_their_marker_into_the_metadata() {
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let verdict = |want: &str| -> bool {
+        meta.modules
+            .iter()
+            .flat_map(|m| m.hir.classes.iter())
+            .find(|c| c.name == want)
+            .unwrap_or_else(|| panic!("`{want}` is missing from the embedded metadata"))
+            .is_checked
+    };
+    assert!(
+        verdict("IOException"),
+        "`IOException` declares `@checked` in lang.axle; the marker must travel"
+    );
+    assert!(
+        !verdict("RuntimeException"),
+        "`RuntimeException` declares no marker — a blanket `true` would pass the assertion above"
+    );
+    // A subclass never restates it: it is checked through its base chain, and a
+    // build that stamped it here would be inferring rather than reading.
+    assert!(
+        !verdict("FileNotFoundException"),
+        "only roots carry the marker; a subclass inherits the verdict"
+    );
+}
+
 /// Schema-drift canary (partial guard for the `generic_body:
 /// Option<HirFunction>` hole). `stdlib_meta.bin` is positional bincode, so
 /// **any** change to the serialised shape of a metadata export type — or
@@ -388,7 +427,15 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      `HirFunction` is positional like everything else here and would be
     //      read one field out from that point on. Rejecting it is the cheaper
     //      failure, for the same reason every version above was bumped.
-    const PINNED_SCHEMA_VERSION: u32 = 31;
+    // v32: `is_checked` added to `HirClassExport` — whether the exception
+    //      declared `@checked`, the marker that replaced the compiler's
+    //      built-in list of nine checked-exception *names*. The list was
+    //      unreachable from any `.axle` source and a rename would have emptied
+    //      it silently; the verdict now travels from the declaration, like
+    //      `is_exception` beside it. One byte appended inside a positionally
+    //      encoded class entry, so a v31 blob is read one position out from
+    //      that field on and is rejected instead.
+    const PINNED_SCHEMA_VERSION: u32 = 32;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
