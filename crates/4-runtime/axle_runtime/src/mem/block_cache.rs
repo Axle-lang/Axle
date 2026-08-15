@@ -118,11 +118,35 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// return it through [`Self::free`] with the same `total` (or one rounding
     /// to the same class) so the dealloc layout matches.
     pub(crate) unsafe fn alloc(&mut self, total: usize) -> *mut u8 {
+        // SAFETY: the caller's obligations, forwarded verbatim.
+        let mem = unsafe { self.try_alloc(total) };
+        if mem.is_null() {
+            handle_alloc_error(
+                Self::class_layout(Self::class_bytes(total)).unwrap_or(Layout::new::<u8>()),
+            );
+        }
+        mem
+    }
+
+    /// [`Self::alloc`], but a failed allocation is a **null return** instead of
+    /// an abort.
+    ///
+    /// Two callers want opposite things from an out-of-memory, and neither is
+    /// wrong: a `Shared<T>` allocation aborts like `Rc::new`, while a string
+    /// buffer's null return is what lets the runtime raise
+    /// `IllegalStateException` instead of killing the process. Splitting the
+    /// policy from the mechanism is what lets one cache serve both — the
+    /// alternative was a second cache that differed in one branch.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::alloc`].
+    pub(crate) unsafe fn try_alloc(&mut self, total: usize) -> *mut u8 {
         let class = Self::class_bytes(total);
         let Some(layout) = Self::class_layout(class) else {
             // The rounded size overflowed a valid `Layout` — a request no
-            // allocator can satisfy. Treat it as OOM.
-            handle_alloc_error(Layout::new::<u8>());
+            // allocator can satisfy.
+            return ptr::null_mut();
         };
         if let Some(idx) = Self::class_index(class) {
             let head = self.heads[idx];
@@ -139,11 +163,7 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         }
         // Miss, or an un-pooled large class: fall through to the allocator.
         // SAFETY: `layout` is non-zero (`class >= STEP`) and well-aligned.
-        let mem = unsafe { alloc(layout) };
-        if mem.is_null() {
-            handle_alloc_error(layout);
-        }
-        mem
+        unsafe { alloc(layout) }
     }
 
     /// Return a block to this thread's free-list, or to the global allocator

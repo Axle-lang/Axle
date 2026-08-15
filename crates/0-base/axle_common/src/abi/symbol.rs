@@ -19,6 +19,20 @@ pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";
 
+/// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer
+/// (`axle_runtime::string_cache`). Every string buffer in the language comes
+/// from here and goes back through `axle_string_free`, which is what keeps both
+/// ends on the same size classes — a block recycled into a class it is too
+/// small for is a heap overflow, so the pairing is not optional.
+///
+/// Codegen's inlined clone fast path calls this where it used to call
+/// [`MALLOC`], and stamps the same allocator attributes on it (`noalias`
+/// return, `allocsize(0)`) so LLVM keeps treating the result as fresh,
+/// non-aliasing storage — the property the whole point of inlining the clone
+/// rests on. It returns null on failure exactly as `malloc` did, so an
+/// out-of-memory stays a raised `IllegalStateException`.
+pub const STRING_POOL_ALLOC: &str = "axle_string_pool_alloc";
+
 // Counting stand-ins for the four libc allocator entries, defined in
 // `axle_runtime::alloc_stats`. A `--alloc-stats` build redirects the linked
 // module's allocator *declarations* onto these names, so the tally covers

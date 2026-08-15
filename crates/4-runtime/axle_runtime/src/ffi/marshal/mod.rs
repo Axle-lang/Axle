@@ -170,7 +170,13 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
         return std::ptr::null_mut();
     }
     let total = HEADER + len + 1;
-    let base = libc::malloc(total) as *mut u8;
+    // The thread-local recycler, not `libc::malloc`: this is the single
+    // allocation site of the string layout, and `axle_string_free` is its
+    // single release, so both ends of every buffer go through the same size
+    // classes — the invariant that makes a recycled block physically as large
+    // as its class claims. It returns null on failure exactly as `malloc` did,
+    // which is what keeps an OOM a raised `IllegalStateException`.
+    let base = crate::string_cache::axle_string_pool_alloc(total);
     if base.is_null() {
         return std::ptr::null_mut();
     }

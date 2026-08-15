@@ -74,3 +74,28 @@ allocations are exactly what a size-classed recycler collapses into a pointer
 pop, and exactly what a denser object layout removes outright. That is the
 signal the next phases are aimed at — and it is a stronger one than the static
 reading predicted, because it is dominated by *strings*, not by class objects.
+
+## Result — the string-buffer recycler
+
+Routing both ends of the string buffer through a thread-local size-classed LIFO
+(`axle_runtime::string_cache`), `-O3`, best of five, **interleaved** A/B:
+
+| Bench | allocations | before | after | delta |
+|---|---|---|---|---|
+| word_freq_topk | 3 000 030 | 472 ms | 334 ms | **−29 %** |
+| hashmap_string | 500 028 | 105 ms | 89 ms | **−15 %** |
+| hashmap_string_owned | 500 034 | 164 ms | 166 ms | +1 % |
+| strmap_intensive | 40 049 | 36 ms | 35 ms | −2 % |
+
+The gain tracks allocation volume — 3 M, 500 k, 40 k — which is what separates a
+real effect from a lucky run. `hashmap_string_owned` allocates as often as
+`hashmap_string` and does not move, because its mean block is 92 bytes against
+33: the larger the buffer, the more the `memcpy` dominates the allocation it
+sits on.
+
+**Measure interleaved.** A first pass timed all the "after" binaries and then
+all the "before" ones and reported a uniform *regression* of 13 %. Nothing was
+wrong with the build: the two groups ran on a machine in two different states,
+one of them still settling from a toolchain rebuild. Alternating the pair inside
+one loop is what made the numbers repeatable, and it reversed the sign of the
+conclusion.

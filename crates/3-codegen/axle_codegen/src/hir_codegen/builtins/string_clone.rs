@@ -85,6 +85,32 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
+/// Give the string pool's allocator the same properties LLVM reads off a libc
+/// `malloc` declaration.
+///
+/// Without them the recycler would be an opaque call returning a pointer that
+/// might alias anything, and the `memcpy` that follows it — the reason this
+/// clone is emitted inline at all — would be optimised against nothing. The set
+/// mirrors what `malloc` carries: a `noalias` result of `allocsize(0)` bytes,
+/// from a callee that neither unwinds, frees, nor fails to return.
+///
+/// The `alloc-family` / `allockind` *string* attributes are deliberately left
+/// off. They exist to pair an allocator with its deallocator so LLVM can delete
+/// a dead pair; this buffer is released through `axle_string_pool_free`, which
+/// no such pairing names, so claiming the family would assert a relationship
+/// that does not hold.
+fn stamp_allocator_attrs<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+) {
+    use axle_codegen_kernel::{apply_fn_allocsize, apply_fn_attr, apply_return_attr, AttrKind};
+    apply_return_attr(cg.context, llvm_fn, AttrKind::Noalias);
+    apply_fn_allocsize(cg.context, llvm_fn, 0, None);
+    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
+    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nofree);
+    apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
+}
+
 /// The blocks of the clone, allocated up front so each guard can branch to
 /// `slow` before its successor is filled.
 struct CloneSites<'ctx> {
@@ -187,20 +213,29 @@ fn emit_copy<'ctx, 'hir>(
     // in `hdr` is what makes this add non-wrapping.
     let overhead = i64_ty.const_int(STRING_HEADER_SIZE + 1, false);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
-    // Declared as libc `malloc` so LLVM's allocation-function recognition
-    // applies: the result is known not to alias anything live, which is the
-    // whole point of not calling through the opaque shim. `RuntimeCall` is
+    // The thread-local string-buffer recycler, not `malloc`: this is one of the
+    // two ends of every string buffer in the language, and both must key the
+    // same size classes or a recycled block is handed out smaller than its
+    // class promises. The swap is shape-preserving — one out-of-line call
+    // before, one after — so the header stores and the `memcpy` below stay
+    // inline exactly as they were.
+    //
+    // The allocator attributes are stamped rather than inherited from libc's
+    // `malloc` declaration: the result must stay *known not to alias anything
+    // live*, which is what the copy below is optimised against and the whole
+    // reason this path does not call through the opaque shim. `RuntimeCall` is
     // deliberately not used — it flushes the arena cursor before every call,
-    // and `malloc` cannot run a user callback that would allocate arena.
-    let malloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let malloc = cg.declare_runtime_fn(symbol::MALLOC, malloc_ty)?;
+    // and this callee cannot run a user callback that would allocate arena.
+    let alloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
+    let pool_alloc = cg.declare_runtime_fn(symbol::STRING_POOL_ALLOC, alloc_ty)?;
+    stamp_allocator_attrs(cg, pool_alloc);
     let site = cg
         .ir()
-        .call(malloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
+        .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
     let base = expect_ptr(
         crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-        "malloc returns a pointer",
+        "the string pool allocator returns a pointer",
     )?;
     let got = cg.ir().is_not_null(base, labels::LL_STR_CLONE_ALLOCATED)?;
     let br = cg.ir().cond_br(got, sites.copy, sites.slow)?;

@@ -10,21 +10,30 @@
 //! `libaxle_runtime.a` boundary. Both artefacts come from this one body, so
 //! there is no drift.
 //!
-//! Depends only on the C `free` symbol (declared directly, not via the `libc`
-//! crate, so the file compiles standalone — the buffer was `libc::malloc`'d, so
-//! `free` is the matching deallocator). `HEADER` / `STATIC_LEN_TAG` are
-//! re-stated as literals (the module must build standalone); `marshal/mod.rs`
-//! ties them back to `axle_common::limits` with `const` assertions so a
-//! divergence fails the build.
+//! Depends on exactly one symbol, `axle_string_pool_free` — the release side of
+//! the string-buffer recycler, matching the `axle_string_pool_alloc` that every
+//! string buffer in the language comes from. It is declared directly rather
+//! than reached through the crate for the same reason `free` was: the file must
+//! compile standalone, and a crate-local item's symbol is hash-mangled where a
+//! `#[no_mangle]` one is not. `HEADER` / `STATIC_LEN_TAG` are re-stated as
+//! literals for the same reason; `marshal/mod.rs` ties them back to
+//! `axle_common::limits` with `const` assertions so a divergence fails the
+//! build.
 
-use std::os::raw::{c_char, c_void};
+use std::os::raw::c_char;
 
 extern "C" {
-    /// libc `free` — the deallocator matching the `libc::malloc` that
-    /// `alloc_string` used. Declared directly (not through the `libc` crate)
-    /// so this module compiles standalone into a self-contained IR leaf;
-    /// resolved from the C runtime already linked into every Axle binary.
-    fn free(ptr: *mut c_void);
+    /// The string-buffer recycler's release, matching the
+    /// `axle_string_pool_alloc` that `alloc_string_uninit` and codegen's clone
+    /// fast path both use. Declared directly rather than reached through
+    /// `crate::string_cache` because this module compiles **standalone** into a
+    /// self-contained IR leaf: a crate-local `thread_local!` has a
+    /// hash-mangled symbol the standalone build cannot name, whereas a
+    /// `#[no_mangle]` one resolves against the staticlib the same way `free`
+    /// did. The `total` handed back is the `HEADER + len + 1` the allocation
+    /// used, recovered from the length header this call is about to release —
+    /// both ends therefore key the same size class.
+    fn axle_string_pool_free(base: *mut u8, total: usize);
 }
 
 /// Length-header size preceding a string payload, in bytes. Tied to
@@ -36,10 +45,16 @@ pub(crate) const HEADER: usize = 8;
 /// assertion in `marshal`.
 pub(crate) const STATIC_LEN_TAG: u64 = 1 << 63;
 
-/// Free a libc-allocated string buffer that crossed the FFI boundary as an
-/// owned string. Codegen emits a call at the scope-exit of every binding
-/// holding an owned string. `ptr` is null (no-op) or an `alloc_string` data
-/// pointer; the libc allocation begins `HEADER` bytes before it.
+/// Release a string buffer that crossed the FFI boundary as an owned string.
+/// Codegen emits a call at the scope-exit of every binding holding an owned
+/// string. `ptr` is null (no-op) or an `alloc_string` data pointer; the
+/// allocation begins `HEADER` bytes before it.
+///
+/// The buffer goes back to the thread's string-buffer recycler rather than to
+/// the allocator. The size class is keyed on `HEADER + len + 1` — the same
+/// total the allocation used, recomputed here from the length header, which is
+/// why this path can pool at all: it is the one deallocator in the language
+/// that already knows the size of what it releases.
 ///
 /// # Safety
 /// `ptr` is null OR was produced by `alloc_string`, and no other site has
@@ -52,12 +67,15 @@ pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
     }
     // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
     let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    // A static-literal buffer lives in read-only data, not the libc heap
-    // (`STATIC_LEN_TAG` set): `free` on it is UB — skip it.
+    // A static-literal buffer lives in read-only data, not the heap
+    // (`STATIC_LEN_TAG` set): releasing it is UB — skip it. It never came from
+    // the pool either, so it must not enter one.
     if (raw as u64) & STATIC_LEN_TAG != 0 {
         return;
     }
-    // SAFETY: contract — `ptr` is an `alloc_string` data pointer; the libc
-    // allocation begins `HEADER` bytes before it.
-    free(ptr.sub(HEADER) as *mut c_void);
+    // SAFETY: contract — `ptr` is an `alloc_string` data pointer; the
+    // allocation begins `HEADER` bytes before it and spans `HEADER + len + 1`,
+    // the exact total `alloc_string_uninit` (or codegen's clone fast path)
+    // requested from the pool.
+    unsafe { axle_string_pool_free(ptr.sub(HEADER) as *mut u8, HEADER + raw as usize + 1) };
 }

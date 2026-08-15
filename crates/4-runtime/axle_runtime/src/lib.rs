@@ -49,6 +49,11 @@ pub mod shared_cache;
 #[allow(unsafe_code)]
 #[path = "mem/shared_obj.rs"]
 pub mod shared_obj;
+/// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer —
+/// the allocation volume of this language, per `tests/bench/alloc-baseline.md`.
+#[allow(unsafe_code)]
+#[path = "mem/string_cache.rs"]
+pub mod string_cache;
 
 // concurrency/ — threads, coroutines, task handles, mutex.
 #[allow(unsafe_code)]
