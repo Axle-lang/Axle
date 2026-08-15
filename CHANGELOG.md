@@ -17,6 +17,14 @@ about what a pointer may alias, what a parameter may write, and what a value may
 be — plus a round of work on what a `-O0` build costs.
 
 ### Fixed
+- **Rebuilding an owned field from its own old value no longer reads freed
+  memory.** `self.buf = new Buf(self.buf.len + 1)` — the ordinary
+  grow-from-the-old-one idiom — released the field *before* the assigned value
+  was evaluated, so the read that sizes the new object landed in the block just
+  freed. It read plausible bytes rather than crashing, which is what made the
+  wrong answer look like an arithmetic bug. The release is now skipped on that
+  shape; the displaced value leaks instead, which is the safe direction and the
+  one every other case of this release already takes.
 - **`free(buf)` on a `malloc<T>(n)` buffer now releases the allocation instead
   of a pointer 16 bytes inside it.** The buffer is laid out
   `[ capacity | length | data… ]` and the binding holds the data pointer, so
