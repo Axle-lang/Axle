@@ -74,7 +74,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .types
         .iter()
         .filter(|(id, def)| permutable(program, *id, def) && !frames.contains(id))
-        .filter_map(|(id, def)| slots_for(fields_of(def)?).map(|slots| (*id, slots)))
+        .filter_map(|(id, def)| slots_for(program, *id, fields_of(def)?).map(|slots| (*id, slots)))
         .collect();
     program.field_slots.extend(permuted);
 }
@@ -97,7 +97,13 @@ fn async_frames(program: &HirProgram) -> std::collections::HashSet<TypeId> {
 
 /// Whether this type's fields may be reordered at all.
 fn permutable(program: &HirProgram, id: TypeId, def: &HirTypeDef) -> bool {
-    if program.stdlib_classes.contains(&id) || program.class_is_throwable(id) {
+    if program.stdlib_classes.contains(&id)
+        || program.class_is_throwable(id)
+        // `native struct` / `native class` — the author declared the layout to
+        // be the C one. Every other exclusion here is a layout the *compiler*
+        // knows is frozen; this is the one it cannot know without being told.
+        || program.frozen_layout_types.contains(&id)
+    {
         return false;
     }
     matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Class { .. })
@@ -118,7 +124,7 @@ fn fields_of(def: &HirTypeDef) -> Option<&[HirField]> {
 /// The permutation for `fields`, or `None` when it is the identity — an entry
 /// that changes nothing is noise in a table whose whole meaning is "this type
 /// is not laid out as written".
-fn slots_for(fields: &[HirField]) -> Option<Vec<u32>> {
+fn slots_for(program: &HirProgram, host: TypeId, fields: &[HirField]) -> Option<Vec<u32>> {
     if fields.len() < 2 {
         return None;
     }
@@ -127,12 +133,30 @@ fn slots_for(fields: &[HirField]) -> Option<Vec<u32>> {
     // land in a fixed order, or the layout would depend on the sort's internals
     // and a rebuilt compiler could disagree with a baked one.
     let mut order: Vec<usize> = (0..fields.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(align_rank(&fields[i].ty)));
+    order.sort_by_key(|&i| std::cmp::Reverse(field_rank(program, host, i as u32, &fields[i].ty)));
     let mut slots = vec![0u32; fields.len()];
     for (slot, &logical) in order.iter().enumerate() {
         slots[logical] = slot as u32;
     }
     (slots.iter().enumerate().any(|(i, &s)| i as u32 != s)).then_some(slots)
+}
+
+/// The alignment rank of one *field* of `host`, by declaration index.
+///
+/// Differs from [`align_rank`] on the one shape whose type no longer describes
+/// its storage: a field `field_inline` folded into its parent is a `%T.Child`
+/// sitting in the struct, not the pointer `HeapOwned<Child>` still spells. That
+/// is why this pass runs after that one — ranking a folded child as a pointer
+/// sorts the packing against a width the field does not have.
+fn field_rank(program: &HirProgram, host: TypeId, index: u32, ty: &HirType) -> u8 {
+    if super::field_inline::is_inlined(program, host, index) {
+        if let HirType::HeapOwned(inner) = ty {
+            if let HirType::User(child) = inner.as_ref() {
+                return type_rank(program, *child, 0);
+            }
+        }
+    }
+    align_rank(program, ty, 0)
 }
 
 /// A coarse alignment rank in bytes: what LLVM will want this field aligned to.
@@ -143,7 +167,7 @@ fn slots_for(fields: &[HirField]) -> Option<Vec<u32>> {
 /// places it among the most-aligned and can only cost density. Exhaustiveness
 /// earns its keep where a missed variant is a missed *decision*; here it would
 /// only be a missed byte.
-fn align_rank(ty: &HirType) -> u8 {
+fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
     match ty {
         HirType::I8 | HirType::Bool => 1,
         HirType::I16 => 2,
@@ -152,11 +176,64 @@ fn align_rank(ty: &HirType) -> u8 {
         // pointer: `i8[16]` is a 16-byte field wanting 1-byte alignment, and
         // ranking it 8 would push a genuinely 8-aligned neighbour behind it.
         HirType::Array { elem, size } if !matches!(size, axle_hir::ArraySize::Dynamic) => {
-            align_rank(elem)
+            align_rank(program, elem, depth)
         }
-        _ => 8,
+        // A vector is aligned to its whole width, not to its lane: LLVM gives
+        // `<8 x float>` 32-byte alignment. Ranked 8 — the pointer default — it
+        // sorted level with an `i64` and LLVM inserted the padding the packing
+        // was supposed to remove.
+        HirType::Vec { elem, lanes, .. } => vector_rank(align_rank(program, elem, depth), *lanes),
+        // A struct stored by value is aligned to its widest field, which may be
+        // 1. Ranked 8 it displaced fields that genuinely need eight bytes, so
+        // the packing lost to the order it replaced. (A class-typed `User` is a
+        // pointer — `types::is_pointer_class_param` — and falls through.)
+        HirType::User(id) => type_rank(program, *id, depth),
+        _ => POINTER_RANK,
     }
 }
+
+/// What a `HirType::User(id)` field is aligned to: its widest member for a
+/// by-value struct, a pointer for everything else (a class, an exception, a
+/// trait — all reference types).
+///
+/// Bounded by [`MAX_RANK_DEPTH`] rather than by a cycle check. A struct cannot
+/// contain itself by value, so the recursion terminates on any well-formed
+/// program; the cap is there because this pass runs on programs that are not
+/// yet known to be well-formed, and a rank that gives up is a fatter layout
+/// where a stack overflow is a dead compiler.
+fn type_rank(program: &HirProgram, id: TypeId, depth: u8) -> u8 {
+    if depth >= MAX_RANK_DEPTH {
+        return POINTER_RANK;
+    }
+    match program.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d) {
+        Some(HirTypeDef::Struct { fields, .. }) => fields
+            .iter()
+            .map(|f| align_rank(program, &f.ty, depth + 1))
+            .max()
+            .unwrap_or(1),
+        _ => POINTER_RANK,
+    }
+}
+
+/// The alignment LLVM gives `<lanes x elem>`: the next power of two at or above
+/// the vector's byte width, capped so the rank stays a plausible alignment
+/// rather than an arbitrarily large number that would sort every other field
+/// behind a wide vector for no gain.
+fn vector_rank(elem_rank: u8, lanes: u32) -> u8 {
+    let bytes = u32::from(elem_rank).saturating_mul(lanes).max(1);
+    let rounded = bytes.next_power_of_two().min(u32::from(MAX_VECTOR_RANK));
+    rounded as u8
+}
+
+/// What a pointer lowers to, and the rank every unnamed variant takes.
+const POINTER_RANK: u8 = 8;
+
+/// Ceiling on a vector's alignment rank — the widest vector ABI in play.
+const MAX_VECTOR_RANK: u8 = 64;
+
+/// How far [`type_rank`] follows a by-value struct chain before giving up and
+/// answering `POINTER_RANK`.
+const MAX_RANK_DEPTH: u8 = 8;
 
 #[cfg(test)]
 mod tests {
@@ -173,6 +250,41 @@ mod tests {
         }
     }
 
+    /// An empty program, for the ranks that consult no type table.
+    fn no_types() -> HirProgram {
+        HirProgram::default()
+    }
+
+    /// A program holding one `struct` under `TypeId(0)`, so a by-value `User`
+    /// field has something to be ranked against.
+    fn program_with_struct(fields: Vec<HirField>) -> HirProgram {
+        let mut p = HirProgram::default();
+        p.types.push((
+            TypeId::new(0),
+            HirTypeDef::Struct {
+                name: "Inner".into(),
+                fields,
+                implements: Vec::new(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                span: Span::dummy(),
+            },
+        ));
+        p
+    }
+
+    /// Slots for a bare field list, with no host to consult.
+    fn slots(fields: &[HirField]) -> Option<Vec<u32>> {
+        slots_for(&no_types(), TypeId::new(0), fields)
+    }
+
+    /// Rank one type in a program with no user types.
+    fn rank(ty: &HirType) -> u8 {
+        align_rank(&no_types(), ty, 0)
+    }
+
     /// The case the whole pass exists for: the widest field moves to the front,
     /// and the two narrow ones keep their order behind it.
     #[test]
@@ -183,7 +295,7 @@ mod tests {
             field("c", HirType::I8),
         ];
         // `b` (logical 1) takes slot 0; `a` and `c` follow in declaration order.
-        assert_eq!(slots_for(&fields), Some(vec![1, 0, 2]));
+        assert_eq!(slots(&fields), Some(vec![1, 0, 2]));
     }
 
     /// A type already in descending order is not recorded: an entry that
@@ -191,7 +303,7 @@ mod tests {
     #[test]
     fn test_slots_for_declines_an_already_packed_type() {
         let fields = [field("a", HirType::I64), field("b", HirType::I8)];
-        assert_eq!(slots_for(&fields), None);
+        assert_eq!(slots(&fields), None);
     }
 
     /// Equal ranks never reorder. Reproducibility rests on this: a layout that
@@ -204,13 +316,13 @@ mod tests {
             field("b", HirType::I32),
             field("c", HirType::I32),
         ];
-        assert_eq!(slots_for(&fields), None);
+        assert_eq!(slots(&fields), None);
     }
 
     /// A single field has no permutation to record.
     #[test]
     fn test_slots_for_declines_a_lone_field() {
-        assert_eq!(slots_for(&[field("only", HirType::I8)]), None);
+        assert_eq!(slots(&[field("only", HirType::I8)]), None);
     }
 
     /// An inline array ranks by its element, not as a pointer — otherwise a
@@ -222,25 +334,95 @@ mod tests {
             elem: Box::new(HirType::I8),
             size: axle_hir::ArraySize::Static(16),
         };
-        assert_eq!(align_rank(&inline), 1);
+        assert_eq!(rank(&inline), 1);
         let dynamic = HirType::Array {
             elem: Box::new(HirType::I8),
             size: axle_hir::ArraySize::Dynamic,
         };
-        assert_eq!(align_rank(&dynamic), 8, "a dynamic array is a pointer");
+        assert_eq!(rank(&dynamic), 8, "a dynamic array is a pointer");
     }
 
     /// Pointer-shaped and unnamed types rank widest, which is the direction
     /// that costs density rather than correctness.
     #[test]
     fn test_align_rank_treats_every_reference_as_pointer_wide() {
-        assert_eq!(align_rank(&HirType::String), 8);
-        assert_eq!(align_rank(&HirType::I64), 8);
-        assert_eq!(align_rank(&HirType::F64), 8);
+        assert_eq!(rank(&HirType::String), 8);
+        assert_eq!(rank(&HirType::I64), 8);
+        assert_eq!(rank(&HirType::F64), 8);
         assert_eq!(
-            align_rank(&HirType::HeapOwned(Box::new(HirType::I8))),
+            rank(&HirType::HeapOwned(Box::new(HirType::I8))),
             8,
             "a pointer to a byte is still a pointer"
+        );
+    }
+
+    /// A vector is aligned to its whole width. Ranked as a pointer it sorted
+    /// level with an `i64`, and LLVM then inserted exactly the padding this
+    /// pass exists to remove.
+    #[test]
+    fn test_align_rank_reads_a_vector_at_its_full_width() {
+        let v8xf32 = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+            signed: true,
+        };
+        assert_eq!(rank(&v8xf32), 32, "<8 x float> is 32-byte aligned");
+        let v4xi32 = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 4,
+            signed: true,
+        };
+        assert_eq!(rank(&v4xi32), 16);
+        // A lane count that is not a power of two still rounds up to one.
+        let v3xi32 = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 3,
+            signed: true,
+        };
+        assert_eq!(rank(&v3xi32), 16);
+    }
+
+    /// A vector wider than any ABI alignment is capped rather than allowed to
+    /// grow without bound — a rank is a sort key, not a byte count.
+    #[test]
+    fn test_align_rank_caps_an_enormous_vector() {
+        let huge = HirType::Vec {
+            elem: Box::new(HirType::I64),
+            lanes: 1024,
+            signed: true,
+        };
+        assert_eq!(rank(&huge), MAX_VECTOR_RANK);
+    }
+
+    /// A `struct` stored by value is aligned to its widest member, which may be
+    /// one byte. Ranked as a pointer it displaced fields that genuinely need
+    /// eight, and the packing lost to the order it replaced.
+    #[test]
+    fn test_align_rank_reads_a_by_value_struct_through_its_widest_field() {
+        let narrow = program_with_struct(vec![field("a", HirType::I8), field("b", HirType::I8)]);
+        assert_eq!(align_rank(&narrow, &HirType::User(TypeId::new(0)), 0), 1);
+        let wide = program_with_struct(vec![field("a", HirType::I8), field("b", HirType::F64)]);
+        assert_eq!(align_rank(&wide, &HirType::User(TypeId::new(0)), 0), 8);
+    }
+
+    /// A `User` the type table does not hold — a class, a trait, or a type this
+    /// pass ran before — ranks as a pointer, the direction that costs density.
+    #[test]
+    fn test_align_rank_treats_an_unknown_user_type_as_a_pointer() {
+        assert_eq!(rank(&HirType::User(TypeId::new(7))), POINTER_RANK);
+    }
+
+    /// The depth cap answers `POINTER_RANK` rather than recursing forever. A
+    /// well-formed program cannot build a by-value cycle, but this pass runs on
+    /// programs not yet known to be well-formed, and a fatter layout beats a
+    /// dead compiler.
+    #[test]
+    fn test_type_rank_gives_up_at_the_depth_cap() {
+        let p = program_with_struct(vec![field("a", HirType::I8)]);
+        assert_eq!(
+            type_rank(&p, TypeId::new(0), MAX_RANK_DEPTH),
+            POINTER_RANK,
+            "at the cap the answer is the conservative one, not a deeper walk"
         );
     }
 }

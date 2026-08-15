@@ -11,7 +11,7 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 
 | Pass | Writes | Read by |
 |---|---|---|
-| `hir_analyses/field_inline.rs` | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
+| `hir_analyses/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
 | `hir_analyses/field_layout.rs` | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
 
 Schedule position: after `rtti_layout`, which is where `tagless_classes` — the
@@ -125,10 +125,35 @@ is what lets sema decide this without owning the target's ABI.
 embedded `stdlib.bc`), throwable classes (the runtime's
 `ExceptionPayload { message@0, type_id@8 }` ABI), `async fn` frames (an ABI
 shared with the coroutine runtime, which resumes a frame it did not lay out),
-and types of fewer than two fields (nothing to permute).
+`HirProgram::frozen_layout_types` (below), and types of fewer than two fields
+(nothing to permute).
 
 Everything excluded is simply absent from the table, and absent is the
 identity.
+
+---
+
+## `native struct` / `native class` — the exclusion the compiler cannot infer
+
+Every other exclusion is a layout the compiler *knows* is frozen. A type whose
+fields are read by code on the other side of the FFI boundary, at offsets that
+side computed, looks exactly like any other type — nothing in the declaration
+reveals it. So it is declared, the way a `native fn` declares that its *call*
+crosses:
+
+```axle
+native struct SDL_Rect { pub x : i32; pub y : i32; pub w : i32; pub h : i32; }
+```
+
+The spelling reuses `native` rather than minting a keyword, because the meaning
+is the same one in a different position: this belongs to the other side.
+
+`hir_builder::type_def` records the type in `HirProgram::frozen_layout_types` at
+the single point the declaration is read. Both passes consult it —
+`field_layout` never permutes such a type, and `field_inline` refuses it on
+**both** sides of a field: a `native` parent because folding a child in moves
+every field after it, a `native` child because the sub-object would then sit at
+whatever offset the parent's packing gives it.
 
 ---
 

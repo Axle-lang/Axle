@@ -116,6 +116,7 @@ fn test_create_class_with_members() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
     };
 
     assert_eq!(class.name, "Point");
@@ -154,6 +155,7 @@ fn test_create_struct() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
 
     assert_eq!(strct.fields.len(), 2);

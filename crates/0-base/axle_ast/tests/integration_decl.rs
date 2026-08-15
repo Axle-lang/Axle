@@ -46,6 +46,7 @@ fn test_declaration_struct() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
 
     let decl = Declaration::new(
@@ -66,6 +67,7 @@ fn test_declaration_class() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
     };
 
     let decl = Declaration::new(

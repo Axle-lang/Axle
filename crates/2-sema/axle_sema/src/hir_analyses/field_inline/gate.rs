@@ -55,6 +55,7 @@ fn host_admits(
     matches!(def, HirTypeDef::Class { .. })
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
+        && !program.frozen_layout_types.contains(&id)
         && !frames.contains(&id)
 }
 
@@ -71,6 +72,11 @@ fn child_admits(
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
         && !program.stdlib_handle_classes.contains(&id)
+        // A `native` child keeps its C layout, and folding it into a parent
+        // changes what the *parent* looks like, not the child — but a parent
+        // holding a C struct by value is a parent whose own offsets the other
+        // side may be walking. Refused on both sides for the same reason.
+        && !program.frozen_layout_types.contains(&id)
         && !frames.contains(&id)
         // A destructor makes an overwrite a skipped teardown. Without one the
         // child holds nothing to release, so constructing over it is a field

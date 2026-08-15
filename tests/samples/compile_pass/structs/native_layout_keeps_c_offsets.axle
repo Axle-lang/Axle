@@ -1,0 +1,107 @@
+// EXPECTED_EXIT: 0
+// `native class` / `native struct` — a layout that belongs to the other side
+// of the FFI boundary, and is not the compiler's to improve.
+//
+// `hir_analyses::field_layout` packs a type by descending alignment, which is
+// invisible to Axle code by construction: every access is translated through
+// the same table. It is not invisible to C, which computes offsets from the
+// declaration. `native` is how an author says so — what `native fn` is to a
+// call, it is to a layout.
+//
+// The difference is observable, and this sample observes it rather than
+// asserting it. A class value *is* its address, so casting one to `ptr<i8>`
+// and reading at the C offsets of
+//
+//     struct { i8 a; i64 w; i8 b; }   →   a@0, w@8, b@16
+//
+// reads back the three values only if the fields stayed where they were
+// written. Packed, `w` would take offset 0 and byte 0 would read 9, not 7.
+//
+// `Native` must stay monomorphic: a class with a subclass earns a leading
+// `__type_id` header, and every offset below would shift by four. That is a
+// property of RTTI, not of `native`, and mixing the two would make this sample
+// prove the wrong thing.
+//
+// `Packed` beside it is the control. It is the same declaration without the
+// keyword, and its fields are read only through the ordinary path — the point
+// is that it still round-trips, so a `native` type is an exception to the
+// packing and not a second layout rule.
+//
+// Nothing here frees anything: neither object escapes, so the escape pass keeps
+// both in the frame. Reading one through a raw pointer does not change that —
+// and freeing a stack-promoted object would be the crash this sample would then
+// be reporting instead of a layout.
+
+native class Native {
+    pub a : i8;
+    pub w : i64;
+    pub b : i8;
+
+    constructor(x : i8, y : i64, z : i8) {
+        self.a = x;
+        self.w = y;
+        self.b = z;
+    }
+}
+
+class Packed {
+    pub a : i8;
+    pub w : i64;
+    pub b : i8;
+
+    constructor(x : i8, y : i64, z : i8) {
+        self.a = x;
+        self.w = y;
+        self.b = z;
+    }
+}
+
+native struct NativeRec {
+    pub first : i8;
+    pub wide : i64;
+    pub last : i8;
+}
+
+fn main() : i32 {
+    let n : Native = new Native(7 as i8, 9, 5 as i8);
+
+    // Read the three fields at the offsets a C compiler would give them.
+    let at0 : i64 = 0;
+    let at8 : i64 = 0;
+    let at16 : i64 = 0;
+    let base : i64 = 0;
+    unsafe {
+        base = n as i64;
+        let p0 : ptr<i8> = base as ptr<i8>;
+        at0 = *p0 as i64;
+        let p8 : ptr<i64> = (base + 8) as ptr<i64>;
+        at8 = *p8;
+        let p16 : ptr<i8> = (base + 16) as ptr<i8>;
+        at16 = *p16 as i64;
+    }
+    if (at0 != 7) { return 1; }
+    if (at8 != 9) { return 2; }
+    if (at16 != 5) { return 3; }
+
+    // The same values through the ordinary field path: a `native` type is
+    // still an ordinary type to read.
+    if (n.a != 7 as i8) { return 4; }
+    if (n.w != 9) { return 5; }
+    if (n.b != 5 as i8) { return 6; }
+
+    // The control: packed, and still correct through every access.
+    let p : Packed = new Packed(11 as i8, 12, 13 as i8);
+    if (p.a != 11 as i8) { return 7; }
+    if (p.w != 12) { return 8; }
+    if (p.b != 13 as i8) { return 9; }
+    p.w = 99;
+    if (p.w != 99) { return 10; }
+    if (p.a != 11 as i8) { return 11; }
+
+    // A `native struct` is a value type and round-trips the same way.
+    let r : NativeRec = NativeRec { first: 1 as i8, wide: 2, last: 3 as i8 };
+    if (r.first != 1 as i8) { return 12; }
+    if (r.wide != 2) { return 13; }
+    if (r.last != 3 as i8) { return 14; }
+    return 0;
+}

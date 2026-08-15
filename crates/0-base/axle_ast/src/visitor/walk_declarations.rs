@@ -515,6 +515,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
+            is_native: false,
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -559,6 +560,7 @@ mod tests {
                 span: Span::new(0, 1),
             }],
             is_exception: false,
+            is_native: false,
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -612,6 +614,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
+            is_native: false,
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -637,6 +640,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
+            is_native: false,
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
@@ -674,6 +678,7 @@ mod tests {
             methods: vec![empty_function("norm")],
             generic_params: vec![],
             implements: vec![],
+            is_native: false,
         };
         let mut v = DeclRecorder::default();
         walk_struct(&mut v, &strct);

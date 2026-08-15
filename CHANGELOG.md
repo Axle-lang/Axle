@@ -52,6 +52,18 @@ write, a read of freed memory, and a free aimed inside its own allocation. All
 three are silent — no diagnostic, no signal, just a value that is not what the
 program computed.
 
+### Added
+- **`native struct` / `native class` — a layout the compiler leaves alone.**
+  Axle lays a type out by descending field alignment, not in the order you wrote
+  it: `struct M { a : i8; w : i64; b : i8; }` is 24 bytes as declared, 14 of them
+  padding, and 16 packed. The reordering is invisible to Axle code, because every
+  access is translated at one point. It is *not* invisible to C, which computes
+  offsets from the declaration. Mark a type `native` when its address crosses the
+  FFI boundary, and its fields keep C order and C offsets — and no child object
+  is ever folded into it. What `native fn` is to a call, `native` on a type is to
+  a layout. Only mark what actually crosses: a `native` type gives up the
+  packing, so one C never sees pays padding for nothing.
+
 ### Fixed
 - **Writing through an inline array field now reaches the object.**
   `class Box { slots : i64[4]; }` holds its array inside itself, and

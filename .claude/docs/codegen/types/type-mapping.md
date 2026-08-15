@@ -147,8 +147,11 @@ Three properties hold this together:
 - **What is excluded, and why.** Stdlib types (layout frozen in the embedded
   `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
   throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
-  ABI), and `async fn` frames (an ABI shared with the coroutine runtime, which
-  resumes a frame it did not lay out).
+  ABI), `async fn` frames (an ABI shared with the coroutine runtime, which
+  resumes a frame it did not lay out), and anything declared `native struct` /
+  `native class` — the one exclusion the compiler cannot infer, because a type
+  whose offsets C computes looks exactly like any other. See
+  [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
 
 ## Caching
 

@@ -19,6 +19,11 @@ pub struct ClassDecl {
     /// with no `when` block. Sema's bound-verification pass gates them.
     pub when_blocks: Vec<WhenBlock>,
     pub is_exception: bool,
+    /// `native class Name { … }` — the layout is the C one, so nothing may
+    /// reorder its fields or fold a child into it. What `native fn` is to a
+    /// call, this is to a layout: a declaration that the shape belongs to the
+    /// other side of the boundary and is not the compiler's to improve.
+    pub is_native: bool,
 }
 
 /// A `when T: A + B { fn … }` conditional-method group inside a generic

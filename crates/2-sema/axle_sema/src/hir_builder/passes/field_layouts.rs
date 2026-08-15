@@ -165,6 +165,7 @@ mod tests {
             generic_params: Vec::new(),
             when_blocks: Vec::new(),
             is_exception: false,
+            is_native: false,
         }
     }
 

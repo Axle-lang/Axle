@@ -98,6 +98,7 @@ fn test_decl_struct_simple() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Struct(struct_decl),
@@ -137,6 +138,7 @@ fn test_decl_struct_with_fields() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Struct(struct_decl),
@@ -156,6 +158,7 @@ fn test_decl_class_simple() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),
@@ -179,6 +182,7 @@ fn test_decl_class_with_base() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),

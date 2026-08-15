@@ -67,6 +67,11 @@ impl Parser {
             generic_params,
             when_blocks: vec![],
             is_exception: true,
+            // An exception's layout is already the runtime's
+            // `ExceptionPayload` ABI, frozen by every pass that could move a
+            // field. There is nothing for `native` to add and no spelling to
+            // reach this with.
+            is_native: false,
         }))
     }
 }

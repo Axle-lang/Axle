@@ -50,6 +50,7 @@ fn test_struct_decl() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
     assert_eq!(strct.name, "Point");
 }
@@ -99,6 +100,7 @@ fn test_class_decl() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
     };
     assert_eq!(class.name, "Animal");
 }

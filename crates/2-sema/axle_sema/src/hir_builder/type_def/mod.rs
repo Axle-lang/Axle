@@ -152,6 +152,7 @@ mod tests {
             methods: vec![],
             generic_params: vec![],
             implements: vec![],
+            is_native: false,
         };
         let id = TypeId::new(3);
         let def = struct_def(&mut ctx, id, &decl, sp());
@@ -223,6 +224,7 @@ mod tests {
             methods: vec![],
             generic_params: vec![],
             implements: vec![],
+            is_native: false,
         };
         let _ = struct_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();

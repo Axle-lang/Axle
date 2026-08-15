@@ -62,6 +62,7 @@ mod enumerated_calls;
 mod error_cases;
 mod field_inline;
 mod invariants;
+mod native_layout;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;
 mod relational_consume;

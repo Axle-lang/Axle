@@ -376,13 +376,21 @@ mod tests {
         )
     }
 
-    /// The copy is emitted **inline**: the masked header read, a libc `malloc`
-    /// of `header + len + 1`, an `llvm.memcpy` and the terminating NUL. Each
-    /// assertion names a different way the copy would be wrong, and the
-    /// `malloc` one is the whole point of the module — reaching the allocator
-    /// through the opaque shim instead is what cost ~114 ns per clone.
+    /// The copy is emitted **inline**: the masked header read, a direct call to
+    /// the string-buffer recycler for `header + len + 1`, an `llvm.memcpy` and
+    /// the terminating NUL. Each assertion names a different way the copy would
+    /// be wrong.
+    ///
+    /// The allocation is the whole point of the module — reaching it through
+    /// the opaque `axle_string_clone` shim instead is what cost ~114 ns per
+    /// clone. What matters is not *which* allocator it is but that the call
+    /// carries the allocator attributes, since that is what tells LLVM the
+    /// result aliases nothing live and lets the `memcpy` below be optimised
+    /// against it. So the symbol and the attribute are both asserted: the
+    /// symbol because a swap must be deliberate, the attribute because a swap
+    /// that dropped it would keep the call and lose the reason for it.
     #[test]
-    fn test_string_clone_emits_an_inline_masked_read_malloc_memcpy_and_nul() {
+    fn test_string_clone_emits_an_inline_masked_read_pool_alloc_memcpy_and_nul() {
         let ir = compile_clone_of(literal()).expect("the clone lowering must compile");
         // `!STRING_STATIC_LEN_TAG` == `i64::MAX` — the tag must be masked off,
         // or a cloned literal's copy is unfreeable (leak) and its length wrong.
@@ -391,9 +399,18 @@ mod tests {
             "the clone must mask the static-literal tag off the length — IR:\n{ir}"
         );
         assert!(
-            ir.contains("@malloc"),
-            "the allocation must be a libc `malloc` LLVM can recognise, not a \
-             call through the runtime shim — IR:\n{ir}"
+            ir.contains("call ptr @axle_string_pool_alloc"),
+            "the allocation must be the string-buffer recycler, called directly \
+             rather than through the opaque shim — both ends of a string buffer \
+             key the same size classes, and a `malloc` here would hand \
+             `axle_string_free` a block the pool never sized — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("declare noalias ptr @axle_string_pool_alloc"),
+            "the allocation must carry the allocator attributes it no longer \
+             inherits from libc's `malloc` declaration: without `noalias` LLVM \
+             cannot know the result aliases nothing live, and the copy below \
+             loses the optimisation this whole path exists for — IR:\n{ir}"
         );
         assert!(
             ir.contains("llvm.memcpy"),

@@ -492,6 +492,22 @@ pub struct HirProgram {
     /// `ProgramCodegen::class_has_rtti_header`.
     pub tagless_classes: std::collections::HashSet<TypeId>,
 
+    /// Types declared `native struct` / `native class` — their layout is the C
+    /// one, and no pass may change it.
+    ///
+    /// The other exclusions the layout passes make ([`Self::stdlib_classes`],
+    /// throwables, `async fn` frames) are things the *compiler* knows are
+    /// frozen. This one is the author saying so: a type whose fields are read
+    /// by code on the other side of the FFI boundary, at offsets that side
+    /// computed. Nothing in an Axle declaration can reveal that — the type
+    /// looks exactly like any other — so it has to be declared, the way a
+    /// `native fn` declares that its *call* crosses.
+    ///
+    /// Read by `hir_analyses::field_layout` (no permutation) and
+    /// `hir_analyses::field_inline` (no child folded in, on either side of the
+    /// field). Populated by `axle_sema::hir_builder::type_def`.
+    pub frozen_layout_types: std::collections::HashSet<TypeId>,
+
     /// Physical slot of each field, by declaration index, for every type whose
     /// fields are laid out in an order other than the one they were written in.
     ///
