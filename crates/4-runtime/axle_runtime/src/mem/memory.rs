@@ -24,11 +24,13 @@
 //!
 //! ## Trade-offs
 //!
-//! * `mmap` allocations are reclaimed by the kernel at process exit
-//!   so the bench-style "allocate once, never free" pattern is
-//!   sound. A future GC / explicit-free path needs a paired
-//!   `munmap` — codegen would track the allocator origin per
-//!   binding to know which deallocator to call. Not needed yet.
+//! * The release path exists and is paired: [`__axle_runtime_huge_free`]
+//!   takes the size back and `munmap`s. It does **not** work by trusting the
+//!   caller's tier — it discriminates on the pointer's own alignment, because
+//!   only an `mmap` base is 2 MiB-aligned. That is the one thing sema cannot
+//!   decide: whether *this* pointer came from `mmap` depends on the platform
+//!   and on whether the alloc fell back under memory pressure, neither of which
+//!   is knowable when the tier is stamped.
 //! * Below 2 MiB the call falls through to `libc::malloc` /
 //!   `libc::calloc`. mmap has page-rounded overhead, so a 1 KiB
 //!   request via mmap would inflate to a 4 KiB resident footprint —
@@ -47,19 +49,24 @@ use std::os::raw::c_void;
 /// allocator can never disagree on which sizes take the huge-page path.
 const HUGE_THRESHOLD: usize = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
 
-/// Drop-in `malloc(size)` replacement for codegen-emitted heap
-/// allocations whose size is statically known at codegen time.
-/// Returns a pointer the caller treats as opaque.
+/// Drop-in `malloc(size)` replacement for a heap allocation sema routed to the
+/// huge tier. Returns a pointer the caller treats as opaque.
+///
+/// The size test here is **not** a second opinion on sema's routing: sema
+/// stamps the tier from a constant total, and codegen calls this only on that
+/// stamp. It is the platform axis — the `mmap` path exists on Linux only — and
+/// the fallback when a huge-sized request cannot be mapped. Both produce a libc
+/// pointer under a huge size, which is exactly why the release side reads the
+/// pointer rather than the size.
 ///
 /// # Safety
 ///
 /// Codegen must call this with `size > 0`. The returned pointer is
 /// page-aligned on Linux for `size >= HUGE_THRESHOLD`; smaller
 /// allocations come from libc malloc with its usual 16-byte
-/// alignment. The caller never frees the result today — when a free
-/// path lands, it must route through [`__axle_runtime_huge_free`]
-/// with the original size so the deallocator picks the right
-/// release primitive.
+/// alignment. The result is released through [`__axle_runtime_huge_free`]
+/// with the same size — the scope-exit `DropArray` sema stamps, or a
+/// hand-written `free()`, both of which carry it.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
     // `libc::malloc(0)` is implementation-defined (it may return null or a
