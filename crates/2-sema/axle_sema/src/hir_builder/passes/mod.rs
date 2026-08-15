@@ -280,10 +280,11 @@ fn classify_leaf(
         .cloned()
         .chain(std::iter::once(name.to_string()))
         .collect();
-    // Short module spellings (`std::math`) resolve through the
-    // canonical alias table before matching on-disk paths.
+    // A short module spelling (`std::math`) reaches its thematically-filed
+    // module (`std/numeric/math`) by its last segment — derived from the module
+    // list itself, so a new module needs no entry anywhere.
     let joined_raw = full.join("/");
-    let joined = axle_hir::stdlib_metadata::canonical_module_path(&joined_raw).to_string();
+    let joined = stdlib.canonical_module_path(&joined_raw).to_string();
     let exact = stdlib.modules.iter().any(|m| m.path == joined);
     let prefix_of_some = stdlib
         .modules
@@ -328,10 +329,9 @@ mod tests {
         }
     }
 
-    /// Metadata exposing the modules `std/io` and `std/io/path` (neither
-    /// is a `MODULE_PATH_ALIASES` source, so the joined spelling matches
-    /// the stored path verbatim). A leaf whose joined path matches one
-    /// exactly — or is a strict prefix of one — classifies as a module.
+    /// Metadata exposing the modules `std/io` and `std/io/path`. A leaf whose
+    /// joined path matches one exactly — or is a strict prefix of one —
+    /// classifies as a module.
     fn meta_with_modules() -> StdlibMetadata {
         let mut meta = StdlibMetadata::empty();
         for p in ["std/io", "std/io/path"] {
