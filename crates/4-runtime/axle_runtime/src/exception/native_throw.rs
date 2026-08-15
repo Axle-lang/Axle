@@ -247,9 +247,9 @@ thread_local! {
 /// NUL ]`, pointer at the bytes), recycled in place across throws whose
 /// message fits the buffer's existing payload capacity — a tight
 /// throw/catch loop that keeps re-throwing a similarly-sized message
-/// allocates once instead of once per throw. Frees the buffer at the
-/// libc base — `STRING_HEADER` bytes before the data pointer — on growth
-/// and on thread exit.
+/// allocates once instead of once per throw. Returns the buffer to the
+/// string-buffer recycler at its base — `STRING_HEADER` bytes before the
+/// data pointer — on growth and on thread exit.
 ///
 /// The raw pointer makes `MsgBuf` `!Send` / `!Sync`, which is intentional:
 /// it lives only inside the `MESSAGE_BUF` thread-local and must never cross
@@ -304,11 +304,28 @@ impl MsgBuf {
     }
 
     /// Free the current allocation, if any, and reset to the empty state.
+    ///
+    /// Back to the string-buffer recycler, not to `libc::free`. This buffer
+    /// came from `alloc_string_raw`, which takes it from
+    /// `axle_string_pool_alloc` — so the two ends must key the same size
+    /// class, and the release must reach the same allocator the block was
+    /// taken from. `self.cap` is the length the buffer was *allocated* for
+    /// (a reuse in place never raises it), so `STRING_HEADER + cap + 1` is
+    /// verbatim the total the allocation requested.
     fn release(&mut self) {
         if !self.ptr.is_null() {
             // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
-            // the libc allocation starts `STRING_HEADER` bytes before it.
-            unsafe { libc::free(self.ptr.sub(STRING_HEADER) as *mut libc::c_void) };
+            // the allocation starts `STRING_HEADER` bytes before it and spans
+            // `STRING_HEADER + cap + 1`. Reachable from this thread-local's
+            // own drop at thread exit, which is sound because the recycler's
+            // TLS holds no destructor of its own (raw pointers and counters),
+            // so it is never torn down ahead of this one.
+            unsafe {
+                crate::string_cache::axle_string_pool_free(
+                    self.ptr.sub(STRING_HEADER),
+                    STRING_HEADER + self.cap + 1,
+                )
+            };
             self.ptr = ptr::null_mut();
             self.cap = 0;
         }
@@ -411,6 +428,41 @@ mod tests {
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "the message");
             slot::axle_take_exception();
+        }
+    }
+
+    /// The growth path, which is the one that *releases* a buffer before
+    /// taking a new one — and so the one where a mismatched deallocator
+    /// bites. The buffer comes from the string-buffer recycler
+    /// (`alloc_string_raw` → `axle_string_pool_alloc`) and must go back to
+    /// it: on Windows the recycler's blocks come from `HeapAlloc` while
+    /// `libc::free` works the CRT heap, and handing one to the other
+    /// corrupts silently rather than failing.
+    ///
+    /// Grow, shrink (reused in place, no release), then grow again — so the
+    /// release runs twice with two different totals, and the second
+    /// allocation reuses whatever the first release left in the pool.
+    #[test]
+    fn native_throw_message_growth_round_trips_through_the_pool() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"NativeThrowGrowth".as_ptr(), 91);
+            for message in [
+                c"tiny".as_ptr(),
+                c"a considerably longer message than the first".as_ptr(),
+                c"short".as_ptr(),
+                c"longer again, past the capacity the first growth reserved".as_ptr(),
+            ] {
+                axle_native_throw(c"NativeThrowGrowth".as_ptr(), message);
+                let p = slot::current_exception_ptr() as *const ExceptionPayload;
+                assert!(!p.is_null());
+                assert_eq!(
+                    CStr::from_ptr((*p).message).to_bytes(),
+                    CStr::from_ptr(message).to_bytes(),
+                    "the recycled buffer must hold the message just written"
+                );
+                slot::axle_take_exception();
+            }
         }
     }
 
