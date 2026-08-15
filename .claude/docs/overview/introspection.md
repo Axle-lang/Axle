@@ -95,8 +95,13 @@ table. None of it says how many times a site *ran*, and a site that allocates
 once and a site that allocates three times per iteration are the same stamp.
 
 `axle build --alloc-stats` closes that. The build redirects the **linked**
-module's allocator declarations — `malloc` / `calloc` / `realloc` / `free` —
-onto counting stand-ins in `axle_runtime::alloc_stats`, which print at exit:
+module's allocator declarations onto counting stand-ins in
+`axle_runtime::alloc_stats`, which print at exit. Nine entries, not four: the
+libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized pair, and
+the string-buffer recycler's — the authoritative list is
+`axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, which a test holds
+complete. Each of the last two was added because its absence was *measured*, and
+an entry left out reads as a program that allocates less.
 
 ```
 axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
@@ -127,12 +132,14 @@ nothing.
 
 - **The LLVM pipeline.** Everything above is what *Axle* decided. Why
   `instcombine` did or did not fire is outside the record.
-- **Runtime-internal allocations, in the tally.** The redirect covers every
-  allocator entry the *module* calls — the libc four plus the huge tier. The
-  arena's chunks, `Shared<T>`'s blocks and a string buffer's release happen
-  inside the runtime staticlib, where no module-level rename reaches them. So
-  `arena_micro` reports nothing, and a string-heavy program's `frees` column is
-  a floor. Its `allocs` column is not.
+- **Runtime-internal allocations, in the tally.** The redirect renames what the
+  *module* declares, so it reaches every allocator entry the module calls —
+  including the ones inside a native leaf folded into it, which is why a string
+  buffer's release is counted rather than invisible. What it cannot reach is an
+  allocation performed by Rust code *inside* the staticlib, where the module
+  makes no call to rename: the arena's chunks and `Shared<T>`'s blocks. So
+  `arena_micro` and `shared_rc_micro` report nothing — they are not
+  allocation-free, they are allocation-elsewhere.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at
