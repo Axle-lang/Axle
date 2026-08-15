@@ -157,6 +157,7 @@ pub(crate) fn build_stdlib_metadata(
                     name,
                     methods,
                     extends,
+                    resource,
                     ..
                 } if is_own_trait(name) => {
                     let method_exports: Vec<HirTraitMethodExport> = methods
@@ -204,6 +205,9 @@ pub(crate) fn build_stdlib_metadata(
                         name: name.clone(),
                         methods: method_exports,
                         extends: extends_names,
+                        // Carried for the same reason `extends` is: the
+                        // consumer never sees the source that declared it.
+                        is_resource: *resource,
                     })
                 }
                 _ => None,

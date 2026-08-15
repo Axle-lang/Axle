@@ -33,7 +33,6 @@
 //! - Resource stored in a struct field / global — out of scope.
 
 use crate::error::SemanticError;
-use axle_hir::naming::CLOSEABLE_TRAIT_NAME;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
@@ -58,28 +57,25 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     if !program.strict_error_model {
         return;
     }
-    let Some(closeable_id) = lookup_closeable_trait(program) else {
-        // The `Closeable` trait lives in the runtime metadata.
-        // If sema never had to synthesise it (no user class names it
-        // in `implements`, no stdlib class brought it in transitively),
-        // there's nothing to check — exit quietly.
+    let Some((closeable_id, contract, release)) = program.resource_contract() else {
+        // No `@resource` trait reached this program: sema never had to
+        // synthesise one (no user class names it in `implements`, no stdlib
+        // class brought it in transitively), so there is nothing to check.
         return;
     };
+    // Both names are the declaration's, carried into the diagnostic so it
+    // reads back what the user wrote rather than a trait this file assumed.
+    let (contract, release) = (contract.to_string(), release.to_string());
     super::harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, closeable_id, f, errors);
+        check_function(program, closeable_id, &contract, &release, f, errors);
     });
-}
-
-fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
-    program.types.iter().find_map(|(id, def)| match def {
-        axle_hir::HirTypeDef::Trait { name, .. } if name == CLOSEABLE_TRAIT_NAME => Some(*id),
-        _ => None,
-    })
 }
 
 fn check_function(
     program: &HirProgram,
     closeable_id: TypeId,
+    contract: &str,
+    release: &str,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -103,6 +99,7 @@ fn check_function(
     let mut visitor = CloseableVisitor {
         program,
         tracked: &tracked,
+        release,
         closed: Default::default(),
     };
     walk_hir_block(&mut visitor, &f.body);
@@ -127,7 +124,9 @@ fn check_function(
     for l in &f.locals {
         if let Some(t) = tracked.get(&l.id) {
             if !closed.contains(&l.id) {
-                errors.push(SemanticError::closeable_not_closed(&t.name, t.span));
+                errors.push(SemanticError::closeable_not_closed(
+                    &t.name, contract, release, t.span,
+                ));
             }
         }
     }
@@ -150,6 +149,8 @@ fn receiver_local_id(expr: &HirExpr) -> Option<LocalId> {
 struct CloseableVisitor<'a> {
     program: &'a HirProgram,
     tracked: &'a HashMap<LocalId, Tracked>,
+    /// The name the `@resource` trait's contract gives its release method.
+    release: &'a str,
     closed: HashSet<LocalId>,
 }
 
@@ -167,31 +168,35 @@ impl<'a> CloseableVisitor<'a> {
         if !self.tracked.contains_key(&local_id) {
             return;
         }
-        // Resolve the method to its `HirFunction` via the canonical
-        // positional resolver so we can match its name (`ClassName.close`,
-        // LLVM_SEP) — no inline index dance.
+        // Resolve the method to its `HirFunction` via the canonical positional
+        // resolver, then match its final segment against the name the resource
+        // trait's own contract gave the release — never a name this file holds.
         let Some(fn_def) = self.program.resolve_method(*class, *method) else {
             return;
         };
-        if method_name_is(&fn_def.name, "close") {
+        if method_name_is(&fn_def.name, self.release) {
             self.closed.insert(local_id);
         }
     }
 }
 
 /// `true` iff the method name's final segment is `member`, in any form a
-/// body carries: the bare source spelling `close` (a synthesised stdlib
-/// method now keeps its source name, the FFI symbol living in
-/// `link_name`), the dotted user form `Class.close`, or a legacy
-/// FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
+/// body carries: the bare source spelling (a synthesised stdlib method keeps
+/// its source name, the FFI symbol living in `link_name`), the dotted user form
+/// `Class.member`, or a legacy FFI-mangled `__axle_stdlib_..._member` (final
+/// `_`-segment).
 ///
-/// A name carrying [`LLVM_SEP`] is matched only on the exact segment
-/// after the separator, so a `pre_close` / `auto_close` / `force_close`
-/// user method is **not** mistaken for the `Closeable` contract's
-/// `close()` (which would silently whiten a genuine resource leak,
-/// E0511). A separator-free name matches `member` exactly first (the
-/// source-spelling case), then falls back to the trailing `_`-segment
-/// for the legacy mangled form.
+/// `member` is the name the `@resource` trait's contract declares, never one
+/// this file holds. Linking an implementation to its contract by name is the
+/// language's own rule — it is how `trait_conformance` matches every trait —
+/// so the name has to come from somewhere; it comes from the declaration.
+///
+/// A name carrying [`LLVM_SEP`] is matched only on the exact segment after the
+/// separator, so a `pre_close` / `auto_close` / `force_close` user method is
+/// **not** mistaken for the contract's own (which would silently whiten a
+/// genuine resource leak, E0511). A separator-free name matches `member`
+/// exactly first, then falls back to the trailing `_`-segment for the legacy
+/// mangled form.
 fn method_name_is(qualified: &str, member: &str) -> bool {
     let sep = axle_hir::naming::LLVM_SEP;
     match qualified.rsplit_once(sep) {
@@ -262,11 +267,14 @@ mod tests {
             span: sp(),
             has_default: false,
         };
+        // The name is for the reader; what makes this the release contract is
+        // the `resource` stamp, which is what the check reads.
         let closeable_id = prog.add_type(HirTypeDef::Trait {
-            name: CLOSEABLE_TRAIT_NAME.to_string(),
+            name: "Closeable".to_string(),
             methods: vec![close_member],
             extends: vec![],
             span: sp(),
+            resource: true,
         });
 
         // Method body for File.close — index 0 in functions, name
@@ -466,11 +474,14 @@ mod tests {
             span: sp(),
             has_default: false,
         };
+        // The name is for the reader; what makes this the release contract is
+        // the `resource` stamp, which is what the check reads.
         let closeable_id = prog.add_type(HirTypeDef::Trait {
-            name: CLOSEABLE_TRAIT_NAME.to_string(),
+            name: "Closeable".to_string(),
             methods: vec![close_member],
             extends: vec![],
             span: sp(),
+            resource: true,
         });
 
         let method_fn = HirFunction {

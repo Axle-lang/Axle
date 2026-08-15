@@ -24,6 +24,15 @@ pub fn has_marker(annotations: &[Annotation], name: &str) -> bool {
     annotations.iter().any(|a| a.name == name)
 }
 
+/// `@resource` — the trait's implementers own something that must be released
+/// before the binding holding it goes out of scope. The trait's own contract
+/// method is the release, whatever it is called.
+///
+/// One marker rather than a known trait name: the compiler learns *which* trait
+/// governs resource release from the declaration, and the method's name from
+/// that trait's contract, so it knows neither of its own.
+pub const RESOURCE: &str = "resource";
+
 #[derive(Debug, Clone)]
 pub enum AnnotationArg {
     /// @GPU(backend="cuda")

@@ -14,6 +14,7 @@
 //! the types it owns) is captured separately once the type-pattern
 //! grammar lands.
 
+use super::annotation::Annotation;
 use super::function::{GenericParam, Parameter};
 use crate::expression::Expression;
 use crate::statement::Block;
@@ -34,6 +35,9 @@ pub struct TraitDecl {
     /// implementations for the types it owns (primitives, stdlib). Empty
     /// when the trait declares no table.
     pub impl_self: Vec<ImplSelfBranch>,
+    /// Annotations written above this declaration — see [`crate::ClassDecl`]
+    /// for why the item carries its own copy.
+    pub annotations: Vec<Annotation>,
     /// Span of the trait identifier in the source declaration (LSP
     /// goto-definition / outline land here).
     pub span: Span,

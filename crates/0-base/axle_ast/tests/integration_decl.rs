@@ -118,6 +118,7 @@ fn test_declaration_trait() {
         supertraits: vec![],
         methods: vec![method],
         impl_self: vec![],
+        annotations: Vec::new(),
         span: Span::new(0, 10),
     };
 

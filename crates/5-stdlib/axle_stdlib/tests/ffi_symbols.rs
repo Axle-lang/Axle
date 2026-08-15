@@ -307,6 +307,38 @@ fn checked_exception_roots_carry_their_marker_into_the_metadata() {
     );
 }
 
+/// The `@resource` marker written on `Closeable` reaches the embedded runtime
+/// blob.
+///
+/// Paired with `tests/samples/compile_fail/ownership/resource_local_not_released.axle`,
+/// which asserts the *effect* end to end. This asserts the carriage, because
+/// the two failure modes look different: a marker lost between the source and
+/// the blob makes E0511 stop firing, and every handle class stop registering
+/// its teardown — both silent.
+#[test]
+fn the_resource_trait_carries_its_marker_into_the_metadata() {
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
+        .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
+    let traits: Vec<&axle_hir::stdlib_metadata::HirTraitExport> = meta
+        .modules
+        .iter()
+        .flat_map(|m| m.hir.traits.iter())
+        .collect();
+    let marked: Vec<&str> = traits
+        .iter()
+        .filter(|t| t.is_resource)
+        .map(|t| t.name.as_str())
+        .collect();
+    assert_eq!(
+        marked,
+        vec!["Closeable"],
+        "exactly one runtime trait declares `@resource`; found {marked:?} among {:?}",
+        traits.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
+    );
+}
+
 /// Schema-drift canary (partial guard for the `generic_body:
 /// Option<HirFunction>` hole). `stdlib_meta.bin` is positional bincode, so
 /// **any** change to the serialised shape of a metadata export type — or
@@ -435,7 +467,15 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      `is_exception` beside it. One byte appended inside a positionally
     //      encoded class entry, so a v31 blob is read one position out from
     //      that field on and is rejected instead.
-    const PINNED_SCHEMA_VERSION: u32 = 32;
+    // v33: `is_resource` added to `HirTraitExport` — whether the trait declared
+    //      `@resource`, the marker that replaced the compiler's knowledge of
+    //      the `Closeable` trait's name *and*, through that trait's contract,
+    //      of its `close` method's. Both spellings were ones a rename would
+    //      have emptied, turning the E0511 leak check and every handle-class
+    //      teardown registration into silent no-ops. One byte appended inside a
+    //      positionally-encoded trait entry, so a v32 blob is read one position
+    //      out from there on and is rejected instead.
+    const PINNED_SCHEMA_VERSION: u32 = 33;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -473,7 +513,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
         ("HirClassExport", 296),
-        ("HirTraitExport", 72),
+        ("HirTraitExport", 80),
         ("HirTraitMethodExport", 648),
         ("HirFieldExport", 72),
         ("HirFunctionExport", 752),

@@ -246,6 +246,9 @@ pub(in crate::hir_builder) fn trait_def(
         methods,
         extends,
         span,
+        // The `@resource` marker is the trait author's, read where the
+        // declaration is lowered.
+        resource: axle_ast::has_marker(&decl.annotations, axle_ast::RESOURCE),
     }
 }
 

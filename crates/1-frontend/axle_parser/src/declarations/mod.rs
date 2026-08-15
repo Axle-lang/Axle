@@ -145,6 +145,7 @@ impl Parser {
         match &mut kind {
             DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
             DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),
+            DeclarationKind::Trait(t) => t.annotations.clone_from(&annotations),
             _ => {}
         }
 

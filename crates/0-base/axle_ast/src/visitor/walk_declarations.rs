@@ -297,10 +297,10 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             is_native: false,
-            annotations: Vec::new(),
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: Vec::new(),
         }
     }
 
@@ -735,6 +735,7 @@ mod tests {
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_trait(&mut v, &trait_decl);
@@ -775,6 +776,7 @@ mod tests {
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_trait(&mut v, &trait_decl);
@@ -811,6 +813,7 @@ mod tests {
                 },
             ],
             span: Span::new(0, 1),
+            annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_trait(&mut v, &trait_decl);

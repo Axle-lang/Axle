@@ -67,6 +67,7 @@ impl Parser {
             supertraits,
             methods,
             impl_self,
+            annotations: Vec::new(),
             span: decl_span,
         }))
     }

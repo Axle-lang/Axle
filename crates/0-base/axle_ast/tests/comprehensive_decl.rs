@@ -207,6 +207,7 @@ fn test_decl_trait() {
         supertraits: vec![],
         methods: vec![],
         impl_self: vec![],
+        annotations: Vec::new(),
         span: Span::new(0, 20),
     };
     let decl = Declaration::new(

@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0511
+// A local holding a resource must be released before it goes out of scope.
+//
+// `File` implements the `@resource` trait, whose contract names the release.
+// The compiler learns *which* trait governs release from the `@resource`
+// marker and *what the release is called* from that trait's own contract — it
+// holds neither name. This sample is what proves that chain arrives: were the
+// marker to stop reaching the metadata, E0511 would simply stop firing, and a
+// leak check that has quietly become a no-op looks exactly like a clean build.
+use std::io::File;
+
+fn main() : i32 {
+    let f : File = new File("axle_sample_resource.txt");
+    // No release, and `f` is handed nowhere: the resource leaks.
+    return 0;
+}

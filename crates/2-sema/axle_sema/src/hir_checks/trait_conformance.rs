@@ -472,6 +472,7 @@ mod tests {
             methods,
             extends: Vec::new(),
             span: sp(),
+            resource: false,
         }
     }
 
@@ -601,6 +602,7 @@ mod tests {
             methods: Vec::new(),
             extends: parents,
             span: sp(),
+            resource: false,
         });
         // The class implements only the FIRST parent's method, leaving the
         // rest missing — one E0026 per uncovered parent contract.

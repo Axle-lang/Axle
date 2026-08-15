@@ -608,6 +608,7 @@ fn emit_metadata(
                     name,
                     methods,
                     extends,
+                    resource,
                     ..
                 } => {
                     let method_exports: Vec<HirTraitMethodExport> = methods
@@ -668,6 +669,9 @@ fn emit_metadata(
                         name: name.clone(),
                         methods: method_exports,
                         extends: extends_names,
+                        // Carried for the same reason `extends` is: the
+                        // consumer never sees the source that declared it.
+                        is_resource: *resource,
                     })
                 }
                 _ => None,

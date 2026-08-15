@@ -316,22 +316,32 @@ pub(in crate::hir_builder) fn synthesize(
         remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
-    // A handle class that declares a `close` teardown (the `Closeable`
-    // contract — `native fn close(self) : void ! IOException`) registers its
-    // `close` FunctionId so `hir_passes::drop_insertion` can stamp a single
+    // A handle class that implements the release contract registers that
+    // method's FunctionId, so `hir_passes::drop_insertion` can stamp a single
     // scope-exit `CloseStdlibHandle` on the sole owner of a handle local.
-    // Handle classes without a `close` are left un-torn-down (a leak, never
+    // Handle classes with no such method are left un-torn-down (a leak, never
     // a double-free — a handle is a shared `i64`, so a naive per-local free
-    // double-frees). Read name-keyed off `method_tables` so a
+    // double-frees).
+    //
+    // Which method that is comes from the `@resource` trait's own contract, not
+    // from the literal `close`: the trait declares the name, and this file
+    // holds none. Still keyed by name off `method_tables` — linking an
+    // implementation to its contract by name is the language's rule — so a
     // metadata-skipped overload never shifts the wrong FunctionId in.
     if ctx.program.stdlib_handle_classes.contains(&type_id) {
-        if let Some(close_fid) = ctx
-            .naming
-            .sigs
-            .method_tables
-            .get(&type_id)
-            .and_then(|table| table.get("close"))
-            .and_then(|entries| entries.first())
+        let release = ctx
+            .program
+            .resource_contract()
+            .map(|(_, _, m)| m.to_string());
+        if let Some(close_fid) = release
+            .and_then(|release| {
+                ctx.naming
+                    .sigs
+                    .method_tables
+                    .get(&type_id)
+                    .and_then(|table| table.get(&release))
+                    .and_then(|entries| entries.first())
+            })
             .map(|entry| entry.function)
         {
             ctx.program.add_stdlib_handle_teardown(type_id, close_fid);
@@ -607,6 +617,26 @@ mod tests {
     /// test can read both the stamped facts and the sets they mirror.
     fn synthesised(meta: StdlibMetadata) -> (LowerCtx, TypeId) {
         let mut ctx = LowerCtx::with_stdlib_metadata(meta);
+        // The release contract has to exist before a handle can be said to
+        // implement it: `release_method_name` reads which method releases off
+        // the `@resource` trait's own declaration, so a program without one has
+        // no teardown to find. That is the real behaviour, not a fixture
+        // convenience — a build whose runtime metadata lost the marker
+        // registers no teardown at all.
+        ctx.program.push_type(axle_hir::HirTypeDef::Trait {
+            name: "Closeable".to_string(),
+            methods: vec![axle_hir::HirTraitMethod {
+                name: "close".to_string(),
+                params: vec![],
+                return_type: axle_hir::HirType::Unit,
+                throws: vec![],
+                span: Span::dummy(),
+                has_default: false,
+            }],
+            extends: vec![],
+            span: Span::dummy(),
+            resource: true,
+        });
         let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
         (ctx, id)
     }

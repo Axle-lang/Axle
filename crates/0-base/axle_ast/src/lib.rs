@@ -23,7 +23,7 @@ pub use declaration::{
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImplSelfBody,
     ImplSelfBranch, Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField,
     TraitDecl, TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock,
-    CHECKED, SELF_RECEIVER_NAME,
+    CHECKED, RESOURCE, SELF_RECEIVER_NAME,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

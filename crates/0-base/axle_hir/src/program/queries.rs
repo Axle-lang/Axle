@@ -185,6 +185,37 @@ impl HirProgram {
         )
     }
 
+    /// The release contract this program declares: the `@resource` trait's
+    /// `TypeId`, its name, and the name its first contract method gives the
+    /// release.
+    ///
+    /// **The single point that answers "what governs resource release here".**
+    /// Two consumers ask it — the E0511 leak check, and the stdlib synthesis
+    /// that registers a handle class's teardown — and both used to answer it
+    /// themselves, one by matching the trait name `Closeable` and the other the
+    /// method name `close`. Either spelling could be renamed with nothing to
+    /// report it: the check would stop firing and every handle would stop
+    /// registering its teardown, both silently.
+    ///
+    /// `None` when no `@resource` trait reached this program, which is the
+    /// ordinary case for a compilation that touches no resource type.
+    pub fn resource_contract(&self) -> Option<(TypeId, &str, &str)> {
+        self.types.iter().find_map(|(id, def)| match def {
+            HirTypeDef::Trait {
+                resource: true,
+                name,
+                methods,
+                ..
+            } => Some((*id, name.as_str(), methods.first()?.name.as_str())),
+            HirTypeDef::Trait { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        })
+    }
+
     /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
     /// `class_extends(id, id) == false`.
     pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
@@ -653,6 +684,7 @@ mod tests {
             extends: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
+            resource: false,
         });
         let base = p.push_type(HirTypeDef::Class {
             name: "Resource".into(),
@@ -725,6 +757,7 @@ mod tests {
             methods: Vec::new(),
             extends,
             span: Span::dummy(),
+            resource: false,
         }
     }
 

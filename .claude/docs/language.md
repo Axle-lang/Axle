@@ -986,6 +986,26 @@ Non-async lambdas ship (see §Closures); an `async { … }` expression
 capture as an `async` lambda, so both stay E0700/E0701-gated. See
 [`.claude/roadmap/README.md`](../roadmap/README.md).
 
+## Resources that must be released
+
+A trait marked `@resource` says its implementers own something that must be
+released before the binding holding it goes out of scope:
+
+```axle
+@resource
+trait Closeable {
+    fn close(self) : void ! IOException;
+}
+```
+
+The trait's **first contract method** is the release. A local of an
+implementing type that reaches the end of its scope without that call — and
+without being returned or handed to a function that consumes it — is **E0511**.
+Stdlib handle classes get their scope-exit teardown from the same declaration.
+
+The compiler knows neither the trait's name nor the method's: mark your own
+trait `@resource` and its own contract names the release.
+
 ## Checked exceptions
 
 An exception root declares its own contract:

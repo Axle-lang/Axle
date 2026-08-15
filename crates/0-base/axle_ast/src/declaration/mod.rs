@@ -20,7 +20,7 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
-pub use annotation::{has_marker, Annotation, AnnotationArg, CHECKED};
+pub use annotation::{has_marker, Annotation, AnnotationArg, CHECKED, RESOURCE};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use function::{FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME};

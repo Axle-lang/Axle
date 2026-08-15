@@ -715,6 +715,7 @@ mod tests {
             methods: vec![],
             extends: vec![],
             span: sp(),
+            resource: false,
         };
         assert!(type_field_types(&def).is_empty());
     }

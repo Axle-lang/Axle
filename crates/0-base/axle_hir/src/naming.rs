@@ -254,12 +254,6 @@ pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
 
-/// Name of the runtime-declared trait whose `close()` method
-/// marks a class as a managed resource. Used by sema's
-/// `checks::closeable_check` (E0511) to identify locals that own a
-/// releasable handle.
-pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
-
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.

@@ -46,6 +46,7 @@ exception Exception {
 //
 // The trait is documentary: there is no runtime dispatch on the
 // trait itself — callers invoke `close()` on the concrete type.
+@resource
 trait Closeable {
     fn close(self) : void ! IOException;
 }

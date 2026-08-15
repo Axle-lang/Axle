@@ -278,6 +278,7 @@ mod tests {
             supertraits: vec![AxleType::I32],
             methods: vec![],
             impl_self: vec![],
+            annotations: vec![],
             span: sp(),
         };
         let def = trait_def(&mut ctx, &decl, sp());
