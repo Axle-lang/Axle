@@ -76,11 +76,12 @@
 //! * **No type cycle.** A class cannot contain itself by value, directly or
 //!   through a chain of inlined fields, or its size is unbounded.
 //!
-//! The read rule is deliberately blunt: a method call `p.a.method()` is refused
-//! even though most methods only borrow their receiver, because "most" is not a
-//! proof and the retention question belongs to an analysis this one does not
-//! have. Refusing it costs an allocation on a shape that may well be safe —
-//! which is the trade this whole gate is built to make.
+//! A call is judged per argument rather than refused wholesale. The retention
+//! question the read rule used to defer is answered by two facts already
+//! computed upstream — `nocapture` on the parameter (`param_ref_attrs`) and
+//! `no_free` on the callee (`nofree`) — and an argument where both hold is
+//! *lent*, not materialised. Refusing every call was what made this feature miss
+//! a composition root, the one shape it exists for.
 //!
 //! # The one read that is not an observation
 //!

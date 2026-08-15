@@ -64,7 +64,7 @@ a dangling pointer.
 | neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |
 | the child has no destructor | an overwrite skipping a teardown the pointer field performed |
-| never read except **through** | `f(p.a)`, `return p.a`, `q.x = p.a`, `&p.a`, `p?.a` |
+| never read except **through**, or *lent* | `return p.a`, `q.x = p.a`, `&p.a`, `p?.a`, `let w = p.a` |
 | no type cycle | a class containing itself by value — unbounded size |
 
 Three of these are less obvious than they look:
@@ -96,12 +96,34 @@ release is the operation inlining *deletes*. So `free(self.f)` inside `C::__dtor
 where `C` declares `f` is exempt — and nothing broader is, because a
 user-written `drop()` can hand the child anywhere.
 
-### Why the blunt read rule is the right trade
+### Lending: the clause that used to be blunt
 
-`p.a.method()` is refused even though most methods only borrow their receiver.
-"Most" is not a proof, and the retention question belongs to an analysis this
-one does not have. Refusing costs an allocation on a shape that may well be
-safe — which is the trade the whole gate is built to make.
+`p.a.method()` — a call with the child as argument zero — was refused outright,
+on the grounds that "most methods only borrow their receiver" is not a proof and
+the retention question belonged to an analysis this one did not have. That
+refusal is what made the feature miss the shape it exists for: a class owning
+its parts and passing them to helpers is a composition root, and there was not
+one hit across the whole demo corpus.
+
+The proof did exist, in two pieces, both already computed and both conservative
+by default:
+
+- **`nocapture` on the parameter** (`param_ref_attrs`) — no copy of the pointer
+  outlives the call.
+- **`no_free` on the callee** (`nofree`) — the call, transitively, frees
+  nothing. Required *on top*: `nocapture` permits a callee to `free` the pointer
+  it was handed, since destroying an object is not keeping a copy of it. Against
+  a pointer field that is a double-free the program already had; against a
+  sub-object it is a `free` of an interior pointer, which is new and worse.
+
+An argument position where both hold is *lent*, not materialised, and the field
+survives. Anything unresolvable — a trait dispatch, an indirect call, a native
+shim with no body to walk — answers no on both, which is the old behaviour
+exactly.
+
+A large part of why this is safe at all is a check that runs long before:
+**E0513** already refuses a plain borrowed parameter that escapes, so the
+capture shapes that would matter cannot be written without `own`.
 
 ---
 

@@ -56,11 +56,48 @@ fn test_field_inline_accepts_a_child_only_reached_through() {
     assert!(inlined(REACHED_THROUGH, "Pair", 1), "field `b`");
 }
 
-/// The same program, except the child is handed to a function. The callee's
-/// parameter outlives nothing this analysis can see, so the address must not
-/// become an offset into a parent that may die first.
+/// A child handed to a callee that only *reads* it stays inlinable.
+///
+/// This is the clause the gate used to refuse outright, and refusing it is what
+/// made the whole feature miss a composition root — a class that owns its parts
+/// and passes them to helpers is the shape it exists for, and `p.a.method()` is
+/// a call with the child as argument zero.
+///
+/// What makes it admissible is not a new proof but two the compiler already
+/// had: `nocapture` on the parameter (`param_ref_attrs`) says no copy of the
+/// pointer outlives the call, and `no_free` on the callee (`nofree`) says the
+/// call destroys nothing. Both default to the refusing answer, so an
+/// unresolvable callee — a trait dispatch, an indirect call, a native shim —
+/// behaves exactly as before.
 #[test]
-fn test_field_inline_refuses_a_child_passed_to_a_callee() {
+fn test_field_inline_accepts_a_child_lent_to_a_reading_callee() {
+    const LENT: &str = r#"
+class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Pair {
+    a : Wrap;
+    b : Wrap;
+    constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
+}
+fn read(w : Wrap) : i64 { return w.value; }
+fn use_it(v : i64) : i64 {
+    let p : Pair = new Pair(v, v + 1);
+    return read(p.a) + p.b.value;
+}
+"#;
+    assert!(
+        inlined(LENT, "Pair", 0),
+        "`read` keeps no copy and frees nothing, so the address never outlives the call"
+    );
+}
+
+/// The pair: a callee that *keeps* the child. The parameter has to be `own` for
+/// the fixture to compile at all — E0513 already refuses a plain borrow that
+/// escapes, which is a large part of why lending is safe in the first place —
+/// and an `own` parameter that is returned is not `nocapture`, so the field is
+/// refused. Without this pair the test above would pass on a build that
+/// admitted every call argument.
+#[test]
+fn test_field_inline_refuses_a_child_a_callee_keeps() {
     const ESCAPES: &str = r#"
 class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
@@ -68,13 +105,17 @@ class Pair {
     b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
-fn keep(w : Wrap) : i64 { return w.value; }
+fn keep(own w : Wrap) : Wrap { return w; }
 fn use_it(v : i64) : i64 {
     let p : Pair = new Pair(v, v + 1);
-    return keep(p.a) + p.b.value;
+    let held : Wrap = keep(p.a);
+    return held.value + p.b.value;
 }
 "#;
-    assert!(!inlined(ESCAPES, "Pair", 0), "`a` is handed to a callee");
+    assert!(
+        !inlined(ESCAPES, "Pair", 0),
+        "`keep` hands the address back, so it outlives the call"
+    );
     assert!(
         inlined(ESCAPES, "Pair", 1),
         "`b` is untouched by `a`'s refusal — the gate is per field"

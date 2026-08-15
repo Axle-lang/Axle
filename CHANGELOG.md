@@ -128,8 +128,10 @@ be — plus a round of work on what a `-O0` build costs.
   b : Wrap; }` was three heap objects and two indirections; it is now one
   object, and `p.a.value` is a fixed offset instead of a dependent load. The
   compiler folds a class-typed field into its parent when the child is created
-  by that parent and never observed apart from it — passed to a function,
-  returned, stored elsewhere, or read through `?.` all keep the old pointer
+  by that parent and never observed apart from it. Passing it to a function is
+  fine when the callee provably keeps no copy and frees nothing — which is what
+  makes a class that owns its parts and lends them to helpers benefit. Bound to
+  a name, returned, stored elsewhere, or read through `?.` keeps the old pointer
   field, as do refcounted `Shared<T>` fields, anything in a class hierarchy,
   and anything marked `native`. On a loop building one such object per
   iteration: **three times fewer allocations, 57 % less wall clock**. Nothing

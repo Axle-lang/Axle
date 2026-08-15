@@ -11,7 +11,10 @@
 
 use super::FieldRef;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+    HirProgram, HirTypeDef, TypeId,
+};
 use std::collections::{HashMap, HashSet};
 
 /// What the walk concluded: the fields given a fresh child, and the fields
@@ -28,6 +31,7 @@ pub(super) fn observe(
     candidates: &HashMap<FieldRef, TypeId>,
 ) -> Observed {
     let mut scan = UseScan {
+        program,
         candidates,
         in_receiver: false,
         dtor_of: None,
@@ -46,6 +50,9 @@ pub(super) fn observe(
 /// The whole-program walk: which candidate fields are initialised the one way
 /// that is admissible, and which are observed a way that is not.
 struct UseScan<'a> {
+    /// Read for the two callee facts an argument's admissibility rests on —
+    /// `nocapture` on the parameter and `no_free` on the function.
+    program: &'a HirProgram,
     candidates: &'a HashMap<FieldRef, TypeId>,
     /// Whether the expression being visited sits in the receiver position of a
     /// field access — the one place a candidate field may be read, because
@@ -94,6 +101,62 @@ impl UseScan<'_> {
         let saved = std::mem::replace(&mut self.in_receiver, false);
         self.visit_expr(expr);
         self.in_receiver = saved;
+    }
+
+    /// Whether argument `i` of `target` may hold a candidate field's address
+    /// without that address outliving the call.
+    ///
+    /// Two facts, both already proved elsewhere and both conservative by
+    /// default, so an unresolvable callee — a trait dispatch, an indirect call,
+    /// a native shim with no body — answers `false`:
+    ///
+    /// * **`nocapture` on the parameter** (`hir_analyses::param_ref_attrs`):
+    ///   no copy of the pointer outlives the call. This is precisely the
+    ///   retention proof this gate used to say it did not have, which is why
+    ///   `p.a.method()` was refused outright — and refusing it is what made the
+    ///   whole feature miss a composition root, the one shape it exists for.
+    /// * **`no_free` on the callee** (`hir_analyses::nofree`): the call frees
+    ///   nothing, transitively. Needed on top, because `nocapture` permits a
+    ///   callee to `free` the very pointer it was handed — it did not *keep* a
+    ///   copy, it destroyed the object. Against a pointer field that is a
+    ///   double-free the program already had; against a sub-object it is a
+    ///   `free` of an interior pointer, which is worse and new.
+    fn arg_may_be_borrowed(&self, target: &HirCallTarget, i: usize) -> bool {
+        let Some(fid) = self.callee(target) else {
+            return false;
+        };
+        let Some(callee) = self.program.functions.get(fid.0 as usize) else {
+            return false;
+        };
+        let frees = !self
+            .program
+            .purity
+            .get(&fid)
+            .map(|p| p.no_free)
+            .unwrap_or(false);
+        if frees {
+            return false;
+        }
+        callee.params.get(i).is_some_and(|p| p.abi_attrs.nocapture)
+    }
+
+    /// The concrete function a call runs, or `None` when this pass cannot name
+    /// one. A trait method, an indirect call and a builtin all answer `None` —
+    /// there is no single body whose facts would apply.
+    fn callee(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        match target {
+            HirCallTarget::Function(fid) => Some(*fid),
+            HirCallTarget::Method { class, method } => {
+                match self.program.types.iter().find(|(t, _)| t == class)? {
+                    (_, HirTypeDef::Class { methods, .. })
+                    | (_, HirTypeDef::Struct { methods, .. }) => {
+                        methods.get(method.0 as usize).copied()
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// Refuse a field, whatever else the program does with it.
@@ -170,6 +233,25 @@ impl HirVisit for UseScan<'_> {
                 for f in &s.fields {
                     self.note_write(s.ty, f.index, &f.value);
                     self.as_value(&f.value);
+                }
+            }
+            // A call is where the blunt rule used to sit: every argument was a
+            // value somebody might keep, so `p.a.method()` — the receiver is
+            // argument zero — refused the field. Per argument now, against the
+            // callee's own stamped facts. An unresolvable callee answers
+            // `false` for every position, which is the old behaviour exactly.
+            HirExprKind::Call(c) => {
+                for (i, arg) in c.args.iter().enumerate() {
+                    if self.arg_may_be_borrowed(&c.target, i) {
+                        self.reach_through(arg);
+                    } else {
+                        self.as_value(arg);
+                    }
+                }
+                // An indirect call's callee expression is itself a value: a
+                // function held in a field is not reached through.
+                if let HirCallTarget::Indirect(callee) = &c.target {
+                    self.as_value(callee);
                 }
             }
             // The one write shape that can be admitted, judged here because

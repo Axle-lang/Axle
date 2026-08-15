@@ -15,9 +15,14 @@
 // A sub-object addressed as though it were still a pointer reads the first
 // eight bytes of the wrong thing, which only a differing value exposes.
 //
-// `Loose` is the control. Its child is handed to a function, so the gate
-// refuses it and the field stays a pointer — the two classes are otherwise
-// identical, and both must give the same answers.
+// `Loose` is the control. Its child is *materialised* — bound to a name that
+// outlives the read — so the gate refuses it and the field stays a pointer. The
+// two classes are otherwise identical and must give the same answers.
+//
+// Not "handed to a function": a callee that only reads its argument keeps no
+// copy of the address, and the gate admits that. What it refuses is an address
+// that outlives the expression reading it, which a binding is and a call
+// argument need not be.
 
 class Wrap {
     value : i64;
@@ -46,12 +51,6 @@ class Loose {
     constructor(v : i64) {
         self.a = new Wrap(v);
     }
-}
-
-// Handed the child as a value: the address escapes into a callee whose
-// lifetime the analysis does not bound, so `Loose::a` is refused.
-fn keep(w : Wrap) : i64 {
-    return w.value;
 }
 
 // Across a call boundary so nothing can scalarise the parent away.
@@ -103,9 +102,12 @@ fn main() : i32 {
     }
     free(arr);
 
-    // The control: a refused field still reads back the same way.
+    // The control: the child is bound to a name, which is an address that
+    // outlives the read, so the field keeps its pointer — and still reads back
+    // the same way.
     let l : Loose = new Loose(7);
-    if (keep(l.a) != 7) {
+    let held : Wrap = l.a;
+    if (held.value != 7) {
         return 10;
     }
     if (l.a.value != 7) {

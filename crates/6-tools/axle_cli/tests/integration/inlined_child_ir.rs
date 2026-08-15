@@ -59,6 +59,6 @@ fn test_a_refused_parent_keeps_its_pointer() {
     let decl = type_decl(&raw_ir(), "Loose");
     assert!(
         decl.contains("ptr"),
-        "`Loose::a` is handed to a callee, so it must stay behind a pointer — got `{decl}`"
+        "`Loose::a` is bound to a name that outlives the read, so it must stay behind a pointer — got `{decl}`"
     );
 }
