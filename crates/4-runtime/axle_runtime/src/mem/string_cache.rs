@@ -87,9 +87,17 @@ thread_local! {
 /// `total` so the class — and thus the dealloc layout — matches.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
+    // `try_with`, not `with`: the cache now has a destructor (it returns what
+    // it holds when the thread ends), and a `thread_local!` that needs dropping
+    // cannot be reached during its own teardown. A release running there falls
+    // back to the global allocator, which hands out the same layout this cache
+    // would — so a block taken on either side is freed correctly on either.
+    //
     // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
-    unsafe { cache.try_alloc(total) }
+    match CACHE.try_with(|c| unsafe { (*c.get()).try_alloc(total) }) {
+        Ok(p) => p,
+        Err(_) => unsafe { Cache::direct_alloc(total) },
+    }
 }
 
 /// Return a string buffer to this thread's free-list, or to the global
@@ -103,9 +111,16 @@ pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
 /// by [`axle_string_pool_alloc`] for the same `total`, no longer referenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_free(base: *mut u8, total: usize) {
+    // See the allocation side: `try_with` because the cache has a destructor,
+    // and the fallback frees at the same class layout the cache would have.
+    //
     // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    let cache = unsafe { &mut *CACHE.with(UnsafeCell::get) };
-    unsafe { cache.free(base, total) }
+    if CACHE
+        .try_with(|c| unsafe { (*c.get()).free(base, total) })
+        .is_err()
+    {
+        unsafe { Cache::direct_free(base, total) }
+    }
 }
 
 #[cfg(test)]

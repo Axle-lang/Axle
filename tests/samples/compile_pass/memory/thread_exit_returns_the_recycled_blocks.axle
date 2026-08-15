@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// What a thread's block recycler still holds when the thread ends.
+//
+// The recycler keeps freed blocks on a per-thread, per-size-class LIFO so the
+// next allocation of that class is a pointer pop. A depth cap bounds what one
+// *live* thread retains — and says nothing about a thread that **ends**, whose
+// retained blocks are then reachable from nothing at all. In a language whose
+// `spawn` is an OS thread, a loop that spawns was a loop that retained: bounded
+// per thread, unbounded over the program's life.
+//
+// Sixty thread lifetimes, each churning four hundred string buffers through the
+// pool, is the shape that accumulated. It is also the shape that exercises the
+// awkward half of the fix: returning the blocks means the thread-local now has
+// a destructor, and a thread-local that needs dropping cannot be reached with
+// `with` during its own teardown — which is exactly when a last release can
+// arrive. Both pool entry points go through `try_with` and fall back to the
+// global allocator; a build that got that wrong crashes here rather than
+// leaking, because the fallback and the cache must agree on the block layout.
+//
+// The exit code proves the run completed. The retention itself is asserted
+// where it can be measured — `BlockCache::drain`'s unit test — since a sample
+// can observe that a program finishes, not what its allocator kept.
+
+fn work(seed : i64) : i64 {
+    let acc : i64 = 0;
+    for (i of 0..400) {
+        let s : string = "item-" + (seed + i).toString();
+        acc = acc + s.length;
+    }
+    return acc;
+}
+
+// The join lives here rather than in `main`'s loop: consuming a `Task` handle
+// inside a loop reads to the ownership checker as re-consuming one handle.
+fn oneRound(seed : i64) : i64 {
+    let t : Task<i64> = spawn work(seed);
+    return t.join();
+}
+
+fn main() : i32 {
+    let total : i64 = 0;
+    for (round of 0..60) {
+        total = total + oneRound(round);
+    }
+    if (total <= 0) {
+        return 1;
+    }
+    return 0;
+}

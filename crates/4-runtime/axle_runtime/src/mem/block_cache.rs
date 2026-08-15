@@ -32,6 +32,21 @@
 //! raising the program's resident set — which is the whole point of preferring
 //! it to a growing pool.
 //!
+//! The cap bounds one thread. It says nothing about a thread that **ends**, and
+//! that is the other half: whatever a dying thread still holds is reachable
+//! from nothing afterwards. In a language whose `spawn` is an OS thread, a loop
+//! that spawns is then a loop that retains — bounded per thread, unbounded over
+//! a program's life. [`BlockCache::drain`] is what closes it, run from the
+//! thread-local's own destructor.
+//!
+//! Having a destructor is not free of consequence: a `thread_local!` whose type
+//! needs dropping cannot be reached with `with` during or after its own
+//! teardown, and the string pool *is* reached there — the native-throw message
+//! buffer releases from its own drop. Both entry points therefore go through
+//! `try_with` and fall back to the global allocator, which is sound because the
+//! fallback rounds the size exactly as the cache does: a block is the same
+//! layout whichever side hands it out.
+//!
 //! # Parameters, and why they are per-instance
 //!
 //! `ALIGN` and `STEP` are properties of what a given user stores, not policy:
@@ -65,6 +80,35 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         heads: [ptr::null_mut(); N],
         depth: [0; N],
     };
+
+    /// Return every retained block to the global allocator and reset to empty.
+    ///
+    /// Run from the thread-local's destructor. Without it the depth cap bounds
+    /// what one *live* thread holds and nothing bounds what a program's dead
+    /// threads hold between them.
+    ///
+    /// Idempotent: the heads are nulled and the depths zeroed as the walk goes,
+    /// so a second call finds nothing — which is what makes it safe to be both
+    /// a destructor and something a test can call.
+    pub(crate) fn drain(&mut self) {
+        for idx in 0..N {
+            let Some(layout) = Self::class_layout((idx + 1) * STEP) else {
+                continue;
+            };
+            let mut cur = std::mem::replace(&mut self.heads[idx], ptr::null_mut());
+            self.depth[idx] = 0;
+            while !cur.is_null() {
+                // SAFETY: `cur` is a cached block of this class — pushed by
+                // `free`, which stored the next base in its first word, and
+                // allocated with exactly this layout by `try_alloc`. Nothing
+                // references it: a block reaches the free-list only once it is
+                // dead.
+                let next = unsafe { *(cur as *const *mut u8) };
+                unsafe { dealloc(cur, layout) };
+                cur = next;
+            }
+        }
+    }
 
     /// Largest total this instance pools. Above it, both ends go straight to the
     /// global allocator.
@@ -166,6 +210,59 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         unsafe { alloc(layout) }
     }
 
+    /// Take a block straight from the global allocator, bypassing the cache.
+    ///
+    /// The fallback for a call that arrives once this thread's cache has been
+    /// destroyed. It rounds through [`Self::class_bytes`] exactly as the cache
+    /// does, so a block taken here and released through the cache — or the
+    /// reverse — is the same layout on both sides. That equality is the whole
+    /// safety of having a fallback at all.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::try_alloc`].
+    pub(crate) unsafe fn direct_alloc(total: usize) -> *mut u8 {
+        match Self::class_layout(Self::class_bytes(total)) {
+            // SAFETY: the layout is non-zero (`class >= STEP`) and aligned.
+            Some(layout) => unsafe { alloc(layout) },
+            None => ptr::null_mut(),
+        }
+    }
+
+    /// [`Self::direct_alloc`], aborting on out-of-memory — the policy the
+    /// `Shared<T>` tier keeps whichever side hands the block out.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::alloc`].
+    pub(crate) unsafe fn direct_alloc_or_abort(total: usize) -> *mut u8 {
+        // SAFETY: the caller's obligations, forwarded verbatim.
+        let mem = unsafe { Self::direct_alloc(total) };
+        if mem.is_null() {
+            handle_alloc_error(
+                Self::class_layout(Self::class_bytes(total)).unwrap_or(Layout::new::<u8>()),
+            );
+        }
+        mem
+    }
+
+    /// Return a block straight to the global allocator, bypassing the cache.
+    /// A null `base` is a no-op.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::free`].
+    pub(crate) unsafe fn direct_free(base: *mut u8, total: usize) {
+        if base.is_null() {
+            return;
+        }
+        if let Some(layout) = Self::class_layout(Self::class_bytes(total)) {
+            // SAFETY: `base` was allocated with this exact layout — the
+            // rounding is identical on both sides.
+            unsafe { dealloc(base, layout) };
+        }
+    }
+
     /// Return a block to this thread's free-list, or to the global allocator
     /// when its class is full or un-pooled. A null `base` is a no-op.
     ///
@@ -198,6 +295,12 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
             // `Self::alloc` (identical rounding on both sides).
             unsafe { dealloc(base, layout) };
         }
+    }
+}
+
+impl<const ALIGN: usize, const STEP: usize, const N: usize> Drop for BlockCache<ALIGN, STEP, N> {
+    fn drop(&mut self) {
+        self.drain();
     }
 }
 
@@ -295,6 +398,62 @@ mod tests {
                 let b = cache.alloc(16);
                 cache.free(b, 16);
             }
+        }
+    }
+
+    /// What a thread still holds when it ends goes back to the allocator.
+    ///
+    /// The depth cap bounds one *live* thread. A thread that ends holds
+    /// whatever it last retained, reachable from nothing — so in a language
+    /// whose `spawn` is an OS thread, a loop that spawns was a loop that
+    /// retained. The blocks are gone from the free-list afterwards, which a
+    /// second drain observes as nothing to do.
+    #[test]
+    fn test_drain_returns_everything_the_thread_still_held() {
+        let mut cache = Coarse::EMPTY;
+        // SAFETY: every block is allocated here and freed into the cache once;
+        // `drain` is the only thing that releases them.
+        unsafe {
+            // Allocated first, freed after: taking one at a time would pop
+            // back the block just pushed and retain exactly one.
+            let blocks: Vec<*mut u8> = (0..3).map(|_| cache.alloc(16)).collect();
+            for b in &blocks {
+                cache.free(*b, 16);
+            }
+            assert_eq!(cache.depth(0), 3, "three blocks are retained");
+            cache.drain();
+            assert_eq!(cache.depth(0), 0, "drain empties the class");
+            // Idempotent: a destructor may run after an explicit drain.
+            cache.drain();
+            // And the cache is usable again — draining is not poisoning.
+            let p = cache.alloc(16);
+            cache.free(p, 16);
+            assert_eq!(cache.depth(0), 1);
+            cache.drain();
+        }
+    }
+
+    /// The fallback both entry points take once their thread-local is gone
+    /// hands out the *same* layout the cache would, which is what lets a block
+    /// cross between the two paths. A round trip through the direct pair, then
+    /// a block taken directly and released into the cache.
+    #[test]
+    fn test_direct_path_shares_the_cache_layout() {
+        let mut cache = Fine::EMPTY;
+        // SAFETY: each block is released exactly once, by one path or the
+        // other; the classes agree because both round through `class_bytes`.
+        unsafe {
+            let p = Fine::direct_alloc(9);
+            assert!(!p.is_null());
+            std::ptr::write_bytes(p, 0xAB, Fine::class_bytes(9));
+            Fine::direct_free(p, 9);
+
+            // Taken directly, released into the cache, popped back out.
+            let q = Fine::direct_alloc(24);
+            cache.free(q, 24);
+            assert_eq!(cache.alloc(24), q, "the cache accepts a direct block");
+            cache.free(q, 24);
+            cache.drain();
         }
     }
 

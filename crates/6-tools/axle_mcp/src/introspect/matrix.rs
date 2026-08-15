@@ -77,12 +77,13 @@ fn at_use_sites(ir: &str, needle: &str) -> usize {
 /// emitted as an inlined native leaf, so the body carries the allocator call
 /// the leaf itself makes rather than its own name, and counting both would
 /// count one allocation twice.
-const ALLOCATOR_CALLS: [&str; 5] = [
+const ALLOCATOR_CALLS: [&str; 6] = [
     abi::symbol::MALLOC,
     abi::symbol::CALLOC,
     abi::symbol::REALLOC,
     abi::symbol::HUGE_ALLOC,
     abi::symbol::HUGE_CALLOC,
+    abi::symbol::STRING_POOL_ALLOC,
 ];
 
 /// Calls to any allocator, at the sites that perform them.
