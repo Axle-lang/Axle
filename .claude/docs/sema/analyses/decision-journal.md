@@ -105,18 +105,58 @@ every loop in the program buries the refusals someone asked for.
 
 ### What the fingerprint does and does not claim
 
-It walks `decision::fields::for_each` — the same enumeration the annotated dump
-renders — plus each expression's discriminant, so a rewrite that adds or removes
-nodes registers even when every surviving stamp is unchanged.
+`axle_hir::program::hash_program` is the whole of it, and it lives in `axle_hir`
+beside the definitions rather than in this crate: a consumer one crate away
+cannot notice that a table was added to `HirProgram`, and would go on reporting
+the pass that fills it as inert.
 
-It **under-reports**: a rewrite that leaves every stamp and every shape identical
-reads as "changed nothing". That is the safe direction for a debugging aid,
-which must never claim an effect that did not happen.
+**A decision is stamped at four levels, and the walk reaches all four.**
 
-The field enumeration is exhaustive over `HirExprKind` on purpose. A new variant
-carrying a stamp breaks the build until someone says what it decides — the
-alternative is an annotated dump silent about it and an observer blind to the
-pass that writes it.
+| level | example | reached by |
+|---|---|---|
+| expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
+| local | `HirLocal::slot_class` | `hash_function_facts` |
+| function | `HirFunction::may_throw` | `hash_function_facts` |
+| program | `HirProgram::div_guard_safe` | `hash_side_tables` |
+
+The last is not a curiosity. A side table keyed by node, function or type is the
+shape a decision takes whenever its *absence* has to mean the unoptimised
+answer: an un-run analysis leaves the table empty, and empty is the guard kept
+and the zero-fill emitted. That safety is bought by writing the decision nowhere
+a body walk can see it — so an expression-only fingerprint reports `div_guard`
+and `zero_init` as inert on the programs they changed, and the tool that exists
+to say which pass did that says nobody did.
+
+**Each struct is taken apart by pattern, with no `..` arm.** A field added to
+`HirProgram`, `HirFunction` or `HirLocal` breaks that file until someone
+classifies it — the same guardian as an exhaustive dispatcher (CONV-003), and
+the same reason the expression enumeration is exhaustive over `HirExprKind`.
+The alternative is an annotated dump silent about a stamp and an observer blind
+to the pass that writes it.
+
+**One field is excluded, and the exclusion is the point.** `analyses_run` is the
+per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook — inside
+the window the hash brackets. Counting it reports every analysis in the pipeline
+as having changed something whatever it concluded: the same tool broken in the
+other direction, and harder to notice because it flatters every pass. The two
+remaining exclusions are derived state, not decisions: `string_index` mirrors
+`strings`, and `node_ids` is the id allocator's watermark.
+
+It **under-reports** by design elsewhere: a rewrite that leaves every stamp and
+every shape identical reads as "changed nothing". That is the safe direction for
+a debugging aid, which must never claim an effect that did not happen.
+
+### A pass outside a schedule
+
+`Schedule::run_observed` reports the passes it drives. A transform the AST → HIR
+orchestrator calls directly has no schedule around it, and reaches the journal
+as a timing row with no verdict — which `axle_trace` prints as *not observed*,
+the reading reserved for a lowering phase. Those leaves (`synth-destructors`,
+`prim-bound-dispatch`, `returns-owned-string`, `container-acquire`,
+`materialize-temps`) go through `pass_watch::run_step`, which takes the label
+once and uses it for both the timing and the verdict. A phase that *contains* an
+observed schedule stays out: reporting the container as well would file "changed
+something" over the sub-pass that actually did.
 
 ## Cost
 
@@ -137,6 +177,10 @@ to compare them, and two runs on two threads must not interleave their records.
 | the closure never runs when nobody listens | `decision::tests::test_record_outside_a_recorder_does_not_run_the_closure` |
 | a closure may ask `recording()` while it is being recorded | `…::test_record_closure_may_query_the_journal_it_is_writing_to` |
 | a stamp change moves the fingerprint | `pass_watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
+| a local / function stamp moves it too | `…::test_fingerprint_moves_when_a_local_stamp_changes`, `…_when_a_function_stamp_changes` |
+| a program-level decision moves it | `…::test_fingerprint_moves_when_a_program_level_decision_is_dropped`, `…_when_a_proof_table_is_dropped` |
+| recording that an analysis ran does **not** | `…::test_fingerprint_ignores_the_has_run_bookkeeping` |
+| a transform outside the schedule reports too | `axle_mcp` `test_trace_reports_a_transform_the_orchestrator_drives_directly` |
 | an uninstrumented pass still reports | `axle_mcp` `test_trace_covers_every_pass_not_only_the_instrumented_ones` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

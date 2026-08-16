@@ -94,5 +94,8 @@ observed* (a lowering phase, which is timed like a pass but decides nothing).
   `instcombine` did or did not fire is outside the record.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
-  anything; eleven report *why* they refused. The second tier grows one pass at
-  a time; the first is total by construction.
+  anything; a subset reports *why* it refused. The second tier grows one pass at
+  a time and its members are listed in
+  [`../sema/analyses/decision-journal.md`](../sema/analyses/decision-journal.md)
+  — named there rather than counted here, because a count in two places is a
+  count that disagrees with itself. The first tier is total by construction.
