@@ -27,7 +27,7 @@ use axle_hir::Reason;
 /// A local helper rather than a `Decision` literal at each site: three of the
 /// four fields are the same every time, and a nine-line struct at a `return`
 /// buries the control flow it is reporting on.
-fn note(node: u32, outcome: Outcome, detail: &'static str) {
+fn note(node: HirNodeId, outcome: Outcome, detail: &'static str) {
     record(move || Decision {
         pass: "bounds_dom",
         function: None,
@@ -39,7 +39,8 @@ fn note(node: u32, outcome: Outcome, detail: &'static str) {
 }
 
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, LocalId, ScalarSignedness, UnaryOp,
+    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId,
+    ScalarSignedness, UnaryOp,
 };
 use axle_sema_kernel::scope::ScopeStack;
 use std::collections::HashMap;
@@ -101,7 +102,7 @@ pub(crate) fn note_index(
     // The receiver anchors the verdict to a node a reader can find: an access
     // is reached from an expression and from an assignment target, and only
     // the receiver is an addressable HIR node on both paths.
-    let node = receiver.id.0;
+    let node = receiver.id;
     if !receiver_has_const_len(receiver, buf_counts) {
         // The receiver's element count is not a compile-time constant, so no
         // dominating access can stand in for this one.

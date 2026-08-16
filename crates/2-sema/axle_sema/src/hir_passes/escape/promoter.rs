@@ -14,7 +14,7 @@ use std::collections::HashSet;
 /// allocation left on the heap is the most expensive silent outcome in a
 /// language with no GC, and until now it left nothing behind saying whether it
 /// escaped, or was never eligible in the first place.
-fn note(node: u32, subject: Subject, outcome: Outcome, detail: &'static str) {
+fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static str) {
     record(move || Decision {
         pass: "escape_promote",
         function: None,
@@ -57,7 +57,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
                 closure.env_tier = axle_hir::EnvTier::Stack;
             }
             note(
-                expr.id.0,
+                expr.id,
                 Subject::ClosureEnvironment,
                 if confined {
                     Outcome::Applied(Reason::ProvenNonEscaping)
@@ -123,7 +123,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
                     "no reference to it survives the frame",
                 ),
             };
-            note(expr.id.0, Subject::AllocationTier, outcome, detail);
+            note(expr.id, Subject::AllocationTier, outcome, detail);
         }
 
         if is_promotable {

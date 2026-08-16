@@ -59,7 +59,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// A local helper rather than a `Decision` literal inside the walk: the record
 /// is the same shape every time, and the interesting part — which of the two
 /// premises was missing — reads better as one line beside the stamp it mirrors.
-fn note(node: u32, safe: bool, literal: Option<i64>) {
+fn note(node: HirNodeId, safe: bool, literal: Option<i64>) {
     record(move || Decision {
         pass: "div_guard",
         function: None,
@@ -99,7 +99,7 @@ impl HirVisit for DivGuardStamper<'_> {
                 // nothing behind but the absence of its id from the set, so
                 // "why is this division still guarded" could only be answered
                 // by re-deriving this predicate by hand.
-                note(expr.id.0, safe, literal);
+                note(expr.id, safe, literal);
             }
         }
         walk_hir_expr(self, expr);
@@ -542,7 +542,7 @@ mod tests {
 
         let applied: Vec<_> = log.iter().filter(|d| d.outcome.applied()).collect();
         assert_eq!(applied.len(), 1, "one literal divisor qualifies: {log:?}");
-        assert_eq!(applied[0].node, Some(1));
+        assert_eq!(applied[0].node, Some(HirNodeId(1)));
 
         let declined: Vec<_> = log.iter().filter(|d| !d.outcome.applied()).collect();
         assert_eq!(
@@ -550,7 +550,7 @@ mod tests {
             1,
             "one non-literal divisor is refused: {log:?}"
         );
-        assert_eq!(declined[0].node, Some(4));
+        assert_eq!(declined[0].node, Some(HirNodeId(4)));
         assert_eq!(
             declined[0].outcome,
             Outcome::Declined(Blocker::DivisorNotLiteral),

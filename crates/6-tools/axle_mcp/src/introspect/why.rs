@@ -70,7 +70,7 @@ fn decision_json(d: &Decision) -> serde_json::Value {
     json!({
         "pass": d.pass,
         "subject": d.subject.label(),
-        "node": d.node,
+        "node": d.node.map(|n| n.0),
         "outcome": outcome,
         "why": why,
         "unblocked_by": unblock,
@@ -180,7 +180,7 @@ fn one_function(unit: &Unit, log: &[Decision], name: &str, budget: &Budget) -> E
     // it, which is how "why was this not inlined" came back empty for the very
     // function it was recorded against.
     let nodes = body_nodes(f);
-    let fid = f.id.0;
+    let fid = f.id;
     let hits: Vec<&Decision> = log
         .iter()
         .filter(|d| d.node.is_some_and(|n| nodes.contains(&n)) || d.function == Some(fid))
@@ -228,7 +228,7 @@ fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
     let site = attribution.iter().find(|l| l.node == node);
     let decisions: Vec<_> = log
         .iter()
-        .filter(|d| d.node == Some(node))
+        .filter(|d| d.node.map(|n| n.0) == Some(node))
         .map(decision_json)
         .collect();
     Envelope::pass(format!("`%{wanted}` comes from HIR node {node}")).with_data(json!({
@@ -249,13 +249,13 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
-fn body_nodes(f: &axle_hir::HirFunction) -> std::collections::HashSet<u32> {
+fn body_nodes(f: &axle_hir::HirFunction) -> std::collections::HashSet<axle_hir::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-    struct Ids(std::collections::HashSet<u32>);
+    struct Ids(std::collections::HashSet<axle_hir::HirNodeId>);
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            self.0.insert(e.id.0);
+            self.0.insert(e.id);
             walk_hir_expr(self, e);
         }
     }

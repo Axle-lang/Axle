@@ -332,7 +332,7 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
     let static_total = const_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
     // The count expression anchors the verdict: it is the node the caller
     // wrote and the one whose shape decided the tier.
-    let node = m.count.id.0;
+    let node = m.count.id;
     record(move || Decision {
         pass: "alloc_routing",
         function: None,

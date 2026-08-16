@@ -107,7 +107,7 @@ impl Scan<'_> {
                 if elided {
                     *check = BoundsCheckPolicy::Elided;
                 }
-                let node = receiver.id.0;
+                let node = receiver.id;
                 record(move || Decision {
                     pass: "bounds_redundancy",
                     function: None,

@@ -89,7 +89,7 @@ impl HirVisitMut for WidthStamper<'_> {
                                 PassId::Relational,
                                 Reason::ContainerWidthBound,
                             );
-                            let id = arg.id.0;
+                            let id = arg.id;
                             record(move || Decision {
                                 pass: "relational",
                                 function: None,

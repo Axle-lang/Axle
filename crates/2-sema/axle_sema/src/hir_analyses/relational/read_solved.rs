@@ -47,7 +47,7 @@ pub(super) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
     let mut elide = HashSet::new();
     for rec in scan.accesses() {
         let Lifted::Facts(d) = in_state(scan, out, entry, rec.node) else {
-            trace::bounds_unlifted(fname, rec.seq, rec.node);
+            trace::bounds_unlifted(fname, rec.seq, rec.node, rec.hir_node);
             continue;
         };
         let o = Obligation {
@@ -62,7 +62,7 @@ pub(super) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         // the trace. `discharge` *is* `verdict(..).proven()`, so this is the same
         // decision taken on the same evidence — only the reason survives it.
         let v = verdict(&o, stores(&intervals, &d), MAX_HOPS);
-        trace::bounds_decision(fname, rec.seq, rec.node, &o, v);
+        trace::bounds_decision(fname, rec.seq, rec.node, rec.hir_node, &o, v);
         if v.proven() {
             elide.insert(rec.seq);
         }

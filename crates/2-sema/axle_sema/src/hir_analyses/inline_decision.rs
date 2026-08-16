@@ -71,7 +71,7 @@ pub(super) fn decide(
     // Recorded on every path. A function left at `None` used to leave nothing
     // behind at all — "why was this not inlined" had no answer but this
     // function's own source and a threshold constant.
-    let fid = f.id.0;
+    let fid = f.id;
     let expanded = expanded_size(f, sizes);
     let opaque = f.is_native || f.is_async;
     record(move || Decision {

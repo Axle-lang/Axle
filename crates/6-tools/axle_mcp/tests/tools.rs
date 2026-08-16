@@ -1567,3 +1567,56 @@ fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
         "with no class to free, the same pass must report as it found it: {untouched}"
     );
 }
+
+/// A verdict is placed by the HIR node it names, so a pass that files an index
+/// of its own — a CFG node, a sequence number — under that name answers a
+/// different question in the same words. `relational` did: it filed the CFG
+/// position of the access, which collides with whatever expression happens to
+/// carry the same number, so its refusal was reported inside the wrong function
+/// or, as here, inside none at all.
+///
+/// The discriminating half is that the *other* two bounds passes agree: `range`
+/// and `bounds_dom` anchor at the receiver and were always reachable from
+/// `fn:`. Asserting only that some bounds verdict shows up would pass on their
+/// rows alone, which is exactly how this survived.
+#[test]
+fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
+    const TWO_FNS: &str = "fn first(a : i64, b : i64) : i64 { return a + b; }\n\
+                           fn second(xs : i64[], n : i64) : i64 {\n\
+                           \x20   let t : i64 = 0;\n\
+                           \x20   let i : i64 = 0;\n\
+                           \x20   while (i < n) { t = t + xs[i]; i = i + 1; }\n\
+                           \x20   return t;\n\
+                           }\n\
+                           fn main() : i32 { return 0; }";
+
+    let passes = |target: &str| -> Vec<String> {
+        let r = axle_mcp::call_tool(
+            "axle_why",
+            &json!({ "inline": TWO_FNS, "target": target, "max": 400 }),
+        );
+        assert_eq!(verdict(&r), "pass", "{r}");
+        r.pointer("/data/decisions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| d.get("subject").and_then(Value::as_str) == Some("bounds check"))
+            .filter_map(|d| d.get("pass").and_then(Value::as_str).map(str::to_string))
+            .collect()
+    };
+
+    let inside = passes("fn:second");
+    assert!(
+        inside.iter().any(|p| p == "relational"),
+        "the function holding the only indexed access must report the \
+         relational verdict about it, not only `range` and `bounds_dom`: {inside:?}"
+    );
+    let outside = passes("fn:first");
+    assert!(
+        !outside.iter().any(|p| p == "relational"),
+        "the function with no indexed access must carry no relational verdict — \
+         a node id borrowed from another numbering lands in whichever body \
+         happens to hold that number: {outside:?}"
+    );
+}

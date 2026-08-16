@@ -19,7 +19,7 @@
 //! premise the whole body failed.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirExpr, Reason};
+use axle_hir::{HirExpr, HirNodeId, Reason};
 
 /// The pass's schedule label, and the name a journal row carries.
 const PASS: &str = "loop_bounds_hoist";
@@ -30,11 +30,11 @@ const PASS: &str = "loop_bounds_hoist";
 /// index is not the loop's induction variable, or the receiver was not among
 /// the arrays the precheck proved. Both are the same missing premise from the
 /// reader's side: nothing hoisted covers it.
-pub(super) fn access(node: u32, elided: bool) -> Decision {
+pub(super) fn access(node: HirNodeId, elided: bool) -> Decision {
     Decision {
         pass: PASS,
         function: None,
-        node: (node != 0).then_some(node),
+        node: Some(node),
         subject: Subject::BoundsCheck,
         outcome: if elided {
             Outcome::Applied(Reason::HoistedPrecheck)
@@ -58,11 +58,11 @@ pub(super) fn access(node: u32, elided: bool) -> Decision {
 /// missing premise for every loop in the program would answer a question nobody
 /// asked at the cost of burying the ones they did.
 pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static str) {
-    let node = bound.id.0;
+    let node = bound.id;
     record(move || Decision {
         pass: PASS,
         function: None,
-        node: (node != 0).then_some(node),
+        node: Some(node),
         subject: Subject::BoundsCheck,
         outcome: Outcome::Declined(blocker),
         detail: detail.to_string(),
@@ -88,26 +88,27 @@ mod tests {
     /// who finds the guard gone can name what removed it.
     #[test]
     fn test_access_elided_is_applied_under_the_hoist_rule() {
-        let d = access(7, true);
+        let d = access(HirNodeId(7), true);
         assert_eq!(d.outcome, Outcome::Applied(Reason::HoistedPrecheck));
-        assert_eq!(d.node, Some(7));
+        assert_eq!(d.node, Some(HirNodeId(7)));
     }
 
     /// An access the precheck did not cover is a refusal, not an absence.
     #[test]
     fn test_access_not_covered_is_declined() {
         assert_eq!(
-            access(7, false).outcome,
+            access(HirNodeId(7), false).outcome,
             Outcome::Declined(Blocker::NoUpperRelation)
         );
     }
 
-    /// `HirNodeId(0)` is mintable and carried by synthesised nodes, so it names
-    /// no site a reader could look up: a verdict anchored there reports no node
-    /// rather than pointing at whatever holds id 0.
+    /// Node 0 is a node like any other — it is mintable, and the first
+    /// expression a program lowers carries it. A verdict about it is reported
+    /// about it, because the alternative reads a real site as "no site" and
+    /// drops it from every query that places a decision.
     #[test]
-    fn test_access_at_node_zero_names_no_site() {
-        assert_eq!(access(0, true).node, None);
+    fn test_access_at_node_zero_is_reported_like_any_other() {
+        assert_eq!(access(HirNodeId(0), true).node, Some(HirNodeId(0)));
     }
 
     /// The loop-level refusal reaches the journal, carrying the premise and the
@@ -119,7 +120,7 @@ mod tests {
         let log = r.take();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].pass, PASS);
-        assert_eq!(log[0].node, Some(11));
+        assert_eq!(log[0].node, Some(HirNodeId(11)));
         assert_eq!(log[0].outcome, Outcome::Declined(Blocker::LoopContainsCall));
         assert_eq!(log[0].detail, "a call in the body");
     }

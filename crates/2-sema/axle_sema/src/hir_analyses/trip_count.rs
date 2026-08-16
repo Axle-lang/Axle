@@ -31,8 +31,8 @@ use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::Reason;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTripCount, HirType,
-    LocalId,
+    HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
+    HirType, LocalId,
 };
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -75,7 +75,7 @@ impl HirVisitMut for TripCountAnnotator {
             };
             w.meta.trip_count =
                 super::mul_induction::while_trip_count(w, before.last(), &self.local_tys);
-            record_trip(w.condition.id.0, w.meta.trip_count, "multiplicative while");
+            record_trip(w.condition.id, w.meta.trip_count, "multiplicative while");
         }
         // Canonical descent, so a loop nested in a body, a branch arm, or
         // a block-expression tail is reached exactly as before.
@@ -94,7 +94,7 @@ impl HirVisitMut for TripCountAnnotator {
         // unclassified.
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
             fo.meta.trip_count = literal_range_trip_count(&fo.iterable);
-            record_trip(fo.iterable.id.0, fo.meta.trip_count, "literal range");
+            record_trip(fo.iterable.id, fo.meta.trip_count, "literal range");
         }
     }
 }
@@ -104,7 +104,7 @@ impl HirVisitMut for TripCountAnnotator {
 /// An `Unknown` trip count is what leaves a loop unweighted and unrollable by
 /// nothing — and it is exactly the state that used to leave no trace, since the
 /// default and the refusal are the same value.
-fn record_trip(node: u32, count: HirTripCount, shape: &'static str) {
+fn record_trip(node: HirNodeId, count: HirTripCount, shape: &'static str) {
     record(move || Decision {
         pass: "trip_count",
         function: None,

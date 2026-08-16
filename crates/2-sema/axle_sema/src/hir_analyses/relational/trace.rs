@@ -73,7 +73,7 @@ pub(super) fn fault_discharge(fname: &str, node: HirNodeId, v: Verdict) {
     record(|| Decision {
         pass: "relational",
         function: None,
-        node: Some(node.0),
+        node: Some(node),
         subject: Subject::FaultDisposition,
         outcome: if v.proven() {
             Outcome::Applied(Reason::RelationalUpperAndLower)
@@ -142,7 +142,14 @@ pub(super) fn positivity_seeds(class: u32, seeds: &[u32], kept: &[u32]) {
 /// ([`bounds_unlifted`]). The halves are kept apart for the reason [`Verdict`]
 /// keeps them apart: a missing length relation and a missing floor on the index
 /// are different bugs.
-pub(super) fn bounds_decision(fname: &str, seq: usize, node: usize, o: &Obligation, v: Verdict) {
+pub(super) fn bounds_decision(
+    fname: &str,
+    seq: usize,
+    node: usize,
+    hir_node: HirNodeId,
+    o: &Obligation,
+    v: Verdict,
+) {
     // The journal gets the same verdict the trace line reports. Two consumers,
     // one decision: a stderr stream for a human watching a build, and a record
     // a tool can query afterwards. Naming the *missing half* is what the trace
@@ -151,7 +158,7 @@ pub(super) fn bounds_decision(fname: &str, seq: usize, node: usize, o: &Obligati
     record(|| Decision {
         pass: "relational",
         function: None,
-        node: Some(node as u32),
+        node: Some(hir_node),
         subject: Subject::BoundsCheck,
         outcome: if v.proven() {
             Outcome::Applied(Reason::RelationalUpperAndLower)
@@ -181,14 +188,14 @@ pub(super) fn bounds_decision(fname: &str, seq: usize, node: usize, o: &Obligati
 /// obligation was even posed. Distinguishing it from a posed-and-refused
 /// obligation is the whole point — one is a dataflow gap (an unreachable or
 /// barrier-cut node), the other a missing relation.
-pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize) {
+pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize, hir_node: HirNodeId) {
     // Not a refused obligation — one that was never posed. The distinction is
     // the difference between "the relation is missing" and "the dataflow never
     // reached here", and it sends a reader to two different places.
     record(|| Decision {
         pass: "relational",
         function: None,
-        node: Some(node as u32),
+        node: Some(hir_node),
         subject: Subject::BoundsCheck,
         outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
         detail: format!("#{seq} no lifted state at this access"),

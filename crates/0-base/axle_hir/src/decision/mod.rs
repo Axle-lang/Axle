@@ -39,6 +39,7 @@ mod subject;
 pub use blocker::Blocker;
 pub use subject::Subject;
 
+use crate::ids::{FunctionId, HirNodeId};
 use crate::Reason;
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use std::cell::RefCell;
@@ -50,9 +51,16 @@ pub struct Decision {
     /// schedule row read as the same thing.
     pub pass: &'static str,
     /// The function the site belongs to, when the pass knows it.
-    pub function: Option<u32>,
+    pub function: Option<FunctionId>,
     /// The HIR node the decision is about, when the pass knows it.
-    pub node: Option<u32>,
+    ///
+    /// Typed, and not the `u32` it is spelled as inside: the two fields sit
+    /// side by side and every consumer that places a decision reads one against
+    /// a set built from the other. A pass that files an index of its own — a
+    /// CFG node, a sequence number — under this name is answering a different
+    /// question in the same words, and the reader is told the wrong site with
+    /// no sign anything went wrong.
+    pub node: Option<HirNodeId>,
     /// What was being decided. The axis, not the verdict — and a closed
     /// enumeration, because a misspelled axis files a verdict no query
     /// returns and no reader misses.
@@ -127,7 +135,7 @@ mod tests {
         Decision {
             pass: "test",
             function: None,
-            node: Some(7),
+            node: Some(HirNodeId(7)),
             subject,
             outcome,
             detail: String::new(),

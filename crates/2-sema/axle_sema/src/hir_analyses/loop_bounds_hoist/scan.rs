@@ -383,7 +383,7 @@ impl HirVisitMut for GuardFlipper<'_> {
             if elide {
                 i.check = BoundsCheckPolicy::Elided;
             }
-            let node = expr.id.0;
+            let node = expr.id;
             record(move || verdict::access(node, elide));
         }
         walk_hir_expr_mut(self, expr);
@@ -401,7 +401,8 @@ impl HirVisitMut for GuardFlipper<'_> {
             if elide {
                 *check = BoundsCheckPolicy::Elided;
             }
-            record(move || verdict::access(0, elide));
+            let node = receiver.id;
+            record(move || verdict::access(node, elide));
         }
         walk_hir_lvalue_mut(self, lvalue);
     }

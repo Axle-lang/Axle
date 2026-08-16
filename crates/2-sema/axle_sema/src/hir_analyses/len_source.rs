@@ -98,7 +98,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // and could not read a length" send a reader to different places,
             // and only the first is answered by writing the array as a local
             // with a known count.
-            let fid = f.id.0;
+            let fid = f.id;
             record(move || Decision {
                 pass: "len_source",
                 function: Some(fid),
@@ -154,7 +154,7 @@ impl Complete {
         // premise that went missing — a runtime header proves nothing about a
         // constant index, and the refusal says which of the two it is.
         let found = self.buffer_len(receiver);
-        let node = receiver.id.0;
+        let node = receiver.id;
         let detail = match &found {
             Some(f) => format!("{f:?}"),
             None => "no declaring initialiser gives this receiver a count".to_string(),

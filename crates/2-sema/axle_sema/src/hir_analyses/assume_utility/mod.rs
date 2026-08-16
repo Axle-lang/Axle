@@ -79,7 +79,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // answerable without knowing the set exists — and states that it is a
     // *choice*, not a gap: the bound holds, no consumer would read it.
     for node in &inert {
-        let id = node.0;
+        let id = *node;
         record(move || Decision {
             pass: "assume_utility",
             function: None,
