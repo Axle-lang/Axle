@@ -15,6 +15,12 @@
 //! changed exactly that field, which is a wrong answer wearing the shape of a
 //! right one. One enumeration, and a new field reaches every consumer at once.
 //!
+//! This covers the decisions stamped on an **expression**. The three other
+//! levels a decision can be stamped at — a local, a function, and a
+//! program-level side table such as [`crate::HirProgram::div_guard_safe`] —
+//! are enumerated by [`crate::program::hash_program`], for the same reason and
+//! against the same failure.
+//!
 //! # Shape
 //!
 //! A callback rather than a returned collection: the fingerprint runs this over

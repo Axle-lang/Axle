@@ -20,6 +20,7 @@ mod class_facts;
 mod class_invariant;
 mod destructors;
 mod dispatch_tables;
+mod fingerprint;
 mod function;
 mod hierarchy;
 #[cfg(debug_assertions)]
@@ -38,6 +39,7 @@ pub use binding::{
 pub use class_facts::ClassFacts;
 pub use class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
+pub use fingerprint::hash_program;
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
