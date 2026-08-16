@@ -92,6 +92,36 @@ fn contains_error_type(ty: &HirType) -> bool {
 /// program and returns `Err(<named invariant>)` on the first violation.
 /// Returning a `Result` (rather than panicking like the fuzz oracle)
 /// lets the non-vacuity tests assert detection without `catch_unwind`.
+/// **I-SEMA-6** — a function's receiver is the one its producer *declared*.
+///
+/// Seven sema passes used to find `self` by comparing a parameter's name
+/// against the `self` spelling. `HirFunction::receiver_param` answers from the
+/// two declared facts instead (`kind.self_param()`, `self_abi`), which is what
+/// the passes read — but the two producers stamp different ones, so "the
+/// accessor is complete" is a claim about every function the front end builds,
+/// not a property of its three lines.
+///
+/// Checked against the spelling precisely because the spelling is what the
+/// accessor replaced: if some producer ever gives a function a receiver and
+/// declares neither fact, the parameter is still going to be called `self`, and
+/// this is where that shows up rather than as a `nocapture` on a receiver that
+/// is written through.
+fn check_receiver_is_declared(f: &axle_hir::HirFunction) -> Option<String> {
+    let spelled = f
+        .params
+        .iter()
+        .find(|p| p.name == axle_hir::naming::SELF_PARAM_NAME)
+        .map(|p| p.id);
+    let declared = f.receiver_param();
+    if spelled == declared {
+        return None;
+    }
+    Some(format!(
+        "I-SEMA-6: `{}` spells its receiver {:?} but declares {:?} (kind {:?}, self_abi {:?})",
+        f.name, spelled, declared, f.kind, f.self_abi
+    ))
+}
+
 fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
     let mut walker = WellFormed {
         seen_ids: HashSet::new(),
@@ -116,6 +146,9 @@ fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
                 "I-SEMA-3: HirType::Error on return type of `{}`",
                 f.name
             ));
+        }
+        if let Some(v) = check_receiver_is_declared(f) {
+            return Err(v);
         }
         walker.enter(&f.name, !f.is_template_body);
         walk_hir_function(&mut walker, f);

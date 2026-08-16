@@ -72,7 +72,6 @@
 use crate::error::SemanticError;
 use crate::hir_passes::escape::positions;
 use axle_common::OwnershipKind;
-use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
@@ -84,12 +83,13 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     // Reference-typed `borrowed`/`mut` params (the receiver `self`
     // exempted). Empty → no borrow can escape, nothing to walk.
     let mut borrow_params: HashMap<u32, String> = HashMap::new();
+    let receiver = f.receiver_param();
     for p in &f.params {
         let is_borrow = matches!(
             p.ownership,
             OwnershipKind::Borrowed | OwnershipKind::Mutable
         );
-        if is_borrow && p.name != SELF_PARAM_NAME && is_escapable_ref(&p.ty) {
+        if is_borrow && Some(p.id) != receiver && is_escapable_ref(&p.ty) {
             borrow_params.insert(p.id.0, p.name.clone());
         }
     }

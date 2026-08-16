@@ -73,7 +73,6 @@
 use super::param_abi_attrs::{param_lowers_to_pointer, pointer_class_ids};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
 use crate::hir_shared::param_capture::{captured_params, place_root};
-use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use std::collections::HashSet;
@@ -90,11 +89,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native || f.is_async || f.async_frame.is_some() {
             continue;
         }
-        let self_id = f
-            .params
-            .first()
-            .filter(|p| p.name == SELF_PARAM_NAME)
-            .map(|p| p.id.0);
+        let self_id = f.receiver_param().map(|id| id.0);
         // The capture / escape verdict is the shared source read by both this
         // pass and the check-phase refcount convention, so the two cannot
         // drift. `RefWalk` computes only the local `read` / `written` facts.

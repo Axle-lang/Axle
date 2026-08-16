@@ -17,10 +17,8 @@ pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     // ("this method may mutate the receiver"), not an ordinary `mut<T>` param
     // whose declared mutation must be observed — a `mut self` that happens not
     // to write on every path is not a mistake (as `&mut self` is not in Rust).
-    let muts: Vec<_> = f
-        .mut_params()
-        .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
-        .collect();
+    let receiver = f.receiver_param();
+    let muts: Vec<_> = f.mut_params().filter(|p| Some(p.id) != receiver).collect();
     if muts.is_empty() {
         return;
     }

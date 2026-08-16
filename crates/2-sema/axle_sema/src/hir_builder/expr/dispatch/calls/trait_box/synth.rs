@@ -281,7 +281,12 @@ fn synth_one_shim(
     );
     let fid = ctx.program.push_function(HirFunction {
         name: naming::trait_box_shim(&type_name_of(ctx, box_id), &method.name),
+        // `Free` because the call site dispatches the shim through the box's
+        // row rather than as a method on the box class. It still *has* a
+        // receiver — the box pointer — so the shape is declared here, where it
+        // is prepended, and `HirFunction::receiver_param` reads it.
         kind: HirFunctionKind::Free,
+        self_abi: axle_hir::SelfAbiKind::Pointer,
         params,
         return_type: ret,
         body,

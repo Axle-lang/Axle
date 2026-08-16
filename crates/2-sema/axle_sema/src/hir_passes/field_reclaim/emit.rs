@@ -105,8 +105,14 @@ struct Emitter<'a> {
 
 impl Emitter<'_> {
     /// The reclaim statement for a store into `target`, or `None` when the
-    /// target is not an eligible field or its receiver is not a pure place.
-    fn reclaim_for(&mut self, target: &HirLValue, span: axle_diagnostics::Span) -> Option<HirStmt> {
+    /// target is not an eligible field, its receiver is not a pure place, or
+    /// the value being stored still reads the field.
+    fn reclaim_for(
+        &mut self,
+        target: &HirLValue,
+        value: &HirExpr,
+        span: axle_diagnostics::Span,
+    ) -> Option<HirStmt> {
         let HirLValue::Field {
             receiver,
             index,
@@ -116,6 +122,21 @@ impl Emitter<'_> {
             return None;
         };
         if !is_pure_place(receiver) {
+            return None;
+        }
+        // The reclaim is spliced *before* the store, so it runs before the
+        // value is evaluated. When that value reads the field being reclaimed
+        // — `self.buf = new Buf(self.buf.len + 1)`, the ordinary
+        // grow-from-the-old-one shape — the read lands in a block this pass
+        // just freed. A use-after-free, and one that reads plausible values
+        // rather than crashing.
+        //
+        // Refused rather than reordered: the store's *own* evaluation order is
+        // the front end's, and a pass that moved a free past an expression it
+        // has not proved side-effect-free would trade this bug for a subtler
+        // one. Refusing leaks the displaced value, which is the direction
+        // every other clause here runs in.
+        if reads_field(value, *origin, *index) {
             return None;
         }
         // The constructor-init store of an inlined container's field has no
@@ -156,7 +177,7 @@ impl HirStmtRewrite for Emitter<'_> {
         // freeing the old value before the store overwrites it.
         if let Some(result) = block.result.as_deref() {
             if let HirExprKind::Assign(a) = &result.kind {
-                if let Some(reclaim) = self.reclaim_for(&a.target, result.span) {
+                if let Some(reclaim) = self.reclaim_for(&a.target, &a.value, result.span) {
                     block.stmts.push(reclaim);
                 }
             }
@@ -166,13 +187,45 @@ impl HirStmtRewrite for Emitter<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if let Some(reclaim) = self.reclaim_for(&a.target, stmt.span) {
+                if let Some(reclaim) = self.reclaim_for(&a.target, &a.value, stmt.span) {
                     out.push(reclaim);
                 }
             }
         }
         walk_stmt_rewrite(self, stmt, out);
     }
+}
+
+/// Whether `expr` reads field `index` of `origin` anywhere inside it.
+///
+/// Keyed on the `(class, field)` pair rather than on the receiver, so
+/// `a.buf = new Buf(b.buf.len)` is refused too. That is over-refusal — `b` may
+/// be a different object — and it is the side to be wrong on: the cost is one
+/// leaked buffer on a shape nobody writes, against a use-after-free on a shape
+/// everybody does.
+fn reads_field(expr: &HirExpr, origin: axle_hir::TypeId, index: u32) -> bool {
+    struct Scan {
+        origin: axle_hir::TypeId,
+        index: u32,
+        found: bool,
+    }
+    impl HirVisit for Scan {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &e.kind {
+                if f.origin == self.origin && f.index == self.index {
+                    self.found = true;
+                }
+            }
+            axle_hir::visitor::walk_hir_expr(self, e);
+        }
+    }
+    let mut scan = Scan {
+        origin,
+        index,
+        found: false,
+    };
+    scan.visit_expr(expr);
+    scan.found
 }
 
 /// `true` when re-reading `expr` has no observable effect — a bare

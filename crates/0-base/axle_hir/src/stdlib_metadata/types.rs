@@ -52,7 +52,7 @@ where
 /// (non-self-describing) layout change no `#[serde(default)]` can rescue,
 /// so a pre-existing v14 blob must be rejected, not silently mis-decoded.
 ///
-/// v16: the sprint-11 codegen-perf work added serialized HIR fields —
+/// v16 added serialized HIR fields —
 /// `HirFunction::returns_fresh_alloc`, `LoadAbiAttrs::dereferenceable`, and
 /// `ParamAbiAttrs::{readonly, nocapture}`. Even though the `size_of`
 /// snapshot is unchanged (they pack into padding), bincode reads fields

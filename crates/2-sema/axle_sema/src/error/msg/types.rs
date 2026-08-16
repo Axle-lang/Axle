@@ -113,10 +113,6 @@ impl SemanticError {
         hint = "call it as `Async::all(futures)`."
     );
     def_error!(
-        builtin_arg_type_mismatch(name: &str, expected: &str, found: &str) = E0001,
-        "Builtin '{name}' argument type mismatch: expected {expected}, found {found}"
-    );
-    def_error!(
         argument_type_mismatch(expected: &str, found: &str) = E0001,
         "Argument type mismatch: expected {expected}, found {found}"
     );

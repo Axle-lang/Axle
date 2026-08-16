@@ -10,6 +10,39 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.3] - 2026-08-16
+
+Three memory bugs that produced a wrong answer rather than a crash: a lost
+write, a read of freed memory, and a free aimed inside its own allocation. All
+three are silent — no diagnostic, no signal, just a value that is not what the
+program computed.
+
+### Fixed
+- **Writing through an inline array field now reaches the object.**
+  `class Box { slots : i64[4]; }` holds its array inside itself, and
+  `self.slots[i] = v` addressed a *copy* of the field: the store landed in a
+  temporary discarded on the next line. The field read back as whatever it held
+  before. The same hole reached one level down, so `outer.inner.slots[i] = v`
+  and `boxes[i].slots[j] = v` were lost the same way. A write now resolves its
+  receiver to the receiver's own storage, which a read never needed to.
+- **Rebuilding an owned field from its own old value no longer reads freed
+  memory.** `self.buf = new Buf(self.buf.len + 1)` — the ordinary
+  grow-from-the-old-one idiom — released the field *before* the assigned value
+  was evaluated, so the read that sizes the new object landed in the block just
+  freed. It read plausible bytes rather than crashing, which is what made the
+  wrong answer look like an arithmetic bug. The release is now skipped on that
+  shape; the displaced value leaks instead, which is the safe direction and the
+  one every other case of this release already takes.
+- **`free(buf)` on a `malloc<T>(n)` buffer now releases the allocation instead
+  of a pointer 16 bytes inside it.** The buffer is laid out
+  `[ capacity | length | data… ]` and the binding holds the data pointer, so
+  the block the allocator owns starts earlier; the emitted free aimed at the
+  data. That is heap corruption, not a failed call — it surfaces as a crash
+  somewhere after the free rather than at it. Above 2 MiB the same free also
+  handed an `mmap`'d region to `libc::free`; it is now unmapped at its exact
+  original size. Only a hand-written `free()` was affected: the scope-exit
+  release the compiler inserts has always been correct.
+
 ## [0.8.2] - 2026-08-14
 
 Correctness fixes where the compiler told LLVM something that was not true —

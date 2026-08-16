@@ -9,7 +9,7 @@
 //! *address* rather than the buffer, which is the only question the
 //! GEP base depends on.
 
-use super::{cached_struct_field_gep, compute_index_gep};
+use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
@@ -24,9 +24,10 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 /// `arr[i] = ...` land on the original slot instead of a fresh
 /// rvalue spill (which would silently discard the write).
 ///
-/// For every other receiver shape we fall back to `lower_expr` +
-/// pointer-or-spill, which is correct for reads and best-effort
-/// for writes.
+/// Every other receiver shape falls back to `lower_expr` + pointer-or-spill,
+/// which is correct for a read: the spill holds the same bytes the load wants.
+/// A write must not come here — it goes through [`place_base_ptr`], which
+/// addresses the receiver's own storage instead of a copy of it.
 pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -84,58 +85,76 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     }
 }
 
-/// Resolve the pointer addressing `receiver`'s backing storage for a
-/// field **write**, so the store lands on the real slot instead of a
-/// throwaway spill. Resolves recursively so a write through any
-/// addressable receiver reaches its storage:
+/// Resolve the pointer addressing `receiver`'s backing storage for a **write**
+/// — a field store, an element store, or an `&` whose address outlives the
+/// expression — so the store lands on the real slot instead of a throwaway
+/// spill. Resolves recursively, so a write through any addressable receiver
+/// reaches its storage. Two questions, in order:
 ///
-/// * `Local` / `Param` → the binding's own slot (a by-value `struct`)
-///   or its loaded heap pointer (a class instance), via
-///   [`receiver_base_ptr`]; `p.x = …` mutates `p` in place.
-/// * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage,
-///   then GEP the `inner` field, so the nested write lands in `outer`.
-/// * `Index` (`arr[i].x = …`) → the element address from the shared
-///   index GEP (honouring the bounds-check policy), so the write lands
-///   in the array element rather than a spilled copy.
-/// * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
+/// 1. **Does the receiver's slot hold a pointer to the storage** rather than
+///    the storage? A `HeapOwned` / `HeapShared` / `Borrow` object, a dynamic
+///    `T[]`, a `ptr<T>` — load it, and the loaded pointer *is* the address.
+///    A `Local` / `Param` answers this through [`receiver_base_ptr`] instead,
+///    which caches the load per block.
+/// 2. Otherwise the storage sits inline, and the shape says where:
+///    * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage, then GEP
+///      the `inner` field, so the nested write lands in `outer`.
+///    * `Index` (`arr[i].x = …`) → the element address from the shared index
+///      GEP (honouring the bounds-check policy), addressed as a place too.
+///    * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
 ///
-/// Any other receiver lowers and falls back to pointer-or-spill, which
-/// is correct for the genuine pointer receivers (`self`, a
-/// heap-returning call, a global) that reach here; sema rejects
-/// by-value temporaries upstream (`cannot_mutate_temporary_field`), so
-/// no observable write is lost.
+/// Any other receiver lowers and falls back to pointer-or-spill, which is
+/// correct for the genuine pointer receivers (`self`, a heap-returning call, a
+/// global) that reach here; sema rejects by-value temporaries upstream
+/// (`cannot_mutate_temporary_field`), so no observable write is lost.
 ///
 /// This is the write-side counterpart of the read path: `mem::field`
 /// only needs a faithful *copy* to read from, so it can spill, but a
 /// write must reach the original storage or the mutation is dropped.
-pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use axle_hir::HirExprKind;
+    // A `Local` / `Param` keeps its own resolution even when its type is
+    // pointer-like: `receiver_base_ptr` loads the pointer *and* caches the load
+    // per block, which the generic lowering below would forgo.
+    if matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_)) {
+        return receiver_base_ptr(cg, receiver, tmp_label);
+    }
+    // Anything else whose slot holds a **buffer pointer** — a `HeapOwned` /
+    // `HeapShared` / `Borrow` object, a dynamic `T[]`, a `ptr<T>` — stores the
+    // address of the storage, not the storage. Load it, exactly as the read path
+    // does via `lower_expr`, so a write through `outer.inner.x = …` or
+    // `boxes[i].slots[j] = …` lands on what the slot points at rather than
+    // overwriting the pointer.
+    //
+    // [`HirType::slot_holds_buffer_pointer`] and not `is_pointer_like`: a
+    // dynamic `T[]` answers `false` to the second and holds a pointer all the
+    // same, so asking the narrower question addresses `self.data[i] = …` at the
+    // field slot instead of at the buffer — the whole stdlib, silently.
+    //
+    // Asked above the shape match because it is a property of the receiver's
+    // *type*, and every addressable shape below asks it the same way: leaving it
+    // on the `Field` arm alone is what let an indexed element of pointers be
+    // written as though it were the object.
+    if receiver.ty.slot_holds_buffer_pointer() {
+        let recv_val = cg.lower_expr(receiver)?;
+        return cg.as_ptr_or_spill(recv_val, tmp_label);
+    }
     match &receiver.kind {
-        HirExprKind::Local(_) | HirExprKind::Param(_) => receiver_base_ptr(cg, receiver, tmp_label),
+        // An inline aggregate field has no pointer to load: address it where it
+        // sits, inside its parent, so the write mutates the parent.
         HirExprKind::Field(f) => {
-            // A field that holds a heap-object pointer (`HeapOwned` /
-            // `HeapShared` / `Borrow` / …) stores the pointer in its
-            // slot, not the object inline. Load it — exactly as the read
-            // path does via `lower_expr` — so a write through
-            // `outer.inner.x = …` lands on the object the slot points
-            // at, not on the pointer slot itself (which would corrupt
-            // `outer.inner`). An inline aggregate field has no pointer
-            // to load: address it in place so the write mutates it.
-            if receiver.ty.is_pointer_like() {
-                let recv_val = cg.lower_expr(receiver)?;
-                cg.as_ptr_or_spill(recv_val, tmp_label)
-            } else {
-                let st = cg.resolve_struct_type(f.origin)?;
-                let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
-                // Shift past the class `__type_id` header (no-op for structs).
-                let idx = cg.phys_field_index(f.origin, f.index);
-                cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))
-            }
+            let st = cg.resolve_struct_type(f.origin)?;
+            let base = place_base_ptr(cg, &f.receiver, tmp_label)?;
+            // Shift past the class `__type_id` header (no-op for structs).
+            let idx = cg.phys_field_index(f.origin, f.index);
+            cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))
         }
+        // `outer[i].f = …` / `outer[i][j] = …`: the inner index is addressed as
+        // a place too, or the write lands in a copy of `outer[i]`.
         HirExprKind::Index(i) => compute_index_gep(
             cg,
             super::IndexAccess {
@@ -145,8 +164,7 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
                 check: i.check,
                 len_source: i.len_source,
             },
-            tmp_label,
-            labels::LL_LV_IDX,
+            GepPlan::place(tmp_label, labels::LL_LV_IDX),
         ),
         HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         _ => {

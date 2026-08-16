@@ -76,6 +76,31 @@ impl ClassOrigin {
         }
     }
 
+    /// Whether the class was **synthesised from precompiled stdlib metadata**
+    /// rather than lowered from source in this compilation unit.
+    ///
+    /// Such a class arrives bodiless: the metadata carries its signatures, and
+    /// its implementations live in `stdlib.bc`. Any check that reasons about a
+    /// class's *bodies* — trait conformance, most obviously — has nothing to
+    /// read and must exempt it, or it reports every method missing.
+    ///
+    /// The other synthesised origins are **not** in this set. A trait box and an
+    /// async frame are built here, with bodies, and are answerable for them.
+    ///
+    /// Distinct from [`Self::layout_is_mutable_here`] on purpose, though the two
+    /// agree today: one asks where the class came from, the other what this
+    /// build may do to it, and a future origin could answer them differently.
+    pub fn is_stdlib_synthesized(&self) -> bool {
+        match self {
+            ClassOrigin::StdlibValue
+            | ClassOrigin::StdlibHandle { .. }
+            | ClassOrigin::StdlibException => true,
+            ClassOrigin::User | ClassOrigin::TraitBox { .. } | ClassOrigin::AsyncFrame { .. } => {
+                false
+            }
+        }
+    }
+
     /// The native `close` teardown of a handle class, when it declares one.
     /// `None` for every other origin — they are not handles.
     pub fn handle_teardown(&self) -> Option<FunctionId> {

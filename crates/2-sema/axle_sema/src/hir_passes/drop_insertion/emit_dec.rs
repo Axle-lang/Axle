@@ -277,6 +277,7 @@ mod tests {
                 moved_out: HashSet::new(),
                 explicit_freed: HashSet::new(),
                 array_drops: HashMap::new(),
+                buffer_plans: HashMap::new(),
                 owned_closure_env_locals: HashSet::new(),
                 owned_closure_env_drops: HashMap::new(),
                 owning_enums: &self.owning_enums,

@@ -31,8 +31,11 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
+    "${ROOT}/crates/0-base/axle_common/src"
+    "${ROOT}/crates/0-base/axle_hir/src"
     "${ROOT}/crates/2-sema/axle_sema/src"
     "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/6-tools/axle_mcp/src"
 )
 
 # Process / PR markers + scratch hedges (case-insensitive).
@@ -41,18 +44,38 @@ PATTERN_CI='in this commit|a future PR|future PRs|\bfor now\b'
 # so `!xxx` LLVM metadata and `E0700-E0706` code ranges don't match).
 PATTERN_CS='\bTODO\b|\bFIXME\b|\bXXX\b|\bWIP\b|\baudit [A-Z]?[0-9]|\bsprint-?[0-9]|\bvague[ -][0-9]|\b[A-Z][0-9]\.[0-9]\b|\b[A-Z][0-9]-[0-9]+\b|\b[A-Z]-[0-9][0-9]\b'
 
+# `R-01`…`R-09` are the permanent layering rules (ARCHITECTURE.md), not audit
+# IDs: they name a rule that still holds, which is exactly what CONV-031 asks a
+# comment to describe. The audit-ID shape `\b[A-Z]-[0-9][0-9]\b` cannot tell
+# them apart, so they are exempted by name rather than by weakening the shape.
+PERMANENT_RULE_IDS='\bR-0[1-9]\b'
+
 # Two whole-tree greps (case-insensitive + case-sensitive) merged and
 # deduped, then production-filtered lazily. This scanner deliberately does
 # NOT drop comment lines — the markers live in comments.
+# The exemption is applied by re-testing the line with the permanent rule IDs
+# removed, not by dropping any line that mentions one: a comment carrying both
+# `R-04` and a real marker must still be reported, and a blanket `grep -v`
+# would silence it.
+drop_permanent_rule_ids() {
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        if grep -qE -- "$PATTERN_CS" <<<"${line//R-0[1-9]/}"; then
+            printf '%s\n' "$line"
+        fi
+    done
+}
+
 hits=$(
     {
         grep -rniE --include='*.rs' -- "$PATTERN_CI" "${TARGETS[@]}" 2>/dev/null
-        grep -rnE --include='*.rs' -- "$PATTERN_CS" "${TARGETS[@]}" 2>/dev/null
+        grep -rnE --include='*.rs' -- "$PATTERN_CS" "${TARGETS[@]}" 2>/dev/null \
+            | drop_permanent_rule_ids
     } | sort -u | filter_production_hits || true
 )
 
 if [[ -n "$hits" ]]; then
-    echo "Temporal / process markers found in sema / codegen comments:"
+    echo "Temporal / process markers found in production comments:"
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Describe the current state as definitive. Move any live note"
@@ -63,4 +86,4 @@ if [[ -n "$hits" ]]; then
     exit 1
 fi
 
-echo "OK: no temporal / process markers in sema / codegen comments."
+echo "OK: no temporal / process markers in production comments."

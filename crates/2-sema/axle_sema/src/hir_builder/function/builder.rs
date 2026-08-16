@@ -21,7 +21,6 @@ use super::lower_param::lower_param;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::stmt::block;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
@@ -327,6 +326,19 @@ impl<'a> HirFunctionBuilder<'a> {
             .as_ref()
             .map(|p| p.id)
             .or_else(|| value_self_param.as_ref().map(|(p, _, _)| p.id));
+        // The receiver's ABI shape, declared where the receiver is injected —
+        // the only point that knows one was injected at all. Two of the callers
+        // that reach here leave the kind `Free` (a trait default body grafted
+        // onto an implementing class, a primitive `impl Self` method), so
+        // `HirFunctionKind::self_param` alone would not say a receiver exists,
+        // and `HirFunction::receiver_param` reads both.
+        let self_abi = if self_param.is_some() {
+            axle_hir::SelfAbiKind::Pointer
+        } else if value_self_param.is_some() {
+            axle_hir::SelfAbiKind::Value
+        } else {
+            axle_hir::SelfAbiKind::None
+        };
         let mut params: Vec<HirParameter> = self_param
             .into_iter()
             .chain(value_self_param.map(|(p, _, _)| p))
@@ -422,19 +434,11 @@ impl<'a> HirFunctionBuilder<'a> {
             // induction ids, which never enter `locals`.
             next_local_id: ctx.fn_ctx.next_local_id.high_water(),
             span,
+            self_abi,
             link_name,
             fp_mode,
             type_params,
             ..Default::default()
         }
     }
-}
-
-/// Resolve a `throws` clause list to `HirType`s.
-pub(in super::super) fn resolve_throws(
-    ctx: &mut LowerCtx,
-    throws: &[axle_ast::types::AxleType],
-    span: Span,
-) -> Vec<HirType> {
-    throws.iter().map(|t| resolve_type(ctx, t, span)).collect()
 }

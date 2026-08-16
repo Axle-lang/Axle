@@ -12,11 +12,19 @@ use axle_hir::{HirExpr, TypeId};
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
 /// responsible for rejecting non-pointer operands.
 ///
-/// A dynamic array (`T[]`, `HirType::Array { size: Dynamic, .. }`)
-/// carries the `[ capacity | length ]` header written by
-/// `malloc<T>(n)`, so the address libc must release is the header
-/// base, not the user-visible element-0 pointer. Every other freeable
-/// operand (`HeapOwned<T>`, raw `ptr<T>`, …) has no such prefix and is
+/// A value **typed** `T[]` (`HirType::Array { size: Dynamic, .. }`) is by
+/// definition the data pointer of a `[ capacity | length | data… ]` buffer,
+/// so the address libc must release is the header base. That is the type's
+/// own meaning, not a proxy for it: a static `T[N]` is a distinct type
+/// precisely because it carries no header.
+///
+/// A `malloc<T>(n)` **binding** does not reach here at all. `promote_array_size`
+/// types it `HeapOwned<T>` — the same spelling as a single object — so nothing
+/// in the operand distinguishes the two, and reading the header-ness off it
+/// released the payload address on every such free. `drop_insertion` rewrites
+/// those to `DropArray`, carrying the header offset and the tier's own
+/// deallocator from the plan the declaration classified. Every remaining
+/// operand (a `HeapOwned<T>` object, a raw `ptr<T>`) has no prefix and is
 /// freed as-is.
 pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

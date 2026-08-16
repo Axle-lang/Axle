@@ -30,6 +30,41 @@ impl Walker<'_> {
         }
     }
 
+    /// Lower a user-written `free(x)` to the release its operand actually
+    /// needs.
+    ///
+    /// A `malloc<T>(n)` buffer is `[ capacity | length | data… ]` and the
+    /// binding holds the *data* pointer, so the allocation begins
+    /// `ARRAY_HEADER_SIZE` bytes earlier and — on the huge tier — must be
+    /// unmapped at its exact original size rather than handed to `libc::free`.
+    /// Neither fact is recoverable from the operand: `promote_array_size`
+    /// types such a local `HeapOwned<T>`, indistinguishable from a single
+    /// object, so a free that reads the type releases the payload address and
+    /// corrupts the heap.
+    ///
+    /// The plan that answers both is the one the declaration already
+    /// classified. Emitting the same `DropArray` the scope-exit drop would
+    /// have emitted is what makes an explicit free and an implicit one the
+    /// same release — the two cannot drift, because there is one plan.
+    ///
+    /// Every other operand (a single `HeapOwned<T>` object, a raw `ptr<T>`, a
+    /// `T[]` read out of a field) keeps `Free`: no header precedes it, or its
+    /// own type is the fact.
+    fn free_stmt(&mut self, ptr: HirExpr, span: Span) -> HirStmt {
+        let plan = super::collectors::peel_to_local(&ptr).and_then(|l| self.buffer_plans.get(&l));
+        match plan {
+            Some(plan) => HirStmt::new(
+                HirStmtKind::DropArray {
+                    has_header: plan.has_header,
+                    free_size: plan.huge_size,
+                    ptr,
+                },
+                span,
+            ),
+            None => HirStmt::new(HirStmtKind::Free(ptr), span),
+        }
+    }
+
     /// Drop every scope-exit cleanup registered for `local`, wherever it
     /// sits in the open scope stack. Used when a reassignment makes the
     /// binding alias a backing another binding already owns — the
@@ -317,6 +352,9 @@ impl Walker<'_> {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Break, span));
             }
+            HirStmtKind::Free(ptr) => {
+                out.push(self.free_stmt(ptr, span));
+            }
             HirStmtKind::Continue => {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
@@ -345,7 +383,6 @@ impl Walker<'_> {
             // `VariableDecl` is), not left to this default walk — else the
             // binding leaks / is never dropped.
             other @ (HirStmtKind::Expression(_)
-            | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
@@ -394,13 +431,11 @@ mod tests {
     use axle_hir::NodeIdAllocator;
     use std::collections::HashMap;
 
-    /// `register_cleanup` with no open scope frame (the scope stack drifted
-    /// from the block structure — unreachable in a sema-clean compilation)
-    /// must push a typed `drop_insertion_scope_imbalance` diagnostic, never
-    /// panic on an empty-stack index. CONV-023: an "impossible" case is data,
-    /// not a crash.
-    #[test]
-    fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
+    /// Build a bare walker over owned scratch state, hand it to `body`, and
+    /// return whatever diagnostics it recorded. The walker borrows half a
+    /// dozen tables, so they have to outlive it — which a closure gives and a
+    /// returned walker could not.
+    fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticError> {
         let mut ids = NodeIdAllocator::new(0);
         let mut errors = Vec::new();
         let destructors = HashSet::new();
@@ -432,6 +467,7 @@ mod tests {
             moved_out: HashSet::new(),
             explicit_freed: HashSet::new(),
             array_drops: HashMap::new(),
+            buffer_plans: HashMap::new(),
             owned_closure_env_locals: HashSet::new(),
             owned_closure_env_drops: HashMap::new(),
             owning_enums: &owning_enums,
@@ -444,8 +480,78 @@ mod tests {
             reclaim_flow_sites: HashSet::new(),
             is_async: false,
         };
+        body(&mut walker);
+        drop(walker);
+        errors
+    }
+
+    /// A `Local` operand, the shape a `free(a)` carries.
+    fn local_operand(slot: u32) -> HirExpr {
+        HirExpr::new(
+            axle_hir::HirNodeId::new(slot),
+            Span::new(0, 1),
+            axle_hir::HirType::HeapOwned(Box::new(axle_hir::HirType::I8)),
+            HirExprKind::Local(LocalId::new(slot)),
+        )
+    }
+
+    /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
+    /// `DropArray` the scope-exit drop would have emitted — header offset and
+    /// tier size included. The operand's own type cannot say either
+    /// (`HeapOwned<i8>` is what a single object carries too), so a free that
+    /// read the type released `base + ARRAY_HEADER_SIZE`.
+    #[test]
+    fn test_free_stmt_on_a_buffer_local_becomes_a_tier_correct_drop_array() {
+        with_walker(|w| {
+            w.buffer_plans.insert(
+                LocalId::new(0),
+                crate::hir_analyses::alloc_routing::ArrayBufferDrop {
+                    has_header: true,
+                    huge_size: Some(4096),
+                },
+            );
+            let stmt = w.free_stmt(local_operand(0), Span::new(0, 1));
+            match stmt.kind {
+                HirStmtKind::DropArray {
+                    has_header,
+                    free_size,
+                    ..
+                } => {
+                    assert!(has_header, "a malloc<T>(n) buffer frees at its header base");
+                    assert_eq!(
+                        free_size,
+                        Some(4096),
+                        "an mmap'd buffer is unmapped at its exact size, not libc-freed"
+                    );
+                }
+                other => panic!("expected a DropArray, got {other:?}"),
+            }
+        });
+    }
+
+    /// An operand with no registered buffer plan — a single `HeapOwned<T>`
+    /// object, a raw `ptr<T>` — keeps `Free`. No header precedes it, and
+    /// aiming a free 16 bytes earlier would be the mirror of the bug above.
+    #[test]
+    fn test_free_stmt_on_a_plain_pointer_stays_a_free() {
+        with_walker(|w| {
+            let stmt = w.free_stmt(local_operand(7), Span::new(0, 1));
+            assert!(
+                matches!(stmt.kind, HirStmtKind::Free(_)),
+                "an operand with no buffer plan must not gain a header offset"
+            );
+        });
+    }
+
+    /// `register_cleanup` with no open scope frame (the scope stack drifted
+    /// from the block structure — unreachable in a sema-clean compilation)
+    /// must push a typed `drop_insertion_scope_imbalance` diagnostic, never
+    /// panic on an empty-stack index. CONV-023: an "impossible" case is data,
+    /// not a crash.
+    #[test]
+    fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
         // No scope pushed: the stack is empty.
-        walker.register_cleanup(LocalId::new(0));
+        let errors = with_walker(|w| w.register_cleanup(LocalId::new(0)));
         assert_eq!(
             errors.len(),
             1,
