@@ -1,36 +1,33 @@
-//! `Closeable` local-leak check (**E0511**).
+//! Resource local-leak check (**E0511**).
 //!
-//! A local whose declared type implements [`axle_runtime`'s
-//! `Closeable` trait](../../../../../../axle_runtime/axle/lang.axle)
-//! owns a releasable handle (file descriptor, socket, mutex guard,
-//! …). The trait contract is "every implementer's `close()`
-//! releases the resource". A function that creates such a local and
-//! never calls `close()` on it leaks the underlying resource.
+//! A local whose declared type implements the program's `@resource` trait owns
+//! something that must be released — a file descriptor, a socket, a mutex
+//! guard. The trait's **first contract method** is the release, and a function
+//! that creates such a local and never calls it leaks the resource.
 //!
-//! The walker is intentionally conservative — any visible
-//! `local.close()` call OR a `return local` (ownership transfer to
-//! the caller) clears the local. Parameters are never tracked: the
-//! caller passed the handle in and stays responsible for closing
-//! it (the borrowed-handle convention).
+//! Which trait that is, and what the release is called, are read from the
+//! declaration ([`axle_hir::ResourceContract`]). This file names neither: a
+//! container that spells its release differently is checked the same way, and
+//! the diagnostic reports what the author wrote.
 //!
-//! Out of scope for the MVP (tracked follow-ups):
+//! Both routes to the contract are covered — a class synthesised from standard
+//! library metadata, and one declared in user code that resolves the trait by
+//! name — and
+//! `tests/samples/compile_fail/ownership/resource_local_not_released.axle`
+//! pins both, because nothing else notices this check going quiet.
 //!
-//! - Branch-aware analysis (`close()` on one branch but not the
-//!   other) — the lattice machinery in `ownership::flow` could be
-//!   extended once a real-world false-positive is observed.
-//! - User-declared `implements Closeable` from bare-name reference —
-//!   `type_def::class::resolve_inherited_type` doesn't lazy-
-//!   synthesise stdlib **traits** today (only stdlib classes),
-//!   so a user `class Pipe implements Closeable` fires E0014 at
-//!   inheritance-resolution time. Wiring the trait fallback is a
-//!   parallel change that needs the synthesise-vs-preregister ID
-//!   allocation reworked (lazy synthesis mid-class-lowering collides
-//!   with the surrounding class's pre-reserved TypeId).
-//! - Stdlib classes (`File`, `Socket`, …) whose `traits` list is
-//!   cleared during `stdlib_class::synthesize` — once that pipe
-//!   carries the `implements` link, every stdlib resource will be
-//!   covered automatically.
-//! - Resource stored in a struct field / global — out of scope.
+//! The walker is intentionally conservative — any visible release call OR a
+//! `return local` (ownership transfer to the caller) clears the local.
+//! Parameters are never tracked: the caller passed the handle in and stays
+//! responsible for releasing it (the borrowed-handle convention).
+//!
+//! Two shapes are out of scope, and both are silent rather than wrong:
+//!
+//! - **Branch-aware analysis.** A release on one branch and not the other
+//!   clears the local. The lattice machinery in `ownership::flow` is what would
+//!   sharpen it, once a real false-positive is observed to aim at.
+//! - **A resource stored in a struct field or a global.** Only locals are
+//!   tracked, so a resource that escapes into one is not this check's business.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -57,32 +54,42 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     if !program.strict_error_model {
         return;
     }
-    let Some((closeable_id, contract, release)) = program.resource_contract() else {
+    let Some(contract) = program.resource_contract() else {
         // No `@resource` trait reached this program: sema never had to
         // synthesise one (no user class names it in `implements`, no stdlib
         // class brought it in transitively), so there is nothing to check.
         return;
     };
-    // Both names are the declaration's, carried into the diagnostic so it
-    // reads back what the user wrote rather than a trait this file assumed.
-    let (contract, release) = (contract.to_string(), release.to_string());
+    // Owned so the borrow of `program` the query holds does not outlive it into
+    // the closure below, which takes `program` again.
+    let owned = OwnedContract {
+        trait_id: contract.trait_id,
+        trait_name: contract.trait_name.to_string(),
+        release: contract.release.to_string(),
+    };
     super::harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, closeable_id, &contract, &release, f, errors);
+        check_function(program, &owned, f, errors);
     });
+}
+
+/// [`axle_hir::ResourceContract`] with its names owned, so the per-function walk
+/// can hold it across a second borrow of the program.
+struct OwnedContract {
+    trait_id: TypeId,
+    trait_name: String,
+    release: String,
 }
 
 fn check_function(
     program: &HirProgram,
-    closeable_id: TypeId,
-    contract: &str,
-    release: &str,
+    contract: &OwnedContract,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
     let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
     for l in &f.locals {
         if let Some(class) = l.ty.peel_class_id() {
-            if program.class_implements(class, closeable_id) {
+            if program.class_implements(class, contract.trait_id) {
                 tracked.insert(
                     l.id,
                     Tracked {
@@ -99,7 +106,7 @@ fn check_function(
     let mut visitor = CloseableVisitor {
         program,
         tracked: &tracked,
-        release,
+        release: &contract.release,
         closed: Default::default(),
     };
     walk_hir_block(&mut visitor, &f.body);
@@ -125,7 +132,10 @@ fn check_function(
         if let Some(t) = tracked.get(&l.id) {
             if !closed.contains(&l.id) {
                 errors.push(SemanticError::closeable_not_closed(
-                    &t.name, contract, release, t.span,
+                    &t.name,
+                    &contract.trait_name,
+                    &contract.release,
+                    t.span,
                 ));
             }
         }

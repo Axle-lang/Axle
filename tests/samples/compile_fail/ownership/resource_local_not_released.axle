@@ -7,10 +7,31 @@
 // holds neither name. This sample is what proves that chain arrives: were the
 // marker to stop reaching the metadata, E0511 would simply stop firing, and a
 // leak check that has quietly become a no-op looks exactly like a clean build.
-use std::io::File;
+//
+// Both routes to the contract are here, because the check reaches them
+// differently: `File` arrives already synthesised from the standard library's
+// metadata, `Pipe` is declared right here and resolves the trait by name at
+// inheritance-resolution time. A regression in either one is a leak that stops
+// being reported.
+use std::io::{Closeable, File};
+
+/// A resource declared in user code, implementing the same contract.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void {
+        // Nothing to release in a sample; the body is the contract's shape,
+        // not its work.
+    }
+}
 
 fn main() : i32 {
     let f : File = new File("axle_sample_resource.txt");
-    // No release, and `f` is handed nowhere: the resource leaks.
+    let p : Pipe = new Pipe(3);
+    // Neither is released, and neither is handed anywhere: both leak.
     return 0;
 }

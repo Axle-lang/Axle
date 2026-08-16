@@ -139,9 +139,9 @@ pub enum HirTypeDef {
         ///
         /// Declared, never inferred. It is a contract the exception's author
         /// chooses, and nothing in the type's shape distinguishes a checked
-        /// root from an unchecked one — which is why it used to be a list of
-        /// nine names in the compiler, a list no `.axle` source could see and
-        /// a rename could silently empty.
+        /// root from an unchecked one — so the only alternative is a list of
+        /// names inside the compiler, which no `.axle` source can see and a
+        /// rename empties without saying so.
         ///
         /// Only **roots** carry it. A subclass is checked because its
         /// ancestor is, which the `base` chain answers

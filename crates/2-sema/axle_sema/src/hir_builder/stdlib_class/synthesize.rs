@@ -332,7 +332,7 @@ pub(in crate::hir_builder) fn synthesize(
         let release = ctx
             .program
             .resource_contract()
-            .map(|(_, _, m)| m.to_string());
+            .map(|c| c.release.to_string());
         if let Some(close_fid) = release
             .and_then(|release| {
                 ctx.naming
@@ -617,12 +617,16 @@ mod tests {
     /// test can read both the stamped facts and the sets they mirror.
     fn synthesised(meta: StdlibMetadata) -> (LowerCtx, TypeId) {
         let mut ctx = LowerCtx::with_stdlib_metadata(meta);
-        // The release contract has to exist before a handle can be said to
-        // implement it: `release_method_name` reads which method releases off
-        // the `@resource` trait's own declaration, so a program without one has
-        // no teardown to find. That is the real behaviour, not a fixture
-        // convenience — a build whose runtime metadata lost the marker
-        // registers no teardown at all.
+        push_resource_trait(&mut ctx);
+        let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
+        (ctx, id)
+    }
+
+    /// The `@resource` trait, which a program must carry before any of its
+    /// classes can be said to implement it. Not a fixture convenience: the
+    /// teardown registration reads the release method's name off this
+    /// declaration, so a program without one finds no teardown to register.
+    fn push_resource_trait(ctx: &mut LowerCtx) {
         ctx.program.push_type(axle_hir::HirTypeDef::Trait {
             name: "Closeable".to_string(),
             methods: vec![axle_hir::HirTraitMethod {
@@ -637,8 +641,24 @@ mod tests {
             span: Span::dummy(),
             resource: true,
         });
+    }
+
+    /// A handle class whose `close` is there, in a program that declares no
+    /// release contract, registers **no** teardown.
+    ///
+    /// Absence is the conservative direction and the same one a handle with no
+    /// `close` already takes: the handle leaks rather than being released
+    /// twice — it is a shared `i64`, so a per-local free double-frees. Pinned
+    /// because the alternative reading is that this is an oversight.
+    #[test]
+    fn test_synthesize_registers_no_teardown_without_a_release_contract() {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta(
+            &handle_field(),
+            vec![native_instance("lock"), native_instance("close")],
+        ));
         let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
-        (ctx, id)
+        assert!(ctx.program.stdlib_handle_classes.contains(&id));
+        assert_eq!(ctx.program.stdlib_handle_teardown(id), None);
     }
 
     /// The stamped origin must say exactly what the two membership sets say: a

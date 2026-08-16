@@ -46,7 +46,7 @@ pub use function::{
 };
 pub use node_id_alloc::NodeIdAllocator;
 pub use node_id_uniqueness::duplicate_node_ids;
-pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches};
+pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches, ResourceContract};
 pub use type_def::{
     HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };

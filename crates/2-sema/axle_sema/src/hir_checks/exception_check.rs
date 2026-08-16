@@ -213,9 +213,9 @@ impl<'a> ExceptionVisitor<'a> {
             // hierarchy (`FileNotFoundException → IOException → Exception`) is
             // matched at any level. The id-chain drives both coverage and the
             // checked-family verdict, so the two cannot disagree about which
-            // class they are talking about; the name-chain is for the message.
-            let (id_chain, name_chain) = thrown_chains(self.program, thrown);
-            let _ = &name_chain;
+            // class they are talking about. The name this call's diagnostic
+            // reports comes from the callee's declared throws, not from here.
+            let (id_chain, _) = thrown_chains(self.program, thrown);
             // Under the lenient (stdlib) model, unchecked exceptions
             // (`RuntimeException` / `Error` family) propagate silently.
             // Under the strict model every declared exception of the
@@ -383,10 +383,10 @@ pub(crate) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<S
 /// answers — so `exception MyIo : IOException {}` is checked in user code
 /// exactly as `FileNotFoundException` is in the stdlib.
 ///
-/// It used to be a nine-name list inside the compiler, matched against the
-/// chain's *names*. No library could add to that list, no `.axle` source could
-/// see it, and renaming an exception would have quietly moved it out of the
-/// checked family — the contract lost with no diagnostic anywhere.
+/// Nothing here holds a list of exception names. A library declares its own
+/// checked families, and renaming an exception cannot move one out of the
+/// family it declared — which a name match decides, silently, and with no
+/// diagnostic to report the contract it dropped.
 ///
 /// Consulted only on the lenient (stdlib) path; user code is strict, where
 /// every throwable must be declared or caught regardless.
