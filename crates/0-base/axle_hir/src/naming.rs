@@ -254,6 +254,27 @@ pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
 
+/// The trait name the language reserves for a releasable resource, and the
+/// method name its contract reserves for the release.
+///
+/// **Reserved, the way `AutoCloseable` is in Java.** A class that implements
+/// `Closeable` owns something the compiler will insist is released before the
+/// binding holding it goes out of scope (E0511), and a stdlib handle class gets
+/// its scope-exit teardown from the same pair. Both names are therefore part of
+/// the language, not of the library that happens to declare them — which is why
+/// they live here rather than being discovered from the declaration.
+///
+/// The declaration and these constants must not drift:
+/// `the_reserved_closeable_contract_is_declared_as_written` in
+/// `axle_stdlib/tests/ffi_symbols.rs` fails if the runtime source renames
+/// either. Nothing else would: both consumers go quiet on a rename — the leak
+/// check stops reporting and every handle stops registering a teardown.
+pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
+
+/// The method name [`CLOSEABLE_TRAIT_NAME`]'s contract reserves for the
+/// release. See that constant for why the pair is reserved and what pins it.
+pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
+
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.

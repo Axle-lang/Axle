@@ -34,11 +34,6 @@ under **Breaking**.
   The pair need not be adjacent — a branch on the looked-up value may sit
   between them, as long as it calls nothing and touches neither the container nor
   the key. Anything else is left exactly as written.
-- **`@resource` — a trait declares that its implementers must be released.**
-  The leak check (E0511) and the scope-exit teardown of a stdlib handle both
-  used to be tied to the names `Closeable` and `close`. Mark a trait
-  `@resource` and its own first contract method is the release, whatever it is
-  called.
 - **`@checked` — an exception declares its own contract.** Which exceptions must
   be declared by their throwers used to be a list of nine names inside the
   compiler: no library could add to it, and renaming an exception would have

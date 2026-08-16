@@ -343,7 +343,6 @@ mod tests {
                         default_body_refs: None,
                     }],
                     extends: vec![],
-                    is_resource: false,
                 }],
             },
         });

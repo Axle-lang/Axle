@@ -323,25 +323,17 @@ pub(in crate::hir_builder) fn synthesize(
     // a double-free — a handle is a shared `i64`, so a naive per-local free
     // double-frees).
     //
-    // Which method that is comes from the `@resource` trait's own contract, not
-    // from the literal `close`: the trait declares the name, and this file
-    // holds none. Still keyed by name off `method_tables` — linking an
-    // implementation to its contract by name is the language's rule — so a
+    // The method is the one the language reserves
+    // ([`CLOSEABLE_RELEASE_METHOD`]), keyed by name off `method_tables` so a
     // metadata-skipped overload never shifts the wrong FunctionId in.
     if ctx.program.stdlib_handle_classes.contains(&type_id) {
-        let release = ctx
-            .program
-            .resource_contract()
-            .map(|c| c.release.to_string());
-        if let Some(close_fid) = release
-            .and_then(|release| {
-                ctx.naming
-                    .sigs
-                    .method_tables
-                    .get(&type_id)
-                    .and_then(|table| table.get(&release))
-                    .and_then(|entries| entries.first())
-            })
+        if let Some(close_fid) = ctx
+            .naming
+            .sigs
+            .method_tables
+            .get(&type_id)
+            .and_then(|table| table.get(axle_hir::naming::CLOSEABLE_RELEASE_METHOD))
+            .and_then(|entries| entries.first())
             .map(|entry| entry.function)
         {
             ctx.program.add_stdlib_handle_teardown(type_id, close_fid);
@@ -617,48 +609,8 @@ mod tests {
     /// test can read both the stamped facts and the sets they mirror.
     fn synthesised(meta: StdlibMetadata) -> (LowerCtx, TypeId) {
         let mut ctx = LowerCtx::with_stdlib_metadata(meta);
-        push_resource_trait(&mut ctx);
         let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
         (ctx, id)
-    }
-
-    /// The `@resource` trait, which a program must carry before any of its
-    /// classes can be said to implement it. Not a fixture convenience: the
-    /// teardown registration reads the release method's name off this
-    /// declaration, so a program without one finds no teardown to register.
-    fn push_resource_trait(ctx: &mut LowerCtx) {
-        ctx.program.push_type(axle_hir::HirTypeDef::Trait {
-            name: "Closeable".to_string(),
-            methods: vec![axle_hir::HirTraitMethod {
-                name: "close".to_string(),
-                params: vec![],
-                return_type: axle_hir::HirType::Unit,
-                throws: vec![],
-                span: Span::dummy(),
-                has_default: false,
-            }],
-            extends: vec![],
-            span: Span::dummy(),
-            resource: true,
-        });
-    }
-
-    /// A handle class whose `close` is there, in a program that declares no
-    /// release contract, registers **no** teardown.
-    ///
-    /// Absence is the conservative direction and the same one a handle with no
-    /// `close` already takes: the handle leaks rather than being released
-    /// twice — it is a shared `i64`, so a per-local free double-frees. Pinned
-    /// because the alternative reading is that this is an oversight.
-    #[test]
-    fn test_synthesize_registers_no_teardown_without_a_release_contract() {
-        let mut ctx = LowerCtx::with_stdlib_metadata(meta(
-            &handle_field(),
-            vec![native_instance("lock"), native_instance("close")],
-        ));
-        let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
-        assert!(ctx.program.stdlib_handle_classes.contains(&id));
-        assert_eq!(ctx.program.stdlib_handle_teardown(id), None);
     }
 
     /// The stamped origin must say exactly what the two membership sets say: a

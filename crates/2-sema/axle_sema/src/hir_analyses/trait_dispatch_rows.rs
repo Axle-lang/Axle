@@ -133,7 +133,6 @@ mod tests {
             methods,
             extends: Vec::new(),
             span: sp(),
-            resource: false,
         }
     }
 

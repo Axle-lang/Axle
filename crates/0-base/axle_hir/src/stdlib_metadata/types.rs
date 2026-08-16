@@ -199,11 +199,7 @@ where
 /// inside a positionally-encoded class entry, so every export after it in a
 /// module shifts and a v31 blob must be rejected rather than read one position
 /// out.
-/// v33 adds [`HirTraitExport::is_resource`], the `@resource` marker that
-/// replaced the compiler's knowledge of the `Closeable` trait's name. One byte
-/// appended inside a positionally-encoded trait entry, so a v32 blob is read
-/// one position out from there on and is rejected instead.
-pub const CURRENT_SCHEMA_VERSION: u32 = 33;
+pub const CURRENT_SCHEMA_VERSION: u32 = 32;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -447,12 +443,6 @@ pub struct HirTraitExport {
     /// Parent traits, flattened transitively (immediate parent
     /// first). Empty for root traits.
     pub extends: Vec<String>,
-    /// Whether the trait declared `@resource` — its implementers own something
-    /// that must be released. Travels because the consumer never sees the
-    /// `.axle` source that declared it, and because the alternative was the
-    /// compiler knowing the trait's name.
-    #[serde(default)]
-    pub is_resource: bool,
 }
 
 /// One method slot declared by a stdlib trait — signature

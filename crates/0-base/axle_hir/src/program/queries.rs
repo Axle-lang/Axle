@@ -7,25 +7,6 @@ use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
 
-/// The trait that governs resource release in a program, and the two names it
-/// declares.
-///
-/// A struct rather than a `(TypeId, &str, &str)`: the two `&str` are the trait's
-/// name and its release method's, and a tuple puts them side by side with
-/// nothing to stop a consumer swapping them — a diagnostic that names the
-/// method where it means the trait, silently (CONV-014/015).
-#[derive(Debug, Clone, Copy)]
-pub struct ResourceContract<'a> {
-    /// The `@resource` trait itself. `class_implements` against this is what
-    /// makes a local a tracked resource.
-    pub trait_id: TypeId,
-    /// The trait's declared name, for the diagnostic.
-    pub trait_name: &'a str,
-    /// The name the trait's **first contract method** gives the release. The
-    /// compiler holds no method name of its own; this is it.
-    pub release: &'a str,
-}
-
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
     /// ids are always minted from the program itself.
@@ -202,38 +183,6 @@ impl HirProgram {
             self.types.get(id.0 as usize).map(|(_, d)| d),
             Some(HirTypeDef::Exception { .. })
         )
-    }
-
-    /// The release contract this program declares — see [`ResourceContract`].
-    ///
-    /// **The single point that answers "what governs resource release here".**
-    /// Two consumers ask it — the E0511 leak check, and the stdlib synthesis
-    /// that registers a handle class's teardown. Neither holds a trait name or
-    /// a method name of its own: a spelling either of them matched could be
-    /// renamed with nothing to report it, and the failure is silent in both —
-    /// the check stops firing, and every handle stops registering a teardown.
-    ///
-    /// `None` when no `@resource` trait reached this program, which is the
-    /// ordinary case for a compilation that touches no resource type.
-    pub fn resource_contract(&self) -> Option<ResourceContract<'_>> {
-        self.types.iter().find_map(|(id, def)| match def {
-            HirTypeDef::Trait {
-                resource: true,
-                name,
-                methods,
-                ..
-            } => Some(ResourceContract {
-                trait_id: *id,
-                trait_name: name.as_str(),
-                release: methods.first()?.name.as_str(),
-            }),
-            HirTypeDef::Trait { .. }
-            | HirTypeDef::Struct { .. }
-            | HirTypeDef::Class { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        })
     }
 
     /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
@@ -704,7 +653,6 @@ mod tests {
             extends: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
-            resource: false,
         });
         let base = p.push_type(HirTypeDef::Class {
             name: "Resource".into(),
@@ -777,7 +725,6 @@ mod tests {
             methods: Vec::new(),
             extends,
             span: Span::dummy(),
-            resource: false,
         }
     }
 

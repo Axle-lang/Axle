@@ -307,35 +307,46 @@ fn checked_exception_roots_carry_their_marker_into_the_metadata() {
     );
 }
 
-/// The `@resource` marker written on `Closeable` reaches the embedded runtime
-/// blob.
+/// The reserved `Closeable` contract is declared in the runtime source exactly
+/// as the compiler spells it.
 ///
-/// Paired with `tests/samples/compile_fail/ownership/resource_local_not_released.axle`,
-/// which asserts the *effect* end to end. This asserts the carriage, because
-/// the two failure modes look different: a marker lost between the source and
-/// the blob makes E0511 stop firing, and every handle class stop registering
-/// its teardown — both silent.
+/// `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` are
+/// reserved language names, the way `AutoCloseable` is in Java — the leak check
+/// (E0511) finds the trait by the first and a release call by the second, and a
+/// stdlib handle class gets its scope-exit teardown from the same pair.
+///
+/// **Nothing else would notice them drifting.** Rename the trait and the leak
+/// check finds nothing to track; rename the method and every release call stops
+/// counting and every handle stops registering a teardown. Both failures are
+/// silent — the build succeeds, every sample passes, and the checks are simply
+/// gone. This is the one place the declaration and the constants are held
+/// against each other.
 #[test]
-fn the_resource_trait_carries_its_marker_into_the_metadata() {
+fn the_reserved_closeable_contract_is_declared_as_written() {
+    use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
     use axle_hir::stdlib_metadata::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
         .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
-    let traits: Vec<&axle_hir::stdlib_metadata::HirTraitExport> = meta
+    let declared = meta
         .modules
         .iter()
         .flat_map(|m| m.hir.traits.iter())
-        .collect();
-    let marked: Vec<&str> = traits
-        .iter()
-        .filter(|t| t.is_resource)
-        .map(|t| t.name.as_str())
-        .collect();
-    assert_eq!(
-        marked,
-        vec!["Closeable"],
-        "exactly one runtime trait declares `@resource`; found {marked:?} among {:?}",
-        traits.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
+        .find(|t| t.name == CLOSEABLE_TRAIT_NAME)
+        .unwrap_or_else(|| {
+            panic!(
+                "the runtime must declare the reserved `{CLOSEABLE_TRAIT_NAME}` trait;                  it declares {:?}",
+                meta.modules
+                    .iter()
+                    .flat_map(|m| m.hir.traits.iter())
+                    .map(|t| t.name.as_str())
+                    .collect::<Vec<_>>()
+            )
+        });
+    let names: Vec<&str> = declared.methods.iter().map(|m| m.name.as_str()).collect();
+    assert!(
+        names.contains(&CLOSEABLE_RELEASE_METHOD),
+        "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`;          it declares {names:?}"
     );
 }
 
@@ -467,15 +478,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      `is_exception` beside it. One byte appended inside a positionally
     //      encoded class entry, so a v31 blob is read one position out from
     //      that field on and is rejected instead.
-    // v33: `is_resource` added to `HirTraitExport` — whether the trait declared
-    //      `@resource`, the marker that replaced the compiler's knowledge of
-    //      the `Closeable` trait's name *and*, through that trait's contract,
-    //      of its `close` method's. Both spellings were ones a rename would
-    //      have emptied, turning the E0511 leak check and every handle-class
-    //      teardown registration into silent no-ops. One byte appended inside a
-    //      positionally-encoded trait entry, so a v32 blob is read one position
-    //      out from there on and is rejected instead.
-    const PINNED_SCHEMA_VERSION: u32 = 33;
+    const PINNED_SCHEMA_VERSION: u32 = 32;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -513,7 +516,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
         ("HirClassExport", 296),
-        ("HirTraitExport", 80),
+        ("HirTraitExport", 72),
         ("HirTraitMethodExport", 648),
         ("HirFieldExport", 72),
         ("HirFunctionExport", 752),

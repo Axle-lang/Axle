@@ -61,9 +61,9 @@ impl SemanticError {
     );
 
     def_error!(
-        closeable_not_closed(name: &str, contract: &str, release: &str) = E0511,
-        "Resource '{name}' implements `{contract}` but no `{release}()` call is visible on this path",
-        hint = "Call `{name}.{release}()` before the binding leaves scope, or pass it to a function that consumes and releases it."
+        closeable_not_closed(name: &str) = E0511,
+        "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
+        hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
     );
 
     def_error!(

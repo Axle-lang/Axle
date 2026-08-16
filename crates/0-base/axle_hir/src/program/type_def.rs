@@ -159,17 +159,6 @@ pub enum HirTypeDef {
         /// the parents for future try-resources / Closeable
         /// discovery and for cross-trait conformance checks.
         extends: Vec<TypeId>,
-        /// Whether the trait declared `@resource`: its implementers own
-        /// something that must be released before the binding holding it goes
-        /// out of scope, and the trait's own contract method is the release.
-        ///
-        /// This is how `hir_checks::closeable_check` (E0511) knows which trait
-        /// governs release, and — through that trait's first contract method —
-        /// what the release is *called*. It knows neither of its own: the trait
-        /// was found by matching the name `Closeable` and the method by
-        /// matching `close`, two spellings a rename would have quietly emptied,
-        /// turning a leak check into a no-op with nothing to say so.
-        resource: bool,
         /// Span of the trait identifier in the source declaration.
         span: Span,
     },

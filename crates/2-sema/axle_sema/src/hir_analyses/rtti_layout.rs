@@ -222,7 +222,6 @@ mod tests {
             methods: Vec::new(),
             extends: Vec::new(),
             span: Span::dummy(),
-            resource: false,
         });
         let impl_class = p.push_type(class("Impl", None, vec![tr]));
         run(&mut p);

@@ -988,23 +988,30 @@ capture as an `async` lambda, so both stay E0700/E0701-gated. See
 
 ## Resources that must be released
 
-A trait marked `@resource` says its implementers own something that must be
-released before the binding holding it goes out of scope:
+`Closeable` is a **reserved trait name**, and `close` the reserved name of its
+release — the way `AutoCloseable` is in Java. A class that implements it owns
+something the compiler insists is released:
 
 ```axle
-@resource
+// Declared once, in the runtime:
 trait Closeable {
     fn close(self) : void ! IOException;
 }
+
+class Pipe : Closeable {
+    fd : i64;
+    fn close(self) : void ! IOException { }
+}
 ```
 
-The trait's **first contract method** is the release. A local of an
-implementing type that reaches the end of its scope without that call — and
-without being returned or handed to a function that consumes it — is **E0511**.
-Stdlib handle classes get their scope-exit teardown from the same declaration.
+A local of such a type that reaches the end of its scope without a `close()` —
+and without being returned, or handed to a function that consumes it — is
+**E0511**. Standard-library handle classes get their scope-exit teardown from
+the same pair.
 
-The compiler knows neither the trait's name nor the method's: mark your own
-trait `@resource` and its own contract names the release.
+Reserved means the compiler holds both names: they are part of the language, not
+of the library that declares them. Implement the trait to opt a type in; there
+is no way to nominate a different one.
 
 ## Checked exceptions
 

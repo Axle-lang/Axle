@@ -48,9 +48,6 @@ pub(in crate::hir_builder) fn synthesize_trait(
         methods: Vec::new(),
         extends: Vec::new(),
         span,
-        // Read back from the marker the runtime / stdlib build recorded. The
-        // methods are filled in below; the role is known from the export.
-        resource: export.is_resource,
     });
     ctx.naming.ids.insert_type(iface_name.to_string(), type_id);
 

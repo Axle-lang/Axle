@@ -1,12 +1,13 @@
 // EXPECT_ERROR: E0511
 // A local holding a resource must be released before it goes out of scope.
 //
-// `File` implements the `@resource` trait, whose contract names the release.
-// The compiler learns *which* trait governs release from the `@resource`
-// marker and *what the release is called* from that trait's own contract — it
-// holds neither name. This sample is what proves that chain arrives: were the
-// marker to stop reaching the metadata, E0511 would simply stop firing, and a
-// leak check that has quietly become a no-op looks exactly like a clean build.
+// `Closeable` is a reserved trait name and `close` its reserved release, the
+// way `AutoCloseable` is in Java. A class that implements it owns something the
+// compiler insists is released before the binding leaves scope.
+//
+// This sample is what proves the check still fires at all: E0511 going quiet
+// looks exactly like a clean build, and nothing else in the corpus would say
+// otherwise.
 //
 // Both routes to the contract are here, because the check reaches them
 // differently: `File` arrives already synthesised from the standard library's
@@ -23,7 +24,7 @@ class Pipe : Closeable {
         self.fd = fd;
     }
 
-    fn close(self) : void {
+    fn close(self) : void ! IOException {
         // Nothing to release in a sample; the body is the contract's shape,
         // not its work.
     }
