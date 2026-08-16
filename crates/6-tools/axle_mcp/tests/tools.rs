@@ -1509,3 +1509,61 @@ fn test_trace_accepts_a_file_input_like_every_other_tool() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+// ---------------------------------------------------------------------------
+// A decision taken above the function bodies still reaches the observer.
+// ---------------------------------------------------------------------------
+
+/// The `effect` the schedule-level observer filed for one pass.
+fn trace_effect(trace: &Value, pass: &str) -> String {
+    trace
+        .pointer("/data/pipeline")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .find(|r| r.pointer("/pass").and_then(Value::as_str) == Some(pass))
+        })
+        .and_then(|r| r.pointer("/effect"))
+        .and_then(Value::as_str)
+        .unwrap_or("absent")
+        .to_string()
+}
+
+/// Destructor synthesis, which the AST → HIR orchestrator drives directly
+/// rather than through a kernel `Schedule`. Without its own report it reaches
+/// the journal as a timing row carrying no verdict — printed as *not
+/// observed*, the reading reserved for a lowering phase, which sends a reader
+/// asking who frees their class's array to look somewhere else entirely.
+///
+/// What it writes is a program-level table and a function appended to the
+/// program, neither of which a walk over the original bodies can see: the pass
+/// that removes a leak reads as inert unless the fingerprint reaches both.
+///
+/// The pair is what makes it a verdict about *this* program: the control
+/// declares no class at all, and the same pass must then report as having
+/// found nothing to do — otherwise this would pass on an observer that calls
+/// every pass busy.
+#[test]
+fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
+    const OWNS_HEAP: &str = "class Bag { items : i64[]; \
+                             constructor() { self.items = malloc<i64>(4); } }\n\
+                             fn main() : i32 { let b : Bag = new Bag(); \
+                             return b.items.length as i32; }";
+    const NOTHING_TO_FREE: &str = "fn main() : i32 { return 0; }";
+
+    let synthesised = axle_mcp::call_tool("axle_trace", &json!({ "inline": OWNS_HEAP }));
+    assert_eq!(verdict(&synthesised), "pass", "{synthesised}");
+    assert_eq!(
+        trace_effect(&synthesised, "synth-destructors"),
+        "changed something",
+        "a transform outside the schedule must still report its effect: {synthesised}"
+    );
+
+    let untouched = axle_mcp::call_tool("axle_trace", &json!({ "inline": NOTHING_TO_FREE }));
+    assert_eq!(verdict(&untouched), "pass", "{untouched}");
+    assert_eq!(
+        trace_effect(&untouched, "synth-destructors"),
+        "ran, changed nothing",
+        "with no class to free, the same pass must report as it found it: {untouched}"
+    );
+}

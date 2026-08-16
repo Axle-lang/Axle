@@ -169,21 +169,33 @@ impl<'a> SemaPipeline<'a> {
     /// short lower → freeze → gate → finish skeleton.
     fn run_on_clean_program(&mut self) {
         let prof = self.prof;
-        // Destructor synthesis must precede `stamp_crate_symbols`: mangling
-        // only rewrites functions present when it runs, so stamping first
-        // leaves synthesised dtors unmangled (`Foo::__dtor`) — two dependency
-        // crates with a homonymous heap-field class then collide at link (or
-        // silently fuse onto one dtor that frees the wrong layout).
-        timed(prof, "synth-destructors", 1, || {
-            self.synthesize_destructors()
-        });
+        // Synthesise a field-freeing destructor for every class that owns heap
+        // fields (`T[]` / `Shared<U>`) but declares none. Runs after `freeze`
+        // — the appended functions take fresh `FunctionId`s, so no existing id
+        // shifts — and before `run_pre_check`, whose escape promotion and the
+        // later drop passes read the destructor registry.
+        //
+        // It must also precede `stamp_crate_symbols`: mangling only rewrites
+        // functions present when it runs, so stamping first leaves synthesised
+        // dtors unmangled (`Foo::__dtor`) — two dependency crates with a
+        // homonymous heap-field class then collide at link (or silently fuse
+        // onto one dtor that frees the wrong layout).
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "synth-destructors",
+            prof,
+            synth_dtor::run,
+        );
         // Retarget primitive-receiver `TraitMethod` calls left by generic
         // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
         // static `impl Self` body (a primitive has no RTTI header for trait
         // dispatch). After instantiation (lowering), before the safety walkers.
-        timed(prof, "prim-bound-dispatch", 1, || {
-            transforms::prim_bound_dispatch::run(&mut self.ctx.program)
-        });
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "prim-bound-dispatch",
+            prof,
+            transforms::prim_bound_dispatch::run,
+        );
         if self.multi {
             timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
         }
@@ -193,9 +205,12 @@ impl<'a> SemaPipeline<'a> {
         // hoists such a call out of a concat) and `ffi_string_ownership`
         // (which frees a local bound to one). Computed on the original
         // HIR — materialising temps never changes a return-path's shape.
-        timed(self.prof, "returns-owned-string", 1, || {
-            analysis::returns_owned_string::compute(&mut self.ctx.program)
-        });
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "returns-owned-string",
+            prof,
+            analysis::returns_owned_string::compute,
+        );
         // Decide, at each container-mutator call site, whether the `string`
         // argument's buffer can be handed over or must be copied. Must precede
         // `materialize-temps`: that pass binds nested temporaries to names, and
@@ -203,17 +218,23 @@ impl<'a> SemaPipeline<'a> {
         // the distinction this decision rests on is gone. Runs on the stamped
         // HIR, so instantiation (which marks the consuming parameters) is
         // already behind us.
-        timed(self.prof, "container-acquire", 1, || {
-            transforms::container_acquire::run(&mut self.ctx.program)
-        });
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "container-acquire",
+            prof,
+            transforms::container_acquire::run,
+        );
         // Hoist nested owned-string temporaries into named bindings
         // before the cleanup passes run, so the FFI-string ownership
         // analysis frees them instead of leaking the temporary. Pure
         // structural rewrite — must precede `run_blocking_checks`
         // (drop-insertion) and `run_analyses` (ffi_string_ownership).
-        timed(self.prof, "materialize-temps", 1, || {
-            transforms::materialize_temps::run(&mut self.ctx.program)
-        });
+        analysis::pass_watch::run_step(
+            &mut self.ctx.program,
+            "materialize-temps",
+            prof,
+            transforms::materialize_temps::run,
+        );
         // The strict `!`/`?` error model is the contract for user
         // code; stdlib modules keep the transitional `throws`
         // spelling (and declare-only propagation) since their own
@@ -252,17 +273,6 @@ impl<'a> SemaPipeline<'a> {
         self.ctx.naming.ids.freeze();
         let next = self.ctx.next_hir_node_id();
         self.ctx.program.set_node_id_watermark(next);
-    }
-
-    /// Synthesise a field-freeing destructor for every class that owns
-    /// heap fields (`T[]` / `Shared<U>`) but declares none. Runs after
-    /// `freeze` — the appended functions take fresh `FunctionId`s, so
-    /// no existing id shifts — before `stamp_crate_symbols` so each
-    /// synthesised dtor of a dependency-crate class is crate-mangled
-    /// like its sibling methods, and before `run_pre_check`, whose escape
-    /// promotion and the later drop passes read the destructor registry.
-    fn synthesize_destructors(&mut self) {
-        synth_dtor::run(&mut self.ctx.program);
     }
 
     /// Phase A + B (allocation half): const-fold + peephole + escape
