@@ -21,7 +21,6 @@ use super::lower_param::lower_param;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::stmt::block;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
@@ -442,13 +441,4 @@ impl<'a> HirFunctionBuilder<'a> {
             ..Default::default()
         }
     }
-}
-
-/// Resolve a `throws` clause list to `HirType`s.
-pub(in super::super) fn resolve_throws(
-    ctx: &mut LowerCtx,
-    throws: &[axle_ast::types::AxleType],
-    span: Span,
-) -> Vec<HirType> {
-    throws.iter().map(|t| resolve_type(ctx, t, span)).collect()
 }

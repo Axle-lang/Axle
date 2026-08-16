@@ -608,12 +608,6 @@ impl HirFunction {
         self.params.first().map(|p| p.id)
     }
 
-    /// Whether `id` names this function's implicit receiver. See
-    /// [`Self::receiver_param`].
-    pub fn is_receiver(&self, id: ParamId) -> bool {
-        self.receiver_param() == Some(id)
-    }
-
     /// `true` when this is a `__`-private member: its stamped
     /// [`Self::visibility`] is [`Visibility::Private`]. The language's privacy
     /// convention — a `__`-prefixed method is rejected at any call site outside

@@ -85,26 +85,28 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     }
 }
 
-/// Resolve the pointer addressing `receiver`'s backing storage for a
-/// field **write**, so the store lands on the real slot instead of a
-/// throwaway spill. Resolves recursively so a write through any
-/// addressable receiver reaches its storage:
+/// Resolve the pointer addressing `receiver`'s backing storage for a **write**
+/// — a field store, an element store, or an `&` whose address outlives the
+/// expression — so the store lands on the real slot instead of a throwaway
+/// spill. Resolves recursively, so a write through any addressable receiver
+/// reaches its storage. Two questions, in order:
 ///
-/// * `Local` / `Param` → the binding's own slot (a by-value `struct`)
-///   or its loaded heap pointer (a class instance), via
-///   [`receiver_base_ptr`]; `p.x = …` mutates `p` in place.
-/// * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage,
-///   then GEP the `inner` field, so the nested write lands in `outer`.
-/// * `Index` (`arr[i].x = …`) → the element address from the shared
-///   index GEP (honouring the bounds-check policy), so the write lands
-///   in the array element rather than a spilled copy.
-/// * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
+/// 1. **Does the receiver's slot hold a pointer to the storage** rather than
+///    the storage? A `HeapOwned` / `HeapShared` / `Borrow` object, a dynamic
+///    `T[]`, a `ptr<T>` — load it, and the loaded pointer *is* the address.
+///    A `Local` / `Param` answers this through [`receiver_base_ptr`] instead,
+///    which caches the load per block.
+/// 2. Otherwise the storage sits inline, and the shape says where:
+///    * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage, then GEP
+///      the `inner` field, so the nested write lands in `outer`.
+///    * `Index` (`arr[i].x = …`) → the element address from the shared index
+///      GEP (honouring the bounds-check policy), addressed as a place too.
+///    * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
 ///
-/// Any other receiver lowers and falls back to pointer-or-spill, which
-/// is correct for the genuine pointer receivers (`self`, a
-/// heap-returning call, a global) that reach here; sema rejects
-/// by-value temporaries upstream (`cannot_mutate_temporary_field`), so
-/// no observable write is lost.
+/// Any other receiver lowers and falls back to pointer-or-spill, which is
+/// correct for the genuine pointer receivers (`self`, a heap-returning call, a
+/// global) that reach here; sema rejects by-value temporaries upstream
+/// (`cannot_mutate_temporary_field`), so no observable write is lost.
 ///
 /// This is the write-side counterpart of the read path: `mem::field`
 /// only needs a faithful *copy* to read from, so it can spill, but a

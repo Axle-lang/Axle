@@ -106,10 +106,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// [`ClassOrigin`](axle_hir::ClassOrigin), which the synthesising pass stamps
 /// at the moment it creates the class.
 ///
-/// It used to be inferred from a method name: a `native` method whose name
-/// carried no `.` was taken as evidence of the FFI mangling. That premise is
-/// gone — a synthesised stdlib method now keeps its source name and puts the
-/// FFI symbol in `link_name` — so the inference reads a fact about the past.
+/// The origin is read, never inferred from a method's spelling: a synthesised
+/// stdlib method keeps its source name and carries its FFI symbol in
+/// `link_name`, so nothing about a name distinguishes one from a locally
+/// declared method.
 fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
     program
         .type_def(class_id)

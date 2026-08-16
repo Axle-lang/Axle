@@ -10,13 +10,21 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [0.8.2] - 2026-08-14
+## [0.8.3] - 2026-08-16
 
-Correctness fixes where the compiler told LLVM something that was not true —
-about what a pointer may alias, what a parameter may write, and what a value may
-be — plus a round of work on what a `-O0` build costs.
+Three memory bugs that produced a wrong answer rather than a crash: a lost
+write, a read of freed memory, and a free aimed inside its own allocation. All
+three are silent — no diagnostic, no signal, just a value that is not what the
+program computed.
 
 ### Fixed
+- **Writing through an inline array field now reaches the object.**
+  `class Box { slots : i64[4]; }` holds its array inside itself, and
+  `self.slots[i] = v` addressed a *copy* of the field: the store landed in a
+  temporary discarded on the next line. The field read back as whatever it held
+  before. The same hole reached one level down, so `outer.inner.slots[i] = v`
+  and `boxes[i].slots[j] = v` were lost the same way. A write now resolves its
+  receiver to the receiver's own storage, which a read never needed to.
 - **Rebuilding an owned field from its own old value no longer reads freed
   memory.** `self.buf = new Buf(self.buf.len + 1)` — the ordinary
   grow-from-the-old-one idiom — released the field *before* the assigned value
@@ -34,6 +42,14 @@ be — plus a round of work on what a `-O0` build costs.
   handed an `mmap`'d region to `libc::free`; it is now unmapped at its exact
   original size. Only a hand-written `free()` was affected: the scope-exit
   release the compiler inserts has always been correct.
+
+## [0.8.2] - 2026-08-14
+
+Correctness fixes where the compiler told LLVM something that was not true —
+about what a pointer may alias, what a parameter may write, and what a value may
+be — plus a round of work on what a `-O0` build costs.
+
+### Fixed
 - **A container no longer leaks the copy it made of a `string` key when a slot
   is removed and the container later grows.** `remove` marked the slot as a
   tombstone without releasing what it held, and the growth path carries over

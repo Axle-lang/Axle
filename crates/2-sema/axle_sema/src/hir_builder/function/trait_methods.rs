@@ -11,7 +11,8 @@
 //! intends.
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
+use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};
+use crate::hir_builder::function::throws::resolve_throws;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::TraitMethod;
 use axle_ast::statement::Block as AstBlock;

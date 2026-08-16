@@ -13,10 +13,9 @@ use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType,
 /// [`axle_hir::builtins::arity_for`] and not the builtin's *name*: `BUILTINS`
 /// is where a builtin's shape is stated, and its header says every lookup —
 /// name, id, return type, arity — derives from that one table so the pieces
-/// cannot drift apart. Re-deriving the arity by translating the id back into a
-/// name and comparing two string literals left every builtin outside those two
-/// literals unchecked, and would have left every builtin added later unchecked
-/// too.
+/// cannot drift apart. Reading the arity from the table covers every entry,
+/// including one added after this was written; a match on named builtins covers
+/// the ones it names and nothing else, without saying so.
 pub(super) fn check_builtin_signature(
     ctx: &mut LowerCtx,
     id: axle_hir::BuiltinId,
@@ -240,4 +239,80 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
             narrowing_fit: Default::default(),
         }),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::builtins::{id_for, Arity};
+
+    /// Every builtin's arity is checked, not two named ones.
+    ///
+    /// No builtin with a fixed arity is reachable from user source — the
+    /// `__`-prefixed ones are private (E0519) and the two the prelude exposes
+    /// are variadic — so no sample can exercise this. It is asserted here
+    /// instead, at the level the check works, against a table entry chosen by
+    /// its declared [`Arity`] rather than by its name.
+    #[test]
+    fn test_check_builtin_signature_rejects_a_wrong_count_on_a_fixed_arity_builtin() {
+        let (id, want) = fixed_arity_builtin();
+        let mut ctx = LowerCtx::new();
+        check_builtin_signature(&mut ctx, id, &args(want + 1), Span::new(0, 1));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "a call with one argument too many must be reported"
+        );
+    }
+
+    /// And accepts the declared count — the half that would still pass if the
+    /// check rejected everything.
+    #[test]
+    fn test_check_builtin_signature_accepts_the_declared_count() {
+        let (id, want) = fixed_arity_builtin();
+        let mut ctx = LowerCtx::new();
+        check_builtin_signature(&mut ctx, id, &args(want), Span::new(0, 1));
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+    }
+
+    /// A variadic builtin takes any count, including none.
+    #[test]
+    fn test_check_builtin_signature_accepts_any_count_on_a_variadic_builtin() {
+        let id = id_for(axle_common::abi::fn_name::PRINTLN).expect("`println` is a builtin");
+        assert!(matches!(
+            axle_hir::builtins::arity_for(id),
+            Some(Arity::Variadic)
+        ));
+        let mut ctx = LowerCtx::new();
+        check_builtin_signature(&mut ctx, id, &args(3), Span::new(0, 1));
+        check_builtin_signature(&mut ctx, id, &args(0), Span::new(0, 1));
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+    }
+
+    /// A builtin the table declares `Exact(n)`, with that `n`. Found by its
+    /// declared arity so the test does not name a builtin either.
+    fn fixed_arity_builtin() -> (axle_hir::BuiltinId, usize) {
+        for i in 0.. {
+            let id = axle_hir::BuiltinId::new(i);
+            match axle_hir::builtins::arity_for(id) {
+                Some(Arity::Exact(n)) => return (id, n as usize),
+                Some(_) => continue,
+                None => break,
+            }
+        }
+        panic!("the builtin table declares no `Arity::Exact` entry");
+    }
+
+    fn args(n: usize) -> Vec<HirExpr> {
+        (0..n)
+            .map(|_| {
+                HirExpr::new(
+                    axle_hir::HirNodeId::new(0),
+                    Span::new(0, 1),
+                    HirType::I64,
+                    HirExprKind::IntLiteral(0),
+                )
+            })
+            .collect()
+    }
 }

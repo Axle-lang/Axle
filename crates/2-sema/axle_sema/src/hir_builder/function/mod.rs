@@ -24,6 +24,7 @@
 pub(super) mod builder;
 mod fp_mode;
 pub(super) mod lower_param;
+mod throws;
 mod trait_methods;
 
 pub(crate) use trait_methods::{
@@ -40,7 +41,8 @@ use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
-use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
+use builder::{HirFunctionBuilder, KindTemplate};
+use throws::resolve_throws;
 
 /// Outcome of scanning a declaration's attributes for a
 /// `@link_name(...)` annotation.
