@@ -27,6 +27,7 @@ use crate::compile::make_compiler;
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use axle_codegen::OptLevel;
+use axle_common::abi;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
 use axle_sema::Transform;
@@ -56,6 +57,42 @@ fn at_use_sites(ir: &str, needle: &str) -> usize {
     body_lines(ir).map(|l| l.matches(needle).count()).sum()
 }
 
+/// Every symbol that hands back fresh storage, spelled from the shared table.
+///
+/// Counting `@malloc` alone read a *flavour* change as a *count* change, in the
+/// direction that inverts the answer: `uninit_alloc` decides between
+/// `LibcMalloc` and `LibcCalloc`, so running without it turned one `@malloc`
+/// into one `@calloc` and the cell reported `allocations: 1 -> 0` — "disabling
+/// this pass removed an allocation", the opposite of what happened. A tool
+/// whose whole output is a difference cannot afford a metric that moves when
+/// nothing did.
+///
+/// Named from [`axle_common::abi::symbol`] rather than spelled here, for the
+/// reason the redirect table is: an entry the compiler renames and this file
+/// does not stops being counted, silently and in the flattering direction.
+/// Every allocating entry of that table is listed; `free` is not, because this
+/// counts allocations.
+///
+/// `axle_shared_alloc` is deliberately absent: a `Shared<T>` allocation is
+/// emitted as an inlined native leaf, so the body carries the allocator call
+/// the leaf itself makes rather than its own name, and counting both would
+/// count one allocation twice.
+const ALLOCATOR_CALLS: [&str; 5] = [
+    abi::symbol::MALLOC,
+    abi::symbol::CALLOC,
+    abi::symbol::REALLOC,
+    abi::symbol::HUGE_ALLOC,
+    abi::symbol::HUGE_CALLOC,
+];
+
+/// Calls to any allocator, at the sites that perform them.
+fn allocation_calls(ir: &str) -> usize {
+    ALLOCATOR_CALLS
+        .iter()
+        .map(|sym| at_use_sites(ir, &format!("@{sym}(")))
+        .sum()
+}
+
 /// What one cell measured: named counts, in a fixed order.
 ///
 /// A vector rather than a struct with one field per metric, because the metrics
@@ -76,10 +113,7 @@ impl Counts {
             ("nsw_truncs", at_use_sites(ir, " = trunc nsw ")),
             ("truncs", at_use_sites(ir, " = trunc ")),
             ("exception_polls", at_use_sites(ir, "axle_has_exception")),
-            (
-                "allocations",
-                at_use_sites(ir, "@malloc(") + at_use_sites(ir, "@realloc("),
-            ),
+            ("allocations", allocation_calls(ir)),
             // Read over the whole module, unlike the four above: a nullable box
             // is a *type*, and a `{ i1, i64 }` in a signature is one that
             // crosses the ABI whether or not this module ever builds it. The
@@ -164,12 +198,21 @@ impl HirVisit for HirCounts {
                 | HirExprKind::BoolLiteral(_)
                 | HirExprKind::CharLiteral(_)
         ));
+        // Every kind that takes storage, minus `StackAlloc` — which is the
+        // point: `escape_promote` turns a `HeapAlloc` into one, and this
+        // counter dropping is how that shows. The array-producing kinds are
+        // here for the reason the IR-side list is complete: each carries an
+        // `HirAllocStrategy`, so each is an allocation, and one left out is a
+        // transform whose effect this tool cannot see.
         self.allocations += usize::from(matches!(
             e.kind,
             HirExprKind::HeapAlloc(_)
                 | HirExprKind::SharedAlloc(_)
                 | HirExprKind::ArenaAlloc(_)
                 | HirExprKind::MallocArray(_)
+                | HirExprKind::ArrayRepeat { .. }
+                | HirExprKind::HeapArrayInit { .. }
+                | HirExprKind::ArrayConcat { .. }
         ));
         if let HirExprKind::Index(i) = &e.kind {
             match i.check {

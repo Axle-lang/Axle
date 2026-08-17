@@ -1620,3 +1620,44 @@ fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
          happens to hold that number: {outside:?}"
     );
 }
+
+#[test]
+fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
+    // The metric counted `@malloc` and `@realloc` only, so an allocation that
+    // went through any other entry read as none. That is not a rounding error
+    // in a tool whose whole output is a difference: `uninit_alloc` decides
+    // between `LibcMalloc` and `LibcCalloc`, so running without it turned one
+    // `@malloc` into one `@calloc` and the cell reported
+    // `allocations: 1 -> 0` — "disabling this pass removed an allocation",
+    // the exact opposite of what happened.
+    //
+    // The program below allocates twice through two different entries: a
+    // `malloc<T>(n)` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
+    // metric blind to one of them reports 1.
+    const TWO_ENTRIES: &str = "fn main() : i32 {\n\
+                               \x20   let n : i64 = 0;\n\
+                               \x20   for (i of 0..70000) { n = n + 1; }\n\
+                               \x20   let big : i64[] = malloc<i64>(n);\n\
+                               \x20   big[3] = 7;\n\
+                               \x20   let v : i64 = big[3];\n\
+                               \x20   free(big);\n\
+                               \x20   let z : i64[70000] = i64[70000](0);\n\
+                               \x20   z[5] = 1;\n\
+                               \x20   if (v + z[5] != 8) { return 1; }\n\
+                               \x20   return 0;\n\
+                               }\n";
+    let r = axle_mcp::call_tool(
+        "axle_matrix",
+        &json!({
+            "stage": "llvm",
+            "sources": [{ "label": "two", "inline": TWO_ENTRIES }],
+            "configs": [{ "label": "O0", "opt": 0 }],
+        }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let c = cell(&r, "two", "O0");
+    assert!(
+        count(c, "allocations") >= 2,
+        "both entries must be counted, not just the one spelled `malloc`: {c}"
+    );
+}
