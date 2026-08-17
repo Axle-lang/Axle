@@ -59,6 +59,16 @@ pub struct AnalysesRun {
     /// every hash runs against a key of zero (HashDoS-exposed), with no
     /// diagnostic anywhere.
     pub hash_key_usage: bool,
+    /// Escape promotion has run, so a surviving `HeapAlloc` carries a proof:
+    /// the allocation escapes, and some other owner frees it.
+    ///
+    /// Read by `drop_insertion`, which chooses whether a `new T()` local needs a
+    /// scope-exit release from exactly that. Without the pass the shape proves
+    /// nothing — every non-escaping `new T()` also stays a `HeapAlloc` — so the
+    /// same reading would leak every one of them. Deliberately **not** asserted
+    /// by `assert_analyses_ran`: at `-O0` the promotion legitimately does not
+    /// run, and the consumer's job is to be correct either way.
+    pub escape_promotion: bool,
     /// The scope-exit cleanups on the program are the ones the current
     /// allocations call for.
     ///

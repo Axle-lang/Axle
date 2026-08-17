@@ -639,7 +639,7 @@ mod tests {
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
-                is_async: false,
+                escape_unproven: false,
             }
         }
     }

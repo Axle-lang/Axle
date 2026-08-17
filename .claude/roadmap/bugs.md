@@ -139,17 +139,38 @@ toujours et promeut ce cas : le chemin tas n'était atteignable que par l'outill
 interne (`disabled_transforms`, exposé au seul `axle_mcp`). Le nouveau plancher
 `-O0` l'aurait rendu atteignable en ligne de commande.
 
-**Contenu, pas corrigé.** `Transform::EscapePromote` est classé
-`PassTier::Lower` — donc obligatoire, y compris à `-O0` — avec la raison écrite
-au verdict. C'est un containment honnête et non une conception : *le chemin tas
-devrait libérer correctement tout seul*. `ctor_inline` est `Lower` pour la même
-raison, une étape en amont.
+**Une moitié corrigée : la dépendance est explicite.** `drop_insertion` lisait la
+*forme* du nœud (`is_async` était la seule cause connue de non-couverture).
+Il lit maintenant la propriété — `Walker::escape_unproven`, calculé depuis
+`analyses_run.escape_promotion` que la ligne d'`escape_promote` publie par son
+`on_ran`. Deux tests unitaires épinglent les deux lectures ; ni l'une ni l'autre
+seule ne distingue « lit le fait » de « enregistre toujours ».
 
-Le garde qui l'a trouvé et qui empêchera la régression :
-`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` — 950
-samples compilés et exécutés aux deux niveaux, code de sortie et stdout
-comparés. Reclasser `escape_promote` en `Optimise` sans corriger le chemin tas
-rougit ce test avec les treize samples nommés.
+**L'autre moitié ne se corrige pas ainsi — mesuré.** Enregistrer un nettoyage pour
+tout `HeapAlloc` survivant quand la promotion n'a pas tourné double-free **onze**
+samples : `spawn_nested_class_field`, les trois `arena_*`, les alias
+inter-itération (`for_of_outer_local_alias_cross_iteration`),
+`arraylist_class_elements_distinct`, `stack_dtor_realias_no_double_free`,
+`promote_object_into_spawn_stays_heap`. Ce sont des allocations qui s'échappent
+réellement, par des chemins que les skips `moved_out` / `explicit_freed` ne
+couvrent pas.
+
+Donc **aucune des deux lectures n'est disponible** : l'absence de promotion ne
+veut dire ni « échappée » (fuite, §0.0.4) ni « non échappée » (double-free, les
+onze). La raison est que le fait n'est pas sur le programme — la marche d'escape
+le calcule et le promoteur le consomme.
+
+**Le correctif réel** est de scinder la passe : une **analyse obligatoire** qui
+estampille quelles allocations s'échappent, et une **promotion optionnelle** qui
+réécrit les autres. `drop_insertion` lit alors l'estampille au lieu de la forme
+du nœud, et `escape_promote` devient honnêtement `Optimise`. C'est un refactor de
+`hir_passes::escape` (collector / promoter / arena), pas une retouche.
+
+En attendant, `EscapePromote` et `CtorInline` restent `Lower` avec ce raisonnement
+écrit au verdict. Le garde qui a tout mesuré :
+`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` — 950 samples
+compilés et exécutés aux deux niveaux. Reclasser sans scinder rougit ce test dans
+les deux sens : treize samples si le chemin tas fuit, onze s'il double-free.
 
 ### 0.0.5. `println` d'un `string | null` imprime le pointeur 🟡
 

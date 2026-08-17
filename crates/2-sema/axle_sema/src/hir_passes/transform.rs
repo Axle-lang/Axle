@@ -72,19 +72,6 @@ impl Transform {
     /// `-O0` that miscompiles, which is why the two guards are not optional.
     pub fn tier(self) -> PassTier {
         match self {
-            // `drop_insertion` reads the promotion: a local it left as a heap
-            // allocation gets neither a destructor call nor a free, so the
-            // user's `drop()` silently does not fire and the object leaks
-            // (`memory/drop_user_destructor.axle`, exit 1 without it, and ten
-            // sibling refcount / teardown samples). The dependency is the
-            // defect — the heap path should drop correctly on its own — but
-            // until it does, the pass that hides it is mandatory.
-            Transform::EscapePromote => PassTier::Lower,
-            // Splices an owned-container constructor body into its allocation
-            // site, which is what gives `escape_promote` an intra-function
-            // pattern to promote. Mandatory for the same reason and one step
-            // further back.
-            Transform::CtorInline => PassTier::Lower,
             // Rewrites direct self-recursion into a loop. Not a refinement: a
             // program written against O(1) frames exhausts the stack without it
             // (`optimize/tre_borrow_param_deep.axle` exits 253 — a stack
@@ -92,6 +79,25 @@ impl Transform {
             // promises about a tail call, so a level that dropped it would
             // change which programs can run at all.
             Transform::SelfTailCall => PassTier::Lower,
+            // `drop_insertion` decides whether a `new T()` local needs a
+            // scope-exit release from whether this pass promoted it, and the
+            // decision cannot be recovered from the HIR once the pass is
+            // skipped: a surviving `HeapAlloc` is what a genuinely escaping
+            // allocation *and* an unpromoted one both look like.
+            //
+            // Reading the absence as "escaped" leaks every non-escaping one
+            // (§0.0.4). Reading it as "not escaped" double-frees the eleven
+            // samples that escape through a `spawn`, an arena, a cross-iteration
+            // alias or a field store — measured, not supposed. Neither reading is
+            // available, because the fact is not on the program: the escape walk
+            // computes it and the promoter consumes it. Splitting the pass — a
+            // mandatory analysis that stamps which allocations escape, an
+            // optional promotion that rewrites the rest — is what makes this
+            // optional, and until then it runs at every level.
+            Transform::EscapePromote => PassTier::Lower,
+            // Feeds `escape_promote` the intra-function pattern it promotes, so
+            // it is mandatory for exactly as long as that one is.
+            Transform::CtorInline => PassTier::Lower,
             // Everything else refines: its absence leaves the conservative
             // default that the field carried before the pass existed.
             Transform::ConstFold

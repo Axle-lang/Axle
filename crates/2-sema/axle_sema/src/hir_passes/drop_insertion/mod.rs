@@ -280,6 +280,9 @@ fn drop_owned_object_nullable(ty: &HirType) -> Option<bool> {
 }
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
+    // Read once, before the walk: whether a surviving `HeapAlloc` carries the
+    // escape proof its shape is otherwise read as.
+    let escape_promotion_ran = program.analyses_run.escape_promotion;
     let mut ids = program.take_node_id_allocator();
     // Snapshot the destructor registry once so the per-function
     // walker can decide between `RefcountDec` / `DtorThenFree` for
@@ -350,6 +353,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         dtor_elided_containers,
         handle_teardowns,
         handle_teardown_methods: &handle_teardown_methods,
+        escape_promotion_ran,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -434,6 +438,9 @@ struct ProgramTables<'a> {
     /// `collect_explicit_handle_closes` recognise a user's `h.close()`
     /// method call so the receiver skips its scope-exit auto-close.
     handle_teardown_methods: &'a HashSet<(TypeId, MethodId)>,
+    /// Whether `escape::promote_stack_allocations` ran over this program — see
+    /// [`Walker::escape_unproven`], which is what reads it.
+    escape_promotion_ran: bool,
 }
 
 /// Resolve each handle class's `close` teardown `FunctionId`
@@ -529,7 +536,7 @@ fn rewrite_function(
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
-        is_async: f.is_async,
+        escape_unproven: f.is_async || !tables.escape_promotion_ran,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -725,12 +732,17 @@ pub(super) struct Walker<'a> {
     /// function (a promotion would die at every suspend-return — see
     /// `escape::promote_stack_allocations`), so a `new T()` that would
     /// normally become a non-escaping `StackAlloc` stays a plain `HeapAlloc`
-    /// here regardless of whether it truly escapes. Outside an async body
-    /// that same shape *does* mean "escaped, some other owner frees it"
-    /// (escape always runs there), so this flag is what lets
+    /// here regardless of whether it truly escapes, so this flag is what lets
     /// `register_owned_object_cleanup` tell the two situations apart instead
     /// of reading every un-promoted `HeapAlloc` as escaped and leaking it.
-    pub(super) is_async: bool,
+    ///
+    /// Named for the property and not for either of its causes. An `async fn`
+    /// is one — `promote_stack_allocations` skips such a body wholesale, since a
+    /// promotion would die at every suspend-return. The other is the promotion
+    /// not having run at all, which `-O0` does: it is an optional pass, and a
+    /// mandatory one reading its *absence* as a proof is how a `drop()` came to
+    /// silently not fire (ledger §0.0.4).
+    pub(super) escape_unproven: bool,
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -1876,14 +1888,59 @@ mod tests {
         );
     }
 
-    /// The same shape OUTSIDE an async fn must NOT be registered by the
-    /// new `is_async` branch (this unit test bypasses real escape
-    /// analysis, so it isolates that one branch's gate): a non-async
-    /// body's escape pass always runs in the real pipeline, so a
-    /// `HeapAlloc` surviving to here already means genuinely escaped —
-    /// registering it too would double-free under its real new owner.
+    /// The same shape in a sync body **that escape promotion covered** must NOT
+    /// be registered: there the surviving `HeapAlloc` really does mean escaped,
+    /// and registering it too would double-free under its new owner.
+    ///
+    /// The program says so explicitly — `analyses_run.escape_promotion = true` —
+    /// and that line is the point of the test. A synthetic `HirProgram` has the
+    /// flag false, so the inference this branch rests on is one the fixture must
+    /// *state* rather than inherit; leaving it implicit is how the same fixture
+    /// used to pass while asserting the opposite of what the pipeline does at
+    /// `-O0`.
     #[test]
-    fn test_sync_fn_bare_heap_alloc_gets_no_cleanup_from_the_async_branch() {
+    fn test_sync_fn_bare_heap_alloc_is_presumed_escaped_when_promotion_ran() {
+        let mut prog = bare_heap_alloc_program();
+        // The precondition the "presumed escaped" reading rests on.
+        prog.analyses_run.escape_promotion = true;
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert!(
+            !has_drop_owned_object(&prog),
+            "with escape promotion run, a surviving HeapAlloc means escaped and              must stay unregistered — registering it double-frees under its new              owner: {:?}",
+            prog.functions[0].body.stmts
+        );
+    }
+
+    /// And the same shape with promotion **not** run must be registered.
+    ///
+    /// Ledger §0.0.4 as a unit. `drop_insertion` used to read a surviving
+    /// `HeapAlloc` as proof of escape whatever produced it, so with the promotion
+    /// skipped — which `-O0` does — a `new T()` local got neither its destructor
+    /// nor its free: the user's `drop()` silently never ran and the object leaked.
+    ///
+    /// The pair is what carries the fix. Neither half alone separates "reads the
+    /// fact" from "always registers" or "never does".
+    #[test]
+    fn test_sync_fn_bare_heap_alloc_is_registered_when_promotion_did_not_run() {
+        // `escape_promotion` left false: the promotion did not run, so the shape
+        // proves nothing and this scope may be the sole owner.
+        let mut prog = bare_heap_alloc_program();
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert!(
+            has_drop_owned_object(&prog),
+            "without escape promotion a surviving HeapAlloc proves nothing, so              this scope must release it: {:?}",
+            prog.functions[0].body.stmts
+        );
+    }
+
+    /// A sync function whose one local is a bare surviving `new T()` — the shape
+    /// the pair above is about. Built once, so the two halves differ in exactly
+    /// one thing: whether the promotion ran.
+    fn bare_heap_alloc_program() -> HirProgram {
         let alloc = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -1923,20 +1980,15 @@ mod tests {
         };
         let mut prog = HirProgram::new();
         prog.push_function(f);
-        let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
-        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-        let has_drop = prog.functions[0]
+        prog
+    }
+
+    /// Whether the first function carries a scope-exit `DropOwnedObject`.
+    fn has_drop_owned_object(prog: &HirProgram) -> bool {
+        prog.functions[0]
             .body
             .stmts
             .iter()
-            .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }));
-        assert!(
-            !has_drop,
-            "a plain (non-async) surviving HeapAlloc is presumed escaped \
-             by every branch except the is_async one; it must stay \
-             unregistered here: {:?}",
-            prog.functions[0].body.stmts
-        );
+            .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }))
     }
 }

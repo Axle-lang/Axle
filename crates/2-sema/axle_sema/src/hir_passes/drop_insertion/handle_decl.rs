@@ -366,25 +366,27 @@ impl Walker<'_> {
             if !skip {
                 self.register_cleanup(decl.local);
             }
-        } else if self.is_async
+        } else if self.escape_unproven
             && decl
                 .init
                 .as_ref()
                 .is_some_and(|init| matches!(init.kind, HirExprKind::HeapAlloc(_)))
         {
-            // A bare `new T()` that stayed `HeapAlloc`. Outside an async
-            // body that shape means "escaped" (escape's
-            // `promote_stack_allocations` always runs there, so a
-            // non-escaping `new T()` would already have become a
-            // `StackAlloc` and taken the `stack_alloc_class_with_dtor`
-            // branch above). `promote_stack_allocations` skips an
-            // `is_async` body wholesale — a promotion would die at every
-            // suspend-return — so a `HeapAlloc` here carries no such
-            // proof: this scope may still be its sole owner. Registering
-            // the same scope-exit release a non-async factory-return local
-            // gets closes the leak measured on every path of an `async fn`
-            // (nominal completion and the post-await unwind edge alike),
-            // via the ordinary `moved_out` / `explicit_freed` skips.
+            // A bare `new T()` that stayed `HeapAlloc`. Where escape promotion
+            // *did* cover this body, that shape means "escaped, some other owner
+            // frees it": a non-escaping `new T()` would already have become a
+            // `StackAlloc` and taken the `stack_alloc_class_with_dtor` branch
+            // above. Where it did not, the shape proves nothing and this scope
+            // may still be the sole owner — so the same scope-exit release a
+            // factory-return local gets is registered, filtered by the ordinary
+            // `moved_out` / `explicit_freed` skips.
+            //
+            // Two bodies are uncovered, and the second is why this is not spelled
+            // `is_async`: `promote_stack_allocations` skips an `async fn`
+            // wholesale (a promotion would die at every suspend-return), and it
+            // does not run at all at `-O0`. Reading the absence of an optional
+            // pass as a proof is what made a user's `drop()` silently not fire
+            // and its object leak (ledger §0.0.4).
             let skip =
                 self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
             if !skip {

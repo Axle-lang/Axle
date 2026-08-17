@@ -478,7 +478,7 @@ mod tests {
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),
-            is_async: false,
+            escape_unproven: false,
         };
         body(&mut walker);
         drop(walker);
