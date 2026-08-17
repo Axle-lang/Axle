@@ -49,6 +49,7 @@ mod bound_invariance;
 mod forof;
 mod keys;
 mod scan;
+mod verdict;
 mod whileloop;
 
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};

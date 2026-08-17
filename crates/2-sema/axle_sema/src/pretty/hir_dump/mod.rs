@@ -12,7 +12,9 @@
 //! - [`expr`]: every `HirExprKind` variant + lvalue + op-string
 //!   helpers.
 
+mod decisions;
 mod expr;
+mod loops;
 mod ops;
 mod stmt;
 
@@ -26,6 +28,28 @@ use stmt::write_block;
 /// and stable across runs (sorted by id where the underlying field
 /// preserves declaration order).
 pub fn pretty_hir(program: &HirProgram) -> String {
+    pretty_hir_with(program, DumpDetail::CodeOnly)
+}
+
+/// How much of what sema knows the dump shows.
+///
+/// The default renders the program; the annotated form adds, under each
+/// statement, the decisions its expressions carry — the fields codegen reads
+/// and never re-derives. It is opt-in because the plain form is what the
+/// `--emit=hir` guards and the async-lowering tests read, and because a dump
+/// that answers "what does this do" and one that answers "what did sema
+/// decide" are two different questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DumpDetail {
+    /// The program as it reads.
+    CodeOnly,
+    /// Plus one `//` line per decision, with its provenance where the field
+    /// carries one.
+    WithDecisions,
+}
+
+/// [`pretty_hir`] at a chosen detail level.
+pub fn pretty_hir_with(program: &HirProgram, detail: DumpDetail) -> String {
     let mut out = String::new();
     out.push_str("hir_program {\n");
 
@@ -56,7 +80,7 @@ pub fn pretty_hir(program: &HirProgram) -> String {
     if !program.functions.is_empty() {
         out.push_str("  functions: [\n");
         for (i, f) in program.functions.iter().enumerate() {
-            write_function(&mut out, program, i, f);
+            write_function(&mut out, program, detail, i, f);
         }
         out.push_str("  ],\n");
     }
@@ -64,7 +88,7 @@ pub fn pretty_hir(program: &HirProgram) -> String {
     if !program.lambdas.is_empty() {
         out.push_str("  lambdas: [\n");
         for lam in program.lambdas.iter() {
-            write_lambda(&mut out, program, lam);
+            write_lambda(&mut out, program, detail, lam);
         }
         out.push_str("  ],\n");
     }
@@ -179,7 +203,13 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
     }
 }
 
-fn write_function(out: &mut String, program: &HirProgram, idx: usize, f: &HirFunction) {
+fn write_function(
+    out: &mut String,
+    program: &HirProgram,
+    detail: DumpDetail,
+    idx: usize,
+    f: &HirFunction,
+) {
     let _ = write!(out, "    {}: ", idx);
     if f.is_native {
         out.push_str("native ");
@@ -223,12 +253,17 @@ fn write_function(out: &mut String, program: &HirProgram, idx: usize, f: &HirFun
     }
     if !f.body.stmts.is_empty() || f.body.result.is_some() {
         out.push_str("      body:\n");
-        write_block(out, program, &f.body, 8);
+        write_block(out, program, detail, &f.body, 8);
     }
     out.push_str("    },\n");
 }
 
-fn write_lambda(out: &mut String, program: &HirProgram, lam: &axle_hir::HirLambda) {
+fn write_lambda(
+    out: &mut String,
+    program: &HirProgram,
+    detail: DumpDetail,
+    lam: &axle_hir::HirLambda,
+) {
     let _ = write!(out, "    LambdaId({}): ", lam.id.0);
     if lam.is_async {
         out.push_str("async ");
@@ -254,7 +289,7 @@ fn write_lambda(out: &mut String, program: &HirProgram, lam: &axle_hir::HirLambd
     );
     if !lam.body.stmts.is_empty() || lam.body.result.is_some() {
         out.push_str("      body:\n");
-        write_block(out, program, &lam.body, 8);
+        write_block(out, program, detail, &lam.body, 8);
     }
     out.push_str("    },\n");
 }

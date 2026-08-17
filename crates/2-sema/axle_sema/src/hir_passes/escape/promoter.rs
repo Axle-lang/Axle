@@ -3,9 +3,27 @@
 //! [`super::promote_stack_allocations`]; consumes the escape set
 //! produced by [`super::collector::collect_escaped_block`].
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, Reason, TypeId};
 use std::collections::HashSet;
+
+/// File this pass's verdict for one allocation or one closure environment.
+///
+/// Recorded on every path, and the refusal is the half that matters: an
+/// allocation left on the heap is the most expensive silent outcome in a
+/// language with no GC, and until now it left nothing behind saying whether it
+/// escaped, or was never eligible in the first place.
+fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static str) {
+    record(move || Decision {
+        pass: "escape_promote",
+        function: None,
+        node: Some(node),
+        subject,
+        outcome,
+        detail: detail.to_string(),
+    });
+}
 
 pub(super) struct StackPromoter<'h> {
     escaped: HashSet<HirNodeId>,
@@ -34,9 +52,24 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // frame, downgrade the environment to the stack — reclaimed with
         // the frame, no scope-exit free. An escaping closure keeps `Heap`.
         if let HirExprKind::Closure(closure) = &mut expr.kind {
-            if !self.escaped.contains(&expr.id) {
+            let confined = !self.escaped.contains(&expr.id);
+            if confined {
                 closure.env_tier = axle_hir::EnvTier::Stack;
             }
+            note(
+                expr.id,
+                Subject::ClosureEnvironment,
+                if confined {
+                    Outcome::Applied(Reason::ProvenNonEscaping)
+                } else {
+                    Outcome::Declined(Blocker::EscapesFrame)
+                },
+                if confined {
+                    "environment dies with the frame"
+                } else {
+                    "environment outlives the creating frame"
+                },
+            );
             // Once the environment tier is settled, decide the refcount
             // discipline for each `Shared<T>` capture. An escaping (heap)
             // environment outlives the creating frame, so it co-owns the
@@ -68,9 +101,30 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         let is_stdlib_handle = alloc_ty
             .map(|t| self.stdlib_handle_classes.contains(&t))
             .unwrap_or(false);
-        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc(_))
-            && !self.escaped.contains(&expr.id)
-            && !is_stdlib_handle;
+        let is_heap_alloc = matches!(&expr.kind, HirExprKind::HeapAlloc(_));
+        let escapes = self.escaped.contains(&expr.id);
+        let is_promotable = is_heap_alloc && !escapes && !is_stdlib_handle;
+
+        // Only a heap allocation has a tier to decide. Saying anything about
+        // the other ninety-odd expression kinds would drown the one verdict a
+        // reader came for.
+        if is_heap_alloc {
+            let (outcome, detail) = match (escapes, is_stdlib_handle) {
+                (true, _) => (
+                    Outcome::Declined(Blocker::EscapesFrame),
+                    "the value outlives the frame that allocates it",
+                ),
+                (false, true) => (
+                    Outcome::Declined(Blocker::HandleClassHasNoStorage),
+                    "a stdlib handle class is a registry id, not a struct",
+                ),
+                (false, false) => (
+                    Outcome::Applied(Reason::ProvenNonEscaping),
+                    "no reference to it survives the frame",
+                ),
+            };
+            note(expr.id, Subject::AllocationTier, outcome, detail);
+        }
 
         if is_promotable {
             // Swap out the kind in-place, carrying the shared alloc payload.

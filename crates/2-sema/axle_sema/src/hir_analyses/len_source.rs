@@ -74,7 +74,9 @@
 //! the true runtime length — never with a guard it was owed removed.
 
 use crate::hir_shared::local_writes::written_locals;
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
+use axle_hir::Reason;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram, LocalId};
 use std::collections::{HashMap, HashSet};
 
@@ -90,6 +92,21 @@ pub(crate) fn run(program: &mut HirProgram) {
             .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
             .collect();
         if buf_counts.is_empty() {
+            // Skipping the function outright is correct — there is no buffer
+            // here whose count this pass could complete — but silence is the
+            // wrong report. "It never had a site" and "it looked at your access
+            // and could not read a length" send a reader to different places,
+            // and only the first is answered by writing the array as a local
+            // with a known count.
+            let fid = f.id;
+            record(move || Decision {
+                pass: "len_source",
+                function: Some(fid),
+                node: None,
+                subject: Subject::BoundsCheck,
+                outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
+                detail: "no local in this function carries a known element count".to_string(),
+            });
             continue;
         }
         let mut pass = Complete {
@@ -132,7 +149,30 @@ impl Complete {
     /// same buffer and the constant is the more precise description — but only
     /// where the binding is single-assignment.
     fn complete(&self, receiver: &HirExpr, len_source: &mut HirLenSource) {
-        if let Some(found) = self.buffer_len(receiver) {
+        // Every bounds proof downstream rests on this answer, so a reader
+        // chasing a surviving check needs to know whether the length was the
+        // premise that went missing — a runtime header proves nothing about a
+        // constant index, and the refusal says which of the two it is.
+        let found = self.buffer_len(receiver);
+        let node = receiver.id;
+        let detail = match &found {
+            Some(f) => format!("{f:?}"),
+            None => "no declaring initialiser gives this receiver a count".to_string(),
+        };
+        let outcome = match &found {
+            Some(HirLenSource::Const(_)) => Outcome::Applied(Reason::DeclaringInitConstCount),
+            Some(_) => Outcome::Applied(Reason::HeaderedBuffer),
+            None => Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+        };
+        record(move || Decision {
+            pass: "len_source",
+            function: None,
+            node: Some(node),
+            subject: Subject::BoundsCheck,
+            outcome,
+            detail,
+        });
+        if let Some(found) = found {
             *len_source = found;
         }
     }

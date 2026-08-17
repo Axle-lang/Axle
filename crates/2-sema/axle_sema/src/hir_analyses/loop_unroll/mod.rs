@@ -29,8 +29,10 @@ mod vector_main;
 use axle_common::limits::{
     AUTOVEC_INTERLEAVE_FACTOR, AUTOVEC_MIN_TRIP_COUNT, RANDOM_ACCESS_UNROLL_FACTOR,
 };
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirForPattern, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::Reason;
+use axle_hir::{HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind};
 use axle_hir::{HirTripCount, LoopUnrollDirective};
 use std::num::NonZeroU32;
 
@@ -43,37 +45,94 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
+/// File the unroll verdict and pass it through.
+///
+/// One hook at the four stamp sites rather than eleven at the `return`s of the
+/// deciding functions: the verdict is a value, so recording it where it lands
+/// covers every path by construction and leaves the deciding functions pure —
+/// a hook per exit would both bury them and be one omission away from silence.
+fn note(node: Option<HirNodeId>, directive: LoopUnrollDirective) -> LoopUnrollDirective {
+    let (outcome, detail) = match directive {
+        LoopUnrollDirective::Source(_) => (
+            Outcome::Applied(Reason::Conservative),
+            "an `@unroll` annotation decides it",
+        ),
+        LoopUnrollDirective::Boost(_) => (
+            Outcome::Applied(Reason::StaticRangeBelowLength),
+            "the body's shape earns a raised factor",
+        ),
+        // The three refusals are three different next steps: give the loop a
+        // known trip count, take the call out of the body, or accept that a
+        // vector-hostile body will not be widened.
+        LoopUnrollDirective::Disable => (
+            Outcome::Declined(Blocker::LoopContainsCall),
+            "the body holds something unrollable",
+        ),
+        LoopUnrollDirective::NoVectorize => (
+            Outcome::Declined(Blocker::OperandIntervalTooWide),
+            "the body's accesses are not vectorisable",
+        ),
+        LoopUnrollDirective::Inherit => (
+            Outcome::Declined(Blocker::TripCountUnknown),
+            "nothing raises or lowers the backend's own default",
+        ),
+    };
+    record(move || Decision {
+        pass: "loop_unroll",
+        function: None,
+        node,
+        subject: Subject::TripCount,
+        outcome,
+        detail: detail.to_string(),
+    });
+    directive
+}
+
 struct LoopAnnotator;
 
 impl HirVisitMut for LoopAnnotator {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         match &mut stmt.kind {
             HirStmtKind::While(w) => {
-                w.meta.unroll_directive =
-                    decide_no_induction(w.meta.vectorize_hint, &w.body, w.meta.trip_count);
+                w.meta.unroll_directive = note(
+                    Some(w.condition.id),
+                    decide_no_induction(w.meta.vectorize_hint, &w.body, w.meta.trip_count),
+                );
             }
             HirStmtKind::DoWhile(dw) => {
-                dw.meta.unroll_directive =
-                    decide_no_induction(dw.meta.vectorize_hint, &dw.body, dw.meta.trip_count);
+                dw.meta.unroll_directive = note(
+                    Some(dw.condition.id),
+                    decide_no_induction(dw.meta.vectorize_hint, &dw.body, dw.meta.trip_count),
+                );
             }
             HirStmtKind::ForLoop(fl) => {
                 // A C-style `for` has no for-of induction local, so the
                 // random-access/small-unroll combo never applies; the
                 // strided-scatter shape does not need one and still runs.
-                fl.meta.unroll_directive =
-                    decide_no_induction(fl.meta.vectorize_hint, &fl.body, fl.meta.trip_count);
+                fl.meta.unroll_directive = note(
+                    // `for (;;)` carries neither, and a fabricated id would
+                    // point the reader at somebody else's node.
+                    fl.condition
+                        .as_ref()
+                        .map(|c| c.id)
+                        .or_else(|| fl.update.as_ref().map(|u| u.id)),
+                    decide_no_induction(fl.meta.vectorize_hint, &fl.body, fl.meta.trip_count),
+                );
             }
             HirStmtKind::ForOf(fo) => {
                 let induction = match &fo.pattern {
                     HirForPattern::Identifier(id) => Some(*id),
                     _ => None,
                 };
-                fo.meta.unroll_directive = decide_for_with_induction(
-                    fo.meta.vectorize_hint,
-                    &fo.iterable,
-                    &fo.body,
-                    induction,
-                    fo.meta.trip_count,
+                fo.meta.unroll_directive = note(
+                    Some(fo.iterable.id),
+                    decide_for_with_induction(
+                        fo.meta.vectorize_hint,
+                        &fo.iterable,
+                        &fo.body,
+                        induction,
+                        fo.meta.trip_count,
+                    ),
                 );
             }
             _ => {}

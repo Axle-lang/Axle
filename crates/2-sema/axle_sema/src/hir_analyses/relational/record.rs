@@ -6,7 +6,7 @@
 //! by an affine `base + off` over a bare binding — the sole shape the difference
 //! domain tracks; anything richer stays `Checked` (sound by omission).
 
-use axle_hir::HirExpr;
+use axle_hir::{HirExpr, HirNodeId};
 
 use crate::hir_analyses::relational::decompose::len_term_of;
 use crate::hir_analyses::relational::extract::{affine_index, shifted_index};
@@ -20,6 +20,15 @@ pub(super) struct Rec {
     pub(super) seq: usize,
     /// The CFG node the access lives in — the point whose in-state holds.
     pub(super) node: usize,
+    /// The HIR node the access *is*, spelled as the receiver's — the same
+    /// anchor `range` and `bounds_dom` file their verdicts at, so the three
+    /// verdicts about one access agree on which access they are about.
+    ///
+    /// Distinct from `node` above, which is a position in this pass's own CFG
+    /// and means nothing outside it. Filing that one under a HIR node's name is
+    /// how a refusal came to be reported against whichever expression happened
+    /// to hold the same number.
+    pub(super) hir_node: HirNodeId,
     /// Key of the index term (a bare binding).
     pub(super) idx_key: u32,
     /// Key of the receiver's length term (`Len(place)`).
@@ -45,6 +54,8 @@ pub(super) struct Rec {
 pub(super) struct PendingRec {
     /// Sequence number: the `n`-th recorded access.
     pub(super) seq: usize,
+    /// The receiver's HIR node — see [`Rec::hir_node`].
+    hir_node: HirNodeId,
     idx_key: u32,
     len_key: u32,
     off: i64,
@@ -57,6 +68,7 @@ impl PendingRec {
         Rec {
             seq: self.seq,
             node,
+            hir_node: self.hir_node,
             idx_key: self.idx_key,
             len_key: self.len_key,
             off: self.off,
@@ -96,6 +108,7 @@ pub(super) fn build_rec(
     };
     Some(PendingRec {
         seq,
+        hir_node: receiver.id,
         idx_key,
         len_key,
         off,

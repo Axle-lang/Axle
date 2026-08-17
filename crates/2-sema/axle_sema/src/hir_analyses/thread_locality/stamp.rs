@@ -5,12 +5,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    ArrayElementCleanup, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, RefcountAtomicity,
-    TypeId,
+    ArrayElementCleanup, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, Reason,
+    RefcountAtomicity, TypeId,
 };
 
 use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
@@ -108,10 +109,37 @@ impl HirVisit for UniverseCollector<'_> {
 /// conservative `Atomic` default (including the `None` — no resolved
 /// class — case).
 fn atomicity_for(class_id: Option<TypeId>, thread_local: &HashSet<TypeId>) -> RefcountAtomicity {
-    match class_id {
-        Some(id) if thread_local.contains(&id) => RefcountAtomicity::Plain,
-        _ => RefcountAtomicity::Atomic,
-    }
+    let (atomicity, outcome, detail) = match class_id {
+        Some(id) if thread_local.contains(&id) => (
+            RefcountAtomicity::Plain,
+            Outcome::Applied(Reason::ProvenThreadConfined),
+            "no instance of the class reaches a spawned thread",
+        ),
+        // Two different refusals wearing the same default. A class that does
+        // reach a `spawn` is answered by the program; a class the pass could
+        // not resolve at all is answered by the compiler, and telling a reader
+        // the first when it is the second sends them to rewrite code that was
+        // never the problem.
+        Some(_) => (
+            RefcountAtomicity::Atomic,
+            Outcome::Declined(Blocker::EscapesFrame),
+            "an instance can reach another thread",
+        ),
+        None => (
+            RefcountAtomicity::Atomic,
+            Outcome::Declined(Blocker::OpenWorld),
+            "the referent's class is not resolved at this site",
+        ),
+    };
+    record(move || Decision {
+        pass: "thread_locality",
+        function: None,
+        node: None,
+        subject: Subject::RefcountAtomicity,
+        outcome,
+        detail: detail.to_string(),
+    });
+    atomicity
 }
 
 /// Stamp `atomicity` in place on every `RefcountInc` / `RefcountDec`

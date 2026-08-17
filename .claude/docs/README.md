@@ -16,7 +16,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |

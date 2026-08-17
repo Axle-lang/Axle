@@ -8,6 +8,8 @@
 //! analysis and the guard rewrite are identical and live here.
 
 use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
+use super::verdict;
+use axle_hir::decision::record;
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_stmt,
     HirVisit, HirVisitMut,
@@ -98,7 +100,12 @@ pub(super) struct BodyFacts {
     pub(super) indexed: HashMap<ArrayKey, Candidate>,
     pub(super) mutated: HashSet<ArrayKey>,
     pub(super) declared_in_body: HashSet<u32>,
-    pub(super) may_relocate_array: bool,
+    /// The body shape that can move an array behind the hoister's back, named
+    /// rather than flagged: this is the premise the reader has to make untrue,
+    /// and "the body may relocate the array" does not say whether to hoist a
+    /// call out or an `await`. The first one found stands for the body — a
+    /// second one changes nothing about what has to go.
+    pub(super) relocator: Option<&'static str>,
 }
 
 /// Walk `body`, collecting the facts a hoist decision needs about the
@@ -110,7 +117,7 @@ pub(super) fn scan_body(induction: axle_hir::LocalId, body: &HirBlock) -> BodyFa
             indexed: HashMap::new(),
             mutated: HashSet::new(),
             declared_in_body: HashSet::new(),
-            may_relocate_array: false,
+            relocator: None,
         },
     };
     scan.visit_block(body);
@@ -178,6 +185,11 @@ impl BodyScan {
             });
         }
     }
+
+    /// Note the body shape that disqualifies the hoist, keeping the first.
+    fn note_relocator(&mut self, what: &'static str) {
+        self.facts.relocator.get_or_insert(what);
+    }
 }
 
 impl HirVisit for BodyScan {
@@ -189,7 +201,7 @@ impl HirVisit for BodyScan {
     }
 
     /// Enumerated (not `_`) because the default runs the *unsafe* way: an
-    /// unclassified kind leaves `may_relocate_array` false, the per-iteration
+    /// unclassified kind leaves `relocator` empty, the per-iteration
     /// guard is replaced by one preheader precheck, and an access past the
     /// relocated buffer's end is then unguarded — an out-of-bounds write, not
     /// a lost elision. A new `HirExprKind` must break this match and be
@@ -204,7 +216,7 @@ impl HirVisit for BodyScan {
             // hoist.
             HirExprKind::Call(c) => {
                 if runs_user_code(&c.target) {
-                    self.facts.may_relocate_array = true;
+                    self.note_relocator("a call to user code in the body");
                 }
             }
             // A concurrency op yields a point where another thread / task
@@ -216,7 +228,9 @@ impl HirVisit for BodyScan {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::JoinCreate(_)
             | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_) => self.facts.may_relocate_array = true,
+            | HirExprKind::FutureIsDone(_) => {
+                self.note_relocator("a concurrency suspension point in the body")
+            }
             // Each releases a heap buffer or can run a user destructor at the
             // last release, which is arbitrary code with the same reach as a
             // call: `ShareOwned` frees the original `own` buffer,
@@ -226,7 +240,9 @@ impl HirVisit for BodyScan {
             HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::RefcountDec { .. }
-            | HirExprKind::WeakDec(_) => self.facts.may_relocate_array = true,
+            | HirExprKind::WeakDec(_) => {
+                self.note_relocator("a buffer release in the body, which can run a destructor")
+            }
             // `&arr` opens an opaque mutation channel to the array binding.
             HirExprKind::AddrOf(inner) => {
                 if let Some(key) = array_key(inner) {
@@ -363,9 +379,12 @@ impl GuardFlipper<'_> {
 impl HirVisitMut for GuardFlipper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
-            if self.should_elide(&i.receiver, &i.idx, i.check) {
+            let elide = self.should_elide(&i.receiver, &i.idx, i.check);
+            if elide {
                 i.check = BoundsCheckPolicy::Elided;
             }
+            let node = expr.id;
+            record(move || verdict::access(node, elide));
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -378,9 +397,12 @@ impl HirVisitMut for GuardFlipper<'_> {
             ..
         } = lvalue
         {
-            if self.should_elide(receiver, idx, *check) {
+            let elide = self.should_elide(receiver, idx, *check);
+            if elide {
                 *check = BoundsCheckPolicy::Elided;
             }
+            let node = receiver.id;
+            record(move || verdict::access(node, elide));
         }
         walk_hir_lvalue_mut(self, lvalue);
     }
@@ -523,7 +545,12 @@ mod tests {
         let mut body = body_indexing_by(axle_hir::HirLenSource::Header);
         body.stmts
             .push(HirStmt::new(HirStmtKind::Expression(dec), Span::dummy()));
-        assert!(scan_body(LocalId::new(1), &body).may_relocate_array);
+        let facts = scan_body(LocalId::new(1), &body);
+        assert_eq!(
+            facts.relocator,
+            Some("a buffer release in the body, which can run a destructor"),
+            "the refusal has to name the shape, not just report one"
+        );
     }
 
     /// The mirror: an arithmetic body leaves the array where it is, so the
@@ -534,7 +561,7 @@ mod tests {
         body.stmts
             .push(HirStmt::new(HirStmtKind::Expression(int(3)), Span::dummy()));
         let facts = scan_body(LocalId::new(1), &body);
-        assert!(!facts.may_relocate_array);
+        assert_eq!(facts.relocator, None);
         assert_eq!(facts.indexed.len(), 1);
     }
 }

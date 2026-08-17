@@ -10,6 +10,41 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.4] - 2026-08-18
+
+Ask the compiler *why*. Every tool until now reported a state — this is the HIR,
+these are the facts, here is the IR — and left the question that actually costs
+hours unanswered: why did this optimisation not apply *here*, and why does this
+instruction exist. An unapplied optimisation leaves a default value behind, and
+a default cannot be told from a pass that never looked.
+
+The compiler now keeps two records while a tool asks for them, and three
+`axle_mcp` tools read them. Nothing is recorded, built or allocated on an
+ordinary compilation, and a build made while recording emits a byte-identical
+binary.
+
+### Added
+- **`axle_why` — the direct question.** `not:<subject>` lists every refusal,
+  each naming the premise that is missing *and* what would supply it;
+  `fn:<name>` gives every verdict taken inside one function; `summary` ranks
+  where the proofs are failing; and `ir:<ssa-name>` goes from an emitted value
+  back to the node that produced it and to what was decided about it. On
+  `a[i - 1]` under `if (i >= 0 && i < a.length)`, the answer is `upper=true
+  lower=false` → *prove the index non-negative* — the guard proves `i <
+  a.length` and says nothing about `i - 1 >= 0`.
+- **`axle_matrix` — N sources × M configurations, reporting only what differs.**
+  A configuration is an optimisation level *and* a set of transforms to run
+  without, which is the only way to attribute an effect to a pass rather than
+  argue it from the pass's source. Counting the HIR and counting the emitted
+  LLVM are separate stages on purpose: "the transform changed nothing" and "the
+  transform changed something and LLVM reached the same place anyway" are
+  identical in the IR and opposite in meaning.
+- **`axle_trace` — the pipeline, pass by pass**, each row saying whether it ran
+  and whether the program came out different. Total by construction: a pass
+  nobody instrumented still reports.
+- **An annotated HIR dump**, opt-in, adding one line per decision with the pass
+  and rule behind it. `--emit=hir` is unchanged.
+
 ## [0.8.3] - 2026-08-16
 
 Three memory bugs that produced a wrong answer rather than a crash: a lost

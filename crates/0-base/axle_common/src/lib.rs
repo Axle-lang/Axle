@@ -18,6 +18,7 @@
 pub mod abi;
 pub mod hashing;
 pub mod id_alloc;
+pub mod journal;
 pub mod lang;
 pub mod limits;
 pub mod node_id;

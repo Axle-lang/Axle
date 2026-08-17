@@ -27,6 +27,7 @@ pub use axle_common::NodeId;
 pub use axle_hir::HirProgram;
 pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::{AnalyzeOptions, CrateInput};
+pub use hir_passes::transform::Transform;
 
 use axle_ast::Program;
 

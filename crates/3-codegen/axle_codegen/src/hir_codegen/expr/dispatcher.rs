@@ -11,13 +11,35 @@ use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, logic,
     match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
 };
+use crate::attribution::{mark, note, recording};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
 use axle_hir::{HirExpr, HirExprKind};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
+///
+/// Observed when — and only when — an [`attribution`](crate::attribution)
+/// recorder is live on this thread, so the node that produced each emitted SSA
+/// value can be named afterwards. The observation reads the builder's position
+/// and emits nothing: a module built with the recorder on is byte-identical to
+/// one built without it, which is a test rather than a claim.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    expr: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if !recording() {
+        return lower_kind(cg, expr);
+    }
+    let before = mark(cg.ir().insert_block());
+    let value = lower_kind(cg, expr)?;
+    note(expr, before, cg.ir().insert_block());
+    Ok(value)
+}
+
+/// The routing table itself — one arm per `HirExprKind`, no wildcard, emits no
+/// IR of its own (CONV-002/003).
+fn lower_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

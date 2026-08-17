@@ -7,12 +7,15 @@
 //!
 //! Entry: called by the dispatcher in [`super`].
 
-use crate::compile::{codegen_fail, compile_input, make_compiler, parse_only};
+use crate::compile::{
+    codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only,
+};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
 use crate::{exec, introspect, sandbox};
 use axle_codegen::OptLevel;
+use axle_hir::decision;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -196,6 +199,55 @@ pub fn facts(args: &Value) -> Envelope {
     };
     let fn_filter = args.get("fn").and_then(Value::as_str);
     introspect::facts::render(&unit, fn_filter)
+}
+
+/// The one answer both recording tools give when the journal is busy.
+///
+/// The journal refuses to nest rather than sharing a log, so a caller that
+/// finds one live has to say so rather than return a log it does not own.
+fn recorder_busy() -> Envelope {
+    Envelope::new(
+        Verdict::Blocked,
+        "a decision recorder is already live on this thread".to_string(),
+    )
+}
+
+/// `axle_why` — what the compiler decided here, and what it refused.
+///
+/// The compile runs with the decision journal live, so the answer is what this
+/// very compilation concluded rather than a re-derivation of it.
+pub fn why(args: &Value) -> Envelope {
+    let Some(recorder) = decision::recorder() else {
+        return recorder_busy();
+    };
+    let unit = compile_input(args);
+    let log = recorder.take();
+    let unit = match unit {
+        Ok(u) => u,
+        Err(fail) => return fail.into_envelope(),
+    };
+    let target = args.get("target").and_then(Value::as_str).unwrap_or("");
+    introspect::why::render(&unit, &log, target, &introspect::Budget::from_args(args))
+}
+
+/// `axle_trace` — which passes ran, in order, and what each concluded.
+pub fn trace(args: &Value) -> Envelope {
+    let Some(recorder) = decision::recorder() else {
+        return recorder_busy();
+    };
+    let prof = axle_common::Profiler::new(None);
+    let unit = compile_input_profiled(args, Some(&prof));
+    let log = recorder.take();
+    if let Err(fail) = unit {
+        return fail.into_envelope();
+    }
+    let filter = args.get("pass").and_then(Value::as_str).unwrap_or("");
+    introspect::trace::render(&prof, &log, filter, &introspect::Budget::from_args(args))
+}
+
+/// `axle_matrix` — N sources × M configurations, reporting only what differs.
+pub fn matrix(args: &Value) -> Envelope {
+    introspect::matrix::render(args)
 }
 
 /// `axle_run` — compile then execute the binary, bounded.

@@ -35,6 +35,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
   - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `thread_locality`, `address_taken`. (`trait_dispatch_rows` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `thread_locality` and `trait_box_synth`.)
   - [`value-range.md`](analyses/value-range.md) — `div_guard` + `range` + `bounds_dom`: guard-elision analyses (signed div/mod UB guard, array bounds check) over the kernel interval lattice, plus the identical-guard (dominance) elision that needs no value proof at all
+  - [`decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker` (the mirror of `Reason`), the schedule-wide `PassObserver` tier, the shared `decision::fields` enumeration the annotated dump and the fingerprint both walk, and `program::hash_program` — which reaches the other three levels a decision is stamped at (local, function, program-level side table)
 
 ## Crate layout (`crates/2-sema/axle_sema/src/`)
 

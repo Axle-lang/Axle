@@ -33,6 +33,7 @@ pub(crate) mod util;
 pub(crate) use ctx::LowerCtx;
 
 use crate::SemanticError;
+use crate::Transform;
 use axle_ast::Program;
 use axle_hir::{CrateId, HirProgram};
 use pipeline::{CrateFront, SemaPipeline};
@@ -89,6 +90,16 @@ pub struct AnalyzeOptions<'a> {
     /// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 
+    /// Transforms to run **without**.
+    ///
+    /// The point is comparison: compiling the same source twice, once without a
+    /// pass, is the only way to say what that pass actually bought. Typed
+    /// rather than spelled, so a caller cannot name one that does not exist and
+    /// get back "this pass changes nothing" — a wrong answer shaped exactly
+    /// like a real one. Text arriving from outside resolves through
+    /// [`Transform::from_label`] first.
+    pub disabled_transforms: &'a [Transform],
+
     /// `true` to require a top-level `fn main(): i32 | void`. The
     /// CLI/codegen path keeps this on so missing-entry-point errors
     /// surface as E0001 instead of late linker failures. LSP /
@@ -122,6 +133,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             require_main: true,
             strict_error_model: false,
             profiler: None,
+            disabled_transforms: &[],
         }
     }
 }
@@ -132,6 +144,13 @@ impl<'a> AnalyzeOptions<'a> {
     /// [`AnalyzeOptions::default`] but easier to read at call sites.
     pub fn for_user() -> Self {
         Self::default()
+    }
+
+    /// Run without the named transforms — see
+    /// [`AnalyzeOptions::disabled_transforms`].
+    pub fn with_disabled_transforms(mut self, transforms: &'a [Transform]) -> Self {
+        self.disabled_transforms = transforms;
+        self
     }
 
     /// Compile a stdlib `.axle` source file. Suppresses `E0014` for
@@ -227,6 +246,7 @@ fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.inline_trivial = opts.inline_trivial;
+    ctx.disabled_transforms = opts.disabled_transforms.to_vec();
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
     ctx.strict_error_model = opts.strict_error_model;

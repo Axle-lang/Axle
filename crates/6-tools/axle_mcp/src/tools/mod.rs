@@ -38,20 +38,32 @@ fn input_props(extra: &[(&str, Value)]) -> Value {
     Value::Object(map)
 }
 
+/// A catalogue entry. `properties` is the object-schema **properties map**
+/// — the wrapping `{"type":"object","properties":…}` is added here, so a
+/// call site that passes a whole schema double-wraps it and the client
+/// then reads `"type"` / `"required"` as property *names*, which fails
+/// `tools/list` validation for the entire catalogue.
 fn tool(name: &str, description: &str, properties: Value) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "inputSchema": { "type": "object", "properties": properties },
-    })
+    tool_required(name, description, properties, &[])
+}
+
+/// [`tool`] with mandatory keys — the only way to express `required`,
+/// which the properties map cannot carry.
+fn tool_required(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    let mut schema = json!({ "type": "object", "properties": properties });
+    if !required.is_empty() {
+        if let Some(obj) = schema.as_object_mut() {
+            obj.insert("required".to_string(), json!(required));
+        }
+    }
+    json!({ "name": name, "description": description, "inputSchema": schema })
 }
 
 /// The `tools/list` catalogue. Each description tells the agent the
 /// token-economy contract: verdict-first, filtered by `mode`.
 pub fn list_json() -> Value {
     let opt = json!({ "type": "integer", "minimum": 0, "maximum": 3, "description": "codegen optimisation level (0..3), default 0" });
-    let mode_hir =
-        json!({ "type": "string", "description": "summary (default) | fn:<name> | spy | full" });
+    let mode_hir = json!({ "type": "string", "description": "summary (default) | fn:<name> | why:<name> | spy | full | full-decisions" });
     let mode_llvm = json!({ "type": "string", "description": "summary (default) | fn:<name> | grep:<pattern> | full" });
     let mode_ast =
         json!({ "type": "string", "description": "summary (default) | decl:<name> | full" });
@@ -85,7 +97,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_hir",
-            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts, locals split immutable/mutable, plus globals & types) | fn:<name> (one function) | spy (every read/write site of a binding — needs `fn`+`name`) | full (bounded). Never dumps the whole program blindly.",
+            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts, locals split immutable/mutable, plus globals & types) | fn:<name> (one function) | why:<name> (that function annotated with what sema DECIDED about it — bounds-check verdict, element-count source, narrowing witness — and which pass proved each, where the field records it) | spy (every read/write site of a binding — needs `fn`+`name`) | full (bounded) | full-decisions (full, annotated). Never dumps the whole program blindly.",
             input_props(&[
                 ("mode", mode_hir),
                 ("budget", budget.clone()),
@@ -100,13 +112,39 @@ pub fn list_json() -> Value {
                 ("mode", mode_llvm),
                 ("opt", opt.clone()),
                 ("budget", budget.clone()),
-                ("max", grep_max),
+                ("max", grep_max.clone()),
             ]),
         ),
         tool(
             "axle_ast",
             "Inspect the parsed AST, filtered (lex+parse only, pre-sema). `mode`: summary (declarations) | decl:<name> | full (bounded). Single-source only (inline | file).",
             input_props(&[("mode", mode_ast), ("budget", budget)]),
+        ),
+        tool(
+            "axle_trace",
+            "The path the compiler took: every pass that ran, in order, with its time and a tally of what it concluded (applied) against what it refused (declined). `pass`: a substring filter. A pass that decided nothing still appears — 'ran and concluded nothing' distinguishes a pass that declined everywhere from one that never saw the shape. Use axle_why for the per-site records.",
+            input_props(&[
+                ("pass", json!({ "type": "string", "description": "substring filter on the pass label; omit for all" })),
+                ("max", grep_max.clone()),
+            ]),
+        ),
+        tool_required(
+            "axle_matrix",
+            "A/B/C/D/E: compile N sources under M configurations and report ONLY what differs. `sources`: [{label?, inline|file}]. `configs`: [{label?, opt?: 0..3, without?: [transform labels]}] — `without` runs the pipeline with those HIR transforms OFF, which is how you attribute an effect to a pass instead of guessing (disable `licm`, see what changed). Each cell reports counts as a delta from the baseline; identical cells report nothing. `stage` picks what is counted: llvm (instructions, bounds traps, nsw truncs, exception polls, allocations, nullable boxes) or hir (nodes, arithmetic, literals, calls, checked/elided indices, allocations). Read both — a sema transform the LLVM pipeline redoes moves the HIR and leaves the IR identical, so llvm alone cannot separate a pass that does nothing from a pass whose work the LLVM pipeline redoes. An unknown transform label or stage is rejected, never ignored.",
+            json!({
+                "sources": { "type": "array", "items": { "type": "object" }, "description": "[{label?, inline|file}] — the code variants to compare" },
+                "configs": { "type": "array", "items": { "type": "object" }, "description": "[{label?, opt?: 0..3, without?: [\"licm\", \"cse\", ...]}] — defaults to a single -O0 run" },
+                "stage": { "type": "string", "description": "llvm (default) | hir — what each cell counts" },
+            }),
+            &["sources"],
+        ),
+        tool(
+            "axle_why",
+            "Why the compiler did — or did NOT do — a thing. Answers from what THIS compilation recorded, not a re-derivation. `target`: summary (what was decided, by pass and subject) | not:<subject> (every refusal, each naming the missing premise and what would supply it — e.g. not:bounds, not:div, not:* ) | fn:<name> (every decision inside one function) | ir:<ssa-name> (the HIR node behind an emitted value, and what was decided about it). Reports conclusions, never dumps.",
+            input_props(&[
+                ("target", json!({ "type": "string", "description": "summary (default) | not:<subject> | fn:<name> | ir:<ssa-name>" })),
+                ("max", grep_max),
+            ]),
         ),
         tool(
             "axle_facts",
@@ -178,6 +216,9 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "axle_llvm" => handlers::llvm(args),
         "axle_ast" => handlers::ast(args),
         "axle_facts" => handlers::facts(args),
+        "axle_why" => handlers::why(args),
+        "axle_matrix" => handlers::matrix(args),
+        "axle_trace" => handlers::trace(args),
         "axle_verify" => handlers::verify(args),
         "axle_expect_fail" => handlers::expect_fail(args),
         "sandbox_new" => sandbox::new_session(args),
@@ -190,5 +231,99 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         other => Envelope::new(Verdict::Fail, format!("unknown tool `{other}`")).with_error(
             ErrorInfo::tool("E_UNKNOWN_TOOL", format!("no such tool `{other}`")),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The catalogue is validated by the client as one document: a single
+    /// malformed `inputSchema` fails `tools/list` outright and the whole
+    /// server surfaces as "connected · tools fetch failed" — every tool
+    /// gone, not just the offending one. So the shape of each entry is
+    /// asserted for all of them, not sampled.
+    #[test]
+    fn test_list_json_every_input_schema_is_a_wellformed_object_schema() {
+        let catalogue = list_json();
+        let tools = catalogue
+            .as_array()
+            .expect("list_json returns a JSON array");
+        assert!(!tools.is_empty(), "the catalogue must not be empty");
+
+        for entry in tools {
+            let name = entry["name"]
+                .as_str()
+                .expect("every tool has a string name");
+            let schema = entry
+                .get("inputSchema")
+                .and_then(Value::as_object)
+                .unwrap_or_else(|| panic!("`{name}`: inputSchema must be an object"));
+
+            assert_eq!(
+                schema.get("type").and_then(Value::as_str),
+                Some("object"),
+                "`{name}`: inputSchema.type must be \"object\""
+            );
+
+            let props = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .unwrap_or_else(|| panic!("`{name}`: inputSchema.properties must be an object"));
+
+            // A whole schema passed where a properties map was expected
+            // lands its own `type` / `required` keys here, as strings and
+            // arrays rather than sub-schemas — the double-wrap signature.
+            for (key, sub) in props {
+                let sub = sub.as_object().unwrap_or_else(|| {
+                    panic!("`{name}`: property `{key}` must be a schema object, found {sub}")
+                });
+                assert!(
+                    sub.contains_key("type"),
+                    "`{name}`: property `{key}` declares no type"
+                );
+            }
+
+            // `required` is optional, but when present it names properties
+            // that exist — a stale name silently makes a key unfillable.
+            if let Some(required) = schema.get("required") {
+                let required = required
+                    .as_array()
+                    .unwrap_or_else(|| panic!("`{name}`: required must be an array"));
+                for key in required {
+                    let key = key
+                        .as_str()
+                        .unwrap_or_else(|| panic!("`{name}`: required entries must be strings"));
+                    assert!(
+                        props.contains_key(key),
+                        "`{name}`: required key `{key}` is not among the declared properties"
+                    );
+                }
+            }
+        }
+    }
+
+    /// `axle_matrix` is the entry that carries `required`, and the one
+    /// whose double-wrapped schema took the whole catalogue down. Its
+    /// keys are asserted by name so a regression names itself.
+    #[test]
+    fn test_list_json_matrix_declares_sources_configs_stage_and_requires_sources() {
+        let catalogue = list_json();
+        let matrix = catalogue
+            .as_array()
+            .and_then(|tools| tools.iter().find(|t| t["name"] == "axle_matrix"))
+            .expect("axle_matrix is in the catalogue");
+
+        let props = matrix["inputSchema"]["properties"]
+            .as_object()
+            .expect("axle_matrix declares a properties object");
+        for key in ["sources", "configs", "stage"] {
+            assert!(props.contains_key(key), "axle_matrix lost property `{key}`");
+        }
+        assert_eq!(
+            matrix["inputSchema"]["required"],
+            json!(["sources"]),
+            "axle_matrix must require `sources`"
+        );
     }
 }

@@ -77,6 +77,26 @@ pub struct Schedule<U, S, C> {
     entries: Vec<PassEntry<U, S, C>>,
 }
 
+/// Watches a schedule run.
+///
+/// Deliberately narrow: a fingerprint the caller defines, and two events. The
+/// kernel cannot know what a change to `U` is, and a richer interface would
+/// have to name the caller's domain — which is exactly what R-09 keeps out of
+/// here.
+pub trait PassObserver<U> {
+    /// A value that differs when the unit differs. What "differs" covers is the
+    /// caller's choice; a coarse fingerprint under-reports change, which is the
+    /// safe direction for a debugging aid.
+    fn fingerprint(&self, unit: &U) -> u64;
+
+    /// A pass ran, with the fingerprints either side of it.
+    fn ran(&self, label: &'static str, before: u64, after: u64);
+
+    /// A pass was gated out and did not run — distinct from running and
+    /// changing nothing, and the two send a reader to different places.
+    fn skipped(&self, label: &'static str);
+}
+
 impl<U, S, C> Schedule<U, S, C> {
     /// Build a schedule from its entries, in run order, verifying that
     /// every pass's `requires` labels appear strictly earlier and that no
@@ -104,12 +124,41 @@ impl<U, S, C> Schedule<U, S, C> {
     /// `on_ran` hook. A gate that answers `false` skips the pass and its
     /// hook.
     pub fn run(&self, unit: &mut U, sink: &mut S, ctx: &C, prof: Option<&Profiler>) {
+        self.run_observed(unit, sink, ctx, prof, None);
+    }
+
+    /// [`Self::run`], reporting each pass to an observer.
+    ///
+    /// The observer sees the unit **before and after** every pass, which is the
+    /// one place a "did this pass change anything" answer can be had for the
+    /// whole schedule at once. Per-pass instrumentation can say *why* a pass
+    /// declined at a site; only this level can say *that* a pass did nothing,
+    /// for every pass, without touching one of them.
+    ///
+    /// The kernel stays language-agnostic (R-09): it does not know what `U` is,
+    /// so what "changed" means is the caller's to define. `None` is the
+    /// production path and costs one `Option` test per pass.
+    pub fn run_observed(
+        &self,
+        unit: &mut U,
+        sink: &mut S,
+        ctx: &C,
+        prof: Option<&Profiler>,
+        observer: Option<&dyn PassObserver<U>>,
+    ) {
         for e in &self.entries {
             if !(e.gate)(ctx) {
+                if let Some(o) = observer {
+                    o.skipped(e.label);
+                }
                 continue;
             }
+            let before = observer.map(|o| o.fingerprint(unit));
             timed(prof, e.label, 2, || (e.run)(unit, sink));
             (e.on_ran)(unit);
+            if let (Some(o), Some(before)) = (observer, before) {
+                o.ran(e.label, before, o.fingerprint(unit));
+            }
         }
     }
 

@@ -24,6 +24,8 @@
 use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
 use super::scan::{commit_hoist, scan_body};
+use super::verdict::loop_declined;
+use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
@@ -50,7 +52,16 @@ pub(super) fn hoist_while_seq(stmts: &mut [HirStmt], ids: &mut NodeIdAllocator) 
             continue;
         };
         let facts = scan_body(i, &w.body);
-        if facts.may_relocate_array || !bound_is_invariant(&bound, &facts.mutated) {
+        if let Some(relocator) = facts.relocator {
+            loop_declined(&bound, Blocker::LoopContainsCall, relocator);
+            continue;
+        }
+        if !bound_is_invariant(&bound, &facts.mutated) {
+            loop_declined(
+                &bound,
+                Blocker::BoundNotLoopInvariant,
+                "the body writes a place the condition's bound reads",
+            );
             continue;
         }
         w.bounds_prechecks = commit_hoist(i, facts, &bound, &mut w.body, ids);

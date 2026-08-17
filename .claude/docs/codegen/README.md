@@ -70,6 +70,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — target-spec, object emit, linker, lib lookup
+- [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
 - `hir_codegen/read/` — the reading surface onto the HIR (see below)
 
 ## The reading surface

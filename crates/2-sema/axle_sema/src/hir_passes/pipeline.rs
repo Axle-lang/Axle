@@ -6,6 +6,7 @@
 //! *configuration* (the toggle table + the opt-level / LSP presets); the
 //! ordered run is [`super::transforms_schedule`].
 
+use crate::hir_passes::transform::Transform;
 #[cfg(test)]
 use axle_hir::HirProgram;
 
@@ -14,7 +15,7 @@ use axle_hir::HirProgram;
 /// transform in [`run_pre_check`] / [`run_post_check`] — a new pass
 /// lights up by adding its field here and a slot there.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct TransformsToggle {
+pub struct TransformsToggle {
     // Phase A — scalar simplifications
     pub const_fold: bool,
     pub peephole: bool,
@@ -90,6 +91,33 @@ pub(crate) struct TransformsToggle {
 }
 
 impl TransformsToggle {
+    /// Turn one transform off.
+    ///
+    /// Total, because the argument is typed: there is no "unknown transform"
+    /// case left to report here. A caller holding text resolves it through
+    /// [`Transform::from_label`] first, which is where a typo belongs — a run
+    /// that silently kept the full pipeline would report "this pass changes
+    /// nothing", indistinguishable from a real result.
+    pub fn disable(&mut self, t: Transform) {
+        let slot = match t {
+            Transform::ConstFold => &mut self.const_fold,
+            Transform::Peephole => &mut self.peephole,
+            Transform::EscapePromote => &mut self.escape_promote,
+            Transform::InlineTrivial => &mut self.inline_trivial,
+            Transform::CtorInline => &mut self.ctor_inline,
+            Transform::Dce => &mut self.dce,
+            Transform::StrengthReduce => &mut self.strength_reduce,
+            Transform::Cse => &mut self.cse,
+            Transform::Licm => &mut self.licm,
+            Transform::SelfTailCall => &mut self.self_tail_call,
+            Transform::SlotClass => &mut self.slot_class,
+            Transform::UninitAlloc => &mut self.uninit_alloc,
+            Transform::AutoVectorize => &mut self.auto_vectorize,
+            Transform::MonotonicBreak => &mut self.monotonic_break,
+            Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
+        };
+        *slot = false;
+    }
     /// Per-opt-level preset enabling every transform whose pass
     /// exists. Levels 1–3 currently match level 0 — the build runs
     /// the same HIR transforms at every level and leaves the LLVM-IR
@@ -322,5 +350,57 @@ mod tests {
         // we only assert the combined `run` is a stable no-crash composition.
         run(&mut program, &cfg);
         assert!(program.functions.is_empty());
+    }
+
+    /// The typed boundary: a label round-trips, and a typo does not resolve.
+    ///
+    /// This is the one place text becomes a transform, and it is the whole
+    /// safety of the A/B knob: a name that silently resolved to nothing would
+    /// leave the pipeline whole and report "that pass changes nothing" — a
+    /// wrong answer shaped exactly like a real one.
+    #[test]
+    fn test_transform_label_round_trips_and_rejects_a_typo() {
+        for t in Transform::ALL {
+            assert_eq!(
+                Transform::from_label(t.label()),
+                Some(t),
+                "`{}` must round-trip",
+                t.label()
+            );
+        }
+        assert_eq!(Transform::from_label("licmm"), None);
+        assert_eq!(Transform::from_label(""), None);
+        // The `_cleanup` rows are the same transform run twice and share a
+        // toggle, so both spellings must resolve.
+        assert_eq!(
+            Transform::from_label("const_fold_cleanup"),
+            Some(Transform::ConstFold)
+        );
+    }
+
+    /// `disable` flips exactly the named transform and nothing else — the
+    /// property that makes a single-pass experiment mean what it says.
+    #[test]
+    fn test_disable_flips_only_the_named_transform() {
+        for t in Transform::ALL {
+            let mut before = TransformsToggle::for_opt_level(0);
+            let mut after = before.clone();
+            after.disable(t);
+            // Re-disabling on the reference makes the two equal again, which
+            // is only true if `disable` touched that one field.
+            before.disable(t);
+            assert_eq!(
+                format!("{before:?}"),
+                format!("{after:?}"),
+                "`{}` must be idempotent and local",
+                t.label()
+            );
+            assert_ne!(
+                format!("{:?}", TransformsToggle::for_opt_level(0)),
+                format!("{after:?}"),
+                "`{}` must actually turn something off",
+                t.label()
+            );
+        }
     }
 }

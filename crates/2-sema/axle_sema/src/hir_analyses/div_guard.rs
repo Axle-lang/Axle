@@ -32,7 +32,9 @@
 //! `codegen::ops::const_div` (no guard at all), so this stamp is the
 //! belt-and-braces path for the residual literal `idiv` sites.
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::Reason;
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 use std::collections::HashSet;
 
@@ -52,6 +54,31 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
 /// Stamp every signed `Div` / `Mod` node whose divisor is a positive
 /// integer literal.
+/// File this pass's verdict for one division.
+///
+/// A local helper rather than a `Decision` literal inside the walk: the record
+/// is the same shape every time, and the interesting part — which of the two
+/// premises was missing — reads better as one line beside the stamp it mirrors.
+fn note(node: HirNodeId, safe: bool, literal: Option<i64>) {
+    record(move || Decision {
+        pass: "div_guard",
+        function: None,
+        node: Some(node),
+        subject: Subject::DivGuard,
+        outcome: if safe {
+            Outcome::Applied(Reason::ProvenPositiveDivisorRange)
+        } else if literal.is_none() {
+            Outcome::Declined(Blocker::DivisorNotLiteral)
+        } else {
+            Outcome::Declined(Blocker::DivisorNotProvenPositive)
+        },
+        detail: match literal {
+            Some(n) => format!("divisor literal {n}"),
+            None => "divisor is not a literal".to_string(),
+        },
+    });
+}
+
 struct DivGuardStamper<'a> {
     safe: &'a mut HashSet<HirNodeId>,
 }
@@ -62,11 +89,17 @@ impl HirVisit for DivGuardStamper<'_> {
             // The signed UB guard only fires on integer `Div` / `Mod`, so
             // gate the stamp on the same shape; `expr.ty` is the result
             // type (every Axle scalar integer is signed today).
-            if matches!(a.op, ArithOp::Div | ArithOp::Mod)
-                && expr.ty.is_integer()
-                && a.rhs.as_int_literal().is_some_and(|n| n >= 1)
-            {
-                self.safe.insert(expr.id);
+            if matches!(a.op, ArithOp::Div | ArithOp::Mod) && expr.ty.is_integer() {
+                let literal = a.rhs.as_int_literal();
+                let safe = literal.is_some_and(|n| n >= 1);
+                if safe {
+                    self.safe.insert(expr.id);
+                }
+                // Recorded on both paths. Until now a declined division left
+                // nothing behind but the absence of its id from the set, so
+                // "why is this division still guarded" could only be answered
+                // by re-deriving this predicate by hand.
+                note(expr.id, safe, literal);
             }
         }
         walk_hir_expr(self, expr);
@@ -487,5 +520,46 @@ mod tests {
         p.div_guard_safe.insert(HirNodeId::new(777));
         compute(&mut p);
         assert!(!p.div_guard_safe.contains(&HirNodeId::new(777)));
+    }
+
+    /// The journal names the *missing premise*, on both paths. Before this, a
+    /// declined division left nothing behind but the absence of its id from
+    /// the safe set — "why is this still guarded" had no answer but the pass's
+    /// own source.
+    #[test]
+    fn test_run_records_why_a_division_was_declined() {
+        use axle_hir::decision::{recorder, Blocker, Outcome};
+
+        // `x / 2` qualifies; `x / y` does not, and the two must be
+        // distinguishable in the record, not just in the set.
+        let f = fn_with(vec![
+            ret(div_mod(1, ArithOp::Div, int_lit(2, 8), int_lit(3, 2))),
+            ret(div_mod(4, ArithOp::Div, int_lit(5, 8), local_i64(6, 0))),
+        ]);
+        let r = recorder().expect("nothing else is recording");
+        let _ = run(f);
+        let log = r.take();
+
+        let applied: Vec<_> = log.iter().filter(|d| d.outcome.applied()).collect();
+        assert_eq!(applied.len(), 1, "one literal divisor qualifies: {log:?}");
+        assert_eq!(applied[0].node, Some(HirNodeId(1)));
+
+        let declined: Vec<_> = log.iter().filter(|d| !d.outcome.applied()).collect();
+        assert_eq!(
+            declined.len(),
+            1,
+            "one non-literal divisor is refused: {log:?}"
+        );
+        assert_eq!(declined[0].node, Some(HirNodeId(4)));
+        assert_eq!(
+            declined[0].outcome,
+            Outcome::Declined(Blocker::DivisorNotLiteral),
+            "the refusal must name the premise that was missing, not the symptom"
+        );
+    }
+
+    /// A local operand, for the non-literal divisor above.
+    fn local_i64(id: u32, slot: u32) -> HirExpr {
+        node(id, HirType::I64, HirExprKind::Local(LocalId::new(slot)))
     }
 }

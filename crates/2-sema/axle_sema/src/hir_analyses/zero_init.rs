@@ -17,6 +17,8 @@
 //! constructor. Exit invariant: `requires_zero_init` holds an entry for
 //! every class type; codegen treats an absent key as `true` (conservative).
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use std::collections::HashMap;
 
 use axle_hir::{HirProgram, TypeId, TypeIndices, ZeroInitPolicy};
@@ -62,13 +64,40 @@ fn stamp_policies(program: &mut HirProgram, map: &HashMap<TypeId, bool>) {
 /// when no ctor is registered for `ty`, the ctor function is missing, or
 /// the ctor does not initialise every field along the straight-line path.
 fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) -> bool {
-    let Some(&ctor_fid) = indices.constructors.get(&ty) else {
-        return true;
+    // A surviving memset is a per-allocation cost with no diagnostic, and all
+    // three ways of earning one leave the same `true` behind. Which one it was
+    // decides what a reader does about it: write a constructor, or finish the
+    // one that already exists.
+    let (needed, outcome, detail) = match indices
+        .constructors
+        .get(&ty)
+        .and_then(|fid| program.functions.get(fid.0 as usize))
+    {
+        None => (
+            true,
+            Outcome::Declined(Blocker::BodyNotAnalysable),
+            "the class has no constructor body to inspect",
+        ),
+        Some(ctor) if ctor.ctor_inits_all => (
+            false,
+            Outcome::Applied(Reason::ProvenBoundIsInert),
+            "the constructor writes every field before anything reads one",
+        ),
+        Some(_) => (
+            true,
+            Outcome::Declined(Blocker::ObligationNeverPosed),
+            "the constructor leaves at least one field unwritten",
+        ),
     };
-    let Some(ctor) = program.functions.get(ctor_fid.0 as usize) else {
-        return true;
-    };
-    !ctor.ctor_inits_all
+    record(move || Decision {
+        pass: "zero_init",
+        function: None,
+        node: None,
+        subject: Subject::ZeroInit,
+        outcome,
+        detail: detail.to_string(),
+    });
+    needed
 }
 
 #[cfg(test)]
