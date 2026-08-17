@@ -11,9 +11,9 @@ any single file:
 
 - **The directory taxonomy and the phase taxonomy are different partitions.**
   Three source directories (`hir_checks`, `hir_passes`, `hir_analyses`) supply
-  the steps of four schedules plus eleven hand-placed steps, and no directory
-  maps onto one schedule.
-- **A schedule row is not a unit of work.** Rows range from 60 lines
+  the rows of four pass tables plus ten hand-placed steps, and no directory maps
+  onto one table.
+- **A table row is not a unit of work.** Rows range from 60 lines
   (`buf_count`) to 12 555 lines and 53 files (`relational`), and a row's
   internal order is described by no table.
 
@@ -24,10 +24,10 @@ modules and dedicated test files.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
-| `hir_analyses/` | 47 115 | 157 | Derive-and-stamp passes. Supplies the 53-row analyses schedule. |
+| `hir_analyses/` | 47 115 | 157 | Derive-and-stamp passes. Supplies the 53-row analyses table. |
 | `hir_builder/` | 43 078 | 170 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_passes/` | 40 112 | 97 | HIR-rewriting passes. Supplies the two transform schedules, five rows of the check schedule, one row of the analyses schedule, and four hand-placed steps. |
-| `hir_checks/` | 10 722 | 36 | Diagnostic-only walkers. Supplies 14 rows of the check schedule and 2 post-analyses steps. |
+| `hir_passes/` | 40 112 | 97 | HIR-rewriting passes. Supplies the two transform tables, five rows of the check table, one row of the analyses table, and four hand-placed steps. |
+| `hir_checks/` | 10 722 | 36 | Diagnostic-only walkers. Supplies 14 rows of the check table and 2 post-analyses steps. |
 | `tests/` (in `src/`) | 5 776 | 24 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `error/` | 2 792 | 21 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
 | `pretty/` | 2 117 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
@@ -57,9 +57,11 @@ allowlist).
 ## The pipeline as executed
 
 Sixteen stages, in the order `SemaPipeline::run_recovering` runs them. The
-**Ordered by** column is what decides the position of the steps inside a stage:
-a kernel `Schedule` validates its rows' `requires` in every build profile; *hand*
-means the position is a statement in a Rust function body, checked by nothing.
+**Ordered by** column is what decides the position of the steps inside a stage: a
+kernel `Pipeline` validates its rows' edges and tiers in every build profile, and
+`whole_order` re-reads the four tables as one sequence for the rules that are
+global; *hand* means the position is a statement in a Rust function body, checked
+by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 
 | # | Stage | Steps | Ordered by | Timed |
 |---:|---|---:|---|:-:|
@@ -68,17 +70,17 @@ means the position is a statement in a Rust function body, checked by nothing.
 | 2 | `synth_dtor::run` | 1 | hand | ✅ |
 | 3 | `prim_bound_dispatch::run` | 1 | hand | ✅ |
 | 4 | `stamp_crate_symbols` (workspace only) | 1 | hand | ✅ |
-| 5 | pre-check transforms | 6 | `Schedule` (`transforms_schedule::pre_check_schedule`) | ✅ per row |
+| 5 | pre-check transforms | 6 | `Pipeline` (`transforms_schedule::pre_check_schedule`) | ✅ per row |
 | 6 | `returns_owned_string::compute` | 1 | hand | ✅ |
 | 7 | `upsert_idiom::run` | 1 | hand | ✅ |
 | 8 | `container_acquire::run` | 1 | hand | ✅ |
 | 9 | `materialize_temps::run` | 1 | hand | ✅ |
-| 10 | blocking checks + interleaved transforms | 19 | `Schedule` (`checks_schedule`) | ✅ per row |
+| 10 | blocking checks + interleaved transforms | 19 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
 | 13 | `async_lowering::run` | 1 | hand | ❌ |
-| 14 | post-check transforms | 13 | `Schedule` (`transforms_schedule::post_check_schedule`) | ✅ per row |
-| 15 | analyses | 53 | `Schedule` (`hir_analyses::schedule`) | ✅ per row |
+| 14 | post-check transforms | 13 | `Pipeline` (`transforms_schedule::post_check_schedule`) | ✅ per row |
+| 15 | analyses | 53 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 16 | `assert_invariants` (debug) then `value_trait_use` + `trait_field_gate` | 3 | hand | ❌ |
 
 Stages 11–13 and 16 do not appear in `axle build --verbose`; they are the four
@@ -116,10 +118,17 @@ intrinsic_lowering · address_taken · nonneg_params · length_narrowing
 malloc_check_downgrade · assume_utility · hash_key_usage
 ```
 
-Three rows rewrite the HIR rather than only stamping it: `realloc_idiom` (whose
-body lives in `hir_passes`), `fault_lower`, and `trait_box_synth` (which extends
-a dispatch table). 37 of the 53 flip an `AnalysesRun` bit; the other 16 document
-why an un-run pass loses only an optimisation.
+Three rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
+body lives in `hir_passes`), `fault_lower`, and `trait_box_synth` — and are built
+from `RewritePass` so they declare what they destroy; all three answer
+`FactSet::NONE`, each for a reason written at its row. The other fifty are a
+`StampPass`, whose set is empty by construction and has nothing to declare.
+
+Eighteen rows carry `optional(…)` and are skipped at `-O0`. Flipping an
+`AnalysesRun` bit is *not* what decides that: four bitless rows are mandatory
+(`len_source`, `buf_count`, `trait_box_synth`, `address_taken`), each for a
+different reason, and `len_source` is the one that had to be found by running the
+programs.
 
 `relational` is one row and 12 555 lines across 53 files, with its own internal
 sub-pass order held in code rather than in a table. On the `spinning_cube`
@@ -133,15 +142,16 @@ Four distinct places, which is why "does this program compile" is not answered b
 
 1. **During lowering** (`hir_builder`) — E0293/E0294 bounds stamps, E0030 trait
    contract, E0719/E0728 verb mismatch, E0707 raw pointer outside `unsafe`.
-2. **The blocking-check schedule** — the 14 `hir_checks` rows.
+2. **The blocking-check table** — the 14 `hir_checks` rows.
 3. **From a rewriting transform** — `drop_insertion` and `async_lowering` both
    push `SemanticError`s.
 4. **After the analyses** — `value_trait_use` (E0605), `trait_field_gate`
    (E0709), which need `trait_dispatch_rows`.
 
-A malformed schedule table is itself reported as a diagnostic
+A malformed pass table is itself reported as a diagnostic
 (`SemanticError::pass_schedule_invalid`, via `hir_shared::schedule_report`)
-rather than run out of order.
+rather than run out of order — per table at construction, and once per process
+across all four (`hir_builder::pipeline::whole_order`).
 
 ## Kernel mechanism
 
@@ -201,17 +211,20 @@ Two tiers, per [`analyses/decision-journal.md`](analyses/decision-journal.md):
   hand-placed steps that carry a `timed(...)` call. Four steps carry none
   (stages 11–13, 16).
 - **`pass_watch::observer`** — a decision-field fingerprint before and after
-  every row of every `Schedule`, reported into the decision journal as
+  every row of every table, reported into the decision journal as
   "ran / changed nothing / gated out". It sees only scheduled rows, so the
-  eleven hand-placed steps are outside it.
+  ten hand-placed steps are outside it.
 
-`AnalysesRun` carries 38 bits, asserted by `HirProgram::assert_analyses_ran` in
-debug builds. Five are set by hand inside a pass body rather than through a
+`AnalysesRun` carries 37 bits, 30 of which `HirProgram::assert_analyses_ran`
+requires in debug builds. The eight it does not are not thereby optional —
+`address_taken` has no assertion and keeps an indirectly-called function off
+`fastcc` — which is why "is the bit asserted" is no more a tier heuristic than
+"does the row have a bit". Five are set by hand inside a pass body rather than through a
 schedule row's `flips =` hook: `ffi_string_ownership`, `returns_owned_string`
 (both outside any schedule), `accessor_shape`, `class_invariants`,
 `realloc_idiom`.
 
-The 38th, `drop_plan`, is not a "did it run" marker like the rest: it is the one
+`drop_plan` is not a "did it run" marker like the rest: it is the one
 fact a rewrite can *clear*. It reads false at the end of sema exactly when a row
 that declared `SemaFact::DropPlan` ran after `drop_insertion` drew the plan, and
 the assertion says so rather than leaving the program to free a frame address.

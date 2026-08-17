@@ -13,21 +13,20 @@
 //! `uninit_alloc`'s result) are honoured by phase ordering in `orchestrate`, not
 //! expressible here.
 //!
-//! Every row is a [`StampPass`], the adapter for a pass that derives facts and
-//! destroys none. Three rows do more than that — `realloc_idiom` and
-//! `fault_lower` rewrite the HIR, `trait_box_synth` fills a dispatch table — and
-//! the invalidation domain that would let them say so does not exist yet, so the
-//! table declares nothing and the driver's hook applies nothing. Until it does,
-//! their position in the order is the only thing keeping a fact derived before
-//! them from being read after: exactly the guarantee the declaration is meant to
-//! replace.
+//! Fifty rows are a [`StampPass`], the adapter for a pass that derives facts and
+//! destroys none — its invalidation set is empty by construction, so it has
+//! nothing to declare. The three that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `trait_box_synth`) are a [`RewritePass`] and declare, each
+//! answering `FactSet::NONE` for a reason written at its row. "Destroys nothing,
+//! and here is why" is a different statement from "nobody looked", and only the
+//! adapter can tell them apart.
 
 use super::*;
 use crate::hir_shared::facts::{self, FactSet};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
-    always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, StampPass,
+    always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass, StampPass,
 };
 
 /// What the analyses phase needs from the run: whether the optional rows run at
@@ -66,6 +65,28 @@ macro_rules! analysis {
     (@req) => { &[] };
     (@flip $flip:ident) => { |p: &mut HirProgram| p.analyses_run.$flip = true };
     (@flip) => { no_hook };
+}
+
+/// A row that **rewrites** the HIR rather than only deriving onto it.
+///
+/// Three rows here do, and until the invalidation domain existed they were built
+/// as [`StampPass`] like their fifty neighbours — an adapter whose whole claim is
+/// "only ever adds", which for a rewrite is not true. This one declares instead,
+/// and every use below says why its answer is what it is.
+macro_rules! rewrite {
+    ($label:literal, $run:path, destroys = $facts:expr
+     $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
+        PipelineEntry {
+            label: $label,
+            tier: PassTier::Lower,
+            requires: analysis!(@req $($req)?),
+            provides: &[],
+            forbids: &[],
+            gate: always,
+            pass: Box::new(RewritePass::new($run, $facts)),
+            on_ran: analysis!(@flip $($flip)?),
+        }
+    };
 }
 
 /// Mark a row optional: `PassTier::Optimise`, and skipped at the floor.
@@ -284,9 +305,17 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // very shape each substituted clone is recognised by. Read the flag
         // before `template_body` and it is the template's own `true`, which
         // every clone inherits — the pass would then skip everything.
-        analysis!(
+        //
+        // Destroys nothing, and the reason is that it maintains the drop plan
+        // itself: the free it folds away is the very free `drop_insertion`
+        // emitted for the allocation it subsumes, so the cleanups still match
+        // the allocations after it as they did before. A rewrite that repairs
+        // what it disturbs declares nothing — which is a different statement
+        // from a rewrite nobody looked at, and the point of making it say so.
+        rewrite!(
             "realloc_idiom",
             crate::hir_passes::realloc_idiom::run,
+            destroys = FactSet::NONE,
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom
         ),
@@ -327,9 +356,13 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // An un-run pass elides nothing: the `?? d` keeps its nullable box and
         // the bounded read keeps its guard, which is the shape the program had
         // before this pass existed.
-        optional(analysis!(
+        // Destroys nothing: it retargets a call and drops a nullable box,
+        // touching no allocation, so no cleanup `drop_insertion` chose is left
+        // aimed at storage that moved.
+        optional(rewrite!(
             "fault_lower",
             relational::elide_conditional_faults,
+            destroys = FactSet::NONE,
             requires = &["relational", "accessor_shape"]
         )),
         // Variable-divisor guard elision — extends `div_guard_safe` with every
@@ -427,9 +460,12 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // Primitive→trait coercion boxes. Reads/extends `trait_dispatch_rows`,
         // which clears and rebuilds the table, so this must run after.
         // No `AnalysesRun` bit — verified through the dispatch it emits.
-        analysis!(
+        // Destroys nothing: it fills a dispatch table, and no fact anyone
+        // derived is a function of what was in it.
+        rewrite!(
             "trait_box_synth",
             trait_box_synth::run,
+            destroys = FactSet::NONE,
             requires = &["trait_dispatch_rows"]
         ),
         // Per-trait concrete-implementer tag set — codegen's `x is Trait`
