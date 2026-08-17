@@ -1,10 +1,14 @@
-//! The blocking-check schedule — the ordered check/transform sequence as data.
+//! The blocking-check table — the ordered check/transform sequence as data.
 //!
-//! Eleven blocking checks plus three interleaved mutating transforms,
-//! run in declared order by [`axle_sema_kernel::pass::Schedule`]. The
-//! *mechanism* (declared order, per-step timing, gating, order
-//! validation) is the kernel; the *policy* (which steps, in which order,
-//! their `requires` edges and the one conditional gate) is this table.
+//! Fourteen blocking checks plus five interleaved mutating transforms, run in
+//! declared order by [`axle_sema_kernel::pass::Pipeline`]. The *mechanism*
+//! (declared order, per-step timing, gating, order validation) is the kernel;
+//! the *policy* (which steps, in which order, their `requires` edges and the one
+//! conditional gate) is this table.
+//!
+//! A check row is built from [`VerifyPass`], whose body takes `&HirProgram`: a
+//! check that tried to rewrite the program would not compile. A transform row
+//! carries `&mut` and says what it destroys.
 //!
 //! Order is authored, never inferred: `requires`
 //! (refcount-balance after ownership, drop-insertion before exception
@@ -18,7 +22,10 @@ use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
+use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::{
+    always, no_hook, Changed, FnPass, PassTier, Pipeline, PipelineEntry, RewritePass, VerifyPass,
+};
 
 /// Run-time flags that gate conditional steps.
 pub(super) struct CheckFlags {
@@ -26,21 +33,46 @@ pub(super) struct CheckFlags {
     pub(super) is_stdlib_module: bool,
 }
 
-type CheckEntry = PassEntry<HirProgram, Vec<SemanticError>, CheckFlags>;
+type CheckEntry = PipelineEntry<HirProgram, Vec<SemanticError>, CheckFlags, ()>;
 
-/// A blocking step run unconditionally: a read-only check (pushes
-/// `E0xxx`) or an interleaved mutating transform (rewrites the HIR). Its
-/// `run` closure adapts either shape to the `(program, errors)` sink.
-fn step(
+/// A read-only check row: it reads the program and pushes `E0xxx`.
+///
+/// The body's `&HirProgram` is the whole guarantee — a check cannot reach a
+/// `&mut`, so "this row diagnoses and does not rewrite" is enforced by the
+/// signature rather than reviewed.
+fn check(
     label: &'static str,
     requires: &'static [&'static str],
-    run: fn(&mut HirProgram, &mut Vec<SemanticError>),
+    run: fn(&HirProgram, &mut Vec<SemanticError>),
 ) -> CheckEntry {
-    PassEntry {
+    row(label, requires, Box::new(VerifyPass::new(run)))
+}
+
+/// A mutating-transform row interleaved among the checks: it rewrites the HIR
+/// and reports nothing.
+fn transform(
+    label: &'static str,
+    requires: &'static [&'static str],
+    run: fn(&mut HirProgram),
+) -> CheckEntry {
+    row(label, requires, Box::new(RewritePass::new(run, ())))
+}
+
+/// The shared row skeleton: unconditional gate, no re-exported labels, no
+/// negative edge, no post-run hook.
+fn row(
+    label: &'static str,
+    requires: &'static [&'static str],
+    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, ()>>,
+) -> CheckEntry {
+    PipelineEntry {
         label,
+        tier: PassTier::Lower,
         requires,
+        provides: &[],
+        forbids: &[],
         gate: always,
-        run,
+        pass,
         on_ran: no_hook,
     }
 }
@@ -48,32 +80,37 @@ fn step(
 /// `main_present` runs only for a user binary: off for stdlib modules
 /// (they bring no `main`) and for LSP / partial-edit analysis
 /// (`require_main` is false).
-fn gate_main_present(flags: &CheckFlags) -> bool {
+fn gate_main_present(flags: &CheckFlags, _errors: &Vec<SemanticError>) -> bool {
     flags.require_main && !flags.is_stdlib_module
 }
 
-/// The blocking sequence, in execution order. The three steps flagged as
-/// mutating transforms rewrite the HIR rather than only diagnosing.
+/// The blocking sequence, in execution order. The rows built by `transform`
+/// rewrite the HIR rather than only diagnosing.
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
-/// column — a table-authoring bug, unreachable while the pinned-order
+/// A [`KernelError`] schedule variant when the authored table violates its own
+/// `requires` column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFlags>, OrderError> {
-    Schedule::try_new(vec![
-        step("ownership", &[], |p, e| checks::ownership::check(p, e)),
+fn blocking_checks() -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, ()>, KernelError>
+{
+    let rows: Vec<CheckEntry> = vec![
+        check("ownership", &[], checks::ownership::check),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
         // calling convention (`Consumes` default / proven `Borrows`). After
         // ownership settled the moves it reads (own vs borrow, escape shapes)
         // and BEFORE refcount_balance, which reads the stamp to skip the
         // co-ownership inc of a `Borrows` slot.
-        step("param_rc_convention", &["ownership"], |p, _e| {
-            transforms::param_rc_convention::run(p)
-        }),
+        transform(
+            "param_rc_convention",
+            &["ownership"],
+            transforms::param_rc_convention::run,
+        ),
         // Mutating transform: refcount balancing — after ownership settled the moves.
-        step("refcount_balance", &["param_rc_convention"], |p, _e| {
-            transforms::refcount_balance::run(p)
-        }),
+        transform(
+            "refcount_balance",
+            &["param_rc_convention"],
+            transforms::refcount_balance::run,
+        ),
         // Mutating transform: reclaim the old value of an owned single-owner
         // slot before a reassignment overwrites it. After ownership (E0513
         // single-owner fill established) and refcount_balance (refcounted
@@ -81,63 +118,67 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         // destructor frees release the slot's FINAL value — the reclaim
         // releases each SUPERSEDED value, a disjoint set, so no allocation
         // is freed twice.
-        step("field_reclaim", &["refcount_balance"], |p, _e| {
-            transforms::field_reclaim::run(p)
-        }),
-        // Mutating transform: drop insertion — the one transform that also pushes errors.
-        step("drop_insertion", &["field_reclaim"], |p, e| {
-            transforms::drop_insertion::run(p, e)
-        }),
+        transform(
+            "field_reclaim",
+            &["refcount_balance"],
+            transforms::field_reclaim::run,
+        ),
+        // Mutating transform: drop insertion — the one transform that also
+        // pushes errors, which is why it is the one row spelled out rather than
+        // built by a helper: its body reaches the sink.
+        row(
+            "drop_insertion",
+            &["field_reclaim"],
+            Box::new(FnPass::new(
+                |p: &mut HirProgram, e: &mut Vec<SemanticError>| {
+                    transforms::drop_insertion::run(p, e);
+                    Changed::Yes
+                },
+                (),
+            )),
+        ),
         // `exception_check` must observe the cleanups drop insertion
         // synthesised: a generated dtor can throw, and its inserted
         // drop/cleanup edges must be present before exception
         // propagation is verified.
-        step("exception_check", &["drop_insertion"], |p, e| {
-            checks::exception_check::check(p, e)
-        }),
-        step("flow", &[], |p, e| checks::flow::check(p, e)),
-        step("ctor_field_init", &[], |p, e| {
-            checks::ctor_field_init::check(p, e)
-        }),
-        step("return_type", &[], |p, e| checks::return_type::check(p, e)),
+        check(
+            "exception_check",
+            &["drop_insertion"],
+            checks::exception_check::check,
+        ),
+        check("flow", &[], checks::flow::check),
+        check("ctor_field_init", &[], checks::ctor_field_init::check),
+        check("return_type", &[], checks::return_type::check),
         // Mutating transform: return widening — after the return types are checked.
-        step("return_widening", &["return_type"], |p, _e| {
-            transforms::return_widening::run(p)
-        }),
-        step("range_check", &[], |p, e| checks::range_check::check(p, e)),
-        step("double_await", &[], |p, e| {
-            checks::double_await::check(p, e)
-        }),
+        transform(
+            "return_widening",
+            &["return_type"],
+            transforms::return_widening::run,
+        ),
+        check("range_check", &[], checks::range_check::check),
+        check("double_await", &[], checks::double_await::check),
         // Grouped after double_await for deterministic concurrency
         // diagnostics (no hard data dependency).
-        step("async_check", &["double_await"], |p, e| {
-            checks::async_check::check(p, e)
-        }),
-        step("closeable_check", &[], |p, e| {
-            checks::closeable_check::check(p, e)
-        }),
+        check("async_check", &["double_await"], checks::async_check::check),
+        check("closeable_check", &[], checks::closeable_check::check),
         // Capturing-closure concurrency gate (E0734). Runs after the
         // other concurrency checks; no hard data dependency.
-        step("closure_capture", &[], |p, e| {
-            checks::closure_capture::check(p, e)
-        }),
-        step("trait_conformance", &[], |p, e| {
-            checks::trait_conformance::check(p, e)
-        }),
-        step("type_circuit", &[], |p, e| {
-            checks::type_circuit::check(p, e)
-        }),
-        step("unsupported_features", &[], |p, e| {
-            checks::unsupported_features::check(p, e)
-        }),
+        check("closure_capture", &[], checks::closure_capture::check),
+        check("trait_conformance", &[], checks::trait_conformance::check),
+        check("type_circuit", &[], checks::type_circuit::check),
+        check(
+            "unsupported_features",
+            &[],
+            checks::unsupported_features::check,
+        ),
         CheckEntry {
-            label: "main_present",
-            requires: &[],
             gate: gate_main_present,
-            run: |p, e| checks::main_present::check(p, e),
-            on_ran: no_hook,
+            ..check("main_present", &[], checks::main_present::check)
         },
-    ])
+    ];
+    // No row here declares an invalidation yet, so the driver's hook has nothing
+    // to apply.
+    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
 }
 
 /// Execute the blocking sequence in declared order, skipping the
@@ -151,7 +192,9 @@ pub(super) fn run_blocking_checks(
     prof: Option<&Profiler>,
 ) {
     match blocking_checks() {
-        Ok(schedule) => schedule.run(program, errors, flags, prof),
+        Ok(mut table) => {
+            table.run(program, errors, flags, prof);
+        }
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -186,9 +229,8 @@ mod tests {
 
     #[test]
     fn test_blocking_checks_order_matches_expected_chain() {
-        let schedule =
-            blocking_checks().expect("the authored blocking-check table is well-ordered");
-        let labels: Vec<&str> = schedule.labels().collect();
+        let table = blocking_checks().expect("the authored blocking-check table is well-ordered");
+        let labels: Vec<&str> = table.labels().collect();
         assert_eq!(labels, EXPECTED_ORDER);
     }
 
@@ -214,7 +256,7 @@ mod tests {
                 is_stdlib_module,
             };
             assert_eq!(
-                gate_main_present(&flags),
+                gate_main_present(&flags, &Vec::new()),
                 expected,
                 "gate_main_present({require_main}, {is_stdlib_module}) must be {expected}"
             );

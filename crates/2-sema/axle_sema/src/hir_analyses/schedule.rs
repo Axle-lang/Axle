@@ -1,31 +1,48 @@
-//! The analyses schedule — the ordered table of read-only stamps.
+//! The analyses table — the ordered list of read-only stamps.
 //!
-//! This is the *policy* half of the analyses phase: which analyses run,
-//! in which order, and which `analyses_run` bit each flips. The
-//! *mechanism* (run in order, time each, fire `on_ran`, validate order)
-//! is [`axle_sema_kernel::pass::Schedule`].
+//! This is the *policy* half of the analyses phase: which analyses run, in
+//! which order, and which `analyses_run` bit each flips. The *mechanism* (run in
+//! order, time each, fire `on_ran`, validate order) is
+//! [`axle_sema_kernel::pass::Pipeline`].
 //!
-//! Order is load-bearing and authored here as data, not code. The
-//! `requires` column names the real intra-phase data dependencies;
-//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new)
-//! rejects a violated order in every build profile (it never re-sorts).
-//! Dependencies on passes outside this phase (e.g. `alloc_routing`
-//! reading the transform `uninit_alloc`'s result) are honoured by phase
-//! ordering in `orchestrate`, not expressible here.
+//! Order is load-bearing and authored here as data, not code. The `requires`
+//! column names the real intra-phase data dependencies;
+//! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) rejects a
+//! violated order in every build profile (it never re-sorts). Dependencies on
+//! passes outside this phase (e.g. `alloc_routing` reading the transform
+//! `uninit_alloc`'s result) are honoured by phase ordering in `orchestrate`, not
+//! expressible here.
+//!
+//! Every row is a [`StampPass`], the adapter for a pass that derives facts and
+//! destroys none. Three rows do more than that — `realloc_idiom` and
+//! `fault_lower` rewrite the HIR, `trait_box_synth` fills a dispatch table — and
+//! the invalidation domain that would let them say so does not exist yet, so the
+//! table declares nothing and the driver's hook applies nothing. Until it does,
+//! their position in the order is the only thing keeping a fact derived before
+//! them from being read after: exactly the guarantee the declaration is meant to
+//! replace.
 
 use super::*;
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
+use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::{always, no_hook, PassTier, Pipeline, PipelineEntry, StampPass};
 
-/// One analysis row: its label, its intra-phase `requires`, the compute
-/// entry point, and the `analyses_run` bit it flips on completion.
+/// The analyses table's row type: it derives onto the program, reports nothing,
+/// is gated by nothing, and declares no invalidation.
+type Row = PipelineEntry<HirProgram, (), (), ()>;
+
+/// One analysis row: its label, its intra-phase `requires`, the compute entry
+/// point, and the `analyses_run` bit it flips on completion.
 macro_rules! analysis {
     ($label:literal, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
-        PassEntry {
+        PipelineEntry {
             label: $label,
+            tier: PassTier::Lower,
             requires: analysis!(@req $($req)?),
+            provides: &[],
+            forbids: &[],
             gate: always,
-            run: |p, _s| $run(p),
+            pass: Box::new(StampPass::new($run)),
             on_ran: analysis!(@flip $($flip)?),
         }
     };
@@ -35,17 +52,16 @@ macro_rules! analysis {
     (@flip) => { no_hook };
 }
 
-/// Build the read-only analyses schedule. Every row flips its
-/// `analyses_run` bit via `on_ran`, except `trait_box_synth` (which has
-/// no `AnalysesRun` field — it materialises vtable rows and is verified
-/// through the resulting dispatch, not a ran-bit).
+/// Build the analyses table. Every row flips its `analyses_run` bit via
+/// `on_ran`, except the ones whose absent stamp is already the conservative
+/// answer (called out at each row).
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
-/// column — a table-authoring bug, unreachable while the pinned-order
+/// A [`KernelError`] schedule variant when the authored table violates its own
+/// `requires` column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderError> {
-    Schedule::try_new(vec![
+pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, KernelError> {
+    let rows: Vec<Row> = vec![
         // `may_throw` fixpoint: which user functions can propagate an
         // exception. Drives codegen's polling-skip optimisation.
         analysis!("may_throw", may_throw::compute, flips = may_throw),
@@ -498,7 +514,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             hash_key_usage::run,
             flips = hash_key_usage
         ),
-    ])
+    ];
+    // Nothing here destroys a fact, so the driver's invalidation hook has
+    // nothing to apply — every row is a `StampPass`, whose declared set is
+    // empty by construction.
+    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
 }
 
 #[cfg(test)]
@@ -566,13 +586,13 @@ mod tests {
 
     #[test]
     fn test_analyses_schedule_order_matches_expected_chain() {
-        let schedule = analyses_schedule().expect("the authored analyses table is well-ordered");
-        let labels: Vec<&str> = schedule.labels().collect();
+        let table = analyses_table().expect("the authored analyses table is well-ordered");
+        let labels: Vec<&str> = table.labels().collect();
         assert_eq!(labels, EXPECTED_ORDER);
     }
 
     #[test]
     fn test_analyses_schedule_requires_are_satisfied_by_order() {
-        assert!(analyses_schedule().is_ok());
+        assert!(analyses_table().is_ok());
     }
 }

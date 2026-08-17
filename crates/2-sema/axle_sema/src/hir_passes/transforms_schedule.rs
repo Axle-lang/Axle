@@ -1,11 +1,11 @@
-//! The transform schedules — the pre-check and post-check HIR-rewrite
-//! tables as data.
+//! The transform tables — the pre-check and post-check HIR-rewrite tables as
+//! data.
 //!
 //! The *mechanism* (run in order, time each, gate each) is
-//! [`axle_sema_kernel::pass::Schedule`]; the *policy* (which transforms,
-//! in which order, and which [`TransformsToggle`] field gates each) is
-//! these two tables. A transform lights up by adding its field to
-//! `TransformsToggle` (in [`super::pipeline`]) and one row here.
+//! [`axle_sema_kernel::pass::Pipeline`]; the *policy* (which transforms, in
+//! which order, and which [`TransformsToggle`] field gates each) is these two
+//! tables. A transform lights up by adding its field to `TransformsToggle` (in
+//! [`super::pipeline`]) and one row here.
 //!
 //! The split is load-bearing: `run_pre_check` runs **before** the
 //! blocking sema checks (checks observe the post-fold / post-escape
@@ -19,7 +19,10 @@ use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
+use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::{
+    no_hook, Changed, FnPass, PassTier, Pipeline, PipelineEntry, RewritePass,
+};
 
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
@@ -42,14 +45,14 @@ pub(crate) struct XformInputs {
     pub(crate) const_propagate_let: bool,
 }
 
-type XformEntry = PassEntry<HirProgram, XformInputs, TransformsToggle>;
+type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, ()>;
 
 /// One transform row with no ordering dependency: its label, the toggle
 /// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
-    gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut XformInputs),
+    gate: fn(&TransformsToggle, &XformInputs) -> bool,
+    run: fn(&mut HirProgram),
 ) -> XformEntry {
     xform_req(label, &[], gate, run)
 }
@@ -57,19 +60,44 @@ fn xform(
 /// A transform row that declares ordering `requires` — labels that must
 /// run earlier in the **same** half. The dependencies documented in
 /// [`super::pipeline`] as prose ("cse runs after licm", …) are encoded
-/// here so [`Schedule::try_new`] rejects a reorder that violates them in
+/// here so [`Pipeline::try_new`] rejects a reorder that violates them in
 /// every build profile, instead of only reddening the pinned-label test.
 fn xform_req(
     label: &'static str,
     requires: &'static [&'static str],
-    gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut XformInputs),
+    gate: fn(&TransformsToggle, &XformInputs) -> bool,
+    run: fn(&mut HirProgram),
 ) -> XformEntry {
-    PassEntry {
+    with_pass(label, requires, gate, Box::new(RewritePass::new(run, ())))
+}
+
+/// A transform row whose body needs the target facts in [`XformInputs`], so it
+/// reads the sink and cannot be a plain [`RewritePass`]. Three rows do.
+fn xform_input(
+    label: &'static str,
+    requires: &'static [&'static str],
+    gate: fn(&TransformsToggle, &XformInputs) -> bool,
+    run: fn(&mut HirProgram, &mut XformInputs) -> Changed,
+) -> XformEntry {
+    with_pass(label, requires, gate, Box::new(FnPass::new(run, ())))
+}
+
+/// The shared row skeleton: no re-exported labels, no negative edge, no
+/// post-run hook.
+fn with_pass(
+    label: &'static str,
+    requires: &'static [&'static str],
+    gate: fn(&TransformsToggle, &XformInputs) -> bool,
+    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, XformInputs, ()>>,
+) -> XformEntry {
+    PipelineEntry {
         label,
+        tier: PassTier::Lower,
         requires,
+        provides: &[],
+        forbids: &[],
         gate,
-        run,
+        pass,
         on_ran: no_hook,
     }
 }
@@ -80,18 +108,23 @@ fn xform_req(
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError> {
-    Schedule::try_new(vec![
-        xform(
+fn pre_check_schedule(
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
+    table(vec![
+        xform_input(
             "const_fold",
-            |t| t.const_fold,
-            |p, i| const_fold::fold_program(p, i.const_propagate_let),
+            &[],
+            |t, _| t.const_fold,
+            |p, i| {
+                const_fold::fold_program(p, i.const_propagate_let);
+                Changed::Yes
+            },
         ),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
-        xform("peephole", |t| t.peephole, |p, _| peephole::run(p)),
-        xform("abs_idiom", |t| t.peephole, |p, _| abs_idiom::run(p)),
-        xform("array_idioms", |t| t.peephole, |p, _| array_idioms::run(p)),
+        xform("peephole", |t, _| t.peephole, peephole::run),
+        xform("abs_idiom", |t, _| t.peephole, abs_idiom::run),
+        xform("array_idioms", |t, _| t.peephole, array_idioms::run),
         // Ctor inlining runs before `escape_promote`: the spliced
         // `p.field = new Child(...)` stores (local receiver) are what the
         // stack / arena promotion must see, turning an owned-object graph
@@ -101,16 +134,16 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsTo
         xform_req(
             "ctor_inline",
             &["array_idioms"],
-            |t| t.ctor_inline,
-            |p, _| ctor_inline::run(p),
+            |t, _| t.ctor_inline,
+            ctor_inline::run,
         ),
         // The inliner itself moves to the post-check half so its
         // substituted bodies don't bypass the ownership / flow checks.
         xform_req(
             "escape_promote",
             &["ctor_inline"],
-            |t| t.escape_promote,
-            |p, _| escape::promote_stack_allocations(p),
+            |t, _| t.escape_promote,
+            escape::promote_stack_allocations,
         ),
     ])
 }
@@ -121,20 +154,20 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsTo
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError>
-{
-    Schedule::try_new(vec![
+fn post_check_schedule(
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
+    table(vec![
         xform(
             "inline_trivial",
-            |t| t.inline_trivial,
-            |p, _| inline_trivial::run(p),
+            |t, _| t.inline_trivial,
+            inline_trivial::run,
         ),
         // Runs after `inline_trivial` (sees the post-inline shape).
         xform_req(
             "self_tail_call",
             &["inline_trivial"],
-            |t| t.self_tail_call,
-            |p, _| self_tail_call::run(p),
+            |t, _| t.self_tail_call,
+            self_tail_call::run,
         ),
         // The canonicalisation catalogue runs a second time here because
         // `inline_trivial` creates work for it after its pre-check turn is
@@ -144,17 +177,20 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
         // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
         // `peephole` ever sees those shapes, and at -O0 LLVM runs no
         // instcombine to catch them, so they reach the emitted IR.
-        xform_req(
+        xform_input(
             "const_fold_cleanup",
             &["inline_trivial"],
-            |t| t.const_fold,
-            |p, i| const_fold::fold_program(p, i.const_propagate_let),
+            |t, _| t.const_fold,
+            |p, i| {
+                const_fold::fold_program(p, i.const_propagate_let);
+                Changed::Yes
+            },
         ),
         xform_req(
             "peephole_cleanup",
             &["const_fold_cleanup"],
-            |t| t.peephole,
-            |p, _| peephole::run(p),
+            |t, _| t.peephole,
+            peephole::run,
         ),
         // Narrow `obj?.field` → `obj.field` on a proven-non-null receiver.
         // Runs after `inline_trivial` so a receiver substituted inline
@@ -164,41 +200,39 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
         xform_req(
             "safe_field_narrow",
             &["inline_trivial"],
-            |t| t.safe_field_narrow,
-            |p, _| safe_field_narrow::run(p),
+            |t, _| t.safe_field_narrow,
+            safe_field_narrow::run,
         ),
         // Runs after the cleanup so it hoists the canonical shape.
-        xform_req(
-            "licm",
-            &["peephole_cleanup"],
-            |t| t.licm,
-            |p, _| licm::run(p),
-        ),
+        xform_req("licm", &["peephole_cleanup"], |t, _| t.licm, licm::run),
         // Runs after `licm`.
-        xform_req("cse", &["licm"], |t| t.cse, |p, _| cse::run(p)),
+        xform_req("cse", &["licm"], |t, _| t.cse, cse::run),
         // `cse`/`licm` both run before `dce` (a hoisted/CSE'd temp that ends
         // up single-use is then cleaned up).
-        xform_req("dce", &["licm", "cse"], |t| t.dce, |p, _| dce::run(p)),
+        xform_req("dce", &["licm", "cse"], |t, _| t.dce, dce::run),
         // Runs after DCE (so an about-to-be-deleted bind isn't rewritten).
         xform_req(
             "uninit_alloc",
             &["dce"],
-            |t| t.uninit_alloc,
-            |p, _| uninit_alloc::run(p),
+            |t, _| t.uninit_alloc,
+            uninit_alloc::run,
         ),
         // Runs after `inline_trivial` / `dce` (predicate not folded out).
         xform_req(
             "monotonic_break",
             &["inline_trivial", "dce"],
-            |t| t.monotonic_break,
-            |p, _| monotonic_break::run(p),
+            |t, _| t.monotonic_break,
+            monotonic_break::run,
         ),
         // Runs after the restructuring passes (sees final loop shapes).
-        xform_req(
+        xform_input(
             "auto_vectorize",
             &["dce", "monotonic_break"],
-            |t| t.auto_vectorize,
-            |p, x| auto_vectorize::run(p, x.simd),
+            |t, _| t.auto_vectorize,
+            |p, x| {
+                auto_vectorize::run(p, x.simd);
+                Changed::Yes
+            },
         ),
         // Last rewriter, and deliberately after `auto_vectorize`: it turns
         // `s[i] * 2` into `s[i] << 1`, and `build_vec` has no `BitBinary`
@@ -209,18 +243,30 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
         xform_req(
             "strength_reduce",
             &["auto_vectorize"],
-            |t| t.strength_reduce,
-            |p, _| strength_reduce::run(p),
+            |t, _| t.strength_reduce,
+            strength_reduce::run,
         ),
         // Final annotation: after `self_tail_call` / `auto_vectorize` so it
         // keeps their reassigned induction/shadow locals as `Alloca`.
         xform_req(
             "slot_class",
             &["self_tail_call", "auto_vectorize"],
-            |t| t.slot_class,
-            |p, _| slot_class::run(p),
+            |t, _| t.slot_class,
+            slot_class::run,
         ),
     ])
+}
+
+/// Build a transform table. No row declares an invalidation yet, so the driver's
+/// hook has nothing to apply.
+///
+/// # Errors
+/// A [`KernelError`] schedule variant when the authored rows violate their own
+/// `requires` column.
+fn table(
+    rows: Vec<XformEntry>,
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
+    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
 }
 
 /// Run the pre-check transform half in canonical order, gated by the
@@ -234,13 +280,15 @@ pub(crate) fn run_pre_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match pre_check_schedule() {
-        Ok(schedule) => schedule.run_observed(
-            program,
-            &mut config.inputs(),
-            &config.transforms,
-            prof,
-            pass_watch::observer(),
-        ),
+        Ok(mut table) => {
+            table.run_observed(
+                program,
+                &mut config.inputs(),
+                &config.transforms,
+                prof,
+                pass_watch::observer(),
+            );
+        }
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -255,13 +303,15 @@ pub(crate) fn run_post_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match post_check_schedule() {
-        Ok(schedule) => schedule.run_observed(
-            program,
-            &mut config.inputs(),
-            &config.transforms,
-            prof,
-            pass_watch::observer(),
-        ),
+        Ok(mut table) => {
+            table.run_observed(
+                program,
+                &mut config.inputs(),
+                &config.transforms,
+                prof,
+                pass_watch::observer(),
+            );
+        }
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -333,8 +383,8 @@ mod tests {
 
     #[test]
     fn test_pre_check_schedule_order_is_pinned() {
-        let schedule = pre_check_schedule().expect("the authored pre-check table is well-ordered");
-        let labels: Vec<&str> = schedule.labels().collect();
+        let table = pre_check_schedule().expect("the authored pre-check table is well-ordered");
+        let labels: Vec<&str> = table.labels().collect();
         assert_eq!(
             labels,
             vec![
@@ -363,9 +413,8 @@ mod tests {
 
     #[test]
     fn test_post_check_schedule_order_is_pinned() {
-        let schedule =
-            post_check_schedule().expect("the authored post-check table is well-ordered");
-        let labels: Vec<&str> = schedule.labels().collect();
+        let table = post_check_schedule().expect("the authored post-check table is well-ordered");
+        let labels: Vec<&str> = table.labels().collect();
         assert_eq!(
             labels,
             vec![

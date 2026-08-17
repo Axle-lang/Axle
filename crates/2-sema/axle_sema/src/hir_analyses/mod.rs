@@ -90,7 +90,7 @@ use axle_hir::HirProgram;
 
 /// Run every read-only analysis on `program` and flip the matching
 /// `analyses_run` bit. The order, the per-analysis timing, and the
-/// bit-flip are driven by [`axle_sema_kernel::pass::Schedule`]; the
+/// bit-flip are driven by [`axle_sema_kernel::pass::Pipeline`]; the
 /// concrete list of analyses (the policy) lives in [`schedule`]. Adding
 /// a new analysis means adding one table row there plus its field on
 /// `axle_hir::program::AnalysesRun` — no separate manual flip, no
@@ -101,8 +101,10 @@ pub(crate) fn run_all(
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    match schedule::analyses_schedule() {
-        Ok(schedule) => schedule.run_observed(program, &mut (), &(), prof, pass_watch::observer()),
+    match schedule::analyses_table() {
+        Ok(mut table) => {
+            table.run_observed(program, &mut (), &(), prof, pass_watch::observer());
+        }
         Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
     }
 }

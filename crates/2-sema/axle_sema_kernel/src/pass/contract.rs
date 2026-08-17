@@ -24,21 +24,24 @@
 //! so a pass that declares a wide invalidation set costs nothing on the runs
 //! where it rewrites nothing.
 //!
-//! # The three adapters, and which of them may skip the declaration
+//! # The four adapters, and which of them may skip the declaration
 //!
 //! A table's rows are not all the same kind of work, and forcing one shape on
-//! them would mean writing a meaningless declaration for two thirds of it.
+//! them would mean writing a meaningless declaration for much of it.
 //!
-//! - [`FnPass`] — rewrites, so it **declares**. The general case.
+//! - [`FnPass`] — rewrites and reports a verdict, so it **declares**, and only
+//!   its real rewrites invalidate. The general case.
+//! - [`RewritePass`] — rewrites without a verdict (the shape most passes already
+//!   have), so it **declares** and invalidates on every run.
 //! - [`VerifyPass`] — reads. Its body takes `&U`, so [`Changed::No`] is a
 //!   consequence of the signature rather than an author's claim, and the
 //!   invalidation it would arm is unreachable.
 //! - [`StampPass`] — derives facts onto the unit. It only ever adds, so its
 //!   invalidation set is empty **by construction** — the adapter accepts none.
 //!
-//! The two that skip it are not a weakening: in both, the type has already
-//! answered the question the declaration exists to force. Anything that both
-//! derives and rewrites is a [`FnPass`], and declares.
+//! The two that skip the declaration are not a weakening: in both, the type has
+//! already answered the question the declaration exists to force. Anything that
+//! both derives and rewrites is an [`FnPass`] or a [`RewritePass`], and declares.
 //!
 //! Language-agnostic (L0, R-09): the unit, the sink and the invalidation
 //! domain are the caller's own types.
@@ -151,6 +154,47 @@ impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for FnPass<U, S, Inv> {
 
     fn run(&mut self, unit: &mut U, sink: &mut S) -> Changed {
         (self.run)(unit, sink)
+    }
+}
+
+/// A [`ScheduledPass`] that **rewrites** the unit and reports nothing.
+///
+/// The shape most rewriting passes already have: a body that takes `&mut U` and
+/// returns nothing, so it cannot tell the driver whether it changed anything. It
+/// therefore answers [`Changed::Yes`] — the conservative direction named on
+/// [`Changed`]: one invalidation too many costs a recomputation, while a `No`
+/// from a pass that did rewrite leaves stale facts stamped on the new shape.
+///
+/// It declares, like [`FnPass`] and unlike the other two adapters: it holds a
+/// `&mut U` and reports no verdict, so nothing but the declaration bounds what
+/// it may have destroyed. A pass that *can* cheaply tell is an [`FnPass`], and
+/// then only its real rewrites invalidate.
+pub struct RewritePass<U, S, Inv> {
+    run: fn(&mut U),
+    invalidates: Inv,
+    /// `PhantomData` over the sink, which this adapter's body never touches.
+    sink: std::marker::PhantomData<fn(&mut S)>,
+}
+
+impl<U, S, Inv> RewritePass<U, S, Inv> {
+    /// Wire `run` as a rewriting pass that destroys `invalidates` on every run.
+    pub fn new(run: fn(&mut U), invalidates: Inv) -> Self {
+        Self {
+            run,
+            invalidates,
+            sink: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for RewritePass<U, S, Inv> {
+    fn invalidates(&self) -> Inv {
+        self.invalidates.clone()
+    }
+
+    fn run(&mut self, unit: &mut U, _sink: &mut S) -> Changed {
+        (self.run)(unit);
+        Changed::Yes
     }
 }
 

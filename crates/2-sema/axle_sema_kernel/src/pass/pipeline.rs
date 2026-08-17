@@ -3,10 +3,9 @@
 //!
 //! # Role
 //!
-//! [`Schedule`](super::Schedule) drives a phase's worth of passes whose
-//! results only accumulate. A `Pipeline` drives passes that **rewrite** the
-//! unit, which is a different problem: after a rewrite, the facts derived from
-//! the old shape are stale, and something has to say so.
+//! A table of passes that **rewrite** the unit poses a problem a table of
+//! accumulating queries does not: after a rewrite, the facts derived from the
+//! old shape are stale, and something has to say so.
 //!
 //! That something is this driver. A pass declares what it destroys
 //! ([`ScheduledPass::invalidates`]) and reports whether it destroyed anything
@@ -22,8 +21,7 @@
 //! stopped touching my unit" can be answered for every pass without
 //! instrumenting one of them.
 //!
-//! On top of that it carries what a program-level table needs and a
-//! phase-level one does not: the three edge kinds of
+//! Position is declared through the three edge kinds of
 //! [`check_order`](super::order::check_order) — `requires`, `provides` (so a
 //! wrapper entry can re-export the labels of the sub-schedule it drives, and a
 //! later entry can depend on them across the phase boundary) and `forbids`
@@ -50,9 +48,9 @@ use super::PassObserver;
 use crate::error::KernelError;
 use axle_common::{timed, Profiler};
 
-/// Profiler nesting depth of a program-level pass — one above the phase-level
-/// [`Schedule`](super::Schedule), which times its own entries at depth 2.
-const PIPELINE_DEPTH: u8 = 1;
+/// Profiler nesting depth of a scheduled pass — one below the phase the driver
+/// is called under, so `axle build --verbose` nests each row inside it.
+const PIPELINE_DEPTH: u8 = 2;
 
 /// How a caller applies an invalidation to its unit.
 ///
@@ -81,8 +79,13 @@ pub struct PipelineEntry<U, S, C, Inv> {
     pub provides: &'static [&'static str],
     /// Labels that must **not** have run before this entry.
     pub forbids: &'static [&'static str],
-    /// Run predicate over the gating context.
-    pub gate: fn(&C) -> bool,
+    /// Run predicate over the gating context **and the sink so far**.
+    ///
+    /// Reading the sink is what lets a table hold its own control flow: a phase
+    /// that must not run once an earlier phase reported a failure gates on that,
+    /// as a declared row rather than an `if` wrapped around half the driver. The
+    /// sink is shared, not exclusive — a gate reports, it does not record.
+    pub gate: fn(&C, &S) -> bool,
     /// The pass itself, which declares what it destroys.
     pub pass: Box<dyn ScheduledPass<U, S, Inv>>,
     /// Post-run hook — e.g. flipping a "this fact is now available" bit on the
@@ -277,7 +280,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
         } = self;
         let mut round = Changed::No;
         for (entry, slot) in entries.iter_mut().zip(tally.iter_mut()) {
-            if !(entry.gate)(ctx) {
+            if !(entry.gate)(ctx, sink) {
                 if let Some(o) = observer {
                     o.skipped(entry.label);
                 }
@@ -379,7 +382,7 @@ mod tests {
             requires,
             provides: &[],
             forbids: &[],
-            gate: |_: &bool| true,
+            gate: |_: &bool, _: &()| true,
             pass,
             on_ran: no_hook,
         }
@@ -465,7 +468,7 @@ mod tests {
             requires: &[],
             provides: &[],
             forbids: &[],
-            gate: |on: &bool| *on,
+            gate: |on: &bool, _: &()| *on,
             pass: rewriter("a", Group::ControlFlow, 8),
             on_ran: no_hook,
         }]);
@@ -502,7 +505,7 @@ mod tests {
             requires: &[],
             provides: &[],
             forbids: &[],
-            gate: |_: &bool| true,
+            gate: |_: &bool, _: &()| true,
             pass: rewriter("a", Group::ControlFlow, 8),
             on_ran: order_witness,
         }]);
@@ -522,7 +525,7 @@ mod tests {
             requires: &[],
             provides: &[],
             forbids: &[],
-            gate: |on: &bool| *on,
+            gate: |on: &bool, _: &()| *on,
             pass: rewriter("a", Group::ControlFlow, 8),
             on_ran: order_witness,
         }]);
@@ -569,7 +572,7 @@ mod tests {
                 requires: &[],
                 provides: &[],
                 forbids: &[],
-                gate: |_: &bool| true,
+                gate: |_: &bool, _: &()| true,
                 pass: Box::new(FnPass::new(
                     |_u: &mut Unit, _s: &mut ()| Changed::No,
                     Group::Ownership,
@@ -582,7 +585,7 @@ mod tests {
                 requires: &[],
                 provides: &[],
                 forbids: &[],
-                gate: |_: &bool| false,
+                gate: |_: &bool, _: &()| false,
                 pass: rewriter("off", Group::Ownership, 8),
                 on_ran: no_hook,
             },
@@ -681,7 +684,7 @@ mod tests {
                     requires: &[],
                     provides: &[],
                     forbids: &["rewrite"],
-                    gate: |_: &bool| true,
+                    gate: |_: &bool, _: &()| true,
                     pass: rewriter("stamp", Group::Ownership, 0),
                     on_ran: no_hook,
                 },
@@ -706,7 +709,7 @@ mod tests {
                 requires: &[],
                 provides: &[],
                 forbids: &["rewrite"],
-                gate: |_: &bool| true,
+                gate: |_: &bool, _: &()| true,
                 pass: rewriter("stamp", Group::Ownership, 0),
                 on_ran: no_hook,
             },
@@ -726,7 +729,7 @@ mod tests {
                 requires: &[],
                 provides: &["inner"],
                 forbids: &[],
-                gate: |_: &bool| true,
+                gate: |_: &bool, _: &()| true,
                 pass: rewriter("phase", Group::ControlFlow, 0),
                 on_ran: no_hook,
             },
