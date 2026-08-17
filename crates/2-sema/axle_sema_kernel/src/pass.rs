@@ -37,7 +37,7 @@ pub mod contract;
 pub mod order;
 pub mod pipeline;
 
-pub use contract::{Changed, FnPass, ScheduledPass};
+pub use contract::{Changed, FnPass, ScheduledPass, StampPass, VerifyPass};
 pub use order::{check_order, OrderError, OrderSpec, PassTier};
 pub use pipeline::{ApplyInvalidation, PassRun, Pipeline, PipelineEntry, PipelineReport};
 

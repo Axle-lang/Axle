@@ -15,6 +15,13 @@
 //! pass never holds the invalidation itself, so there is no call it can omit —
 //! the guarantee is structural rather than remembered.
 //!
+//! Around that it carries what any real table needs: a `gate` per entry, a
+//! post-run `on_ran` hook (so publishing a fact is part of the row rather than a
+//! statement a row can be missing), and an optional [`PassObserver`] that sees
+//! the unit either side of every entry — the only level at which "which pass
+//! stopped touching my unit" can be answered for every pass without
+//! instrumenting one of them.
+//!
 //! On top of that it carries what a program-level table needs and a
 //! phase-level one does not: the three edge kinds of
 //! [`check_order`](super::order::check_order) — `requires`, `provides` (so a
@@ -39,6 +46,7 @@
 
 use super::contract::{Changed, ScheduledPass};
 use super::order::{check_order, OrderSpec, PassTier};
+use super::PassObserver;
 use crate::error::KernelError;
 use axle_common::{timed, Profiler};
 
@@ -77,6 +85,11 @@ pub struct PipelineEntry<U, S, C, Inv> {
     pub gate: fn(&C) -> bool,
     /// The pass itself, which declares what it destroys.
     pub pass: Box<dyn ScheduledPass<U, S, Inv>>,
+    /// Post-run hook — e.g. flipping a "this fact is now available" bit on the
+    /// unit. Absorbs what would otherwise be a statement after every call, and
+    /// therefore a statement one row can be missing. A gated-off entry fires
+    /// neither `pass` nor this hook.
+    pub on_ran: fn(&mut U),
 }
 
 impl<U, S, C, Inv> PipelineEntry<U, S, C, Inv> {
@@ -175,8 +188,27 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
         ctx: &C,
         prof: Option<&Profiler>,
     ) -> PipelineReport {
+        self.run_observed(unit, sink, ctx, prof, None)
+    }
+
+    /// [`Self::run`], reporting each entry to an observer.
+    ///
+    /// The observer sees the unit before and after every entry, which is the one
+    /// place a "did this pass change anything" answer can be had for the whole
+    /// table at once. A pass's own [`Changed`] answer is not that answer: it may
+    /// be `Yes` conservatively, from a pass that could not cheaply tell.
+    ///
+    /// `None` is the production path and costs one `Option` test per entry.
+    pub fn run_observed(
+        &mut self,
+        unit: &mut U,
+        sink: &mut S,
+        ctx: &C,
+        prof: Option<&Profiler>,
+        observer: Option<&dyn PassObserver<U>>,
+    ) -> PipelineReport {
         let mut passes = self.empty_tally();
-        let _ = self.run_round(unit, sink, ctx, prof, &mut passes);
+        let _ = self.run_round(unit, sink, ctx, prof, observer, &mut passes);
         PipelineReport { passes, rounds: 1 }
     }
 
@@ -206,7 +238,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
         let mut rounds = 0;
         while rounds < budget {
             rounds += 1;
-            match self.run_round(unit, sink, ctx, prof, &mut passes) {
+            match self.run_round(unit, sink, ctx, prof, None, &mut passes) {
                 Changed::No => return Ok(PipelineReport { passes, rounds }),
                 Changed::Yes => {}
             }
@@ -234,6 +266,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
         sink: &mut S,
         ctx: &C,
         prof: Option<&Profiler>,
+        observer: Option<&dyn PassObserver<U>>,
         tally: &mut [PassRun],
     ) -> Changed {
         // Split the borrow: the entries are walked mutably while the
@@ -245,8 +278,12 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
         let mut round = Changed::No;
         for (entry, slot) in entries.iter_mut().zip(tally.iter_mut()) {
             if !(entry.gate)(ctx) {
+                if let Some(o) = observer {
+                    o.skipped(entry.label);
+                }
                 continue;
             }
+            let before = observer.map(|o| o.fingerprint(unit));
             let pass = &mut entry.pass;
             let changed = timed(prof, entry.label, PIPELINE_DEPTH, || pass.run(unit, sink));
             slot.runs += 1;
@@ -261,6 +298,12 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
                 }
                 Changed::No => {}
             }
+            // After the invalidation, so a hook that publishes "this fact is now
+            // available" cannot be undone by the clearing it triggered.
+            (entry.on_ran)(unit);
+            if let (Some(o), Some(before)) = (observer, before) {
+                o.ran(entry.label, before, o.fingerprint(unit));
+            }
         }
         round
     }
@@ -269,6 +312,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
 #[cfg(test)]
 mod tests {
     use super::super::contract::FnPass;
+    use super::super::no_hook;
     use super::*;
 
     /// A toy invalidation domain: two groups, told apart so a test can check
@@ -337,6 +381,7 @@ mod tests {
             forbids: &[],
             gate: |_: &bool| true,
             pass,
+            on_ran: no_hook,
         }
     }
 
@@ -422,6 +467,7 @@ mod tests {
             forbids: &[],
             gate: |on: &bool| *on,
             pass: rewriter("a", Group::ControlFlow, 8),
+            on_ran: no_hook,
         }]);
         let mut unit = Unit::default();
         let off = p.run(&mut unit, &mut (), &false, None);
@@ -434,6 +480,119 @@ mod tests {
         let on = p.run(&mut unit, &mut (), &true, None);
         assert_eq!(unit.invalidated, vec![Group::ControlFlow]);
         assert_eq!(on.passes[0].runs, 1);
+    }
+
+    /// The hook records *whether the invalidation had already been applied*
+    /// when it fired, so the assertion pins the documented order rather than
+    /// merely that both happened. A hook that ran first would have its
+    /// publication cleared by the invalidation it triggered.
+    fn order_witness(unit: &mut Unit) {
+        unit.log.push(if unit.invalidated.is_empty() {
+            "hook-before-invalidation"
+        } else {
+            "hook-after-invalidation"
+        });
+    }
+
+    #[test]
+    fn test_run_fires_on_ran_after_the_pass_and_its_invalidation() {
+        let mut p = pipeline(vec![PipelineEntry {
+            label: "a",
+            tier: PassTier::Lower,
+            requires: &[],
+            provides: &[],
+            forbids: &[],
+            gate: |_: &bool| true,
+            pass: rewriter("a", Group::ControlFlow, 8),
+            on_ran: order_witness,
+        }]);
+        let mut unit = Unit::default();
+        p.run(&mut unit, &mut (), &true, None);
+        assert_eq!(unit.log, vec!["a", "hook-after-invalidation"]);
+    }
+
+    #[test]
+    fn test_run_does_not_fire_on_ran_for_a_gated_off_pass() {
+        // The accepting twin's negative half: a skipped row publishes nothing,
+        // so a downstream reader cannot be told a fact is available when the
+        // pass that derives it never ran.
+        let mut p = pipeline(vec![PipelineEntry {
+            label: "a",
+            tier: PassTier::Lower,
+            requires: &[],
+            provides: &[],
+            forbids: &[],
+            gate: |on: &bool| *on,
+            pass: rewriter("a", Group::ControlFlow, 8),
+            on_ran: order_witness,
+        }]);
+        let mut unit = Unit::default();
+        p.run(&mut unit, &mut (), &false, None);
+        assert!(unit.log.is_empty());
+    }
+
+    /// Fingerprints the unit by how much it has been written to, and records
+    /// every event in arrival order.
+    #[derive(Default)]
+    struct Watcher {
+        events: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl PassObserver<Unit> for Watcher {
+        fn fingerprint(&self, unit: &Unit) -> u64 {
+            unit.log.len() as u64
+        }
+
+        fn ran(&self, label: &'static str, before: u64, after: u64) {
+            self.events.borrow_mut().push(format!(
+                "{label}:{}",
+                if before == after { "same" } else { "changed" }
+            ));
+        }
+
+        fn skipped(&self, label: &'static str) {
+            self.events.borrow_mut().push(format!("{label}:skipped"));
+        }
+    }
+
+    #[test]
+    fn test_run_observed_reports_a_run_a_no_op_and_a_skip_apart() {
+        // The three states a reader needs told apart: a pass that changed the
+        // unit, one that ran and changed nothing, and one that never ran. A
+        // report collapsing the last two would send a reader looking for a
+        // missing premise inside a pass that was switched off.
+        let mut p = pipeline(vec![
+            entry("writes", &[], rewriter("writes", Group::ControlFlow, 8)),
+            PipelineEntry {
+                label: "quiet",
+                tier: PassTier::Lower,
+                requires: &[],
+                provides: &[],
+                forbids: &[],
+                gate: |_: &bool| true,
+                pass: Box::new(FnPass::new(
+                    |_u: &mut Unit, _s: &mut ()| Changed::No,
+                    Group::Ownership,
+                )),
+                on_ran: no_hook,
+            },
+            PipelineEntry {
+                label: "off",
+                tier: PassTier::Lower,
+                requires: &[],
+                provides: &[],
+                forbids: &[],
+                gate: |_: &bool| false,
+                pass: rewriter("off", Group::Ownership, 8),
+                on_ran: no_hook,
+            },
+        ]);
+        let watcher = Watcher::default();
+        p.run_observed(&mut Unit::default(), &mut (), &true, None, Some(&watcher));
+        assert_eq!(
+            watcher.events.into_inner(),
+            vec!["writes:changed", "quiet:same", "off:skipped"]
+        );
     }
 
     #[test]
@@ -524,6 +683,7 @@ mod tests {
                     forbids: &["rewrite"],
                     gate: |_: &bool| true,
                     pass: rewriter("stamp", Group::Ownership, 0),
+                    on_ran: no_hook,
                 },
             ],
             Box::new(apply),
@@ -548,6 +708,7 @@ mod tests {
                 forbids: &["rewrite"],
                 gate: |_: &bool| true,
                 pass: rewriter("stamp", Group::Ownership, 0),
+                on_ran: no_hook,
             },
             entry("rewrite", &[], rewriter("rewrite", Group::ControlFlow, 0)),
         ]);
@@ -567,6 +728,7 @@ mod tests {
                 forbids: &[],
                 gate: |_: &bool| true,
                 pass: rewriter("phase", Group::ControlFlow, 0),
+                on_ran: no_hook,
             },
             entry("after", &["inner"], rewriter("after", Group::Ownership, 0)),
         ]);
