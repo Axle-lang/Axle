@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [0.8.4] - 2026-08-16
+## [0.8.4] - 2026-08-18
 
 Ask the compiler *why*. Every tool until now reported a state — this is the HIR,
 these are the facts, here is the IR — and left the question that actually costs
