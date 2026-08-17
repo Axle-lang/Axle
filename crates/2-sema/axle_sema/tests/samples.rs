@@ -39,68 +39,9 @@
 //! A `compile_fail` sample **without** any `EXPECT_ERROR` header keeps
 //! the historical behaviour: it only has to fail somewhere (`is_err()`).
 
+mod support;
+
 use std::fs;
-use std::path::PathBuf;
-
-fn get_samples_dir() -> PathBuf {
-    // A crate lives three deep — `crates/<subsystem>/<crate>` (e.g.
-    // `crates/2-sema/axle_sema`) — so three `.parent()` hops reach the
-    // workspace root before joining `tests/samples`. Two hops land on
-    // `crates/`, whose `tests/samples` does not exist: the runner would then
-    // find zero samples and pass vacuously.
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crate dir has a subsystem parent")
-        .parent()
-        .expect("subsystem dir has a crates parent")
-        .parent()
-        .expect("crates dir has a workspace-root parent")
-        .join("tests/samples")
-}
-
-fn collect_samples_recursive(dir: &PathBuf, samples: &mut Vec<(String, PathBuf)>, base: &PathBuf) {
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.filter_map(|e| e.ok()) {
-            let path = entry.path();
-            if path.is_file() && path.extension().map(|ext| ext == "axle").unwrap_or(false) {
-                let relative = path
-                    .strip_prefix(base)
-                    .expect("Failed to strip prefix")
-                    .to_string_lossy()
-                    .to_string();
-                samples.push((relative, path));
-            } else if path.is_dir() {
-                collect_samples_recursive(&path, samples, base);
-            }
-        }
-    }
-}
-
-fn collect_samples() -> Vec<(String, PathBuf)> {
-    let samples_dir = get_samples_dir();
-    let mut samples = vec![];
-
-    // A missing directory means the path resolution is wrong (e.g. the crate
-    // depth changed): fail loudly rather than return zero samples and let the
-    // suite pass vacuously — an empty CONV-034 corpus certifies nothing.
-    assert!(
-        samples_dir.exists(),
-        "samples directory {samples_dir:?} does not exist — the runner would \
-         otherwise test zero samples and pass vacuously (CONV-034)"
-    );
-
-    collect_samples_recursive(&samples_dir, &mut samples, &samples_dir);
-    samples.sort_by(|a, b| a.0.cmp(&b.0));
-    // The corpus is never empty: an empty result means the walk found no
-    // `.axle` under an existing directory (a wrong base), which would again
-    // certify nothing. Fail rather than pass on zero samples (CONV-034).
-    assert!(
-        !samples.is_empty(),
-        "no `.axle` samples found under {samples_dir:?} — the CONV-034 corpus \
-         must not be empty"
-    );
-    samples
-}
 
 /// The stage that rejected a `compile_fail` sample, carrying enough
 /// information to match it against an `EXPECT_ERROR` header. `Sema`
@@ -174,32 +115,16 @@ fn describe_stage(stage: &FailStage) -> String {
 
 #[test]
 fn test_sema_all_samples() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_lexer::tokenize;
     use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
-    let samples = collect_samples();
-    // Load the real stdlib metadata once so samples that `import` a
-    // stdlib class (File, AtomicI32, UnboundedChannel, …) hit
-    // the synthesis path in `hir_builder::stdlib_class` and their
-    // imported names resolve as types. Without this, the earlier
-    // `analyze(...)` call produced an empty stdlib metadata and
-    // every stdlib-class annotation surfaced `E0014 Undefined
-    // type`.
-    let mut stdlib_meta =
-        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
-    // Mirror the CLI's merge so sema tests see the runtime
-    // throwable root (`Exception`,
-    // defined in `runtime/lang.axle`) — user-declared exception
-    // subclasses (`MyError extends Exception { ... }`) need
-    // them resolvable at class-declaration time.
-    if !axle_runtime::RUNTIME_METADATA.is_empty() {
-        if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
-            let mut modules = runtime.modules;
-            modules.extend(std::mem::take(&mut stdlib_meta.modules));
-            stdlib_meta.modules = modules;
-        }
-    }
+    let samples = support::collect_samples();
+    // The real stdlib metadata, so samples that `import` a stdlib class (File,
+    // AtomicI32, UnboundedChannel, …) hit the synthesis path in
+    // `hir_builder::stdlib_class` and their imported names resolve as types.
+    // Empty metadata would surface `E0014 Undefined type` on every
+    // stdlib-class annotation instead.
+    let stdlib_meta = support::stdlib_metadata();
     let mut passed = 0;
     let mut failed = vec![];
 
@@ -212,11 +137,7 @@ fn test_sema_all_samples() {
         // `compile_pass/*` must analyze cleanly; `compile_fail/*` must
         // produce at least one diagnostic in lex / parse / sema. Any
         // other folder (pending_features, problems, …) is skipped.
-        let expect_pass = if name.starts_with("compile_pass") {
-            true
-        } else if name.starts_with("compile_fail") {
-            false
-        } else {
+        let Some(expect_pass) = support::expect_pass(&name) else {
             continue;
         };
 

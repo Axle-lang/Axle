@@ -1,0 +1,208 @@
+//! One property: **a diagnostic never depends on an optimisation.**
+//!
+//! # Why this is a contract and not a nicety
+//!
+//! Whether a program compiles is a statement about the program the user wrote.
+//! If a diagnostic can appear or vanish because a rewrite ran, then the set of
+//! accepted programs is a function of the configuration, and the language cannot
+//! say "this compiles" without also saying "at which optimisation level". The
+//! defect has a user-visible face: `PipelineConfig::for_lsp` runs a different
+//! transform set from the CLI, so an editor and a build that disagree here
+//! disagree about whether the file is legal.
+//!
+//! It is also the premise the whole tier model rests on. A pass is
+//! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise) only if
+//! removing it changes no diagnostic; a classification asserted without this
+//! harness is an opinion, and a wrong one produces a `-O0` that accepts or
+//! rejects different programs than `-O1`.
+//!
+//! # What is compared
+//!
+//! Every sample of the CONV-034 corpus is analysed once with the full transform
+//! set and once per transform with that transform disabled, and the two
+//! diagnostic sets must be identical as **`(code, span)` pairs**. The span is in
+//! the comparison on purpose: a rewrite that keeps a diagnostic but moves it now
+//! points the reader at a node they did not write, which is the same defect
+//! wearing a milder face.
+//!
+//! # Direction of conservativity
+//!
+//! A difference reported here is not automatically a bug in the transform — it
+//! may equally mean the transform is not optional and belongs in
+//! [`PassTier::Lower`](axle_sema_kernel::pass::PassTier::Lower). What it is never
+//! is nothing: the pair "mandatory pass" / "optional pass" is exactly what the
+//! report decides, and until it runs neither answer has been earned.
+
+mod support;
+
+use axle_sema::{analyze_recovering, AnalyzeOptions, Transform};
+
+/// One diagnostic, reduced to what a caller of the compiler observes about it:
+/// which error, pointing where.
+type Diagnostic = (String, (u32, u32));
+
+/// Analyse `source` with `disabled` turned off, and reduce the diagnostics to
+/// the comparable form.
+///
+/// [`analyze_recovering`] rather than `analyze_with_opts`: it returns the
+/// diagnostics on both outcomes, so a sample that compiles cleanly under one
+/// configuration and not the other is compared rather than unwrapped.
+fn diagnostics_of(
+    source: &str,
+    meta: &axle_hir::stdlib_metadata::StdlibMetadata,
+    disabled: &[Transform],
+) -> Option<Vec<Diagnostic>> {
+    let tokens = axle_lexer::tokenize(source).ok()?;
+    let program = axle_parser::parse(tokens).ok()?;
+    let opts = AnalyzeOptions::with_stdlib(meta).with_disabled_transforms(disabled);
+    let (_hir, errors) = analyze_recovering(&program, opts);
+    Some(
+        errors
+            .iter()
+            .map(|e| (format!("{}", e.code), (e.span.start(), e.span.end())))
+            .collect(),
+    )
+}
+
+/// The corpus, paired with its source, skipping the samples the front end
+/// rejects (a lexer or parser failure never reaches a transform, so it cannot
+/// distinguish two transform configurations).
+fn analysable_corpus(
+    meta: &axle_hir::stdlib_metadata::StdlibMetadata,
+) -> Vec<(String, String, Vec<Diagnostic>)> {
+    let mut corpus = Vec::new();
+    for (name, path) in support::collect_samples() {
+        if support::expect_pass(&name).is_none() {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Some(baseline) = diagnostics_of(&source, meta, &[]) {
+            corpus.push((name, source, baseline));
+        }
+    }
+    assert!(
+        !corpus.is_empty(),
+        "no sample reached sema — this harness would compare nothing and pass \
+         vacuously"
+    );
+    corpus
+}
+
+/// Disabling any single transform must leave every sample's diagnostics
+/// unchanged.
+///
+/// **The attribution tool, not the gate.** It analyses the corpus once per
+/// transform (fifteen sweeps over fifty-nine samples, ~3½ minutes in a debug
+/// build), which is the wrong price to pay on every `cargo test`. The gate is
+/// [`test_disabling_every_transform_changes_no_diagnostic`] below: that is the
+/// configuration `-O0` actually ships, and it holds strictly more than this one.
+/// Run this when the gate reddens and the question becomes *which* pass did it:
+///
+/// ```text
+/// cargo test -p axle_sema --test transform_independence -- --ignored
+/// ```
+#[test]
+#[ignore = "attribution sweep: ~3½ min. The gate is the all-transforms-off test."]
+fn test_no_single_transform_changes_a_diagnostic() {
+    let meta = support::stdlib_metadata();
+    let corpus = analysable_corpus(&meta);
+    let mut differences = Vec::new();
+
+    for transform in Transform::ALL {
+        for (name, source, baseline) in &corpus {
+            let without = diagnostics_of(source, &meta, &[transform])
+                .expect("the sample reached sema with the full set, so it does without one pass");
+            if &without != baseline {
+                differences.push(format!(
+                    "  {name} without `{}`:\n    with:    {baseline:?}\n    without: {without:?}",
+                    transform.label()
+                ));
+            }
+        }
+    }
+
+    assert!(
+        differences.is_empty(),
+        "a diagnostic depends on whether an optimisation ran, so the accepted-program \
+         set is a function of the configuration. Each line is either a transform to move \
+         out of the pre-check window or one to reclassify as mandatory:\n{}",
+        differences.join("\n")
+    );
+}
+
+/// And disabling **all** of them at once must too. **This is the gate.**
+///
+/// Not implied by the per-transform sweep, in either direction: two rewrites can
+/// each be individually invisible to the checks and jointly change what they see,
+/// and one can mask another's effect so that neither shows alone. This is the
+/// configuration `-O0` will be, so it is the one that has to hold — and it is
+/// cheap enough to hold on every run.
+#[test]
+fn test_disabling_every_transform_changes_no_diagnostic() {
+    let meta = support::stdlib_metadata();
+    let corpus = analysable_corpus(&meta);
+    let all: Vec<Transform> = Transform::ALL.to_vec();
+    let mut differences = Vec::new();
+
+    for (name, source, baseline) in &corpus {
+        let without = diagnostics_of(source, &meta, &all)
+            .expect("the sample reached sema with the full set, so it does with none");
+        if &without != baseline {
+            differences.push(format!(
+                "  {name}:\n    with:    {baseline:?}\n    without: {without:?}"
+            ));
+        }
+    }
+
+    assert!(
+        differences.is_empty(),
+        "the transform floor accepts or rejects different programs than the full set:\n{}",
+        differences.join("\n")
+    );
+}
+
+/// The negative control: the comparison this harness rests on must be able to
+/// see a difference at all.
+///
+/// Without it the two tests above are indistinguishable from a harness that
+/// compares nothing — the exact failure the repo's doctrine names, where a gate
+/// reports OK because it looks for nothing.
+///
+/// The LSP preset is the control because it is known to differ *somewhere*: it
+/// changes the transform set (which the gate above proves inert on this corpus),
+/// `const_propagate_let`, the warning filter, and `require_main`. This test
+/// deliberately attributes nothing — it establishes only that the reduction to
+/// `(code, span)` pairs can report a difference at all. That the difference
+/// survives while the transform set is provably inert is itself the reading: the
+/// editor and the build disagree about this corpus, and not through any of the
+/// fifteen transforms.
+#[test]
+fn test_the_comparison_detects_a_configuration_that_does_differ() {
+    let meta = support::stdlib_metadata();
+    let corpus = analysable_corpus(&meta);
+    // `for_lsp` differs from the default in more than one way; what matters is
+    // that at least one sample's *analysis* differs under it, proving the
+    // reduction to (code, span) pairs is not blind.
+    let differs = corpus.iter().any(|(_, source, baseline)| {
+        let tokens = match axle_lexer::tokenize(source) {
+            Ok(t) => t,
+            Err(_) => return false,
+        };
+        let Ok(program) = axle_parser::parse(tokens) else {
+            return false;
+        };
+        let (_hir, errors) = analyze_recovering(&program, AnalyzeOptions::for_lsp(&meta));
+        let lsp: Vec<Diagnostic> = errors
+            .iter()
+            .map(|e| (format!("{}", e.code), (e.span.start(), e.span.end())))
+            .collect();
+        &lsp != baseline
+    });
+    assert!(
+        differs,
+        "no sample's diagnostics differ under the LSP preset either, so this \
+         harness has not been shown capable of reporting a difference"
+    );
+}
