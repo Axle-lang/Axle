@@ -10,7 +10,7 @@ directly. The editor preset has a named constructor —
 (and `require_main = false`); the orchestrator reads that signal and
 selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 `AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
-`inline_trivial = true` → `PipelineConfig::for_opt_level(0)`.
+`inline_trivial = true` → `PipelineConfig::for_optional(level runs them)`.
 
 ## `TransformsToggle`
 
@@ -93,15 +93,24 @@ pub(crate) struct PipelineConfig {
 }
 ```
 
-The opt level is not stored on the config; it is consumed by the
-`for_opt_level(level)` constructor, which pre-fills `transforms` via
-`TransformsToggle::for_opt_level(level)`.
+The level is not stored on the config; it arrives as the one bit the config needs
+from it — *do the optional transforms run* — via
+`PipelineConfig::for_optional(enabled)`, which pre-fills `transforms` with
+`TransformsToggle::for_optional(enabled)`. The CLI derives that bit from
+`OptLevel::enables_hir_transforms()`, threaded through
+`AnalyzeOptions::run_optional_transforms` → `LowerCtx`.
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
-| `PipelineConfig::for_opt_level(n)`, any `n > 0` | Identical to `for_opt_level(0)`: every level resolves to the same preset (the `_` arm delegates to level 0, so there is no clamp and no distinct level-3 table). The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
-| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the ten passes that rewrite or remove user expressions (below), clears `const_propagate_let`, and sets `diagnostics = ErrorsOnly`. |
+| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::for_optional(false)` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower` — today `escape_promote`, `ctor_inline`, `self_tail_call`, each because something mandatory reads what it produced. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is. |
+| `PipelineConfig::for_lsp()` | Starts from the full set then disables the ten passes that rewrite or remove user expressions (below), clears `const_propagate_let`, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
+
+The floor is *not* the empty table, and the distinction is load-bearing: a
+transform classified `Lower` is not an optimisation too valuable to skip, it is
+not optional at all. Leaving `escape_promote` out costs the destructor of every
+heap-resident owned local (ledger §0.0.4), which is why the floor is defined by
+the tier rather than by turning everything off.
 
 ## Why LSP disables some passes
 

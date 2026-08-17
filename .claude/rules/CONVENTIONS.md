@@ -555,6 +555,33 @@ real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: `reviewer` + `coherence`.
 
+### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
+**Rule**: every row of a sema pass table declares a
+[`PassTier`](../../crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
+`Lower` or `Optimise` — and `Optimise` means the pass can be left out with **no
+change to any diagnostic and no change to observable behaviour**. `Lower` is the
+answer whenever something mandatory reads what the pass produced; it does not
+mean "an optimisation too valuable to skip". A `Verify` row is built from
+`VerifyPass`, whose body takes `&HirProgram`, so a check cannot rewrite the
+program.
+**Why**: a table that cannot say which work is optional cannot answer either of
+the two questions that matter — *does this configuration still produce a correct
+program* and *what did that pass buy*. And the mistake is asymmetric: a wrongly
+`Lower` pass costs a `-O0` that runs more than it must, while a wrongly
+`Optimise` pass is a `-O0` that miscompiles, silently. `escape_promote` was the
+proof — classified optional, and without it `drop_insertion` emits no destructor
+for a heap-resident owned local (ledger §0.0.4).
+**✅**: `Transform::tier` — an exhaustive match, each `Lower` verdict naming what
+reads the pass's output.
+**❌**: adding a transform to `TransformsToggle` without a tier verdict, or
+claiming `Optimise` without running the two guards.
+**Enforcement**: hard — `check_order`'s two tier rules (no `Optimise` before a
+`Verify`; no `Verify`/`Lower` `requires` an `Optimise`) reject a violating table
+in every build profile; `axle_sema/tests/transform_independence.rs` holds the
+diagnostics half of the claim and `axle_cli`'s `opt_floor_equivalence` the
+behaviour half. Both run over the real corpus, and both carry a non-vacuity
+assertion so a green result cannot mean "compared nothing".
+
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (which drives the `v$VERSION` tag and
 the release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
@@ -610,6 +637,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-034 | hard | `cargo test --workspace` + `reviewer` |
 | CONV-035 | soft | `reviewer` + `coherence` |
 | CONV-036 | soft | `reviewer` + `coherence` |
+| CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
 (caps the `CodegenError::Unsupported` sites — each one is a feature sema

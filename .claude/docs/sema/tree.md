@@ -143,22 +143,27 @@ A malformed schedule table is itself reported as a diagnostic
 (`SemanticError::pass_schedule_invalid`, via `hir_shared::schedule_report`)
 rather than run out of order.
 
-## Kernel mechanism, used and unused
+## Kernel mechanism
 
-`axle_sema_kernel::pass` offers two drivers. Sema uses one of them.
+`axle_sema_kernel::pass` offers one driver, `pass::Pipeline`, and all four tables
+ride it: declared order, `requires` / `provides` / `forbids` validation, the two
+`PassTier` rules, gating on the context *and the sink so far*, per-row timing,
+`on_ran`, a `PassObserver`, driver-applied invalidation, and `run_to_fixpoint`.
 
-| Mechanism | Provides | Used by sema |
-|---|---|:-:|
-| `pass::Schedule` | declared order, `requires` validation, gating, timing, `on_ran`, `PassObserver` | ✅ 4 schedules |
-| `pass::Pipeline` | all of the above **plus** `provides` / `forbids` edges, `ScheduledPass::invalidates`, `Changed`, driver-applied invalidation, `run_to_fixpoint` | ❌ never constructed |
+Two capabilities are wired but not yet claimed by any row. **Invalidation**: the
+domain is `()` today, so a rewriting row declares nothing and the driver's hook
+applies nothing — three rows of the analyses table rewrite the HIR
+(`realloc_idiom`, `fault_lower`, `trait_box_synth`) after twenty-four have
+stamped facts about the old shape, and their position in the order is still the
+only thing keeping a stale fact from being read. **Cross-phase edges**: the four
+tables are still four `Pipeline`s, so `alloc_routing` after the `uninit_alloc`
+transform, `trip_count` after `auto_vectorize` and `realloc_idiom` after
+`drop_insertion` remain prose in a row comment rather than `provides` edges.
 
-`Pipeline` (565 lines) and the `contract` module (181 lines) are reachable from
-no consumer. The consequences are structural, not stylistic: sema has no
-invalidation model (a rewrite cannot declare which stamps it kills), no negative
-ordering edge (`forbids`), and no cross-phase ordering edge (`provides`), so the
-cross-phase constraints — `alloc_routing` after the `uninit_alloc` transform,
-`trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion` —
-exist only as prose in a row comment.
+The tier is claimed only by the fifteen transforms (`Transform::tier`), where two
+differential guards hold it to its word. The 53 analyses rows are all `Lower`,
+which is the migration-neutral answer: nothing has proved any of them removable,
+and claiming otherwise wrongly is a `-O0` that miscompiles.
 
 ## Observability
 
@@ -178,14 +183,38 @@ schedule row's `flips =` hook: `ffi_string_ownership`, `returns_owned_string`
 (both outside any schedule), `accessor_shape`, `class_invariants`,
 `realloc_idiom`.
 
-## What is *not* configurable
+## What the level controls
 
-`TransformsToggle::for_opt_level` returns the same 15-transform set for every
-level: `_ => Self::for_opt_level(0)`. The HIR transform pipeline is
-level-independent, and `-O <0..3>` selects only the LLVM IR pass pipeline. The
-`AnalyzeOptions::disabled_transforms` field is the sole way to run without a
-pass, and only the `axle_mcp` `axle_matrix` tool sets it — `axle build` exposes
-no flag. So there is no compilation mode in which a HIR optimisation is off.
+`-O` governs two pipelines, as a monotone chain over both:
+
+| level | HIR transforms | LLVM IR passes |
+|---|---|---|
+| `-O0` | only the `PassTier::Lower` ones | none |
+| `-O1` *(default)* | all fifteen | none |
+| `-O2` / `-O3` | all fifteen | `-O2` / `-O3` |
+
+`OptLevel::enables_hir_transforms()` is the floor switch, threaded through
+`AnalyzeOptions::run_optional_transforms` → `LowerCtx` → `PipelineConfig`. Before
+it existed the level reached codegen only, so no configuration ran fewer HIR
+rewrites and "is an optimisation responsible for this" had no way to be asked.
+
+`AnalyzeOptions::disabled_transforms` remains, for attribution rather than for a
+level: it names *individual* passes to drop. Its callers are the `axle_mcp`
+`axle_matrix` tool and the diagnostics differential.
+
+Not level-controlled: the 53 analyses rows, which run at every level. Making them
+honour the floor needs the tier verdicts they do not yet carry.
+
+The floor is held by two differential guards, both over the real corpus:
+
+| Guard | Compares | Cost |
+|---|---|---|
+| `axle_sema/tests/transform_independence.rs` | diagnostics as `(code, span)` pairs, full set vs floor | ~30 s |
+| `axle_cli`'s `opt_floor_equivalence` | exit code + stdout of 950 runnable samples, `-O0` vs `-O1` | ~35 s |
+
+The second is what found ledger §0.0.4 on its first run: thirteen samples behaved
+differently, and eleven of them because an owned class local left on the heap gets
+no destructor.
 
 ## Naming shapes in the tree
 

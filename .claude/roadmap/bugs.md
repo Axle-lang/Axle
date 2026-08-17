@@ -9,6 +9,40 @@
 
 ---
 
+### 0.0.4. `drop_insertion` n'émet rien pour un local de classe resté sur le tas 🔴
+
+Un `let g : Guard = new Guard(...)` dont l'allocation **n'a pas** été promue sur
+la pile ne reçoit ni son appel de destructeur ni son `free` : le `drop()` de
+l'utilisateur ne tire jamais, en silence, et l'objet fuit. Le diff HIR fait deux
+lignes, sur `tests/samples/compile_pass/memory/drop_user_destructor.axle` :
+
+```
+avec escape_promote     let g = stack Guard(...)  +  stack_dtor[class#19](local#2)
+sans escape_promote     let g = new Guard(...)    +  (rien)
+```
+
+Le sample sort `1` (« missing drop ») au lieu de `0`. Dix samples frères
+(refcount / teardown de `ArrayList` / `HashMap` / `HashSet` partagés,
+`base_dtor_runs_for_subclass`, l'unwind `l3d_unwind_cleanup_releases_owned_local`)
+échouent de la même façon.
+
+**Invisible jusqu'ici** parce que `escape::promote_stack_allocations` tourne
+toujours et promeut ce cas : le chemin tas n'était atteignable que par l'outillage
+interne (`disabled_transforms`, exposé au seul `axle_mcp`). Le nouveau plancher
+`-O0` l'aurait rendu atteignable en ligne de commande.
+
+**Contenu, pas corrigé.** `Transform::EscapePromote` est classé
+`PassTier::Lower` — donc obligatoire, y compris à `-O0` — avec la raison écrite
+au verdict. C'est un containment honnête et non une conception : *le chemin tas
+devrait libérer correctement tout seul*. `ctor_inline` est `Lower` pour la même
+raison, une étape en amont.
+
+Le garde qui l'a trouvé et qui empêchera la régression :
+`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` — 950
+samples compilés et exécutés aux deux niveaux, code de sortie et stdout
+comparés. Reclasser `escape_promote` en `Optimise` sans corriger le chemin tas
+rougit ce test avec les treize samples nommés.
+
 ### 0.0.5. `println` d'un `string | null` imprime le pointeur 🟡
 
 `Console::println(l.get(0))` sur un `ArrayList<string>` — donc sur un

@@ -10,7 +10,11 @@
 
 No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
-**Scheduling.** Blocking checks, transforms, and analyses are authored as **schedule tables** run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`. Each row is a `PassEntry { label, requires, gate, run, on_ran }`. `Schedule::try_new` rejects a table whose `requires` labels are unmet or duplicated (in every build profile); a malformed table surfaces as `SemanticError::pass_schedule_invalid` instead of running out of order. `Schedule::run` executes in declared order, never re-sorting.
+The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `hir_shared::schedule_report` instead of running out of order), and execution follows the declared order, never re-sorting.
+
+Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built from one of four adapters, so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
+
+**The `-O0` floor.** `AnalyzeOptions::run_optional_transforms` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for all 950 runnable samples, built at both levels). Three transforms are `Lower` today — `escape_promote`, `ctor_inline`, `self_tail_call` — each with its reason at the verdict; see ledger §0.0.4 for why the first is containment rather than design.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -64,9 +68,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 19 schedule  │
+│    (hir_builder/pipeline/checks_schedule.rs — 19 table     │
 │     rows: 14 read-only checks + 5 mutating transforms,     │
-│     run in declared order by the kernel Schedule)          │
+│     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
@@ -93,6 +97,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    closeable_check::check   — E0511 / E0014                │
 │    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
+│    type_circuit::check      — E0001 (class/exception edge) │
 │    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
 │                                   E0710-E0713              │
 │    main_present::check      — E0001 (conditional)          │
@@ -116,7 +121,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
-│    loop_unroll · len_source · buf_count · index_signedness │
+│    trip_count · loop_unroll · len_source · buf_count      │
+│    index_signedness                                       │
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
@@ -125,14 +131,18 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_dispatch_rows      │
 │    thread_locality · trait_box_synth · trait_impl_closure  │
-│    rtti_layout · shared_weak_usage · loop_bounds_hoist     │
+│    rtti_layout · field_inline · field_layout              │
+│    shared_weak_usage · loop_bounds_hoist                  │
 │    intrinsic_lowering · address_taken · nonneg_params      │
+│    length_narrowing · malloc_check_downgrade               │
+│    assume_utility · hash_key_usage                        │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │
 │    / validate_references                                   │
-│    then value_trait_use::check — E0605, gated              │
-│    require_main && !is_stdlib_module (needs trait_dispatch_rows) │
+│    then value_trait_use::check — E0605, and               │
+│    trait_field_gate::check — E0709; both gated on          │
+│    require_main && !is_stdlib_module (need trait_dispatch_rows) │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -202,7 +212,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: eighteen schedule rows — thirteen read-only checks plus five interleaved mutating transforms (`param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Schedule`. Each row's `requires` labels encode the ordering invariants; `Schedule::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: nineteen table rows — fourteen read-only checks plus five interleaved mutating transforms (`param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The five interleaved transforms sit inside the check block by design :
 
@@ -210,7 +220,7 @@ The five interleaved transforms sit inside the check block by design :
 - `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `field_reclaim` / `drop_insertion` (so they see the balanced `RefcountInc` / `RefcountDec` pairs).
 - `field_reclaim` `requires: ["refcount_balance"]`: reclaims the superseded value of an owned single-owner slot before a reassignment overwrites it — after `ownership` (E0513 single-owner fill established) and `refcount_balance` (refcounted slots left untouched), before `drop_insertion` whose scope-exit / destructor frees release each slot's *final* value (a disjoint set from the superseded values, so nothing is freed twice).
 - `drop_insertion` `requires: ["field_reclaim"]`: runs **after** `field_reclaim`, emitting the per-scope cleanup at every exit edge. It is the one transform that also pushes errors.
-- `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Schedule::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
+- `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
 One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).
