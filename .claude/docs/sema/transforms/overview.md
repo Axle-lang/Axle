@@ -128,6 +128,31 @@ inverts against the kernel's `Changed`: nothing recomputes here, so over-declari
 is a false report rather than a wasted recomputation. `hir_shared/facts.rs` states
 it at its `//!`.
 
+### What a row's `Changed` means once it declares a fact
+
+`Changed::Yes` is not "did this pass rewrite anything" — it is "apply my declared
+invalidation". For a row whose only declaration is `SemaFact::DropPlan`, the two
+readings pull apart hard, and `const_fold` is where it shows.
+
+`const_fold` rewrites arithmetic on nearly every program, so a general verdict
+would clear the drop plan on every compilation and report a staleness that never
+happened. Its verdict is therefore the narrow one: **`Yes` only when a fold made
+an allocation's element count or fill value constant.** That is a `None → Some`
+transition on `as_int_literal`, read on the `ArrayRepeat` / `MallocArray` node
+either side of the walk of its children — the count is folded while visiting the
+child, so the parent is the one place both sides of the change are visible.
+
+Why those two operands and no others: `alloc_routing` reads exactly them
+(`const_count`, `byte_replicable_fill_byte`) to pick the tier, and one of the
+tiers is `StackAlloca`, which needs no free. Freezing `malloc<T>(2 * 4)` into
+`malloc<T>(8)` can move a buffer from the heap to the frame; a drop plan drawn
+against the heap then frees a frame address.
+
+Both `const_fold` rows carry the same declaration, because a pass either can
+break a fact or cannot and its position does not change that. The pre-check
+instance clears a plan that has not been drawn — a statement with no consequence.
+The post-check instance is the one that reports.
+
 ## See also
 
 - [`../pipeline/overview.md`](../pipeline/overview.md) — full pipeline, including `upsert_idiom` and the other out-of-schedule transforms

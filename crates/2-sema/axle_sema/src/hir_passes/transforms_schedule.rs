@@ -151,16 +151,16 @@ fn with_pass(
 fn pre_check_schedule(
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
+        // Declares the drop plan on a narrow verdict: `fold_program` answers
+        // `Yes` only when a fold made an allocation's count or fill constant —
+        // the one rewrite here `alloc_routing` reads.
         xform_input(
             "const_fold",
             PassTier::Lower,
-            FactSet::NONE,
+            drops_plan(),
             &[],
             |t, _| t.const_fold,
-            |p, i| {
-                const_fold::fold_program(p, i.const_propagate_let);
-                Changed::Yes
-            },
+            |p, i| const_fold::fold_program(p, i.const_propagate_let),
         ),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
@@ -251,16 +251,16 @@ fn post_check_schedule(
         // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
         // `peephole` ever sees those shapes, and at -O0 LLVM runs no
         // instcombine to catch them, so they reach the emitted IR.
+        // Same pass, same declaration: position does not change what a pass can
+        // break. Running after the plan is drawn, a run that freezes a count
+        // leaves `drop_plan` false and the debug invariant names it.
         xform_input(
             "const_fold_cleanup",
             PassTier::Optimise,
-            FactSet::NONE,
+            drops_plan(),
             &["inline_trivial"],
             |t, _| t.const_fold,
-            |p, i| {
-                const_fold::fold_program(p, i.const_propagate_let);
-                Changed::Yes
-            },
+            |p, i| const_fold::fold_program(p, i.const_propagate_let),
         ),
         xform_req(
             "peephole_cleanup",

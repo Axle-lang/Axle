@@ -60,14 +60,26 @@ détection. Conséquence à connaître : la direction de conservativité s'inver
 rapport au `Changed` du kernel, sur-déclarer n'est plus gratuit mais devient un
 faux rapport. C'est écrit au `//!` de `hir_shared/facts.rs`.
 
-**Ce qui reste ouvert.** `const_fold` peut figer un compte de `malloc`
-(`malloc<T>(2*4)` → `8`), ce qu'`alloc_routing` lit pour choisir pile ou tas :
-même famille de danger, exposée par l'instance post-check que `inline_trivial`
-alimente. Elle n'est pas déclarée, parce que `RewritePass` répond toujours
-`Changed::Yes` — la déclaration viderait le bit à **chaque** compilation et
-rapporterait une péremption qui n'a pas eu lieu. La déclarer utilement demande
-que `const_fold` réponde un `Changed` précis (« ai-je plié à l'intérieur d'un
-compte d'allocation »), ce qui est le prochain incrément.
+**`const_fold` est armé aussi.** Il peut figer un compte de `malloc`
+(`malloc<T>(2*4)` → `8`) ou une valeur de remplissage, ce qu'`alloc_routing` lit
+via `const_count` / `byte_replicable_fill_byte` pour choisir la tier — pile
+comprise, qui n'a *aucun* free. Même famille de danger, exposée par l'instance
+post-check qu'`inline_trivial` alimente.
+
+Il déclare donc `DropPlan`, sur un verdict étroit : `fold_program` répond
+`Changed::Yes` **uniquement** quand un pli a rendu constant le `count` ou la
+valeur d'une allocation (transition `None → Some` sur `as_int_literal`, relevée
+de part et d'autre du walk des enfants). Tout autre pli n'arme rien, et le
+déclarer aurait vidé le bit à chaque compilation — le faux rapport qui éteint un
+garde.
+
+Mesuré : sur les ~1350 samples du corpus, l'instance post-check ne gèle jamais un
+compte d'allocation. Le danger est réel en principe, absent en pratique
+aujourd'hui, et détecté le jour où il apparaît. Les trois verdicts sont épinglés
+(`test_folding_an_allocation_count_reports_changed`,
+`test_an_already_constant_count_reports_unchanged`,
+`test_folding_ordinary_arithmetic_reports_unchanged`) — sans le second, un
+tableau de taille fixe suffirait à vider le bit sur presque tout programme.
 
 Même famille que §0.0.4 : une passe obligatoire lit ce qu'une passe optionnelle
 a produit. Les deux ont été trouvées par le même garde,

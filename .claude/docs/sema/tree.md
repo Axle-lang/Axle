@@ -163,10 +163,13 @@ The domain grows one incident at a time, which is deliberate — the direction o
 conservativity inverts here. Applying an invalidation *clears*, it does not
 recompute, so over-declaring is not a wasted recomputation as it is in the
 kernel: it is a false report on a correct pipeline. `hir_shared/facts.rs` states
-that at its `//!`, and it is why `const_fold` — which can freeze a `malloc`
-count that `alloc_routing` then reads — is not declared yet: with
-`RewritePass` answering `Changed::Yes` unconditionally, the declaration would
-fire on every build.
+that at its `//!`. `const_fold` declares the fact too, on a verdict narrow
+enough to be useful: `fold_program` answers `Changed::Yes` only when a fold made
+an allocation's count or fill constant — a `None → Some` transition on
+`as_int_literal`, read either side of the child walk. Any other fold arms
+nothing, and declaring it would have cleared the bit on every compilation. On the
+current corpus the post-check instance never freezes a count, so the hazard is
+real in principle and absent in practice — and now reported the day it is not.
 
 **Cross-phase edges** remain unexpressed: the four tables are still four
 `Pipeline`s, so `alloc_routing` after the `uninit_alloc` transform, `trip_count`

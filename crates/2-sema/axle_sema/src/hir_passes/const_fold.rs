@@ -17,10 +17,9 @@ use crate::hir_builder::int_eval;
 use crate::hir_shared::local_writes::written_locals;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_sema_kernel::pass::Changed;
 use std::collections::{HashMap, HashSet};
 
-/// Public entry point: fold every literal arithmetic tree in
-/// `program` to a single `IntLiteral`.
 /// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
 ///
 /// `propagate_let` widens the local substitution from declared `const` bindings
@@ -28,16 +27,79 @@ use std::collections::{HashMap, HashSet};
 /// spellings then behave identically for codegen while an IDE still sees the
 /// identifier the user wrote, which is what hover and go-to-definition resolve
 /// against — the same trade the `dce` / `peephole` / `licm` toggles make.
-pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) {
+///
+/// # What the returned [`Changed`] means here
+///
+/// Not "did anything fold" — that would be `Yes` on nearly every program and
+/// would arm this pass's invalidation for folds nothing downstream reads. The
+/// verdict is narrower and matches exactly what the row declares it destroys:
+/// **`Yes` when a fold made an allocation's element count or fill value
+/// constant.**
+///
+/// That is the one rewrite here another pass draws a conclusion from.
+/// `hir_analyses::alloc_routing` reads both through `const_count` (an
+/// `as_int_literal`) and `byte_replicable_fill_byte`, and picks the allocation
+/// tier from them — including `StackAlloca`, which needs no free at all. Turning
+/// `malloc<T>(2 * 4)` into `malloc<T>(8)` can therefore move a buffer from the
+/// heap to the frame, and a drop plan already drawn against the heap then frees a
+/// frame address (ledger §0.0.3). Every other fold leaves the tier where it was.
+pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Changed {
     let mut folder = ConstFolder {
         propagate_let,
         ..Default::default()
     };
     folder.visit_program(program);
+    if folder.froze_an_allocation {
+        Changed::Yes
+    } else {
+        Changed::No
+    }
+}
+
+/// Whether an allocation node's tier-deciding operands are constant.
+///
+/// `None` for any expression that is not one of the two allocation shapes whose
+/// count is an expression a fold can reach. `ArrayInit`'s count is its literal
+/// element list and `ArenaAlloc`'s size is a runtime value — neither has a
+/// subtree this pass could turn into a literal.
+///
+/// Literalness rather than the analysis's own `const_count` /
+/// `byte_replicable_fill_byte`: those live in `hir_analyses` and a transform
+/// reaching into an analysis to re-ask its question is the drift this repo
+/// spends its watchdogs on. Being a literal is the precondition both of them
+/// start from, so this answers the same question one step earlier — and errs
+/// toward reporting, which for a detector is the direction that keeps a real
+/// change from passing unnoticed.
+fn allocation_operands_are_constant(expr: &HirExpr) -> Option<AllocOperands> {
+    match &expr.kind {
+        HirExprKind::ArrayRepeat { value, count, .. } => Some(AllocOperands {
+            count: count.as_int_literal().is_some(),
+            fill: value.as_literal().is_some(),
+        }),
+        HirExprKind::MallocArray(m) => Some(AllocOperands {
+            count: m.count.as_int_literal().is_some(),
+            // `malloc<T>(n)` has no fill operand. Reported as already constant
+            // so it can never register a transition — there is nothing here for
+            // a fold to freeze.
+            fill: true,
+        }),
+        _ => None,
+    }
+}
+
+/// Which of an allocation's tier-deciding operands are already constant.
+#[derive(Clone, Copy)]
+struct AllocOperands {
+    count: bool,
+    fill: bool,
 }
 
 #[derive(Default)]
 struct ConstFolder {
+    /// Set when a fold made an allocation's count or fill value constant — the
+    /// only rewrite this pass performs that a later pass draws a conclusion
+    /// from, and therefore the whole of its [`Changed`] verdict.
+    froze_an_allocation: bool,
     /// Whether a provably-unwritten `let` is propagated like a `const`.
     propagate_let: bool,
     /// The locals the current body writes — empty and unused when
@@ -102,6 +164,10 @@ impl HirVisitMut for ConstFolder {
                 return;
             }
         }
+        // Read the allocation operands before the walk and again after it. The
+        // fold that matters happens while visiting the *count* child, so the
+        // node itself is the only place both sides of that change are visible.
+        let before = allocation_operands_are_constant(expr);
         // Walk children first — `try_eval` is recursive itself, but
         // folding bottom-up means inner sub-trees are simplified
         // before outer evaluation, so a partially-foldable tree like
@@ -110,6 +176,11 @@ impl HirVisitMut for ConstFolder {
         walk_hir_expr_mut(self, expr);
         substitute_const_local(expr, &self.constants);
         try_fold_in_place(expr);
+        if let (Some(was), Some(now)) = (before, allocation_operands_are_constant(expr)) {
+            // Only a `None → Some` transition counts. An operand that was
+            // already constant tells `alloc_routing` what it always told it.
+            self.froze_an_allocation |= (!was.count && now.count) || (!was.fill && now.fill);
+        }
     }
 }
 
@@ -560,5 +631,80 @@ mod tests {
         let mut out = HashMap::new();
         record_const_local_binding(&decl, None, &mut out);
         assert!(out.is_empty());
+    }
+    /// An `ArrayRepeat` whose count is a foldable tree, wrapped in a function so
+    /// `fold_program` reaches it the way it reaches real code.
+    fn program_with_array_repeat(count: HirExpr) -> HirProgram {
+        use axle_hir::{HirBlock, HirFunction};
+        let repeat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArrayRepeat {
+                value: Box::new(lit(0)),
+                count: Box::new(count),
+                uninit_ok: false,
+                strategy: Default::default(),
+                fill_byte: None,
+                headered: false,
+            },
+        );
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(repeat), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        });
+        program
+    }
+
+    /// Freezing an allocation's count is the one fold that arms this pass's
+    /// invalidation, so it is the one that must answer `Yes`.
+    #[test]
+    fn test_folding_an_allocation_count_reports_changed() {
+        let mut program = program_with_array_repeat(add(lit(2), lit(4)));
+        assert_eq!(fold_program(&mut program, false), Changed::Yes);
+    }
+
+    /// A count that was already a literal is not a transition: `alloc_routing`
+    /// reads exactly what it would have read without this pass. Reporting `Yes`
+    /// here would clear the drop plan on every program holding a fixed-size
+    /// array, which is most of them — the false report that would make the
+    /// guard useless.
+    #[test]
+    fn test_an_already_constant_count_reports_unchanged() {
+        let mut program = program_with_array_repeat(lit(8));
+        assert_eq!(fold_program(&mut program, false), Changed::No);
+    }
+
+    /// And a fold with no allocation in sight reports unchanged, however much it
+    /// rewrote. `Changed` here means "the fact I declared is now stale", not
+    /// "I did something".
+    #[test]
+    fn test_folding_ordinary_arithmetic_reports_unchanged() {
+        use axle_hir::{HirBlock, HirFunction};
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(add(lit(2), lit(3)))),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        });
+        assert_eq!(fold_program(&mut program, false), Changed::No);
+        // The fold still happened — otherwise the assertion above would hold for
+        // a pass that did nothing at all.
+        let HirStmtKind::Return(Some(ret)) = &program.functions[0].body.stmts[0].kind else {
+            panic!("expected a return");
+        };
+        assert_eq!(ret.as_int_literal(), Some(5));
     }
 }
