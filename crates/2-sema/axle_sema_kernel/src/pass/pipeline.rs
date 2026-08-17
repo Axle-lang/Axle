@@ -38,7 +38,7 @@
 //! invalidation domain are all the caller's types.
 
 use super::contract::{Changed, ScheduledPass};
-use super::order::{check_order, OrderSpec};
+use super::order::{check_order, OrderSpec, PassTier};
 use crate::error::KernelError;
 use axle_common::{timed, Profiler};
 
@@ -62,6 +62,10 @@ pub type ApplyInvalidation<U, Inv> = Box<dyn Fn(&mut U, Inv)>;
 pub struct PipelineEntry<U, S, C, Inv> {
     /// Stable label; doubles as the entry id and the timing name.
     pub label: &'static str,
+    /// What this entry is permitted to do to the unit. Carries the two tier
+    /// rules [`check_order`] enforces, so a table cannot leave optional work
+    /// upstream of a verifier or let mandatory work depend on it.
+    pub tier: PassTier,
     /// Labels that must be available before this entry runs.
     pub requires: &'static [&'static str],
     /// Labels this entry makes available beyond its own — the contents of a
@@ -80,6 +84,7 @@ impl<U, S, C, Inv> PipelineEntry<U, S, C, Inv> {
     fn order_spec(&self) -> OrderSpec {
         OrderSpec {
             label: self.label,
+            tier: self.tier,
             requires: self.requires,
             provides: self.provides,
             forbids: self.forbids,
@@ -326,6 +331,7 @@ mod tests {
     ) -> Entry {
         PipelineEntry {
             label,
+            tier: PassTier::Lower,
             requires,
             provides: &[],
             forbids: &[],
@@ -410,6 +416,7 @@ mod tests {
     fn test_run_skips_a_gated_off_pass_and_its_invalidation() {
         let mut p = pipeline(vec![PipelineEntry {
             label: "a",
+            tier: PassTier::Lower,
             requires: &[],
             provides: &[],
             forbids: &[],
@@ -511,6 +518,7 @@ mod tests {
                 entry("rewrite", &[], rewriter("rewrite", Group::ControlFlow, 0)),
                 PipelineEntry {
                     label: "stamp",
+                    tier: PassTier::Lower,
                     requires: &[],
                     provides: &[],
                     forbids: &["rewrite"],
@@ -534,6 +542,7 @@ mod tests {
         let mut p = pipeline(vec![
             PipelineEntry {
                 label: "stamp",
+                tier: PassTier::Lower,
                 requires: &[],
                 provides: &[],
                 forbids: &["rewrite"],
@@ -552,6 +561,7 @@ mod tests {
         let p = pipeline(vec![
             PipelineEntry {
                 label: "phase",
+                tier: PassTier::Lower,
                 requires: &[],
                 provides: &["inner"],
                 forbids: &[],

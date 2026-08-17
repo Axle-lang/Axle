@@ -16,6 +16,12 @@
 //! the order they are declared; the scheduler never re-sorts (order is
 //! authored, not inferred), keeping the intermediate unit byte-stable.
 //!
+//! Every entry also declares a [`PassTier`] — whether it verifies, is
+//! mandatory, or is optional — and [`order::check_order`] enforces the two
+//! rules stated over that axis: an optional pass never precedes a verifier, and
+//! nothing mandatory `requires` an optional pass. A table that names no tier is
+//! read as entirely mandatory, which is what an unclassified table is.
+//!
 //! Two schedulers live here, over one shared ordering algorithm
 //! ([`order::check_order`]):
 //!
@@ -32,7 +38,7 @@ pub mod order;
 pub mod pipeline;
 
 pub use contract::{Changed, FnPass, ScheduledPass};
-pub use order::{check_order, OrderError, OrderSpec};
+pub use order::{check_order, OrderError, OrderSpec, PassTier};
 pub use pipeline::{ApplyInvalidation, PassRun, Pipeline, PipelineEntry, PipelineReport};
 
 use axle_common::{timed, Profiler};

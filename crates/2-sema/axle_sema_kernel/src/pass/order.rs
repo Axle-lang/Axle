@@ -18,6 +18,13 @@
 //!   entry that wraps a sub-schedule names that sub-schedule's labels here, so
 //!   a later entry can `requires` on them across the boundary.
 //!
+//! On top of the three edges, each entry declares a [`PassTier`] — what it is
+//! permitted to do to the unit — and the same walk enforces the two rules
+//! stated over that axis ([`PassTier::Optimise`]): an optional pass never runs
+//! before a verifier, and nothing mandatory depends on an optional pass. Those
+//! two together are what make an optional pass genuinely removable, rather than
+//! removable in principle.
+//!
 //! # Entry / exit invariants
 //!
 //! Validation never reorders: order is authored, not inferred, and a table
@@ -29,8 +36,49 @@
 //!
 //! Language-agnostic (L0, R-09): a label is an opaque `&'static str`.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
+
+/// What a scheduled pass is permitted to do to the unit.
+///
+/// # Why this is an ordering concern
+///
+/// A table that mixes mandatory work with optional work has no way to say which
+/// is which, so two questions become unanswerable: *does this configuration
+/// still produce a correct unit* and *what did that optional pass buy*. Both
+/// need the distinction to be declared, and both are properties of a pass's
+/// **position** relative to the others — which is why the tier is validated
+/// here, beside the three edges, and not left as a comment on the row.
+///
+/// # The two rules, and the direction each protects
+///
+/// - **No [`Optimise`](Self::Optimise) row may precede a [`Verify`](Self::Verify)
+///   row.** A verifier reports on the unit as it was authored. One that runs
+///   downstream of an optional rewrite reports on a unit the configuration
+///   produced, so the set of units it accepts becomes a function of which
+///   optional passes were enabled — and no report can tell you that happened.
+/// - **No [`Verify`](Self::Verify) or [`Lower`](Self::Lower) row may `requires`
+///   an [`Optimise`](Self::Optimise) row.** This is what removability *means*:
+///   if mandatory work reads what an optional pass produced, disabling that pass
+///   does not lose an optimisation, it loses a fact something needed.
+///
+/// Both refusals cost a build failure at a table-authoring site. Accepting
+/// either would cost a configuration that silently computes something different
+/// — the expensive direction, since nothing downstream can detect it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PassTier {
+    /// Reads the unit, reports into the sink, rewrites nothing.
+    Verify,
+    /// Rewrites the unit, and runs in every configuration: the unit is not
+    /// correct without it. Also the tier of a pass whose output some other
+    /// mandatory pass reads — that dependency is what makes it mandatory,
+    /// whatever the pass itself would be called.
+    Lower,
+    /// Rewrites the unit, and is removable: with the row absent the result is
+    /// still correct and every [`Verify`](Self::Verify) row reports the same
+    /// thing. A pass that cannot claim that is [`Lower`](Self::Lower).
+    Optimise,
+}
 
 /// The order-relevant face of one table entry — what an entry declares about
 /// its position, with nothing about what it *does*.
@@ -43,10 +91,16 @@ use std::fmt;
 pub struct OrderSpec {
     /// Stable label; doubles as the entry id.
     pub label: &'static str,
+    /// What this entry is permitted to do to the unit — the axis the two tier
+    /// rules on [`PassTier`] are stated over.
+    pub tier: PassTier,
     /// Labels that must be available before this entry runs.
     pub requires: &'static [&'static str],
     /// Labels this entry makes available in addition to its own `label` —
-    /// typically the contents of a sub-schedule it wraps.
+    /// typically the contents of a sub-schedule it wraps. They inherit this
+    /// entry's `tier`: a wrapper's contents are exactly as optional as the
+    /// wrapper, so burying an optional pass inside one cannot launder it into a
+    /// dependency something mandatory may read.
     pub provides: &'static [&'static str],
     /// Labels that must **not** have run before this entry.
     pub forbids: &'static [&'static str],
@@ -55,9 +109,16 @@ pub struct OrderSpec {
 impl OrderSpec {
     /// A spec carrying only positive preconditions — no sub-schedule to
     /// re-export, no pass it must precede.
+    ///
+    /// The tier is [`PassTier::Lower`], the one tier neither rule constrains: a
+    /// caller that has not classified its rows declares them all mandatory,
+    /// which is what an unclassified table already is. Naming a tier is how a
+    /// row opts *into* being checked, so the default cannot be `Optimise` —
+    /// that would assert removability nobody claimed.
     pub fn requiring(label: &'static str, requires: &'static [&'static str]) -> Self {
         Self {
             label,
+            tier: PassTier::Lower,
             requires,
             provides: &[],
             forbids: &[],
@@ -93,6 +154,26 @@ pub enum OrderError {
         /// The label that must have come later and did not.
         ran: &'static str,
     },
+    /// A [`PassTier::Verify`] entry runs downstream of a [`PassTier::Optimise`]
+    /// one, so what it reports depends on whether that optional pass was
+    /// enabled.
+    OptimiseBeforeVerify {
+        /// The verifier that would read a rewritten unit.
+        verify: &'static str,
+        /// The earliest optional pass that runs before it.
+        optimise: &'static str,
+    },
+    /// A [`PassTier::Verify`] or [`PassTier::Lower`] entry declares a
+    /// `requires` on a [`PassTier::Optimise`] one. Mandatory work cannot depend
+    /// on optional work: either the dependency is real — and the required pass
+    /// is [`PassTier::Lower`], whatever it is called — or it is not a
+    /// `requires`.
+    RequiresOptionalPass {
+        /// The mandatory pass with the dependency.
+        pass: &'static str,
+        /// The optional label it names.
+        optional: &'static str,
+    },
 }
 
 impl fmt::Display for OrderError {
@@ -109,6 +190,16 @@ impl fmt::Display for OrderError {
                 f,
                 "pass `{pass}` must run before `{ran}`, which already ran earlier in the schedule"
             ),
+            OrderError::OptimiseBeforeVerify { verify, optimise } => write!(
+                f,
+                "verifier `{verify}` runs after the optional pass `{optimise}`, so what it \
+                 reports depends on whether that pass is enabled"
+            ),
+            OrderError::RequiresOptionalPass { pass, optional } => write!(
+                f,
+                "mandatory pass `{pass}` requires `{optional}`, which is optional — either \
+                 `{optional}` is mandatory, or this is not a `requires`"
+            ),
         }
     }
 }
@@ -118,39 +209,70 @@ impl std::error::Error for OrderError {}
 /// Walk a table in run order and refuse the first violation.
 ///
 /// At each entry, in this order: `requires` are checked against what is
-/// available, `forbids` are checked against the same set **before** the entry
-/// joins it (so an entry does not forbid itself), the label is inserted, and
-/// only then do the entry's `provides` join. A duplicate label therefore
-/// refuses *before* its `provides` are recorded — a rejected entry contributes
-/// nothing to the entries behind it.
+/// available — for presence, and for the tier of what they name — `forbids` are
+/// checked against the same set **before** the entry joins it (so an entry does
+/// not forbid itself), the entry's own tier rule is checked, the label is
+/// inserted, and only then do the entry's `provides` join. A duplicate label
+/// therefore refuses *before* its `provides` are recorded — a rejected entry
+/// contributes nothing to the entries behind it.
+///
+/// What is available is a label → [`PassTier`] map rather than a set, because
+/// the two tier rules ask about the tier of a label that already ran, and a
+/// second pass over the table would have to hold it anyway.
 ///
 /// # Errors
 /// The first violation found, as one of the [`OrderError`] variants.
 pub fn check_order(specs: impl IntoIterator<Item = OrderSpec>) -> Result<(), OrderError> {
-    let mut seen: HashSet<&'static str> = HashSet::new();
+    let mut seen: HashMap<&'static str, PassTier> = HashMap::new();
+    // The earliest optional pass to run. Remembered rather than recomputed so a
+    // verifier found downstream of one can name it — "some optional pass ran
+    // before you" sends a reader back through the whole table.
+    let mut first_optimise: Option<&'static str> = None;
     for spec in specs {
         for &req in spec.requires {
-            if !seen.contains(req) {
-                return Err(OrderError::MissingRequire {
-                    pass: spec.label,
-                    missing: req,
-                });
+            match seen.get(req) {
+                None => {
+                    return Err(OrderError::MissingRequire {
+                        pass: spec.label,
+                        missing: req,
+                    })
+                }
+                Some(PassTier::Optimise) if spec.tier != PassTier::Optimise => {
+                    return Err(OrderError::RequiresOptionalPass {
+                        pass: spec.label,
+                        optional: req,
+                    })
+                }
+                Some(_) => {}
             }
         }
         for &forb in spec.forbids {
-            if seen.contains(forb) {
+            if seen.contains_key(forb) {
                 return Err(OrderError::ForbiddenPredecessor {
                     pass: spec.label,
                     ran: forb,
                 });
             }
         }
+        if spec.tier == PassTier::Verify {
+            if let Some(optimise) = first_optimise {
+                return Err(OrderError::OptimiseBeforeVerify {
+                    verify: spec.label,
+                    optimise,
+                });
+            }
+        }
         // The label is the entry id; a duplicate makes `requires` resolution
         // ambiguous, so reject before recording anything further.
-        if !seen.insert(spec.label) {
+        if seen.insert(spec.label, spec.tier).is_some() {
             return Err(OrderError::DuplicateLabel { label: spec.label });
         }
-        seen.extend(spec.provides);
+        for &provided in spec.provides {
+            seen.insert(provided, spec.tier);
+        }
+        if spec.tier == PassTier::Optimise && first_optimise.is_none() {
+            first_optimise = Some(spec.label);
+        }
     }
     Ok(())
 }
@@ -159,14 +281,29 @@ pub fn check_order(specs: impl IntoIterator<Item = OrderSpec>) -> Result<(), Ord
 mod tests {
     use super::*;
 
+    /// A spec with the three edges spelled out and the neutral
+    /// [`PassTier::Lower`] tier — the shape the edge tests want, where the tier
+    /// rules must stay silent.
     fn spec(
         label: &'static str,
         requires: &'static [&'static str],
         provides: &'static [&'static str],
         forbids: &'static [&'static str],
     ) -> OrderSpec {
+        tiered(label, PassTier::Lower, requires, provides, forbids)
+    }
+
+    /// A spec with an explicit tier, for the two tier rules.
+    fn tiered(
+        label: &'static str,
+        tier: PassTier,
+        requires: &'static [&'static str],
+        provides: &'static [&'static str],
+        forbids: &'static [&'static str],
+    ) -> OrderSpec {
         OrderSpec {
             label,
+            tier,
             requires,
             provides,
             forbids,
@@ -323,6 +460,156 @@ mod tests {
         assert_eq!(check_order([]), Ok(()));
     }
 
+    // ── the tier rules ───────────────────────────────────────────────
+
+    #[test]
+    fn test_check_order_rejects_an_optional_pass_before_a_verifier() {
+        assert_eq!(
+            check_order([
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+                tiered("check", PassTier::Verify, &[], &[], &[]),
+            ]),
+            Err(OrderError::OptimiseBeforeVerify {
+                verify: "check",
+                optimise: "fold"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_accepts_a_verifier_before_every_optional_pass() {
+        // The accepting twin of the rejection above: the same two entries in
+        // the order the rule exists to produce.
+        assert_eq!(
+            check_order([
+                tiered("check", PassTier::Verify, &[], &[], &[]),
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+            ]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn test_check_order_accepts_a_mandatory_rewrite_before_a_verifier() {
+        // Only the *optional* tier is kept out of the pre-verify window. A
+        // mandatory rewrite establishes the shape the verifier is specified
+        // against, which is why it may — and must — run first.
+        assert_eq!(
+            check_order([
+                tiered("promote", PassTier::Lower, &[], &[], &[]),
+                tiered("check", PassTier::Verify, &[], &[], &[]),
+            ]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn test_check_order_names_the_earliest_optional_pass_before_a_verifier() {
+        // Two offenders; the report names the first, because that is where the
+        // window closed. Naming the last would send a reader to a pass that is
+        // merely also downstream.
+        assert_eq!(
+            check_order([
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+                tiered("peephole", PassTier::Optimise, &[], &[], &[]),
+                tiered("check", PassTier::Verify, &[], &[], &[]),
+            ]),
+            Err(OrderError::OptimiseBeforeVerify {
+                verify: "check",
+                optimise: "fold"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_rejects_an_optional_wrapper_before_a_verifier() {
+        // Burying the optional passes inside a wrapper must not disarm the
+        // rule: the wrapper carries the tier, so the report names the wrapper —
+        // which is the entry a reader would have to move.
+        assert_eq!(
+            check_order([
+                tiered("optimise_phase", PassTier::Optimise, &[], &["fold"], &[]),
+                tiered("check", PassTier::Verify, &[], &[], &[]),
+            ]),
+            Err(OrderError::OptimiseBeforeVerify {
+                verify: "check",
+                optimise: "optimise_phase"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_rejects_a_mandatory_pass_requiring_an_optional_one() {
+        assert_eq!(
+            check_order([
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+                tiered("drop_insertion", PassTier::Lower, &["fold"], &[], &[]),
+            ]),
+            Err(OrderError::RequiresOptionalPass {
+                pass: "drop_insertion",
+                optional: "fold"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_accepts_an_optional_pass_requiring_an_optional_one() {
+        // The accepting twin: optional work may chain on optional work, because
+        // disabling the first disables the second and nothing mandatory notices.
+        assert_eq!(
+            check_order([
+                tiered("licm", PassTier::Optimise, &[], &[], &[]),
+                tiered("cse", PassTier::Optimise, &["licm"], &[], &[]),
+            ]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn test_check_order_accepts_an_optional_pass_requiring_a_mandatory_one() {
+        assert_eq!(
+            check_order([
+                tiered("promote", PassTier::Lower, &[], &[], &[]),
+                tiered("licm", PassTier::Optimise, &["promote"], &[], &[]),
+            ]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn test_check_order_rejects_a_requires_on_an_optional_label_reached_through_provides() {
+        // The laundering case: a label re-exported by an optional wrapper is as
+        // optional as the wrapper, so a mandatory pass may not depend on it.
+        // The report names the label that was required, which is what the
+        // offending row actually spells.
+        assert_eq!(
+            check_order([
+                tiered("optimise_phase", PassTier::Optimise, &[], &["fold"], &[]),
+                tiered("drop_insertion", PassTier::Lower, &["fold"], &[], &[]),
+            ]),
+            Err(OrderError::RequiresOptionalPass {
+                pass: "drop_insertion",
+                optional: "fold"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_tier_rules_are_silent_on_an_unclassified_table() {
+        // Every row `OrderSpec::requiring` builds is `Lower`, so a table that
+        // has not classified itself is checked exactly as before this rule
+        // existed. The migration property, pinned: adding the tier axis cannot
+        // redden a caller that never named a tier.
+        assert_eq!(
+            check_order([
+                OrderSpec::requiring("a", &[]),
+                OrderSpec::requiring("b", &["a"]),
+                OrderSpec::requiring("c", &["a", "b"]),
+            ]),
+            Ok(())
+        );
+    }
+
     #[test]
     fn test_order_error_display_names_the_labels_of_every_variant() {
         let missing = OrderError::MissingRequire {
@@ -336,6 +623,16 @@ mod tests {
             ran: "rewrite",
         }
         .to_string();
+        let early = OrderError::OptimiseBeforeVerify {
+            verify: "check",
+            optimise: "fold",
+        }
+        .to_string();
+        let optional = OrderError::RequiresOptionalPass {
+            pass: "drop_insertion",
+            optional: "fold",
+        }
+        .to_string();
         assert!(
             missing.contains("`b`") && missing.contains("`a`"),
             "{missing}"
@@ -344,6 +641,14 @@ mod tests {
         assert!(
             forbidden.contains("`stamp`") && forbidden.contains("`rewrite`"),
             "{forbidden}"
+        );
+        assert!(
+            early.contains("`check`") && early.contains("`fold`"),
+            "{early}"
+        );
+        assert!(
+            optional.contains("`drop_insertion`") && optional.contains("`fold`"),
+            "{optional}"
         );
     }
 }
