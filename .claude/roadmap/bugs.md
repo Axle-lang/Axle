@@ -9,6 +9,38 @@
 
 ---
 
+### 0.0.2. `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes 🔴
+
+La ligne portait, en toutes lettres : *« an un-run pass leaves every access on the
+length lowering already stamped … a redundant header load where a constant was
+available, **never a dropped guard** »*. C'est faux, et faux dans la direction
+dangereuse. Non exécutée, l'accès atteint codegen sans source de longueur
+utilisable et codegen n'émet **aucune** garde :
+
+```
+-O1  →  axle: index 0 out of bounds for length 0   (exit 1, correct)
+-O0  →  (rien)                                     (exit 0)
+```
+
+sur `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`,
+un sample dont le commentaire dit précisément qu'une longueur nulle n'a *aucun*
+index valide. L'IR le montre sans ambiguïté : 2 `axle_panic_oob` à `-O1`, zéro à
+`-O0`.
+
+**Trouvé** en marquant les analyses auto-documentées `optional` : le différentiel
+de comportement a rougi au premier passage avec deux samples, et la bissection
+(remettre `len_source` obligatoire) les a réparés tous les deux.
+
+**Corrigé** : la ligne est obligatoire et son commentaire dit maintenant
+l'inverse de ce qu'il disait. Aucun `AnalysesRun` bit ne la couvrait — c'est
+précisément ce qui rendait l'absence indétectable, et pourquoi « pas de bit » ne
+peut pas servir d'heuristique d'optionalité. Trois autres lignes sans bit sont
+obligatoires pour des raisons différentes : `buf_count`, `trait_box_synth`,
+`address_taken`.
+
+Le motif est celui que la doctrine du dépôt nomme : un commentaire qui certifie
+ce que personne n'a mesuré. Il a tenu tant que rien ne pouvait couper la passe.
+
 ### 0.0.3. Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile 🔴
 
 `drop_insertion` décide si un local a besoin d'un `free` **à partir de la forme

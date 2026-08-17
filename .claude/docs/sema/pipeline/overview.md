@@ -14,6 +14,18 @@ The ordered sequences themselves (blocking checks, transforms, analyses) are aut
 
 Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built from one of four adapters, so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
 
+**What a rewrite destroys.** A row that rewrites the HIR declares which derived
+facts it spoils (`hir_shared::facts::FactSet`), and the driver applies the
+declaration — the pass never holds it, so there is no call to omit. One fact so
+far, `SemaFact::DropPlan`: the scope-exit cleanups match the allocations they
+were chosen for. `drop_insertion` publishes it through its row's `on_ran`; the
+rows that move where a binding's storage lives (`escape_promote`, `ctor_inline`,
+`array_idioms`, and `const_fold` when a fold freezes an allocation's count)
+declare it destroyed. Applying an invalidation **clears**, it does not recompute,
+so clearing before the producer costs nothing and clearing after it leaves the
+bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
+instead of the program freeing a frame address (ledger §0.0.3).
+
 **The `-O0` floor.** `AnalyzeOptions::run_optional_transforms` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for all 950 runnable samples, built at both levels). Three transforms are `Lower` today — `escape_promote`, `ctor_inline`, `self_tail_call` — each with its reason at the verdict; see ledger §0.0.4 for why the first is containment rather than design.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.

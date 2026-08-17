@@ -99,14 +99,20 @@ use axle_hir::HirProgram;
 /// `axle_hir::program::AnalysesRun` — no separate manual flip, no
 /// separate registration list. A malformed table surfaces as an
 /// internal diagnostic in `errors` instead of running out of order.
+///
+/// `run_optional` is the level: `false` (the `-O0` floor) skips every row marked
+/// [`schedule::optional`], each of which documents the conservative default its
+/// absent stamp leaves behind.
 pub(crate) fn run_all(
     program: &mut HirProgram,
+    run_optional: bool,
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
+    let ctx = schedule::AnalysesCtx { run_optional };
     match schedule::analyses_table() {
         Ok(mut table) => {
-            table.run_observed(program, &mut (), &(), prof, pass_watch::observer());
+            table.run_observed(program, &mut (), &ctx, prof, pass_watch::observer());
         }
         Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
     }

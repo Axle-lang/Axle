@@ -100,18 +100,19 @@ pub struct AnalyzeOptions<'a> {
     /// [`Transform::from_label`] first.
     pub disabled_transforms: &'a [Transform],
 
-    /// Whether the **optional** HIR transforms run at all.
+    /// Whether the **optional** passes run at all — transforms and analyses
+    /// alike.
     ///
     /// `false` is the floor (`-O0`): sema does the work the program's
     /// correctness depends on and stops. It is what makes "is one of my
-    /// optimisations doing this" an answerable question, and what
-    /// `tests/transform_independence.rs` holds to producing the same
-    /// diagnostics as the full set.
+    /// optimisations doing this" an answerable question, and it is answerable
+    /// only if it covers *every* optional pass — a floor that still ran the
+    /// bounds-elision analyses could not bisect a bug one of them caused.
     ///
     /// Distinct from [`Self::disabled_transforms`], which names *individual*
     /// passes to drop for attribution. This is the level; that is the bisection
     /// tool. Defaults to `true`, so a caller that never asked keeps the full set.
-    pub run_optional_transforms: bool,
+    pub run_optional_passes: bool,
 
     /// `true` to require a top-level `fn main(): i32 | void`. The
     /// CLI/codegen path keeps this on so missing-entry-point errors
@@ -147,7 +148,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             strict_error_model: false,
             profiler: None,
             disabled_transforms: &[],
-            run_optional_transforms: true,
+            run_optional_passes: true,
         }
     }
 }
@@ -167,15 +168,15 @@ impl<'a> AnalyzeOptions<'a> {
         self
     }
 
-    /// Whether the optional HIR transforms run at all — the floor switch.
+    /// Whether the optional passes run at all — the floor switch.
     ///
     /// `false` is `-O0`: sema does the work the program's correctness depends on
     /// and nothing else. Callers that hold an
     /// [`OptLevel`](axle_codegen::OptLevel) pass its
     /// `enables_hir_transforms()`; the default is `true`, so every caller that
     /// never asked keeps the full set.
-    pub fn with_optional_transforms(mut self, enabled: bool) -> Self {
-        self.run_optional_transforms = enabled;
+    pub fn with_optional_passes(mut self, enabled: bool) -> Self {
+        self.run_optional_passes = enabled;
         self
     }
 
@@ -273,7 +274,7 @@ fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.inline_trivial = opts.inline_trivial;
     ctx.disabled_transforms = opts.disabled_transforms.to_vec();
-    ctx.run_optional_transforms = opts.run_optional_transforms;
+    ctx.run_optional_passes = opts.run_optional_passes;
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
     ctx.strict_error_model = opts.strict_error_model;

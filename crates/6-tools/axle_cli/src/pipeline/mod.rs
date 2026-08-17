@@ -173,7 +173,7 @@ pub(super) fn run_analysis_pipeline(
     // `-O0` bought a smaller LLVM pipeline and not one fewer HIR rewrite.
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
-        .with_optional_transforms(opt.enables_hir_transforms());
+        .with_optional_passes(opt.enables_hir_transforms());
     // Detect host SIMD capabilities so sema can reject
     // `@vectorize(width: N)` requests the target can't satisfy
     // (E0292). Cross-compilation via `--target` already routes
@@ -264,7 +264,7 @@ pub fn compile_workspace_emit(
 
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(&prof)
-        .with_optional_transforms(opts.opt_level.enables_hir_transforms());
+        .with_optional_passes(opts.opt_level.enables_hir_transforms());
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     let hir = match prof.time("sema", 0, || {
         axle_sema::analyze_workspace(&crate_inputs, analyze_opts)

@@ -171,6 +171,15 @@ nothing, and declaring it would have cleared the bit on every compilation. On th
 current corpus the post-check instance never freezes a count, so the hazard is
 real in principle and absent in practice — and now reported the day it is not.
 
+**What the floor found when the analyses joined it.** `len_source` documented
+itself as safe to skip — "a redundant header load where a constant was available,
+never a dropped guard" — and it was not: skipped, an access reaches codegen with
+no usable length source and codegen emits *no bounds guard at all*.
+`optimize/frontier/bounds_empty_array_index_zero_traps.axle` read slot 0 of a
+zero-length buffer and exited 0 instead of trapping. The differential caught it
+on the first run; the comment now says the opposite of what it said, which is the
+point of writing the claim down where the verdict is made.
+
 **Cross-phase edges** remain unexpressed: the four tables are still four
 `Pipeline`s, so `alloc_routing` after the `uninit_alloc` transform, `trip_count`
 after `auto_vectorize` and `realloc_idiom` after `drop_insertion` are prose in a
@@ -226,8 +235,19 @@ rewrites and "is an optimisation responsible for this" had no way to be asked.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-Not level-controlled: the 53 analyses rows, which run at every level. Making them
-honour the floor needs the tier verdicts they do not yet carry.
+The analyses honour the floor too: 18 of the 53 rows carry `optional(…)` and are
+skipped at `-O0`, each because its own comment states the conservative default
+its absent stamp leaves behind. On `spinning_cube` that takes sema from 64 ms to
+39 ms — `relational` alone is 20 ms of it — which matters less for speed than for
+what the instrument can answer: a floor that still ran the bounds-elision
+analyses could not bisect a bug one of them caused.
+
+The 35 that stay mandatory include three whose "no `AnalysesRun` bit" reads like
+optionality and is not: `buf_count` prunes a stale count whose survival
+*un-guards* an overrun, `trait_box_synth` materialises the dispatch rows a
+primitive coerced to a trait needs, and `address_taken` is what keeps an
+indirectly-called function off `fastcc`. `len_source` joined them the hard way —
+see below.
 
 The floor is held by two differential guards, both over the real corpus:
 

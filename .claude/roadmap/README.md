@@ -34,6 +34,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
+| `§0.0.2` | `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes | [`bugs.md`](bugs.md) |
+| `§0.0.3` | Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile | [`bugs.md`](bugs.md) |
+| `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
 | `§0.0.5` | `println` d'un `string \| null` imprime le pointeur | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |

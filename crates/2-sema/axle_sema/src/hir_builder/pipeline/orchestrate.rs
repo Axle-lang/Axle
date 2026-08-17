@@ -98,16 +98,16 @@ impl<'a> SemaPipeline<'a> {
         // DCE / peephole / strength-reduce, which rewrite or remove
         // expressions the LSP span index relies on.
         //
-        // `run_optional_transforms` is the level (`-O0` clears it), and it is
+        // `run_optional_passes` is the level (`-O0` clears it), and it is
         // read here rather than folded into `for_lsp` because the editor's
         // exclusions are about keeping source shapes, not about optimisation
         // budget: an LSP run at the floor wants both.
         let mut cfg = if ctx.inline_trivial {
-            PipelineConfig::for_optional(ctx.run_optional_transforms)
+            PipelineConfig::for_optional(ctx.run_optional_passes)
         } else {
             PipelineConfig::for_lsp()
         };
-        if !ctx.run_optional_transforms {
+        if !ctx.run_optional_passes {
             cfg.transforms = crate::hir_passes::pipeline::TransformsToggle::floor();
         }
         // `auto_vectorize` picks its lane count from the target's widest
@@ -394,7 +394,12 @@ impl<'a> SemaPipeline<'a> {
     fn run_analyses(&mut self) {
         let prof = self.prof;
         timed(prof, "analyses", 1, || {
-            analysis::run_all(&mut self.ctx.program, prof, &mut self.errors);
+            analysis::run_all(
+                &mut self.ctx.program,
+                self.ctx.run_optional_passes,
+                prof,
+                &mut self.errors,
+            );
         });
     }
 

@@ -53,9 +53,9 @@ pub(crate) struct LowerCtx {
     /// because the context outlives the caller's slice.
     pub disabled_transforms: Vec<Transform>,
     /// `true` when the optional HIR transforms run at all — see
-    /// [`AnalyzeOptions::run_optional_transforms`](crate::AnalyzeOptions).
+    /// [`AnalyzeOptions::run_optional_passes`](crate::AnalyzeOptions).
     /// `false` is the `-O0` floor.
-    pub run_optional_transforms: bool,
+    pub run_optional_passes: bool,
     /// `true` when the post-pipeline `main_present` checker should
     /// emit `E0001` for programs lacking an entry point. CLI /
     /// codegen turn this on; LSP / partial-edit analysis flips it
@@ -151,7 +151,7 @@ impl LowerCtx {
             is_stdlib_module: false,
             inline_trivial: true,
             disabled_transforms: Vec::new(),
-            run_optional_transforms: true,
+            run_optional_passes: true,
             require_main: true,
             strict_error_model: false,
             naming: NamingCache::default(),
