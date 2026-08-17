@@ -33,21 +33,21 @@ const POW2_SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_pow2.a
 #[test]
 fn nonneg_maybe_zero_divisor_keeps_zero_guard() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     assert!(
-        o0.contains("udiv"),
+        o1.contains("udiv"),
         "a proven-non-negative dividend/divisor pair must still select the unsigned \
-         `udiv` — the guard fix must not cost the unsigned selection:\n{o0}"
+         `udiv` — the guard fix must not cost the unsigned selection:\n{o1}"
     );
     assert!(
-        o0.contains(labels::LL_UDIV_GUARD_RZERO),
+        o1.contains(labels::LL_UDIV_GUARD_RZERO),
         "a non-constant divisor proven only `>= 0` may be `0` at run time, so the \
-         unsigned path must emit the zero-divisor compare:\n{o0}"
+         unsigned path must emit the zero-divisor compare:\n{o1}"
     );
     assert!(
-        o0.contains(labels::LL_UDIV_GUARD_PANIC) && o0.contains("axle_panic_msg"),
+        o1.contains(labels::LL_UDIV_GUARD_PANIC) && o1.contains("axle_panic_msg"),
         "the unsigned zero-divisor compare must branch to a panic block that diverges \
-         through `axle_panic_msg`:\n{o0}"
+         through `axle_panic_msg`:\n{o1}"
     );
 }
 
@@ -58,11 +58,11 @@ fn nonneg_maybe_zero_divisor_keeps_zero_guard() {
 #[test]
 fn nonneg_zero_guard_omits_the_signed_overflow_clause() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     assert!(
-        !o0.contains(labels::LL_SDIV_GUARD_RNEG1) && !o0.contains(labels::LL_SDIV_GUARD_LMIN),
+        !o1.contains(labels::LL_SDIV_GUARD_RNEG1) && !o1.contains(labels::LL_SDIV_GUARD_LMIN),
         "the unsigned path has no `INT_MIN / -1` overflow shape, so its guard must not \
-         emit the signed overflow clause:\n{o0}"
+         emit the signed overflow clause:\n{o1}"
     );
 }
 
@@ -73,14 +73,14 @@ fn nonneg_zero_guard_omits_the_signed_overflow_clause() {
 #[test]
 fn nonneg_const_divisor_emits_no_zero_guard() {
     let sample = workspace_root().join(POW2_SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     assert!(
-        !o0.contains(labels::LL_UDIV_GUARD_RZERO),
+        !o1.contains(labels::LL_UDIV_GUARD_RZERO),
         "a constant non-zero divisor rules the zero shape out, so no divisor compare \
-         may be emitted:\n{o0}"
+         may be emitted:\n{o1}"
     );
     assert!(
-        !o0.contains(labels::LL_UDIV_GUARD_PANIC),
-        "a constant non-zero divisor must emit no divisor panic block:\n{o0}"
+        !o1.contains(labels::LL_UDIV_GUARD_PANIC),
+        "a constant non-zero divisor must emit no divisor panic block:\n{o1}"
     );
 }

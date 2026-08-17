@@ -7,7 +7,7 @@
 //! into the user module as `available_externally` so LLVM inlines them at the
 //! call site instead of crossing the opaque `libaxle_runtime.a` boundary. That
 //! fold is gated to `-O ≥ 1` host builds (`Compiler::import_native_ir`), so the
-//! default `compile_pass` harness (`O0`) never exercises it — this module does.
+//! default `compile_pass` harness (`O1`) never exercises it — this module does.
 //!
 //! `axle_string_byte_len` is **not** among the canaries. Every Axle-side
 //! length read goes through the `__string_byte_len` compiler builtin, which
@@ -26,12 +26,12 @@ use axle_codegen::OptLevel;
 
 /// The curated sample calls all three leaves in a loop over a runtime
 /// (non-const-foldable) string, so each `call @<leaf>` is genuinely emitted at
-/// `O0` and can only vanish at `O3` by inlining.
+/// `O1` and can only vanish at `O3` by inlining.
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/native_ir_leaves_inline.axle";
 
 /// The curated sample calls `String.byteAt` and `String.length` in a loop
 /// over a runtime (non-const-foldable) string, so `axle_string_byte_at` and
-/// `axle_string_char_count_prefix` are genuinely emitted at `O0` and can only
+/// `axle_string_char_count_prefix` are genuinely emitted at `O1` and can only
 /// vanish at `O3` by inlining.
 const BYTE_AT_CHAR_COUNT_SAMPLE: &str =
     "tests/samples/compile_pass/optimize/string_byte_at_char_count_inline.axle";
@@ -57,38 +57,38 @@ fn count_calls(ir: &str, sym: &str) -> usize {
 /// reduced (`available_externally` is an inliner hint, so a cold site may
 /// remain — but the count must strictly drop, proving the fold is active). If
 /// the leaf blob were empty or the fold gate broken, every count would be
-/// unchanged from `O0`.
+/// unchanged from `O1`.
 #[test]
 fn native_hot_leaves_inline_at_o3() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // Sanity: at O0 (fold gated off) the calls are genuinely emitted, so the
+    // Sanity: at O1 (fold gated off) the calls are genuinely emitted, so the
     // O3 comparison below is meaningful rather than vacuous.
     // This sample creates no `Weak<T>`, so `program_weak_free` routes its
     // `Shared` drop through the `axle_shared_dealloc` leaf (not the weak-aware
     // `axle_shared_free`); both are `shared_obj` leaves that fold the same way.
     assert!(
-        count_calls(&o0, "axle_shared_dealloc") > 0 && count_calls(&o0, "axle_string_free") > 0,
-        "expected the leaf calls to be present at O0 (fold gated off); got \
+        count_calls(&o1, "axle_shared_dealloc") > 0 && count_calls(&o1, "axle_string_free") > 0,
+        "expected the leaf calls to be present at O1 (fold gated off); got \
          shared_dealloc={}, string_free={}",
-        count_calls(&o0, "axle_shared_dealloc"),
-        count_calls(&o0, "axle_string_free"),
+        count_calls(&o1, "axle_shared_dealloc"),
+        count_calls(&o1, "axle_string_free"),
     );
     // The stronger statement, now that no Axle-side caller names it: the leaf
     // has no call site to fold, at any level.
     assert_eq!(
-        count_calls(&o0, "axle_string_byte_len"),
+        count_calls(&o1, "axle_string_byte_len"),
         0,
         "no Axle-side path may call the byte-length leaf - the builtin reads \
-         the header inline; got {} calls at O0",
-        count_calls(&o0, "axle_string_byte_len"),
+         the header inline; got {} calls at O1",
+        count_calls(&o1, "axle_string_byte_len"),
     );
 
     let byte_len_o3 = count_calls(&o3, "axle_string_byte_len");
     let shared_dealloc_o3 = count_calls(&o3, "axle_shared_dealloc");
-    let string_free_o0 = count_calls(&o0, "axle_string_free");
+    let string_free_o0 = count_calls(&o1, "axle_string_free");
     let string_free_o3 = count_calls(&o3, "axle_string_free");
 
     assert_eq!(
@@ -103,7 +103,7 @@ fn native_hot_leaves_inline_at_o3() {
     );
     assert!(
         string_free_o3 < string_free_o0,
-        "axle_string_free calls must drop O0→O3 (the fold is active); got \
+        "axle_string_free calls must drop O1→O3 (the fold is active); got \
          {string_free_o0}→{string_free_o3}"
     );
 }
@@ -121,15 +121,15 @@ fn native_hot_leaves_inline_at_o3() {
 #[test]
 fn weak_leaves_inline_at_o3_decrement_stays_out_of_line() {
     let sample = workspace_root().join(WEAK_SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    let downgrade_o0 = count_calls(&o0, "axle_shared_downgrade");
-    let upgrade_o0 = count_calls(&o0, "axle_weak_upgrade");
-    let decrement_o0 = count_calls(&o0, "axle_weak_decrement");
+    let downgrade_o0 = count_calls(&o1, "axle_shared_downgrade");
+    let upgrade_o0 = count_calls(&o1, "axle_weak_upgrade");
+    let decrement_o0 = count_calls(&o1, "axle_weak_decrement");
     assert!(
         downgrade_o0 > 0 && upgrade_o0 > 0 && decrement_o0 > 0,
-        "expected the Weak leaf calls to be present at O0 (fold gated off); \
+        "expected the Weak leaf calls to be present at O1 (fold gated off); \
          got downgrade={downgrade_o0}, upgrade={upgrade_o0}, decrement={decrement_o0}"
     );
 
@@ -149,7 +149,7 @@ fn weak_leaves_inline_at_o3_decrement_stays_out_of_line() {
     );
     assert_eq!(
         decrement_o3, decrement_o0,
-        "axle_weak_decrement must stay out-of-line by design (unchanged O0→O3 \
+        "axle_weak_decrement must stay out-of-line by design (unchanged O1→O3 \
          call count); got {decrement_o0}→{decrement_o3} — if this now inlines, \
          the mergefunc/available_externally collision guard was likely removed"
     );
@@ -164,18 +164,18 @@ fn weak_leaves_inline_at_o3_decrement_stays_out_of_line() {
 #[test]
 fn string_byte_at_inlines_char_count_prefix_stays_out_of_line() {
     let sample = workspace_root().join(BYTE_AT_CHAR_COUNT_SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // Sanity: at O0 (fold gated off) both calls are genuinely emitted, so the
+    // Sanity: at O1 (fold gated off) both calls are genuinely emitted, so the
     // O3 comparison below is meaningful rather than vacuous.
     assert!(
-        count_calls(&o0, "axle_string_byte_at") > 0
-            && count_calls(&o0, "axle_string_char_count_prefix") > 0,
-        "expected the leaf calls to be present at O0 (fold gated off); got \
+        count_calls(&o1, "axle_string_byte_at") > 0
+            && count_calls(&o1, "axle_string_char_count_prefix") > 0,
+        "expected the leaf calls to be present at O1 (fold gated off); got \
          byte_at={}, char_count_prefix={}",
-        count_calls(&o0, "axle_string_byte_at"),
-        count_calls(&o0, "axle_string_char_count_prefix"),
+        count_calls(&o1, "axle_string_byte_at"),
+        count_calls(&o1, "axle_string_char_count_prefix"),
     );
 
     let byte_at_o3 = count_calls(&o3, "axle_string_byte_at");

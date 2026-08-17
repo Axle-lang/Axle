@@ -9,11 +9,12 @@
 use crate::hir_passes::transform::Transform;
 #[cfg(test)]
 use axle_hir::HirProgram;
+use axle_sema_kernel::pass::PassTier;
 
-/// Per-pass on/off table. Defaults to "everything off"; the canonical
-/// preset is [`TransformsToggle::for_opt_level`]. Each field gates one
-/// transform in [`run_pre_check`] / [`run_post_check`] — a new pass
-/// lights up by adding its field here and a slot there.
+/// Per-pass on/off table. Defaults to "everything off"; the canonical presets
+/// are [`TransformsToggle::all`] and [`TransformsToggle::floor`]. Each field
+/// gates one transform in the two transform tables — a new pass lights up by
+/// adding its field here and a row there.
 #[derive(Debug, Clone, Default)]
 pub struct TransformsToggle {
     // Phase A — scalar simplifications
@@ -91,6 +92,14 @@ pub struct TransformsToggle {
 }
 
 impl TransformsToggle {
+    /// Turn one transform on.
+    ///
+    /// The mirror of [`Self::disable`], and total for the same reason: the
+    /// argument is typed, so there is no "unknown transform" case to report.
+    pub(crate) fn enable(&mut self, t: Transform) {
+        *self.slot(t) = true;
+    }
+
     /// Turn one transform off.
     ///
     /// Total, because the argument is typed: there is no "unknown transform"
@@ -99,7 +108,14 @@ impl TransformsToggle {
     /// that silently kept the full pipeline would report "this pass changes
     /// nothing", indistinguishable from a real result.
     pub fn disable(&mut self, t: Transform) {
-        let slot = match t {
+        *self.slot(t) = false;
+    }
+
+    /// The toggle field for `t` — the one place the typed vocabulary meets the
+    /// field table, so `enable` and `disable` cannot disagree about which field
+    /// a transform owns.
+    fn slot(&mut self, t: Transform) -> &mut bool {
+        match t {
             Transform::ConstFold => &mut self.const_fold,
             Transform::Peephole => &mut self.peephole,
             Transform::EscapePromote => &mut self.escape_promote,
@@ -115,37 +131,58 @@ impl TransformsToggle {
             Transform::AutoVectorize => &mut self.auto_vectorize,
             Transform::MonotonicBreak => &mut self.monotonic_break,
             Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
-        };
-        *slot = false;
+        }
     }
-    /// Per-opt-level preset enabling every transform whose pass
-    /// exists. Levels 1–3 currently match level 0 — the build runs
-    /// the same HIR transforms at every level and leaves the LLVM-IR
-    /// opt level to codegen.
-    pub(crate) fn for_opt_level(level: u8) -> Self {
-        match level {
-            0 => Self {
-                const_fold: true,
-                escape_promote: true,
-                inline_trivial: true,
-                ctor_inline: true,
-                slot_class: true,
-                peephole: true,
-                strength_reduce: true,
-                dce: true,
-                uninit_alloc: true,
-                monotonic_break: true,
-                auto_vectorize: true,
-                self_tail_call: true,
-                licm: true,
-                cse: true,
-                safe_field_narrow: true,
-            },
-            // Every level ≥ 1 converges on the O0 transform set — the HIR
-            // passes are level-independent and the LLVM-IR opt level is left
-            // to codegen. Point straight at level 0 (no bounce through a
-            // higher level that only redirects back here).
-            _ => Self::for_opt_level(0),
+    /// Every transform on — the set `-O1` and above run.
+    ///
+    /// There is no per-level gradation above the floor: the transforms are
+    /// level-independent, so a level's remaining resolution buys LLVM passes
+    /// rather than a subset of these. A caller wanting a subset names the
+    /// passes to drop ([`Self::disable`]) instead of guessing a level.
+    pub(crate) fn all() -> Self {
+        Self {
+            const_fold: true,
+            escape_promote: true,
+            inline_trivial: true,
+            ctor_inline: true,
+            slot_class: true,
+            peephole: true,
+            strength_reduce: true,
+            dce: true,
+            uninit_alloc: true,
+            monotonic_break: true,
+            auto_vectorize: true,
+            self_tail_call: true,
+            licm: true,
+            cse: true,
+            safe_field_narrow: true,
+        }
+    }
+
+    /// The floor: every transform something mandatory depends on, and not one
+    /// more.
+    ///
+    /// Not the empty table. A transform classified [`PassTier::Lower`] is not
+    /// optional at all — `drop_insertion` reads what `escape_promote` produced,
+    /// and a level that dropped it would emit no destructor for a heap-resident
+    /// owned local. The floor is "nothing optional", which is a different set
+    /// from "nothing", and `Transform::tier` is what tells them apart.
+    pub(crate) fn floor() -> Self {
+        let mut t = Self::default();
+        for transform in Transform::ALL {
+            if transform.tier() == PassTier::Lower {
+                t.enable(transform);
+            }
+        }
+        t
+    }
+
+    /// The preset for a level: [`Self::all`] unless this is the floor.
+    pub(crate) fn for_optional(enabled: bool) -> Self {
+        if enabled {
+            Self::all()
+        } else {
+            Self::floor()
         }
     }
 }
@@ -164,8 +201,8 @@ pub(crate) enum DiagnosticToggle {
 /// Top-level pipeline configuration consumed by [`run`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineConfig {
-    /// Per-pass on/off table. Pre-fill with `for_opt_level` then
-    /// override individual flags as needed.
+    /// Per-pass on/off table. Pre-fill with `for_optional` then override
+    /// individual flags as needed.
     pub transforms: TransformsToggle,
     /// Diagnostic verbosity.
     pub diagnostics: DiagnosticToggle,
@@ -181,10 +218,11 @@ pub(crate) struct PipelineConfig {
 }
 
 impl PipelineConfig {
-    /// Default for a CLI / codegen build at the given opt level.
-    pub(crate) fn for_opt_level(level: u8) -> Self {
+    /// Default for a CLI / codegen build, with the optional transforms on or off
+    /// per the requested level.
+    pub(crate) fn for_optional(enabled: bool) -> Self {
         Self {
-            transforms: TransformsToggle::for_opt_level(level),
+            transforms: TransformsToggle::for_optional(enabled),
             diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
             const_propagate_let: true,
@@ -205,7 +243,7 @@ impl PipelineConfig {
     /// LSP / hover / signature-help path: keeps `Call` shapes intact
     /// so the IDE queries don't see substituted bodies.
     pub(crate) fn for_lsp() -> Self {
-        let mut cfg = Self::for_opt_level(0);
+        let mut cfg = Self::for_optional(true);
         cfg.transforms.inline_trivial = false;
         // Ctor inlining splices a constructor body into the caller at the
         // `new C(...)` site; the LSP span index would lose the original
@@ -275,8 +313,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn for_opt_level_zero_enables_extant_passes() {
-        let t = TransformsToggle::for_opt_level(0);
+    fn all_enables_extant_passes() {
+        let t = TransformsToggle::all();
         assert!(t.const_fold);
         assert!(t.escape_promote);
         assert!(t.inline_trivial);
@@ -284,22 +322,71 @@ mod tests {
     }
 
     #[test]
-    fn for_opt_level_zero_enables_p3_landed() {
-        let t = TransformsToggle::for_opt_level(0);
+    fn all_enables_p3_landed() {
+        let t = TransformsToggle::all();
         assert!(t.peephole);
         assert!(t.strength_reduce);
         assert!(t.dce);
     }
 
+    /// The floor holds exactly the transforms something mandatory depends on —
+    /// no more, and no fewer. Both halves matter: an extra one makes `-O0` a
+    /// weaker instrument than it claims, and a missing one makes it a
+    /// configuration that miscompiles.
     #[test]
-    fn for_opt_level_higher_subsumes_lower() {
-        // Until the higher levels enable additional passes, they
-        // should at least include every flag from -O0.
-        let lo = TransformsToggle::for_opt_level(0);
-        let hi = TransformsToggle::for_opt_level(3);
-        assert_eq!(lo.const_fold, hi.const_fold);
-        assert_eq!(lo.inline_trivial, hi.inline_trivial);
-        assert_eq!(lo.slot_class, hi.slot_class);
+    fn floor_enables_exactly_the_mandatory_transforms() {
+        let floor = TransformsToggle::floor();
+        for t in Transform::ALL {
+            let mut probe = floor.clone();
+            probe.disable(t);
+            let was_on = format!("{floor:?}") != format!("{probe:?}");
+            assert_eq!(
+                was_on,
+                t.tier() == PassTier::Lower,
+                "`{}` is {:?}, so the floor must {} it",
+                t.label(),
+                t.tier(),
+                if t.tier() == PassTier::Lower {
+                    "keep"
+                } else {
+                    "drop"
+                }
+            );
+        }
+    }
+
+    /// And the floor is genuinely smaller than the full set — otherwise the
+    /// assertion above would hold for a classification that called everything
+    /// mandatory, and `-O0` would answer nothing.
+    #[test]
+    fn floor_is_a_strict_subset_of_the_full_set() {
+        assert_ne!(
+            format!("{:?}", TransformsToggle::floor()),
+            format!("{:?}", TransformsToggle::all())
+        );
+        assert!(
+            Transform::ALL
+                .iter()
+                .any(|t| t.tier() == PassTier::Optimise),
+            "at least one transform must be optional for the floor to mean anything"
+        );
+    }
+
+    /// And the full set turns on every one of them, by the same probe: a field
+    /// nobody set would read as "already off" above and go unnoticed.
+    #[test]
+    fn all_enables_every_transform() {
+        let all = TransformsToggle::all();
+        for t in Transform::ALL {
+            let mut probe = all.clone();
+            probe.disable(t);
+            assert_ne!(
+                format!("{all:?}"),
+                format!("{probe:?}"),
+                "`{}` must be on in the full set",
+                t.label()
+            );
+        }
     }
 
     #[test]
@@ -312,7 +399,7 @@ mod tests {
     #[test]
     fn run_on_empty_program_is_noop() {
         let mut program = HirProgram::new();
-        let cfg = PipelineConfig::for_opt_level(0);
+        let cfg = PipelineConfig::for_optional(true);
         run(&mut program, &cfg);
         // No panic, no mutation observable on an empty program.
         assert!(program.functions.is_empty());
@@ -327,7 +414,7 @@ mod tests {
     /// of either into the other half must be a deliberate edit, not silent.
     #[test]
     fn array_idioms_and_uninit_alloc_both_enabled_at_o0() {
-        let t = TransformsToggle::for_opt_level(0);
+        let t = TransformsToggle::all();
         // `array_idioms` shares the `peephole` toggle (it is a sibling
         // canonicalisation pass in `run_pre_check`).
         assert!(t.peephole, "array_idioms (pre-check) must be enabled");
@@ -343,7 +430,7 @@ mod tests {
     #[test]
     fn full_pipeline_preserves_nonzero_fill_program() {
         let mut program = HirProgram::new();
-        let cfg = PipelineConfig::for_opt_level(0);
+        let cfg = PipelineConfig::for_optional(true);
         // An empty-bodied program is the lightest well-formed input; the
         // ordering contract this test guards is exercised by the
         // array_idioms / uninit_alloc unit tests on real fill shapes. Here
@@ -383,7 +470,7 @@ mod tests {
     #[test]
     fn test_disable_flips_only_the_named_transform() {
         for t in Transform::ALL {
-            let mut before = TransformsToggle::for_opt_level(0);
+            let mut before = TransformsToggle::all();
             let mut after = before.clone();
             after.disable(t);
             // Re-disabling on the reference makes the two equal again, which
@@ -396,7 +483,7 @@ mod tests {
                 t.label()
             );
             assert_ne!(
-                format!("{:?}", TransformsToggle::for_opt_level(0)),
+                format!("{:?}", TransformsToggle::all()),
                 format!("{after:?}"),
                 "`{}` must actually turn something off",
                 t.label()

@@ -4,7 +4,7 @@
 //! `ptrtoint (ptr getelementptr (%T, ptr null, i32 1) to i64)`. It is the
 //! right value and the wrong operand, and it costs twice.
 //!
-//! It survives. Nothing in the `-O0` pipeline folds a constant expression,
+//! It survives. Nothing in the `-O1` pipeline folds a constant expression,
 //! so the allocation ships as an unevaluated `getelementptr`-on-null rather
 //! than a number, once per `new T()` and twice per arena site (the bump
 //! `add` and the slow-path argument).
@@ -36,8 +36,8 @@ fn no_bench_module_ships_a_size_constant_expression() {
         "tests/bench/collections/hashmap_string_owned/hashmap_string_owned.axle",
         "tests/bench/memory/arena_micro/arena_micro.axle",
     ] {
-        let ir = emit_ir(&workspace_root().join(sample), OptLevel::O0)
-            .unwrap_or_else(|e| panic!("O0 emit {sample}: {e}"));
+        let ir = emit_ir(&workspace_root().join(sample), OptLevel::O1)
+            .unwrap_or_else(|e| panic!("O1 emit {sample}: {e}"));
         assert_eq!(
             ir.matches("ptrtoint (ptr getelementptr").count(),
             0,
@@ -48,8 +48,8 @@ fn no_bench_module_ships_a_size_constant_expression() {
 
 #[test]
 fn struct_allocation_size_is_a_literal_not_a_constant_expression() {
-    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O0)
-        .expect("O0 emit of the returned-object sample");
+    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O1)
+        .expect("O1 emit of the returned-object sample");
 
     assert_eq!(
         ir.matches("ptrtoint (ptr getelementptr").count(),

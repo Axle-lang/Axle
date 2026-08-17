@@ -6,6 +6,8 @@
 //! without it, or to read a journal line about it — needs the second without
 //! the first.
 
+use axle_sema_kernel::pass::PassTier;
+
 /// One HIR transform, named.
 ///
 /// A typed label rather than a string: the mapping to a toggle field is a total
@@ -50,6 +52,62 @@ impl Transform {
         Transform::MonotonicBreak,
         Transform::SafeFieldNarrow,
     ];
+
+    /// Whether this transform may be left out.
+    ///
+    /// [`PassTier::Optimise`] is a claim, not a default: removing the pass must
+    /// leave the program's observable behaviour and every diagnostic unchanged.
+    /// Two guards hold the claim to its word —
+    /// `axle_sema/tests/transform_independence.rs` for the diagnostics and
+    /// `axle_cli`'s `opt_floor_equivalence` for the behaviour — and a verdict
+    /// entered here without them is an opinion.
+    ///
+    /// [`PassTier::Lower`] does not mean "an optimisation too valuable to skip".
+    /// It means the pass is not optional at all: something mandatory downstream
+    /// reads what it produced, so leaving it out removes a fact rather than a
+    /// refinement. Each one below names what reads it.
+    ///
+    /// An exhaustive match, so a new transform cannot be added without being
+    /// classified — and the unsafe direction (claiming `Optimise` wrongly) is a
+    /// `-O0` that miscompiles, which is why the two guards are not optional.
+    pub fn tier(self) -> PassTier {
+        match self {
+            // `drop_insertion` reads the promotion: a local it left as a heap
+            // allocation gets neither a destructor call nor a free, so the
+            // user's `drop()` silently does not fire and the object leaks
+            // (`memory/drop_user_destructor.axle`, exit 1 without it, and ten
+            // sibling refcount / teardown samples). The dependency is the
+            // defect — the heap path should drop correctly on its own — but
+            // until it does, the pass that hides it is mandatory.
+            Transform::EscapePromote => PassTier::Lower,
+            // Splices an owned-container constructor body into its allocation
+            // site, which is what gives `escape_promote` an intra-function
+            // pattern to promote. Mandatory for the same reason and one step
+            // further back.
+            Transform::CtorInline => PassTier::Lower,
+            // Rewrites direct self-recursion into a loop. Not a refinement: a
+            // program written against O(1) frames exhausts the stack without it
+            // (`optimize/tre_borrow_param_deep.axle` exits 253 — a stack
+            // overflow — at the floor). Elimination is part of what the language
+            // promises about a tail call, so a level that dropped it would
+            // change which programs can run at all.
+            Transform::SelfTailCall => PassTier::Lower,
+            // Everything else refines: its absence leaves the conservative
+            // default that the field carried before the pass existed.
+            Transform::ConstFold
+            | Transform::Peephole
+            | Transform::InlineTrivial
+            | Transform::Dce
+            | Transform::StrengthReduce
+            | Transform::Cse
+            | Transform::Licm
+            | Transform::SlotClass
+            | Transform::UninitAlloc
+            | Transform::AutoVectorize
+            | Transform::MonotonicBreak
+            | Transform::SafeFieldNarrow => PassTier::Optimise,
+        }
+    }
 
     /// The schedule label — the same spelling `transforms_schedule` uses and a
     /// journal line reports, so one name serves everywhere.

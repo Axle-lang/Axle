@@ -26,7 +26,7 @@ const ARRAYLIST: &str = "tests/samples/compile_pass/stdlib/collections/arraylist
 /// copy and the free it subsumes gone from the module.
 #[test]
 fn realloc_idiom_folds_a_hand_written_grow_into_one_realloc() {
-    let ir = emit_ir(&workspace_root().join(GROWTH), OptLevel::O0).expect("O0 emit realloc growth");
+    let ir = emit_ir(&workspace_root().join(GROWTH), OptLevel::O1).expect("O1 emit realloc growth");
 
     assert!(
         ir.contains("@realloc"),
@@ -51,7 +51,7 @@ fn realloc_idiom_folds_a_hand_written_grow_into_one_realloc() {
 #[test]
 fn realloc_idiom_folds_the_publish_a_temp_spelling() {
     let ir =
-        emit_ir(&workspace_root().join(PUBLISHED), OptLevel::O0).expect("O0 emit published grow");
+        emit_ir(&workspace_root().join(PUBLISHED), OptLevel::O1).expect("O1 emit published grow");
 
     assert!(
         ir.contains("@realloc"),
@@ -71,7 +71,7 @@ fn realloc_idiom_folds_the_publish_a_temp_spelling() {
 #[test]
 fn realloc_idiom_folds_a_carried_generic_container_body() {
     let ir =
-        emit_ir(&workspace_root().join(ARRAYLIST), OptLevel::O0).expect("O0 emit arraylist fill");
+        emit_ir(&workspace_root().join(ARRAYLIST), OptLevel::O1).expect("O1 emit arraylist fill");
 
     assert!(
         ir.contains("@realloc"),

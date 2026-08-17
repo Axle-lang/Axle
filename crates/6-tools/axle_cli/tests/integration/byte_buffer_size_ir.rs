@@ -5,14 +5,14 @@
 //! for a small total while the header records the full count — a heap-corruption
 //! primitive. For `sizeof(T) == 1` the product does not exist: the byte count is
 //! the element count. The intrinsic, its overflow bit and the guard branch they
-//! feed are then pure cost, and `-O0` runs no instcombine to remove them.
+//! feed are then pure cost, and `-O1` runs no instcombine to remove them.
 //!
 //! The sample allocates one `i8[]` and one `i64[]` from the same non-literal
 //! count, so a single module holds both the folded and the unfolded shape: the
 //! `i64` multiply must remain, which is what stops the assertion from passing on
 //! a codegen that simply stopped emitting the intrinsic.
 //!
-//! Read at `-O0` on the absolute count. Without the fold the module carries two
+//! Read at `-O1` on the absolute count. Without the fold the module carries two
 //! `umul.with.overflow` calls and the first assertion fails.
 
 use super::support::{emit_ir, workspace_root};
@@ -22,7 +22,7 @@ const SAMPLE: &str = "tests/samples/compile_pass/optimize/byte_buffer_size_needs
 
 fn module() -> String {
     let path = workspace_root().join(SAMPLE);
-    emit_ir(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {SAMPLE}: {e}"))
+    emit_ir(&path, OptLevel::O1).unwrap_or_else(|e| panic!("emit {SAMPLE}: {e}"))
 }
 
 /// Checked multiplies in the emitted module. Counted on the intrinsic's call

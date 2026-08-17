@@ -15,7 +15,7 @@
 //!   * `malloc_count_bounded_unproven.axle` — the count comes off a call, and no
 //!     analysis carries a bound out of a function, so the guard stays.
 //!
-//! Read at O0 on the absolute count, because the guard is either emitted or not
+//! Read at O1 on the absolute count, because the guard is either emitted or not
 //! and there is exactly one allocation per sample. Without the downgrade both
 //! samples carry the compare and the covered assertion fails — the
 //! fail-without-fix property.
@@ -29,10 +29,10 @@ use axle_codegen::OptLevel;
 const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";
 
-/// The emitted module at O0.
+/// The emitted module at O1.
 fn module(sample: &str) -> String {
     let path = workspace_root().join(sample);
-    emit_ir(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {sample}: {e}"))
+    emit_ir(&path, OptLevel::O1).unwrap_or_else(|e| panic!("emit {sample}: {e}"))
 }
 
 /// `count < 0` compares left in the emitted module. Counted by the label rather

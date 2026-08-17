@@ -20,10 +20,10 @@ use axle_codegen::OptLevel;
 /// assertions below is a difference rather than a claim.
 const SAMPLE: &str = "tests/samples/compile_pass/structs/inlined_child_lives_in_its_parent.axle";
 
-/// Read the raw IR at `-O0`: this is a claim about what codegen emitted, and
+/// Read the raw IR at `-O1`: this is a claim about what codegen emitted, and
 /// the value half of the pair is guarded by running the same sample.
 fn raw_ir() -> String {
-    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O0).expect("raw emit")
+    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O1).expect("raw emit")
 }
 
 /// The type definition line for `name`, or a panic naming what was emitted.

@@ -8,18 +8,18 @@
 //! decides the `bool` → byte widening from it, so a mis-typed store writes an
 //! `i1` into a byte slot with its upper seven bits undefined by the LangRef.
 //!
-//! Neither shows as a wrong answer — the sample exits `0` either way, at `-O0`
+//! Neither shows as a wrong answer — the sample exits `0` either way, at `-O1`
 //! and `-O3` — so the emitted IR is the only place the difference is visible.
 use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/bool_element_store_is_a_tagged_byte.axle";
 
-/// Read the raw IR: this is a claim about what codegen emitted, and the `-O0`
+/// Read the raw IR: this is a claim about what codegen emitted, and the `-O1`
 /// pipeline's `mem2reg` / `sroa` would fold the constant-valued stores away
 /// before the assertion could see their width.
 fn raw_ir() -> String {
-    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O0).expect("raw emit")
+    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O1).expect("raw emit")
 }
 
 /// The width half. The sample writes five `bool` elements — two through

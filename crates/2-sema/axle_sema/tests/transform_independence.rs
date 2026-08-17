@@ -35,7 +35,19 @@
 
 mod support;
 
+use axle_sema_kernel::pass::PassTier;
+
 use axle_sema::{analyze_recovering, AnalyzeOptions, Transform};
+
+/// The transforms `-O0` leaves out — every one classified
+/// [`PassTier::Optimise`], derived rather than listed so this harness and the
+/// compiler cannot disagree about what the floor is.
+fn optional_transforms() -> Vec<Transform> {
+    Transform::ALL
+        .into_iter()
+        .filter(|t| t.tier() == PassTier::Optimise)
+        .collect()
+}
 
 /// One diagnostic, reduced to what a caller of the compiler observes about it:
 /// which error, pointing where.
@@ -93,10 +105,10 @@ fn analysable_corpus(
 /// Disabling any single transform must leave every sample's diagnostics
 /// unchanged.
 ///
-/// **The attribution tool, not the gate.** It analyses the corpus once per
-/// transform (fifteen sweeps over fifty-nine samples, ~3½ minutes in a debug
-/// build), which is the wrong price to pay on every `cargo test`. The gate is
-/// [`test_disabling_every_transform_changes_no_diagnostic`] below: that is the
+/// **The attribution tool, not the gate.** It analyses the whole corpus once per
+/// transform — fifteen sweeps over roughly thirteen hundred samples, minutes in a
+/// debug build — which is the wrong price to pay on every `cargo test`. The gate is
+/// [`test_dropping_every_optional_transform_changes_no_diagnostic`] below: that is the
 /// configuration `-O0` actually ships, and it holds strictly more than this one.
 /// Run this when the gate reddens and the question becomes *which* pass did it:
 ///
@@ -104,7 +116,7 @@ fn analysable_corpus(
 /// cargo test -p axle_sema --test transform_independence -- --ignored
 /// ```
 #[test]
-#[ignore = "attribution sweep: ~3½ min. The gate is the all-transforms-off test."]
+#[ignore = "attribution sweep over the whole corpus. The gate is the floor test."]
 fn test_no_single_transform_changes_a_diagnostic() {
     let meta = support::stdlib_metadata();
     let corpus = analysable_corpus(&meta);
@@ -132,23 +144,25 @@ fn test_no_single_transform_changes_a_diagnostic() {
     );
 }
 
-/// And disabling **all** of them at once must too. **This is the gate.**
+/// And dropping **every optional transform at once** must too. **This is the
+/// gate.**
 ///
 /// Not implied by the per-transform sweep, in either direction: two rewrites can
 /// each be individually invisible to the checks and jointly change what they see,
 /// and one can mask another's effect so that neither shows alone. This is the
-/// configuration `-O0` will be, so it is the one that has to hold — and it is
-/// cheap enough to hold on every run.
+/// exact configuration `-O0` compiles at — the set comes from `Transform::tier`
+/// rather than a list here, so this harness and the compiler cannot disagree
+/// about what the floor is — and it is cheap enough to hold on every run.
 #[test]
-fn test_disabling_every_transform_changes_no_diagnostic() {
+fn test_dropping_every_optional_transform_changes_no_diagnostic() {
     let meta = support::stdlib_metadata();
     let corpus = analysable_corpus(&meta);
-    let all: Vec<Transform> = Transform::ALL.to_vec();
+    let floor = optional_transforms();
     let mut differences = Vec::new();
 
     for (name, source, baseline) in &corpus {
-        let without = diagnostics_of(source, &meta, &all)
-            .expect("the sample reached sema with the full set, so it does with none");
+        let without = diagnostics_of(source, &meta, &floor)
+            .expect("the sample reached sema with the full set, so it does at the floor");
         if &without != baseline {
             differences.push(format!(
                 "  {name}:\n    with:    {baseline:?}\n    without: {without:?}"
@@ -160,6 +174,28 @@ fn test_disabling_every_transform_changes_no_diagnostic() {
         differences.is_empty(),
         "the transform floor accepts or rejects different programs than the full set:\n{}",
         differences.join("\n")
+    );
+}
+
+/// The floor must actually leave something out, and must not leave out
+/// everything.
+///
+/// Guards the gate above against the classification drifting to either extreme:
+/// "all mandatory" would make it compare the full set with itself and report OK
+/// forever, and "all optional" is a claim no evidence supports —
+/// `escape_promote` alone carries the destructor of a heap-resident owned local.
+#[test]
+fn test_the_floor_is_a_strict_middle() {
+    let optional = optional_transforms();
+    assert!(
+        !optional.is_empty(),
+        "every transform is classified mandatory, so the floor gate compares the \
+         full set against itself"
+    );
+    assert!(
+        optional.len() < Transform::ALL.len(),
+        "every transform is classified optional, which the behaviour differential \
+         contradicts"
     );
 }
 

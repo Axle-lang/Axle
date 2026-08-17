@@ -89,7 +89,7 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
@@ -116,7 +116,7 @@ pub fn compile_emit_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
     let sources = errors::SourceIndex::single(path, source);
     let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
     render(&prof);

@@ -14,6 +14,12 @@ use cli_args::{Cli, Commands};
 use colored::*;
 use std::path::{Path, PathBuf};
 
+/// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
+/// pipeline — where a default build has always sat. Named rather than spelled
+/// `1` at three sites, because it is also what decides whether the level tag is
+/// printed, and the two must agree.
+const DEFAULT_OPT_LEVEL: u8 = 1;
+
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
     new_workspace_command, profile_command, run_command,
@@ -109,18 +115,17 @@ fn main() {
             incremental,
         }) => {
             let emit: EmitKind = emit.into();
-            let effective_level = if opt_level > 0 {
-                opt_level
-            } else if optimize {
-                2
-            } else {
-                0
-            };
+            // An explicit `-O` always wins; the legacy `--optimize` only fills
+            // in a level the user did not name.
+            let effective_level = opt_level.unwrap_or(if optimize { 2 } else { DEFAULT_OPT_LEVEL });
             let opt = OptLevel::from_u8(effective_level);
-            let level_tag = if effective_level > 0 {
-                format!(" -O{}", effective_level).bright_green()
-            } else {
+            // Tagged only when the level is not the default, so an ordinary
+            // build reads as it always has and a departure from the default —
+            // in either direction, including the `-O0` floor — is called out.
+            let level_tag = if effective_level == DEFAULT_OPT_LEVEL {
                 "".normal()
+            } else {
+                format!(" -O{}", effective_level).bright_green()
             };
 
             let target_spec = match target.as_deref() {

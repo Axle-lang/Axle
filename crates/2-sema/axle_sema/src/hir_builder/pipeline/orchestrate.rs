@@ -97,11 +97,19 @@ impl<'a> SemaPipeline<'a> {
         // survive for signature-help; `for_lsp()` also disables
         // DCE / peephole / strength-reduce, which rewrite or remove
         // expressions the LSP span index relies on.
+        //
+        // `run_optional_transforms` is the level (`-O0` clears it), and it is
+        // read here rather than folded into `for_lsp` because the editor's
+        // exclusions are about keeping source shapes, not about optimisation
+        // budget: an LSP run at the floor wants both.
         let mut cfg = if ctx.inline_trivial {
-            PipelineConfig::for_opt_level(0)
+            PipelineConfig::for_optional(ctx.run_optional_transforms)
         } else {
             PipelineConfig::for_lsp()
         };
+        if !ctx.run_optional_transforms {
+            cfg.transforms = crate::hir_passes::pipeline::TransformsToggle::floor();
+        }
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.
         cfg.simd_capabilities = ctx.simd_capabilities;

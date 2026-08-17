@@ -54,8 +54,8 @@ fn main_body(ir: &str) -> String {
 /// caller releases it.
 #[test]
 fn param_retention_keeps_the_callers_release_for_a_reading_callee() {
-    let ir = emit_ir_raw(&workspace_root().join(NON_RETAINING), OptLevel::O0)
-        .expect("O0 emit for the reading callee");
+    let ir = emit_ir_raw(&workspace_root().join(NON_RETAINING), OptLevel::O1)
+        .expect("O1 emit for the reading callee");
     let body = main_body(&ir);
 
     assert!(
@@ -69,8 +69,8 @@ fn param_retention_keeps_the_callers_release_for_a_reading_callee() {
 /// caller must stand down — a release here dangles the field.
 #[test]
 fn param_retention_drops_the_callers_release_for_a_storing_callee() {
-    let ir = emit_ir_raw(&workspace_root().join(RETAINING), OptLevel::O0)
-        .expect("O0 emit for the storing callee");
+    let ir = emit_ir_raw(&workspace_root().join(RETAINING), OptLevel::O1)
+        .expect("O1 emit for the storing callee");
     let body = main_body(&ir);
 
     assert!(

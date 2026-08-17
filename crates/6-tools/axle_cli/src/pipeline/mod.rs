@@ -135,6 +135,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 pub(super) fn run_analysis_pipeline(
     source: &str,
     path: &str,
+    opt: OptLevel,
     prof: &axle_common::Profiler,
 ) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
@@ -167,7 +168,12 @@ pub(super) fn run_analysis_pipeline(
     // unreadable rather than silently degrading to an inline shim.
     // The profiler is threaded in so each sema pass / analysis reports
     // its own time + RSS (depth 1/2 under the `sema` total below).
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata()).with_profiler(prof);
+    // The level reaches sema here and nowhere else. Before this, sema ran the
+    // full transform set at every level because nothing told it otherwise — so
+    // `-O0` bought a smaller LLVM pipeline and not one fewer HIR rewrite.
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+        .with_profiler(prof)
+        .with_optional_transforms(opt.enables_hir_transforms());
     // Detect host SIMD capabilities so sema can reject
     // `@vectorize(width: N)` requests the target can't satisfy
     // (E0292). Cross-compilation via `--target` already routes
@@ -256,7 +262,9 @@ pub fn compile_workspace_emit(
         source_index.push(crate_ids[i], paths[i].as_str(), cs.source.as_str());
     }
 
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata()).with_profiler(&prof);
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+        .with_profiler(&prof)
+        .with_optional_transforms(opts.opt_level.enables_hir_transforms());
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     let hir = match prof.time("sema", 0, || {
         axle_sema::analyze_workspace(&crate_inputs, analyze_opts)
@@ -337,7 +345,12 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, &axle_common::Profiler::disabled())?;
+    let (_program, hir) = run_analysis_pipeline(
+        source,
+        path,
+        opts.opt_level,
+        &axle_common::Profiler::disabled(),
+    )?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
     let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
@@ -376,7 +389,7 @@ pub fn run_check_pipeline_with_opts(
     // `axle check --verbose` reports the front-end pass timings (lex /
     // parse / sema sub-passes); there's no codegen on this path.
     let prof = make_profiler(&opts);
-    let result = run_analysis_pipeline(source, path, &prof);
+    let result = run_analysis_pipeline(source, path, opts.opt_level, &prof);
     render(&prof);
     result.map(|_| ())
 }

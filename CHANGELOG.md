@@ -21,6 +21,37 @@ layout and the shorter round-trip — and `axle build --alloc-stats` is there to
 show what your program asks the allocator for, since none of the static tiers
 say how many times a site actually ran.
 
+### Breaking
+- **`-O0` now means *no optimisation*, and the default is `-O1`.** Until now
+  every level ran the same fifteen HIR rewrites and `-O` only chose the LLVM
+  pipeline behind them, so there was no way to compile a program without the
+  compiler's own optimisations — and therefore no way to answer "is one of them
+  responsible for this". The ladder is now:
+
+  | level | HIR rewrites | LLVM IR passes |
+  |---|---|---|
+  | `-O0` | only what correctness requires | none |
+  | `-O1` *(default)* | all | none |
+  | `-O2` / `-O3` | all | `-O2` / `-O3` |
+
+  **No build changes what it produces:** a plain `axle build` used to be `-O0`
+  and is now `-O1`, which runs exactly what it always ran. Scripts that pass
+  `-O0` explicitly and expect optimised output want `-O1`. The one capability
+  given up is LLVM's own `-O1` pipeline, which the numeric ladder spends on the
+  new floor; `-O2` is the first level with an LLVM pipeline.
+
+  `-O0` is a diagnostic instrument, not a fast-build mode: it compiles about
+  twice as fast, and the binary is slower.
+
+### Fixed
+- **A user `drop()` no longer depends on where the object was allocated.** An
+  owned class local that stayed on the heap — which is what happens with the
+  escape/stack promotion turned off — got neither its destructor call nor its
+  free, so `drop()` silently never ran and the object leaked. Reachable before
+  only through internal tooling; `-O0` would have made it reachable from the
+  command line, so the promotion is now required rather than optional while the
+  heap path is fixed.
+
 ### Added
 - **`axle build --alloc-stats` — what the program asked the allocator for.**
   Every memory decision the compiler makes is legible statically, and none of it

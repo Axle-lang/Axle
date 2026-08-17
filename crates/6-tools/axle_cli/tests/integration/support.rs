@@ -134,7 +134,22 @@ pub(crate) fn expected_error_code(source: &str) -> Option<String> {
 /// exe carries a PID + nonce suffix, so concurrent workers never collide
 /// and a stale orphan handle from a killed run never blocks the link.
 pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> ScratchExe {
-    use axle_cli::pipeline::compile_to_binary;
+    compile_sample_to_exe_at(name, source, source_path, OptLevel::default())
+}
+
+/// [`compile_sample_to_exe`] at a chosen level.
+///
+/// Separate entry point rather than an argument on the common one: the level is
+/// irrelevant to every caller but the floor-equivalence guard, and a positional
+/// `OptLevel` on the shared helper would be one more thing each of them has to
+/// get right.
+pub(crate) fn compile_sample_to_exe_at(
+    name: &str,
+    source: &str,
+    source_path: &str,
+    opt: OptLevel,
+) -> ScratchExe {
+    use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
     let stem = std::path::Path::new(name)
         .file_stem()
         .unwrap_or_default()
@@ -146,7 +161,9 @@ pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str)
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let exe_stem = format!("{}_{}_{}", stem, std::process::id(), nonce);
+    // The level joins the stem so the two builds of one sample never race for
+    // the same path when a caller compiles both.
+    let exe_stem = format!("{}_{:?}_{}_{}", stem, opt, std::process::id(), nonce);
     // `.exe` only matters on Windows; on Unix the executable carries
     // no extension.
     let exe_name = if cfg!(windows) {
@@ -156,13 +173,17 @@ pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str)
     };
     let exe = ScratchExe::new(out_dir.join(exe_name));
     let out_str = exe.path().to_string_lossy().to_string();
-    compile_to_binary(source, source_path, &out_str)
-        .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..PipelineOptions::default()
+    };
+    compile_to_binary_with_opts(source, source_path, &out_str, opts)
+        .unwrap_or_else(|_| panic!("compile_to_binary failed for {} at {:?}", name, opt));
     exe
 }
 
 /// Compile `sample` at `opt` to LLVM IR text and return it — the shared
-/// engine behind the O0-vs-O3 IR-text guards (`native_ir_inline`,
+/// engine behind the O1-vs-O3 IR-text guards (`native_ir_inline`,
 /// `thread_local_shared_rc`). Writes to a per-`(stem, opt, pid, nonce)`
 /// temp file so concurrent callers never collide, reads it back, and
 /// removes it.
@@ -174,7 +195,7 @@ pub(crate) fn emit_ir(sample: &Path, opt: OptLevel) -> Result<String, String> {
 /// [`emit_ir`] with the LLVM pipeline not yet run.
 ///
 /// Read this, not [`emit_ir`], when the property under test is what codegen
-/// *produced* rather than what survives optimisation. Even the `-O0` pipeline
+/// *produced* rather than what survives optimisation. Even the `-O1` pipeline
 /// runs `mem2reg` / `sroa` / `simplifycfg`, so an instruction emitted in the
 /// raw module can be folded away before [`emit_ir`] ever sees it — leaving a
 /// guard that passes over exactly the emission it was written to reject.
@@ -191,7 +212,7 @@ pub(crate) fn emit_ir_raw(sample: &Path, opt: OptLevel) -> Result<String, String
 /// runtime calls in the IR, where it is no longer distinguishable from the
 /// same calls emitted for a different array.
 pub(crate) fn emit_hir(sample: &Path) -> Result<String, String> {
-    emit_ir_kind(sample, OptLevel::O0, EmitKind::Hir)
+    emit_ir_kind(sample, OptLevel::O1, EmitKind::Hir)
 }
 
 fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {

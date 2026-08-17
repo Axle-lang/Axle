@@ -3,13 +3,33 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
-/// IR optimization level requested by the caller. `O0` skips every
-/// IR pass; `O1`..`O3` / `Os` / `Oz` invoke the LLVM `PassManager`
-/// pipeline assembled in `compiler::pipeline`.
+/// Optimisation level requested by the caller.
+///
+/// One number governs two independent pipelines, and the ladder is a monotone
+/// chain over both: each level runs everything the level below it ran.
+///
+/// | level | HIR transforms (sema) | LLVM IR passes |
+/// |---|---|---|
+/// | [`O0`](Self::O0) | none | none |
+/// | [`O1`](Self::O1) | all | none |
+/// | [`O2`](Self::O2) / [`O3`](Self::O3) | all | `-O2` / `-O3` |
+/// | [`Os`](Self::Os) / [`Oz`](Self::Oz) | all | size-tuned |
+///
+/// `O0` is the floor: it is the only level at which a HIR optimisation does not
+/// run, which is what makes it the answer to "is one of my optimisations doing
+/// this". `O1` is the default, and is where a build with no `-O` has always sat
+/// — the HIR transforms with no LLVM IR pipeline behind them.
+///
+/// The consequence to know: **LLVM's own `-O1` pipeline is not reachable.** The
+/// numeric ladder spends `1` on the HIR-only tier, because a floor that still
+/// ran fifteen rewrites would not be a floor, and nothing in the tree asks for
+/// LLVM `-O1` specifically. `-O2` is the first level with an LLVM IR pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptLevel {
-    #[default]
+    /// The floor: no HIR transform, no LLVM IR pass.
     O0,
+    /// Every HIR transform, no LLVM IR pass. The default.
+    #[default]
     O1,
     O2,
     O3,
@@ -37,8 +57,22 @@ impl OptLevel {
         }
     }
 
-    /// True when at least one IR optimization pass should run.
+    /// True when at least one LLVM IR optimization pass should run.
+    ///
+    /// False for [`O0`](Self::O0) *and* [`O1`](Self::O1): the two levels below
+    /// `-O2` differ in the HIR transforms they run, not in the IR pipeline
+    /// behind them.
     pub fn enables_passes(self) -> bool {
+        !matches!(self, Self::O0 | Self::O1)
+    }
+
+    /// True when sema should run its optional HIR transforms.
+    ///
+    /// The one predicate the whole floor rests on. False only at
+    /// [`O0`](Self::O0) — every other level runs the full set, since the
+    /// transforms are level-independent and the level's remaining resolution is
+    /// spent on the LLVM pipeline.
+    pub fn enables_hir_transforms(self) -> bool {
         !matches!(self, Self::O0)
     }
 
@@ -52,13 +86,14 @@ impl OptLevel {
 
     /// True when codegen should replace a loop-invariant runtime divisor's
     /// hardware `idiv` with a hoistable magic-multiply (see
-    /// `hir_codegen::ops::magic_div`). Gated to the speed levels: the
-    /// rewrite only pays off once LLVM's LICM lifts the magic-prep call out
-    /// of the loop (never at `-O0`, whose pipeline runs no LICM — there it
-    /// would be a per-iteration division-bearing call, a net loss), and the
-    /// extra code it emits is unwanted at the size levels (`-Os`/`-Oz`).
+    /// `hir_codegen::ops::magic_div`). Gated to the speed levels that run an
+    /// LLVM IR pipeline: the rewrite only pays off once LLVM's LICM lifts the
+    /// magic-prep call out of the loop, and a level with no IR pipeline runs no
+    /// LICM — there it would be a per-iteration division-bearing call, a net
+    /// loss. The extra code it emits is unwanted at the size levels
+    /// (`-Os`/`-Oz`).
     pub fn wants_runtime_div_magic(self) -> bool {
-        matches!(self, Self::O1 | Self::O2 | Self::O3)
+        matches!(self, Self::O2 | Self::O3)
     }
 
     /// Map to LLVM's `OptimizationLevel` for the target machine's
@@ -149,8 +184,12 @@ impl OptLevel {
             //
             // Anything stronger therefore belongs at `-O1`+, where no guard
             // reads the shape. The budget for `-O0` is spent.
-            Self::O0 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
-            Self::O1 => "default<O1>",
+            //
+            // `O1` shares the spec: the two levels below `-O2` differ in the HIR
+            // transforms sema runs, not in the IR pipeline behind them, and the
+            // guards above read this module at both. LLVM's own `default<O1>`
+            // is what the ladder gives up to buy the floor.
+            Self::O0 | Self::O1 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
             // LLVM's new-pass-manager exposes `default<Os>` /
@@ -194,15 +233,46 @@ mod opt_level_tests {
         assert_eq!(OptLevel::from_u8(255), OptLevel::O3);
     }
 
+    /// The LLVM IR pipeline starts at `-O2`: `O0` and `O1` differ in the HIR
+    /// transforms sema runs, not in the IR passes behind them.
     #[test]
-    fn enables_passes_is_off_only_at_o0() {
+    fn enables_passes_starts_at_o2() {
         assert!(!OptLevel::O0.enables_passes());
-        assert!(OptLevel::O1.enables_passes());
+        assert!(!OptLevel::O1.enables_passes());
         assert!(OptLevel::O2.enables_passes());
         assert!(OptLevel::O3.enables_passes());
         // Size-tuned levels still run the IR pipeline.
         assert!(OptLevel::Os.enables_passes());
         assert!(OptLevel::Oz.enables_passes());
+    }
+
+    /// The floor, and the whole point of the ladder: `O0` is the one level that
+    /// runs no HIR transform. Every other level runs the full set — they are
+    /// level-independent, so the remaining resolution buys LLVM passes.
+    #[test]
+    fn enables_hir_transforms_is_off_only_at_o0() {
+        assert!(!OptLevel::O0.enables_hir_transforms());
+        assert!(OptLevel::O1.enables_hir_transforms());
+        assert!(OptLevel::O2.enables_hir_transforms());
+        assert!(OptLevel::O3.enables_hir_transforms());
+        assert!(OptLevel::Os.enables_hir_transforms());
+        assert!(OptLevel::Oz.enables_hir_transforms());
+    }
+
+    /// The two tiers are independent axes, and the pair that proves it is
+    /// `O1`: HIR transforms on, LLVM IR pipeline off. A refactor that collapses
+    /// them back onto one predicate reddens here.
+    #[test]
+    fn o1_runs_hir_transforms_without_an_llvm_pipeline() {
+        assert!(OptLevel::O1.enables_hir_transforms());
+        assert!(!OptLevel::O1.enables_passes());
+    }
+
+    /// The default is the HIR-only tier, so a build with no `-O` runs exactly
+    /// what it has always run: every HIR transform, no LLVM IR pass.
+    #[test]
+    fn default_level_is_the_hir_only_tier() {
+        assert_eq!(OptLevel::default(), OptLevel::O1);
     }
 
     #[test]
@@ -222,12 +292,17 @@ mod opt_level_tests {
     /// `O0` runs the neutral canonicalization pipeline (not empty): the
     /// binding alloca/store traffic must be promoted even in a default
     /// build, so the backend never receives an all-in-memory profile.
+    ///
+    /// `O1` runs the same one. The `*_ir.rs` guards read this module to tell
+    /// "sema stamped it" from "LLVM found it anyway", and they read it at the
+    /// default level — so the default level's spec is the one that has to stay
+    /// too weak to find those facts on its own.
     #[test]
-    fn pass_pipeline_spec_o0_is_canonicalization() {
-        assert_eq!(
-            OptLevel::O0.pass_pipeline_spec(),
-            "always-inline,mem2reg,sroa,early-cse,simplifycfg"
-        );
+    fn pass_pipeline_spec_is_canonicalization_below_o2() {
+        let canonical = "always-inline,mem2reg,sroa,early-cse,simplifycfg";
+        assert_eq!(OptLevel::O0.pass_pipeline_spec(), canonical);
+        assert_eq!(OptLevel::O1.pass_pipeline_spec(), canonical);
+        assert_eq!(OptLevel::O2.pass_pipeline_spec(), "default<O2>");
     }
 
     /// `mergefunc` is force-enabled from `O2` upward (monomorphised

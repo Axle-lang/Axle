@@ -13,7 +13,7 @@
 //!   * that one call is still there — the fold removes the duplicate guard,
 //!     never the guard, so an out-of-range index still traps.
 //!
-//! Read at O0 so LLVM's own CSE cannot merge the duplicate guard behind the
+//! Read at O1 so LLVM's own CSE cannot merge the duplicate guard behind the
 //! pass's back and make an unfolded module look folded.
 
 use crate::support::{emit_ir, workspace_root};
@@ -31,7 +31,7 @@ fn oob_guards(ir: &str) -> usize {
 #[test]
 fn rmw_index_place_is_guarded_once() {
     let path = workspace_root().join(SAMPLE);
-    let ir = emit_ir(&path, OptLevel::O0).expect("O0 emit of the RMW sample");
+    let ir = emit_ir(&path, OptLevel::O1).expect("O1 emit of the RMW sample");
     let guards = oob_guards(&ir);
 
     // The sample holds exactly one indexed read-modify-write whose index
