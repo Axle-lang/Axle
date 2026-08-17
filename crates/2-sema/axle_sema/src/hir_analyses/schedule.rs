@@ -23,6 +23,7 @@
 //! replace.
 
 use super::*;
+use crate::hir_shared::facts::{self, FactSet};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
@@ -31,7 +32,7 @@ use axle_sema_kernel::pass::{
 
 /// The analyses table's row type: it derives onto the program, reports nothing,
 /// is gated by nothing, and declares no invalidation.
-type Row = PipelineEntry<HirProgram, (), (), ()>;
+type Row = PipelineEntry<HirProgram, (), (), FactSet>;
 
 /// One analysis row: its label, its intra-phase `requires`, the compute entry
 /// point, and the `analyses_run` bit it flips on completion.
@@ -62,7 +63,7 @@ macro_rules! analysis {
 /// A [`KernelError`] schedule variant when the authored table violates its own
 /// `requires` column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, KernelError> {
+pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), FactSet>, KernelError> {
     let rows: Vec<Row> = vec![
         // `may_throw` fixpoint: which user functions can propagate an
         // exception. Drives codegen's polling-skip optimisation.
@@ -93,7 +94,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, Kerne
         // after both. `arena_usage` is a *correctness* dependency (a function
         // whose `uses_arena` was not stamped would miss its arena-reset free
         // and be stamped `nofree` → LLVM hoists a load across the reset → UAF),
-        // so it is encoded in `requires` and enforced by `Schedule::try_new` in
+        // so it is encoded in `requires` and enforced by `Pipeline::try_new` in
         // every build profile, not left to the pinned-order test alone. No
         // `AnalysesRun` bit — it only ever *adds* a `nofree` to `purity`, so an
         // un-run pass leaves the strict body-local classification untouched
@@ -107,7 +108,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, Kerne
         // for a throw-free ctor, so if `may_throw` were not stamped first a
         // possibly-throwing ctor would wrongly skip the memset and leak garbage
         // into unwritten `Shared<T>` slots (unwind-path double-free). Encoded in
-        // `requires` so `Schedule::try_new` enforces it in every build profile,
+        // `requires` so `Pipeline::try_new` enforces it in every build profile,
         // not just the pinned-order test.
         analysis!(
             "ctor_init",
@@ -449,7 +450,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, Kerne
         // Runs after `range` (which fills the call-argument intervals it reads
         // via `nonneg_values`) and `address_taken` (the visibility witness it
         // relies on to prove all callers are visible direct calls). Both are
-        // named in `requires` so `Schedule::try_new` enforces the order in
+        // named in `requires` so `Pipeline::try_new` enforces the order in
         // every build profile. No `AnalysesRun` bit — it only ever *adds*
         // proven-non-negative operands to `nonneg_values`, so an un-run pass
         // keeps the signed form (correct, just unoptimised), like `range` /
@@ -517,10 +518,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, Kerne
             flips = hash_key_usage
         ),
     ];
-    // Nothing here destroys a fact, so the driver's invalidation hook has
-    // nothing to apply — every row is a `StampPass`, whose declared set is
-    // empty by construction.
-    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
+    // Every row is a `StampPass`, whose declared set is empty by construction, so
+    // the hook has nothing to apply today. It is wired all the same: the day one
+    // of the three rewriting rows here declares what it destroys, the driver is
+    // already the thing that applies it.
+    Pipeline::try_new(rows, Box::new(facts::apply))
 }
 
 /// The order-relevant face of every analyses row, for the whole-pipeline order

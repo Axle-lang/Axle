@@ -93,6 +93,41 @@ the schedule loop files, so "not observed" never masquerades as "changed
 nothing". Their order and its justification:
 [`../pipeline/overview.md`](../pipeline/overview.md).
 
+## The tier on a row answers a different question from `Transform::tier`
+
+A row's `PassTier` says what the row may do **at this position**; `Transform::tier`
+says whether the pass is **removable**. They coincide across the post-check half,
+where every row is optional and nothing verifies after it. They diverge across
+the pre-check half, and the divergence is a finding rather than a convenience.
+
+`const_fold`, `peephole` and `array_idioms` are removable — the two differential
+guards prove it, and `-O0` drops all three. Their *position* before the checks is
+not removable, because `drop_insertion` (mandatory, inside the check block)
+decides whether a local needs a `free` from the allocation shape, and
+`array_idioms` rewrites exactly that shape.
+
+Moving them past the checks was tried. `drop_insertion` then emits `free(%arr)`
+for a heap local while `alloc_routing` routes the same local to an
+`alloca [10 x i32]`, and the program frees a frame address
+(`arrays/memset_inclusive_range.axle`, exit 127; ledger §0.0.3).
+
+So those rows carry `PassTier::Lower` — the tier that says "may sit before a
+verifier" — while remaining `Optimise` in the vocabulary. What the pair records is
+a **missing recomputation**: a pass that rewrites the allocation shape must make
+the drop decision be redrawn, and nothing can do that yet. What exists instead is
+detection: the three rows that move a binding's storage declare
+`SemaFact::DropPlan`, `drop_insertion` publishes the fact through its row's
+`on_ran`, and the driver clears it. Run one of them after the producer and
+`HirProgram::assert_analyses_ran` names the fact in a debug build, instead of the
+program dying in one sample out of nine hundred and fifty.
+
+Clearing a fact **before** its producer costs nothing — the producer sets it when
+it runs — which is why the three pre-check rows declare it truthfully without
+reddening every build. That asymmetry is also why the direction of conservativity
+inverts against the kernel's `Changed`: nothing recomputes here, so over-declaring
+is a false report rather than a wasted recomputation. `hir_shared/facts.rs` states
+it at its `//!`.
+
 ## See also
 
 - [`../pipeline/overview.md`](../pipeline/overview.md) — full pipeline, including `upsert_idiom` and the other out-of-schedule transforms

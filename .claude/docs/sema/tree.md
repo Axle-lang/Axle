@@ -150,15 +150,31 @@ ride it: declared order, `requires` / `provides` / `forbids` validation, the two
 `PassTier` rules, gating on the context *and the sink so far*, per-row timing,
 `on_ran`, a `PassObserver`, driver-applied invalidation, and `run_to_fixpoint`.
 
-Two capabilities are wired but not yet claimed by any row. **Invalidation**: the
-domain is `()` today, so a rewriting row declares nothing and the driver's hook
-applies nothing — three rows of the analyses table rewrite the HIR
-(`realloc_idiom`, `fault_lower`, `trait_box_synth`) after twenty-four have
-stamped facts about the old shape, and their position in the order is still the
-only thing keeping a stale fact from being read. **Cross-phase edges**: the four
-tables are still four `Pipeline`s, so `alloc_routing` after the `uninit_alloc`
-transform, `trip_count` after `auto_vectorize` and `realloc_idiom` after
-`drop_insertion` remain prose in a row comment rather than `provides` edges.
+**Invalidation** is live, over one fact. `Inv` is
+`hir_shared::facts::FactSet`, and `SemaFact::DropPlan` carries what has actually
+gone stale: the scope-exit cleanups match the allocations they were chosen for.
+`drop_insertion` publishes it through its row's `on_ran`; the three rows that
+move where a binding's storage lives (`escape_promote`, `ctor_inline`,
+`array_idioms`) declare it destroyed; the driver applies. Run one of them after
+the producer and `assert_analyses_ran` names the fact instead of the program
+freeing a frame address (ledger §0.0.3).
+
+The domain grows one incident at a time, which is deliberate — the direction of
+conservativity inverts here. Applying an invalidation *clears*, it does not
+recompute, so over-declaring is not a wasted recomputation as it is in the
+kernel: it is a false report on a correct pipeline. `hir_shared/facts.rs` states
+that at its `//!`, and it is why `const_fold` — which can freeze a `malloc`
+count that `alloc_routing` then reads — is not declared yet: with
+`RewritePass` answering `Changed::Yes` unconditionally, the declaration would
+fire on every build.
+
+**Cross-phase edges** remain unexpressed: the four tables are still four
+`Pipeline`s, so `alloc_routing` after the `uninit_alloc` transform, `trip_count`
+after `auto_vectorize` and `realloc_idiom` after `drop_insertion` are prose in a
+row comment rather than `provides` edges. Their *order* is nonetheless checked as
+one sequence — `hir_builder::pipeline::whole_order` concatenates the four tables'
+`OrderSpec`s once per process, which is the scope at which the two tier rules
+mean anything.
 
 The tier is claimed only by the fifteen transforms (`Transform::tier`), where two
 differential guards hold it to its word. The 53 analyses rows are all `Lower`,
@@ -177,11 +193,16 @@ Two tiers, per [`analyses/decision-journal.md`](analyses/decision-journal.md):
   "ran / changed nothing / gated out". It sees only scheduled rows, so the
   eleven hand-placed steps are outside it.
 
-`AnalysesRun` carries 37 bits, asserted by `HirProgram::assert_analyses_ran` in
+`AnalysesRun` carries 38 bits, asserted by `HirProgram::assert_analyses_ran` in
 debug builds. Five are set by hand inside a pass body rather than through a
 schedule row's `flips =` hook: `ffi_string_ownership`, `returns_owned_string`
 (both outside any schedule), `accessor_shape`, `class_invariants`,
 `realloc_idiom`.
+
+The 38th, `drop_plan`, is not a "did it run" marker like the rest: it is the one
+fact a rewrite can *clear*. It reads false at the end of sema exactly when a row
+that declared `SemaFact::DropPlan` ran after `drop_insertion` drew the plan, and
+the assertion says so rather than leaving the program to free a frame address.
 
 ## What the level controls
 

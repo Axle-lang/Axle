@@ -16,30 +16,17 @@
 //!
 //! # The tier here answers a different question from `Transform::tier`
 //!
-//! A row's [`PassTier`] says what the row may do **at this position**;
-//! `Transform::tier` says whether the pass is **removable**. They coincide for
-//! the post-check half, where every row is optional and nothing verifies after
-//! it. They diverge for the pre-check half, and the divergence is a finding
-//! rather than a convenience:
-//!
-//! `const_fold`, `peephole` and `array_idioms` are removable — the two
-//! differential guards prove it, and `-O0` drops all three. But their *position*
-//! before the checks is not removable, because `drop_insertion` (mandatory,
-//! inside the check block) decides whether a local needs a `free` from the
-//! allocation shape, and `array_idioms` rewrites exactly that shape. Moving it
-//! after the checks was tried: `drop_insertion` then emits `free(%arr)` for a
-//! heap local while `alloc_routing` routes the same local to an
-//! `alloca [10 x i32]`, and the program frees a stack address
-//! (`arrays/memset_inclusive_range.axle`, exit 127).
-//!
-//! So these rows carry `PassTier::Lower` — the tier that says "may sit before a
-//! verifier" — while remaining `Optimise` in the vocabulary. What the pair is
-//! really recording is a **missing invalidation**: a pass that rewrites the
-//! allocation shape must make the drop decision be recomputed, and nothing can
-//! express that yet (ledger §0.0.3). Once it can, these rows move and the two
-//! answers converge.
+//! A row's [`PassTier`] says what it may do **at this position**;
+//! `Transform::tier` says whether the pass is **removable**. They coincide across
+//! the post-check half and diverge across the pre-check half, where three
+//! removable passes have a position that is not — `drop_insertion` reads the
+//! allocation shape they rewrite. Those three declare
+//! [`SemaFact::DropPlan`](crate::hir_shared::facts::SemaFact::DropPlan) so the
+//! divergence is enforced rather than remembered. Full account:
+//! `.claude/docs/sema/transforms/overview.md`, and ledger §0.0.3.
 
 use crate::hir_analyses::pass_watch;
+use crate::hir_shared::facts::{self, FactSet, SemaFact};
 use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
 use axle_common::{Profiler, SimdCapabilities};
@@ -70,17 +57,27 @@ pub(crate) struct XformInputs {
     pub(crate) const_propagate_let: bool,
 }
 
-type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, ()>;
+type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, FactSet>;
+
+/// The declaration of the three rows that move where a binding's storage lives.
+///
+/// Named once rather than spelled at each: they destroy the same fact for the
+/// same reason, and a reader comparing them should see one answer, not three
+/// that happen to match.
+fn drops_plan() -> FactSet {
+    FactSet::of(&[SemaFact::DropPlan])
+}
 
 /// One transform row with no ordering dependency: its label, the toggle
 /// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
     tier: PassTier,
+    destroys: FactSet,
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram),
 ) -> XformEntry {
-    xform_req(label, tier, &[], gate, run)
+    xform_req(label, tier, destroys, &[], gate, run)
 }
 
 /// A transform row that declares ordering `requires` — labels that must
@@ -91,6 +88,7 @@ fn xform(
 fn xform_req(
     label: &'static str,
     tier: PassTier,
+    destroys: FactSet,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram),
@@ -100,7 +98,7 @@ fn xform_req(
         tier,
         requires,
         gate,
-        Box::new(RewritePass::new(run, ())),
+        Box::new(RewritePass::new(run, destroys)),
     )
 }
 
@@ -109,11 +107,18 @@ fn xform_req(
 fn xform_input(
     label: &'static str,
     tier: PassTier,
+    destroys: FactSet,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram, &mut XformInputs) -> Changed,
 ) -> XformEntry {
-    with_pass(label, tier, requires, gate, Box::new(FnPass::new(run, ())))
+    with_pass(
+        label,
+        tier,
+        requires,
+        gate,
+        Box::new(FnPass::new(run, destroys)),
+    )
 }
 
 /// The shared row skeleton: no re-exported labels, no negative edge, no
@@ -123,7 +128,7 @@ fn with_pass(
     tier: PassTier,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, XformInputs, ()>>,
+    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, XformInputs, FactSet>>,
 ) -> XformEntry {
     PipelineEntry {
         label,
@@ -144,11 +149,12 @@ fn with_pass(
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
 fn pre_check_schedule(
-) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
         xform_input(
             "const_fold",
             PassTier::Lower,
+            FactSet::NONE,
             &[],
             |t, _| t.const_fold,
             |p, i| {
@@ -161,18 +167,21 @@ fn pre_check_schedule(
         xform(
             "peephole",
             PassTier::Lower,
+            FactSet::NONE,
             |t, _| t.peephole,
             peephole::run,
         ),
         xform(
             "abs_idiom",
             PassTier::Lower,
+            FactSet::NONE,
             |t, _| t.peephole,
             abs_idiom::run,
         ),
         xform(
             "array_idioms",
             PassTier::Lower,
+            drops_plan(),
             |t, _| t.peephole,
             array_idioms::run,
         ),
@@ -182,10 +191,17 @@ fn pre_check_schedule(
         // the arena cannot otherwise reach into the intra-function pattern
         // it already promotes. (The trivial-call inliner stays in the
         // post-check half; only ctor inlining must precede the checks.)
-        xform_req(
+        //
+        // No `requires`. It used to name `array_idioms`, and that edge was a
+        // position wearing a dependency's clothes — nothing here reads what
+        // `array_idioms` produced; it meant "runs after the canonicalisation
+        // passes", which the authored row order already says. The tier rules
+        // reported it while both rows briefly carried their removability
+        // verdict, and it is wrong under any tiering.
+        xform(
             "ctor_inline",
             PassTier::Lower,
-            &["array_idioms"],
+            drops_plan(),
             |t, _| t.ctor_inline,
             ctor_inline::run,
         ),
@@ -194,6 +210,7 @@ fn pre_check_schedule(
         xform_req(
             "escape_promote",
             PassTier::Lower,
+            drops_plan(),
             &["ctor_inline"],
             |t, _| t.escape_promote,
             escape::promote_stack_allocations,
@@ -208,11 +225,12 @@ fn pre_check_schedule(
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
 fn post_check_schedule(
-) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
         xform(
             "inline_trivial",
             PassTier::Optimise,
+            FactSet::NONE,
             |t, _| t.inline_trivial,
             inline_trivial::run,
         ),
@@ -220,6 +238,7 @@ fn post_check_schedule(
         xform_req(
             "self_tail_call",
             PassTier::Optimise,
+            FactSet::NONE,
             &["inline_trivial"],
             |t, _| t.self_tail_call,
             self_tail_call::run,
@@ -235,6 +254,7 @@ fn post_check_schedule(
         xform_input(
             "const_fold_cleanup",
             PassTier::Optimise,
+            FactSet::NONE,
             &["inline_trivial"],
             |t, _| t.const_fold,
             |p, i| {
@@ -245,6 +265,7 @@ fn post_check_schedule(
         xform_req(
             "peephole_cleanup",
             PassTier::Optimise,
+            FactSet::NONE,
             &["const_fold_cleanup"],
             |t, _| t.peephole,
             peephole::run,
@@ -257,6 +278,7 @@ fn post_check_schedule(
         xform_req(
             "safe_field_narrow",
             PassTier::Optimise,
+            FactSet::NONE,
             &["inline_trivial"],
             |t, _| t.safe_field_narrow,
             safe_field_narrow::run,
@@ -265,17 +287,26 @@ fn post_check_schedule(
         xform_req(
             "licm",
             PassTier::Optimise,
+            FactSet::NONE,
             &["peephole_cleanup"],
             |t, _| t.licm,
             licm::run,
         ),
         // Runs after `licm`.
-        xform_req("cse", PassTier::Optimise, &["licm"], |t, _| t.cse, cse::run),
+        xform_req(
+            "cse",
+            PassTier::Optimise,
+            FactSet::NONE,
+            &["licm"],
+            |t, _| t.cse,
+            cse::run,
+        ),
         // `cse`/`licm` both run before `dce` (a hoisted/CSE'd temp that ends
         // up single-use is then cleaned up).
         xform_req(
             "dce",
             PassTier::Optimise,
+            FactSet::NONE,
             &["licm", "cse"],
             |t, _| t.dce,
             dce::run,
@@ -284,6 +315,7 @@ fn post_check_schedule(
         xform_req(
             "uninit_alloc",
             PassTier::Optimise,
+            FactSet::NONE,
             &["dce"],
             |t, _| t.uninit_alloc,
             uninit_alloc::run,
@@ -292,6 +324,7 @@ fn post_check_schedule(
         xform_req(
             "monotonic_break",
             PassTier::Optimise,
+            FactSet::NONE,
             &["inline_trivial", "dce"],
             |t, _| t.monotonic_break,
             monotonic_break::run,
@@ -300,6 +333,7 @@ fn post_check_schedule(
         xform_input(
             "auto_vectorize",
             PassTier::Optimise,
+            FactSet::NONE,
             &["dce", "monotonic_break"],
             |t, _| t.auto_vectorize,
             |p, x| {
@@ -316,6 +350,7 @@ fn post_check_schedule(
         xform_req(
             "strength_reduce",
             PassTier::Optimise,
+            FactSet::NONE,
             &["auto_vectorize"],
             |t, _| t.strength_reduce,
             strength_reduce::run,
@@ -325,6 +360,7 @@ fn post_check_schedule(
         xform_req(
             "slot_class",
             PassTier::Optimise,
+            FactSet::NONE,
             &["self_tail_call", "auto_vectorize"],
             |t, _| t.slot_class,
             slot_class::run,
@@ -340,8 +376,8 @@ fn post_check_schedule(
 /// `requires` column.
 fn table(
     rows: Vec<XformEntry>,
-) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, ()>, KernelError> {
-    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
+) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
+    Pipeline::try_new(rows, Box::new(facts::apply))
 }
 
 /// Run the pre-check transform half in canonical order, gated by the

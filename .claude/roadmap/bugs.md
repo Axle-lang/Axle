@@ -35,10 +35,39 @@ précéder un vérificateur ») tout en restant `Optimise` dans le vocabulaire
 `//!` de `transforms_schedule.rs` ; elle disparaît quand une passe pourra
 déclarer qu'elle invalide la décision de drop.
 
-**Le vrai correctif** est l'invalidation : `Inv` vaut `()` aujourd'hui, donc
-aucune ligne ne déclare ce qu'elle détruit et le hook du driver n'applique rien.
-Le mécanisme existe (`ScheduledPass::invalidates` + `ApplyInvalidation`), il
-n'est pas encore branché sur un domaine de faits.
+**Correctif posé — détection, pas réparation.** `Inv` vaut désormais
+`hir_shared::facts::FactSet`, et le fait `SemaFact::DropPlan` porte précisément
+ce qui a ranci : « les nettoyages de fin de portée correspondent aux allocations
+pour lesquelles ils ont été choisis ». `drop_insertion` le publie via son
+`on_ran` ; les trois lignes qui déplacent le stockage d'un binding
+(`escape_promote`, `ctor_inline`, `array_idioms`) le déclarent détruit ; le
+driver applique. Le bit finit faux si l'une d'elles tourne après le producteur,
+et `assert_analyses_ran` le nomme.
+
+Vérifié en rejouant l'arrangement : `array_idioms` déplacé après les checks
+donne maintenant
+
+```
+the drop plan was invalidated after drop_insertion drew it and nothing
+recomputed it — a pass that rewrites where a binding's storage lives must
+run before the plan is drawn, not after
+```
+
+au lieu d'un `free` sur une adresse de pile. Le mécanisme ne **répare** pas : il
+efface le bit, personne ne relance la passe. Effacer avant le producteur ne coûte
+rien (il repose le bit), effacer après est le défaut — d'où le sens de la
+détection. Conséquence à connaître : la direction de conservativité s'inverse par
+rapport au `Changed` du kernel, sur-déclarer n'est plus gratuit mais devient un
+faux rapport. C'est écrit au `//!` de `hir_shared/facts.rs`.
+
+**Ce qui reste ouvert.** `const_fold` peut figer un compte de `malloc`
+(`malloc<T>(2*4)` → `8`), ce qu'`alloc_routing` lit pour choisir pile ou tas :
+même famille de danger, exposée par l'instance post-check que `inline_trivial`
+alimente. Elle n'est pas déclarée, parce que `RewritePass` répond toujours
+`Changed::Yes` — la déclaration viderait le bit à **chaque** compilation et
+rapporterait une péremption qui n'a pas eu lieu. La déclarer utilement demande
+que `const_fold` réponde un `Changed` précis (« ai-je plié à l'intérieur d'un
+compte d'allocation »), ce qui est le prochain incrément.
 
 Même famille que §0.0.4 : une passe obligatoire lit ce qu'une passe optionnelle
 a produit. Les deux ont été trouvées par le même garde,

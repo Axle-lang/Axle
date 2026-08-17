@@ -143,6 +143,15 @@ impl HirProgram {
             "analysis::intrinsic_lowering did not run"
         );
         assert!(r.hash_key_usage, "analysis::hash_key_usage did not run");
+        // Not "did not run" like its neighbours: `drop_insertion` is
+        // unconditional, so a false bit here means a later pass *cleared* it by
+        // rewriting where a binding's storage lives, and nothing redrew the
+        // plan. The cleanups on this program were chosen for allocations that no
+        // longer exist — a `free` on a frame address, not a missed refinement.
+        assert!(
+            r.drop_plan,
+            "the drop plan was invalidated after drop_insertion drew it and nothing recomputed it — a pass that rewrites where a binding's storage lives must run before the plan is drawn, not after"
+        );
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

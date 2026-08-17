@@ -13,11 +13,12 @@
 //! Order is authored, never inferred: `requires`
 //! (refcount-balance after ownership, drop-insertion before exception
 //! propagation, return-widening after return-type) feeds
-//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new) —
+//! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) —
 //! which rejects a violated order in every build profile — and never a
 //! re-sort, so the intermediate HIR the downstream checks observe stays
 //! byte-identical.
 
+use crate::hir_shared::facts::{self, FactSet};
 use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
@@ -34,7 +35,7 @@ pub(super) struct CheckFlags {
     pub(super) is_stdlib_module: bool,
 }
 
-type CheckEntry = PipelineEntry<HirProgram, Vec<SemanticError>, CheckFlags, ()>;
+type CheckEntry = PipelineEntry<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>;
 
 /// A read-only check row: it reads the program and pushes `E0xxx`.
 ///
@@ -65,7 +66,7 @@ fn transform(
         label,
         PassTier::Lower,
         requires,
-        Box::new(RewritePass::new(run, ())),
+        Box::new(RewritePass::new(run, FactSet::NONE)),
     )
 }
 
@@ -75,7 +76,7 @@ fn row(
     label: &'static str,
     tier: PassTier,
     requires: &'static [&'static str],
-    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, ()>>,
+    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, FactSet>>,
 ) -> CheckEntry {
     PipelineEntry {
         label,
@@ -103,8 +104,8 @@ fn gate_main_present(flags: &CheckFlags, _errors: &Vec<SemanticError>) -> bool {
 /// A [`KernelError`] schedule variant when the authored table violates its own
 /// `requires` column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn blocking_checks() -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, ()>, KernelError>
-{
+fn blocking_checks(
+) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
         check("ownership", &[], checks::ownership::check),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
@@ -138,18 +139,28 @@ fn blocking_checks() -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFla
         // Mutating transform: drop insertion — the one transform that also
         // pushes errors, which is why it is the one row spelled out rather than
         // built by a helper: its body reaches the sink.
-        row(
-            "drop_insertion",
-            PassTier::Lower,
-            &["field_reclaim"],
-            Box::new(FnPass::new(
-                |p: &mut HirProgram, e: &mut Vec<SemanticError>| {
-                    transforms::drop_insertion::run(p, e);
-                    Changed::Yes
-                },
-                (),
-            )),
-        ),
+        CheckEntry {
+            // The drop plan is available from here on. Published by the row
+            // rather than by a statement after the call, so it cannot be the one
+            // publication somebody forgets — and cleared by any later row that
+            // says it moves a binding's storage, which is what makes the bit a
+            // fact rather than a "did it run" marker.
+            on_ran: |p: &mut HirProgram| p.analyses_run.drop_plan = true,
+            ..row(
+                "drop_insertion",
+                PassTier::Lower,
+                &["field_reclaim"],
+                Box::new(FnPass::new(
+                    |p: &mut HirProgram, e: &mut Vec<SemanticError>| {
+                        transforms::drop_insertion::run(p, e);
+                        Changed::Yes
+                    },
+                    // It *produces* the plan; a producer destroys nothing by
+                    // producing.
+                    FactSet::NONE,
+                )),
+            )
+        },
         // `exception_check` must observe the cleanups drop insertion
         // synthesised: a generated dtor can throw, and its inserted
         // drop/cleanup edges must be present before exception
@@ -189,9 +200,7 @@ fn blocking_checks() -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFla
             ..check("main_present", &[], checks::main_present::check)
         },
     ];
-    // No row here declares an invalidation yet, so the driver's hook has nothing
-    // to apply.
-    Pipeline::try_new(rows, Box::new(|_program, ()| {}))
+    Pipeline::try_new(rows, Box::new(facts::apply))
 }
 
 /// Execute the blocking sequence in declared order, skipping the

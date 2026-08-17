@@ -59,4 +59,16 @@ pub struct AnalysesRun {
     /// every hash runs against a key of zero (HashDoS-exposed), with no
     /// diagnostic anywhere.
     pub hash_key_usage: bool,
+    /// The scope-exit cleanups on the program are the ones the current
+    /// allocations call for.
+    ///
+    /// Unlike its neighbours this bit is not only *set* by the pass that derives
+    /// it (`hir_passes::drop_insertion`) — it is **cleared** by any later pass
+    /// that rewrites where a binding's storage lives, because the cleanup shape
+    /// was chosen from the binding's type and its originating allocation. A pass
+    /// that moves an allocation from the heap to the frame after the plan was
+    /// drawn leaves a `free` aimed at a stack address, which is a crash rather
+    /// than a lost optimisation; the bit going false at the end of sema is that
+    /// arrangement, named.
+    pub drop_plan: bool,
 }
