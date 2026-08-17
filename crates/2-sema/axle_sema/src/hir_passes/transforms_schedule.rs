@@ -13,6 +13,31 @@
 //! surface consume patterns the original `Call` never exposed). Order
 //! within each half is authored as the row order — the kernel never
 //! re-sorts.
+//!
+//! # The tier here answers a different question from `Transform::tier`
+//!
+//! A row's [`PassTier`] says what the row may do **at this position**;
+//! `Transform::tier` says whether the pass is **removable**. They coincide for
+//! the post-check half, where every row is optional and nothing verifies after
+//! it. They diverge for the pre-check half, and the divergence is a finding
+//! rather than a convenience:
+//!
+//! `const_fold`, `peephole` and `array_idioms` are removable — the two
+//! differential guards prove it, and `-O0` drops all three. But their *position*
+//! before the checks is not removable, because `drop_insertion` (mandatory,
+//! inside the check block) decides whether a local needs a `free` from the
+//! allocation shape, and `array_idioms` rewrites exactly that shape. Moving it
+//! after the checks was tried: `drop_insertion` then emits `free(%arr)` for a
+//! heap local while `alloc_routing` routes the same local to an
+//! `alloca [10 x i32]`, and the program frees a stack address
+//! (`arrays/memset_inclusive_range.axle`, exit 127).
+//!
+//! So these rows carry `PassTier::Lower` — the tier that says "may sit before a
+//! verifier" — while remaining `Optimise` in the vocabulary. What the pair is
+//! really recording is a **missing invalidation**: a pass that rewrites the
+//! allocation shape must make the drop decision be recomputed, and nothing can
+//! express that yet (ledger §0.0.3). Once it can, these rows move and the two
+//! answers converge.
 
 use crate::hir_analyses::pass_watch;
 use crate::hir_shared::schedule_report::report_schedule_error;
@@ -21,7 +46,7 @@ use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
-    no_hook, Changed, FnPass, PassTier, Pipeline, PipelineEntry, RewritePass,
+    no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
 };
 
 use super::pipeline::{PipelineConfig, TransformsToggle};
@@ -51,10 +76,11 @@ type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, ()>;
 /// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
+    tier: PassTier,
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram),
 ) -> XformEntry {
-    xform_req(label, &[], gate, run)
+    xform_req(label, tier, &[], gate, run)
 }
 
 /// A transform row that declares ordering `requires` — labels that must
@@ -64,35 +90,44 @@ fn xform(
 /// every build profile, instead of only reddening the pinned-label test.
 fn xform_req(
     label: &'static str,
+    tier: PassTier,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram),
 ) -> XformEntry {
-    with_pass(label, requires, gate, Box::new(RewritePass::new(run, ())))
+    with_pass(
+        label,
+        tier,
+        requires,
+        gate,
+        Box::new(RewritePass::new(run, ())),
+    )
 }
 
 /// A transform row whose body needs the target facts in [`XformInputs`], so it
 /// reads the sink and cannot be a plain [`RewritePass`]. Three rows do.
 fn xform_input(
     label: &'static str,
+    tier: PassTier,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     run: fn(&mut HirProgram, &mut XformInputs) -> Changed,
 ) -> XformEntry {
-    with_pass(label, requires, gate, Box::new(FnPass::new(run, ())))
+    with_pass(label, tier, requires, gate, Box::new(FnPass::new(run, ())))
 }
 
 /// The shared row skeleton: no re-exported labels, no negative edge, no
 /// post-run hook.
 fn with_pass(
     label: &'static str,
+    tier: PassTier,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
     pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, XformInputs, ()>>,
 ) -> XformEntry {
     PipelineEntry {
         label,
-        tier: PassTier::Lower,
+        tier,
         requires,
         provides: &[],
         forbids: &[],
@@ -113,6 +148,7 @@ fn pre_check_schedule(
     table(vec![
         xform_input(
             "const_fold",
+            PassTier::Lower,
             &[],
             |t, _| t.const_fold,
             |p, i| {
@@ -122,9 +158,24 @@ fn pre_check_schedule(
         ),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
-        xform("peephole", |t, _| t.peephole, peephole::run),
-        xform("abs_idiom", |t, _| t.peephole, abs_idiom::run),
-        xform("array_idioms", |t, _| t.peephole, array_idioms::run),
+        xform(
+            "peephole",
+            PassTier::Lower,
+            |t, _| t.peephole,
+            peephole::run,
+        ),
+        xform(
+            "abs_idiom",
+            PassTier::Lower,
+            |t, _| t.peephole,
+            abs_idiom::run,
+        ),
+        xform(
+            "array_idioms",
+            PassTier::Lower,
+            |t, _| t.peephole,
+            array_idioms::run,
+        ),
         // Ctor inlining runs before `escape_promote`: the spliced
         // `p.field = new Child(...)` stores (local receiver) are what the
         // stack / arena promotion must see, turning an owned-object graph
@@ -133,6 +184,7 @@ fn pre_check_schedule(
         // post-check half; only ctor inlining must precede the checks.)
         xform_req(
             "ctor_inline",
+            PassTier::Lower,
             &["array_idioms"],
             |t, _| t.ctor_inline,
             ctor_inline::run,
@@ -141,6 +193,7 @@ fn pre_check_schedule(
         // substituted bodies don't bypass the ownership / flow checks.
         xform_req(
             "escape_promote",
+            PassTier::Lower,
             &["ctor_inline"],
             |t, _| t.escape_promote,
             escape::promote_stack_allocations,
@@ -159,12 +212,14 @@ fn post_check_schedule(
     table(vec![
         xform(
             "inline_trivial",
+            PassTier::Optimise,
             |t, _| t.inline_trivial,
             inline_trivial::run,
         ),
         // Runs after `inline_trivial` (sees the post-inline shape).
         xform_req(
             "self_tail_call",
+            PassTier::Optimise,
             &["inline_trivial"],
             |t, _| t.self_tail_call,
             self_tail_call::run,
@@ -179,6 +234,7 @@ fn post_check_schedule(
         // instcombine to catch them, so they reach the emitted IR.
         xform_input(
             "const_fold_cleanup",
+            PassTier::Optimise,
             &["inline_trivial"],
             |t, _| t.const_fold,
             |p, i| {
@@ -188,6 +244,7 @@ fn post_check_schedule(
         ),
         xform_req(
             "peephole_cleanup",
+            PassTier::Optimise,
             &["const_fold_cleanup"],
             |t, _| t.peephole,
             peephole::run,
@@ -199,20 +256,34 @@ fn post_check_schedule(
         // an access node's kind, leaving types and control flow untouched.
         xform_req(
             "safe_field_narrow",
+            PassTier::Optimise,
             &["inline_trivial"],
             |t, _| t.safe_field_narrow,
             safe_field_narrow::run,
         ),
         // Runs after the cleanup so it hoists the canonical shape.
-        xform_req("licm", &["peephole_cleanup"], |t, _| t.licm, licm::run),
+        xform_req(
+            "licm",
+            PassTier::Optimise,
+            &["peephole_cleanup"],
+            |t, _| t.licm,
+            licm::run,
+        ),
         // Runs after `licm`.
-        xform_req("cse", &["licm"], |t, _| t.cse, cse::run),
+        xform_req("cse", PassTier::Optimise, &["licm"], |t, _| t.cse, cse::run),
         // `cse`/`licm` both run before `dce` (a hoisted/CSE'd temp that ends
         // up single-use is then cleaned up).
-        xform_req("dce", &["licm", "cse"], |t, _| t.dce, dce::run),
+        xform_req(
+            "dce",
+            PassTier::Optimise,
+            &["licm", "cse"],
+            |t, _| t.dce,
+            dce::run,
+        ),
         // Runs after DCE (so an about-to-be-deleted bind isn't rewritten).
         xform_req(
             "uninit_alloc",
+            PassTier::Optimise,
             &["dce"],
             |t, _| t.uninit_alloc,
             uninit_alloc::run,
@@ -220,6 +291,7 @@ fn post_check_schedule(
         // Runs after `inline_trivial` / `dce` (predicate not folded out).
         xform_req(
             "monotonic_break",
+            PassTier::Optimise,
             &["inline_trivial", "dce"],
             |t, _| t.monotonic_break,
             monotonic_break::run,
@@ -227,6 +299,7 @@ fn post_check_schedule(
         // Runs after the restructuring passes (sees final loop shapes).
         xform_input(
             "auto_vectorize",
+            PassTier::Optimise,
             &["dce", "monotonic_break"],
             |t, _| t.auto_vectorize,
             |p, x| {
@@ -242,6 +315,7 @@ fn post_check_schedule(
         // emitted are skipped by `strength_reduce`'s `I8..I64` type gate.
         xform_req(
             "strength_reduce",
+            PassTier::Optimise,
             &["auto_vectorize"],
             |t, _| t.strength_reduce,
             strength_reduce::run,
@@ -250,6 +324,7 @@ fn post_check_schedule(
         // keeps their reassigned induction/shadow locals as `Alloca`.
         xform_req(
             "slot_class",
+            PassTier::Optimise,
             &["self_tail_call", "auto_vectorize"],
             |t, _| t.slot_class,
             slot_class::run,
@@ -314,6 +389,23 @@ pub(crate) fn run_post_check(
         }
         Err(e) => report_schedule_error(errors, &e),
     }
+}
+
+/// The order-relevant face of the pre-check rows, for the whole-pipeline order
+/// check in `hir_builder::pipeline::whole_order`.
+///
+/// # Errors
+/// Whatever [`pre_check_schedule`] refuses.
+pub(crate) fn pre_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
+    Ok(pre_check_schedule()?.order_specs().collect())
+}
+
+/// The order-relevant face of the post-check rows.
+///
+/// # Errors
+/// Whatever [`post_check_schedule`] refuses.
+pub(crate) fn post_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
+    Ok(post_check_schedule()?.order_specs().collect())
 }
 
 #[cfg(test)]

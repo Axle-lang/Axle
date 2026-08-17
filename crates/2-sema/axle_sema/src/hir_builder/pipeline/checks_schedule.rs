@@ -24,7 +24,8 @@ use axle_common::Profiler;
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
-    always, no_hook, Changed, FnPass, PassTier, Pipeline, PipelineEntry, RewritePass, VerifyPass,
+    always, no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
+    VerifyPass,
 };
 
 /// Run-time flags that gate conditional steps.
@@ -45,7 +46,12 @@ fn check(
     requires: &'static [&'static str],
     run: fn(&HirProgram, &mut Vec<SemanticError>),
 ) -> CheckEntry {
-    row(label, requires, Box::new(VerifyPass::new(run)))
+    row(
+        label,
+        PassTier::Verify,
+        requires,
+        Box::new(VerifyPass::new(run)),
+    )
 }
 
 /// A mutating-transform row interleaved among the checks: it rewrites the HIR
@@ -55,19 +61,25 @@ fn transform(
     requires: &'static [&'static str],
     run: fn(&mut HirProgram),
 ) -> CheckEntry {
-    row(label, requires, Box::new(RewritePass::new(run, ())))
+    row(
+        label,
+        PassTier::Lower,
+        requires,
+        Box::new(RewritePass::new(run, ())),
+    )
 }
 
 /// The shared row skeleton: unconditional gate, no re-exported labels, no
 /// negative edge, no post-run hook.
 fn row(
     label: &'static str,
+    tier: PassTier,
     requires: &'static [&'static str],
     pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, ()>>,
 ) -> CheckEntry {
     PipelineEntry {
         label,
-        tier: PassTier::Lower,
+        tier,
         requires,
         provides: &[],
         forbids: &[],
@@ -128,6 +140,7 @@ fn blocking_checks() -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFla
         // built by a helper: its body reaches the sink.
         row(
             "drop_insertion",
+            PassTier::Lower,
             &["field_reclaim"],
             Box::new(FnPass::new(
                 |p: &mut HirProgram, e: &mut Vec<SemanticError>| {
@@ -197,6 +210,15 @@ pub(super) fn run_blocking_checks(
         }
         Err(e) => report_schedule_error(errors, &e),
     }
+}
+
+/// The order-relevant face of every blocking-check row, for the whole-pipeline
+/// order check in [`super`].
+///
+/// # Errors
+/// Whatever [`blocking_checks`] refuses.
+pub(super) fn order_specs() -> Result<Vec<OrderSpec>, KernelError> {
+    Ok(blocking_checks()?.order_specs().collect())
 }
 
 #[cfg(test)]

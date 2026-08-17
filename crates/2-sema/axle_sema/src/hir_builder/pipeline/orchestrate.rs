@@ -156,6 +156,12 @@ impl<'a> SemaPipeline<'a> {
     /// lower to LLVM.
     pub(crate) fn run_recovering(mut self) -> (HirProgram, Vec<SemanticError>) {
         let prof = self.prof;
+        // Before any table runs: is the order they will run in well-formed when
+        // read as one sequence? Each table validates itself at construction, and
+        // that says nothing about the two tier rules, which are global — "no
+        // optional pass before a verifier" is vacuous inside a table holding no
+        // verifier. Computed once per process (`whole_order::verdict`).
+        super::whole_order::report_if_invalid(&mut self.errors);
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
         self.errors = self.ctx.take_errors();

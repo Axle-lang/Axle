@@ -25,7 +25,9 @@
 use super::*;
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
-use axle_sema_kernel::pass::{always, no_hook, PassTier, Pipeline, PipelineEntry, StampPass};
+use axle_sema_kernel::pass::{
+    always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, StampPass,
+};
 
 /// The analyses table's row type: it derives onto the program, reports nothing,
 /// is gated by nothing, and declares no invalidation.
@@ -519,6 +521,15 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), (), ()>, Kerne
     // nothing to apply — every row is a `StampPass`, whose declared set is
     // empty by construction.
     Pipeline::try_new(rows, Box::new(|_program, ()| {}))
+}
+
+/// The order-relevant face of every analyses row, for the whole-pipeline order
+/// check in [`crate::hir_builder::pipeline`].
+///
+/// # Errors
+/// Whatever [`analyses_table`] refuses.
+pub(crate) fn order_specs() -> Result<Vec<OrderSpec>, KernelError> {
+    Ok(analyses_table()?.order_specs().collect())
 }
 
 #[cfg(test)]

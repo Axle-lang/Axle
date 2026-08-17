@@ -9,6 +9,41 @@
 
 ---
 
+### 0.0.3. Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile 🔴
+
+`drop_insertion` décide si un local a besoin d'un `free` **à partir de la forme
+d'allocation**. Toute passe qui réécrit cette forme après lui met les deux en
+désaccord, et rien ne le recalcule : c'est le trou d'invalidation, nu.
+
+Reproduit en déplaçant `array_idioms` du pré-check vers l'après-check, sur
+`tests/samples/compile_pass/arrays/memset_inclusive_range.axle` (sortie 127) :
+
+```llvm
+%arr = alloca [10 x i32], align 4          ; alloc_routing → pile
+call void @llvm.memset...(ptr %arr, i8 0, i64 40, i1 false)
+call void @free(ptr %arr)                  ; drop_insertion → tas
+```
+
+Le memset est correct (40 octets, les 10 éléments). C'est le `free` sur une
+adresse de pile qui tue le programme.
+
+**Ce que ça révèle sur le modèle de tiers.** La position de ces passes est
+obligatoire alors que les passes elles-mêmes sont supprimables — deux questions
+que `PassTier` confondait. Les lignes du pré-check portent donc `Lower` (« peut
+précéder un vérificateur ») tout en restant `Optimise` dans le vocabulaire
+(`Transform::tier`), et `-O0` les coupe toutes. La divergence est documentée au
+`//!` de `transforms_schedule.rs` ; elle disparaît quand une passe pourra
+déclarer qu'elle invalide la décision de drop.
+
+**Le vrai correctif** est l'invalidation : `Inv` vaut `()` aujourd'hui, donc
+aucune ligne ne déclare ce qu'elle détruit et le hook du driver n'applique rien.
+Le mécanisme existe (`ScheduledPass::invalidates` + `ApplyInvalidation`), il
+n'est pas encore branché sur un domaine de faits.
+
+Même famille que §0.0.4 : une passe obligatoire lit ce qu'une passe optionnelle
+a produit. Les deux ont été trouvées par le même garde,
+`opt_floor_equivalence`.
+
 ### 0.0.4. `drop_insertion` n'émet rien pour un local de classe resté sur le tas 🔴
 
 Un `let g : Guard = new Guard(...)` dont l'allocation **n'a pas** été promue sur

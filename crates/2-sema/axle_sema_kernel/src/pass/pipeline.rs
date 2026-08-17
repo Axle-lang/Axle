@@ -97,7 +97,7 @@ pub struct PipelineEntry<U, S, C, Inv> {
 
 impl<U, S, C, Inv> PipelineEntry<U, S, C, Inv> {
     /// The order-relevant face of this entry, for validation.
-    fn order_spec(&self) -> OrderSpec {
+    pub(crate) fn order_spec(&self) -> OrderSpec {
         OrderSpec {
             label: self.label,
             tier: self.tier,
@@ -177,6 +177,19 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
     /// that pins the sequence against an accidental reordering.
     pub fn labels(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.entries.iter().map(|e| e.label)
+    }
+
+    /// The order-relevant face of every entry, in run order.
+    ///
+    /// [`Self::try_new`] validates one table. A caller whose pipeline is several
+    /// tables driven in sequence has a second question this answers: is the
+    /// *concatenation* well-ordered? The tier rules in particular are global —
+    /// "no optional pass before a verifier" says nothing useful inside a table
+    /// that holds no verifier — so a per-table check cannot see the violation
+    /// that matters. Feed these specs, in execution order, to
+    /// [`check_order`](super::order::check_order).
+    pub fn order_specs(&self) -> impl Iterator<Item = OrderSpec> + '_ {
+        self.entries.iter().map(PipelineEntry::order_spec)
     }
 
     /// Run every gated-in pass once, in declared order, invalidating after

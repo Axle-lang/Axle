@@ -82,7 +82,10 @@ pub mod trip_count;
 pub mod zero_init;
 
 mod return_summary;
-mod schedule;
+/// The analyses table. `pub(crate)` so the whole-pipeline order check in
+/// `hir_builder::pipeline::whole_order` can read this phase's `OrderSpec`s — the
+/// tier rules are global, and a per-table check cannot see them.
+pub(crate) mod schedule;
 
 use crate::SemanticError;
 use axle_common::Profiler;
