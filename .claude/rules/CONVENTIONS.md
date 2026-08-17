@@ -679,7 +679,16 @@ behind a single seam (`net/async_io_sys.rs`, `io_poller`'s
 `add_raw` / `modify_raw` / `delete_raw` raw-handle trio, …) and a
 unix-only import outside it must fail the gate, not break the other
 platform silently),
-`check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
+`check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
+`hir_builder/pipeline/`'s driver rather than as a row of a pass table is
+rejected. A row declares its tier, its `requires` / `forbids` edges and its
+gate, is timed, and is seen by the decision journal's observer; a statement in
+the driver declares nothing, and `Pipeline::try_new` has nothing to validate
+about its position — its ordering constraint survives only as prose in the
+comment above it. The ten that predate the tables are listed in the gate with a
+reason each; the list exists so an eleventh cannot arrive the way they did,
+which was silently. The table files themselves are deliberately not scanned:
+naming a pass is what a row *is*), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
 `axle_codegen_kernel` — are language-agnostic mechanism; they depend
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
 no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the

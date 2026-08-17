@@ -122,6 +122,16 @@ expect_gate pass check_hir_read_is_confined.sh \
     "${FIXTURES}/hir_read_is_confined/good" \
     "read/, the addressing layer, and doc comments naming .hir are accepted"
 
+# check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
+# pass is rejected while the ten that predate the tables are not. Both fixtures
+# are needed to pin that: the bad one adds a twelfth pass beside a listed
+# exception (so a gate that merely counted, or that allowlisted by file, would
+# pass it), and the good one includes a *table* file naming an unlisted pass —
+# because a table naming passes is the thing this gate wants more of, and a gate
+# that scanned the tables would reject the mechanism it is defending.
+expect_gate fail check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/bad"     "a new pass invoked from the driver is rejected"
+expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/good"     "listed exceptions, table drivers and rows inside a table file are accepted"
+
 # check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
 # `$1` is the repo root, as it is for every gate here, and the scan path is
 # appended. A version taking `$1` as the scan directory behaves identically
