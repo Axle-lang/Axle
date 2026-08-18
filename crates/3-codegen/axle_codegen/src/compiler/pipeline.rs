@@ -87,6 +87,23 @@ impl Compiler {
         // Kept out of `extra_bitcodes` because those blobs are merged verbatim,
         // whereas these are also defined in the linked staticlib.
         self.import_native_ir(&module, context)?;
+        // After **every** body has been folded in — the merged bitcodes above
+        // and the native leaves just imported — so no later fold reintroduces a
+        // reference the rename never saw. Placed before this, it missed the
+        // leaves' own allocator calls, and `axle_string_free` (an inlined leaf)
+        // released three million buffers the tally reported as thirty.
+        //
+        // Still before the pass pipeline, so the redirected declarations keep
+        // carrying the `allockind` / `alloc-family` attributes LLVM reasons
+        // about allocators through.
+        if self.alloc_stats() {
+            // Propagated, not counted: a table entry the module refuses leaves a
+            // half-instrumented binary that looks exactly like a whole one and
+            // reports fewer allocations than were made. A build that cannot
+            // measure what it was asked to measure must fail, not shrug.
+            axle_codegen_kernel::redirect::redirect_allocators(&module)
+                .map_err(|e| vec![CodegenError::from(e)])?;
+        }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop
         // pre-monomorphised stdlib bodies the user never references.

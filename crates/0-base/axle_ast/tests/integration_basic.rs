@@ -11,6 +11,7 @@ fn test_create_simple_program() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
@@ -85,6 +86,7 @@ fn test_create_function_with_parameters() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
@@ -116,6 +118,8 @@ fn test_create_class_with_members() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
+        annotations: Vec::new(),
     };
 
     assert_eq!(class.name, "Point");
@@ -154,6 +158,7 @@ fn test_create_struct() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
 
     assert_eq!(strct.fields.len(), 2);

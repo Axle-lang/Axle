@@ -45,7 +45,7 @@ while.exit:
 
 ## `for-of-range`
 
-Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
+Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
 
 ## Value-position `if` / ternary / `??`
 
@@ -86,7 +86,7 @@ Supported patterns:
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered
 `match` needs no `_` arm. Tuple patterns and string / float literal
 patterns are unsupported (open work tracked in
-[`.claude/roadmap/README.md`](../../../roadmap/README.md)).
+[`../../../roadmap/README.md`](../../../roadmap/README.md)).
 
 ## `break` / `continue` / `return`
 
@@ -136,5 +136,5 @@ rest:
 ## See also
 
 - [`loops.md`](loops.md) — loop lowering detail
-- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — `loop_unroll` heuristics + `LoopUnrollDirective` stamp
+- [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` heuristics + `LoopUnrollDirective` stamp
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — stmt dispatcher

@@ -1,0 +1,235 @@
+# Dispatch routing tables — `HirStmtKind` and `HirExprKind`
+
+The two dispatchers are pure `match` routers. Each emits **no IR** itself, only
+routes each HIR variant to a focused lowerer in a sibling module.
+
+## `stmt::dispatcher` — statement routing
+
+`hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind` in `lower(cg, stmt)`.
+
+Two entry points:
+
+- `lower_block(cg, block)` — walks `block.stmts` in source order, dispatching
+  each through `lower`; stops early when the current block is terminated (dead
+  code), then evaluates `block.result` (the trailing expression, invariant I11)
+  for its value/side effects.
+- `lower(cg, stmt)` — the `match HirStmtKind` router itself.
+
+`lower_block` is re-exported as `dispatch_stmt`.
+
+| `HirStmtKind` | Lowerer module | Handler |
+|---|---|---|
+| `Return(opt)` | `return_stmt` | `lower_return` |
+| `Expression(e)` | `expr` | `lower` (value discarded) |
+| `VariableDecl(v)` | `var_decl` | `lower_variable_decl` |
+| `If(i)` | `if_stmt` | `lower_if` |
+| `While(w)` | `loops` | `lower_while` |
+| `DoWhile(dw)` | `loops` | `lower_do_while` |
+| `Break` | `break_continue` | `lower_break` |
+| `Continue` | `break_continue` | `lower_continue` |
+| `Block(b)` | `stmt::dispatcher` | `lower_block` (recurse) |
+| `ForLoop(fl)` | `loops` | `lower_for_loop` |
+| `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; `Range` is the only iterable with a lowering) |
+| `Throw(t)` | `exceptions` | `lower_throw` |
+| `Free(e)` | `alloc` | `lower_free` |
+| `FreeArray { … }` | `alloc` | `lower_free_array` |
+| `StringFree(e)` | `cleanup` | `lower_string_free` |
+| `MutexDestroy(e)` | `cleanup` | `lower_mutex_destroy` |
+| `CloseStdlibHandle { handle, teardown }` | `cleanup` | `lower_close_stdlib_handle` |
+| `StackDtor { class, ptr }` | `cleanup` | `lower_stack_dtor` |
+| `DropOwnedObject { … }` | `alloc` | `lower_drop_owned_object` |
+| `DropArray { … }` | `alloc` | `lower_drop_array` |
+| `DropEnumPayload { … }` | `drop_enum` | `lower_drop_enum_payload` |
+| `ReclaimSlot { place, cleanup }` | `mem` | `reclaim_slot::lower` |
+| `DropClosureEnv { … }` | `closures` | `lower_drop_closure_env` |
+| `TryCatch(…)` | `exceptions` | `lower_try_catch` |
+| `Synchronized(…)` | `synchronized` | `lower_synchronized` |
+| `Defer(inner)` | `state.scopes` | push to defer_stack (emits no IR) |
+| `SuperCall(sc)` | `super_call` | `lower_super_call` |
+| `ArrayFill(af)` | `loops` | `lower_array_fill` (memset idiom) |
+| `ArrayCopy(ac)` | `loops` | `lower_array_copy` (memcpy idiom) |
+| `ArrayMove(am)` | `loops` | `lower_array_move` (memmove idiom) |
+| `NestedItem(Function)` | — | no-op (body lifted to top level) |
+| `TryResources(_)` | — | `internal_err` (sema rejects with E0703) |
+| `NestedItem(Type)` | — | `internal_err` (sema rejects with E0705) |
+| `Error` | — | `internal_err` |
+
+Sibling files under `stmt/`:
+- `if_stmt.rs`, `var_decl.rs`, `return_stmt.rs`, `break_continue.rs`
+- `cleanup.rs` (StringFree, MutexDestroy, StackDtor — emitted by sema's `drop_insertion`)
+- `drop_enum.rs`
+
+Free/FreeArray/drop statements route into `alloc/{free,array_free}.rs`; loops and
+throw/try-catch live in dedicated top-level dirs (`loops/`, `exceptions/`), reached
+through the flat re-exports in `stmt/mod.rs`.
+
+Multi-statement peepholes (e.g. `srem` → `abs`) live in sema's `hir_passes::abs_idiom`:
+they emit a single `Call(Builtin(abs), …)` HIR that codegen lowers through the standard
+builtin path, so this dispatcher stays a strict one-statement-in / one-shape-out
+transcriber.
+
+## `expr::dispatcher` — expression routing
+
+`hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind` in `lower(cg, expr)`.
+
+Routing by family:
+
+| Family | Variants | Lowerer module |
+|---|---|---|
+| Literals | `IntLiteral` `FloatLiteral` `BoolLiteral` `CharLiteral` `NullLiteral` | `leaves::literals` |
+| String literal | `StringLiteral(id)` | `leaves::string_literal` |
+| Reads | `Local` `Param` | `leaves::locals` — `load_local` / `load_param` |
+| Global | `Global(id)` | `leaves::globals` |
+| Arithmetic | `ArithBinary` `BitBinary` `Unary` | `ops::{arith,bit,unary}` |
+| Comparison | `CmpBinary` | `ops::cmp` |
+| Logic | `LogicBinary` | `logic::logic` (short-circuit) |
+| Call | `Call(c)` | `calls::lower_call` |
+| Assignment | `Assign` `Compound` `IncDec` `AddrOf` `Deref` | `assignment::*` |
+| 2-way diamond | `Ternary` | `control::lower_diamond` |
+| Block-expr | `Block(b)` | `control::block_expr` |
+| Null-coalesce | `NullCoalesce` | `control::null_coalesce` |
+| Cast | `Cast(c)` | `casts::lower` |
+| Tuples | `TupleInit` `TupleAccess` | `aggregates::{tuple_init,tuple_access}` |
+| Arrays | `ArrayInit` `ArrayRepeat` `ArrayConcat` | `aggregates::{array_init,array_repeat,array_concat}` |
+| Array length | `ArrayLen(inner)` | `mem::array_len` |
+| Heap array init | `HeapArrayInit { elements, strategy }` | `aggregates::heap_array_init` |
+| First-class fns | `FnValue(fid)` | `fn_value::lower` |
+| Closures | `Closure(c)` `EnvCapture(i)` | `closures::{lower_closure,lower_env_capture}` |
+| Class self | `SelfExpr` | `aggregates::self_expr` |
+| Enum | `ScopedPath` `EnumCtor` | `aggregates::{scoped_path,enum_ctor}` |
+| Field | `Field` `SafeField` | `mem::{field,safe_field}` |
+| Index | `Index(i)` | `mem::index` |
+| Struct init | `StructInit(s)` | `mem::struct_init` |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `alloc::{heap,stack,arena,shared}_alloc` |
+| Array alloc | `MallocArray(m)` | `mem::malloc_array` |
+| Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` |
+| Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
+| Range value | `RangeBinary(r)` | `range_value::range_binary` |
+| String concat | `StringConcat` | `strings::string_concat` |
+| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
+| Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
+| RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` |
+| Match | `Match(m)` | `match_expr::match_expr` |
+| Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |
+| Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
+| Error | `Error` | `internal_err` |
+
+Sibling files under `expr/`:
+- `leaves/` (literals, locals, globals, string_literal)
+- `control.rs` (ternary, if-expr, ??)
+- `diamond.rs` (reusable phi-merge helpers)
+- `match_expr.rs` + `match_enum.rs` (match expressions)
+- `calls.rs`, `casts.rs`, `logic.rs`, `numeric.rs` (coercion + promote-pair)
+- `range_value.rs`, `rtti.rs`, `trait_dispatch.rs`, `strings.rs`, `super_call.rs`
+- `args.rs` (argument lowering — used by calls and allocators)
+- `stubs.rs` (unimplemented features)
+
+Arithmetic / bitwise / comparison / unary ops live one level up under
+`hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
+
+`ops::bit` distinguishes the two right shifts: `BitOp::Shr` (`>>`) emits `ashr`
+(arithmetic, sign-replicating) while `BitOp::Ushr` (`>>>`) emits `lshr` (logical,
+zero-fill) — the field sema stamped, read off the variant, never re-derived.
+
+Allocation arms route into `alloc/` and ownership transitions into
+`alloc/transitions.rs`.
+
+### `Call(Builtin(id))` — the builtin lowerings
+
+`calls::lower_call` routes `HirCallTarget::Builtin(id)` to
+`builtins::lower_builtin_call`, which builds a generic
+`axle_codegen_kernel::BuiltinDispatcher` (the L0 kernel router) and registers
+one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
+each entry pairing the table's `Arity` with a per-area lowering fn, resolved
+by name so a `BUILTINS` reorder never silently misroutes.
+
+The kernel validates the argument count against the registered arity before
+handing off to the lowering; a mismatch or an unregistered id surfaces as a
+typed `internal_err`.
+
+#### Bit intrinsic lowerings
+
+The bit intrinsics each lower to one LLVM intrinsic the stdlib's `std/core/bits`
+wrappers call through:
+
+| Builtin | Intrinsic | Native instr | stdlib wrapper |
+|---|---|---|---|
+| `cttz_iN` / `ctlz_iN` / `popcnt_iN` | `@llvm.cttz` / `.ctlz` / `.ctpop` | `tzcnt` / `lzcnt` / `popcnt` | `trailingZeros*` / `leadingZeros*` / `popcount*` |
+| `bitreverse_i64` | `@llvm.bitreverse.i64` | `rbit` (ARM) / lowered tree | `bitReverse64` |
+| `bswap_i64` | `@llvm.bswap.i64` | `bswap` | `byteSwap64` |
+| `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
+
+The rotates lower through the funnel-shift intrinsics with the value repeated
+on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32` rotate count is
+zero-extended to the `i64` value width, and the intrinsic's mod-width reduction
+reproduces the wrappers' `n & 63` semantics (including `n = 0` / `n = 64`).
+Routing through the builtin reclaims the one-instruction lowering the pure-Axle
+bodies lose at `-O0` / `-O1` (and that the bit-reverse loop loses even at `-O3`,
+where LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
+
+### Faithful-libm intrinsic redirect
+
+Before the normal `HirCallTarget::Function(id)` path, `calls::lower_call` reads
+the callee's `intrinsic` field via the fallible `cg.hir.try_function(id)` lookup
+(never raw `id.0` indexing, which would panic on an out-of-range id — a drift
+surfaces as `None` and falls through to the normal path).
+
+The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
+`Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<op>.f64`
+(`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the single `f64` argument
+instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
+hot loop. Codegen reads the stamped fact, never the symbol name (CONV-001).
+
+### `Call(TraitMethod { trait_id, method_index })` — RTTI trait dispatch
+
+`calls::lower_call` routes a `HirCallTarget::TraitMethod` to `trait_dispatch::lower`.
+Sema typed the receiver as the trait and resolved the call to the `method_index`-th
+slot of the trait contract; the concrete body is selected here at runtime by the
+receiver's `__type_id`.
+
+The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
+E0609 gate forbids an exception from implementing a trait, so every implementer
+is a normal (header) class whose tag is the **leading** `i32` at offset 0 (a
+throwable would prepend its exception header and shift the tag).
+
+`trait_dispatch::lower` loads that tag and emits a `switch` with one case block
+per implementing class, keyed by `TypeId.0` and sorted for a bit-reproducible
+build. Each case calls the concrete `FunctionId` read from
+`program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
+`trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot
+the cases store into and the merge reads back.
+
+After the merge, `exceptions::emit_post_call_unwind_check` polls once for an
+exception any case body may have stashed.
+
+#### Trait-object arrays (`dyn Trait[]`)
+
+A `dyn Trait[]` is `HirType::Array { elem: User(trait_id), .. }`; `User(trait_id)`
+maps to an opaque pointer, so the array is `[N x ptr]` — one object pointer per
+slot. Sema boxes any struct / enum / primitive element on coercion, so every
+stored value is already a tagged object pointer; the `aggregates::array_init`
+store and `mem::index` load need no special case.
+
+An `arr[i].m(…)` call reaches `trait_dispatch::lower` unchanged — the receiver is
+the loaded slot pointer, its `__type_id` selecting the row exactly as for any
+trait receiver.
+
+**Cleanup:** the literal is a stack `[N x ptr]` value owning nothing (class
+elements are dropped via their own locals); a boxed value element is
+conservatively leaked, the same escaping-box residual the docs record.
+
+#### Drift safeguard
+
+Conformance (`hir_checks::trait_conformance`) makes the implementor set exhaustive,
+so no live tag reaches the `switch` default arm. Should `trait_dispatch_rows` ever
+drift from the live class set, the default arm aborts through
+`call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`,
+label `LL_TRAIT_DISPATCH_ABORT`) rather than a bare `build_unreachable` (silent
+UB). Two internal-error guards precede the `switch`: an empty implementor table
+and a receiver that did not lower to a pointer.
+
+## See also
+
+- [`contract.md`](contract.md) — CONV-002 whitelist, exhaustiveness, CONV-001 facts
+- [`../overview.md`](../overview.md) — the 3 codegen passes
+- [`../../types/labels.md`](../../types/labels.md) — LLVM labels the lowerers use

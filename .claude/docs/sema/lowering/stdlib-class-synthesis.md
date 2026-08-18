@@ -21,7 +21,7 @@ stdlib_class/
     ├── queries.rs           — `method_substitution`, `wrap_class_or_handle`
     ├── method_clone.rs      — clone a method body per instantiation
     ├── body_subst.rs        — `BodySubstituter`: substitute type params inside a body
-    ├── match_type_fold.rs   — collapse now-concrete `match type` nodes
+    ├── match_type_fold.rs   — collapse concrete `match type` nodes
     ├── element_ownership.rs — per-instance element co-ownership / reclaim rewrites
     ├── free_fn.rs           — generic free-function monomorphisation
     ├── bounds.rs            — bound enforcement (E0601) + the E0604 gate
@@ -47,15 +47,19 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a type-def in the current program — a `HirTypeDef::Exception` when the export carries `is_exception` (or its parent is already throwable), a `HirTypeDef::Class` otherwise — registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`. The flag is the `exception` keyword's verdict, written by the stdlib / runtime build; the circuit is read, never re-derived from the class's name. `HirProgram::class_is_throwable` reads the variant directly.
 3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
-4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* subclasses a parent that has fields : `exception HttpException : IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
+4. **Inheritance.** `synthesize` prepends the immediate base class's field layout to the child's own:
+
+   - Re-declared names dedupe; `own` fields shadow inherited ones.
+   - `synthesize` short-circuits on `lookup_type`, so parent walk is idempotent.
+   - Example: `exception HttpException : IOException { code: i32, … }` builds `[message, code]`, not dropping inherited `message`.
+   - Inherited entries are attributed to the call-site span (the user reference triggering synthesis), not the parent's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
 
 ### Class shapes (handle / exception-heap / regular-heap)
 
-A field-bearing stdlib class is synthesised in one of three shapes. The
-handle-vs-regular verdict is `declares_native_instance_method` — see
-§"The handle discriminator" below; it drives the allocation, so an error
-in *either* direction miscompiles.
+A field-bearing stdlib class is synthesised in one of three shapes:
+
+The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The handle discriminator" below). It drives the allocation, so an error in either direction miscompiles.
 
 - **Native handle class** — declares at least one `native fn m(self, …)`.
   Added to `stdlib_handle_classes`, so the instance lowers to an `i64`
@@ -161,9 +165,14 @@ such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 
 ## Traits
 
-`StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` carries every stdlib trait declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds the trait names in `HirClassExport.implements`, so `class X : Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
+Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` and are reachable via `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds trait names in `HirClassExport.implements`, so `class X : Runnable` validates against the actual stdlib `Runnable` signature, not opaquely.
 
-`synthesize_trait` mirrors the class synthesis path : it reserves the `TypeId` and registers the name early so recursive method-signature lowering can resolve self-references, lowers each method through `with_saved_fn_counters` (param-id allocation is local to the method — see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn` for the same shape), then back-fills the `methods` + `extends` slots once every nested signature is resolved. Parent traits are recursed transitively ; each recursive call is idempotent and counter-safe.
+`synthesize_trait` mirrors class synthesis:
+
+1. Reserve `TypeId` and register the name early so recursive method-signature lowering resolves self-references.
+2. Lower each method through `with_saved_fn_counters` (param-id allocation is local to the method; see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn`).
+3. Back-fill `methods` + `extends` slots once every nested signature resolves.
+4. Parent traits recurse transitively; each recursive call is idempotent and counter-safe.
 
 ## FFI mangling
 

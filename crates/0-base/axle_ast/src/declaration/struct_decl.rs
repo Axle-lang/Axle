@@ -14,6 +14,11 @@ pub struct StructDecl {
     pub methods: Vec<FunctionDecl>,
     pub generic_params: Vec<GenericParam>,
     pub implements: Vec<String>,
+    /// `native struct Name { … }` — the layout is the C one, so nothing may
+    /// reorder its fields or fold a child into it. What `native fn` is to a
+    /// call, this is to a layout: a declaration that the shape belongs to the
+    /// other side of the boundary and is not the compiler's to improve.
+    pub is_native: bool,
 }
 
 #[derive(Debug, Clone)]

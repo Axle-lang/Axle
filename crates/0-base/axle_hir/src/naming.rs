@@ -254,31 +254,26 @@ pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
 
-/// Name of the runtime-declared trait whose `close()` method
-/// marks a class as a managed resource. Used by sema's
-/// `checks::closeable_check` (E0511) to identify locals that own a
-/// releasable handle.
+/// The trait name the language reserves for a releasable resource, and the
+/// method name its contract reserves for the release.
+///
+/// **Reserved, the way `AutoCloseable` is in Java.** A class that implements
+/// `Closeable` owns something the compiler will insist is released before the
+/// binding holding it goes out of scope (E0511), and a stdlib handle class gets
+/// its scope-exit teardown from the same pair. Both names are therefore part of
+/// the language, not of the library that happens to declare them — which is why
+/// they live here rather than being discovered from the declaration.
+///
+/// The declaration and these constants must not drift:
+/// `the_reserved_closeable_contract_is_declared_as_written` in
+/// `axle_stdlib/tests/ffi_symbols.rs` fails if the runtime source renames
+/// either. Nothing else would: both consumers go quiet on a rename — the leak
+/// check stops reporting and every handle stops registering a teardown.
 pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
 
-/// Subset of [`STDLIB_EXCEPTION_NAMES`] that follow the
-/// "checked-exception" rule: every function that may throw one of
-/// these (directly or by extending one) must list it in its
-/// `throws` clause — sema's `exception_check::is_checked` keys on
-/// this list. Mirrors a conventional `IOException` hierarchy plus the
-/// async/networking additions. Unchecked exceptions
-/// (`NullPointerException`, `IllegalArgumentException`, …) stay
-/// outside the contract and can propagate unannotated.
-pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
-    "IOException",
-    "FileNotFoundException",
-    "EOFException",
-    "SocketException",
-    "ConnectException",
-    "HttpException",
-    "ParseException",
-    "InterruptedException",
-    "TimeoutException",
-];
+/// The method name [`CLOSEABLE_TRAIT_NAME`]'s contract reserves for the
+/// release. See that constant for why the pair is reserved and what pins it.
+pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
 
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
@@ -405,20 +400,5 @@ mod tests {
     fn synthetic_arg_name_formats_index() {
         assert_eq!(synthetic_arg_name(0), "arg0");
         assert_eq!(synthetic_arg_name(5), "arg5");
-    }
-
-    /// `CHECKED_EXCEPTION_NAMES` documents itself as a subset of
-    /// `STDLIB_EXCEPTION_NAMES`, but the two lists are hand-maintained.
-    /// Lock the inclusion so adding a checked exception without also
-    /// registering it as a stdlib exception fails here rather than
-    /// drifting silently.
-    #[test]
-    fn checked_exceptions_are_a_subset_of_stdlib_exceptions() {
-        for name in CHECKED_EXCEPTION_NAMES {
-            assert!(
-                STDLIB_EXCEPTION_NAMES.contains(name),
-                "checked exception `{name}` is missing from STDLIB_EXCEPTION_NAMES",
-            );
-        }
     }
 }

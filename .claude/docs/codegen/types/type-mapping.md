@@ -118,6 +118,71 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
+## Field order is a stamped decision, not the declaration
+
+A type's fields are emitted in the order **sema assigned**, not the order they
+were written. `hir_analyses::field_layout` packs each type by descending
+alignment and records the permutation in `HirProgram::field_slots`; codegen
+reads it and emits the body in slot order.
+
+```text
+struct M { a : i8; b : i64; c : i8; }
+  as declared   { i8, i64, i8 }   24 bytes, 14 of them padding
+  as emitted    { i64, i8, i8 }   16 bytes
+```
+
+Three properties hold this together:
+
+- **One translation point.** `HirFieldExpr.index` still counts in declaration
+  order everywhere — sema, the synthesised destructor, the stdlib metadata.
+  `ProgramCodegen::phys_field_index` is the single place it becomes a slot, and
+  it composes two independent displacements: sema's permutation among the user
+  fields, then the `__type_id` header in front of all of them. Reading a header
+  count off `phys_field_index(ty, 0)` was correct only while the map was a
+  shift; `class_header_slots` answers it as a fact instead.
+- **Absent means identity.** A type sema declined to permute has no entry, and
+  no entry *is* declaration order — so an un-run analysis, or an excluded type,
+  lays out exactly as before. A layout optimisation degrades to no optimisation,
+  never to a wrong offset.
+- **What is excluded, and why.** Stdlib types (layout frozen in the embedded
+  `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
+  throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
+  ABI), `async fn` frames (an ABI shared with the coroutine runtime, which
+  resumes a frame it did not lay out), and anything declared `native struct` /
+  `native class` — the one exclusion the compiler cannot infer, because a type
+  whose offsets C computes looks exactly like any other. See
+  [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
+
+## An owned child can live inside its parent
+
+A class-typed field is a pointer to a separate allocation — unless
+`hir_analyses::field_inline` proved the child is created by the parent and
+never observed apart from it, in which case the parent holds it **by value**:
+
+```text
+class Pair { a : Wrap; b : Wrap; }
+  as declared   { ptr, ptr }              three allocations, two indirections
+  as emitted    { %T.Wrap, %T.Wrap }      one allocation, one cache line
+```
+
+`read::class::inlined_child` is the single reader of that decision, and four
+sites consult it: `map_field_types` emits the child's struct type instead of a
+pointer, `mem::field` returns the GEP instead of loading through it (a class
+value *is* its address, so a sub-object's value is its address in the parent),
+the assignment path constructs into that GEP instead of allocating, and the
+`Free` arm of the statement dispatcher emits nothing for such a field.
+
+Two consequences for this file specifically:
+
+- **Bodies are emitted in topological order.** A Phase-1 opaque struct is a
+  perfectly good *pointee*, which is what makes mutual recursion work; it is not
+  a member LLVM can size. `decl_types::body_order` walks the inline edges —
+  which `field_inline` already proved acyclic — so a child's body exists before
+  its parent references it.
+- **The set is per-program and user-only.** Stdlib types, throwables, async
+  frames, `native` types and anything in a class hierarchy are excluded; an
+  absent entry is the pointer field every class had before.
+
 ## Caching
 
 `HashMap<HirType, BasicTypeEnum>` cache to avoid re-walking complex types.

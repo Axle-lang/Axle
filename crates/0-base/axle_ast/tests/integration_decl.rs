@@ -13,6 +13,7 @@ fn test_declaration_function() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        annotations: Vec::new(),
         is_inline: false,
         is_static: false,
         generic_params: vec![],
@@ -46,6 +47,7 @@ fn test_declaration_struct() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
+        is_native: false,
     };
 
     let decl = Declaration::new(
@@ -66,6 +68,8 @@ fn test_declaration_class() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
+        is_native: false,
+        annotations: Vec::new(),
     };
 
     let decl = Declaration::new(
@@ -114,6 +118,7 @@ fn test_declaration_trait() {
         supertraits: vec![],
         methods: vec![method],
         impl_self: vec![],
+        annotations: Vec::new(),
         span: Span::new(0, 10),
     };
 

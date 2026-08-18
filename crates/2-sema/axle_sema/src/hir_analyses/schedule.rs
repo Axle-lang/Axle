@@ -368,6 +368,29 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             requires = &["trait_impl_closure"],
             flips = rtti_layout
         ),
+        // Which class-typed fields may live inside their parent. Reads
+        // `tagless_classes` for the monomorphism half of its gate, so it runs
+        // after `rtti_layout`; stores the positive set, whose absent entry is
+        // the pointer field every class had before it.
+        analysis!(
+            "field_inline",
+            field_inline::run,
+            requires = &["rtti_layout"],
+            flips = field_inline
+        ),
+        // Per-type field permutation, packing by descending alignment. Runs
+        // **after** `field_inline` and reads its answer: an inlined child is a
+        // struct with its own alignment, not the pointer its type says, and
+        // ranking it as a pointer would sort the packing against a width the
+        // field no longer has. Stores the permutation as a side table whose
+        // absent entry *is* the identity, so an un-run pass lays every type out
+        // exactly as declared.
+        analysis!(
+            "field_layout",
+            field_layout::run,
+            requires = &["field_inline"],
+            flips = field_layout
+        ),
         // Whole-program "creates no `Weak<T>`" proof — lets the last-strong
         // drop skip the atomic weak decrement. Reads only HIR shape (bodies +
         // types), so it has no analysis dependency.
@@ -528,6 +551,8 @@ mod tests {
         "trait_box_synth",
         "trait_impl_closure",
         "rtti_layout",
+        "field_inline",
+        "field_layout",
         "shared_weak_usage",
         "loop_bounds_hoist",
         "intrinsic_lowering",

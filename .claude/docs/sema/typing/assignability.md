@@ -50,12 +50,26 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
-- `HeapOwned<i8> → i8[]` (`rules.rs::pointer_wrapper_compatible`): a heap **byte** buffer (`malloc<i8>(n)` is typed `HeapOwned<i8>`) flows into an `i8[]` slot in every pointer-peeling context (call argument / return / variable init) — both carry the same heap data pointer. This rule is **restricted to `i8`** so a non-byte single-object pointer (`new Cls()`) can't reach an array **argument / return** slot, where it would be indexed past the one instance. It is what lets the safe byte→string bridges (`std::text::bytesToString` / `bufferAddr`) take an `i8[]` from a malloc'd buffer without a raw cast at the call site.
+- `HeapOwned<i8> → i8[]` (`rules.rs::pointer_wrapper_compatible`, pointer-peeling contexts): A heap **byte** buffer (`malloc<i8>(n)`, typed `HeapOwned<i8>`) flows into an `i8[]` slot in argument / return / variable init contexts — both carry the same heap data pointer.
+
+  **Restriction**: The rule is **i8-only**, so a non-byte single-object pointer (`new Cls()`) cannot reach an array argument/return slot (where it would be indexed past the one instance). This enables safe byte→string bridges (`std::text::bytesToString` / `bufferAddr`) to take an `i8[]` from a malloc'd buffer without a raw cast at the call site.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. (Because of this `VariableInit`-only rule a single `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`; that is a pre-existing imprecision, distinct from the `i8`-only argument rule above.)
 
 ### Dynamic-array decay (`as ptr`)
-- The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buffer's user-data pointer), and it is always **`unsafe`-gated** (E0707 outside `unsafe`). `array → array` (`i8[] as i32[]`, an element-stride reinterpret) and `array → i64` are rejected — `is_reinterpretable_ptr` deliberately excludes arrays so the bounds check can't be silently defeated. (`expr::coerce::type_ops::classify_cast`.)
-- The `unsafe` reinterpret gate in `type_ops::cast` keys specifically on the raw `HirType::Ptr` shape: it fires whenever the cast's source **or** target is a `Ptr`, so `ptr ↔ ptr`, `ptr ↔ i64`, and `array → ptr` all require `unsafe`, while managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe. A reinterpret bridging a `Nullable<T>` to another pointer shape sidesteps this `Ptr`-keyed gate — a tracked open item in `roadmap/README.md`.
+
+The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buffer's user-data pointer), and it is always **`unsafe`-gated** (E0707 outside `unsafe`). Other casts are rejected:
+
+- `array → array` (`i8[] as i32[]`, element-stride reinterpret) — rejected
+- `array → i64` — rejected
+
+`is_reinterpretable_ptr` deliberately excludes arrays so bounds checks cannot be silently defeated (see `expr::coerce::type_ops::classify_cast`).
+
+The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It fires when the cast's source **or** target is a `Ptr`:
+
+- `ptr ↔ ptr`, `ptr ↔ i64`, `array → ptr` all require `unsafe`
+- Managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe
+
+**Open item**: A reinterpret bridging `Nullable<T>` to another pointer shape sidesteps the `Ptr`-keyed gate (tracked in `roadmap/README.md`).
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)

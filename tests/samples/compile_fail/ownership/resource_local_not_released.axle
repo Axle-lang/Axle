@@ -1,0 +1,38 @@
+// EXPECT_ERROR: E0511
+// A local holding a resource must be released before it goes out of scope.
+//
+// `Closeable` is a reserved trait name and `close` its reserved release, the
+// way `AutoCloseable` is in Java. A class that implements it owns something the
+// compiler insists is released before the binding leaves scope.
+//
+// This sample is what proves the check still fires at all: E0511 going quiet
+// looks exactly like a clean build, and nothing else in the corpus would say
+// otherwise.
+//
+// Both routes to the contract are here, because the check reaches them
+// differently: `File` arrives already synthesised from the standard library's
+// metadata, `Pipe` is declared right here and resolves the trait by name at
+// inheritance-resolution time. A regression in either one is a leak that stops
+// being reported.
+use std::io::{Closeable, File};
+
+/// A resource declared in user code, implementing the same contract.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+        // Nothing to release in a sample; the body is the contract's shape,
+        // not its work.
+    }
+}
+
+fn main() : i32 {
+    let f : File = new File("axle_sample_resource.txt");
+    let p : Pipe = new Pipe(3);
+    // Neither is released, and neither is handed anywhere: both leak.
+    return 0;
+}

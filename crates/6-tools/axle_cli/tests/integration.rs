@@ -70,6 +70,15 @@ mod emit;
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
 
+#[path = "integration/alloc_stats.rs"]
+mod alloc_stats;
+
+#[path = "integration/field_packing_ir.rs"]
+mod field_packing_ir;
+
+#[path = "integration/inlined_child_ir.rs"]
+mod inlined_child_ir;
+
 #[path = "integration/bool_store_width_ir.rs"]
 mod bool_store_width_ir;
 
@@ -183,3 +192,6 @@ mod arena_hot_slots_ir;
 
 #[path = "integration/attribution_ir.rs"]
 mod attribution_ir;
+
+#[path = "integration/upsert_idiom_ir.rs"]
+mod upsert_idiom_ir;

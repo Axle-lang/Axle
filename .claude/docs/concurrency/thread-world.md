@@ -106,7 +106,7 @@ elision keyed on a global `threads_spawned()` snapshot is **not** sound
 a peer thread joining on the same key sees no registered entry and
 "acquires" a fresh uncontended mutex → lost updates); a correctly
 contention-keyed elision is a deferred follow-up (see
-[`roadmap/README.md`](../../roadmap/README.md)).
+[`../../roadmap/README.md`](../../roadmap/README.md)).
 
 ### Sharded registry
 

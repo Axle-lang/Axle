@@ -30,7 +30,7 @@ The flow lattice (`hir_checks::ownership::flow`) handles the two transition vari
 
 | Variant | Flow-lattice effect |
 |---|---|
-| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed`. A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
+| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (tracked by `drop_insertion`'s `transition_consumed` set, which excludes it from scope-exit cleanup). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
 | `TryUnwrapShared` (`Shared::try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.
@@ -49,7 +49,9 @@ libc::free(src_ptr)                    ; old heap buffer reclaimed
 return shared_ptr
 ```
 
-The whole struct is memcpy'd, so the RTTI tag (leading for a normal class, trailing for a throwable one) rides along and no separate stamp is needed. The operand is `Consumed` and excluded from drop-insertion, so the `free` here is the sole release. `axle_shared_alloc` **aborts** on OOM (`handle_alloc_error`, the policy `Box::new` / `Rc::new` use), so it never returns null for a live allocation and the lowering emits **no** post-alloc `axle_has_exception()` poll — the returned pointer is always valid to memcpy into. A `new shared` OOM is unrecoverable by construction, which matches the arena's big-alloc failure and the libc-malloc tier, and is what lets the allocation fold in as an inlinable native-IR leaf: a leaf that could throw would need the poll back.
+The struct is memcpy'd with its RTTI tag (leading for classes, trailing for exceptions), so no separate stamp is needed. The operand is marked `Consumed` and excluded from drop-insertion; this `free` is the sole release.
+
+`axle_shared_alloc` aborts on OOM (never returns null for a live allocation), so codegen emits **no** post-alloc `axle_has_exception()` poll — the pointer is always valid. This OOM policy (abort, no recovery) matches the arena and libc tiers, making the allocation inlinable as a native-IR leaf. A leaf that could throw would need the exception poll.
 
 ### `emit_try_unwrap`
 
@@ -68,11 +70,17 @@ if rc == 1 {
 }
 ```
 
-There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly, so on failure the reference is genuinely released (the surviving holders free the object at their own scope exits — leak-free) rather than retained. `Nullable<own T>` lowers to an opaque pointer (`null == None`), so the merge is a single `phi` of `own_ptr` against `null`. The `Acquire` fence on the last drop in `axle_refcount_decrement` already orders the `memcpy` against another thread's last write through the shared handle.
+There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly. On failure, the reference is genuinely released (surviving holders free at their scope exits). `Nullable<own T>` lowers to an opaque pointer, so the merge is a single `phi` against `null`. The `Acquire` fence in `axle_refcount_decrement` on last-drop already orders the `memcpy` against another thread's last write.
 
-**Scope-exit cleanup.** The `own T` recovered on the unique branch is a fresh libc allocation the escape pass cannot stack-promote. `drop_insertion` registers it (its init is `TryUnwrapShared`) and emits a scope-exit `HirStmtKind::DropOwnedObject` — `<class>::__dtor` then `libc::free`, under a null guard since the binding is `Nullable<own T>` (a `None` frees nothing). The recovery is excluded when it is itself moved out (returned, via the return-referenced skip; passed as an argument / stored / re-wrapped, via the `moved_out` / `transition_consumed` skips), so the `free` is the sole release — never a double-free. The path is `axle_sema::hir_passes::drop_insertion` → `axle_codegen::…::alloc::free::lower_drop_owned_object`.
+**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::alloc::free::lower_drop_owned_object`.
 
-**Owned-object fields.** A `HeapOwned<class>` *field* (`class Outer { inner : Inner }`) is released by the **container's synthesised destructor**, not by `drop_insertion`. `hir_builder::synth_dtor::owned_field_cleanup` maps such a field to `FieldCleanup::DropObject(Option<TypeId>)`: it emits `HirStmtKind::DropOwnedObject` carrying the field class's `__dtor` when the inner class owns a destructor, else a plain `HirStmtKind::Free` (a header-less POD object). The same `DropOwnedObject` node and codegen path as the scope-exit case apply. Soundness against the alias trap (`let inner = new Inner(); … outer.inner = inner;` — the field aliases the still-live local) is enforced upstream by the **escape pass**: storing a `HeapOwned<class>` object value into a field force-marks it frame-escaping (`escape/arena/frame_util.rs::is_heap_owned_object` → `escape.rs::mark_frame`), so the assigned `new Inner()` stays a real heap allocation while the source local is moved out — `drop_insertion`'s `moved_out` skip suppresses its scope-exit drop. Exactly one `free` fires, through the container's dtor.
+**Owned-object fields.** A `HeapOwned<class>` *field* is released by the container's synthesised destructor, not by `drop_insertion`.
+
+`synth_dtor::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
+- `HirStmtKind::DropOwnedObject` (call `__dtor` if registered, then `free`) for classes with dtors
+- Plain `HirStmtKind::Free` (no dtor, POD object) otherwise
+
+**Alias safety**: storing a `HeapOwned` object into a field (`outer.inner = new Inner()`) is sound because the escape pass force-marks the object as frame-escaping (`is_heap_owned_object` → `mark_frame`), converting it to a real heap alloc. The source local is moved out and excluded from drop-insertion (`moved_out` skip), so exactly one `free` fires through the container's dtor.
 
 ## See also
 

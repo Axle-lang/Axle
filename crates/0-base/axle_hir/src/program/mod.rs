@@ -34,7 +34,8 @@ pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
 pub use binding::{
-    ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
+    SlotClass, UpsertRole,
 };
 pub use class_facts::ClassFacts;
 pub use class_invariant::{HirClassInvariant, HirFieldTerm};
@@ -132,6 +133,7 @@ pub struct HirProgram {
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
+
     /// Stdlib methods whose declared `string` result carries **no ownership
     /// proof**: the metadata says the method has an Axle body (not an
     /// `#[axle_native]` shim), and that body is compiled into
@@ -491,6 +493,58 @@ pub struct HirProgram {
     /// sema's `hir_analyses::rtti_layout`; read only through
     /// `ProgramCodegen::class_has_rtti_header`.
     pub tagless_classes: std::collections::HashSet<TypeId>,
+
+    /// Types declared `native struct` / `native class` — their layout is the C
+    /// one, and no pass may change it.
+    ///
+    /// The other exclusions the layout passes make ([`Self::stdlib_classes`],
+    /// throwables, `async fn` frames) are things the *compiler* knows are
+    /// frozen. This one is the author saying so: a type whose fields are read
+    /// by code on the other side of the FFI boundary, at offsets that side
+    /// computed. Nothing in an Axle declaration can reveal that — the type
+    /// looks exactly like any other — so it has to be declared, the way a
+    /// `native fn` declares that its *call* crosses.
+    ///
+    /// Read by `hir_analyses::field_layout` (no permutation) and
+    /// `hir_analyses::field_inline` (no child folded in, on either side of the
+    /// field). Populated by `axle_sema::hir_builder::type_def`.
+    pub frozen_layout_types: std::collections::HashSet<TypeId>,
+
+    /// Physical slot of each field, by declaration index, for every type whose
+    /// fields are laid out in an order other than the one they were written in.
+    ///
+    /// `field_slots[&ty][logical]` is the position that field occupies in the
+    /// emitted struct body. Packing a type by descending alignment removes the
+    /// padding declaration order leaves behind — a `{ i8, i64, i8 }` written as
+    /// such costs 24 bytes, of which 14 are padding, and 16 when packed.
+    ///
+    /// A **side table keyed by type, not a field on `HirField`**, for the same
+    /// reason [`Self::tagless_classes`] is a set: the default — an absent entry
+    /// — is the identity permutation, so an un-run analysis lays every type out
+    /// exactly as it did before. A layout optimisation must degrade to *no*
+    /// optimisation, never to a wrong offset.
+    ///
+    /// A type present here is one sema decided to permute; a type absent from
+    /// it is not "unanalysed" but "laid out as declared", and the two are the
+    /// same thing to every reader. Sole writer: `hir_analyses::field_layout`;
+    /// read only through `ProgramCodegen::phys_field_index`, the single
+    /// translation point between a source field index and an LLVM slot.
+    pub field_slots: std::collections::HashMap<TypeId, Vec<u32>>,
+
+    /// Fields whose class-typed child is stored **inside** its parent rather
+    /// than behind a pointer to a separate allocation, by declaration index.
+    ///
+    /// An Axle class is a reference type, so `class Pair { a : Wrap; b : Wrap; }`
+    /// is three allocations and two indirections. When the children live and die
+    /// with the parent — what an `own` field means — one allocation and a fixed
+    /// offset do instead.
+    ///
+    /// Absent *is* the pointer field, the same discipline as
+    /// [`Self::field_slots`]: a field this does not name is laid out as it
+    /// always was. Sole writer: `hir_analyses::field_inline`, whose gate is
+    /// stated as a list of reasons to refuse — a field left alone costs an
+    /// allocation, a field wrongly inlined is a dangling pointer.
+    pub inline_fields: std::collections::HashMap<TypeId, std::collections::HashSet<u32>>,
 
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,

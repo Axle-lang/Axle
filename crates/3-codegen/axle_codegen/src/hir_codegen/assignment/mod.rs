@@ -20,13 +20,56 @@ mod lvalue;
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
-use super::ProgramCodegen;
+use super::{allocation, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
+
+/// Write to a field whose child sema folded **into** its parent
+/// (`inline_fields`): construct the child in the sub-object's storage instead
+/// of allocating one and storing a pointer to it.
+///
+/// This is where the allocation disappears. The field is a `%T.Child` in the
+/// parent, so there is no pointer to store — and the value being assigned is,
+/// by the gate that chose this field, always a fresh `new Child(…)`. Running
+/// the allocation pipeline's initialisation half over the GEP is what makes the
+/// sub-object indistinguishable from the separate object it replaces.
+///
+/// Unpacking the allocation variant here is the reason this lives in `mod.rs`
+/// (CONV-002): it is a declared variant unpacker, not a shape decision. The
+/// decision was `field_inline`'s, and it carries the promise this match relies
+/// on — *every* write to an inlined field is a fresh allocation. A value of any
+/// other shape means that promise was broken upstream, so it is an internal
+/// error rather than a silently different lowering.
+///
+/// `SharedAlloc` is absent on purpose and is not an omission: a `Shared<T>`
+/// field is refcounted and never inlinable, so a shared allocation cannot reach
+/// an inlined field. It lands in the error arm with everything else.
+pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    index: u32,
+    origin: axle_hir::TypeId,
+    value: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    let dest = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
+    let site = match &value.kind {
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
+            allocation::AllocSite::new(a, value.id)
+        }
+        HirExprKind::ArenaAlloc(a) => allocation::AllocSite::invoked(a.ty, &a.args, value.id),
+        _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
+    };
+    allocation::construct_in_place(cg, dest, site)?;
+    // The sub-object's address is its value, the same answer a read of the
+    // field gives — so `let w = (p.a = new Wrap(1))` and a later `p.a` name one
+    // location, as they would have with a pointer field.
+    Ok(dest.into())
+}
 
 pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

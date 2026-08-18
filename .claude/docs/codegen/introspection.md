@@ -59,7 +59,7 @@ an SSA name taken out of the emitted text to resolve back to a HIR node.
 ## The recording mechanism
 
 Shared with the decision journal: `axle_common::journal`
-(see [`sema/analyses/decision-journal.md`](../sema/analyses/decision-journal.md)).
+(see [`../sema/analyses/decision-journal.md`](../sema/analyses/decision-journal.md)).
 One thread-local log, opt-in, refusing to nest.
 
 ## Boundary

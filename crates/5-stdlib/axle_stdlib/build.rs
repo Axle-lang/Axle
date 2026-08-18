@@ -858,6 +858,10 @@ fn prediscover_stdlib_classes(
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
                 is_exception: c.is_exception,
+                // The `@checked` marker is known at parse time, like the
+                // `exception` keyword beside it, so a consumer that never sees
+                // this source still learns which contract the class is under.
+                is_checked: axle_ast::has_marker(&c.annotations, axle_ast::CHECKED),
             });
         }
 

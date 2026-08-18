@@ -35,6 +35,7 @@ pub mod strength_reduce;
 pub(crate) mod transform;
 pub mod transforms_schedule;
 pub mod uninit_alloc;
+pub mod upsert_idiom;
 
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;

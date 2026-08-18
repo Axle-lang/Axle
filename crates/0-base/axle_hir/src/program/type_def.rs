@@ -133,6 +133,20 @@ pub enum HirTypeDef {
         /// Method ids (bodies live as top-level `HirFunction` entries after
         /// sema synthesis), same contract as `Class::methods`.
         methods: Vec<FunctionId>,
+        /// Whether this class declared itself a **checked** exception with
+        /// `@checked`: every function that may throw it must say so in its
+        /// error set, even on the lenient stdlib path.
+        ///
+        /// Declared, never inferred. It is a contract the exception's author
+        /// chooses, and nothing in the type's shape distinguishes a checked
+        /// root from an unchecked one — so the only alternative is a list of
+        /// names inside the compiler, which no `.axle` source can see and a
+        /// rename empties without saying so.
+        ///
+        /// Only **roots** carry it. A subclass is checked because its
+        /// ancestor is, which the `base` chain answers
+        /// (`exception_check::is_checked`), so nothing has to restate it.
+        checked: bool,
         /// Span of the exception identifier in the source declaration.
         span: Span,
     },

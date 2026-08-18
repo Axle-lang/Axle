@@ -81,7 +81,7 @@ On critical kernels: **4 to 7×** vs scalar code.
 ## See also
 
 - [`../codegen/optimization/overview.md`](../codegen/optimization/overview.md) — LLVM metadata attached during emission (TBAA, `!range`, `!nonnull`, `!align`, …)
-- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive feeding auto-vectorize
+- [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive feeding auto-vectorize
 - [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch (E0714-E0718)" — full error code list
 
 [`HirCallTarget::VectorBuiltin`]: ../../../crates/0-base/axle_hir/src/expr/call_target.rs

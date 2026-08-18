@@ -13,8 +13,8 @@ type position never proposes `let`, and so on.
 |---|---|
 | `mod.rs` | The dispatch (`items`), ranking (`rank::{LOCAL, USER, SNIPPET, KEYWORD, STDLIB}` — a leading digit on `sort_text` groups items), label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or last-good** — names stay valid across a broken edit) and `current_analysis` (current only — required for offset-sensitive queries). |
 | `context.rs` | `detect_context` — the rope scan that classifies the cursor. |
-| `members.rs` | `member_items` (`receiver.|`) + `scoped_items` (`Namespace::|`). |
-| `import.rs` | `import_items` — `use a::b::|` stdlib paths **and local project modules** (via `axle_project`); stdlib leaf exports drill down `SYMBOL_PREFIX_DEPTH = 2` segments. |
+| `members.rs` | `member_items` (`receiver.\|`) + `scoped_items` (`Namespace::\|`). |
+| `import.rs` | `import_items` — `use a::b::\|` stdlib paths **and local project modules** (via `axle_project`); stdlib leaf exports drill down `SYMBOL_PREFIX_DEPTH = 2` segments. |
 | `scope.rs` | `bare_items` / `type_position_items` / `new_position_items` — keywords, snippets, in-scope locals/params (via the enclosing function at the cursor), user symbols, the stdlib surface (with auto-import `additionalTextEdits` for stdlib types not yet `use`d). |
 | `type_ref.rs` | Rendering of the pre-sema stdlib `HirTypeRef` surface. |
 

@@ -1,0 +1,80 @@
+# Ownership, bounds, and iteration
+
+The ownership declaration prefixes, index bounds, the flow lattice that tracks consumption, the `own` / `Shared<T>` transitions, iteration protocol, and aliasing.
+
+## Ownership declaration (E0281-E0283)
+
+| Code | Trigger |
+|---|---|
+| E0281 | `mut<T>` parameter declared but never mutated |
+| E0282 | *(retired, never minted)* refcount op on non-`Shared<T>` operand — the variant is reserved in `error/code.rs` but no factory raises it; `axle_diagnostics` aliases the legacy name onto E0503 |
+| E0283 | mutation through a read-only `self` receiver — a field write, or a call to a `mut self` / `own self` method, in a method declared `self` (not `mut self`). Declare the method `mut self` to write the receiver. Raised by `hir_checks::ownership::receiver_mut`; constructors / destructors carry an implicitly mutable receiver and are exempt |
+
+**Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501. The legacy name resolves through `axle_diagnostics::ErrorCode::legacy_name` so old snapshot tests and external references keep working.
+
+## Bounds (E0293-E0294)
+
+| Code | Trigger |
+|---|---|
+| E0293 | Index proven out of bounds (literal index or static range overflow) |
+| E0294 | Index proven negative |
+
+**Retired** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so the diagnostic was never emitted. The slot is reservable for a future opt-in strict-mode bounds check.
+
+## Ownership flow lattice (E0501-E0513)
+
+| Code | Trigger |
+|---|---|
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). Also fires on a use after a **move into an owning collection**: a call argument bound to a parameter stamped `ContainerMove::Consumes` (a move-in owned `string` element of `HashMap.put` / `HashSet.add` / `ArrayList.add`, stamped by `instantiate::element_ownership::insert_reclaim_and_mark_moves`) marks the binding `Consumed`, so a later read reports through the same `use_after_consume` factory. A co-owned `Shared<U>` element is never consumed — the caller keeps its reference. |
+| E0504 | `own<T>` argument transferred from a binding the caller only borrowed (a `Consumes`-stamped container parameter triggers the same borrow guard) |
+| E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
+| E0506 | Use after free — read through a binding after `free(x)` dropped it |
+| E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
+| E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
+| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md). |
+
+**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
+
+## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
+
+**Reserved — not minted.** No factory in `axle_sema::error::msg` allocates E0520, E0521, or E0522, and the `ErrorCode` enum has no such variants.
+
+`Shared::wrap(x)` and `Shared::try_unwrap(s)` are compiler-intrinsic dispatches (`hir_builder/expr/dispatch/calls/method.rs`):
+- An arity error on either reports through **E0006**
+- The borrow / consume state of the argument flows through the existing ownership-flow lattice (E0501 / E0504 / E0505) rather than a dedicated transition code
+
+The E0520-E0522 range stays reserved for dedicated transition diagnostics if those flow cases ever need their own codes.
+
+| Reserved slot | Intended trigger (not implemented) |
+|---|---|
+| E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site |
+| E0521 | `Shared::wrap(x)` where `x` is borrowed — promoting a borrow into a refcounted owner |
+| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path — double-consume |
+
+## Concurrency (E0509-E0510)
+
+| Code | Trigger |
+|---|---|
+| E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned thread can outlive the caller's frame |
+| E0510 | Double `await` on the same `Future<T>` handle (each handle is a one-shot consumable) |
+
+## Iteration (E0517-E0518)
+
+| Code | Trigger |
+|---|---|
+| E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
+| E0518 | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`); the induction steps by 1 in an integer register, so a non-integer range element has no valid lowering |
+
+## Aliasing (E0526, reserved)
+
+**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass (`hir_passes::drop_insertion`), which deduplicates aliases and emits a single cleanup per underlying buffer rather than rejecting the program. The slot is reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error.
+
+## See also
+
+- [`../catalogue.md`](../catalogue.md) — the master index of every code
+- [`types-and-members.md`](types-and-members.md) — Types, members, and declarations
+- [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
+- [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
+- [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors

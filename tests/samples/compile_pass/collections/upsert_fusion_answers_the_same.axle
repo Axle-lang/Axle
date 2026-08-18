@@ -1,0 +1,242 @@
+// EXPECTED_EXIT: 0
+// The lookup-then-update fusion, checked on the answers it must not change.
+//
+// `hir_passes::upsert_idiom` rewrites
+//
+//     let c = m.getOrDefault(k, d);
+//     m.put(k, f(c));
+//
+// into one probe plus a hit/miss branch. The rewrite is supposed to be
+// invisible, so every shape below is *counted* and the count checked — a
+// fusion that dropped the insert, double-counted, or read the wrong slot
+// changes a number here, which nothing else in the corpus would notice.
+//
+// The refusals matter as much as the fusion: each gate has a shape that must
+// **not** fuse, and each must give the same answer as if it had. A gate that
+// silently stopped refusing would leave these numbers right and the miscompile
+// elsewhere, so they are written as the same arithmetic through a different
+// route rather than as separate features.
+
+use std::collections::{ArrayList, HashMap};
+
+// A keyed container written here, in user code, declaring the same five roles
+// the stdlib's `HashMap` declares. It is the point of the mechanism: the
+// compiler knows the roles, not the names — none of these methods is spelled
+// the way the stdlib spells it, and the fusion applies just the same.
+class Tally {
+    keys : i64[];
+    vals : i64[];
+    used : i64;
+
+    constructor() {
+        self.keys = malloc<i64>(8);
+        self.vals = malloc<i64>(8);
+        self.used = 0;
+    }
+
+    drop() {
+        free(self.keys);
+        free(self.vals);
+    }
+
+    @upsert("probe")
+    fn find(self, key : i64) : i64 {
+        let i : i64 = 0;
+        while (i < self.used) {
+            if (self.keys[i] == key) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    @upsert("slot_read")
+    fn at(self, slot : i64, fallback : i64) : i64 {
+        if (slot < 0) {
+            return fallback;
+        }
+        return self.vals[slot];
+    }
+
+    @upsert("slot_write")
+    fn store(mut self, slot : i64, value : i64) : void {
+        self.vals[slot] = value;
+    }
+
+    @upsert("lookup")
+    fn read(self, key : i64, fallback : i64) : i64 {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                return self.vals[slot];
+            }
+            slot = slot + 1;
+        }
+        return fallback;
+    }
+
+    @upsert("insert")
+    fn write(mut self, key : i64, value : i64) : void {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                self.vals[slot] = value;
+                return;
+            }
+            slot = slot + 1;
+        }
+        self.keys[self.used] = key;
+        self.vals[self.used] = value;
+        self.used = self.used + 1;
+    }
+
+    fn size(self) : i64 {
+        return self.used;
+    }
+}
+
+fn main() : i32 {
+    // The stdlib map, counting three occurrences over two distinct keys. Both
+    // paths of the fused branch run: "a" misses then hits twice, "b" misses.
+    let counts : HashMap<string, i64> = new HashMap<string, i64>();
+    let words : string[4] = ["a", "b", "a", "a"];
+    let i : i64 = 0;
+    while (i < 4) {
+        let w : string = words[i];
+        let c : i64 = counts.getOrDefault(w, 0);
+        counts.put(w, c + 1);
+        i = i + 1;
+    }
+    if (counts.getOrDefault("a", 0) != 3) {
+        return 1;
+    }
+    if (counts.getOrDefault("b", 0) != 1) {
+        return 2;
+    }
+    // A key never inserted still answers the default, so the miss arm did not
+    // insert one behind the fusion's back.
+    if (counts.getOrDefault("z", -7) != -7) {
+        return 3;
+    }
+    if (counts.size() != 2) {
+        return 4;
+    }
+
+    // The user container, same idiom, same arithmetic — its roles were declared
+    // in this file, so nothing about it is known to the compiler in advance.
+    let tally : Tally = new Tally();
+    let keys : i64[4] = [10 as i64, 20 as i64, 10 as i64, 10 as i64];
+    let k : i64 = 0;
+    while (k < 4) {
+        let key : i64 = keys[k];
+        let seen : i64 = tally.read(key, 0);
+        tally.write(key, seen + 1);
+        k = k + 1;
+    }
+    if (tally.read(10, 0) != 3) {
+        return 5;
+    }
+    if (tally.read(20, 0) != 1) {
+        return 6;
+    }
+    if (tally.size() != 2) {
+        return 7;
+    }
+
+    // An inert statement between the two — a branch on the looked-up value that
+    // touches neither the map nor the key and calls nothing. It still fuses, and
+    // the straddled statement still runs exactly as often: this is the shape the
+    // pass exists for, and `distinct` counts the misses to prove the branch kept
+    // seeing the same values.
+    let spaced : HashMap<string, i64> = new HashMap<string, i64>();
+    let spacedKey : string = "k";
+    let distinct : i64 = 0;
+    let j : i64 = 0;
+    while (j < 3) {
+        let c : i64 = spaced.getOrDefault(spacedKey, 0);
+        if (c == 0) {
+            distinct = distinct + 1;
+        }
+        spaced.put(spacedKey, c + 1);
+        j = j + 1;
+    }
+    if (spaced.getOrDefault(spacedKey, 0) != 3) {
+        return 8;
+    }
+    if (distinct != 1) {
+        return 9;
+    }
+
+    // A **call** between the two: it could reach the container through an alias
+    // and insert, which rehashes and leaves a carried slot stale. Refused, and
+    // the count is the same as if it had fused.
+    let opaque : HashMap<string, i64> = new HashMap<string, i64>();
+    let opaqueKey : string = "k";
+    let noise : ArrayList<i64> = new ArrayList<i64>();
+    let n : i64 = 0;
+    while (n < 3) {
+        let c : i64 = opaque.getOrDefault(opaqueKey, 0);
+        noise.add(c);
+        opaque.put(opaqueKey, c + 1);
+        n = n + 1;
+    }
+    if (opaque.getOrDefault(opaqueKey, 0) != 3) {
+        return 16;
+    }
+    if (noise.size() != 3) {
+        return 17;
+    }
+
+    // Two different containers: probing one says nothing about where the other
+    // would put, so the pair must not fuse.
+    let src : HashMap<string, i64> = new HashMap<string, i64>();
+    let dst : HashMap<string, i64> = new HashMap<string, i64>();
+    let shared : string = "x";
+    src.put(shared, 41);
+    let carried : i64 = src.getOrDefault(shared, 0);
+    dst.put(shared, carried + 1);
+    if (dst.getOrDefault(shared, 0) != 42) {
+        return 10;
+    }
+    if (src.getOrDefault(shared, 0) != 41) {
+        return 11;
+    }
+
+    // Two different keys: the fused form would write the probed key's slot.
+    let shifted : HashMap<string, i64> = new HashMap<string, i64>();
+    let readKey : string = "from";
+    let writeKey : string = "to";
+    shifted.put(readKey, 5);
+    let taken : i64 = shifted.getOrDefault(readKey, 0);
+    shifted.put(writeKey, taken * 2);
+    if (shifted.getOrDefault(readKey, 0) != 5) {
+        return 12;
+    }
+    if (shifted.getOrDefault(writeKey, 0) != 10) {
+        return 13;
+    }
+
+    // An update expression that reads the container: fusing would have it
+    // observe the map after a probe instead of before, so the pair is refused.
+    let sized : HashMap<string, i64> = new HashMap<string, i64>();
+    let sizedKey : string = "one";
+    sized.put(sizedKey, 1);
+    let base : i64 = sized.getOrDefault(sizedKey, 0);
+    sized.put(sizedKey, base + sized.size());
+    if (sized.getOrDefault(sizedKey, 0) != 2) {
+        return 14;
+    }
+
+    // An owning value type: the updated value would be one binding consumed on
+    // two exclusive paths, so the pair is refused and the strings still land.
+    let names : HashMap<string, string> = new HashMap<string, string>();
+    let nameKey : string = "id";
+    let previous : string = names.getOrDefault(nameKey, "none");
+    names.put(nameKey, previous);
+    if (names.getOrDefault(nameKey, "missing") != "none") {
+        return 15;
+    }
+
+    return 0;
+}

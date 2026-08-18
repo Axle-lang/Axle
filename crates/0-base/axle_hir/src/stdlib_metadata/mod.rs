@@ -72,37 +72,47 @@ impl std::fmt::Display for MetaDecodeError {
 
 impl std::error::Error for MetaDecodeError {}
 
-/// Short user-facing aliases for nested stdlib module paths. The
-/// on-disk layout keeps thematic folders (`std/numeric/math`); the
-/// surface exposes the short spelling too (`use std::math;`). Both
-/// resolve to the same module — the alias never moves a file and
-/// never changes a mangled symbol (mangling keys on the stem alone).
-pub const MODULE_PATH_ALIASES: &[(&str, &str)] = &[
-    ("std/math", "std/numeric/math"),
-    ("std/random", "std/numeric/random"),
-    ("std/process", "std/system/process"),
-    ("std/env", "std/system/env"),
-    ("std/sysinfo", "std/system/sysinfo"),
-    ("std/cli", "std/system/cli"),
-    ("std/log", "std/system/log"),
-    ("std/regex", "std/text/regex"),
-    ("std/boxing", "std/text/boxing"),
-    ("std/util", "std/core/util"),
-    ("std/path", "std/io/path"),
-];
-
-/// Resolve a written module path through [`MODULE_PATH_ALIASES`] —
-/// the canonical (on-disk) path when the spelling is an alias, the
-/// input unchanged otherwise.
-pub fn canonical_module_path(path: &str) -> &str {
-    MODULE_PATH_ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == path)
-        .map(|(_, canonical)| *canonical)
-        .unwrap_or(path)
-}
-
 impl StdlibMetadata {
+    /// Resolve a written module path to the on-disk one, so a short spelling
+    /// (`use std::math;`) reaches a module the layout files thematically
+    /// (`std/numeric/math`).
+    ///
+    /// **Derived from the module list, not from a table of pairs.** One rule
+    /// covers every short spelling — a module is reachable by its last segment
+    /// under its own root — and a rule has no gap for a new module to fall
+    /// into. A written-out table does: the module ships with no short spelling
+    /// until someone remembers to add a line, and nothing says one is missing.
+    ///
+    /// Answers the input unchanged when it already names a module, when nothing
+    /// matches, or when **more than one** module shares the stem: an ambiguous
+    /// short spelling resolves to nothing rather than to whichever came first,
+    /// so it fails as the unresolved name it is (E0014).
+    ///
+    /// A candidate *below* the written path is not a match either. `a/b` and a
+    /// module `a/b/b` share the stem `b`, and answering the child would turn a
+    /// namespace into one of its own members — a `use a::b;` reaching somewhere
+    /// nobody wrote. The stdlib build collapses that shape before it gets here
+    /// (`axle/lang/lang.axle` is the module `std/lang`), which is why the case
+    /// is a guard rather than a bug: this rule does not depend on it having
+    /// done so.
+    pub fn canonical_module_path<'a>(&'a self, written: &'a str) -> &'a str {
+        if self.modules.iter().any(|m| m.path == written) {
+            return written;
+        }
+        let Some((root, stem)) = written.rsplit_once('/') else {
+            return written;
+        };
+        let (prefix, suffix) = (format!("{root}/"), format!("/{stem}"));
+        let below = format!("{written}/");
+        let mut matches = self.modules.iter().filter(|m| {
+            m.path.starts_with(&prefix) && m.path.ends_with(&suffix) && !m.path.starts_with(&below)
+        });
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => only.path.as_str(),
+            _ => written,
+        }
+    }
+
     /// Build an empty metadata blob stamped with the current
     /// schema version. Used as the "no stdlib loaded" fallback
     /// during tests and when the build-time pipeline isn't wired
@@ -520,6 +530,7 @@ mod tests {
                     method_slots: vec![],
                     doc: None,
                     is_exception: false,
+                    is_checked: false,
                 }],
                 traits: vec![],
             },
@@ -543,6 +554,7 @@ mod tests {
                     method_slots: vec![],
                     doc: None,
                     is_exception: false,
+                    is_checked: false,
                 }],
                 traits: vec![],
             },
@@ -628,5 +640,56 @@ mod tests {
             .unwrap();
         assert_eq!(qn.module, "std/io");
         assert_eq!(qn.name, "__string_concat");
+    }
+
+    /// A module filed under a theme is reachable by its last segment, and one
+    /// that is not filed under anything is reachable as written.
+    #[test]
+    fn test_canonical_module_path_resolves_a_short_spelling_to_its_module() {
+        let meta = modules(&["std/io", "std/numeric/math", "std/text/regex"]);
+        assert_eq!(meta.canonical_module_path("std/math"), "std/numeric/math");
+        assert_eq!(meta.canonical_module_path("std/regex"), "std/text/regex");
+        assert_eq!(meta.canonical_module_path("std/io"), "std/io");
+    }
+
+    /// A stem two modules share resolves to neither. Picking one would make a
+    /// `use` land somewhere the reader never wrote, and the ambiguity is a name
+    /// that does not resolve — which is what the caller already reports.
+    #[test]
+    fn test_canonical_module_path_leaves_an_ambiguous_stem_alone() {
+        let meta = modules(&["std/text/parse", "std/numeric/parse"]);
+        assert_eq!(meta.canonical_module_path("std/parse"), "std/parse");
+    }
+
+    /// A written path that names nothing, and one that is only a *prefix* of a
+    /// module (`std::numeric`), are both left as they are: the caller
+    /// classifies a prefix as a module on its own, and inventing a stem match
+    /// for it would resolve a namespace to one of its children.
+    #[test]
+    fn test_canonical_module_path_leaves_an_unmatched_or_prefix_path_alone() {
+        let meta = modules(&["std/numeric/math"]);
+        assert_eq!(meta.canonical_module_path("std/numeric"), "std/numeric");
+        assert_eq!(meta.canonical_module_path("std/nope"), "std/nope");
+        assert_eq!(meta.canonical_module_path("bare"), "bare");
+    }
+
+    /// A namespace whose own child repeats its name stays the namespace. The
+    /// stem matches, and answering the child would send `use a::b;` to `a/b/b`
+    /// — somewhere nobody wrote.
+    #[test]
+    fn test_canonical_module_path_does_not_resolve_a_namespace_to_its_own_child() {
+        let meta = modules(&["std/lang/lang", "std/lang/other"]);
+        assert_eq!(meta.canonical_module_path("std/lang"), "std/lang");
+    }
+
+    fn modules(paths: &[&str]) -> StdlibMetadata {
+        let mut meta = StdlibMetadata::empty();
+        for p in paths {
+            meta.modules.push(StdlibModule {
+                path: (*p).to_string(),
+                hir: Default::default(),
+            });
+        }
+        meta
     }
 }

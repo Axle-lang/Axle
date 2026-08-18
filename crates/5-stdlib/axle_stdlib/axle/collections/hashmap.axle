@@ -120,6 +120,7 @@ class HashMap<K, V> {
      * @param key    lookup key; `==` equality decides the target slot
      * @param value  value bound to `key`, overwriting any prior binding
      */
+    @upsert("insert")
     fn put(mut self, key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
         const groupWidth : i64 = 16;
@@ -434,7 +435,23 @@ class HashMap<K, V> {
      * @param key           key to look up; matched by `==`
      * @param defaultValue  value returned unchanged when `key` is absent
      */
+    @upsert("lookup")
     fn getOrDefault(self, key : K, defaultValue : V) : V {
+        // The probe below is `__locate`'s, written out a second time rather
+        // than delegated, and the duplication is **required** rather than
+        // tolerated. Handing `key` on to `self.__locate(key)` makes this a
+        // body-to-body chain, and the owned-string retention analysis
+        // (`hir_analyses::ffi_string_ownership`) clears only a callee with no
+        // body — clearing a chain needs a call-graph fixpoint it deliberately
+        // does not attempt. So a delegating `getOrDefault` reads as retaining
+        // its key, every caller drops the release it owes, and each one leaks a
+        // buffer per call. `string_handed_to_a_reader_is_released` is the guard
+        // that says so; it goes red the moment this body calls anything with
+        // the key.
+        //
+        // Keep the two walks in lock-step: `__locate` is this loop returning
+        // `slot` where this returns `self.values[slot]`, and `-1` where this
+        // returns `defaultValue`.
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
@@ -469,6 +486,107 @@ class HashMap<K, V> {
             probed = probed + groupWidth;
         }
         return defaultValue;
+    }
+
+    /**
+     * The slot holding `key`, or `-1` when it is absent — the probe of
+     * `getOrDefault` with the slot returned instead of the value.
+     *
+     * One of three internal operations that let a caller **probe once** and
+     * then read and write that slot directly. `getOrDefault` followed by
+     * `put` on the same key hashes and probes twice, which on a counting
+     * workload is most of the cost; `hir_passes::upsert_idiom` recognises
+     * that pair and rewrites it onto these three. Nothing else should call
+     * them: a slot is only meaningful until the next insertion.
+     *
+     * @param key  key to look up; matched by `==`
+     */
+    @upsert("probe")
+    fn __locate(self, key : K) : i64 {
+        // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
+        const groupWidth : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        let ctrlEmpty : i8 = -128 as i8;
+
+        let h : i64 = hash_key(key);
+        let h2Bits : i32 = (h & h2Mask) as i32;
+        let h2 : i8 = h2Bits as i8;
+        let h1 : i64 = h >> 7;
+        let pos : i64 = h1 & self.mask;
+
+        let needle : i8x16 = i8x16.splat(h2);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let probed : i64 = 0;
+
+        while (probed < self.cap) {
+            let group : i8x16 = i8x16.load(self.meta, pos);
+            let matchMask : i32 = group.eq(needle).movemask();
+            while (matchMask != 0) {
+                let lane : i64 = cttz_i32(matchMask) as i64;
+                let slot : i64 = (pos + lane) & self.mask;
+                if (self.keys[slot] == key) {
+                    return slot;
+                }
+                matchMask = matchMask & (matchMask - 1);
+            }
+
+            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
+            if (emptyMask != 0) { return -1; }
+
+            pos = (pos + groupWidth) & self.mask;
+            probed = probed + groupWidth;
+        }
+        return -1;
+    }
+
+    /**
+     * The value in an occupied slot. No probe, no hash.
+     *
+     * `slot` must come from a `__locate` that returned a non-negative
+     * answer, with no insertion in between. Out of range it is an ordinary
+     * bounds error on `values`, not a memory fault — the index goes through
+     * the same guard every other element read does.
+     *
+     * @param slot  a slot `__locate` returned
+     */
+    fn __valueAt(self, slot : i64) : V {
+        return self.values[slot];
+    }
+
+    /**
+     * The value in `slot`, or `defaultValue` when `slot` is `-1`.
+     *
+     * `getOrDefault` expressed against an already-spent probe. It exists so
+     * the rewrite has one call to emit where it would otherwise have to build
+     * a conditional: the branch is written here, in Axle, type-checked and
+     * testable like any other body, rather than assembled by hand as HIR.
+     *
+     * @param slot          a slot `__locate` returned, or `-1`
+     * @param defaultValue  returned unchanged when `slot` is negative
+     */
+    @upsert("slot_read")
+    fn __valueAtOr(self, slot : i64, defaultValue : V) : V {
+        if (slot < 0) {
+            return defaultValue;
+        }
+        return self.values[slot];
+    }
+
+    /**
+     * Replace the value in an occupied slot. No probe, no hash, and **no key
+     * copy** — the key already in the slot is kept, which is the whole
+     * saving over `put` on a key that is already present.
+     *
+     * Crucially it does not insert, so it never runs the load-factor check
+     * and never rehashes. That is what keeps a slot from `__locate` valid
+     * across this call, by construction rather than by analysis.
+     *
+     * @param slot   a slot `__locate` returned
+     * @param value  the value to store
+     */
+    @upsert("slot_write")
+    fn __setValueAt(mut self, slot : i64, value : V) : void {
+        self.values[slot] = value;
     }
 
     /**

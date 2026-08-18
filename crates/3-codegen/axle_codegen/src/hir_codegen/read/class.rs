@@ -7,6 +7,106 @@
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{FunctionId, HirTypeDef, RttiLayout, TypeId};
 
+/// The permutation sema assigned `id`'s fields, in declaration order, or
+/// `None` when the type is laid out as written.
+///
+/// **The only reader of the map**, and therefore the only place the table's
+/// applicability is decided. Two readers with two admissibility rules is how a
+/// layout gets applied to the struct body and not to an access, or the reverse:
+/// each would be locally reasonable and together they would place two fields on
+/// one slot, silently. So the length agreement with the type's own field list
+/// is checked here, once, and every consumer inherits the same answer.
+///
+/// An absent — or inapplicable — entry *is* the identity permutation, which is
+/// what makes a type sema declined, or a program compiled before the analysis
+/// existed, lay out exactly as declared.
+pub(in crate::hir_codegen) fn field_slots<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir [u32]> {
+    let slots = cg.hir.field_slots.get(&id)?;
+    (slots.len() == field_count(cg, id)).then_some(slots.as_slice())
+}
+
+/// The physical slot a field of `id` occupies, given its declaration index.
+///
+/// Derived from [`field_slots`] rather than from the map, so a table this
+/// codegen would not apply wholesale is not applied piecewise either.
+pub(in crate::hir_codegen) fn field_slot(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+    logical: u32,
+) -> u32 {
+    field_slots(cg, id)
+        .and_then(|slots| slots.get(logical as usize).copied())
+        .unwrap_or(logical)
+}
+
+/// The class stored **inside** `host` at declaration index `logical`, or `None`
+/// when that field holds a pointer like every other one.
+///
+/// **The only reader of `inline_fields`**, for the reason [`field_slots`] is
+/// the only reader of its map: the layout of the struct body and the addressing
+/// of one of its fields are two consumers of one answer, and two consumers that
+/// each decide applicability is how a field ends up laid out inline and
+/// addressed as a pointer — a load of the first eight bytes of an object, with
+/// no crash and no diagnostic.
+///
+/// So both the sema decision *and* the shape it needs are checked here, once. A
+/// field sema chose whose type is not `HeapOwned<User>` answers `None`: the set
+/// says which fields, the type says what they are, and inlining needs both to
+/// agree.
+pub(in crate::hir_codegen) fn inlined_child(
+    cg: &ProgramCodegen<'_, '_>,
+    host: TypeId,
+    logical: u32,
+) -> Option<TypeId> {
+    if !cg
+        .hir
+        .inline_fields
+        .get(&host)
+        .is_some_and(|set| set.contains(&logical))
+    {
+        return None;
+    }
+    let fields = match cg.type_def(host)? {
+        HirTypeDef::Struct { fields, .. }
+        | HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. } => fields,
+        _ => return None,
+    };
+    match &fields.get(logical as usize)?.ty {
+        axle_hir::HirType::HeapOwned(inner) => match inner.as_ref() {
+            axle_hir::HirType::User(child) => Some(*child),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `host` stores any child inline — the question the type declaration
+/// asks to know whether its body must be emitted after its children's.
+pub(in crate::hir_codegen) fn has_inlined_children(
+    cg: &ProgramCodegen<'_, '_>,
+    host: TypeId,
+) -> bool {
+    (0..field_count(cg, host) as u32).any(|i| inlined_child(cg, host, i).is_some())
+}
+
+/// How many stored fields `id` declares — the length any permutation of them
+/// must have. Zero for a definition that stores none, which is also the length
+/// no permutation can match, so such a type is never permuted.
+fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
+    match cg.type_def(id) {
+        Some(
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. },
+        ) => fields.len(),
+        _ => 0,
+    }
+}
+
 /// Whether `id` names a stdlib **handle** class: an instance is the `i64`
 /// registry index the native side consumes, never a struct pointer. The single
 /// answer to the question, so every consumer routes through one lookup.

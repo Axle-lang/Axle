@@ -29,6 +29,13 @@ pub(in crate::hir_builder) fn class_def(
             _ => None,
         }),
     );
+    // `native class` — the C layout is the contract, so record the type as one
+    // no layout pass may touch. Recorded here, at the single point the
+    // declaration is read, rather than re-derived later from a shape that no
+    // longer carries the keyword.
+    if decl.is_native {
+        ctx.program.frozen_layout_types.insert(id);
+    }
     let members = lower_class_members(ctx, decl, span);
 
     // Resolve inheritance *before* recording the field layout so we can
@@ -76,6 +83,10 @@ pub(in crate::hir_builder) fn class_def(
             traits,
             fields,
             methods: members.method_ids,
+            // The `@checked` marker is the author's, read where the
+            // declaration is lowered. A subclass says nothing: it inherits the
+            // verdict through its `base` chain.
+            checked: axle_ast::has_marker(&decl.annotations, axle_ast::CHECKED),
             span,
         };
     }

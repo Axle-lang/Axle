@@ -22,6 +22,10 @@ enum BodyItem {
 
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        // `native class Name { … }` — the modifier is consumed here rather
+        // than at the dispatch so the two spellings share one parser and one
+        // recovery path.
+        let is_native = self.match_token(&Token::Native);
         self.expect(Token::Class)?;
         let name = self.expect_identifier()?;
 
@@ -42,6 +46,8 @@ impl Parser {
             generic_params,
             when_blocks,
             is_exception: false,
+            is_native,
+            annotations: Vec::new(),
         }))
     }
 
@@ -58,9 +64,12 @@ impl Parser {
         let mut methods = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             self.skip_doc_comments();
-            let _member_annotations = self.parse_annotations()?;
+            let member_annotations = self.parse_annotations()?;
             match self.try_parse_method()? {
-                Some(DeclarationKind::Function(m)) => methods.push(m),
+                Some(DeclarationKind::Function(mut m)) => {
+                    m.annotations = member_annotations;
+                    methods.push(m);
+                }
                 _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
             }
         }
@@ -108,12 +117,12 @@ impl Parser {
 
     /// Parse exactly one class/exception body item — a `when T: Bound { … }`
     /// conditional-method group, or a member (constructor, destructor,
-    /// method, or field). Leading doc comments and member annotations are
-    /// consumed (annotations are not yet wired through `ClassMember`; struct
-    /// fields keep theirs).
+    /// method, or field). Leading doc comments are consumed; a method's
+    /// annotations travel onto its [`axle_ast::FunctionDecl`], which is the
+    /// only place a member can carry them.
     fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
-        let _member_annotations = self.parse_annotations()?;
+        let member_annotations = self.parse_annotations()?;
 
         // `when T: Bound { … }` — contextual. Only a `when` followed by an
         // identifier (the gated type param) is a block; `when` followed by
@@ -137,7 +146,8 @@ impl Parser {
         }
 
         match self.try_parse_method()? {
-            Some(DeclarationKind::Function(method)) => {
+            Some(DeclarationKind::Function(mut method)) => {
+                method.annotations = member_annotations;
                 Ok(BodyItem::Member(ClassMember::Method(method)))
             }
             Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),

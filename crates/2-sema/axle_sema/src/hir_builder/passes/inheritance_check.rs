@@ -167,6 +167,8 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception,
+            is_native: false,
+            annotations: Vec::new(),
         }
     }
 

@@ -247,9 +247,9 @@ thread_local! {
 /// NUL ]`, pointer at the bytes), recycled in place across throws whose
 /// message fits the buffer's existing payload capacity — a tight
 /// throw/catch loop that keeps re-throwing a similarly-sized message
-/// allocates once instead of once per throw. Frees the buffer at the
-/// libc base — `STRING_HEADER` bytes before the data pointer — on growth
-/// and on thread exit.
+/// allocates once instead of once per throw. Returns the buffer to the
+/// string-buffer recycler at its base — `STRING_HEADER` bytes before the
+/// data pointer — on growth and on thread exit.
 ///
 /// The raw pointer makes `MsgBuf` `!Send` / `!Sync`, which is intentional:
 /// it lives only inside the `MESSAGE_BUF` thread-local and must never cross
@@ -304,11 +304,41 @@ impl MsgBuf {
     }
 
     /// Free the current allocation, if any, and reset to the empty state.
+    ///
+    /// Back to the string-buffer recycler, not to `libc::free`. This buffer
+    /// came from `alloc_string_raw`, which takes it from
+    /// `axle_string_pool_alloc` — so the two ends must key the same size
+    /// class, and the release must reach the same allocator the block was
+    /// taken from.
+    ///
+    /// The size is keyed on `self.cap`, **not** on the length header: `cap` is
+    /// the payload the buffer was *allocated* for and a reuse in place never
+    /// raises it, so a shorter message leaves a header that understates the
+    /// block. Keying on that header would return a large block to a small
+    /// class and hand the next caller a `dealloc` layout the allocation never
+    /// used.
     fn release(&mut self) {
         if !self.ptr.is_null() {
             // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
-            // the libc allocation starts `STRING_HEADER` bytes before it.
-            unsafe { libc::free(self.ptr.sub(STRING_HEADER) as *mut libc::c_void) };
+            // the allocation starts `STRING_HEADER` bytes before it and spans
+            // `cap + STRING_ALLOC_OVERHEAD` — verbatim the total the
+            // allocation asked the pool for.
+            //
+            // This runs from a thread-local's own drop at thread exit, where
+            // the recycler's thread-local may already be gone: it has a
+            // destructor of its own (it returns what it still holds), and the
+            // teardown order between two thread-locals is not ours to choose.
+            // The pool's entry point is what makes that sound — it reaches its
+            // cache through `try_with` and falls back to the global allocator,
+            // which releases at the same class layout because both sides round
+            // through one `class_bytes`. Removing that fallback would make
+            // this call unsound, and nothing here would say so.
+            unsafe {
+                crate::string_cache::axle_string_pool_free(
+                    self.ptr.sub(STRING_HEADER),
+                    self.cap + STRING_ALLOC_OVERHEAD,
+                )
+            };
             self.ptr = ptr::null_mut();
             self.cap = 0;
         }
@@ -323,6 +353,12 @@ impl Drop for MsgBuf {
 
 /// Byte size of the string length header (`marshal::alloc_string_raw`).
 const STRING_HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
+
+/// What a buffer costs beyond its payload — the header and the trailing NUL.
+/// The total this buffer is released for, and therefore the recycler size class
+/// it is returned to, so it is read from the shared table rather than added up
+/// here (see [`axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES`]).
+const STRING_ALLOC_OVERHEAD: usize = axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
 
 /// Stash a `TimeoutException` in this thread's exception slot. The
 /// expiry edge of `Future.timeout(ms)` calls it after cancelling the
@@ -411,6 +447,41 @@ mod tests {
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "the message");
             slot::axle_take_exception();
+        }
+    }
+
+    /// The growth path, which is the one that *releases* a buffer before
+    /// taking a new one — and so the one where a mismatched deallocator
+    /// bites. The buffer comes from the string-buffer recycler
+    /// (`alloc_string_raw` → `axle_string_pool_alloc`) and must go back to
+    /// it: on Windows the recycler's blocks come from `HeapAlloc` while
+    /// `libc::free` works the CRT heap, and handing one to the other
+    /// corrupts silently rather than failing.
+    ///
+    /// Grow, shrink (reused in place, no release), then grow again — so the
+    /// release runs twice with two different totals, and the second
+    /// allocation reuses whatever the first release left in the pool.
+    #[test]
+    fn native_throw_message_growth_round_trips_through_the_pool() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"NativeThrowGrowth".as_ptr(), 91);
+            for message in [
+                c"tiny".as_ptr(),
+                c"a considerably longer message than the first".as_ptr(),
+                c"short".as_ptr(),
+                c"longer again, past the capacity the first growth reserved".as_ptr(),
+            ] {
+                axle_native_throw(c"NativeThrowGrowth".as_ptr(), message);
+                let p = slot::current_exception_ptr() as *const ExceptionPayload;
+                assert!(!p.is_null());
+                assert_eq!(
+                    CStr::from_ptr((*p).message).to_bytes(),
+                    CStr::from_ptr(message).to_bytes(),
+                    "the recycled buffer must hold the message just written"
+                );
+                slot::axle_take_exception();
+            }
         }
     }
 

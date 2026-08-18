@@ -232,6 +232,12 @@ fn write_function(
         })
         .collect();
     let _ = writeln!(out, "      params: [{}]", params.join(", "));
+    // The declared `@upsert` role, when there is one: it is what decides
+    // whether `hir_passes::upsert_idiom` can touch this method's container, so
+    // a dump that omitted it would not answer why a fusion did not happen.
+    if let Some(role) = f.upsert_role {
+        let _ = writeln!(out, "      upsert: {role:?}");
+    }
     let _ = writeln!(
         out,
         "      returns: {}",

@@ -53,12 +53,23 @@ impl Parser {
 
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async)?,
-            // `native fn name(...) : T;` at top level — used by stdlib
-            // modules (`std/system`, `std/process`, …) to declare
-            // FFI-backed free functions before the prelude lands.
-            // `parse_fn_function_decl` already consumes the `native`
-            // keyword and stamps `is_native = true` on the AST.
-            Token::Native => self.parse_fn_function_decl(is_async)?,
+            // `native` qualifies three things, and the token after it says
+            // which: a *call* that crosses to the other side (`native fn`, used
+            // by stdlib modules like `std/system` to declare FFI-backed free
+            // functions), or a *layout* that came from there (`native struct` /
+            // `native class`, whose fields keep C order and offsets). Each
+            // parser consumes the keyword itself, so the dispatch only routes.
+            Token::Native => match self.peek_ahead(1) {
+                Token::Struct => {
+                    self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
+                    self.parse_struct_decl()?
+                }
+                Token::Class => {
+                    self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
+                    self.parse_class_decl()?
+                }
+                _ => self.parse_fn_function_decl(is_async)?,
+            },
             // `inline fn …` — the `inline` keyword routes to the fn
             // parser, which consumes the hint before `fn`.
             Token::Inline => self.parse_fn_function_decl(is_async)?,
@@ -126,6 +137,17 @@ impl Parser {
 
         let mut kind = kind;
         self.expand_derives(&mut kind, &annotations, start)?;
+        // A declaration's annotations are copied onto the item itself, so a
+        // consumer holding only the item reads them the same way as one holding
+        // the `Declaration`. Load-bearing for a *method*, which has no enclosing
+        // `Declaration` at all, and for a class, whose metadata prediscovery
+        // sees only the `ClassDecl`.
+        match &mut kind {
+            DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
+            DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),
+            DeclarationKind::Trait(t) => t.annotations.clone_from(&annotations),
+            _ => {}
+        }
 
         let mut decl = Declaration::new(kind, start, id);
         decl.annotations = annotations;

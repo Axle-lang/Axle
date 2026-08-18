@@ -147,45 +147,100 @@ enum AllocKind {
     Shared,
 }
 
-/// Run the three-phase allocation pipeline for a class instance.
-/// Phase split keeps each step short and independently testable:
+/// Run the allocation pipeline for a class instance: take the storage, then
+/// build into it.
 ///
 /// 1. [`allocate_storage`] — variant-specific, returns the raw `ptr`.
-/// 2. `emit_memset_zero` — gated by [`read::class::needs_zero_init`].
-/// 3. [`invoke_ctor`] + [`stamp_type_id`] — order matters: the
-///    derived-class RTTI tag must overwrite whatever the base-class
-///    ctor stamped, so we always write it AFTER the ctor returns.
+/// 2. [`construct_into`] — zero-init, constructor, RTTI tag. The same body a
+///    write to an inlined field runs, which is what keeps a sub-object and a
+///    separately allocated object indistinguishable.
 fn lower_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
     site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ty = site.ty;
-    let st = cg.resolve_struct_type(ty)?;
+    let st = cg.resolve_struct_type(site.ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
     // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
     // out-of-memory (`handle_alloc_error`, like `Box`/`Rc` and the arena
     // big-alloc path), so the allocation can no longer throw — which also
     // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
-    // still polled after `invoke_ctor` below.
+    // still polled, inside `construct_into`.
+    construct_into(cg, ptr, st, site)?;
+    Ok(ptr.into())
+}
+
+/// Construct a class instance **into storage the caller already owns** —
+/// phases 2 and 3 of the pipeline, with phase 1 skipped because there is
+/// nothing to allocate.
+///
+/// The one caller is a write to a field sema folded into its parent
+/// (`inline_fields`): the sub-object's storage is a GEP into the parent, and
+/// running the very same sequence over it is what makes an inlined child
+/// indistinguishable from the separately allocated one it replaces. The
+/// allocation that used to precede it is the saving.
+pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    dest: PointerValue<'ctx>,
+    site: AllocSite<'_>,
+) -> Result<(), CodegenError> {
+    let st = cg.resolve_struct_type(site.ty)?;
+    construct_into(cg, dest, st, site)
+}
+
+/// Phases 2 and 3 over storage that exists: zero-init when sema did not prove
+/// the ctor writes every field, the ctor itself, then the RTTI tag.
+///
+/// Two orderings are load-bearing, for different reasons.
+///
+/// **The tag is stamped last**, so a derived class's tag overwrites whatever a
+/// `super(...)` chain stamped at the same slot.
+///
+/// **The constructor's arguments are evaluated before the storage is touched.**
+/// Over a fresh allocation that is unobservable — nobody can read memory the
+/// allocator just handed out, so memset-then-args and args-then-memset are the
+/// same program. Over storage that is already live it is the difference between
+/// right and wrong: `self.a = new Wrap(self.a.value + 1)` reads the very bytes
+/// the zero-init is about to clear, and the other order reads zero. One body
+/// rather than two orderings, because the correct one costs the fresh path
+/// nothing and a second body is where the two would drift.
+fn construct_into<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+    st: StructType<'ctx>,
+    site: AllocSite<'_>,
+) -> Result<(), CodegenError> {
+    let ty = site.ty;
+    // When sema's `ctor_inline` pass spliced the constructor body in as
+    // explicit field-init statements right after this allocation, the ctor
+    // already runs at the site — re-invoking it here would double-construct.
+    // The alloca / zero-init / RTTI stamp still apply; only the ctor call is
+    // elided. (`args` is emptied by that pass, so the skip is also arg-free.)
+    // The disposition rides the allocation node, so a spliced site that
+    // inlining or monomorphisation copies keeps it instead of constructing the
+    // object a second time.
+    let call = match site
+        .ctor
+        .emits_call()
+        .then(|| resolve_ctor(cg, ty))
+        .flatten()
+    {
+        Some(fid) => Some((
+            fid,
+            args::lower_args_prepended(cg, ptr.into(), site.args, args::ArgProofs::None)?,
+        )),
+        None => None,
+    };
     if read::class::needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    // When sema's `ctor_inline` pass spliced the constructor body in as
-    // explicit field-init statements right after this allocation, the
-    // ctor already runs at the site — re-invoking it here would
-    // double-construct. The alloca / zero-init / RTTI stamp still apply;
-    // only the ctor call is elided. (`args` is emptied by that pass, so
-    // the skip is also arg-free.) The disposition rides the allocation
-    // node, so a spliced site that inlining or monomorphisation copies
-    // keeps it instead of constructing the object a second time.
-    if site.ctor.emits_call() {
-        invoke_ctor(cg, ty, ptr, site.args, site.unwind_id)?;
+    if let Some((fid, lowered)) = call {
+        call_ctor(cg, fid, &lowered, site.unwind_id)?;
     }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
     }
-    Ok(ptr.into())
+    Ok(())
 }
 
 /// Dispatch on [`AllocKind`] to the matching LLVM emission pattern.
@@ -250,32 +305,15 @@ fn emit_shared_alloc<'ctx, 'hir>(
 // Phase 3 — ctor invocation + RTTI tag
 // ─────────────────────────────────────────────────────────────────
 
-/// Invoke `T::__ctor(self, args…)` if `ty` has a registered ctor.
-///
-/// Constructors are user-written code and may throw — emit the
-/// polling-model post-call exception check so a
-/// `try { new Foo(...) } catch e : X` clause routes correctly when
-/// the ctor stashes an exception. Skipped automatically by
-/// [`super::exceptions::emit_post_call_unwind_check`] for ctors
-/// whose `FunctionId` is absent from `program.may_throw`.
-fn invoke_ctor<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    ptr: PointerValue<'ctx>,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
-) -> Result<(), CodegenError> {
-    // A subclass without its own ctor must invoke the nearest
-    // ancestor's so inherited fields get initialised. Skip silently
-    // when no ctor exists anywhere in the chain (`base = None` or
-    // non-class type-def).
+/// The constructor `ty` runs: its own, or the nearest ancestor's so a subclass
+/// without one still initialises its inherited fields. `None` when no class in
+/// the chain registers one.
+fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::FunctionId> {
     let mut cur = Some(ty);
-    let ctor_fid = loop {
-        let Some(t) = cur else {
-            return Ok(());
-        };
+    loop {
+        let t = cur?;
         if let Some(&fid) = cg.indices.constructors.get(&t) {
-            break fid;
+            return Some(fid);
         }
         cur = match cg.type_def(t) {
             Some(
@@ -284,10 +322,19 @@ fn invoke_ctor<'ctx, 'hir>(
             ) => *base,
             _ => None,
         };
-    };
+    }
+}
+
+/// Emit the constructor call over already-lowered arguments, plus the
+/// polling-model unwind check a throwing ctor needs.
+fn call_ctor<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ctor_fid: axle_hir::FunctionId,
+    lowered: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+    unwind_id: HirNodeId,
+) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;
-    let lowered = args::lower_args_prepended(cg, ptr.into(), args, args::ArgProofs::None)?;
-    cg.ir().call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+    cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
         // The allocating expression's node id carries sema's stamped
         // owned-local cleanup list (the drop-insertion CallIdCollector
@@ -302,7 +349,7 @@ fn invoke_ctor<'ctx, 'hir>(
 
 /// Stamp the most-derived `TypeId.0` at the leading `__type_id`
 /// header slot prepended by `decl_types::declare_all` (index 0, owned
-/// by `rtti_tag`). Called AFTER [`invoke_ctor`] so the derived class's
+/// by `rtti_tag`). Called AFTER the constructor so the derived class's
 /// tag overwrites whatever a `super(...)` chain stamped at the same
 /// slot during base-class construction.
 fn stamp_type_id<'ctx, 'hir>(

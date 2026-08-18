@@ -19,6 +19,57 @@ pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";
 
+/// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer
+/// (`axle_runtime::string_cache`). Every string buffer in the language comes
+/// from here and goes back through `axle_string_free`, which is what keeps both
+/// ends on the same size classes — a block recycled into a class it is too
+/// small for is a heap overflow, so the pairing is not optional.
+///
+/// Codegen's inlined clone fast path calls this where it used to call
+/// [`MALLOC`], and stamps the same allocator attributes on it (`noalias`
+/// return, `allocsize(0)`) so LLVM keeps treating the result as fresh,
+/// non-aliasing storage — the property the whole point of inlining the clone
+/// rests on. It returns null on failure exactly as `malloc` did, so an
+/// out-of-memory stays a raised `IllegalStateException`.
+pub const STRING_POOL_ALLOC: &str = "axle_string_pool_alloc";
+/// The release half of [`STRING_POOL_ALLOC`]. `axle_string_free` calls it by a
+/// literal of the same spelling — that module compiles standalone into an
+/// inlinable IR leaf and cannot import this table — so a divergence between the
+/// two is a link error, not a silent miscount.
+pub const STRING_POOL_FREE: &str = "axle_string_pool_free";
+
+// Counting stand-ins for the four libc allocator entries, defined in
+// `axle_runtime::alloc_stats`. A `--alloc-stats` build redirects the linked
+// module's allocator *declarations* onto these names, so the tally covers
+// stdlib and runtime allocations as well as the user's; an ordinary build
+// never names them and the linker drops them. Paired with the libc constants
+// above in `axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, the one place
+// the pairing is written down.
+pub const STATS_MALLOC: &str = "__axle_stats_malloc";
+pub const STATS_CALLOC: &str = "__axle_stats_calloc";
+pub const STATS_REALLOC: &str = "__axle_stats_realloc";
+pub const STATS_FREE: &str = "__axle_stats_free";
+
+// The huge tier is redirected too, and for a reason the libc four do not
+// show: `__axle_runtime_huge_alloc` / `_huge_free` are *runtime* functions,
+// so the `libc::malloc` / `libc::free` they perform happens inside the
+// staticlib, where no module-level redirect can see it. Leaving them out
+// makes every array-heavy program read as allocating and never freeing — a
+// tally that is not merely incomplete but misleading. `_huge_free` is handed
+// the block's byte size, so this pair is also the one place the counters can
+// tell how many bytes came back.
+pub const STATS_HUGE_ALLOC: &str = "__axle_stats_huge_alloc";
+pub const STATS_HUGE_CALLOC: &str = "__axle_stats_huge_calloc";
+pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
+
+// The string-buffer recycler is an allocator like any other, and counting the
+// libc entries without it made a program that allocates three million string
+// buffers report thirty. An allocation the compiler routes somewhere new is not
+// an allocation that stopped happening — the tool that says otherwise is worse
+// than no tool.
+pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
+pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
+
 // Axle printf variants (also standard names, just typed versions)
 pub const PRINTF_0: &str = "axle_printf_0";
 pub const PRINTF_S: &str = "axle_printf_s";

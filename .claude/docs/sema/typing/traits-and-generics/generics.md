@@ -1,0 +1,126 @@
+# Generics and bounds
+
+## Full monomorphisation
+
+A generic class `Box<T>` is a **template**. Each distinct `Box<C>` use site
+triggers an instantiation: sema clones the template's methods and runs
+`BodySubstituter` (`stdlib_class/instantiate/`) to rewrite every
+`TypeParam(i) → C` and `User(template) → User(instance)` in the cloned
+bodies. The instantiation cache is keyed on the **concrete argument tuple**
+(`instantiation_key`), so two arguments never collapse onto one instance —
+the return type of a generic method is the substituted type, not a frozen
+placeholder. Template method bodies still carry `TypeParam`; they are never
+emitted — codegen skips them via the `is_template_body` flag
+(`hir_analyses::template_body`).
+
+### Generic stdlib classes monomorphise user-side
+
+A pure-Axle generic stdlib class (`HashMap<K, V>`, `ArrayList<T>`,
+`HashSet<T>`) is **not** precompiled per `(K, V)` in `stdlib.bc`. Its method
+and constructor bodies travel whole in the metadata
+(`HirFunctionExport::generic_body`), and user compilation reconstructs each
+as a real (non-native) template via
+`stdlib_class::generic_template::synthesise_generic_template_fn`, then
+monomorphises it locally at each use site through the same `BodySubstituter`
+path. Because the serialised body carries ids relative to the *stdlib build*
+program, companion name tables (`GenericBodyRefs { types, fns, strings }` +
+`HirClassExport.method_slots`, populated by `collect_generic_body_refs` at
+build time) let synthesis re-map every id **by name** — the only stable key
+across two independent `HirProgram`s:
+
+- **TypeId** (`User`, `Constructor`, `Method{class}`, alloc / cast / field
+  origins) → the owning class maps to the synthesised `class_id`; other
+  classes (`IndexOutOfBoundsException`, …) resolve or synthesise on demand.
+- **FunctionId** (free-function call targets) → by qualified name.
+- **StringId** (`StringLiteral`, e.g. a `throw` message) → re-interned into
+  the user program's string table.
+- **MethodId** (internal `self.method(…)` call *slots*) → re-mapped in a
+  post-backfill pass (`remap_template_method_slots`): the ctor sits in the
+  stdlib slot table but is filtered + appended on the user side, so the slots
+  shift. `HirNodeId`s are re-allocated.
+
+The reconstructed instance carries `link_name = None`, so codegen emits a
+local `define` instead of linking an external symbol — no per-`(K, V)`
+factory, and any type argument works. A carried body already holds the stdlib
+build's drop-insertion / refcount statements (type-substituted per instance);
+the `HirFunction::carried_body` flag makes `hir_passes::{drop_insertion,
+refcount_balance}` skip it so they are not inserted twice (a double free). See
+`stdlib_class/generic_template.rs` and `instantiate/subst.rs::map_user_ids`.
+
+## Bounds `<T: A + B>`
+
+A type-parameter bound is verified **at instantiation**, not at the
+template. `stdlib_class/instantiate/bounds.rs::verify` calls the unified
+predicate (`axle_hir::program::queries`) which accepts the argument when it
+satisfies the trait by any of three paths:
+
+1. **`class_implements`** — the class declares the trait via `:`.
+2. **`trait_impl_self`** — a primitive (or any type) listed in the trait's
+   `impl Self` table.
+3. **structural conformance** — the class structurally has every method of
+   the trait (`hir_checks/trait_conformance::class_satisfies_trait`,
+   reusing the signature-matching used for trait conformance). A class that
+   satisfies the bound *only* structurally (no `:` clause) gets its
+   `trait_dispatch_rows` row grafted at the instantiation site
+   (`bounds::graft_structural_impl` records the implicit `: Trait` so the
+   dispatch-row build emits a `(bound, class)` row), so a bounded call lowered to
+   `HirCallTarget::TraitMethod` dispatches correctly off the receiver's
+   `__type_id` instead of hitting an empty row. The graft is restricted to a
+   class providing a real body for **every** contract method
+   (`class_provides_all_trait_methods`); a structural primitive of a
+   **multi-method** trait does not satisfy the bound (the flat `impl Self`
+   table records one body per type, so a multi-method trait has no
+   unambiguous per-method mapping) and is rejected with **E0601** rather than
+   producing an incomplete row.
+
+A bound the argument cannot satisfy is **E0601**. A bound's methods are
+**callable through the type parameter**: `self.v.mark()` where `v : T`
+resolves against the bound contract via
+`calls::trait_fallback::try_bound_param_method` and dispatches to the type
+argument's method (`HirCallTarget::TraitMethod` — a class argument dispatches
+off its RTTI header). A direct call on a concrete primitive (`(42).double()`)
+dispatches through the `impl Self` branch, and a primitive flowing into a
+trait-typed slot coerces via the box above. A **primitive**
+type-argument receiving a bound method *through* the parameter
+(`Caller<i32>.apply` calling `item.mark()`) also works: instantiation clones
+the body's `TraitMethod` target, and the post-pass
+`hir_passes::prim_bound_dispatch` then retargets every primitive-receiver
+`TraitMethod` to the primitive's static `impl Self` function (mirroring
+`try_impl_self_method`), since a primitive carries no RTTI row to dispatch on.
+
+An **exception** (the `HirTypeDef::Exception` variant; `HirProgram::class_is_throwable`
+is the O(1) `matches!(.., Exception)` test) may not
+declare a trait supertype — **E0609**,
+raised by `hir_checks/trait_conformance`. An exception carries its
+`__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
+ABI), whereas trait dispatch reads the tag from the *leading* header slot,
+so a trait call on a throwable implementor would read its first user field
+as the tag and miscompile. Sema rejects the combination rather than letting
+codegen emit the mis-typed dispatch.
+
+## `when` blocks
+
+`when T: Ord { … }` gates a method group: the methods exist on an
+instantiation only when the gated parameter satisfies the listed bounds.
+`type_def::when_methods` lowers each group to template methods recorded on
+`HirProgram::class_when_methods` (kept off the class's own method table, so an
+un-instantiated template doesn't expose them ungated); at each instantiation
+`instantiate::when_materialise` clones the methods of every group whose bound
+holds for the concrete argument (reusing the shared `bounds::satisfies`
+predicate) onto the instance's method table, and leaves out the rest (a call
+on a non-satisfying instantiation stays `E0015`). A bound's methods *are* callable
+through the type parameter (`item.mark()` where `item : T` →
+`calls::trait_fallback::try_bound_param_method` resolves it against the bound
+contract and emits `HirCallTarget::TraitMethod`; a class argument dispatches
+off its RTTI header, a primitive argument through its coercion box).
+
+A generic **free function** (`fn id<T>(…)`) infers its type arguments from the call and
+is monomorphised per instantiation (`stdlib_class::instantiate::free_fn`); the
+abstract template is skipped by codegen via `type_params`, and a type
+parameter inferable from no argument is `E0603`.
+
+## See also
+
+- [`traits.md`](traits.md) — trait declaration and conformance checking
+- [`dispatch.md`](dispatch.md) — structural conformance and instantiation-time grafting
+- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

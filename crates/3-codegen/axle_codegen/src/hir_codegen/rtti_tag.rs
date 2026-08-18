@@ -92,10 +92,24 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// translation point between the source-level field order sema stamps
     /// on `HirFieldExpr.index` and the LLVM struct layout.
     pub(in crate::hir_codegen) fn phys_field_index(&self, ty: TypeId, logical: u32) -> u32 {
+        // Two independent displacements, composed in the only order that makes
+        // sense: sema's packing permutes the *user* fields among themselves,
+        // and the header (when there is one) sits in front of all of them.
+        super::read::class::field_slot(self, ty, logical) + self.class_header_slots(ty)
+    }
+
+    /// How many slots precede the user fields — one for a normal class's
+    /// leading `__type_id`, zero otherwise.
+    ///
+    /// Read as a fact rather than derived from `phys_field_index(ty, 0)`, which
+    /// answered the same question only while the map was a shift: once sema may
+    /// permute the fields, logical field 0 can land anywhere and that spelling
+    /// silently stops meaning "header slots".
+    pub(in crate::hir_codegen) fn class_header_slots(&self, ty: TypeId) -> u32 {
         if self.class_has_rtti_header(ty) {
-            logical + CLASS_HEADER_SLOTS
+            CLASS_HEADER_SLOTS
         } else {
-            logical
+            0
         }
     }
 

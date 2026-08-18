@@ -272,9 +272,9 @@ impl TerminationWalker<'_> {
 
     /// Record every destructor edge a `DropEnumPayload` runs: codegen walks
     /// the enum's variants and, for each owning-object payload field
-    /// (`HeapOwned<User>`), emits that class's `__dtor`. Mirrors
-    /// codegen's `drop_enum::field_drop` so the two agree on which fields
-    /// carry a destructor.
+    /// (`HeapOwned<User>`), emits that class's `__dtor`. Mirrors codegen's
+    /// `EnumPayloadDrop::Object` arm in `stmt::drop_enum` so the two agree on
+    /// which fields carry a destructor.
     fn record_enum_dtor_edges(&mut self, enum_ty: TypeId) {
         let classes: Vec<TypeId> = match self.program.type_def(enum_ty) {
             HirTypeDef::Enum { variants, .. } => variants

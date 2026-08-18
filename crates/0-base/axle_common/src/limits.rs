@@ -298,6 +298,26 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
 
+/// Bytes a `string` allocation costs beyond its payload — the length header in
+/// front of it plus the trailing NUL behind it. A buffer for a `len`-byte
+/// payload therefore spans `len + STRING_ALLOC_OVERHEAD_BYTES`.
+///
+/// The **total is the size class**: the string-buffer recycler
+/// (`axle_runtime::string_cache`) keys a block's free-list on it, and rounds it
+/// up, so two sites that disagree by one byte agree on the class for most
+/// lengths and disagree on exactly those that straddle a class boundary. A
+/// `len` of 7 gives 15 against 16 — one class, no symptom; a `len` of 8 gives
+/// 16 against 17 — classes 16 and 24, and a block goes back into a list that
+/// promises eight bytes more than it has. A heap overflow on a fraction of the
+/// lengths is the failure this constant exists to make impossible.
+///
+/// So it is written once and read by all four sites that build or unbuild the
+/// layout: `alloc_string_uninit` and `MsgBuf::release` in the runtime,
+/// `axle_string_free`'s leaf (which restates it as a literal because it
+/// compiles standalone, re-anchored here by a `const` assertion in `marshal`),
+/// and codegen's inlined `__string_clone` fast path.
+pub const STRING_ALLOC_OVERHEAD_BYTES: u64 = STRING_HEADER_SIZE + 1;
+
 /// Largest payload a `string` allocation may carry, in bytes — the ceiling
 /// above which `STRING_HEADER_SIZE + len + 1` would pass the allocator's
 /// `isize::MAX` limit and wrap to a small request that the payload copy would

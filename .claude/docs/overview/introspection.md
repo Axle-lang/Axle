@@ -1,6 +1,6 @@
 # Asking the compiler why — the introspection surface
 
-Three `axle_mcp` tools, built on two records the compiler now keeps: the
+Three `axle_mcp` tools, built on two records the compiler keeps: the
 [decision journal](../sema/analyses/decision-journal.md) (what each pass
 concluded **and refused**) and the [lowering
 attribution](../codegen/introspection.md) (which node produced which SSA value).
@@ -88,10 +88,75 @@ took. Its four values are four different situations: *changed something*, *ran,
 changed nothing*, *gated out* (a configuration, not a program), and *not
 observed* (a lowering phase, which is timed like a pass but decides nothing).
 
+## `--alloc-stats` — what the program actually asked the allocator for
+
+Everything above is static: a tier stamped on the HIR, a symbol resolved from a
+table. None of it says how many times a site *ran*, and a site that allocates
+once and a site that allocates three times per iteration are the same stamp.
+
+`axle build --alloc-stats` closes that. The build redirects the **linked**
+module's allocator declarations onto counting stand-ins in
+`axle_runtime::alloc_stats`, which print at exit. Nine entries, not four: the
+libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
+(`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
+string-buffer recycler's pair (`axle_string_pool_alloc` /
+`axle_string_pool_free`) — the authoritative list is
+`axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, which a test holds
+complete. Each of the last two families was added because its absence was
+*measured*, and an entry left out reads as a program that allocates less. The
+string pool counts as its own family rather than under `malloc` because it *is*
+the allocator for string buffers ([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)),
+and string buffers are the volume.
+
+```
+axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
+axle-alloc-stats: hist 8=2000 16=1000
+```
+
+Two lines, fixed shape, so a bench harness can parse them without the format
+becoming a negotiation. The second is a histogram of *requested* sizes over
+32 power-of-two bands (`bucket(size) = 64 - size.leading_zeros()`, saturating at
+the last band); each entry is printed as `band_start=count` and only non-empty
+bands appear, so `8=2000` means two thousand requests in `[8, 16)`. A zero-byte
+request has its own band. `report` needs no flag of its own — it prints when
+there is something to print and is silent otherwise.
+
+One column is a floor rather than a total: `free` alone cannot recover the size
+it releases, so `sized_freed_bytes` counts only the ends that are sized (the
+huge tier's and the string pool's). `frees` itself is exact.
+
+Three properties are deliberate:
+
+- **It redirects the declaration, not the call sites.** A `call` references the
+  callee value, so renaming the declaration moves every reference at once —
+  there is no per-site walk that could miss one
+  (`axle_codegen_kernel::redirect`). The declaration keeps its `allockind` /
+  `alloc-family` attributes, so LLVM still reasons about it as an allocator.
+- **It runs after the stdlib and runtime bitcodes are folded in**, so a
+  collection's allocations are counted, not just the user's. That is where the
+  interesting numbers live.
+- **Off costs nothing.** The redirect *is* the instrumentation: without the
+  flag the emitted code calls `malloc` exactly as before and the linker drops
+  the shims. Nothing is gated at runtime because nothing is compiled in.
+
+The counts are exact; the **duration is not the program's** — each allocation
+pays a call and two atomics. Time is measured with the flag off, shape with it
+on. Guarded end-to-end by `axle_cli`'s `alloc_stats` integration pair: one test
+that the tally matches what the program did, one that a plain build says
+nothing.
+
 ## What this does not cover
 
 - **The LLVM pipeline.** Everything above is what *Axle* decided. Why
   `instcombine` did or did not fire is outside the record.
+- **Runtime-internal allocations, in the tally.** The redirect renames what the
+  *module* declares, so it reaches every allocator entry the module calls —
+  including the ones inside a native leaf folded into it, which is why a string
+  buffer's release is counted rather than invisible. What it cannot reach is an
+  allocation performed by Rust code *inside* the staticlib, where the module
+  makes no call to rename: the arena's chunks and `Shared<T>`'s blocks. So
+  `arena_micro` and `shared_rc_micro` report nothing — they are not
+  allocation-free, they are allocation-elsewhere.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at

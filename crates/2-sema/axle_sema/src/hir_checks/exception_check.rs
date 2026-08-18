@@ -29,10 +29,9 @@
 //! cross-module aliasing hole: two distinct exception classes that share a
 //! simple name in two crates no longer cover one another, so sema's verdict
 //! cannot diverge from codegen's id-based dispatch. The *checked-family*
-//! classification (`is_checked`) stays name-based because the checked roots
-//! (`IOException` / `ParseException` / …) are identified by stable name in
-//! `axle_hir::naming::CHECKED_EXCEPTION_NAMES`; that classification only
-//! gates the lenient stdlib path and never decides catch coverage. A user
+//! classification (`is_checked`) walks the same id chain and asks each level
+//! whether it declared `@checked`, so it is decided by the exception's author
+//! rather than by a name the compiler happened to know. A user
 //! exception subtyping a stdlib exception and caught by a parent exercises
 //! the id alignment — see
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
@@ -212,15 +211,16 @@ impl<'a> ExceptionVisitor<'a> {
             // subclass of `Exception`, mirroring the standard
             // semantics. Walks `thrown`'s class `base` chain so a deep
             // hierarchy (`FileNotFoundException → IOException → Exception`) is
-            // matched at any level. The id-chain drives coverage (aligned
-            // with codegen); the name-chain only feeds the checked-family
-            // classification below.
-            let (id_chain, name_chain) = thrown_chains(self.program, thrown);
+            // matched at any level. The id-chain drives both coverage and the
+            // checked-family verdict, so the two cannot disagree about which
+            // class they are talking about. The name this call's diagnostic
+            // reports comes from the callee's declared throws, not from here.
+            let (id_chain, _) = thrown_chains(self.program, thrown);
             // Under the lenient (stdlib) model, unchecked exceptions
             // (`RuntimeException` / `Error` family) propagate silently.
             // Under the strict model every declared exception of the
             // callee must be covered here.
-            if !self.strict && !is_checked(&name_chain) {
+            if !self.strict && !is_checked(self.program, &id_chain) {
                 continue;
             }
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
@@ -290,7 +290,7 @@ impl<'a> ExceptionVisitor<'a> {
             return;
         }
         if !id_chain.is_empty()
-            && (self.strict || is_checked(&name_chain))
+            && (self.strict || is_checked(self.program, &id_chain))
             && !is_covered_chain(&id_chain, self.own, &self.catch_stack)
         {
             let name = name_chain.first().cloned().unwrap_or_default();
@@ -347,7 +347,7 @@ impl<'a> ExceptionVisitor<'a> {
 /// per-function `!` scan share it. The `for _ in
 /// 0..MAX_INHERITANCE_DEPTH` cap mirrors `assignability::is_subclass_of`
 /// — one shared depth bound — so a malformed cyclic HIR cannot spin.
-fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<String>) {
+pub(crate) fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<String>) {
     let mut ids = Vec::new();
     let mut names = Vec::new();
     let mut cur = thrown.peel_class_id();
@@ -374,29 +374,29 @@ pub(crate) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<S
     thrown_chains(program, thrown).1
 }
 
-/// `true` iff the exception identified by `chain` (most-derived
-/// first) is **checked** per Axle's exception-family rules.
+/// `true` iff the exception whose ancestry is `chain` (most-derived first, the
+/// id projection of [`thrown_chains`]) is **checked**.
 ///
-/// Only the `IOException` / `ParseException` / `InterruptedException`
-/// families are checked; everything else — `RuntimeException`
-/// descendants, `Error` descendants, and user-defined classes that
-/// don't inherit from any of the checked roots — is unchecked.
-/// Consulted only on the lenient (stdlib) path; user code is strict,
-/// where every throwable must be declared or caught regardless.
+/// Read off the [`HirTypeDef::Exception::checked`] stamp, which an exception
+/// root declares with `@checked` in its own source. Only roots carry it; a
+/// subclass is checked because an ancestor is, which is what walking the chain
+/// answers — so `exception MyIo : IOException {}` is checked in user code
+/// exactly as `FileNotFoundException` is in the stdlib.
 ///
-/// Stdlib-synthesised classes don't carry their `base` link, so
-/// the membership is decided by name match on the entire chain
-/// rather than reachable-from-root walking. User-declared
-/// subclasses contribute their `base` chain (`thrown_name_chain`),
-/// so `class MyIo extends IOException { }` is also treated as
-/// checked.
-pub(crate) fn is_checked(chain: &[String]) -> bool {
-    if chain.is_empty() {
-        return false;
-    }
-    chain
-        .iter()
-        .any(|n| axle_hir::naming::CHECKED_EXCEPTION_NAMES.contains(&n.as_str()))
+/// Nothing here holds a list of exception names. A library declares its own
+/// checked families, and renaming an exception cannot move one out of the
+/// family it declared — which a name match decides, silently, and with no
+/// diagnostic to report the contract it dropped.
+///
+/// Consulted only on the lenient (stdlib) path; user code is strict, where
+/// every throwable must be declared or caught regardless.
+pub(crate) fn is_checked(program: &HirProgram, chain: &[TypeId]) -> bool {
+    chain.iter().any(|id| {
+        matches!(
+            program.type_def(*id),
+            HirTypeDef::Exception { checked: true, .. }
+        )
+    })
 }
 
 /// `true` iff any [`TypeId`] in `chain` (the thrown class plus every
@@ -443,11 +443,12 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{is_checked, is_covered_chain};
-    use axle_hir::TypeId;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirProgram, HirTypeDef, TypeId};
     use std::collections::HashSet;
 
-    fn names(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| (*s).to_string()).collect()
+    fn sp() -> Span {
+        Span::new(0, 1)
     }
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
@@ -462,31 +463,65 @@ mod tests {
         items.iter().map(|n| TypeId::new(*n)).collect()
     }
 
-    /// A throw chain rooted in a checked family (`IOException`) is
-    /// checked — the caller must catch it or declare `throws`.
+    /// A throw chain whose root declared `@checked` is checked — the caller
+    /// must catch it or declare it.
     #[test]
-    fn test_is_checked_io_exception_chain_is_checked() {
-        assert!(is_checked(&names(&[
-            "FileNotFoundException",
-            "IOException"
-        ])));
+    fn test_is_checked_chain_reaching_a_checked_root_is_checked() {
+        let (program, chain) = checked_family();
+        assert!(is_checked(&program, &chain));
     }
 
-    /// A throw chain in the unchecked family (`RuntimeException`
-    /// descendant) is NOT checked — it propagates unannotated.
+    /// The same chain with the root's stamp cleared is **not** checked. The
+    /// pair is the whole point: nothing about the shape of these two programs
+    /// differs, so a verdict read from anything but the stamp would answer the
+    /// same for both.
     #[test]
-    fn test_is_checked_runtime_exception_chain_is_unchecked() {
-        assert!(!is_checked(&names(&[
-            "NullPointerException",
-            "RuntimeException"
-        ])));
+    fn test_is_checked_chain_without_a_checked_root_is_unchecked() {
+        let (program, chain) = unchecked_family();
+        assert!(!is_checked(&program, &chain));
     }
 
-    /// An empty chain (non-class throw) is treated as unchecked — the
-    /// E0005 coverage rule only governs the checked families.
+    /// An empty chain (a non-class throw) is unchecked — the coverage rule
+    /// governs the checked families only.
     #[test]
     fn test_is_checked_empty_chain_is_unchecked() {
-        assert!(!is_checked(&[]));
+        let (program, _) = unchecked_family();
+        assert!(!is_checked(&program, &[]));
+    }
+
+    /// `Derived : Root`, with `Root` declaring `@checked`. Returns the program
+    /// and the id chain most-derived first, the shape `thrown_chains` produces.
+    fn checked_family() -> (HirProgram, Vec<TypeId>) {
+        exception_family(true)
+    }
+
+    /// The same hierarchy with no `@checked` anywhere.
+    fn unchecked_family() -> (HirProgram, Vec<TypeId>) {
+        exception_family(false)
+    }
+
+    fn exception_family(root_is_checked: bool) -> (HirProgram, Vec<TypeId>) {
+        let mut p = HirProgram::default();
+        let root = p.push_type(HirTypeDef::Exception {
+            name: "Root".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            checked: root_is_checked,
+            span: sp(),
+        });
+        let derived = p.push_type(HirTypeDef::Exception {
+            name: "Derived".into(),
+            base: Some(root),
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            // A subclass never restates the verdict: it inherits it.
+            checked: false,
+            span: sp(),
+        });
+        (p, vec![derived, root])
     }
 
     // Stable ids used by the coverage tests, mirroring a hierarchy

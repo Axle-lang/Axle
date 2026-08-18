@@ -10,11 +10,11 @@
 #
 # Whitelisted files are the canonical dispatchers, plus the
 # emission-routing helpers (`assignment::mod`, `mem::index::{gep,
-# receiver}`, `concurrency::spawn`, `loops::range`, `expr::args`) that
-# unpack a specific variant for an addressing / lowering path. Adding a new
-# file to the whitelist is allowed if and only if it's a declared
-# variant unpacker or a routing dispatcher — never to silence a
-# violation.
+# receiver}`, `concurrency::spawn`, `loops::range`, `expr::args`,
+# `read::place`) that unpack a specific variant for an addressing /
+# lowering path. Adding a new file to the whitelist is allowed if and only
+# if it's a declared variant unpacker or a routing dispatcher — never to
+# silence a violation.
 #
 # See CONV-002.
 
@@ -35,6 +35,11 @@ WHITELIST=(
     'crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs'
     'crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs'
     'crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs'
+    # A declared variant unpacker in the reading surface: recovers the
+    # (class, field) pair a stamped layout decision is keyed on, from the
+    # single `HirExpr` a statement lowerer is handed. Decides nothing — the
+    # answer comes from `inline_fields`.
+    'crates/3-codegen/axle_codegen/src/hir_codegen/read/place.rs'
 )
 
 found=0

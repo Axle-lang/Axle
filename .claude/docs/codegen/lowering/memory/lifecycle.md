@@ -1,0 +1,273 @@
+# Memory lifecycle — free paths, transitions, and intrinsics
+
+`hir_codegen/{alloc,mem}/` — release, cleanup, and ownership transitions.
+
+## Bulk memory operations — `loops/idiom.rs`
+
+`HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy` are synthesised by sema's
+`hir_passes::array_idioms` from `for i of lo..hi { arr[i] = … }` patterns and
+their normalised C-style `for (i = lo; i < hi; i++)` twins. Both carry sema-stamped
+fields codegen reads:
+
+| Statement | Stamped field | Codegen emission |
+|---|---|---|
+| `ArrayFill` | `fill_byte: FillByte` | `@llvm.memset` with constant or runtime byte |
+| `ArrayCopy` | `lower_mode: ArrayBulkMode` | `@llvm.memcpy.inline` or `@llvm.memcpy` |
+
+- `FillByte::Const(b)` — byte-replicable constant (`extract_fill_byte`)
+- `FillByte::Runtime(expr)` — loop-invariant runtime byte over a single-byte element
+- `ArrayBulkMode::Inline { bytes }` — routes through `@llvm.memcpy.inline`
+- `ArrayBulkMode::RuntimeIntrinsic` — falls back to `@llvm.memcpy`
+
+Sema decides by folding `(hi - lo) * sizeof(elem)` against
+`axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
+
+## Dynamic-array layout and length
+
+```
+[ i64 capacity | i64 length ] [ T x capacity ]
+                              ^ ptr returned to user
+```
+
+Codegen GEPs with negative offset to access the header (`arr.length`).
+
+## Array free — `alloc/array_free.rs`
+
+Every dynamic-array backing buffer is released through the single tier-correct
+emitter `tier_resolver::emit_buffer_free(cg, base, free_size)` — the free-side
+mirror of `resolve_tier`'s deallocator column.
+
+### Parameters
+
+- `base: ptr` — the real allocation base (header already adjusted by the caller)
+- `free_size: Option<u64>` — sema-stamped tier discriminator, so codegen never
+  re-derives the tier from a recomputed size (CONV-001):
+  - `Some(n)` — the mmap'd huge tier: `__axle_runtime_huge_free(base, n)`
+  - `None` — the libc tier: `libc::free(base)`
+
+### Three entry points to `emit_buffer_free`
+
+| Statement | Element cleanup | Lowering |
+|---|---|---|
+| `HirStmtKind::Free(ptr)` | none | POD element type; `emit_buffer_free(base, None)` |
+| `HirStmtKind::DropArray { ptr, has_header, free_size }` | none | tier-correct scope-exit release; `has_header` indicates `- ARRAY_HEADER_SIZE` |
+| `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` | yes | per-slot loop before tier-dispatching buffer free |
+
+### FreeArray element cleanup
+
+For refcounted or destructor-bearing element types, a per-slot loop:
+1. load the slot
+2. null-check (sparse capacity)
+3. run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements — carrying a
+   `RefcountAtomicity` that selects the atomic-vs-plain strong-count decrement
+   and the conditional last-drop `Acquire` fence, exactly like the single-object
+   path; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`)
+4. then a tier-dispatching buffer free once the walk completes
+
+The cleanup reads the `[capacity|length]` header, recomputes the exact allocation
+byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when
+`n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]`
+holding either a libc or an mmap'd huge buffer is released through the correct
+allocator.
+
+### Tier resolver safety
+
+`resolve_tier` refuses the storage-only strategies (`StackAlloca` / `ArenaBump` /
+`StdlibFfiHandle`) with a typed `internal_err` — they own no runtime buffer
+symbol and must never reach a heap-buffer free site.
+
+## Element byte size — single SSOT
+
+`aggregates/array/layout.rs` answers one question — *how many bytes does one
+element of this array occupy?* — and every byte extent is a view of that
+answer: the alloc request, the memset/memcpy length, the constant-folded GEP
+offset, the `align` attribute.
+
+`elem_size_bytes(cg, elem)` reads sema's own `HirType::storage_size_bytes` —
+the byte count `alloc_routing` sized the allocation tier with, so a folded
+request can never disagree with the tier chosen for it (CONV-001).
+
+Codegen holds **no** parallel size table: there is no classification of the LLVM
+type. The pointer-shaped element types (`string`, `own<T>`, `Shared<T>`, a
+class element) are the one case sema leaves unsized — it routes every one of
+them to the plain libc tier, so no size-driven decision was taken there — and
+their width is read off the module's own pinned data layout (`AbiLayout::abi_size`)
+so the extent still folds to a literal instead of a symbolic `ptrtoint sizeof`
+constexpr that survives below `-O1`.
+
+### Alignment derivation
+
+`align_for_size` is the **derived view** (byte size filtered to a power-of-two,
+else `1`) and `elem_align_bytes` composes the two, so the memset/memcpy size
+and alignment can never drift.
+
+### Guards and coverage
+
+`array/fill.rs` carries the guard that the alignment view agrees with
+`storage_size_bytes` on every primitive **and** that `array_elem_storage_type`
+maps each primitive to the LLVM type of that width; `tests/samples/compile_pass/l1d_float_array_element_width.axle`
+catches the same drift end to end (`f32` sized as `f64` half-zeroes the buffer).
+
+An `[a, b, c]` literal (`array/init.rs`) likewise carries a `debug_assert_eq!`
+that the stamped `[N x T]` length equals `elements.len()` — defence in depth for
+the `[0, i]` GEP addressing.
+
+## Slot reclaim — `mem/reclaim_slot.rs`
+
+`HirStmtKind::ReclaimSlot { place, cleanup }` releases the displaced element of
+one owned collection slot **before** a mutator overwrites it.
+
+Sema's reclaim rewrite stamps the node ahead of a `self.<arr>[slot] = elem`
+store; `place` is the `receiver[idx]` read of the slot being overwritten (it
+carries the store's `idx_signedness` / bounds policy). Codegen loads the current
+value, skips a null slot (the same null-skip the `FreeArray` walk applies over
+sparse capacity), and dispatches on the sema-stamped `ArrayElementCleanup`
+disposition — reusing the per-slot cleanup emitters verbatim:
+- `emit_free_string_slot`
+- `emit_refcount_dec_with_drop`
+- `emit_dtor_then_free`
+
+This is exactly one iteration of the `array_free` element walk without the loop.
+The current block continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the
+following store lowers into a live block.
+
+## Transitions — ownership shifts
+
+### `own ↔ Shared<T>` boundary — `alloc/transitions.rs`
+
+`HirExprKind::ShareOwned(inner)` and `HirExprKind::TryUnwrapShared(inner)` lower
+the ownership transition:
+
+#### `emit_share_owned` — own to Shared
+
+1. `axle_shared_alloc(sizeof T)` — allocate the shared block
+2. post-allocation `axle_has_exception()` poll — the runtime turns OOM into a
+   catchable exception returning null
+3. memcpy of the whole struct (the `__type_id` RTTI slot — leading for a normal
+   class, trailing for a throwable one — is copied, so no separate `stamp_type_id`)
+4. `libc::free(src)` — release the original owned pointer
+
+The source operand is `Consumed` at sema and excluded from drop-insertion, so
+the `free` here is the sole release. The copy size is `sizeof(T_static)`; sema
+guarantees the operand's static type equals its dynamic type at a `wrap` site,
+so no derived payload is truncated.
+
+#### `emit_try_unwrap` — Shared to own
+
+The speculative strong-count decrement IS the drop of this handle's reference →
+branch on `== 1`:
+
+- **Contended branch** (count > 1): **no** restore-increment — the reference is
+  genuinely released (surviving holders free at their own scope exit, so it's
+  leak-free) → `Nullable::None`
+- **Unique branch** (count == 1): `libc::malloc` + memcpy + `axle_shared_free` →
+  `Nullable::Some(own_ptr)`
+
+The decrement resolves its `RefcountAtomicity` from the payload class via
+`cg.refcount_atomicity(Some(elem_id))` (this is a node-less site), so a
+thread-local class takes the plain `load`/`sub`/`store` and **skips** the
+last-drop `Acquire` fence, while an escaping class keeps the atomic shape —
+the same promotion the stamped nodes get. `Nullable<own T>` is an opaque
+pointer, so the merge is a single `phi` of `own_ptr` against `null`.
+
+### Stack-promoted destructors
+
+`HirStmtKind::StackDtor { class, ptr }` — frame-pop destructor for stack-promoted
+user classes: a direct `<class>::__dtor(ptr)` call without `free` (the alloca is
+reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is
+stack-promoted and torn down through exactly this path — its synthesised `__dtor`
+`FreeArray`s the internal buffers.
+
+### Single owned-object drop
+
+`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` — frees a single
+owned heap object: the `Shared::try_unwrap` recovery and any
+`HeapOwned<class>` binding/field:
+
+1. optional null-guard (when `nullable`)
+2. the registered `<class>::__dtor(ptr)` (if any)
+3. `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`)
+
+### Enum payload drop — `stmt/drop_enum.rs`
+
+`HirStmtKind::DropEnumPayload { local, enum_ty }` — tears down a payload-bearing
+enum **local** at scope exit. The enum is an inline value-type union
+(`{ tag, storage }`), so there is no allocation to free — only the owned
+resources a variant's payload holds.
+
+Codegen loads the tag, `switch`es on the discriminant, and in each variant block
+that owns a field GEPs the variant struct off `storage`, loads the pointer-shaped
+payload, and routes it to its teardown:
+
+| Element type | Teardown |
+|---|---|
+| `string` | `axle_string_free` |
+| `HeapOwned<User>` | class dtor-then-free |
+| `Shared<T>` | `emit_refcount_dec_with_drop` (node-less, resolved via `refcount_atomicity`) |
+| `Weak<T>` | `emit_weak_dec_slot` |
+| dynamic `T[]` | `alloc::array_free::lower_free_array_ptr` (raw-pointer entry) |
+
+Variants with no owning field fall through the switch default.
+
+Drop-insertion registers the local as a single value-owner
+(`collectors::collect_owning_enums`), and a local moved into a payload is
+marked `moved_out` (`MovedOutCollector`'s `EnumCtor` arm) — **except** a
+strong-refcounted `Shared` payload, which is co-owned: `refcount_balance`
+raises the matching `RefcountInc` at the `EnumCtor` and the source keeps its
+own dec, so a `let b = a` alias / by-value pass / move-from-local frees each
+resource exactly once.
+
+The owning set is one predicate, `HirType::enum_payload_owns_resource` (read by
+the declaration gate `hir_builder::type_def::enum_::is_supported_payload`, the
+drop-insertion collector, and the codegen variant collector, so they cannot
+drift): `String`, `HeapOwned<User>`, `HeapShared`, `HeapWeak`, and a
+**dynamic** `Array`.
+
+### Weak reference operations
+
+The three `Weak<T>` operations lower the strong ↔ weak boundary:
+
+| Expression | Effect |
+|---|---|
+| `HirExprKind::Downgrade(inner)` | `axle_shared_downgrade(ptr)` — bump weak count, return pointer typed `Weak<T>` |
+| `HirExprKind::UpgradeWeak(inner)` | `axle_weak_upgrade(ptr)` — CAS-loop bump strong count iff non-zero, return `Nullable::Some`/`None` |
+| `HirExprKind::WeakDec(inner)` | `axle_weak_decrement(ptr)` — drop; decrement weak count, deallocate when both counts zero |
+
+`WeakDec` is emitted as a scope-exit cleanup by `drop_insertion` for every
+`Weak<T>` binding.
+
+## Lifetime intrinsics
+
+For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's entry block
+(after the alloca) and `@llvm.lifetime.end` immediately before every
+function-exit terminator. Granularity is **function-scope**: the intrinsics
+span the whole body rather than the lexical scope of each binding, so LLVM
+does not stack-color disjoint bindings into the same slot.
+
+See [`../../optimization/lifetime-fn.md`](../../optimization/lifetime-fn.md).
+
+## Null-pointer treatment
+
+Axle treats the null address as **invalid**. Every dereference path either goes
+through a sema-emitted null check or has been proven non-null upstream by
+`nullable-narrowing` and the `HirType::is_nonnull_pointer` predicate (single
+source of truth, shared between the param-side `nonnull` attribute and the
+load-side `!nonnull` metadata).
+
+For field loads the verdict is pre-stamped on `HirFieldExpr.load_attrs.nonnull`
+by `hir_analyses::load_abi_attrs` so codegen never re-inspects `HirType` at
+emit time. Codegen inherits LLVM's default policy: address `0` is undefined
+behaviour and the optimiser is free to assume `nonnull` pointers stay non-null.
+
+Consequence: we never set the function attribute `"null-pointer-is-valid"="true"`.
+A null deref miscompiles by design — the compiler relies on sema's null
+discipline to rule out the case before it reaches codegen.
+
+## See also
+
+- [`../memory.md`](../memory.md) — memory lowering overview
+- [`allocation.md`](allocation.md) — allocation dispatch
+- [`addressing.md`](addressing.md) — GEP emission
+- [`../../../memory/tiers/shared-refcount.md`](../../../memory/tiers/shared-refcount.md) — refcount mechanics
+- [`../../../memory/ownership/transitions.md`](../../../memory/ownership/transitions.md) — Shared wrap/unwrap design
+- [`../exceptions.md`](../exceptions.md) — cleanup on exception

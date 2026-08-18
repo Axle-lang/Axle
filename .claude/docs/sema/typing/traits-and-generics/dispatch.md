@@ -1,0 +1,164 @@
+# Dispatch: `match type`, `dyn`, and `@derive`
+
+## `match type` — compile-time type switch
+
+`match type T { Pattern => body, … }` selects a value by the static
+identity of a type (the compile-time counterpart of the value `match`,
+reusing the `TypePattern` grammar; an arm body may be
+`unsupported "msg"` for a deliberate compile-time failure). Resolved
+entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
+
+- **Concrete scrutinee** (no `TypeParam`) — folded to the matching arm at
+  lowering (exact type first, then `_`); no node survives. A scrutinee with
+  no matching arm and no `_` is non-exhaustive — **E0001**
+  (`match_not_exhaustive`). Selecting an `unsupported "msg"` arm is **E0602**
+  (`match_type_unsupported`, carrying the author's message). Both are raised
+  by `fold_concrete` in `match_type.rs`.
+
+- **Abstract scrutinee** (a `TypeParam` in a template body) — a
+  `HirExprKind::MatchType` node is carried to instantiation, where
+  `match_type_fold::fold` (driven by `BodySubstituter`) substitutes the
+  scrutinee and splices in the chosen arm's body. A selected `unsupported`
+  arm or a non-exhaustive switch at the instantiation is recorded as a
+  `MatchTypeInstFailure` and drained into the same E0602 / E0001 diagnostics
+  by `method_clone::substitute_body_types`, so sema rejects it before
+  codegen. The codegen dispatcher keeps its `MATCH_TYPE_REACHED_CODEGEN`
+  `internal_err` only as a safety net for a residual node in an
+  un-instantiated template body, which `is_template_body` already skips.
+
+## `dyn Trait`
+
+The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
+a trait-typed value already dispatches dynamically (a trait *is* the
+trait contract), the parser consumes the `dyn` marker and resolves it
+to the named trait type — reusing the existing dispatch, assignability, and
+conformance machinery with no new HIR type variant and no ABI change. A
+`dyn Trait` slot only accepts a value whose class satisfies the trait; the
+existing trait-typed-receiver assignability gate rejects a non-implementer
+at the call site. The real fat-pointer representation stays deferred.
+
+A trait with **zero implementing classes** would be an unguarded edge: its
+`trait_dispatch_rows` row set is empty (and it has no `impl_self_methods` /
+`trait_box_rows` implementor either), so a value typed as such a trait could
+never be dispatched and would ICE at codegen on that uncommon path.
+`hir_checks::value_trait_use` closes it: after `hir_analyses::trait_dispatch_rows`
+fills the three implementor surfaces, this read-only pass rejects **every
+value-position use** (parameter / field / return / local) of a
+zero-implementor trait with **E0605** (`trait_no_implementors`). Carried
+generic-collection bodies are skipped — their trait-typed signatures resolve
+against an implementor in another unit, not a local dispatch table.
+
+### Trait-typed fields — E0709 gates the class-implementer case
+
+A trait-typed **field** (`source : Trait`, including the `own` / `shared`
+spellings) splits into two cases the field storage cannot distinguish (both
+lower to a guarded opaque pointer — `decl_types` / `types.rs` route
+`User(trait)` through `trait_type_ids`):
+
+- A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
+  at the argument / var-init / return / element boundary (`calls::trait_box`,
+  §5.11.5), stored as a header-carrying box. Reached through a trait-typed
+  field it is *conservatively leaked* (a documented limitation), but it is
+  memory-safe and **compiles**
+  (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
+  `i32` into a `Holder.item : D` field). Not gated.
+
+- A **class implementer** — where the contract breaks. `type_def::lower_field`
+  **drops** the field's ownership qualifier (the parser collapses `own` /
+  `shared` onto a `StructField.is_shared` bool sema never consults), so an
+  `own` field would leak its object and a `shared` one is never
+  refcount-balanced — the resource silently leaks with no diagnostic.
+
+`hir_checks::trait_field_gate` rejects the second case with **E0709**, run in
+`run_value_trait_check` alongside E0605 and gated off the LSP / stdlib paths.
+It tells a genuine class implementer from a box by `HirProgram::trait_box_rows`
+(`box_class`): a `(trait, class)` row in `trait_dispatch_rows` whose class is not a
+recorded box is a real implementer. Partitioned against E0605 (a trait with no
+implementor at all in a value position). The full owned/borrow-field lowering
+(carry a 3-way ownership on the field through the parser/AST, wrap the field
+type by tier in `lower_field`, hook `try_box_coercion` at `assignment::assign`
+mirroring `stmt::return_stmt`, and the `own`-field single-free via the deferred
+owned-trait representation) is tracked in
+[`../../../../roadmap/README.md`](../../../../roadmap/README.md).
+
+### `dyn Trait[]` — heterogeneous trait-object arrays
+
+An array whose element type is a trait object holds a **pointer to a tagged
+object** per slot — a class implementer stored as its own pointer, or a
+struct / enum / primitive **boxed on coercion**. The element type
+resolves like any array: `AxleType::Array { element_type: dyn Trait, .. }`
+→ `HirType::Array { elem: User(trait_id), size }` (`resolve_array`); the
+`is_dyn` marker is dropped, "trait-ness" recovered by the `HirTypeDef::Trait`
+check on `trait_id` — the same shape a single `dyn Trait` slot carries.
+
+The literal `[a, b, c]` is normally **homogeneous** (element type inferred
+from the first element). When a declared element type is threaded in and it
+is a trait object, `collections::array_init_with_target` instead **coerces
+each element into the trait slot** and takes the array's element type from
+the trait, not the first element — a class / struct / enum mix has no common
+concrete type, the trait is the shared one. Per element it runs the same
+`try_box_coercion` the argument / var-init boundaries use: a class flows in
+as its object pointer, a struct / enum / primitive is boxed into a tagged
+class-box, and a **non-implementer** is rejected with the element-type
+diagnostic (E0001, worded against the trait). The declared element type
+reaches the literal through `stmt::var_decl` (`let items : dyn Draw[] =
+[…]`), which threads `declared_array_elem` into `array_init_with_target`
+exactly as it already does for `ArrayRepeat`.
+
+Iterating and calling a method per element — `items[i].m(…)` — needs **no
+new machinery**: the `Index` expression's type is the array element type
+(`peel_indexable` → `User(trait_id)`), so `method_call` peels it to a trait
+and routes to `trait_method_call` (`HirCallTarget::TraitMethod`) just as a
+`Local` / `Param` / `Field` receiver would. The only new part is that the
+receiver came from an array index.
+
+**Ownership.** A `[a, b, c]` literal is a stack `[N x ptr]` value (no heap
+buffer, no length header), so it owns nothing itself and never double-frees.
+Class elements stay owned by their own locals and are dropped once at scope
+exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
+through the trait-typed array slot is a borrow-view neither `drop_insertion`
+nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
+exactly as an escaping boxed value through any trait-typed binding is today.
+Single-free of boxed elements awaits the same owned-trait representation.
+
+## `@derive(...)`
+
+`@derive(Trait, …)` on a class is expanded at parse time
+(`axle_parser/declarations/derive/`, one synthesiser file per derivable
+trait, registered in the data-driven `DERIVABLES` table) into synthesised
+method members. A purely syntactic expansion — like a macro — so each
+method flows through normal lowering, conformance, and codegen unchanged.
+Five traits are derivable, each injecting one method over the class's
+fields:
+
+| `@derive` trait | Injected method |
+|---|---|
+| `Eq` | `equals(other) : bool` |
+| `Ord` | `compareTo(other)` |
+| `Hashable` | `hashCode() : i64` |
+| `ToString` | `toString() : string` |
+| `Clone` | `clone()` |
+
+`@derive` synthesises **methods only** — it does not make the class a trait
+*implementer*. None of the five derivable names is backed by a real trait
+type (the stdlib declares no `Eq` / `Ord` / `Hashable` / `ToString` / `Clone`
+trait), so the parser posts **no `:` clause**: doing so would name a
+non-existent trait and surface a spurious **E0014**. A derived class therefore
+satisfies a `<T : Trait>` bound only by **structural conformance** (which, per
+the bounds section, still grafts a `trait_dispatch_rows` row at the use site). The
+follow-up, once such a trait exists (stdlib or built-in), is to add a hook in
+the parser that posts a `: <Trait>` supertype for the matching derivable — **not
+yet wired**.
+
+Rejected at parse time: a collision with a hand-written method of the same
+name (`cannot derive Eq: equals is already defined`), an unknown derivable
+trait (the message lists the registry), a non-identifier argument
+(`@derive("Eq")`), and — deferred — derivation on a generic class (the
+synthesised members would need the class's own type arguments).
+
+## See also
+
+- [`traits.md`](traits.md) — trait declaration, default bodies, and conformance
+- [`generics.md`](generics.md) — bounds checking and structural conformance
+- [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
+- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

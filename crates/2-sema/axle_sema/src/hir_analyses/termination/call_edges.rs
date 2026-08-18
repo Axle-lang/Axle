@@ -51,7 +51,8 @@ pub(super) fn build_ctor_dtor_lookups(
 
 /// The owning-object class of an enum payload field, if any: an owned
 /// `HeapOwned<User>` field whose scope-exit teardown runs the class's
-/// `__dtor`. Mirrors the `Object` arm of codegen's `drop_enum::field_drop`.
+/// `__dtor`. Mirrors codegen's `EnumPayloadDrop::Object` arm in
+/// `stmt::drop_enum`, which routes to `emit_dtor_then_free`.
 pub(super) fn owning_object_class(ty: &HirType) -> Option<TypeId> {
     if let HirType::HeapOwned(inner) = ty {
         if let HirType::User(id) = inner.as_ref() {

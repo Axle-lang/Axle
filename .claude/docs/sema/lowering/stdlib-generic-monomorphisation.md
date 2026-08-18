@@ -163,7 +163,7 @@ where `Point` has a destructor or owns a heap field) has no per-element
 store-inc and per-instance `DtorThenFree` cleanup is still frozen as `None`, so
 it would leak — `bounds::owned_element_in_carried_collection` rejects it. The
 design that lifts this is in
-[`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
+[`../../../plans/owned-collections.md`](../../../plans/owned-collections.md).
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {

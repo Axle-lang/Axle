@@ -10,6 +10,114 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.5] - 2026-08-18
+
+Memory, where the language actually spends it. A struct now sits in memory the
+way its alignments want rather than the way it was written; a class-typed field
+its parent owns outright moves *inside* the parent; and the small buffer behind
+every `string` is recycled instead of returned to the allocator and asked for
+again. None of it changes what you write — the same source gets the denser
+layout and the shorter round-trip — and `axle build --alloc-stats` is there to
+show what your program asks the allocator for, since none of the static tiers
+say how many times a site actually ran.
+
+### Added
+- **`axle build --alloc-stats` — what the program asked the allocator for.**
+  Every memory decision the compiler makes is legible statically, and none of it
+  says how many times a site *ran*: a site that allocates once and one that
+  allocates three times per iteration carry the same stamp. The flag prints a
+  parseable tally at exit — allocation count, bytes, frees, reallocs, and a
+  size histogram — covering every allocator entry a compiled module can call,
+  including the ones the stdlib and the runtime make on your behalf. Off costs
+  nothing: without the flag the emitted code calls `malloc` exactly as before.
+  The counts are exact, but the *duration* is not your program's — each
+  allocation pays a call and two atomics, so time it with the flag off.
+- **`@upsert("…")` — tell the compiler which of your methods probe, read a slot,
+  and write one.** A keyed container written the ordinary way is asked for the
+  same key twice:
+
+  ```axle
+  let c = counts.getOrDefault(word, 0);
+  counts.put(word, c + 1);
+  ```
+
+  hashes `word` twice, walks the probe chain twice, and compares the key twice.
+  Annotate five methods — `@upsert("lookup")`, `"insert"`, `"probe"`,
+  `"slot_read"`, `"slot_write"` — and the compiler fuses the pair into a single
+  probe followed by a hit/miss branch. `std::collections::HashMap` carries the
+  annotations already, so the idiom above costs one probe with no change to your
+  code. Any container of your own earns the same by declaring the same five
+  roles; the compiler reads the roles and never a method name, so what you call
+  them is your business.
+
+  The pair need not be adjacent — a branch on the looked-up value may sit
+  between them, as long as it calls nothing and touches neither the container nor
+  the key. Anything else is left exactly as written.
+- **`@checked` — an exception declares its own contract.** Which exceptions must
+  be declared by their throwers used to be a list of nine names inside the
+  compiler: no library could add to it, and renaming an exception would have
+  moved it out of the checked family with nothing to say so. An exception root
+  now marks itself `@checked`, and a subclass inherits the verdict through its
+  base chain.
+- **A stdlib module is reachable by its last segment.** `use std::math;` finds
+  `std/numeric/math` because a module is spelled by its own name under its own
+  root — a rule now, derived from the module list, where it used to be a
+  written-out table that a new module was absent from until someone remembered
+  to add a line. A stem two modules share resolves to neither, and an ambiguous
+  spelling is reported as the unresolved name it is.
+- **`native struct` / `native class` — a layout the compiler leaves alone.**
+  Axle lays a type out by descending field alignment, not in the order you wrote
+  it: `struct M { a : i8; w : i64; b : i8; }` is 24 bytes as declared, 14 of them
+  padding, and 16 packed. The reordering is invisible to Axle code, because every
+  access is translated at one point. It is *not* invisible to C, which computes
+  offsets from the declaration. Mark a type `native` when its address crosses the
+  FFI boundary, and its fields keep C order and C offsets — and no child object
+  is ever folded into it. What `native fn` is to a call, `native` on a type is to
+  a layout. Only mark what actually crosses: a `native` type gives up the
+  packing, so one C never sees pays padding for nothing.
+
+### Fixed
+- **A thread that ends now returns the memory blocks its recycler still held.**
+  Freed blocks are kept on a per-thread free-list so the next allocation of that
+  size is a pointer pop, and a depth cap bounds what one *live* thread keeps —
+  but a thread that ended kept whatever it last held, reachable from nothing.
+  Since `spawn` is an OS thread, a program that spawns in a loop grew by a
+  bounded amount per thread and an unbounded amount over its life.
+
+### Changed
+- **A field sits where its alignment wants, not where it was written.**
+  `struct M { a : i8; b : i64; c : i8; }` cost 24 bytes, fourteen of them
+  padding; packed by descending alignment it costs 16. A third off the type is
+  a third more of them per cache line, which is the point — this is a cache
+  lever, not an instruction-count one. The reordering is invisible to Axle
+  code, because every field access is translated at a single point. Excluded,
+  each because its layout is an ABI rather than a preference: stdlib types,
+  exception classes, `async fn` frames, and anything marked `native`.
+- **An owned child now lives inside its parent.** `class Pair { a : Wrap;
+  b : Wrap; }` was three heap objects and two indirections; it is now one
+  object, and `p.a.value` is a fixed offset instead of a dependent load. The
+  compiler folds a class-typed field into its parent when the child is created
+  by that parent and never observed apart from it. Passing it to a function is
+  fine when the callee provably keeps no copy and frees nothing — which is what
+  makes a class that owns its parts and lends them to helpers benefit. Bound to
+  a name, returned, stored elsewhere, or read through `?.` keeps the old pointer
+  field, as do refcounted `Shared<T>` fields, anything in a class hierarchy,
+  and anything marked `native`. On a loop building one such object per
+  iteration: **three times fewer allocations, 57 % less wall clock**. Nothing
+  to write differently — the same source gets the denser layout.
+- **A `string` key is no longer copied when it is already present.** The copy a
+  container takes of a key it stores now happens only on the branch that inserts,
+  because that is the only branch that keeps it.
+- **The buffer behind a `string` is recycled rather than returned and asked for
+  again.** Measured over the bench corpus, the allocation volume of this
+  language is not objects — it is millions of 8-to-15-byte string buffers, one
+  taken and released per element. Both ends now go through a per-thread
+  size-classed free-list, so the common case is a pointer pop instead of an
+  allocator round-trip. At `-O3`, best of five, interleaved: a word-frequency
+  count over three million allocations **472 → 334 ms (-29 %)**, a
+  string-keyed map over half a million **105 → 89 ms (-15 %)**. The gain
+  tracks allocation volume, so a program that allocates little sees little.
+
 ## [0.8.4] - 2026-08-18
 
 Ask the compiler *why*. Every tool until now reported a state — this is the HIR,

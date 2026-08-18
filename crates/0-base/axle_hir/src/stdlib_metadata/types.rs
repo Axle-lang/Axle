@@ -189,7 +189,17 @@ where
 /// premises and must not clear each other. Two bytes appended inside a
 /// positionally-encoded `HirExprKind`, so a v29 blob is read one position out
 /// from that point on and is rejected for the same reason v29 rejected v28.
-pub const CURRENT_SCHEMA_VERSION: u32 = 30;
+/// v31 adds [`crate::HirFunction::upsert_role`], the part a method declared it
+/// plays in its container's lookup-then-update. It rides inside the
+/// `generic_body` a generic stdlib class carries, and `HirFunction` is encoded
+/// positionally like everything else here — so a v30 blob is read one position
+/// out from that field on, and is rejected rather than mis-decoded.
+/// v32 adds [`HirClassExport::is_checked`], the `@checked` marker that replaced
+/// the compiler's built-in list of checked-exception names. One byte appended
+/// inside a positionally-encoded class entry, so every export after it in a
+/// module shifts and a v31 blob must be rejected rather than read one position
+/// out.
+pub const CURRENT_SCHEMA_VERSION: u32 = 32;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -402,6 +412,17 @@ pub struct HirClassExport {
     /// wire-compatibility mechanism (see the schema-version note above).
     #[serde(default)]
     pub is_exception: bool,
+    /// Whether the class declared `@checked` — a **checked** exception root,
+    /// whose every thrower must declare it even on the lenient stdlib path.
+    ///
+    /// Travels for the same reason `is_exception` does: the marker is written
+    /// in the `.axle` source and the consumer never sees that source. It used
+    /// to be a nine-name list inside the compiler, which no library could add
+    /// to and a rename could silently empty.
+    ///
+    /// Only roots carry it; a subclass is checked through its `base` chain.
+    #[serde(default)]
+    pub is_checked: bool,
 }
 
 /// A trait declared in a stdlib module — exposes the method

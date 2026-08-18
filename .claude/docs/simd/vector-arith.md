@@ -35,7 +35,7 @@ Two consequences of the strict rule:
 The shared "this operand is numeric or already-errored, keep going"
 predicate accepts `Vec<elem, …>` when `elem.is_numeric()`. That
 means a `f32x8 + f32x8` expression passes the numeric guard and
-reaches the (now-permissive) shape check above — no extra opcode
+reaches the permissive shape check above — no extra opcode
 required.
 
 ## Codegen path

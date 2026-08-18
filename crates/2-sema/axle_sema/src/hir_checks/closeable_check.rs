@@ -1,39 +1,39 @@
-//! `Closeable` local-leak check (**E0511**).
+//! Resource local-leak check (**E0511**).
 //!
-//! A local whose declared type implements [`axle_runtime`'s
-//! `Closeable` trait](../../../../../../axle_runtime/axle/lang.axle)
-//! owns a releasable handle (file descriptor, socket, mutex guard,
-//! …). The trait contract is "every implementer's `close()`
-//! releases the resource". A function that creates such a local and
-//! never calls `close()` on it leaks the underlying resource.
+//! A local whose declared type implements [`CLOSEABLE_TRAIT_NAME`] owns
+//! something that must be released — a file descriptor, a socket, a mutex
+//! guard. [`CLOSEABLE_RELEASE_METHOD`] is the release, and a function that
+//! creates such a local and never calls it leaks the resource.
 //!
-//! The walker is intentionally conservative — any visible
-//! `local.close()` call OR a `return local` (ownership transfer to
-//! the caller) clears the local. Parameters are never tracked: the
-//! caller passed the handle in and stays responsible for closing
-//! it (the borrowed-handle convention).
+//! Both names are **reserved by the language**, the way `AutoCloseable` is in
+//! Java, which is why this file holds them rather than discovering them: the
+//! trait ships with the runtime and a type opts in by implementing it. That
+//! the runtime's declaration still spells them this way is pinned by
+//! `the_reserved_closeable_contract_is_declared_as_written`, because a rename
+//! that kept the stdlib consistent would leave this check finding nothing, in
+//! silence.
 //!
-//! Out of scope for the MVP (tracked follow-ups):
+//! Both routes to the contract are covered — a class synthesised from standard
+//! library metadata, and one declared in user code that resolves the trait by
+//! name — and
+//! `tests/samples/compile_fail/ownership/resource_local_not_released.axle`
+//! pins both, because nothing else notices this check going quiet.
 //!
-//! - Branch-aware analysis (`close()` on one branch but not the
-//!   other) — the lattice machinery in `ownership::flow` could be
-//!   extended once a real-world false-positive is observed.
-//! - User-declared `implements Closeable` from bare-name reference —
-//!   `type_def::class::resolve_inherited_type` doesn't lazy-
-//!   synthesise stdlib **traits** today (only stdlib classes),
-//!   so a user `class Pipe implements Closeable` fires E0014 at
-//!   inheritance-resolution time. Wiring the trait fallback is a
-//!   parallel change that needs the synthesise-vs-preregister ID
-//!   allocation reworked (lazy synthesis mid-class-lowering collides
-//!   with the surrounding class's pre-reserved TypeId).
-//! - Stdlib classes (`File`, `Socket`, …) whose `traits` list is
-//!   cleared during `stdlib_class::synthesize` — once that pipe
-//!   carries the `implements` link, every stdlib resource will be
-//!   covered automatically.
-//! - Resource stored in a struct field / global — out of scope.
+//! The walker is intentionally conservative — any visible release call OR a
+//! `return local` (ownership transfer to the caller) clears the local.
+//! Parameters are never tracked: the caller passed the handle in and stays
+//! responsible for releasing it (the borrowed-handle convention).
+//!
+//! Two shapes are out of scope, and both are silent rather than wrong:
+//!
+//! - **Branch-aware analysis.** A release on one branch and not the other
+//!   clears the local. The lattice machinery in `ownership::flow` is what would
+//!   sharpen it, once a real false-positive is observed to aim at.
+//! - **A resource stored in a struct field or a global.** Only locals are
+//!   tracked, so a resource that escapes into one is not this check's business.
 
 use crate::error::SemanticError;
-use axle_hir::naming::CLOSEABLE_TRAIT_NAME;
+use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
@@ -59,10 +59,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         return;
     }
     let Some(closeable_id) = lookup_closeable_trait(program) else {
-        // The `Closeable` trait lives in the runtime metadata.
-        // If sema never had to synthesise it (no user class names it
-        // in `implements`, no stdlib class brought it in transitively),
-        // there's nothing to check — exit quietly.
+        // The reserved trait lives in the runtime metadata. If sema never had
+        // to synthesise it — no user class names it in `implements`, no stdlib
+        // class brought it in transitively — there is nothing to check.
         return;
     };
     super::harness::for_each_user_function(program, errors, |f, errors| {
@@ -70,6 +69,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     });
 }
 
+/// The reserved [`CLOSEABLE_TRAIT_NAME`] trait, if this program carries it.
 fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
     program.types.iter().find_map(|(id, def)| match def {
         axle_hir::HirTypeDef::Trait { name, .. } if name == CLOSEABLE_TRAIT_NAME => Some(*id),
@@ -167,31 +167,34 @@ impl<'a> CloseableVisitor<'a> {
         if !self.tracked.contains_key(&local_id) {
             return;
         }
-        // Resolve the method to its `HirFunction` via the canonical
-        // positional resolver so we can match its name (`ClassName.close`,
-        // LLVM_SEP) — no inline index dance.
+        // Resolve the method to its `HirFunction` via the canonical positional
+        // resolver, then match its final segment against the name the resource
+        // trait's own contract gave the release — never a name this file holds.
         let Some(fn_def) = self.program.resolve_method(*class, *method) else {
             return;
         };
-        if method_name_is(&fn_def.name, "close") {
+        if method_name_is(&fn_def.name, CLOSEABLE_RELEASE_METHOD) {
             self.closed.insert(local_id);
         }
     }
 }
 
 /// `true` iff the method name's final segment is `member`, in any form a
-/// body carries: the bare source spelling `close` (a synthesised stdlib
-/// method now keeps its source name, the FFI symbol living in
-/// `link_name`), the dotted user form `Class.close`, or a legacy
-/// FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
+/// body carries: the bare source spelling (a synthesised stdlib method keeps
+/// its source name, the FFI symbol living in `link_name`), the dotted user form
+/// `Class.member`, or a legacy FFI-mangled `__axle_stdlib_..._member` (final
+/// `_`-segment).
 ///
-/// A name carrying [`LLVM_SEP`] is matched only on the exact segment
-/// after the separator, so a `pre_close` / `auto_close` / `force_close`
-/// user method is **not** mistaken for the `Closeable` contract's
-/// `close()` (which would silently whiten a genuine resource leak,
-/// E0511). A separator-free name matches `member` exactly first (the
-/// source-spelling case), then falls back to the trailing `_`-segment
-/// for the legacy mangled form.
+/// `member` is [`CLOSEABLE_RELEASE_METHOD`]. Linking an implementation to its
+/// contract by name is the language's own rule — it is how `trait_conformance`
+/// matches every trait — and here that name is reserved.
+///
+/// A name carrying [`LLVM_SEP`] is matched only on the exact segment after the
+/// separator, so a `pre_close` / `auto_close` / `force_close` user method is
+/// **not** mistaken for the contract's own (which would silently whiten a
+/// genuine resource leak, E0511). A separator-free name matches `member`
+/// exactly first, then falls back to the trailing `_`-segment for the legacy
+/// mangled form.
 fn method_name_is(qualified: &str, member: &str) -> bool {
     let sep = axle_hir::naming::LLVM_SEP;
     match qualified.rsplit_once(sep) {

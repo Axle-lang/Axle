@@ -75,6 +75,7 @@ mod tests {
             traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            checked: false,
             span: axle_diagnostics::Span::dummy(),
         }
     }

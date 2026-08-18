@@ -1,5 +1,6 @@
 //! Function declarations and their parameter / generic shapes.
 
+use super::annotation::Annotation;
 use super::variable::OwnershipKind;
 use crate::statement::Block;
 use crate::types::AxleType;
@@ -58,6 +59,13 @@ pub struct FunctionDecl {
     /// AST so the future static-dispatch pass has the flag available.
     pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
+    /// Annotations written above this function.
+    ///
+    /// A free function's also sit on its enclosing [`crate::Declaration`]; a
+    /// **class method** has no such wrapper, so this is the only place its
+    /// annotations can live — and reading them here means one code path serves
+    /// both.
+    pub annotations: Vec<Annotation>,
 }
 
 impl FunctionDecl {

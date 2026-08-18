@@ -62,7 +62,7 @@ The pipeline **recovers** at every stage: `tokenize_recovering` /
 `parse_recovering` / `analyze_recovering` keep the valid tokens,
 declarations, and lowered HIR around a lex / parse / type error, so
 `analysis` carries a (partial) HIR even when the file does not
-currently compile. It is `None` only when the compilation unit cannot
+compile. It is `None` only when the compilation unit cannot
 be assembled at all. Each stage's errors travel in their own vector
 (`lex_errors` / `parse_errors` / `semantic_errors`) for diagnostics,
 independent of the HIR — so IDE features (hover, goto, completion,

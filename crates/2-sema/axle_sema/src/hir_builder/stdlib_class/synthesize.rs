@@ -126,6 +126,9 @@ pub(in crate::hir_builder) fn synthesize(
             traits,
             fields: fields.clone(),
             methods: Vec::new(),
+            // Read back from the marker the stdlib build recorded, exactly as
+            // `is_exception` is. Only the root that declared it carries it.
+            checked: class_export.is_checked,
             span,
         }
     } else {
@@ -205,7 +208,19 @@ pub(in crate::hir_builder) fn synthesize(
     // (`self.message = message`) so `super(message)` / `new X(msg)` link
     // and store the message; a handle class keeps the native `_new` stub
     // that maps to its Rust FFI symbol.
-    let message_field_index = fields.iter().position(|f| f.name == "message");
+    // The message sits at the index the ABI pins it to, which the runtime's
+    // `ExceptionPayload` and codegen's native-throw load both static-assert
+    // against. Read that index rather than searching the layout for the name:
+    // the offset already has one source of truth, and the name was a fourth
+    // derivation of it that nothing tied to the other three.
+    //
+    // The slot must exist and hold a `string`: a field-less throwable — the
+    // root `Object`, or a user class `extends Object` — has no message and
+    // keeps its zero-argument constructor.
+    let message_field_index = fields
+        .get(axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+        .filter(|f| matches!(f.ty, axle_hir::HirType::String))
+        .map(|_| axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize);
     let ctor_fid = if is_exception_heap {
         match message_field_index {
             Some(idx) => Some(register_exception_ctor(
@@ -301,13 +316,15 @@ pub(in crate::hir_builder) fn synthesize(
         remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
-    // A handle class that declares a `close` teardown (the `Closeable`
-    // contract — `native fn close(self) : void ! IOException`) registers its
-    // `close` FunctionId so `hir_passes::drop_insertion` can stamp a single
+    // A handle class that implements the release contract registers that
+    // method's FunctionId, so `hir_passes::drop_insertion` can stamp a single
     // scope-exit `CloseStdlibHandle` on the sole owner of a handle local.
-    // Handle classes without a `close` are left un-torn-down (a leak, never
+    // Handle classes with no such method are left un-torn-down (a leak, never
     // a double-free — a handle is a shared `i64`, so a naive per-local free
-    // double-frees). Read name-keyed off `method_tables` so a
+    // double-frees).
+    //
+    // The method is the one the language reserves
+    // ([`CLOSEABLE_RELEASE_METHOD`]), keyed by name off `method_tables` so a
     // metadata-skipped overload never shifts the wrong FunctionId in.
     if ctx.program.stdlib_handle_classes.contains(&type_id) {
         if let Some(close_fid) = ctx
@@ -315,7 +332,7 @@ pub(in crate::hir_builder) fn synthesize(
             .sigs
             .method_tables
             .get(&type_id)
-            .and_then(|table| table.get("close"))
+            .and_then(|table| table.get(axle_hir::naming::CLOSEABLE_RELEASE_METHOD))
             .and_then(|entries| entries.first())
             .map(|entry| entry.function)
         {

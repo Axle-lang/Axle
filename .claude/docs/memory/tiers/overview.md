@@ -16,7 +16,7 @@ HirExprKind::HeapAlloc(HirAllocation)
 HirExprKind::SharedAlloc(HirAllocation)
 ```
 
-Codegen dispatches via [`allocator-routing.md`](../runtime/allocator-routing.md) (`alloc/heap.rs::lower_alloc` over `AllocKind`).
+Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) (`alloc/heap.rs::lower_alloc` over `AllocKind`).
 
 ## How the tier is picked
 

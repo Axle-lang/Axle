@@ -4,7 +4,7 @@ How `AxleType` (AST) becomes `HirType`. Lookup table + scope env + caching.
 
 ## `IdTable`
 
-`hir_builder/tables.rs` — maps `name → TypeId` (and `name → FunctionId`). Populated during `preregister_ids`, **frozen** after `lower_declarations`.
+`hir_builder/tables/` — maps `name → TypeId` (and `name → FunctionId`). Populated during `preregister_ids`, **frozen** after `lower_declarations`.
 
 Every typed setter asserts `assert_unfrozen` to prevent transforms from minting ids unknown to codegen.
 

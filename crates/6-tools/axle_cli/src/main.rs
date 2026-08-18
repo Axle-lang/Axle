@@ -105,6 +105,7 @@ fn main() {
             target_cpu,
             target_features,
             pie,
+            alloc_stats,
             incremental,
         }) => {
             let emit: EmitKind = emit.into();
@@ -162,6 +163,7 @@ fn main() {
                     target_cpu,
                     target_features,
                     pie,
+                    alloc_stats,
                 };
                 if let Err(e) =
                     build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
@@ -193,6 +195,7 @@ fn main() {
                     target_cpu,
                     target_features,
                     pie,
+                    alloc_stats,
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
                     if !e.is_empty() {
@@ -225,6 +228,10 @@ fn main() {
                     target_cpu: None,
                     target_features: None,
                     pie,
+                    // `run` has no `--alloc-stats`: the tally goes to the
+                    // program's stderr, which `run` interleaves with its own
+                    // output. Build it, then run the binary.
+                    alloc_stats: false,
                 };
                 // `run` always builds fresh — the incremental cache is a
                 // `build`-only opt-in, so a stale-looking binary is never
@@ -271,6 +278,10 @@ fn main() {
                     target_cpu: None,
                     target_features: None,
                     pie,
+                    // `run` has no `--alloc-stats`: the tally goes to the
+                    // program's stderr, which `run` interleaves with its own
+                    // output. Build it, then run the binary.
+                    alloc_stats: false,
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());

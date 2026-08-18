@@ -17,6 +17,10 @@ impl Parser {
     /// Every supertype of a struct is a trait. Also supports method
     /// declarations inside the struct body.
     pub(crate) fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        // `native struct Name { … }` — the modifier is consumed here rather
+        // than at the dispatch so the two spellings share one parser and one
+        // recovery path.
+        let is_native = self.match_token(&Token::Native);
         self.expect(Token::Struct)?;
         let name = self.expect_identifier()?;
 
@@ -50,6 +54,7 @@ impl Parser {
             methods,
             generic_params,
             implements,
+            is_native,
         }))
     }
 

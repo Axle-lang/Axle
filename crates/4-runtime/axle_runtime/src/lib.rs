@@ -14,9 +14,21 @@
 //! organisational and changes no call site.
 
 // mem/ — allocation, reference counting, stack-frame pooling.
+/// Counting stand-ins for the libc allocator, reached only when a build was
+/// compiled with `--alloc-stats` (which redirects the module's allocator
+/// declarations onto them). Linked into every program, called by none of the
+/// ordinary ones.
+#[allow(unsafe_code)]
+#[path = "mem/alloc_stats.rs"]
+pub mod alloc_stats;
 #[allow(unsafe_code)]
 #[path = "mem/arena.rs"]
 pub mod arena;
+/// Thread-local size-classed block recycler — the mechanism behind
+/// `shared_cache` and the string-buffer pool, with no user of its own.
+#[allow(unsafe_code)]
+#[path = "mem/block_cache.rs"]
+pub(crate) mod block_cache;
 #[allow(unsafe_code)]
 #[path = "mem/frame_pool.rs"]
 pub(crate) mod frame_pool;
@@ -37,6 +49,11 @@ pub mod shared_cache;
 #[allow(unsafe_code)]
 #[path = "mem/shared_obj.rs"]
 pub mod shared_obj;
+/// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer —
+/// the allocation volume of this language, per `tests/bench/alloc-baseline.md`.
+#[allow(unsafe_code)]
+#[path = "mem/string_cache.rs"]
+pub mod string_cache;
 
 // concurrency/ — threads, coroutines, task handles, mutex.
 #[allow(unsafe_code)]

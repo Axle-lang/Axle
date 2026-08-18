@@ -10,6 +10,8 @@ When the stdlib doesn't already wrap what you need, Axle can call
 libc, libm, or any other C-ABI symbol directly. Four ingredients :
 
 - **`native fn`** — declares an external symbol (no body).
+- **`native struct` / `native class`** — declares a *layout* that came
+  from the other side, so the compiler leaves its field order alone.
 - **`@link_name("...")`** — pins the C-side name when it differs
   from the Axle binding identifier.
 - **`ptr<T>` / `ptr`** — raw pointer types for C interop.
@@ -157,6 +159,40 @@ fn dot(a : f64[], b : f64[], n : i64) : f64 {
   both are gated to an `unsafe { }` block — used outside one they are
   rejected with **E0708**. Prefer `arr[i]` unless the guard is a proven
   bottleneck.
+
+## `native struct` / `native class` — a layout you did not choose
+
+Axle lays a type out by **descending field alignment**, not in the order
+you wrote it. `struct M { a : i8; w : i64; b : i8; }` costs 24 bytes as
+declared, 14 of them padding, and 16 packed — a third more of them per
+cache line. The reordering is invisible to Axle code: every field access
+is translated at one point, so `m.a` reads `a` wherever `a` went.
+
+It is not invisible to C, which computes offsets from the declaration.
+When a type mirrors a C `struct` — because you hand its address across
+the boundary, or receive one back — mark it `native` :
+
+```axle
+native struct SDL_Rect {
+    pub x : i32;
+    pub y : i32;
+    pub w : i32;
+    pub h : i32;
+}
+```
+
+A `native` type keeps **declaration order and C offsets**, and no field
+of it is ever folded into another object. What `native fn` is to a call,
+`native` on a type is to a layout: a statement that the shape belongs to
+the other side and is not the compiler's to improve.
+
+Two things worth knowing :
+
+- **Only mark what actually crosses.** A `native` type gives up the
+  packing, so a type C never sees pays padding for nothing.
+- **`native` says nothing about ownership or lifetime.** It is a layout
+  declaration, not a safety one — the rules under *Dangers at the
+  boundary* apply exactly as before.
 
 ## Where a pointer comes from
 

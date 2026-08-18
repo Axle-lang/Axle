@@ -176,6 +176,7 @@ impl Parser {
             is_inline: false,
             is_static: false,
             generic_params: vec![],
+            annotations: Vec::new(),
         };
         class.members.push(ClassMember::Method(method));
     }

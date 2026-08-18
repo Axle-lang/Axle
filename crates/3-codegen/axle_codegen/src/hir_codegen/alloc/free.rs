@@ -6,6 +6,7 @@ use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_hir::{HirExpr, TypeId};
 
@@ -30,6 +31,15 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
+    // A field whose child lives **inside** its parent has no allocation of its
+    // own: the sub-object goes away with the parent, and there is no pointer
+    // left to release. This is the one release `field_inline` deletes — the
+    // synthesised destructor's `free(self.f)`, which its gate exempts precisely
+    // because it is the operation the fold removes. Lowering it would hand the
+    // allocator an interior pointer.
+    if read::place::inlined_field(cg, operand).is_some() {
+        return Ok(());
+    }
     let v = cg.lower_expr(operand)?;
     let arg = v.expect_pointer("free")?;
     let arg = if operand.ty.is_dynamic_array() {

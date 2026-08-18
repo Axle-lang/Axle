@@ -147,6 +147,15 @@ SSA value or as an entry-block alloca?) is decided by
 [`hir_passes::slot_class`](../../sema/transforms/slot-class.md) and
 stored on `HirParameter.slot_class` / `HirLocal.slot_class`.
 
+## Below the routing — the recycler
+
+Routing ends at a symbol; the symbol is not always the global allocator. Two of
+the destinations above interpose a thread-local, size-classed LIFO before it: a
+`Shared<T>` block (`axle_shared_cache_alloc` / `_free`) and a string buffer
+(`axle_string_pool_alloc` / `_free`). Neither is a routing decision — sema
+stamped the tier, and the recycler only changes where that tier's blocks come
+from. See [`block-cache.md`](block-cache.md).
+
 ## Centralisation
 
 - All runtime calls go through `runtime/call_builder.rs::RuntimeCall`

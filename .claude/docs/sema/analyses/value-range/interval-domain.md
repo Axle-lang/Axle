@@ -1,0 +1,59 @@
+# The abstract domain — kernel interval lattice
+
+The domain is `axle_sema_kernel::interval::Interval`
+(`crates/2-sema/axle_sema_kernel/src/interval/mod.rs`) — pure, language-agnostic L0
+mechanism (R-09; the kernel owns the algebra and the convergence, never
+an Axle type). See [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md)
+for the L0 kernel's place in the layering.
+
+```
+Interval ::= Empty            (⊥ — no concrete value: unreachable / contradiction)
+           | Range { lo, hi } (lo ≤ hi, endpoints i128; NEG_INF / POS_INF = ∓∞)
+```
+
+`top()` = `[−∞, +∞]` (⊤, every integer). Endpoints are `i128`, wide
+enough to hold every `i64` (and narrower) Axle value with headroom, so
+`i128::MIN` / `i128::MAX` are the `∓∞` sentinels no real value collides
+with. Every arithmetic transfer **saturates** to those sentinels rather
+than wrapping — an abstract bound that overflows i128 is simply
+"unbounded on that side", which is sound (a superset of the concrete
+set).
+
+## Lattice operations
+
+| Operation | Meaning |
+|---|---|
+| `join` (⊔) | smallest range covering both (control-flow merge) |
+| `meet` (⊓) | intersection, ⊥ if disjoint (constraint refinement) |
+| `le` (⊑) | subset order; ⊥ ⊑ everything |
+| `widen` / `widen_thresholds` | loop-fixpoint termination guarantee (see [range.md](range.md#fixpoint-with-threshold-widening)) |
+
+## Transfer functions
+
+Monotone integer operations on intervals:
+
+| Transfer | Meaning |
+|---|---|
+| `add` / `sub` / `mul` / `neg` | min/max of endpoint combinations, saturating |
+| `and_mask(mask)` | `x & maskLit` with `mask >= 0` is `[0, mask]` (every set bit is within the mask). This is exactly what a power-of-two-sized hash table's `slot = h & (cap-1)` relies on: `h & (cap-1) ∈ [0, cap-1] ⊂ [0, cap)`. |
+| `rem_const(c)` | `x % c` for constant non-zero `c`: `[0, \|c\|-1]` when the dividend is proven non-negative, else the symmetric signed remainder `[-(\|c\|-1), \|c\|-1]`. |
+
+## Index fitness
+
+`Interval::fits_index(len)` = every value is in `[0, len)` (`lo >= 0 &&
+hi < len`). ⊥ vacuously fits (unreachable code proves anything, and the
+degenerate zero-arm `match` is guarded against reaching an index proof in
+`eval`).
+
+## Divisor predicates
+
+The lattice carries `excludes_zero` / `excludes_neg_one` /
+`is_positive` — the divisor predicates `div_guard`'s eventual
+interval-backed form will consume (see [div-guard.md](div-guard.md)).
+
+## See also
+
+- [range.md](range.md) — the forward abstract interpreter that populates intervals
+- [div-guard.md](div-guard.md) — signed div/mod guard elision using divisor predicates
+- [bounds-dom.md](bounds-dom.md) — identical-guard elision using index fitness
+- [../value-range.md](../value-range.md) — parent index

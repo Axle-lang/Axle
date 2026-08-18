@@ -48,11 +48,20 @@ threaded from `AnalyzeOptions`): on by default for user code, off for
 stdlib modules. Under the **strict** model every declared / thrown
 exception of any family must be declared in the enclosing `!` set or
 caught. Under the **lenient** (stdlib) model, only a **checked**
-exception is gated — `e`'s class (or any ancestor on its base
-chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
-(`IOException` / `ParseException` / `InterruptedException` families, via
-the `is_checked` helper); the `RuntimeException` / `Error` families
-propagate freely. Coverage is **polymorphic**: catching (or declaring)
+exception is gated — `e`'s class, or any ancestor on its base chain,
+carrying `checked: true` on its `HirTypeDef::Exception` (via the
+`is_checked` helper); the `RuntimeException` / `Error` families propagate
+freely.
+
+That flag is the author's `@checked` annotation, read once where the
+declaration is lowered (`type_def::class`). Only the **roots** of a
+checked branch carry it — `IOException`, `InterruptedException`,
+`TimeoutException`, `ParseException` in `std/lang.axle` — and a subclass
+says nothing: it inherits the verdict through the same `base` chain that
+already carries catch coverage. The alternative, a name list the compiler
+consults, makes "is this checked?" a question about spelling: a user
+branch off `IOException` is checked in the type system and unchecked in
+the list, and a stdlib rename is a silent behaviour change. Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
 class's `base` id-chain (`thrown_chains`) and matches any `TypeId` in
 the active catch frames or the function's own error set
@@ -64,7 +73,7 @@ gated by `class_is_throwable`).
 > coverage by **`TypeId`** (the thrown class's `base` id-chain via
 > `thrown_chains` / `is_covered_chain`), aligned with codegen's *capture*
 > by **TypeId** (`HirProgram::catch_closure`, see
-> [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
+> [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
 > Keying coverage on the id rather than the simple class name closes the
 > cross-module aliasing hole: two exception classes that share a simple name
 > across crates do not cover one another, so sema's verdict cannot diverge

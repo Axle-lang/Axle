@@ -79,7 +79,10 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
 use axle_common::abi::symbol;
-use axle_common::limits::{STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES, STRING_STATIC_LEN_TAG};
+use axle_common::limits::{
+    STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
+    STRING_STATIC_LEN_TAG,
+};
 use axle_hir::HirExpr;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -183,24 +186,40 @@ fn emit_copy<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
 
     cg.ir().position(sites.fast);
-    // `HEADER + len + 1` — the header, the payload, the NUL. The ceiling check
+    // `len + HEADER + 1` — the header, the payload, the NUL. The ceiling check
     // in `hdr` is what makes this add non-wrapping.
-    let overhead = i64_ty.const_int(STRING_HEADER_SIZE + 1, false);
+    //
+    // The overhead is read from the shared table, not added up here: this total
+    // *is* the recycler's size class, and `axle_string_free` computes the same
+    // one from the length header to key the release. Two sites disagreeing by a
+    // byte agree on the class for most lengths and disagree on exactly those
+    // that straddle a boundary — a block returned to a class that promises
+    // eight bytes more than it has, on a fraction of the inputs.
+    let overhead = i64_ty.const_int(STRING_ALLOC_OVERHEAD_BYTES, false);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
-    // Declared as libc `malloc` so LLVM's allocation-function recognition
-    // applies: the result is known not to alias anything live, which is the
-    // whole point of not calling through the opaque shim. `RuntimeCall` is
+    // The thread-local string-buffer recycler, not `malloc`: this is one of the
+    // two ends of every string buffer in the language, and both must key the
+    // same size classes or a recycled block is handed out smaller than its
+    // class promises. The swap is shape-preserving — one out-of-line call
+    // before, one after — so the header stores and the `memcpy` below stay
+    // inline exactly as they were.
+    //
+    // The allocator attributes are stamped rather than inherited from libc's
+    // `malloc` declaration: the result must stay *known not to alias anything
+    // live*, which is what the copy below is optimised against and the whole
+    // reason this path does not call through the opaque shim. `RuntimeCall` is
     // deliberately not used — it flushes the arena cursor before every call,
-    // and `malloc` cannot run a user callback that would allocate arena.
-    let malloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let malloc = cg.declare_runtime_fn(symbol::MALLOC, malloc_ty)?;
+    // and this callee cannot run a user callback that would allocate arena.
+    let alloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
+    let pool_alloc = cg.declare_runtime_fn(symbol::STRING_POOL_ALLOC, alloc_ty)?;
+    axle_codegen_kernel::apply_allocator_attrs(cg.context, pool_alloc)?;
     let site = cg
         .ir()
-        .call(malloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
+        .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
     let base = expect_ptr(
         crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-        "malloc returns a pointer",
+        "the string pool allocator returns a pointer",
     )?;
     let got = cg.ir().is_not_null(base, labels::LL_STR_CLONE_ALLOCATED)?;
     let br = cg.ir().cond_br(got, sites.copy, sites.slow)?;
@@ -367,13 +386,21 @@ mod tests {
         )
     }
 
-    /// The copy is emitted **inline**: the masked header read, a libc `malloc`
-    /// of `header + len + 1`, an `llvm.memcpy` and the terminating NUL. Each
-    /// assertion names a different way the copy would be wrong, and the
-    /// `malloc` one is the whole point of the module — reaching the allocator
-    /// through the opaque shim instead is what cost ~114 ns per clone.
+    /// The copy is emitted **inline**: the masked header read, a direct call to
+    /// the string-buffer recycler for `header + len + 1`, an `llvm.memcpy` and
+    /// the terminating NUL. Each assertion names a different way the copy would
+    /// be wrong.
+    ///
+    /// The allocation is the whole point of the module — reaching it through
+    /// the opaque `axle_string_clone` shim instead is what cost ~114 ns per
+    /// clone. What matters is not *which* allocator it is but that the call
+    /// carries the allocator attributes, since that is what tells LLVM the
+    /// result aliases nothing live and lets the `memcpy` below be optimised
+    /// against it. So the symbol and the attribute are both asserted: the
+    /// symbol because a swap must be deliberate, the attribute because a swap
+    /// that dropped it would keep the call and lose the reason for it.
     #[test]
-    fn test_string_clone_emits_an_inline_masked_read_malloc_memcpy_and_nul() {
+    fn test_string_clone_emits_an_inline_masked_read_pool_alloc_memcpy_and_nul() {
         let ir = compile_clone_of(literal()).expect("the clone lowering must compile");
         // `!STRING_STATIC_LEN_TAG` == `i64::MAX` — the tag must be masked off,
         // or a cloned literal's copy is unfreeable (leak) and its length wrong.
@@ -382,9 +409,37 @@ mod tests {
             "the clone must mask the static-literal tag off the length — IR:\n{ir}"
         );
         assert!(
-            ir.contains("@malloc"),
-            "the allocation must be a libc `malloc` LLVM can recognise, not a \
-             call through the runtime shim — IR:\n{ir}"
+            ir.contains("call ptr @axle_string_pool_alloc"),
+            "the allocation must be the string-buffer recycler, called directly \
+             rather than through the opaque shim — both ends of a string buffer \
+             key the same size classes, and a `malloc` here would hand \
+             `axle_string_free` a block the pool never sized — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("declare noalias ptr @axle_string_pool_alloc"),
+            "the allocation must carry the allocator attributes it no longer \
+             inherits from libc's `malloc` declaration: without `noalias` LLVM \
+             cannot know the result aliases nothing live, and the copy below \
+             loses the optimisation this whole path exists for — IR:\n{ir}"
+        );
+        // The total handed to the pool, asserted against the shared constant
+        // rather than a literal. This number *is* the size class the release
+        // keys on, and `axle_string_free` reaches it by adding the same
+        // overhead to the length header. Nothing else in this test moves if
+        // the two stop agreeing: a wrong overhead still allocates, still
+        // copies, still writes its NUL, and only misfiles the block - for the
+        // lengths that straddle a class boundary, which no fixed sample here
+        // would happen to be.
+        let total = format!(
+            "%{} = add i64 %{}, {}",
+            crate::labels::LL_STR_CLONE_TOTAL,
+            crate::labels::LL_STR_CLONE_LEN,
+            axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES,
+        );
+        assert!(
+            ir.contains(&total),
+            "the allocated total must be the payload plus the shared string              overhead, the same value `axle_string_free` recomputes to key the              release - expected `{total}` - IR:
+{ir}"
         );
         assert!(
             ir.contains("llvm.memcpy"),

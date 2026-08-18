@@ -82,6 +82,7 @@ pub mod layout;
 pub mod link;
 pub mod metadata;
 pub mod native_ir;
+pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
 pub mod target;
@@ -89,7 +90,10 @@ pub mod target;
 #[cfg(test)]
 mod tests;
 
-pub use attr_plan::{apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan, ReturnAttrPlan};
+pub use attr_plan::{
+    allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
+    ReturnAttrPlan,
+};
 pub use attributes::{
     apply_call_param_align, apply_call_param_attr, apply_fn_allocsize, apply_fn_attr,
     apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,

@@ -239,7 +239,7 @@ pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
 
 ## Codegen call shape
 
-Per [`builtins.md`](builtins.md) §"Fma" and §"Sum / Max / Min":
+Per [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) §"Fma" and §"Reduction operations":
 
 ```llvm
 ; FMA — codegen emits this sequence when `has_runtime_kernel(shape)`.
@@ -314,6 +314,6 @@ The host running CI is at least V3 on the GitHub Actions
 
 ## See also
 
-- [`builtins.md`](builtins.md) §"Fma" + §"Sum / Max / Min" — codegen call shape
+- [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) — codegen call shape for FMA and reductions
 - [`target-features.md`](target-features.md) — `SimdCapabilities` (compile-time view) vs `CpuLevel` (runtime view)
 - `docs/src/vectorisation/simd-cpu-dispatch.md` — user-facing book version of this page (shorter, no internal symbol names)

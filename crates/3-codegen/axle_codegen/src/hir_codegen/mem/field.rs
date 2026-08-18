@@ -15,7 +15,7 @@ use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
@@ -72,6 +72,19 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         phys_index,
         &labels::ll_field_gep(phys_index),
     )?;
+    // A child stored **inside** its parent has no pointer to load: a class
+    // value is its address, and a sub-object's address is this GEP. Returning
+    // it is the whole saving — `p.a.value` becomes two constant offsets where
+    // it was an offset, a dependent load, and another offset.
+    //
+    // No `!nonnull` / `!dereferenceable` stamp goes with it, and none is
+    // needed: an interior pointer into a live parent is trivially both, and
+    // `load_attrs` describes a *load* that no longer happens. No load cache
+    // entry either, for the same reason — the GEP itself is already CSE'd by
+    // `cached_struct_field_gep`.
+    if read::class::inlined_child(cg, origin, index).is_some() {
+        return Ok(gep.into());
+    }
     // Forward a repeated `obj.field` read in the same block: the field
     // GEP is CSE'd (same SSA pointer), so a prior load through it is
     // still valid until a store/call invalidates the cache. Mirrors the

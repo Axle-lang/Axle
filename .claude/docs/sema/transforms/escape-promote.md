@@ -13,13 +13,9 @@ The pass that decides which `new T(...)` can live on the stack.
 
 ### Owned object graph (via `ctor_inline`)
 
-A container that owns its children (`class Pair { a:Wrap; b:Wrap }`)
-allocates them inside its constructor, where the store target is `self` —
-so the children frame-escape the ctor and stay heap. The pre-check
-`ctor_inline` pass (runs just before this one) splices the constructor
-body in at the `let p = new C(...)` site with `self` → the container
-local, so `p.a = new Wrap(...)` is a local-receiver store this pass
-already handles.
+A container that owns its children (`class Pair { a:Wrap; b:Wrap }`) allocates them inside its constructor with `self` as the store target. The children frame-escape the ctor and stay heap.
+
+The pre-check `ctor_inline` pass (runs just before) splices the constructor body into the `let p = new C(...)` site with `self` → the container local. So `p.a = new Wrap(...)` becomes a local-receiver store, which this pass already handles.
 
 **The child's tier follows the container's.** A container that owns its
 children carries a synth destructor, so the arena sub-pass never promotes
@@ -31,7 +27,7 @@ pass and the arena sub-pass) implements this:
 
 - For each inlined container the stack pass just made `StackAlloc`, it
   rewrites the container's single-write owned-heap **leaf** children
-  `HeapAlloc` → `StackAlloc` (their tier follows the now-stack container).
+  `HeapAlloc` → `StackAlloc` (their tier follows the stack-promoted container).
   No fixpoint is needed: the container being `StackAlloc` is itself the
   proof it doesn't escape, and a child can only escape by a pointer-field
   read that `peel_escape_receiver` routes back to the container — which

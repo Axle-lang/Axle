@@ -11,7 +11,7 @@ funclets. `inkwell` doesn't yet expose `build_catch_pad` /
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
-[`.claude/roadmap/README.md`](../../../roadmap/perf.md) §6.1.
+[`../../../roadmap/perf.md`](../../../roadmap/perf.md) §6.1.
 
 ## Runtime ABI symbols
 
@@ -45,7 +45,7 @@ abort path doesn't need a class id, and the dispatch chain treats
 the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
-by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
+by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md#subclass_closure))
 caches the per-exception transitive subclass list ; the catch chain
 reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>`
 query (which returns the closure, or `[expected]` for an unregistered
@@ -54,7 +54,7 @@ id) instead of recomputing the closure per arm or holding a private
 
 This id-based capture must stay equivalent to sema's **name-based** coverage
 check (`exception_check.rs`, see
-[`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
+[`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
 §"Invariant — name-based coverage ≡ id-based catch"): a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 
@@ -103,7 +103,7 @@ calls `axle_panic_msg` and aborts — a receiver outside the set runs no body at
 all. So the join of `may_throw` over the rows bounds what the dispatch can
 raise, and if that set were wrong the `switch` would be wrong first. `may_throw`
 takes those rows as precise call edges rather than tainting every dispatching
-function `unresolvable` (which is what used to make one virtual call mark a
+function `unresolvable` (the taint that would make one virtual call mark a
 whole caller chain as throwing), and the lowerer gates its merge-block poll on
 the same set. The table is not yet filled at `may_throw`'s position in the
 schedule, so it derives its own copy from `trait_dispatch_rows::build_table` — the
@@ -155,7 +155,7 @@ and spuriously unwind. They then diverge:
   dispatch chain via `TryScope::store_and_branch` with the SSA
   `(ptr, class)`.
 - **No enclosing try.** Run every active `finally`
-  (`emit_finallies_above_depth(0)`) — now with the thread-local
+  (`emit_finallies_above_depth(0)`) — with the thread-local
   cleared, so a call inside one of those `finally` bodies polls clean —
   then re-emit the owned-local cleanups sema stamped for this site
   (`emit_call_site_unwind_cleanups` reads

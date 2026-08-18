@@ -171,6 +171,19 @@ impl SemanticError {
         )
     }
 
+    /// E0001 — an `@upsert(...)` annotation is present but names no role this
+    /// language has. The author asked for the lookup-then-update fusion; taking
+    /// the annotation as absent would leave them reading unchanged output with
+    /// nothing to explain it.
+    pub fn malformed_upsert_role(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "malformed `@upsert` annotation",
+            span,
+            "Pass one of the five roles as a string literal: `@upsert(\"lookup\")`,              `\"insert\"`, `\"probe\"`, `\"slot_read\"` or `\"slot_write\"`.",
+        )
+    }
+
     /// A function carries both `@fast` and `@strict`, which request
     /// opposite floating-point contraction modes.
     pub fn conflicting_fp_mode(span: Span) -> Self {

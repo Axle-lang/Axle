@@ -1,0 +1,97 @@
+# Operators and control flow
+
+The operator table with precedence and short-circuit behaviour, and every control-flow construct: `if` / `while` / `for` / `defer` / `synchronized`.
+
+## Operators
+
+| Group | Operators |
+|---|---|
+| Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
+| Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
+| Logical | `&&` `\|\|` `!` |
+| Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
+| Increment | `++` `--` (prefix / postfix) |
+| Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
+
+`>>` is the arithmetic right shift: it replicates the sign bit, so
+`-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the
+vacated high bits become zero regardless of sign, so `(1 << 63) >>> 4`
+is positive. `>>>` makes the canonical rotate `(x << n) | (x >>> (w - n))`
+expressible without a defensive sign-bit mask, which the backend folds
+to a single rotate instruction.
+
+Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
+forms with `_` digit separators. A compound assignment `x op= e` applies
+`op` to `x` and `e` and stores the result back into `x`; the bitwise
+compound forms desugar through the same path as the arithmetic ones.
+
+**A compound assignment evaluates its target exactly once.** In
+`a[f()] += 1` the index expression `f()` runs one time: the target is read
+and written through the same address. This is the defining property of the
+operator, not an optimisation — the arithmetic and bitwise families ride a
+single read-modify-write form all the way to the backend.
+
+The long-hand spelling `a[e] = a[e] + v` is a *plain* assignment, so it
+evaluates `e` twice — `a[f()] = a[f()] + 1` calls `f` twice, and the write
+lands on the first call's index while the read came from the second's. When
+`e` cannot observe being evaluated twice (bindings, literals, field and
+element reads, and the eager operators over them — no call, no store, no
+allocation), the compiler collapses the two evaluations into the
+read-modify-write form, which computes the same value, traps on the same
+inputs, and is indistinguishable from the outside. A `e` that *can* be
+observed keeps both evaluations.
+
+The short-circuit compounds `&&=` / `\|\|=` / `??=` keep their binary
+op's laziness — `e` runs only when the assignment can change the
+target (`&&=`: target true; `\|\|=`: target false; `??=`: target
+null). Because they desugar to `x = x op e`, the target must be a
+plain variable or a field chain; an indexed target (whose receiver or
+index could re-run user code) is rejected with a hint to stage the
+receiver in a local first.
+
+### Safe navigation `?.`
+
+`receiver?.field` reads a field through a possibly-null receiver: when
+`receiver` is null the whole expression short-circuits to `null` instead
+of dereferencing, so the result type is the field's type made nullable.
+This is the sanctioned way to reach into a `T | null` without first narrowing
+it — a plain `nullable.field` is **E0001** (the hint points here).
+
+**Shipped surface: field access only.** `obj?.field` is lexed, parsed,
+and lowered (the null guard is materialised by a desugar pass). The
+call and index forms — `obj?.method()` and `obj?.[i]` — are **not** yet
+implemented; chain through an intermediate non-null binding for those.
+
+## Control flow
+
+`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`finally`/`throw`, `defer`, `synchronized`.
+
+`for (x of iter)` iterates **ranges only** (`0..n`, `0..=n`); an array
+or arbitrary iterable as the iterand is rejected (E0517) — index over
+`0..arr.length` instead.
+
+### `defer` is function-scoped
+
+`defer stmt;` registers `stmt` to run when the **enclosing function** exits — return, throw, or end-of-body. A `defer` written inside a nested block (`if`, `for`, `{ … }`, …) still fires at function exit, not at the inner block's end. This matches Go's defer semantics and the codegen implementation (`emit_state::defer_stack` is per-function, not per-block).
+
+```axle
+fn read(path : string) : string ! IOException {
+    let f = openFile(path);
+    if (someGuard) {
+        defer f.close();         // fires when `read` returns or throws
+        return f.readAll();       // close() runs after readAll, before the return value escapes
+    }
+    return "";                    // f.close() did NOT register on this path
+}
+```
+
+Multiple defers in the same function fire in LIFO order (last registered → first to run).
+
+## See also
+
+- [`../language.md`](../language.md) — the language spec index
+- [`declarations.md`](declarations.md) — Declarations
+- [`types.md`](types.md) — Types
+- [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
+- [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`

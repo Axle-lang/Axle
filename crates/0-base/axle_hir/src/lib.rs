@@ -116,8 +116,8 @@ pub use program::{
     HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
     HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirReturnBound,
     HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck,
-    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
-    WhenMethod,
+    MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow,
+    TraitDefaultImpl, UpsertRole, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;

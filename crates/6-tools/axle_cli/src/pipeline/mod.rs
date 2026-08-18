@@ -74,6 +74,11 @@ pub struct PipelineOptions {
     /// relocations. Ignored on macOS / Windows (already PIC) and on the
     /// relocatable-artefact emit paths.
     pub pie: bool,
+    /// Count the produced program's allocations (`--alloc-stats`). Redirects
+    /// the linked module's allocator declarations onto the runtime's counting
+    /// stand-ins, which report at exit. Default `false`, and `false` produces
+    /// exactly the code it always did — the redirect *is* the instrumentation.
+    pub alloc_stats: bool,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -289,7 +294,8 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
-        .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone());
+        .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone())
+        .with_alloc_stats(opts.alloc_stats);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
     }

@@ -59,11 +59,26 @@ GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `inline_decision`, `relational/width_stamp`.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
-sits on the single loop that drives all seventy passes and reports, for **every
-one of them**, whether it ran, was gated out of this pipeline, or ran and left
-every decision field as it found it. `hir_analyses::pass_watch` is the
-implementation; the kernel stays language-agnostic because it never inspects
-`U`, the caller supplies the fingerprint (R-09, `check_l0_purity.sh`).
+sits on the loops that drive the schedules — the analyses
+(`hir_analyses::schedule`) and the two transform schedules
+(`hir_passes::transforms_schedule`) — and reports, for **every one of them**,
+whether it ran, was gated out of this pipeline, or ran and left every decision
+field as it found it. `hir_analyses::pass_watch` is the implementation; the
+kernel stays language-agnostic because it never inspects `U`, the caller
+supplies the fingerprint (R-09, `check_l0_purity.sh`).
+
+A pass that runs **outside** a schedule is covered by the same tier rather than
+excused from it. `orchestrate` calls a handful of transforms directly, in a
+fixed order their comments justify (`upsert-idiom` before `container-acquire`,
+`container-acquire` before `materialize-temps`), and each goes through
+`pass_watch::run_step`, which takes the same fingerprint either side of the call
+and files the same verdict. Without it a transform's position in the pipeline
+decided whether it could be observed — and "not observed" is indistinguishable
+from "changed nothing" to whoever is reading the report.
+
+No count of the schedule appears here. The observer's coverage is *every
+scheduled pass, by construction*; a number written down beside it is a second
+claim about the same thing, and the second one is the one that goes stale.
 
 | | coverage | answers |
 |---|---|---|
@@ -166,7 +181,7 @@ the whole program per pass and therefore runs **only** while recording.
 
 The mechanism — the borrow discipline, the nesting refusal, the destructor —
 is `axle_common::journal`, shared with the lowering attribution
-([`codegen/introspection.md`](../../codegen/introspection.md)). Thread-local
+([`../../codegen/introspection.md`](../../codegen/introspection.md)). Thread-local
 rather than global because the tooling built on this compiles several variants
 to compare them, and two runs on two threads must not interleave their records.
 

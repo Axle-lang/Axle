@@ -57,7 +57,7 @@ guarded `sdiv` / `srem`. The divisor `r` must be an LLVM constant
 |---|---|---|
 | Unsigned `2^k` | `lshr l, k` | `and l, (2^k − 1)` |
 | Signed `2^k` (positive) | `q = (l + ((l >>ₛ W−1) >>ᵤ W−k)) >>ₛ k` | `l − (q << k)` |
-| Signed `d`, `|d| ≥ 2`, not `2^k` | magic-multiply (below) | `l − q·d` |
+| Signed `d`, `\|d\| ≥ 2`, not `2^k` | magic-multiply (below) | `l − q·d` |
 | `d ∈ {−1, 0, 1}` | — (`None`, falls through) | — |
 
 - **Power of two, unsigned** — a plain logical shift / mask.
