@@ -1,0 +1,128 @@
+# Types, members, and declarations
+
+Type and shape mismatches, trait conformance, cross-crate visibility, class construction and member access, the inheritance graph, enum factories, and top-level constants.
+
+## Type & shape (E0001-E0021)
+
+| Code | Trigger |
+|---|---|
+| E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, the enum diagnostics below, …) |
+| E0002 | Undefined variable |
+| E0003 | Duplicate declaration |
+| E0004 | Cannot assign to immutable / access violation / `readonly` field write outside the constructor |
+| E0005 | Unhandled / undeclared exception |
+| E0006 | Wrong number of arguments |
+| E0008 | `break` outside a loop |
+| E0009 | Missing return value (bare `return;` in a non-void function) |
+| E0010 | Read of a local uninitialised on every path reaching the read (definite assignment) |
+| E0013 | `continue` outside a loop |
+| E0014 | Undefined type |
+| E0015 | Method not found on type |
+| E0016 | Field not found on type |
+| E0017 | Undefined namespace |
+| E0018 | Callee expression is not callable |
+| E0019 | Division / modulo by a **literal-zero** divisor — integer `0` **and** float `0.0`, both caught at compile time. A float `_ / 0.0` is a compile error, not an IEEE ±Inf/NaN producer: codegen's float-div guard traps a runtime float-zero divisor, so the literal case is rejected for consistency with that trap. A non-literal zero divisor is not analysed statically; it traps at runtime through the same codegen guard (integer and float alike). `division_by_zero` in `error::msg::arith`. |
+| E0021 | Unreachable code after a terminator |
+
+**Retired in this range** : E0007, E0011, E0012 (constructor helpers no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local).
+
+Two more shape gates in this family carry the generic **E0001** code rather than a dedicated slot:
+
+- **Division / modulo overflow** — a literal `INT_MIN / -1` (or `% -1`) for the promoted target type: the mathematical quotient (`INT_MAX + 1`) does not fit and LLVM `sdiv` / `srem` produce a poison value, so `division_overflow` (`error::msg::arith`) rejects it at sema.
+- **Void-operand arithmetic** — a `void`-typed operand (typically a call to a no-return-type function) used in an arithmetic expression is reported non-numeric through `arithmetic_non_numeric`, mirroring the cast path's void-operand rejection (`cast_void_operand` / `cast_void_call_operand`).
+
+## Abstract classes & methods (E0022-E0025) — **retired**
+
+The `abstract` keyword was removed: with no virtual dispatch it only ever
+expressed a compile-time obligation, which a `trait` (RTTI-backed
+dispatch) covers strictly better. E0022-E0025 are retired and their slots
+remain reserved. Required-method contracts go through traits
+(E0026/E0029/E0030); a base class with a default body that subclasses
+override is a plain `class`.
+
+## Trait conformance (E0026, E0029-E0030)
+
+Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the shared `HirTypeDef::Trait` representation) — a class that names a trait in its `:` clause must satisfy the whole contract, and a trait-typed receiver only sees the contract.
+
+| Code | Trigger |
+|---|---|
+| E0026 | A class declares `: T` but is missing one of `T`'s methods |
+| E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
+| E0030 | A method called through a trait-typed receiver is not in the trait's contract |
+
+## Cross-crate resolution (E0028, E0035, E0036)
+
+Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.
+
+| Code | Trigger |
+|---|---|
+| E0036 | The named item does not exist in the referenced dependency |
+| E0028 | The item exists in the dependency but is not `pub` |
+| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036) |
+
+## Shared allocation & construction (E0031, E0034)
+
+| Code | Trigger |
+|---|---|
+| E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
+| E0034 | A plain `new T(…)` (an owned allocation with no `{strong, weak}` refcount header, typed `HeapOwned<T>`) is **assigned or returned into a `Shared<T>` slot**. The pointer-peeling assignability rules would otherwise wave the promotion through — a function's signature return type keeps a redundant owning layer (`Shared<T*>` = `HeapShared<HeapOwned<..>>`), so `return new T(…)` matches the `T → Shared<T>` widening arm — and at runtime the shared inc/dec/free would read the counts off unrelated memory and corrupt the heap (a segfault, not a diagnostic). Detected by `assignability::plain_new_into_shared` (a `HirExprKind::HeapAlloc` value into a `HeapShared` target) and rejected at the two construction sites: the return check (`hir_checks::return_type`) and the `let`-binding check (`hir_builder::stmt::var_decl`). Hint: construct it shared (`new shared T(…)`) or share an existing value (`Shared::wrap(…)`). The valid forms — `new shared T(…)` (`SharedAlloc`), `Shared::wrap(x)` (a `Call`), and aliasing / returning an existing `Shared<T>` (a `HeapShared` value) — are never `HeapAlloc`, so none is caught. |
+
+## Member access & class construction (E0027, E0519, E0740, E0741)
+
+Raised in `error::msg::oop` / `error::msg::access` / `error::msg::flow` when a class member is reached the wrong way or a class is constructed like a struct.
+
+| Code | Trigger |
+|---|---|
+| E0027 | A static (class / utility) member is reached with `.` instead of `::` (`Foo.staticMethod()`) — `.` is the instance-member operator, statics use the `::` path. Hint rewrites it to `receiver::method(...)`. |
+| E0519 | A call to a private (`__`-prefixed) method from **outside** its defining class (a different class, or a free function). A `__` method is an internal helper that may break the class's invariants (`map.__rehashInto(0)` sets `cap = 0`), so it is same-class-only. This makes every call site of a `__` method enumerable, the soundness precondition the [relational bounds engine](../../sema/analyses/relational/interprocedural.md)'s interprocedural `cap >= 1` discharge relies on. Raised in `hir_builder/expr/dispatch/calls/method.rs` `check_private_method_access`. |
+| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init.rs`, which asks `hir_checks::zero_init_owner` the question that actually matters: does leaving *this* field at zero hand the rest of the compiler a live pointer that is not there? An `i32` starting at 0 is harmless and a `Nullable<T>` starting null is what the language says; the diagnostic fires only where the zero word is read back as a pointer — the synthesised destructor frees it, an access dereferences it. Hint: assign the field on every branch, or declare it `T \| null`. |
+| E0741 | `ClassName { field: … }` brace-initialisation applied to a `class` / `exception` — a class carries a runtime type tag and (for a subclass) an inherited layout that brace-init cannot populate. Hint: build it with `new ClassName(...)`; brace-init is only for plain `struct` value types. |
+
+## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases)
+
+Enforced by `hir_builder::passes::check_inheritance`, which runs once every
+class id is registered (after `preregister_field_layouts`) so it sees the
+**complete** base chain regardless of source declaration order.
+
+| Code | Trigger |
+|---|---|
+| E0001 | A user `class` subclasses `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A : B` / `class B : Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
+| E0032 | An inheritance cycle — a class's base chain reaches itself (`class A : B` / `class B : A`, or `class A : A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
+| E0033 | More than one **base class** in a `:` supertype list — `class C : A, B` where both `A` and `B` are classes. Axle is single-inheritance; the `:` list may name at most one base class (plus any number of traits). Sema classifies each supertype via the `name → DeclarationKind` registry and rejects a second class. |
+
+## Enums (E0001 factories)
+
+Enum declaration, construction and pattern diagnostics share the generic
+`E0001` code (named `SemanticError` factories in `error::msg::flow`). They
+fire in `hir_builder::type_def::enum_` (declaration), the variant-ctor
+lowering (`expr::dispatch::calls::free_function`), and pattern lowering /
+exhaustiveness (`expr::ctrl::match_expr`).
+
+| Factory | Trigger |
+|---|---|
+| `enum_backing_not_integer` | `enum E : T` where `T` is not a signed integer |
+| `enum_discriminant_not_const` | a `= …` discriminant that isn't a constant integer fold |
+| `enum_discriminant_out_of_range` | a discriminant that doesn't fit the backing type |
+| `duplicate_enum_discriminant` | two variants resolve to the same tag |
+| `enum_payload_unsupported` | a payload field other than a scalar or `string` (owning objects / arrays) |
+| `enum_ctor_arity` / `enum_ctor_arg_type` | wrong payload arg count / type at `E::V(…)` |
+| `variant_pattern_on_non_enum` | an `E::V` pattern against a non-enum scrutinee |
+| `unknown_enum_variant` | a variant name the enum doesn't declare |
+| `variant_pattern_arity` | a variant pattern binding the wrong field count |
+| `match_not_exhaustive_enum` | a `match` missing variants (names the gap) |
+
+## Top-level constants (E0720)
+
+| Code | Trigger |
+|---|---|
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated). A type clash between the annotation and the constant is **E0001**. |
+
+## See also
+
+- [`../catalogue.md`](../catalogue.md) — the master index of every code
+- [`ownership-and-bounds.md`](ownership-and-bounds.md) — Ownership, bounds, and iteration
+- [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
+- [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
+- [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
