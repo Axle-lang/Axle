@@ -309,21 +309,34 @@ impl MsgBuf {
     /// came from `alloc_string_raw`, which takes it from
     /// `axle_string_pool_alloc` — so the two ends must key the same size
     /// class, and the release must reach the same allocator the block was
-    /// taken from. `self.cap` is the length the buffer was *allocated* for
-    /// (a reuse in place never raises it), so `STRING_HEADER + cap + 1` is
-    /// verbatim the total the allocation requested.
+    /// taken from.
+    ///
+    /// The size is keyed on `self.cap`, **not** on the length header: `cap` is
+    /// the payload the buffer was *allocated* for and a reuse in place never
+    /// raises it, so a shorter message leaves a header that understates the
+    /// block. Keying on that header would return a large block to a small
+    /// class and hand the next caller a `dealloc` layout the allocation never
+    /// used.
     fn release(&mut self) {
         if !self.ptr.is_null() {
             // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
             // the allocation starts `STRING_HEADER` bytes before it and spans
-            // `STRING_HEADER + cap + 1`. Reachable from this thread-local's
-            // own drop at thread exit, which is sound because the recycler's
-            // TLS holds no destructor of its own (raw pointers and counters),
-            // so it is never torn down ahead of this one.
+            // `cap + STRING_ALLOC_OVERHEAD` — verbatim the total the
+            // allocation asked the pool for.
+            //
+            // This runs from a thread-local's own drop at thread exit, where
+            // the recycler's thread-local may already be gone: it has a
+            // destructor of its own (it returns what it still holds), and the
+            // teardown order between two thread-locals is not ours to choose.
+            // The pool's entry point is what makes that sound — it reaches its
+            // cache through `try_with` and falls back to the global allocator,
+            // which releases at the same class layout because both sides round
+            // through one `class_bytes`. Removing that fallback would make
+            // this call unsound, and nothing here would say so.
             unsafe {
                 crate::string_cache::axle_string_pool_free(
                     self.ptr.sub(STRING_HEADER),
-                    STRING_HEADER + self.cap + 1,
+                    self.cap + STRING_ALLOC_OVERHEAD,
                 )
             };
             self.ptr = ptr::null_mut();
@@ -340,6 +353,12 @@ impl Drop for MsgBuf {
 
 /// Byte size of the string length header (`marshal::alloc_string_raw`).
 const STRING_HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
+
+/// What a buffer costs beyond its payload — the header and the trailing NUL.
+/// The total this buffer is released for, and therefore the recycler size class
+/// it is returned to, so it is read from the shared table rather than added up
+/// here (see [`axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES`]).
+const STRING_ALLOC_OVERHEAD: usize = axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
 
 /// Stash a `TimeoutException` in this thread's exception slot. The
 /// expiry edge of `Future.timeout(ms)` calls it after cancelling the

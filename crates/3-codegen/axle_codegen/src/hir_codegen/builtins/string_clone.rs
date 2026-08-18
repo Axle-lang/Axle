@@ -79,7 +79,10 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
 use axle_common::abi::symbol;
-use axle_common::limits::{STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES, STRING_STATIC_LEN_TAG};
+use axle_common::limits::{
+    STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
+    STRING_STATIC_LEN_TAG,
+};
 use axle_hir::HirExpr;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -183,9 +186,16 @@ fn emit_copy<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
 
     cg.ir().position(sites.fast);
-    // `HEADER + len + 1` — the header, the payload, the NUL. The ceiling check
+    // `len + HEADER + 1` — the header, the payload, the NUL. The ceiling check
     // in `hdr` is what makes this add non-wrapping.
-    let overhead = i64_ty.const_int(STRING_HEADER_SIZE + 1, false);
+    //
+    // The overhead is read from the shared table, not added up here: this total
+    // *is* the recycler's size class, and `axle_string_free` computes the same
+    // one from the length header to key the release. Two sites disagreeing by a
+    // byte agree on the class for most lengths and disagree on exactly those
+    // that straddle a boundary — a block returned to a class that promises
+    // eight bytes more than it has, on a fraction of the inputs.
+    let overhead = i64_ty.const_int(STRING_ALLOC_OVERHEAD_BYTES, false);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
     // The thread-local string-buffer recycler, not `malloc`: this is one of the
     // two ends of every string buffer in the language, and both must key the
@@ -411,6 +421,25 @@ mod tests {
              inherits from libc's `malloc` declaration: without `noalias` LLVM \
              cannot know the result aliases nothing live, and the copy below \
              loses the optimisation this whole path exists for — IR:\n{ir}"
+        );
+        // The total handed to the pool, asserted against the shared constant
+        // rather than a literal. This number *is* the size class the release
+        // keys on, and `axle_string_free` reaches it by adding the same
+        // overhead to the length header. Nothing else in this test moves if
+        // the two stop agreeing: a wrong overhead still allocates, still
+        // copies, still writes its NUL, and only misfiles the block - for the
+        // lengths that straddle a class boundary, which no fixed sample here
+        // would happen to be.
+        let total = format!(
+            "%{} = add i64 %{}, {}",
+            crate::labels::LL_STR_CLONE_TOTAL,
+            crate::labels::LL_STR_CLONE_LEN,
+            axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES,
+        );
+        assert!(
+            ir.contains(&total),
+            "the allocated total must be the payload plus the shared string              overhead, the same value `axle_string_free` recomputes to key the              release - expected `{total}` - IR:
+{ir}"
         );
         assert!(
             ir.contains("llvm.memcpy"),

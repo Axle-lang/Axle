@@ -64,6 +64,17 @@ use std::ptr;
 /// freelist's chunk cap. A policy, so it is shared by every instance.
 pub(crate) const DEPTH_CAP: u32 = 64;
 
+/// Byte a retained block is filled with in debug builds, so a read through a
+/// stale pointer is visibly wrong rather than plausibly right.
+///
+/// `0xDD` for what it is not: not zero (an empty string, a false, a null), not
+/// ASCII (it will not print as text), and as a repeated `i64` it is
+/// `0xDDDDDDDDDDDDDDDD` - a length no allocation could have and an index no
+/// bounds check would pass. A value that is wrong in every reading is what
+/// makes the stale read stop at the read.
+#[cfg(debug_assertions)]
+const POISON_BYTE: u8 = 0xDD;
+
 /// One thread's free-lists: an intrusive LIFO head plus a live depth per class.
 ///
 /// A cached block stores the next block's base pointer in its own first word —
@@ -75,10 +86,50 @@ pub(crate) struct BlockCache<const ALIGN: usize, const STEP: usize, const N: usi
 }
 
 impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, STEP, N> {
-    /// A cache holding nothing — the `const` initialiser a `thread_local!` needs.
-    pub(crate) const EMPTY: Self = Self {
-        heads: [ptr::null_mut(); N],
-        depth: [0; N],
+    /// The three things this mechanism assumes of its parameters, checked when
+    /// an instance is monomorphised rather than stated in prose.
+    ///
+    /// Prose is what they were, and prose is read by whoever is already
+    /// looking. This module presents itself as a mechanism without a user, so
+    /// the reader who breaks one of these is the one writing the *third*
+    /// instance, who has no reason to come here first. Each failure is silent
+    /// in the way this whole module must not be:
+    ///
+    /// * `STEP` a power of two - [`Self::class_bytes`] rounds with
+    ///   `& !(STEP - 1)`, which is a round-up only for a power of two. Anything
+    ///   else does not round, it corrupts the class key.
+    /// * `STEP >= 8` - a cached block stores the next block's base in its own
+    ///   first word, so the smallest class must hold a pointer. A smaller step
+    ///   writes eight bytes into a block that has fewer.
+    /// * `ALIGN >= 8` - that same word must be aligned for the load and store
+    ///   in [`Self::try_alloc`] / [`Self::free`], and its alignment is the
+    ///   block's.
+    const _PARAMS_ARE_SOUND: () = {
+        assert!(
+            STEP.is_power_of_two(),
+            "BlockCache: STEP must be a power of two - class_bytes rounds with a mask"
+        );
+        assert!(
+            STEP >= std::mem::size_of::<*mut u8>(),
+            "BlockCache: STEP must hold a pointer - the free-list link lives in the block"
+        );
+        assert!(
+            ALIGN >= std::mem::align_of::<*mut u8>(),
+            "BlockCache: ALIGN must align a pointer - the free-list link is stored at the base"
+        );
+    };
+
+    /// A cache holding nothing - the `const` initialiser a `thread_local!` needs.
+    ///
+    /// Every instance goes through here, which is why the parameter checks are
+    /// forced from here: an associated `const` is only evaluated where it is
+    /// used, so one nobody names is a check nobody runs.
+    pub(crate) const EMPTY: Self = {
+        let () = Self::_PARAMS_ARE_SOUND;
+        Self {
+            heads: [ptr::null_mut(); N],
+            depth: [0; N],
+        }
     };
 
     /// Return every retained block to the global allocator and reset to empty.
@@ -116,9 +167,17 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
 
     /// Round `total` up to the next `STEP` multiple — the physical size a class
     /// allocates, and the invariant that makes its blocks interchangeable.
+    ///
+    /// Saturating, so the two build profiles answer the same thing. A plain
+    /// `total + (STEP - 1)` panics in debug and wraps to a *small* number in
+    /// release, and the release half is the dangerous one: a wrapped class of
+    /// zero is a valid `Layout` that `std::alloc::alloc` may not be given.
+    /// Saturating leaves the size absurd instead of small, so
+    /// [`Self::class_layout`] refuses it for the reason it actually is, a
+    /// request past `isize::MAX`, on both profiles and without a panic.
     #[inline]
     pub(crate) const fn class_bytes(total: usize) -> usize {
-        (total + (STEP - 1)) & !(STEP - 1)
+        total.saturating_add(STEP - 1) & !(STEP - 1)
     }
 
     /// Zero-based class index for a `class_bytes`-sized block, or `None` when the
@@ -143,10 +202,29 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         self.depth[idx]
     }
 
-    /// The backing layout for a `class_bytes`-sized block, or `None` when it
-    /// cannot form a valid `Layout` (overflow past `isize::MAX`).
+    /// The backing layout for a `class_bytes`-sized block, or `None` when no
+    /// block of that size may be allocated.
+    ///
+    /// `None` covers two cases, and the second is the one worth naming.
+    /// A size past `isize::MAX` cannot form a `Layout` at all - that includes a
+    /// total whose rounding pushed it over, which is why the check is here and
+    /// not at the caller. A size of **zero** forms a perfectly valid `Layout`
+    /// and is nonetheless refused, because passing one to `std::alloc::alloc`
+    /// is undefined behaviour. Zero reaches here two ways:
+    /// [`Self::class_bytes`] wraps to it for a total within `STEP` of
+    /// `usize::MAX`, and a caller may simply pass `0`.
+    ///
+    /// Both are ruled out upstream today - the string tier bounds its payload
+    /// by `STRING_MAX_PAYLOAD_BYTES`, the `Shared<T>` tier rejects a zero size
+    /// and fails its own `layout_for` on overflow. The point is that this file
+    /// should not have to know that: the `SAFETY` notes below claim the layout
+    /// is non-zero, and this is what makes the claim true here rather than
+    /// borrowed from whoever happens to call.
     #[inline]
     fn class_layout(class_bytes: usize) -> Option<Layout> {
+        if class_bytes == 0 {
+            return None;
+        }
         Layout::from_size_align(class_bytes, ALIGN).ok()
     }
 
@@ -277,8 +355,29 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         let class = Self::class_bytes(total);
         if let Some(idx) = Self::class_index(class) {
             if self.depth[idx] < DEPTH_CAP {
+                // Poison the block before it is chained, in debug builds only.
+                //
+                // This is the one thing recycling makes worse. A read through a
+                // pointer whose block was freed used to land on memory the
+                // allocator was holding - plausible bytes, and a bug that often
+                // still produced the right answer. Now the block is handed to
+                // the very next request of its class, so the same stale read
+                // lands on another live string, and a use-after-free becomes a
+                // wrong value instead of a wrong-looking one. Filling with a
+                // pattern that is not a length, not an index and not printable
+                // makes the stale read say so, at the read rather than three
+                // frames later.
+                //
+                // Debug only, and not a security measure: it costs a write per
+                // free, which is most of what this module exists to avoid.
+                // SAFETY: `base` owns `class` bytes, which is what is written.
+                #[cfg(debug_assertions)]
+                unsafe {
+                    ptr::write_bytes(base, POISON_BYTE, class)
+                };
                 // Push: stash the current head in the block's first word, then
-                // make the block the new head. SAFETY: `base` owns >= `class`
+                // make the block the new head. Written *after* the poison, or
+                // the fill would erase the link. SAFETY: `base` owns >= `class`
                 // (>= STEP >= 8) bytes, so its first word is in-bounds.
                 unsafe { *(base as *mut *mut u8) = self.heads[idx] };
                 self.heads[idx] = base;
@@ -454,6 +553,48 @@ mod tests {
             assert_eq!(cache.alloc(24), q, "the cache accepts a direct block");
             cache.free(q, 24);
             cache.drain();
+        }
+    }
+
+    /// A size of zero has no layout, so it can never reach `alloc`.
+    ///
+    /// `Layout::from_size_align(0, ALIGN)` succeeds - a zero-sized layout is a
+    /// perfectly valid one - and handing it to `std::alloc::alloc` is
+    /// undefined behaviour. Zero arrives two ways: a caller passing it, and
+    /// `class_bytes` wrapping to it for a total within `STEP` of `usize::MAX`.
+    /// Both are refused upstream by the two tiers that exist today; this
+    /// asserts the mechanism refuses them on its own, which is what the
+    /// `SAFETY` note on the allocation path claims.
+    #[test]
+    fn test_class_layout_refuses_a_zero_sized_class() {
+        assert!(
+            Fine::class_layout(0).is_none(),
+            "zero has no allocatable layout"
+        );
+        assert!(
+            Fine::class_bytes(usize::MAX) > isize::MAX as usize,
+            "the rounding saturates upward, so an absurd total stays absurd              instead of wrapping to a small one"
+        );
+        assert!(
+            Fine::class_layout(Fine::class_bytes(usize::MAX)).is_none(),
+            "a saturated total must not reach the allocator"
+        );
+        assert!(
+            Fine::class_layout(usize::MAX).is_none(),
+            "a size past isize::MAX forms no layout either"
+        );
+    }
+
+    /// Taking a block for a total the rounding wraps on yields null rather
+    /// than a zero-sized allocation - the caller's out-of-memory path, which
+    /// is the honest answer to a request no allocator can serve.
+    #[test]
+    fn test_try_alloc_of_a_wrapping_total_returns_null() {
+        let mut cache = Fine::EMPTY;
+        // SAFETY: nothing is allocated on this path, so nothing is leaked.
+        unsafe {
+            assert!(cache.try_alloc(usize::MAX).is_null());
+            assert!(Fine::direct_alloc(usize::MAX).is_null());
         }
     }
 

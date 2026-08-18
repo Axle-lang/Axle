@@ -40,6 +40,13 @@ extern "C" {
 /// `axle_common::limits::STRING_HEADER_SIZE` by an assertion in `marshal`.
 pub(crate) const HEADER: usize = 8;
 
+/// Bytes a string buffer costs beyond its payload: the header in front of it
+/// and the trailing NUL behind it. This total is the recycler's size class, so
+/// it must be the one the allocation used — tied to
+/// `axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES` by an assertion in
+/// `marshal`, and restated as a literal here for the reason `HEADER` is.
+pub(crate) const ALLOC_OVERHEAD: usize = HEADER + 1;
+
 /// High-bit tag marking a static-literal buffer (in read-only data, not the
 /// libc heap). Tied to `axle_common::limits::STRING_STATIC_LEN_TAG` by an
 /// assertion in `marshal`.
@@ -77,5 +84,5 @@ pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
     // allocation begins `HEADER` bytes before it and spans `HEADER + len + 1`,
     // the exact total `alloc_string_uninit` (or codegen's clone fast path)
     // requested from the pool.
-    unsafe { axle_string_pool_free(ptr.sub(HEADER) as *mut u8, HEADER + raw as usize + 1) };
+    unsafe { axle_string_pool_free(ptr.sub(HEADER) as *mut u8, raw as usize + ALLOC_OVERHEAD) };
 }

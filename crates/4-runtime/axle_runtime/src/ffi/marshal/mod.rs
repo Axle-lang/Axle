@@ -66,6 +66,14 @@ mod string_free;
 pub use string_free::axle_string_free;
 const _: () = assert!(string_free::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+// The total a release keys its size class on. It is the one constant here that
+// is not merely read back but *computed* on both ends — the allocation adds it,
+// this leaf adds it again from the length header — so a divergence would not
+// show as a wrong value but as a block returned to a class that promises more
+// room than it has, on the lengths that straddle a class boundary.
+const _: () = assert!(
+    string_free::ALLOC_OVERHEAD == axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize
+);
 
 // `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
 // `string_len` so the one body serves both the staticlib symbol and the
@@ -169,7 +177,10 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
     if len as u64 > axle_common::limits::STRING_MAX_PAYLOAD_BYTES {
         return std::ptr::null_mut();
     }
-    let total = HEADER + len + 1;
+    // `HEADER + len + 1`, spelled once in `axle_common::limits`: this total is
+    // the recycler's size class, and a site that computes it a byte differently
+    // keys a different class for exactly the lengths that straddle a boundary.
+    let total = len + axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
     // The thread-local recycler, not `libc::malloc`: this is the single
     // allocation site of the string layout, and `axle_string_free` is its
     // single release, so both ends of every buffer go through the same size
