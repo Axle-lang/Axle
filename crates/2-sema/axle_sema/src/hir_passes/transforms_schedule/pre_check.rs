@@ -59,12 +59,11 @@ pub(super) fn pre_check_schedule(
         // it already promotes. (The trivial-call inliner stays in the
         // post-check half; only ctor inlining must precede the checks.)
         //
-        // No `requires`. It used to name `array_idioms`, and that edge was a
-        // position wearing a dependency's clothes — nothing here reads what
-        // `array_idioms` produced; it meant "runs after the canonicalisation
-        // passes", which the authored row order already says. The tier rules
-        // reported it while both rows briefly carried their removability
-        // verdict, and it is wrong under any tiering.
+        // No `requires`, and `array_idioms` in particular is not one: nothing
+        // here reads what it produced. "Runs after the canonicalisation passes"
+        // is a position, which the authored row order already states, and
+        // spelling a position as a dependency is what the tier rules reject —
+        // a mandatory row may not require an optional one.
         xform(
             "ctor_inline",
             PassTier::Lower,

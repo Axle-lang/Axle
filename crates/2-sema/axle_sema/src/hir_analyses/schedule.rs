@@ -214,11 +214,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // const buffer count — the second source of a length, which lowering
         // cannot see from the receiver type.
         //
-        // **Mandatory**, and it has no `AnalysesRun` bit to say so. The claim
-        // that used to stand here — that an un-run pass leaves every access on
-        // the length lowering already had, "a redundant header load where a
-        // constant was available, never a dropped guard" — is false, and false
-        // in the dangerous direction. Skipped, the access reaches codegen with
+        // **Mandatory**, and it has no `AnalysesRun` bit to say so. It is not
+        // the refinement it looks like: "a redundant header load where a
+        // constant was available, never a dropped guard" is the tempting
+        // reading, and it is false in the dangerous direction. Skipped, the
+        // access reaches codegen with
         // no usable length source and codegen emits **no bounds guard at all**:
         // `optimize/frontier/bounds_empty_array_index_zero_traps.axle` reads
         // slot 0 of a zero-length buffer and exits 0 instead of trapping.

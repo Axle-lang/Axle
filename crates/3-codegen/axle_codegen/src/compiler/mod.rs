@@ -229,8 +229,9 @@ impl Compiler {
         self
     }
 
-    /// Set the IR optimization level. Default `O0` keeps the
-    /// pre-pass-pipeline behaviour byte-for-byte.
+    /// Set the IR optimization level. The default is `O1`: every HIR
+    /// transform, and the canonicalisation set rather than an LLVM pipeline.
+    /// `O2` is the first level that runs `default<O…>`.
     pub fn with_opt_level(mut self, level: OptLevel) -> Self {
         self.opt_level = level;
         self

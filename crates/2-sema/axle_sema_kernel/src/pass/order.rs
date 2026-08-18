@@ -596,9 +596,9 @@ mod tests {
 
     #[test]
     fn test_check_order_tier_rules_are_silent_on_an_unclassified_table() {
-        // Every row `OrderSpec::requiring` builds is `Lower`, so a table that
-        // has not classified itself is checked exactly as before this rule
-        // existed. The migration property, pinned: adding the tier axis cannot
+        // Every row `OrderSpec::requiring` builds is `Lower`, the one tier
+        // neither rule constrains, so a table that has not classified itself is
+        // checked on its edges alone. Pinned, because the tier axis must not
         // redden a caller that never named a tier.
         assert_eq!(
             check_order([

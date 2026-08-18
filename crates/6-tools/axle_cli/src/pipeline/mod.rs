@@ -38,8 +38,9 @@ use std::sync::OnceLock;
 /// behaviour; opt-in flags surface from the CLI.
 #[derive(Clone, Default)]
 pub struct PipelineOptions {
-    /// IR optimization level (`-O 0..3` from the CLI). Default
-    /// `O0` keeps the legacy unoptimised pipeline.
+    /// IR optimization level (`-O 0..3` from the CLI). The default is `O1`:
+    /// every HIR transform, no LLVM pass pipeline. `O0` drops the optional HIR
+    /// transforms as well, and is the level a differential asks about.
     pub opt_level: OptLevel,
     /// Verbosity level (`-v` count from the CLI). 0 = quiet
     /// (default), 1+ = print pass-by-pass timings to stderr.
@@ -168,9 +169,9 @@ pub(super) fn run_analysis_pipeline(
     // unreadable rather than silently degrading to an inline shim.
     // The profiler is threaded in so each sema pass / analysis reports
     // its own time + RSS (depth 1/2 under the `sema` total below).
-    // The level reaches sema here and nowhere else. Before this, sema ran the
-    // full transform set at every level because nothing told it otherwise — so
-    // `-O0` bought a smaller LLVM pipeline and not one fewer HIR rewrite.
+    // The level reaches sema here and nowhere else: `enables_hir_transforms`
+    // is what makes `-O0` one fewer HIR rewrite rather than only a smaller
+    // LLVM pipeline.
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(opt.enables_hir_transforms());

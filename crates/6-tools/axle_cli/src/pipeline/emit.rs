@@ -48,9 +48,9 @@ pub enum EmitKind {
     Binary,
     Llvm,
     /// Textual LLVM IR **as codegen emits it**, before the LLVM pass pipeline
-    /// runs. `Llvm` prints the optimised module — even at `-O0`, where the
-    /// pipeline still promotes allocas and folds trivial callees — so this is
-    /// the one that answers "what did Axle actually produce".
+    /// runs. `Llvm` prints the optimised module — even below `-O2`, where the
+    /// canonicalisation set still promotes allocas and folds trivial callees —
+    /// so this is the one that answers "what did Axle actually produce".
     LlvmRaw,
     Bitcode,
     /// Native assembly text (`.s`).

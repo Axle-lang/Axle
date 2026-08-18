@@ -15,7 +15,7 @@
 //! and a container whose claim is not proven is absent exactly like one that
 //! declared nothing.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
     FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
 };
@@ -56,15 +56,21 @@ fn type_name(def: &HirTypeDef) -> &str {
 /// Only containers that declared *something* reach here. Every other class in
 /// the program would otherwise appear as a refusal, and an answer drowned in
 /// hundreds of irrelevant ones is the same as no answer.
-fn verdict(name: &str, outcome: Outcome, detail: String) {
-    let name = name.to_string();
+/// `detail` is a closure, not a string: the journal's whole cost discipline is
+/// that nothing is formatted when nobody is recording, and a `String` argument
+/// would be built at every call site of a pass that runs on every compilation.
+fn verdict(name: &str, outcome: Outcome, detail: impl FnOnce() -> String) {
+    if !recording() {
+        return;
+    }
+    let detail = format!("`{name}`: {}", detail());
     record(move || Decision {
         pass: "upsert-idiom",
         function: None,
         node: None,
         subject: Subject::SlotFusion,
         outcome,
-        detail: format!("`{name}`: {detail}"),
+        detail,
     });
 }
 
@@ -107,30 +113,26 @@ fn ops_of(
         return None;
     }
     if let Some(role) = duplicated {
-        verdict(
-            name,
-            Outcome::Declined(Blocker::RoleSetIncomplete),
-            format!("two methods claim the {role:?} role"),
-        );
+        verdict(name, Outcome::Declined(Blocker::RoleSetIncomplete), || {
+            format!("two methods claim the {role:?} role")
+        });
         return None;
     }
     if claimed.len() < 5 {
-        let missing: Vec<&str> = [
-            (UpsertRole::Lookup, "lookup"),
-            (UpsertRole::Insert, "insert"),
-            (UpsertRole::Probe, "probe"),
-            (UpsertRole::SlotRead, "slot_read"),
-            (UpsertRole::SlotWrite, "slot_write"),
-        ]
-        .into_iter()
-        .filter(|(role, _)| !claimed.contains_key(role))
-        .map(|(_, label)| label)
-        .collect();
-        verdict(
-            name,
-            Outcome::Declined(Blocker::RoleSetIncomplete),
-            format!("no method declared {}", missing.join(", ")),
-        );
+        verdict(name, Outcome::Declined(Blocker::RoleSetIncomplete), || {
+            let missing: Vec<&str> = [
+                (UpsertRole::Lookup, "lookup"),
+                (UpsertRole::Insert, "insert"),
+                (UpsertRole::Probe, "probe"),
+                (UpsertRole::SlotRead, "slot_read"),
+                (UpsertRole::SlotWrite, "slot_write"),
+            ]
+            .into_iter()
+            .filter(|(role, _)| !claimed.contains_key(role))
+            .map(|(_, label)| label)
+            .collect();
+            format!("no method declared {}", missing.join(", "))
+        });
         return None;
     }
     let ops = MapUpsertOps {
@@ -158,7 +160,11 @@ fn ops_of(
         verdict(
             name,
             Outcome::Declined(Blocker::SlotWriteMayMoveStorage),
-            format!("`{which}` is not proven to leave a taken slot addressing what it addressed"),
+            || {
+                format!(
+                    "`{which}` is not proven to leave a taken slot addressing what it addressed"
+                )
+            },
         );
         return None;
     }
@@ -169,15 +175,17 @@ fn ops_of(
         verdict(
             name,
             Outcome::Declined(Blocker::MethodShapeNotCallable),
-            "probe, slot_read or slot_write cannot be called the way the rewrite emits it"
-                .to_string(),
+            || {
+                "probe, slot_read or slot_write cannot be called the way the rewrite emits it"
+                    .to_string()
+            },
         );
         return None;
     }
     verdict(
         name,
         Outcome::Applied(Reason::RolesDeclaredAndProven),
-        "five roles declared, and both addressed methods proven".to_string(),
+        || "five roles declared, and both addressed methods proven".to_string(),
     );
     Some(ops)
 }
