@@ -99,11 +99,29 @@ See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |
-| `sort` | `() : void` (ascending) · `(dir : Sort) : void` with `enum Sort { Up, Down }`. Algorithm chosen by element type through a `match type T` (CONV-001): **integer / `bool` / `char` / `f32` / `f64`** → an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin (an order-preserving bit map; `getUnchecked` / `setUnchecked` ping-pong scatter, per-byte `OR^AND` skip); **`string` / class** → the comparison **introsort** over `compare(a, b)` (median-of-3 quicksort + heapsort depth-fallback + insertion-sort base case, O(n log n) worst case). Owned-string safe: swaps source from Index reads / locals, never an element `Param` store. | — |
-| `sortDescending` | `() : void` — descending; radix on the inverted key (no reverse pass) for radix-eligible types, else ascending introsort + reverse. Equivalent to `sort(Sort::Down)`. | — |
-| `reserve(capacity)` | `(i64) : void` — pre-grow the backing buffer to `capacity` slots up front (like `Vec::with_capacity`); never shrinks. | — |
+| `sort` | `() : void` (ascending) · `(dir : Sort) : void` | — |
+| `sortDescending` | `() : void` (descending) | — |
+| `reserve(capacity)` | `(i64) : void` | — |
 | `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
+
+### Sort algorithm selection
+
+`sort` and `sortDescending` use `match type T` to choose the optimal algorithm:
+
+- **Integer / `bool` / `char` / `f32` / `f64`**: in-place **LSD radix sort** keyed by the
+  `sortKey(x) : i64` builtin (order-preserving bit map; `getUnchecked` /
+  `setUnchecked` ping-pong scatter, per-byte `OR^AND` skip). Descending uses
+  an inverted key (no reverse pass).
+- **`string` / class**: comparison **introsort** over `compare(a, b)`
+  (median-of-3 quicksort + heapsort depth-fallback + insertion-sort base
+  case, O(n log n) worst case). Owned-string safe: swaps source from Index
+  reads / locals, never an element `Param` store.
+
+### Buffer allocation
+
+`reserve(capacity)` pre-grows the backing buffer to `capacity` slots up front
+(like `Vec::with_capacity`); never shrinks.
 
 ## `class HashSet<T>`
 
@@ -141,6 +159,34 @@ and `getOrDefault(k, d)` are equivalent single-probe miss-with-defaults;
 `get(k) != v` compares directly (a `null` miss is never equal to `v`). A
 value-primitive `V` keeps its full range under `V | null` (a present flag
 rides alongside the payload, so a stored `0` is distinct from absence).
+
+### The slot token — spending one probe instead of two
+
+`HashMap` exposes four internal slot-addressing methods, each carrying an
+`@upsert("…")` role, so `hir_passes::upsert_idiom` can fuse the counting idiom
+(`let c = m.getOrDefault(k, 0); m.put(k, c + 1);`) into a single probe:
+
+| Method | Role | Contract |
+|---|---|---|
+| `__locate(key)` | `probe` | the one probe; returns a slot token, negative on a miss |
+| `__valueAtOr(slot, defaultValue)` | `slot_read` | reads the slot directly, no probe |
+| `__setValueAt(slot, value)` | `slot_write` | overwrites an **occupied** slot; never inserts, so it runs no load-factor check and cannot rehash |
+| `put` / `getOrDefault` | `insert` / `lookup` | the un-fused pair the rewrite starts from |
+
+The token is a raw index, valid only until the table rehashes. What keeps it
+valid across the fused sequence is the `slot_write` role's own contract, not an
+analysis: declaring a method `slot_write` asserts it never inserts. The
+annotation is therefore a claim this class's author makes and must honour —
+`__setValueAt` writing into an empty slot would corrupt the size count with
+nothing to catch it.
+
+`__valueAt(slot)` is the no-default sibling, used where a miss is already
+excluded.
+
+The rewrite matches these **roles**, never these names: a container that
+declares the same five parts earns the same fusion, and dropping the annotations
+here costs a probe and changes nothing else. Mechanics:
+[`../sema/pipeline/overview.md`](../sema/pipeline/overview.md) §`upsert_idiom`.
 
 ## Reserved traits
 

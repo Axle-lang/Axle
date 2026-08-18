@@ -40,7 +40,7 @@ invariant `cmp_strings` enforces before reaching `__stringEquals`), the
 same guarantee `hashStringSeeded` (`std/text/hashing`) already relies on
 for the identical builtin. `__stringEquals` is the compare side of every
 `HashMap<string, V>` probe (`self.keys[slot] == key` in
-`std/collections/hashmap`) and now reads the same key's length the exact
+`std/collections/hashmap`) and reads the same key's length the exact
 same way `hashStringSeeded` does a few instructions earlier in the same
 probe, so LLVM's CSE can fold the two reads into one instead of one
 inline read plus a `call @axle_string_byte_len` into `libaxle_runtime.a`

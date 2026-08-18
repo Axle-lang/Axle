@@ -136,7 +136,7 @@ Implemented for the legend above. `semanticTokens/range` ships
 shares the full walk + encoding, filtered to the requested line window).
 Pending:
 
-- **`semanticTokens/full/delta`** — currently always sends the full
+- **`semanticTokens/full/delta`** — always sends the full
   vector; planned.
 - **`NAMESPACE` emission** — type index 13 is reserved; emission for
   `use std::…` path segments is planned alongside import navigation.

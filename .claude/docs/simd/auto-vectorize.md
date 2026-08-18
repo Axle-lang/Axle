@@ -1,5 +1,11 @@
 # Auto-vectorize — sema rewrite + `@vectorize` + loop hints
 
+> **STATUS** : PARTIAL — the `@vectorize` / `@unroll` hint path (path 2) ships
+> and is the LLVM-delegated route. The sema-side scalar-loop rewrite (path 1,
+> `hir_passes::auto_vectorize`) recognises only the two loop shapes named
+> below; every other loop is left for LLVM. See the status table in
+> [`README.md`](README.md) and [`## Limits`](#limits).
+
 Axle vectorises along two complementary paths:
 
 1. **Sema rewrite (`hir_passes::auto_vectorize`).** Two loop shapes are
@@ -114,7 +120,7 @@ Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 ## Auto-hint heuristics
 
 If the user doesn't write an annotation, sema's `hir_analyses::loop_unroll`
-([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
+([`../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll))
 stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
 at the latch and translates it to `!llvm.loop.*` metadata.
 
@@ -134,8 +140,43 @@ The snapshot also reaches `hir_passes::auto_vectorize`, through `PipelineConfig:
 
 See [`target-features.md`](target-features.md).
 
+## Limits
+
+What the **sema rewrite** refuses. Each is a gate in
+`hir_passes::auto_vectorize`, and every refusal leaves the loop scalar — the
+conservatism runs towards *not vectorising*, never towards dropping a guard.
+
+| Refusal | Gate | Why |
+|---|---|---|
+| Body is not a single same-index element-wise store | `single_index_assign` | The soundness argument is "lane `i` touches only column `i`". A multi-statement body has no such argument, and this pass carries no alias or dependence analysis. |
+| Any access is shifted or uses another index (`s[i-1]`, `s[j]`) | index-shape check | A shifted access is a loop-carried dependence; lanes stop being independent. |
+| The induction `i` appears as a *value*, not only as an index | index-shape check | A lane's value of `i` differs from the scalar loop's, so any use as data changes the result. |
+| Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `is_profitable_trip` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
+| No lane count ≥ 2 fills the trip count, down to `SIMD_BASELINE_LANE_BITS` (128) | `select_lanes` | Halving from the host's widest register stops at the baseline. Taking the widest unconditionally would *lose* loops: 12 iterations fill eight `i32` lanes but not sixteen, so an AVX-512 host would refuse what a baseline host vectorises. |
+| A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. |
+
+Two further boundaries are worth naming because they are not refusals:
+
+- **The residual is not free.** The scalar tail is emitted with
+  `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps its
+  own runtime guard and its own `axle_panic_oob` block, and no later pass
+  revisits it. `tail_is_statically_empty` exists to skip emitting a residual
+  that provably runs zero times — three such loops in the `nucleotides`
+  benchmark, none of which can execute.
+- **`is_pure_bound` rests on `single_index_assign`.** A `Local` bound is safe to
+  duplicate only because the body reassigns no local. Widening
+  `single_index_assign` to admit multi-statement bodies invalidates that
+  assumption and must revisit this gate.
+
+Outside the rewrite, path 2 (`@vectorize` / `@unroll`) stamps `!llvm.loop.*`
+metadata and delegates: whether LLVM's loop vectoriser then fires is outside
+Axle's record. A `@vectorize(width: N)` the host cannot satisfy is rejected at
+sema with **E0292** rather than silently downgraded.
+
 ## See also
 
 - [`vec-types.md`](vec-types.md) — manual vec types
 - [`builtins.md`](builtins.md) — manual SIMD
-- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp
+- [`cpu-dispatch.md`](cpu-dispatch.md) — how the host's widest register is discovered at startup
+- [`target-features.md`](target-features.md) — the `SimdCapabilities` snapshot this pass reads
+- [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive stamp

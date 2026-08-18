@@ -177,7 +177,7 @@ non-restashing sibling of the existing `try_consume` / `Consume`: a
 completed-with-exception handle hands back an owned `StashedException`
 instead of immediately restashing it, so the join collector can defer the
 restash until it knows which exception is first by array order. The
-single-await path (`try_consume`) is now a thin wrapper over
+single-await path (`try_consume`) is a thin wrapper over
 `try_consume_raw` that restashes immediately — no behavioural change there.
 
 No change to `TaskTable::park` or `TaskEntry` — a joined handle is a plain
@@ -234,7 +234,7 @@ spread always copies, never aliases — and is freed by its own owner.
 | Parser | `axle_parser` | `parse_await_expr` recognises contextual `all` → `ExpressionKind::AwaitAll` |
 | AST | `axle_ast` | new `ExpressionKind::AwaitAll(Box<Expression>)` (+ visitor, + `axle_fmt`) |
 | AST→HIR | `axle_sema` | `hir_builder::expr::dispatch::concurrency::await_all_expr` (the sugar) and `calls::async_call::build_join_create` (both surfaces) build `HirExprKind::JoinCreate` wrapped in an ordinary `Await` |
-| Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `handle_type_is_portable` (now `pub(crate)`) |
+| Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `handle_type_is_portable` (`pub(crate)`) |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Task<_>` / `Future<_>` classified as scalar (buffer-scalar) elements, so a spread/concat of futures needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen::hir_codegen::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, future_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
 | Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,take_raw,finish}` (+ `symbol::JOIN_{BEGIN,STEP,TAKE_RAW,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw, restash_exception}` |

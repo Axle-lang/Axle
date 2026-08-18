@@ -1,0 +1,130 @@
+# Comparison, masking, and permutation
+
+This page covers five operations that compare vectors, pack results, blend, and permute: `Eq`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`.
+
+## `Eq` — `a.eq(b)`
+
+Lane-wise equality. Result is the **integer-mask** shape
+`shape.integer_mask()` — `f32xN` → `i32xN`, `f64xN` → `i64xN`, integer
+shapes unchanged. Sema stamps that shape on the call type and codegen
+emits the matching `sext`, so the two crates agree.
+
+- **Arity**: 2.
+- **Args**: each `Vec<elem, lanes>`.
+- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`.
+- **Result**: integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`). For float-lane operands, the result is the bit-equivalent integer vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`); integer shapes result in themselves.
+- **Codegen**: `vector_builtins/cmp.rs::lower_eq`:
+  - Float lanes: `fcmp oeq` (**O**rdered — both operands non-NaN) → `<Nxi1>`.
+  - Integer lanes: `icmp eq` → `<Nxi1>`.
+  - Both followed by `sext <Nxi1>` to the **integer-mask** lane width
+    (`shape.integer_mask()`): for float lanes the bit-equivalent integer
+    vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`), since `sext` into a
+    float vector is illegal IR; for an already-integer shape the mask
+    shape equals the operand shape. The result carries `-1`
+    (all-bits-set) in matching lanes and `0` elsewhere.
+
+The `-1 / 0` integer-mask design is deliberate: it feeds directly into
+`Movemask` without an intermediate bitcast. When the consumer *is* a
+`Movemask`, the two operations fuse into `EqMovemask` (see below).
+
+## `Movemask` — `v.movemask()`
+
+Pack each lane's MSB into the low `lanes` bits of an `i32`. Canonical
+post-comparison reducer for SwissTable probing.
+
+- **Arity**: 0 (receiver only — `v.movemask()`).
+- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a
+  float-lane receiver is rejected in sema with **E0718**
+  (`vector_op_requires_float`, reframed as integer-only) — codegen's MSB
+  pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. Above 32 lanes
+  the mask cannot fit the result `i32`, rejected with **E0727**
+  (`movemask_lanes_exceed_i32`). Float-lane support would need a sign-bit
+  bitcast to the integer-lane shape before the compare; the path is
+  intentionally deferred.
+- **Result**: `i32`.
+- **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
+- **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
+  1. `icmp slt v, 0` → `<lanes x i1>` (bit set ⇔ lane MSB was set);
+  2. `bitcast <lanes x i1>` → `i<lanes>` (via `Context::custom_width_int_type(NonZeroU32::new(lanes))`);
+  3. `zext i<lanes>` → `i32`.
+  - LLVM folds the chain to the host's native bit-mask instruction
+    (`pmovmskb` for `i8x16`, NEON `vqmovn` / `vshrn` shapes, etc.).
+
+## `EqMovemask` — no surface spelling
+
+`a.eq(b).movemask()` fused into one node by
+`hir_passes::peephole::vector::fold`. There is no method for it: sema
+builds the `Eq` and the `Movemask` from the surface as usual, and the pass
+rewrites the composition.
+
+The pair round-trips through the lane width for nothing. `Eq` owes its
+consumers a `-1 / 0` mask, so it `sext`s its `<lanes x i1>` up; `Movemask`
+accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
+`icmp slt v, 0`. Against a comparison result both steps are the identity.
+
+- **Args**: the `Eq`'s two operands. 
+- **Result**: the `Movemask`'s `i32`.
+- **Integer lanes only.** A float `Eq` reports its mask in the
+  bit-equivalent integer shape, so one node cannot carry both the compare
+  shape and the pack shape; those pairs keep the two-node form.
+- **Codegen**: `vector_builtins/mask.rs::lower_eq_movemask` — `icmp eq`
+  then the shared `pack_lane_bits` (`bitcast` + `zext`). Three
+  instructions where the composition emits five, in the SwissTable probe
+  loop: `hashset_intensive` −14 lines and `hashmap_string` −10 in the
+  pre-LLVM module, with the `-O3` output unchanged.
+- Reaching the surface dispatcher with this op is an invariant breach and
+  surfaces `vector_op_has_no_method_form`, the same internal diagnostic
+  `LiteralConstruct` uses.
+
+## `Select` — `Tx<L>.select(mask, a, b)`
+
+Masked blend: where the mask has a lane-bit set, output lane from `a`; otherwise from `b`.
+
+- **Arity**: 3.
+- **Args**:
+  - `mask : Vec<int_lanewidth, lanes>` — sema computes the integer mask shape via `shape.integer_mask()` (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`, integer-elem shapes mask to themselves) and rejects mismatches with **E0716** tagged `"select"`.
+  - `a`, `b : Vec<elem, lanes>` — rejected with **E0716** tagged `"select (a)"` / `"select (b)"` for per-operand attribution.
+- **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
+- **Sema**: `vector_builtins/blend.rs::build_select`.
+- **Codegen**: `vector_builtins/blend.rs::lower_select`:
+  1. `icmp ne <mask vector>, 0` → collapses the integer mask to `<lanes x i1>`;
+  2. `select <Nxi1>, <NxT> a, <NxT> b` → blended `<NxT>`.
+  - LLVM lowers to `blendv*` / `vpblendvb` on x86, masked moves on AVX-512, conditional select on NEON.
+
+`Select` uses the **type-name receiver** form (`f64x4.select(…)`), keyed on the receiver *name* by `try_vector_method`. The value receiver is rejected with **E0714**.
+
+## `Shuffle` — `v.shuffle(indices)`
+
+Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
+
+- **Arity**: 2.
+- **Args**:
+  - `v : Vec<elem, lanes>` — **E0716** on shape mismatch.
+  - `indices : i32[lanes]` (static-size array of `i32`), written as an
+    inline literal (`v.shuffle([0, 1, 3, 2])`). `check_shuffle_indices_arg`
+    verifies the surface type, then requires the argument to be an
+    `ArrayInit` literal — any other expression shape (a variable, a field
+    access, a call) is rejected with **E0716**
+    (`vector_shuffle_index_not_const`), since proving a `let`-bound array
+    constant would need sema to track invalidation on reassignment, which
+    it does not for arrays. Each literal element is then const-folded via
+    `int_eval::try_eval`: a non-const-foldable element is rejected with
+    the same **E0716**, and a value outside `[0, lanes)` is rejected
+    with **E0716** (`vector_shuffle_index_out_of_range`). The range is the
+    vector's own lanes because `lower_shuffle` emits
+    `shufflevector(v, undef, mask)` — a mono-vector permute; an index in
+    `[lanes, 2·lanes)` would select the `undef` operand and poison that lane.
+- **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
+- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`
+  via `shape::check_shuffle_indices_arg`, which returns the folded lane
+  values instead of a bare bool. The dispatcher re-wraps those values into a
+  fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that
+  replaces the raw source array before the call is built — the mask that
+  reaches codegen is always a `VectorBuiltin` call, never the literal array
+  HIR.
+- **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
+  - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector at build time (inkwell's default `ConstantFolder`); a mask that still reaches codegen as anything other than a `VectorValue` is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
+
+## See also
+
+- [`../vec-types.md`](../vec-types.md) — integer vs. float lane types and integer-mask computation

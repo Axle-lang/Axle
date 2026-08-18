@@ -168,9 +168,9 @@ On completion, exception or cancel, the scheduler calls
 back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
 exit path so a string built inside an `async fn` is never leaked.
 
-A heap-owned class local live across a suspension is now freed correctly on
+A heap-owned class local live across a suspension is freed on
 BOTH the nominal completion path and the throw/unwind path — closed by two
-fixes: `drop_insertion::handle_decl::register_owned_object_cleanup` now
+fixes: `drop_insertion::handle_decl::register_owned_object_cleanup`
 registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
 inside an `is_async` body (escape's stack-promotion, whose absence that
 shape would normally signal as "already escaped", never runs there at all —

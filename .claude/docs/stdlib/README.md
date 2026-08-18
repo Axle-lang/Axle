@@ -115,9 +115,27 @@ owner.
 
 `axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process + primitive-conversion facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Three sections:
 
-- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the exception hierarchy (`Object` and the throwable root `Exception` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path` are library types and need an explicit `use`; `Task` / `Future` are built-in type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints `Future<T>`) needing no `use`.
-- `[builtin_classes]` — auto-synthesised + static-style dispatch: `Console` (`runtime/console`); the static-utility facades `Math`, `System`, `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the primitive-conversion facades `I32` / `I64` / `F64` / `Bool` (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
+- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`,
+  `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid`
+  (`std/system/process`). Only primitive-typed natives are auto-imported; the
+  string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` /
+  `getEnv` / …) stay behind `use` until the `AxleString` return ABI is
+  unified. Math / Random / Time / Text free fns are **not** auto-imported
+  (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
+- `[types]` — bare-name resolvable types: `Console` (`runtime/console`),
+  `String` (`std/text`), and the exception hierarchy (`Object` and the
+  throwable root `Exception` from `runtime/lang`, the rest from `std/lang`).
+  `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path`
+  are library types and need an explicit `use`; `Task` / `Future` are built-in
+  type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints
+  `Future<T>`) needing no `use`.
+- `[builtin_classes]` — auto-synthesised + static-style dispatch:
+  `Console` (`runtime/console`); the static-utility facades `Math`, `System`,
+  `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the
+  primitive-conversion facades `I32` / `I64` / `F64` / `Bool`
+  (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern`
+  / `LocalDateTime` / stream + net + concurrent classes) need an explicit
+  `use`.
 - `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`). The `spawn` / `await` lowering is built into sema, not a prelude entry.
 
 ## How metadata + bitcode are linked in
@@ -135,7 +153,7 @@ Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib` refr
 `build_modules/fingerprint.rs` closes that window. It is compiled into **both** `build.rs` and `src/lib.rs`, so producer and consumer share one digest algorithm by construction:
 
 - `build.rs` hashes every input under `fingerprint::SOURCE_ROOTS` (`axle/`, `native/`, `build.rs`, `build_modules/`) and stamps the digest into the crate as `STDLIB_SOURCE_FINGERPRINT`, alongside the tree it read from (`STDLIB_SOURCE_DIR`). The stamp resolves when `src/lib.rs` compiles — the same moment the blobs are `include_bytes!`'d — so digest and blobs are always one snapshot.
-- `axle_stdlib::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose stdlib no longer exists.
+- `axle_stdlib::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree.
 
 The digest is **content**-addressed, never mtime-addressed: a `git checkout` or a `touch` rewrites mtimes without changing a byte, and an mtime comparison would reject a binary that is in fact correct. Every failure to read the tree degrades to `SourceDrift::Unavailable` (the installed-compiler case, where the sources were never there), so the guard can report staleness but never invent it.
 
