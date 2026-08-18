@@ -2,7 +2,7 @@
 
 Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, called either side of blocking checks by `SemaPipeline`.
 
-**Scheduling:** The two halves are schedule tables run by `axle_sema_kernel::pass::Schedule`. Row order is the authored order (pinned by unit tests); `requires` encodes intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …), validated by `Schedule::try_new` in every build profile.
+**Scheduling:** The two halves are pass tables run by `axle_sema_kernel::pass::Pipeline`. Every row declares a `PassTier`, and `check_order` rejects a table that puts an `Optimise` row before a `Verify` one. Row order is the authored order (pinned by unit tests); `requires` encodes intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …), validated by `Pipeline::try_new` in every build profile.
 
 **Testing:** A combined `run` function (= `run_pre_check` + `run_post_check`, `#[cfg(test)]` in `hir_passes/pipeline.rs`) exists for fixtures with no checks to interleave.
 
