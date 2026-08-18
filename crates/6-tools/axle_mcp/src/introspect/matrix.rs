@@ -23,6 +23,7 @@
 //! through `Transform::from_label` and rejected if unknown, so a typo cannot
 //! masquerade as "that pass changes nothing".
 
+use super::matrix_args::{configs, sources};
 use crate::compile::make_compiler;
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -240,96 +241,6 @@ impl Stage {
             _ => None,
         }
     }
-}
-
-/// One configuration: an optimisation level and the transforms to run without.
-struct Config {
-    label: String,
-    opt: OptLevel,
-    without: Vec<Transform>,
-}
-
-/// Read the `configs` argument, defaulting to a single `-O0` run.
-fn configs(args: &Value) -> Result<Vec<Config>, String> {
-    let Some(list) = args.get("configs").and_then(Value::as_array) else {
-        return Ok(vec![Config {
-            label: "O0".to_string(),
-            opt: OptLevel::O0,
-            without: Vec::new(),
-        }]);
-    };
-    let mut out = Vec::new();
-    for (i, c) in list.iter().enumerate() {
-        let opt_level = c.get("opt").and_then(Value::as_u64).unwrap_or(0) as u8;
-        // The one string boundary. An unknown name would silently leave the
-        // pipeline whole and the cell would report "no difference" — a wrong
-        // answer shaped exactly like a real one — so it is rejected here.
-        let mut without: Vec<Transform> = Vec::new();
-        for name in c
-            .get("without")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-            .unwrap_or_default()
-        {
-            match Transform::from_label(name) {
-                Some(t) => without.push(t),
-                None => return Err(format!("unknown transform `{name}`")),
-            }
-        }
-        let auto = if without.is_empty() {
-            format!("O{opt_level}")
-        } else {
-            format!(
-                "O{opt_level}-without-{}",
-                without
-                    .iter()
-                    .map(|t| t.label())
-                    .collect::<Vec<_>>()
-                    .join("+")
-            )
-        };
-        out.push(Config {
-            label: c
-                .get("label")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or(auto),
-            opt: OptLevel::from_u8(opt_level),
-            without,
-        });
-        let _ = i;
-    }
-    Ok(out)
-}
-
-/// The named sources, as `(label, text)`.
-fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
-    let Some(list) = args.get("sources").and_then(Value::as_array) else {
-        return Err("`sources` must be a non-empty array".to_string());
-    };
-    let mut out = Vec::new();
-    for (i, s) in list.iter().enumerate() {
-        let label = s
-            .get("label")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("s{i}"));
-        let text = match (
-            s.get("inline").and_then(Value::as_str),
-            s.get("file").and_then(Value::as_str),
-        ) {
-            (Some(t), _) => t.to_string(),
-            (None, Some(f)) => {
-                std::fs::read_to_string(f).map_err(|e| format!("cannot read `{f}`: {e}"))?
-            }
-            _ => return Err(format!("source `{label}` has neither `inline` nor `file`")),
-        };
-        out.push((label, text));
-    }
-    if out.is_empty() {
-        return Err("`sources` must be a non-empty array".to_string());
-    }
-    Ok(out)
 }
 
 /// Compile every cell and report the grid plus what differs from the baseline.

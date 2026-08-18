@@ -450,6 +450,9 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
+        // `escape_promote` is mandatory, so a real program carries the bit; a
+        // hand-built one must say so or the pass refuses it.
+        prog.analyses_run.escape_promotion = true;
         crate::hir_passes::drop_insertion::run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         let dec_count = prog.functions[0]

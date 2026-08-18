@@ -1,10 +1,12 @@
-//! Shared sink for a malformed pass table — the one place a refusal from the
-//! L0 pass driver becomes a sema diagnostic.
+//! Shared sink for a schedule that cannot run as asked.
 //!
-//! The pass tables (analyses / transforms / blocking checks) are static data
-//! pinned by unit tests, so this path only fires on a table-authoring bug:
-//! reported as an internal error rather than run out of order.
+//! Two shapes: a malformed pass table (an authoring bug — the tables are static
+//! data pinned by unit tests) and a refused request to disable a mandatory
+//! transform (a caller bug, from the public `AnalyzeOptions` surface). Neither has
+//! a source position to point at, so the internal code and the program-level span
+//! are decided here once instead of at each site.
 
+use crate::hir_passes::transform::MandatoryTransform;
 use crate::SemanticError;
 use axle_diagnostics::Span;
 use axle_sema_kernel::error::KernelError;
@@ -13,6 +15,18 @@ use axle_sema_kernel::error::KernelError;
 pub(crate) fn report_schedule_error(errors: &mut Vec<SemanticError>, e: &KernelError) {
     errors.push(SemanticError::pass_schedule_invalid(
         &e.to_string(),
+        Span::new(0, 0),
+    ));
+}
+
+/// Surface a refused request to leave out a mandatory transform: the caller asked
+/// for a configuration in which no reading of the HIR is correct.
+pub(crate) fn report_mandatory_transform(
+    errors: &mut Vec<SemanticError>,
+    refused: &MandatoryTransform,
+) {
+    errors.push(SemanticError::pass_schedule_invalid(
+        &refused.to_string(),
         Span::new(0, 0),
     ));
 }
@@ -35,5 +49,18 @@ mod tests {
         assert!(errors[0].message.contains("internal"));
         assert!(errors[0].message.contains("`b`"));
         assert!(errors[0].message.contains("`a`"));
+    }
+
+    #[test]
+    fn test_report_mandatory_transform_names_the_pass_and_its_tier() {
+        let mut errors = Vec::new();
+        report_mandatory_transform(
+            &mut errors,
+            &MandatoryTransform(crate::Transform::EscapePromote),
+        );
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains("internal"));
+        assert!(errors[0].message.contains("escape_promote"));
+        assert!(errors[0].message.contains("Lower"));
     }
 }

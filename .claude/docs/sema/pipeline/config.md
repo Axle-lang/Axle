@@ -112,6 +112,20 @@ not optional at all. Leaving `escape_promote` out costs the destructor of every
 heap-resident owned local (ledger §0.0.4), which is why the floor is defined by
 the tier rather than by turning everything off.
 
+And the floor is not the only way a pass can go missing:
+`AnalyzeOptions::with_disabled_transforms` names individual passes, which is how
+the introspection tooling attributes an effect to one. That door refuses a mandatory transform —
+`TransformsToggle::try_disable` returns `MandatoryTransform`, reported as an
+internal diagnostic rather than granted. So `escape_promotion` is a bit no
+configuration can leave false, which is what lets `drop_insertion` read it as a
+proof and `assert_analyses_ran` hold it.
+
+| Request | Answer |
+|---|---|
+| `-O0` | the `Lower` transforms run; the rest are dropped |
+| `without: ["licm"]` | granted — `licm` is `Optimise` |
+| `without: ["escape_promote"]` | refused: no reading of the HIR is correct without it |
+
 ## Why LSP disables some passes
 
 The LSP needs to see expressions **as the user wrote them** for

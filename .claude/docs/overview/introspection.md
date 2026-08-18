@@ -33,7 +33,9 @@ optimisation level **and** a set of transforms to run without — disabling a pa
 and re-reading the counts is the only way to *attribute* an effect to it, as
 opposed to arguing it from the pass's source. A transform name arriving as JSON
 resolves through `Transform::from_label` and is rejected if unknown, so a typo
-cannot masquerade as "that pass changes nothing".
+cannot masquerade as "that pass changes nothing". A **mandatory** name is
+rejected too: a `PassTier::Lower` pass has no "without" build to compare against,
+because the program is not correct without it.
 
 **`stage` is not a formatting choice.** An `llvm` cell counts what was emitted;
 a `hir` cell counts what sema decided. The two answer different questions and

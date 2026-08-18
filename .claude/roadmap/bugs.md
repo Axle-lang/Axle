@@ -166,6 +166,15 @@ réécrit les autres. `drop_insertion` lit alors l'estampille au lieu de la form
 du nœud, et `escape_promote` devient honnêtement `Optimise`. C'est un refactor de
 `hir_passes::escape` (collector / promoter / arena), pas une retouche.
 
+**Le chemin outillage est fermé.** Tant que les deux lectures sont fausses, la
+configuration sans promotion n'est pas une configuration : `Transform::is_mandatory`
+(dérivé de `tier()`) la fait refuser aux deux frontières qui acceptent un « tourne
+sans X » — `TransformsToggle::try_disable` côté typé, `axle_matrix` côté texte —
+et `drop_insertion::run` refuse un programme qui l'atteindrait quand même, plutôt
+que de choisir en silence l'un des deux torts. `assert_analyses_ran` tient le bit
+en conséquence. Le refus est prouvé rouge sans le garde
+(`transform_independence::test_disabling_a_mandatory_transform_is_refused`).
+
 En attendant, `EscapePromote` et `CtorInline` restent `Lower` avec ce raisonnement
 écrit au verdict. Le garde qui a tout mesuré :
 `crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` — 950 samples

@@ -64,10 +64,10 @@ pub struct AnalysesRun {
     ///
     /// Read by `drop_insertion`, which chooses whether a `new T()` local needs a
     /// scope-exit release from exactly that. Without the pass the shape proves
-    /// nothing — every non-escaping `new T()` also stays a `HeapAlloc` — so the
-    /// same reading would leak every one of them. Deliberately **not** asserted
-    /// by `assert_analyses_ran`: at `-O0` the promotion legitimately does not
-    /// run, and the consumer's job is to be correct either way.
+    /// nothing — every non-escaping `new T()` also stays a `HeapAlloc` — and
+    /// neither reading is correct: "escaped" leaks, "still owned" double-frees.
+    /// So `escape_promote` is `PassTier::Lower`, no configuration may leave it
+    /// out, and `assert_analyses_ran` holds the bit.
     pub escape_promotion: bool,
     /// The scope-exit cleanups on the program are the ones the current
     /// allocations call for.

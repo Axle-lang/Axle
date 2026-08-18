@@ -111,6 +111,13 @@ for a heap local while `alloc_routing` routes the same local to an
 `alloca [10 x i32]`, and the program frees a frame address
 (`arrays/memset_inclusive_range.axle`, exit 127; ledger §0.0.3).
 
+A `Lower` verdict is also a refusal, not only a default: `Transform::is_mandatory`
+is derived from `tier()`, and both boundaries that accept a "run without X"
+request — `TransformsToggle::try_disable` for a typed caller, `axle_matrix` for
+one holding text — reject a mandatory name instead of honouring it. `-O0` and the
+attribution tooling therefore cannot reach a configuration in which no reading of
+the HIR is correct.
+
 So those rows carry `PassTier::Lower` — the tier that says "may sit before a
 verifier" — while remaining `Optimise` in the vocabulary. What the pair records is
 a **missing recomputation**: a pass that rewrites the allocation shape must make

@@ -143,6 +143,14 @@ impl HirProgram {
             "analysis::intrinsic_lowering did not run"
         );
         assert!(r.hash_key_usage, "analysis::hash_key_usage did not run");
+        // `escape_promote` is `PassTier::Lower`, so a false bit is never a
+        // lighter configuration: `drop_insertion` reads it to decide whether a
+        // surviving `HeapAlloc` proves escape, and without it neither answer is
+        // correct — a leak one way, a double-free the other.
+        assert!(
+            r.escape_promotion,
+            "escape promotion did not run, so drop_insertion had no proof to read — the pass is PassTier::Lower and no configuration may leave it out"
+        );
         // Not "did not run" like its neighbours: `drop_insertion` is
         // unconditional, so a false bit here means a later pass *cleared* it by
         // rewriting where a binding's storage lives, and nothing redrew the

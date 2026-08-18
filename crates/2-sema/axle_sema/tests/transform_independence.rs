@@ -115,14 +115,18 @@ fn analysable_corpus(
 /// ```text
 /// cargo test -p axle_sema --test transform_independence -- --ignored
 /// ```
+///
+/// Over the optional transforms only. A mandatory one is not an answerable
+/// question — `with_disabled_transforms` refuses it, because the program is not
+/// correct without it.
 #[test]
 #[ignore = "attribution sweep over the whole corpus. The gate is the floor test."]
-fn test_no_single_transform_changes_a_diagnostic() {
+fn test_no_single_optional_transform_changes_a_diagnostic() {
     let meta = support::stdlib_metadata();
     let corpus = analysable_corpus(&meta);
     let mut differences = Vec::new();
 
-    for transform in Transform::ALL {
+    for transform in optional_transforms() {
         for (name, source, baseline) in &corpus {
             let without = diagnostics_of(source, &meta, &[transform])
                 .expect("the sample reached sema with the full set, so it does without one pass");
@@ -175,6 +179,40 @@ fn test_dropping_every_optional_transform_changes_no_diagnostic() {
         "the transform floor accepts or rejects different programs than the full set:\n{}",
         differences.join("\n")
     );
+}
+
+/// And asking to leave a **mandatory** transform out is refused at the public
+/// entry point, not honoured.
+///
+/// The premise the two guards above rest on. Without it a caller reaches the one
+/// configuration in which no reading of the HIR is correct: `drop_insertion` sees
+/// a surviving `HeapAlloc` and can call it escaped (a leak) or still owned (a
+/// double-free), and there is no third answer.
+#[test]
+fn test_disabling_a_mandatory_transform_is_refused() {
+    let meta = support::stdlib_metadata();
+    let source = "fn main() : i32 {\n    return 0;\n}\n";
+    assert_eq!(
+        diagnostics_of(source, &meta, &[]),
+        Some(Vec::new()),
+        "the fixture must compile clean, or the refusals below prove nothing"
+    );
+    let mandatory: Vec<Transform> = Transform::ALL
+        .into_iter()
+        .filter(|t| t.is_mandatory())
+        .collect();
+    assert!(
+        !mandatory.is_empty(),
+        "no transform is classified mandatory, so this test asserts nothing"
+    );
+    for t in mandatory {
+        let got = diagnostics_of(source, &meta, &[t]).expect("the fixture parses");
+        assert!(
+            got.iter().any(|(code, _)| code == "E0001"),
+            "leaving `{}` out must be refused, got {got:?}",
+            t.label()
+        );
+    }
 }
 
 /// The floor must actually leave something out, and must not leave out

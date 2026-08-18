@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
+use crate::hir_shared::schedule_report::report_mandatory_transform;
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
@@ -113,10 +114,14 @@ impl<'a> SemaPipeline<'a> {
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.
         cfg.simd_capabilities = ctx.simd_capabilities;
-        // Requested by a caller comparing two compilations of one source: the
-        // only way to say what a pass bought is to run without it.
+        // Requested by a caller comparing two compilations of one source. A
+        // mandatory transform is not that kind of question — the program is not
+        // correct without it — so the request is reported, not granted.
+        let mut errors = Vec::new();
         for t in &ctx.disabled_transforms {
-            cfg.transforms.disable(*t);
+            if let Err(refused) = cfg.transforms.try_disable(*t) {
+                report_mandatory_transform(&mut errors, &refused);
+            }
         }
         Self {
             ctx,
@@ -125,7 +130,7 @@ impl<'a> SemaPipeline<'a> {
             multi,
             crate_names,
             root_bin,
-            errors: Vec::new(),
+            errors,
             prof,
         }
     }

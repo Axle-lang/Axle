@@ -280,9 +280,18 @@ fn drop_owned_object_nullable(ty: &HirType) -> Option<bool> {
 }
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
-    // Read once, before the walk: whether a surviving `HeapAlloc` carries the
-    // escape proof its shape is otherwise read as.
-    let escape_promotion_ran = program.analyses_run.escape_promotion;
+    // `escape_promote` is `PassTier::Lower` and every boundary refuses a request
+    // to leave a mandatory pass out, so a false bit is a schedule that ran wrong,
+    // not a configuration. Nothing to accommodate it with either: without the
+    // promotion, reading a surviving `HeapAlloc` as escaped leaks thirteen samples
+    // and reading it as still owned double-frees eleven. The walk below falls back
+    // to the leak side, the safer of the two wrongs, behind this error.
+    if !program.analyses_run.escape_promotion {
+        errors.push(SemanticError::pass_schedule_invalid(
+            "drop_insertion: escape promotion did not run, so a surviving `HeapAlloc` carries no proof to read",
+            Span::new(0, 0),
+        ));
+    }
     let mut ids = program.take_node_id_allocator();
     // Snapshot the destructor registry once so the per-function
     // walker can decide between `RefcountDec` / `DtorThenFree` for
@@ -353,7 +362,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         dtor_elided_containers,
         handle_teardowns,
         handle_teardown_methods: &handle_teardown_methods,
-        escape_promotion_ran,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -438,9 +446,6 @@ struct ProgramTables<'a> {
     /// `collect_explicit_handle_closes` recognise a user's `h.close()`
     /// method call so the receiver skips its scope-exit auto-close.
     handle_teardown_methods: &'a HashSet<(TypeId, MethodId)>,
-    /// Whether `escape::promote_stack_allocations` ran over this program — see
-    /// [`Walker::escape_unproven`], which is what reads it.
-    escape_promotion_ran: bool,
 }
 
 /// Resolve each handle class's `close` teardown `FunctionId`
@@ -536,7 +541,7 @@ fn rewrite_function(
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
-        escape_unproven: f.is_async || !tables.escape_promotion_ran,
+        escape_unproven: f.is_async,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -736,12 +741,11 @@ pub(super) struct Walker<'a> {
     /// `register_owned_object_cleanup` tell the two situations apart instead
     /// of reading every un-promoted `HeapAlloc` as escaped and leaking it.
     ///
-    /// Named for the property and not for either of its causes. An `async fn`
-    /// is one — `promote_stack_allocations` skips such a body wholesale, since a
-    /// promotion would die at every suspend-return. The other is the promotion
-    /// not having run at all, which `-O0` does: it is an optional pass, and a
-    /// mandatory one reading its *absence* as a proof is how a `drop()` came to
-    /// silently not fire (ledger §0.0.4).
+    /// Named for the property, not for either of its two causes. An `async fn`
+    /// body is one — `promote_stack_allocations` skips it wholesale, since a
+    /// promotion would die at every suspend-return. The other is the promotion not
+    /// having run at all, which [`run`] refuses at its entry, so the flag reduces
+    /// to the async cause by refusal rather than by assumption (ledger §0.0.4).
     pub(super) escape_unproven: bool,
 }
 
@@ -883,7 +887,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -965,7 +969,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(function_yielding_owned_local());
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_refcount_decs(&prog.functions[0].body),
@@ -1091,7 +1095,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_decs_deep(&prog.functions[0].body),
@@ -1174,7 +1178,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1218,7 +1222,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1248,7 +1252,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1326,7 +1330,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1356,7 +1360,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1412,7 +1416,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1505,7 +1509,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1537,7 +1541,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1567,7 +1571,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1596,7 +1600,7 @@ mod tests {
         prog.add_stdlib_handle_class(TypeId::new(5));
         prog.push_function(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1639,7 +1643,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
             *prog.functions[0].returns_fresh_alloc,
@@ -1684,7 +1688,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
             !*prog.functions[0].returns_fresh_alloc,
@@ -1873,7 +1877,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_promoted(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         let has_drop = prog.functions[0]
             .body
@@ -1893,11 +1897,9 @@ mod tests {
     /// and registering it too would double-free under its new owner.
     ///
     /// The program says so explicitly — `analyses_run.escape_promotion = true` —
-    /// and that line is the point of the test. A synthetic `HirProgram` has the
-    /// flag false, so the inference this branch rests on is one the fixture must
-    /// *state* rather than inherit; leaving it implicit is how the same fixture
-    /// used to pass while asserting the opposite of what the pipeline does at
-    /// `-O0`.
+    /// and that line is the point of the test: a synthetic `HirProgram` has the
+    /// flag false, so a fixture leaving it implicit asserts its conclusion against
+    /// a program that denies the premise.
     #[test]
     fn test_sync_fn_bare_heap_alloc_is_presumed_escaped_when_promotion_ran() {
         let mut prog = bare_heap_alloc_program();
@@ -1913,26 +1915,29 @@ mod tests {
         );
     }
 
-    /// And the same shape with promotion **not** run must be registered.
+    /// And the same shape with promotion **not** run must be *refused*.
     ///
-    /// Ledger §0.0.4 as a unit. `drop_insertion` used to read a surviving
-    /// `HeapAlloc` as proof of escape whatever produced it, so with the promotion
-    /// skipped — which `-O0` does — a `new T()` local got neither its destructor
-    /// nor its free: the user's `drop()` silently never ran and the object leaked.
-    ///
-    /// The pair is what carries the fix. Neither half alone separates "reads the
-    /// fact" from "always registers" or "never does".
+    /// Ledger §0.0.4 as a unit: both readings are wrong once the promotion is
+    /// absent ("escaped" leaks thirteen samples, "still owned" double-frees
+    /// eleven), so the pass says so instead of picking one. The pair is what
+    /// carries the reading — the half above alone cannot separate "reads the fact"
+    /// from "never registers", and this one cannot separate it from "always
+    /// refuses".
     #[test]
-    fn test_sync_fn_bare_heap_alloc_is_registered_when_promotion_did_not_run() {
-        // `escape_promotion` left false: the promotion did not run, so the shape
-        // proves nothing and this scope may be the sole owner.
+    fn test_sync_fn_bare_heap_alloc_is_refused_when_promotion_did_not_run() {
+        // `escape_promotion` left false: the promotion did not run, so nothing the
+        // shape says can be believed.
         let mut prog = bare_heap_alloc_program();
         let mut errors = Vec::new();
         run(&mut prog, &mut errors);
-        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            errors.len(),
+            1,
+            "a program the promotion never covered must be reported, not compiled: {errors:?}"
+        );
         assert!(
-            has_drop_owned_object(&prog),
-            "without escape promotion a surviving HeapAlloc proves nothing, so              this scope must release it: {:?}",
+            !has_drop_owned_object(&prog),
+            "the reported fallback is the leak side, the safer of the two wrongs —              registering a release here is the double-free side: {:?}",
             prog.functions[0].body.stmts
         );
     }
@@ -1984,6 +1989,16 @@ mod tests {
     }
 
     /// Whether the first function carries a scope-exit `DropOwnedObject`.
+    /// Run the pass on a fixture that *states* the precondition the real pipeline
+    /// establishes: `escape_promote` is mandatory, so every program reaching
+    /// `drop_insertion` has the bit set. A hand-built one has it false — the single
+    /// configuration the pass refuses — so leaving it implicit tests a pipeline
+    /// that cannot happen.
+    fn run_promoted(prog: &mut HirProgram, errors: &mut Vec<SemanticError>) {
+        prog.analyses_run.escape_promotion = true;
+        run(prog, errors);
+    }
+
     fn has_drop_owned_object(prog: &HirProgram) -> bool {
         prog.functions[0]
             .body

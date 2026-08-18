@@ -372,21 +372,15 @@ impl Walker<'_> {
                 .as_ref()
                 .is_some_and(|init| matches!(init.kind, HirExprKind::HeapAlloc(_)))
         {
-            // A bare `new T()` that stayed `HeapAlloc`. Where escape promotion
-            // *did* cover this body, that shape means "escaped, some other owner
-            // frees it": a non-escaping `new T()` would already have become a
-            // `StackAlloc` and taken the `stack_alloc_class_with_dtor` branch
-            // above. Where it did not, the shape proves nothing and this scope
-            // may still be the sole owner — so the same scope-exit release a
-            // factory-return local gets is registered, filtered by the ordinary
-            // `moved_out` / `explicit_freed` skips.
-            //
-            // Two bodies are uncovered, and the second is why this is not spelled
-            // `is_async`: `promote_stack_allocations` skips an `async fn`
-            // wholesale (a promotion would die at every suspend-return), and it
-            // does not run at all at `-O0`. Reading the absence of an optional
-            // pass as a proof is what made a user's `drop()` silently not fire
-            // and its object leak (ledger §0.0.4).
+            // A bare `new T()` that stayed `HeapAlloc`. Where the promotion
+            // covered this body that shape means "escaped, some other owner frees
+            // it" — a non-escaping one would already be the `StackAlloc` the
+            // branch above handles. `promote_stack_allocations` skips an `async fn`
+            // wholesale (a promotion would die at every suspend-return), so there
+            // the shape proves nothing and this scope may be the sole owner: hence
+            // the same scope-exit release a factory-return local gets, filtered by
+            // the `moved_out` / `explicit_freed` skips. Reading the absence as a
+            // proof is what made a user's `drop()` silently not fire (§0.0.4).
             let skip =
                 self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
             if !skip {

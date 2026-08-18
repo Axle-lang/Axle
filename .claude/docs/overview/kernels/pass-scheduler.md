@@ -111,7 +111,8 @@ fingerprint. See
 - **The tier is a claim about a table, checked structurally where it can be.**
   The adapter enforces "a check cannot rewrite"; nothing mechanically proves that
   an `Optimise` row is genuinely removable. Axle holds that half with two
-  differential tests (see CONV-037).
+  differential tests (see CONV-037), and holds the converse by refusing a caller's
+  request to drop a `Lower` pass rather than granting it.
 - **`run_to_fixpoint` converges only if every row's `Changed` is honest.** A row
   reporting `Yes` unconditionally never terminates.
 

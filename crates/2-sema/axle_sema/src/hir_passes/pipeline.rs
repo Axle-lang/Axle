@@ -6,7 +6,7 @@
 //! *configuration* (the toggle table + the opt-level / LSP presets); the
 //! ordered run is [`super::transforms_schedule`].
 
-use crate::hir_passes::transform::Transform;
+use crate::hir_passes::transform::{MandatoryTransform, Transform};
 #[cfg(test)]
 use axle_hir::HirProgram;
 use axle_sema_kernel::pass::PassTier;
@@ -100,15 +100,26 @@ impl TransformsToggle {
         *self.slot(t) = true;
     }
 
-    /// Turn one transform off.
+    /// Turn one transform off, unconditionally.
     ///
-    /// Total, because the argument is typed: there is no "unknown transform"
-    /// case left to report here. A caller holding text resolves it through
-    /// [`Transform::from_label`] first, which is where a typo belongs — a run
-    /// that silently kept the full pipeline would report "this pass changes
-    /// nothing", indistinguishable from a real result.
-    pub fn disable(&mut self, t: Transform) {
+    /// The raw setter, crate-internal: [`Self::try_disable`] is the door a caller
+    /// uses. Total here so the probes over [`Self::floor`] and [`Self::all`] can
+    /// flip any field.
+    pub(crate) fn disable(&mut self, t: Transform) {
         *self.slot(t) = false;
+    }
+
+    /// Turn one transform off, refusing a mandatory one.
+    ///
+    /// A [`PassTier::Lower`] transform feeds a mandatory pass, so a run without it
+    /// is not a weaker program but a wrong one — refused, and the toggle left
+    /// untouched. Text resolves through [`Transform::from_label`] first.
+    pub fn try_disable(&mut self, t: Transform) -> Result<(), MandatoryTransform> {
+        if t.is_mandatory() {
+            return Err(MandatoryTransform(t));
+        }
+        self.disable(t);
+        Ok(())
     }
 
     /// The toggle field for `t` — the one place the typed vocabulary meets the
@@ -489,5 +500,67 @@ mod tests {
                 t.label()
             );
         }
+    }
+
+    /// Refused, and the toggle left as it was: a half-applied configuration is
+    /// worse than either answer.
+    #[test]
+    fn test_try_disable_refuses_a_mandatory_transform_and_changes_nothing() {
+        for t in Transform::ALL.into_iter().filter(|t| t.is_mandatory()) {
+            let before = TransformsToggle::all();
+            let mut after = before.clone();
+            assert_eq!(
+                after.try_disable(t),
+                Err(MandatoryTransform(t)),
+                "`{}` is tier Lower, so the request must be refused",
+                t.label()
+            );
+            assert_eq!(
+                format!("{before:?}"),
+                format!("{after:?}"),
+                "a refused `{}` must leave the toggle untouched",
+                t.label()
+            );
+        }
+    }
+
+    /// And an optional one goes through, or the guard closed the door on the
+    /// experiment it exists to allow.
+    #[test]
+    fn test_try_disable_accepts_every_optional_transform() {
+        for t in Transform::ALL.into_iter().filter(|t| !t.is_mandatory()) {
+            let before = TransformsToggle::all();
+            let mut after = before.clone();
+            assert!(
+                after.try_disable(t).is_ok(),
+                "`{}` is tier Optimise, so it must be disableable",
+                t.label()
+            );
+            assert_ne!(
+                format!("{before:?}"),
+                format!("{after:?}"),
+                "`{}` must actually have been turned off",
+                t.label()
+            );
+        }
+    }
+
+    /// One fact, so a reclassification cannot reach the floor and miss the guard.
+    /// The second assertion is non-vacuity: with nothing mandatory, the loop
+    /// proves nothing.
+    #[test]
+    fn test_is_mandatory_agrees_with_the_tier_for_every_transform() {
+        for t in Transform::ALL {
+            assert_eq!(
+                t.is_mandatory(),
+                t.tier() == PassTier::Lower,
+                "`{}` disagrees with its own tier",
+                t.label()
+            );
+        }
+        assert!(
+            Transform::ALL.into_iter().any(Transform::is_mandatory),
+            "no transform is classified mandatory, so the refusal above can never              fire and the guard is decoration"
+        );
     }
 }

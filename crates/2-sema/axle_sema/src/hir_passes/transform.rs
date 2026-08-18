@@ -6,6 +6,8 @@
 //! without it, or to read a journal line about it — needs the second without
 //! the first.
 
+use std::fmt;
+
 use axle_sema_kernel::pass::PassTier;
 
 /// One HIR transform, named.
@@ -115,6 +117,14 @@ impl Transform {
         }
     }
 
+    /// Whether the program is not correct without this transform.
+    ///
+    /// Derived from [`Self::tier`], not listed, so the floor and the boundaries
+    /// that refuse a "run without X" request read one fact.
+    pub fn is_mandatory(self) -> bool {
+        self.tier() == PassTier::Lower
+    }
+
     /// The schedule label — the same spelling `transforms_schedule` uses and a
     /// journal line reports, so one name serves everywhere.
     pub fn label(self) -> &'static str {
@@ -149,5 +159,23 @@ impl Transform {
                 "peephole_cleanup" => Some(Transform::Peephole),
                 _ => None,
             })
+    }
+}
+
+/// A request to leave out a transform the program is not correct without.
+///
+/// Illegal data, not a preference: without `escape_promote` the two readings open
+/// to `drop_insertion` are a leak on thirteen samples and a double-free on
+/// eleven, so there is no behaviour that could honour the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MandatoryTransform(pub Transform);
+
+impl fmt::Display for MandatoryTransform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "`{}` is tier `Lower` — mandatory work reads what it produces, so it cannot be disabled",
+            self.0.label()
+        )
     }
 }

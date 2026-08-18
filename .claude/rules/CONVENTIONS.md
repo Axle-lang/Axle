@@ -580,7 +580,11 @@ claiming `Optimise` without running the two guards.
 in every build profile; `axle_sema/tests/transform_independence.rs` holds the
 diagnostics half of the claim and `axle_cli`'s `opt_floor_equivalence` the
 behaviour half. Both run over the real corpus, and both carry a non-vacuity
-assertion so a green result cannot mean "compared nothing".
+assertion so a green result cannot mean "compared nothing". The verdict is also a
+refusal: `Transform::is_mandatory` is derived from `tier()`, and the two doors
+that accept a "run without X" request — `TransformsToggle::try_disable` for a
+typed caller, `axle_matrix` for one holding text — reject a `Lower` name rather
+than granting a configuration in which no reading of the HIR is correct.
 
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (which drives the `v$VERSION` tag and
