@@ -44,7 +44,17 @@ stay on `malloc` / `calloc`.
 
 ## Free path
 
-`axle_runtime` exposes `__axle_runtime_huge_free(ptr, size)` (self-routes `munmap` vs `free`). The deallocator is chosen statically — *sema decides, codegen transcribes* (CONV-001): `hir_analyses::alloc_routing` (phase 5) stamps each scope-exit `HirStmtKind::DropArray` with `free_size: Option<u64>` — `Some(byte_size)` when the buffer's alloc strategy is `HugeAlloc` / `HugeCalloc`, `None` for the libc tier. Codegen's `alloc::free::lower_drop_array` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/free.rs`) reads that field: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`. Freeing an mmap buffer with `libc::free` (the deallocator-mismatch UB) is thus impossible by construction. The huge tier only fires on constant counts, so `byte_size = count * elem_size` is a compile-time constant.
+The deallocator is chosen statically: *sema decides, codegen transcribes*.
+
+**Sema phase (phase 5)**: `hir_analyses::alloc_routing` stamps each scope-exit `HirStmtKind::DropArray`:
+- `free_size: Some(byte_size)` for `HugeAlloc` / `HugeCalloc` strategies
+- `free_size: None` for libc tier
+
+**Codegen** (`alloc::free::lower_drop_array`):
+- `Some(n)` → emit `__axle_runtime_huge_free(base, n)` (self-routes `munmap` vs `free`)
+- `None` → emit `libc::free(base)`
+
+Deallocator mismatches (freeing mmap with `libc::free`) are impossible by construction. The huge tier only triggers on constant counts, so `byte_size` is always a compile-time constant.
 
 ## ABI symbols
 

@@ -7,7 +7,10 @@ manual, fully predictable, no auto-promotion.
 
 The liberation path is `libc::free(arr)`. For POD element types that
 is the whole cleanup; for `Shared<U>` or destructor-bearing element
-types a per-element walk runs first (see §"Element cleanup walk").
+types a per-element walk runs first (see §"Element cleanup walk"). Which shape
+each element gets is classified once by `drop_insertion`'s
+`Walker::classify_array_element`; the refcount slot path is codegen's
+`alloc::refcount::emit_dec_is_last`.
 Whether a bare `free(arr)` alone is safe therefore depends on `T`.
 
 ## Surface syntax
@@ -33,7 +36,7 @@ stack and double-freeing a stack address corrupts the allocator.
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string` (a local `string[]` this scope allocated and fills with fresh payloads) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | Upgraded by `ffi_string_ownership::array_elems` when the four conditions below hold; `HirStmtKind::FreeArray { element_cleanup: FreeString }` |
-| `string` (any other plain user `string[]`) | safe | safe **against a double free**, and it leaks the payloads | the array is *borrowed*: its slots may hold literals, borrows, or payloads a container now owns, so no per-slot cleanup |
+| `string` (any other plain user `string[]`) | safe | safe **against a double free**, and it leaks the payloads | the array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` (a collection's stamped backing `string[]`) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }` ; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak at teardown |
 | `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak at teardown |
@@ -62,7 +65,7 @@ generic instantiation for a monomorphised `T[] → string[]` field —
 
 Say which way *borrowed* runs, because it runs both ways: it protects against
 a double free, and it **leaks** whenever the elements were heap strings nobody
-else owned. That leak is why a third case now sits between the two — a local
+else owned. That leak is why a third case sits between the two — a local
 `string[]` **this scope allocated and filled with fresh payloads** does walk
 its slots. `hir_analyses::ffi_string_ownership::array_elems` upgrades its
 release when four things hold: the buffer came from a `malloc<string>(n)` here
@@ -84,7 +87,7 @@ goes nowhere, clears the condition.
 It was worth 157.9 MB: a function filling a local `string[]` with
 `I64::toString(i)` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
 and 157.9 MB at 5 000 x 1 000 (at `-O0`; `-O3` deletes the dead allocation and
-the number vanishes). Both are ~1.8 MB now, flat in the iteration count.
+the number vanishes). Both are ~1.8 MB, flat in the iteration count.
 
 `axle_string_free` is safe on a literal (it no-ops on the static
 length-tag at `ptr - 8`, `axle_runtime::marshal`), so freeing a stored
@@ -98,38 +101,56 @@ collection drop.
 
 ## Bounds safety
 
-Index bounds enforcement is split by array kind :
+Index bounds enforcement is split by array kind:
 
-- **Statically-sized `T[N]`** (inline arrays, e.g. `i32[5]`) carry a sema-stamped `BoundsCheckPolicy` on each `arr[i]`. When sema's bounds pass proves `0 ≤ idx < N` against the live range scope it stamps `Elided` and codegen emits the bare GEP. When the index is unprovable, the policy stays `Checked` and codegen emits a single unsigned compare `icmp uge idx, N` that traps through `axle_panic_oob(idx, N)` (`axle_common::abi::symbol::PANIC_OOB`) before the GEP. The guard is in `axle_codegen::hir_codegen::mem::index`.
-- **Heap buffers** (`malloc<T>(N)`) and **dynamic `T[]`** carry a 16-byte `[ i64 capacity | i64 length ]` header (`axle_common::limits::ARRAY_HEADER_SIZE`) written by `malloc<T>(n)` codegen (`axle_codegen::hir_codegen::mem::malloc_array`); the pointer handed to user code points **past** it, so indexing and SIMD loads address element 0 directly and `free` recovers the libc base at `ptr + ARRAY_CAP_OFFSET`. A `Checked` index into a dynamic `T[]` guards against the `length` loaded at `ptr - 8` (stamped `!invariant.load`, so it hoists out of loops), trapping through `axle_panic_oob(idx, len)` on `idx ≥ len`. A const-count buffer (`malloc<T>(N)` with literal `N`, carried on `HirLocal::static_buf_count`) guards against the compile-time `N` instead — LLVM's SCEV can drop that one in a `for i { buf[i] }` loop. Which of the two a given access uses is **stamped**, not re-derived: `hir_analyses::len_source` folds the local's count into the access's `HirLenSource`, where it outranks `Header`, and codegen reads only that field. The guard is in `axle_codegen::hir_codegen::mem::index::gep`. SIMD `i8x16.load` is `Elided` (intentionally unchecked).
+| Array kind | Header | Bounds check |
+|---|---|---|
+| **Static `T[N]`** (e.g. `i32[5]`) | None (stack) | Sema-stamped `BoundsCheckPolicy`. If range proves `0 ≤ idx < N`, stamp `Elided` and emit bare GEP. Else `Checked`: codegen emits `icmp uge idx, N` trapping through `axle_panic_oob` (`axle_common::abi::symbol::PANIC_OOB`) |
+| **`malloc<T>(N)` / dynamic `T[]`** | 16-byte `[ capacity \| length ]` at `ptr - ARRAY_HEADER_SIZE` (user pointer is past it) | For compile-time-constant `N`: guard against that `N` (LLVM SCEV can drop it in loops). For dynamic or variable length: load at `ptr - 8`, guard against it with `idx ≥ len` trap. **Which is used is stamped**, not re-derived: `hir_analyses::len_source` folds it into `HirLenSource` |
+| **SIMD `i8x16.load`** | — | Intentionally `Elided` (no guard) |
+
+The guard logic is in:
+- `axle_codegen::hir_codegen::mem::index` (static arrays)
+- `axle_codegen::hir_codegen::mem::index::gep` (dynamic length source)
+- Free path reads `ptr - ARRAY_HEADER_SIZE` to recover the libc base (usercode points past the header)
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>`, a user class with a `drop()`, or an owned collection `string`), the cleanup is a `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, `FreeString`, or `None`. A local `T[]`'s scope-exit cleanup is emitted by `hir_passes::drop_insertion`; an owned collection field's cleanup is emitted by the synthesised destructor (`hir_builder::synth_dtor`). The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the buffer at its base `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). The tier is only known at runtime — an owned `T[]` field/local may hold either a libc or an mmap'd huge buffer — so the free reads the capacity, recomputes the exact allocation byte size (`count * sizeof(T) + header`, the alloc formula), and routes through `__axle_runtime_huge_free(base, n)`, which `munmap`s when `n ≥ HUGE_PAGE_MIN_BYTES` and `libc::free`s otherwise. The capacity slot **is** that base: `limits.rs` pins `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` with a `const _` assert, so the load reads through `base` under one name rather than re-deriving the same address from the user pointer. For the non-`None` shapes codegen lowers a slot-iteration walk before the buffer free :
+For element types that carry ownership, cleanup is `HirStmtKind::FreeArray { ptr, element_cleanup }`.
 
-```llvm
-for i in 0..len(arr) {
-    let elem = arr[i]
-    if elem != null {
-        ; RefcountDec(class) — axle_refcount_decrement(elem); on the
-        ;   strong-count == 1 branch: <class>::__dtor(elem) if registered,
-        ;   then axle_shared_free(elem)
-        ; DtorThenFree(class) — <class>::__dtor(elem) if registered, then
-        ;   libc::free(elem)
-        ; FreeString — axle_string_free(elem) (no dtor branch; a string
-        ;   carries no destructor and no refcount header)
-    }
-}
-libc::free(arr)
-```
+### Classification and dispatch
 
-`axle_shared_free` only releases the block — it never invokes a user destructor — so the `RefcountDec` walk calls U's dtor itself on the last-strong drop, mirroring the single-object `alloc::refcount::emit_dec_is_last` path. The one classifier `ArrayElementCleanup::classify` (shared by `Walker::classify_array_element` in `hir_passes::drop_insertion` and `synth_dtor::owned_field_cleanup`) decides the shape : `HeapShared<U>` → `RefcountDec(class)` ; a class with a registered destructor → `DtorThenFree(class)` ; a `string` → `FreeString` **only** when the caller passes `StringElemOwnership::Owned` (a collection's stamped backing field), else `None` ; everything else → `None`. The ownership argument is the gate that keeps a borrowed local `string[]` from freeing elements it does not own. A `FreeString` walk is null-safe over unwritten capacity: the collection's `malloc<string>` buffer is zeroed at allocation (`hir_analyses::alloc_routing` stamps `zero_data` for a `string` element), so every slot past the logical length reads null and is skipped.
+The `ArrayElementCleanup::classify` function (called by `hir_passes::drop_insertion` and `synth_dtor`) decides the cleanup shape:
 
-The **same** per-slot emitters (`emit_free_string_slot` / `emit_refcount_dec_with_drop` / `emit_dtor_then_free`) and the **same** `ArrayElementCleanup` dispositions drive a single-slot reclaim, `HirStmtKind::ReclaimSlot { place, cleanup }` — one iteration of the walk (load `place`, null-skip, apply `cleanup`) with no loop. A collection mutator that overwrites an owned slot (`HashMap.put` over an existing key, an insert reusing a `remove` tombstone) carries a `ReclaimSlot` inserted before the store by `instantiate::element_reclaim::insert_reclaim_and_mark_moves`, dropping the displaced element so it is not leaked. Codegen lowers it in `hir_codegen::mem::reclaim_slot`; the disposition is stamped by sema (CONV-001), never re-derived.
+| Element type | ArrayElementCleanup | Emitted walk |
+|---|---|---|
+| `HeapShared<U>` | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong==1: `U::__dtor()` (if registered), then `axle_shared_free` |
+| User class with `drop()` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
+| `string` in a **collection** (owned) | `FreeString` | Per non-null slot: `axle_string_free` |
+| `string` in a **local** (borrowed) | `None` | No per-slot work (prevents double-free, accepts leak) |
+| Everything else | `None` | No per-slot work |
+
+The ownership of `string` elements is **stamped** per field/local: `StringElemOwnership::Owned` (collection's synthesised `string[]` field) vs. borrowed (user's local). A `FreeString` walk is null-safe over unwritten capacity because `malloc<string>` is zero-filled (`hir_analyses::alloc_routing` stamps `zero_data`), so every slot past the logical length is null and skipped.
+
+### Code shape
+
+After the per-slot work, the buffer is freed at its base `ptr - ARRAY_HEADER_SIZE` (the actual malloc address). The tier is determined at runtime via `__axle_runtime_huge_free`, which `munmap`s if size ≥ `HUGE_PAGE_MIN_BYTES` else `libc::free`s. Note that `axle_shared_free` only releases the block — it never invokes the user's destructor — so `RefcountDec` walks call the dtor themselves on the last-strong drop, mirroring the single-object path.
+
+### Slot reclaim (collection mutators)
+
+A local `T[]` has its scope-exit cleanup emitted by `drop_insertion`; a class field has its cleanup emitted by `synth_dtor`.
+
+**Slot reclaim**: when a collection mutator overwrites an owned slot, `instantiate::element_reclaim::insert_reclaim_and_mark_moves` inserts `HirStmtKind::ReclaimSlot { place, cleanup }` **before the store** to drop the displaced element. This uses the same per-slot emitters and `ArrayElementCleanup` dispositions as the full array walk (one iteration: load, null-skip, apply cleanup, no loop). Codegen lowers it in `hir_codegen::mem::reclaim_slot`. The disposition is stamped by sema (CONV-001), never re-derived.
 
 ## Refcount on element assignment
 
-`arr[i] = x` for a `Shared<U>` element is **co-ownership** : `hir_passes::refcount_balance` (`Walker::balance_assign`) prepends a `RefcountInc(x)` before the store, matched by the container's per-element `FreeArray { RefcountDec }` at teardown — the source keeps its own scope-exit dec (co-own, not a move), so N stores of one `Shared` raise the count by N and the N slot decs plus the source dec bring it to zero exactly once. The OLD slot referent is **not** dec'd at the store : an owning-element buffer is zero-initialised (`zero_data`), so a fresh slot is null, and overwriting an already-initialised slot in user code conservatively leaks the prior referent (memory-safe, never a double-free). Inside a generic collection mutator the overwrite *is* reclaimed — `instantiate::element_reclaim::insert_reclaim_and_mark_moves` drops the displaced element via `HirStmtKind::ReclaimSlot` before the store (see §"Element cleanup walk").
+`arr[i] = x` for a `Shared<U>` element is **co-ownership**:
+
+- **On assignment:** `hir_passes::refcount_balance` prepends `RefcountInc(x)` before the store.
+- **At scope exit:** the container's per-element `FreeArray { RefcountDec }` walk decrements.
+- **Net:** N stores of one `Shared` raise the count by N; the N slot decs plus the source's own scope-exit dec bring it to zero exactly once (shared ownership).
+
+The OLD slot referent is **not** dec'd when overwritten — an owning buffer is zero-filled at allocation, so fresh slots are null, and overwriting an already-live slot in user code conservatively **leaks** the prior referent (memory-safe, never a double-free). Collection mutators are different: `instantiate::element_reclaim::insert_reclaim_and_mark_moves` inserts `ReclaimSlot` **before** the store to drop the displaced element.
 
 ## Aliasing — `let a = b` on a dynamic array
 

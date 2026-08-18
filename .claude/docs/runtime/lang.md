@@ -6,9 +6,9 @@
 ## Inheritance status
 
 - **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
-- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
+- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception` (`hir_checks::type_circuit`, E0001). The two lay their `__type_id` tag in different slots; a crossed edge would cause fields to be addressed one slot apart by the class and its base's methods. The check reads the stamped variant, so synthesised bases (from `stdlib_meta.bin`) are seen exactly as local ones.
 - **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
-- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
+- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` stamps `HirProgram::subclass_closure` (exception-only). Codegen reads it via `HirProgram::catch_closure(expected) -> Vec<TypeId>` (`exceptions/dispatch.rs`), so `catch e : Exception` covers all subclasses. This is a precomputed closure, not LLVM-native EH machinery (`invoke` / `landingpad`).
 
 ## Definitions
 
@@ -35,6 +35,14 @@ Used by the future `try (let r = …) { … }` resource-management sugar; every 
 Method: `close() : void ! IOException` (the `!` effect annotation marks `close()` as able to throw `IOException`).
 
 Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel : Closeable` lifts the contract to every channel kind.
+
+Both names are **reserved** (the way `AutoCloseable` is in Java): `closeable_check` (E0511) holds them as `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves by name. The unit test `the_reserved_closeable_contract_is_declared_as_written` pins this declaration against those constants, so a silent rename becomes impossible. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
+
+### The `@checked` roots
+
+`@checked` on an exception declaration is what puts its branch on the must-declare side of the strict / lenient split. Four roots in `std/lang.axle` carry it — `IOException`, `InterruptedException`, `TimeoutException`, `ParseException` — and **only** the roots: a subclass inherits the verdict through the same `base` chain that already carries catch coverage, so `FileNotFoundException` is checked without saying so.
+
+The marker lives on the declaration rather than in a name list inside the compiler because a list makes "is this checked?" a question about spelling: a user branch off `IOException` would be checked in the type system and unchecked in the list, and a stdlib rename would be a silent behaviour change. Enforcement: [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md).
 
 ### Derivable contract traits
 

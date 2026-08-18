@@ -46,17 +46,19 @@ The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-r
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). A call argument bound to a parameter stamped `ContainerMove::Consumes` — every element a collection mutator (`HashMap.put` / `HashSet.add` / `ArrayList.add`) **takes**, which is a `string`, an owned class or a `Weak<U>` — consumes exactly like an `own` param, so a use after the move-into-collection reports here too. A `string` argument whose source survives the call is not the binding: `hir_passes::container_acquire` wraps it in a `__string_clone` first, so `m.put(s, v); s.length` consumes nothing |
-| E0504 | `own<T>` argument transferred from a binding the caller only borrowed (the same guard fires for a `Consumes`-stamped container parameter) |
-| E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
-| E0506 | Use after free — read through a binding after `free(x)` dropped it |
-| E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
+| E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `container_acquire`), so `m.put(s, v); s.length` does not consume |
+| E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
+| E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
+| E0506 | Use after free — read after `free(x)` |
+| E0508 | Refcount imbalance — `__retain` calls outnumber `__release` (or vice versa) |
 
 **Reserved in the same range, never minted**: E0502, E0503, E0507. The slots are kept open for lattice expansions gated on the loop-fixpoint refinement. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 
-`defer { stmt }` pushes a clone of the deferred statement onto the top frame of the tracker's `deferred_frames` stack (`flow/tracker.rs`). The walker does **not** apply the defer body's consume / borrow transitions at the registration point — `defer` runs at scope exit. When the scope pops, the walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that already consumed `x` therefore lands as a double-consume and surfaces **E0501** (E0502 is reserved, never minted).
+`defer { stmt }` pushes a clone onto the tracker's `deferred_frames` stack (LIFO per scope).
+
+**Execution model**: the defer body does **not** run at registration — it runs at scope exit. The walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that consumed `x` surfaces **E0501** (double-consume). (E0502 is reserved, never minted.)
 
 ## TryCatch / If branch joins
 

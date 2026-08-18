@@ -24,7 +24,12 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [`philosophy.md`](philosophy.md) — why no GC / no borrow checker
 - [`tiers/`](tiers/) — one file per tier (stack, heap, huge-alloc, arena, shared-refcount) + overview
 - [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508, `own ↔ Shared<T>` transitions
-- [`runtime/`](runtime/) — allocator routing, destructors + defer, ABI parameter attributes
+- [`runtime/`](runtime/) — allocator routing, the block recycler, destructors + defer, ABI parameter attributes
+- **Not allocating twice** — the tier a site got says which allocator it
+  reaches, not how often it reaches it. A churn loop's `alloc` / `free` pairs
+  are intercepted by a thread-local size-classed recycler shared by the
+  `Shared<T>` tier and by string buffers:
+  [`runtime/block-cache.md`](runtime/block-cache.md).
 - **Not allocating at all** — an owned child that lives and dies with its
   parent needs no allocation of its own. Which ones qualify, and how the
   remaining fields are then packed:
@@ -36,21 +41,55 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 
 ## Pipeline guarantees
 
-Each statement below is an invariant the memory subsystem upholds end-to-end :
+The memory subsystem upholds the following invariants end-to-end:
 
-- **Four storage tiers**, one HIR variant each (`StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`). The tier is chosen by sema ; codegen transcribes.
-- **Escape analysis** runs as a two-pass collector + promoter (`hir_passes::escape`). A shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail chains, so both stack and arena promotion see the same alias graph. The arena frame-escape walker treats only the **function-body** block's tail as an implicit-return escape (`is_fn_body_tail`); a nested value-position block's tail is promotable when the binding it feeds does not itself escape — every value-out path that reaches a block is peeled to its tail by the `Block` arm of the alloc collector, so the refinement stays sound (no arena pointer leaves the frame).
-- **Cleanup** for every owning binding is inserted by `hir_passes::drop_insertion` at each exit edge of its scope : fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` bodies flushed at scope exit. Classification is driven by the binding's `HirType` and emits one of `HirExprKind::RefcountDec` (for `HeapShared`), `HirStmtKind::Free` (libc `free` on a dynamic `T[]` / heap object), `HirStmtKind::FreeArray { element_cleanup }` (a dynamic array whose elements carry an `ArrayElementCleanup` of `RefcountDec` / `DtorThenFree(class)` / `FreeString` / `None`), `HirStmtKind::StringFree`, `HirStmtKind::MutexDestroy`, `HirStmtKind::StackDtor` (a stack-promoted class with a `drop()`), `HirStmtKind::DropOwnedObject` (dtor-then-free on an owned heap object), `HirStmtKind::DropArray` (tier-aware heap-array teardown: libc `free` vs `__axle_runtime_huge_free`), or `HirExprKind::WeakDec` (a `Weak<T>` binding's weak-half release).
-- **Refcount balance** : `hir_passes::refcount_balance` inserts `RefcountInc` at every alias site of a `HeapShared` binding — a `let q = p` decl whose init is a bare local or a *pure projection* of one (`let q = obj.shared` (`Field`), `let q = arr[i]` (`Index`), `let q = *p` (`Deref`)), a `q = p` reassignment (inc of the new referent + dec of the old one at the site), and a **co-ownership store** into a `Field` / `Index` lvalue (`obj.f = p`, `arr[i] = p`), whose matching dec is the owner's field / element teardown. `Walker::balance_assign` covers both a statement assignment and a store in a block's tail-**result** position (a single-expression constructor / method body), so the co-own inc never depends on statement shape. The projection forms each create a fresh strong reference that `drop_insertion` will `RefcountDec` at scope exit, so each needs a matching inc or the dec frees the object out from under the field / element it still lives in (premature free). A projection chain carrying a side effect (a `Call`) is left un-inc'd — it cannot be re-evaluated for the inc without re-running the effect, and a fresh-allocation init already starts the count at 1. The `ownership::flow` tracker counts per-binding retains/releases (`retain_counts` / `release_counts`, outside the `BindingState` lattice) and emits **E0508** when they don't balance.
-- **Origin collapse** : `hir_passes::drop_insertion` resolves each new binding's init through the shared `OriginMap` ; bindings that alias an already-tracked origin do not receive an independent cleanup, eliminating the double-free on `let a : T[] = b`.
-- **Per-loop arena scope** : loops whose body's `ArenaAlloc`s are provably iteration-local emit `axle_arena_mark` at body entry and `axle_arena_reset_to_mark` at every exit edge of the body. Outer-function `axle_arena_reset` remains the catch-all.
-- **`own ↔ Shared<T>` transitions** : `Shared::wrap(own x)` and `Shared::try_unwrap(s)` are dedicated HIR variants (`ShareOwned` / `TryUnwrapShared`). The flow lattice models **both** as consuming their operand (a later read surfaces E0501), and `drop_insertion` excludes a transition-consumed local from scope-exit cleanup (the lowering reclaims its storage), so the binding is released exactly once. Codegen emits both in `alloc/transitions.rs`.
-- **`StackAlloc` destructors** : a user class with a `drop()` promoted to the stack runs its destructor at frame pop via the `StackDtor` cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` without `free`.
-- **Enum payload inline union** : a payload-bearing `enum` is a value type — an inline tagged union `{ tag, storage }` sized to the largest variant, never heap-allocated. An owning (`string`) payload field is freed by a tag-keyed `HirStmtKind::DropEnumPayload` at scope exit (switch on the tag, free the active variant's owned fields). Drop-insertion registers the local as a single value-owner (the same origin-collapse that protects `T[]`), so a `let b = a` alias frees the inline string exactly once. An owning payload field — `string`, `HeapOwned<User>`, `Shared<U>`, `Weak<U>`, or a **dynamic** `T[]` — is routed to its own teardown by that tag switch; the owning set is the single predicate `HirType::enum_payload_owns_resource`.
-- **Mutex registry hygiene** : the runtime mutex registry is self-evicting — each entry carries a `refs` liveness count and the final `axle_mutex_unlock` drops it to zero and evicts the entry, so the registry never grows past the set of locks held **concurrently**. `axle_mutex_destroy` is a defensive, idempotent removal, not synthesised at scope exit.
-- **String FFI ownership** : strings returned from a `#[axle_native]` shim flagged `owns_ffi_string` (stamped by `hir_analyses::ffi_string_ownership`) are released by `axle_string_free` at scope exit and per loop iteration. The flag is conservatively dropped when the buffer moves out — an argument to an `own` parameter, to an unresolvable callee, or to **any method call** (a method may park the argument in a field it owns, with no ownership annotation to say so) ; a dropped flag leaks (memory-safe), never dangles.
-- **Refcounted / dtor-bearing / owned-string array elements** : `T[]` whose element is `Shared<U>` or a user class with a `drop()` walks the elements before `libc::free(arr)` ; refcount headers and destructors fire per slot. A collection's stamped owned `string[]` backing field (`HirProgram::owned_string_array_fields`) walks the same way with an `axle_string_free` per non-null slot (`ArrayElementCleanup::FreeString`); a displaced element (overwrite of a live slot in a mutator) is dropped by a `HirStmtKind::ReclaimSlot` carrying the same disposition.
-- **Unwind-edge cleanup stamps** : every throwing call site — plus every ctor-invoking allocation expression and every `Await` / `AwaitTimeout` (an await polls for a coroutine / thread throw exactly like a throwing call) — carries its active owned-local cleanups in `HirProgram::call_site_unwind_cleanups` (stamped by `drop_insertion::stamp_throwing_calls`) ; codegen re-emits them on the no-enclosing-`try` unwind edge so a propagated exception releases what the abandoned scope owned. See [`runtime/destructors.md`](runtime/destructors.md) §"Owned-local cleanup on a propagated exception".
+### Tier selection and escape analysis
+
+**Four storage tiers**, one HIR variant each: `StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`. The tier is chosen by sema; codegen transcribes.
+
+**Escape analysis** (`hir_passes::escape`) is a two-pass collector + promoter using a shared `OriginMap` to peel alias chains (`Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail). This gives both stack and arena promotion the same view. The arena walker treats only the function-body block's tail as an implicit-return escape (`is_fn_body_tail`); nested value-position blocks promote when their bound value does not itself escape.
+
+### Cleanup dispatch
+
+Every owning binding receives cleanup at each scope exit edge (fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flush). The classification is driven by the binding's `HirType`:
+
+| Type | Cleanup kind | Dispatch |
+|---|---|---|
+| `HeapShared<T>` | `RefcountDec` | Decrement strong count; call `T::__dtor()` and `axle_shared_free` on last-strong drop |
+| `HeapOwned<T>` (single object) | `DropOwnedObject` / `Free` | Call `T::__dtor()` (if registered), then `libc::free` |
+| `T[]` (dynamic array) | `FreeArray { element_cleanup }` | Walk elements per their cleanup kind, then free buffer base |
+| `T[]` (element-specific) | `RefcountDec` / `DtorThenFree` / `FreeString` / `None` | Per-element cleanup (see [`tiers/dynamic-arrays.md`](tiers/dynamic-arrays.md)) |
+| Stack-promoted class | `StackDtor` | Call `T::__dtor()` at frame pop, no `free` |
+| `string` (local) | `StringFree` | Release via `axle_string_free` |
+| `Weak<T>` | `WeakDec` | Weak half release |
+
+### Refcount balance
+
+`hir_passes::refcount_balance` inserts `RefcountInc` at every alias site of a `HeapShared<T>` binding (new binding via pure projection, reassignment, co-ownership store into field or array). Each projection creates a fresh reference needing a matching increment. Projection chains with side effects (e.g., calls) are left un-incremented. The flow lattice counts per-binding retains/releases and raises **E0508** if unbalanced.
+
+### Scope and deallocation
+
+**Origin collapse**: bindings that alias the same tracked origin share a single cleanup (e.g., `let a : T[] = b` with no double-free).
+
+**Per-loop arena**: bodies whose `ArenaAlloc`s are provably iteration-local emit `axle_arena_mark` at entry and `axle_arena_reset_to_mark` at every exit edge. Function-level `axle_arena_reset` is the fallback.
+
+### Ownership transitions
+
+`Shared::wrap(own x)` and `Shared::try_unwrap(s)` are dedicated HIR variants (`ShareOwned` / `TryUnwrapShared`). Both consume their operand (a later read raises E0501), and a transition-consumed local is excluded from scope-exit cleanup. The binding is released exactly once via its transition lowering in `alloc/transitions.rs`.
+
+### Inline unions and special types
+
+**Enum payloads** are inline value types (tagged union `{ tag, storage }`), never heap-allocated. Owning fields are freed by a tag-keyed `HirStmtKind::DropEnumPayload` at scope exit. The local is registered as a single value-owner, so aliases do not double-free.
+
+**Mutex registry**: runtime mutexes are self-evicting. Each entry tracks reference count; the final `axle_mutex_unlock` evicts at zero. `axle_mutex_destroy` is defensive, not synthesised.
+
+### Special cases
+
+**String FFI ownership**: strings from `#[axle_native]` shims flagged `owns_ffi_string` are released by `axle_string_free`. The flag is conservatively dropped when the buffer moves (to `own` parameter, unresolvable call, or any method call), accepting leaks over dangling.
+
+**Array element ownership**: `T[]` with `Shared<U>` or dtor-bearing elements walks all slots before `libc::free(arr)`. Collection-backed `string[]` fields walk with `axle_string_free` per slot. Overwrites in collection mutators are reclaimed before store via `HirStmtKind::ReclaimSlot`.
+
+**Unwind safety**: every throwing call — plus allocation-with-ctor, `Await`, and `AwaitTimeout` — carries active owned-local cleanup descriptors in `HirProgram::call_site_unwind_cleanups`. On unwind, codegen re-emits them so abandoned scopes release what they owned. See [`runtime/destructors.md`](runtime/destructors.md) §"Owned-local cleanup on a propagated exception".
 
 ## Allocation / liberation pipeline
 
@@ -70,7 +109,7 @@ Escape analysis runs as a two-pass collector + promoter in `crates/2-sema/axle_s
 Items intentionally outside the current memory subsystem :
 
 - **Automatic cycle detection** — strong refcounting alone does not break cycles, and the compiler does not detect them. A cycle whose every edge is `Shared<T>` (strong) leaks its backing storage. The tool to break a cycle by hand exists — `Weak<T>` (see below) — but choosing the weak edge is the user's responsibility; there is no automatic cycle collector.
-- **`Weak<T>` references** — implemented (`HirType::HeapWeak`, `crates/4-runtime/axle_runtime/src/mem/refcount.rs`). The 16-byte header is `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` — both counts fit in `u32`, so the weak slot was added at **zero ABI cost**. `shared.downgrade()` mints a non-owning `Weak<T>` (`axle_shared_downgrade`); `weak.upgrade()` returns `Nullable<Shared<T>>` (`axle_weak_upgrade`, null once the payload dropped); the block is reclaimed when both counts reach 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
+- **`Weak<T>` references** — implemented (`HirType::HeapWeak`, `crates/4-runtime/axle_runtime/src/mem/refcount.rs`). The 16-byte header is `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` — both counts fit in `u32`, so the weak slot was added at zero ABI cost. `shared.downgrade()` mints a non-owning `Weak<T>` (`axle_shared_downgrade`); `weak.upgrade()` returns `Nullable<Shared<T>>` (null once the payload dropped); the block is reclaimed when both counts reach 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
 - **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
 - **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
 - **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.

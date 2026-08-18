@@ -60,7 +60,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   `q = new T(); return q;`) would otherwise slip past the walk and be
   stack/arena-promoted while its pointer escapes — a use-after-return /
   use-after-reset. The collector records each local-target reassignment
-  (target slot + the alloc / alias it may now hold) and reconciles it
+  (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
   `collector/mod.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
   that also follows alias chains (`q = p; r = q; return r`). Conservative:
