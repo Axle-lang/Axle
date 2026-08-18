@@ -672,7 +672,14 @@ against the 450-line cap: `instantiate/fuse_entries.rs` shipped a test module
 at line 122 with 650 production lines beneath it and measured 121 against a cap
 it was ~320 over, green because blind), `check_no_vestigial_handle.sh` (a `handle : i64`
 field only lives on a real handle class — one with a constructor or
-methods that populate it), `check_hash_seed_before_use.sh` (freezes the
+methods that populate it), `check_every_subject_has_a_producer.sh` (every
+`axle_hir::decision::Subject` variant is filed by at least one pass — an axis a
+reader can query but nobody answers returns empty forever, and empty is what a
+satisfied query also returns; `Subject::TailCall` and `Subject::ParameterAbi`
+both shipped with no producer, so "why is my recursion not a loop" answered
+nothing while the schedule observer called the pass opportunity-free. The gate
+reads the variants out of the enum rather than carrying a list, since a
+hand-kept list is the same failure one level up), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
 prologue and no pre-main static initialiser is emitted, so no `hash_key`
 ever hashes against the zero key — the HashDoS guard at the codegen

@@ -92,7 +92,17 @@ pass did nothing without ever saying why.
 Consumers separate the tiers on `Subject::PassEffect`. The subject is a closed
 enumeration rather than a string at each producer, because a misspelled axis
 files a verdict no query returns and no reader misses — an empty answer is a
-legitimate answer everywhere else in this tool. `Decision::pass` stays a string,
+legitimate answer everywhere else in this tool.
+
+**A closed enumeration is not enough on its own: an axis nobody files answers
+empty forever, and empty is what a satisfied query also looks like.**
+`Subject::TailCall` and `Subject::ParameterAbi` both shipped that way — asking
+why a recursion stayed a recursion, or why a pointer parameter carried no
+`noalias`, returned nothing at all, while the schedule observer reported the
+pass as having had "no opportunity in this program". So
+`check_every_subject_has_a_producer.sh` reads the variants out of the
+definition and rejects one that no pass in `axle_sema` ever files. `PassEffect`
+is exempt — the observer files it for every pass from one site. `Decision::pass` stays a string,
 since the schedule table is the single source of those names and a parallel enum
 would be a second one to drift against; what holds it is a test asserting every
 recorded name is a row the schedule actually ran.

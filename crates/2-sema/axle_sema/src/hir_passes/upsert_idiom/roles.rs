@@ -15,7 +15,10 @@
 //! and a container whose claim is not proven is absent exactly like one that
 //! declared nothing.
 
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, TypeId, UpsertRole};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{
+    FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
+};
 use std::collections::{HashMap, HashSet};
 
 /// Which container types offered a complete set of roles, and in which slots.
@@ -31,8 +34,38 @@ pub(super) fn resolve(program: &HirProgram, preserving: &HashSet<FunctionId>) ->
     program
         .types
         .iter()
-        .filter_map(|(id, def)| Some((*id, ops_of(program, methods_of(def)?, preserving)?)))
+        .filter_map(|(id, def)| {
+            let methods = methods_of(def)?;
+            let ops = ops_of(program, methods, preserving, type_name(def));
+            ops.map(|ops| (*id, ops))
+        })
         .collect()
+}
+
+/// The name a report shows for a container.
+fn type_name(def: &HirTypeDef) -> &str {
+    match def {
+        HirTypeDef::Class { name, .. } | HirTypeDef::Struct { name, .. } => name,
+        _ => "",
+    }
+}
+
+/// File one container's verdict, naming the container so a reader can tell
+/// which one was left out.
+///
+/// Only containers that declared *something* reach here. Every other class in
+/// the program would otherwise appear as a refusal, and an answer drowned in
+/// hundreds of irrelevant ones is the same as no answer.
+fn verdict(name: &str, outcome: Outcome, detail: String) {
+    let name = name.to_string();
+    record(move || Decision {
+        pass: "upsert-idiom",
+        function: None,
+        node: None,
+        subject: Subject::SlotFusion,
+        outcome,
+        detail: format!("`{name}`: {detail}"),
+    });
 }
 
 /// A type definition's method table, for the definitions that have one.
@@ -50,8 +83,10 @@ fn ops_of(
     program: &HirProgram,
     methods: &[FunctionId],
     preserving: &HashSet<FunctionId>,
+    name: &str,
 ) -> Option<MapUpsertOps> {
     let mut claimed: HashMap<UpsertRole, MethodId> = HashMap::new();
+    let mut duplicated: Option<UpsertRole> = None;
     for (slot, fid) in methods.iter().enumerate() {
         let Some(role) = program
             .functions
@@ -63,8 +98,40 @@ fn ops_of(
         // A second claimant makes the role ambiguous, and picking either would
         // be this pass deciding what the container declined to.
         if claimed.insert(role, MethodId::new(slot as u32)).is_some() {
-            return None;
+            duplicated = Some(role);
         }
+    }
+    // A container that named none of the roles is not a candidate and has no
+    // verdict to report — only one that tried is answered.
+    if claimed.is_empty() {
+        return None;
+    }
+    if let Some(role) = duplicated {
+        verdict(
+            name,
+            Outcome::Declined(Blocker::RoleSetIncomplete),
+            format!("two methods claim the {role:?} role"),
+        );
+        return None;
+    }
+    if claimed.len() < 5 {
+        let missing: Vec<&str> = [
+            (UpsertRole::Lookup, "lookup"),
+            (UpsertRole::Insert, "insert"),
+            (UpsertRole::Probe, "probe"),
+            (UpsertRole::SlotRead, "slot_read"),
+            (UpsertRole::SlotWrite, "slot_write"),
+        ]
+        .into_iter()
+        .filter(|(role, _)| !claimed.contains_key(role))
+        .map(|(_, label)| label)
+        .collect();
+        verdict(
+            name,
+            Outcome::Declined(Blocker::RoleSetIncomplete),
+            format!("no method declared {}", missing.join(", ")),
+        );
+        return None;
     }
     let ops = MapUpsertOps {
         lookup: *claimed.get(&UpsertRole::Lookup)?,
@@ -83,14 +150,35 @@ fn ops_of(
             .is_some_and(|fid| preserving.contains(fid))
     };
     if !proven(ops.value_at) || !proven(ops.set_value_at) {
+        let which = if proven(ops.value_at) {
+            "slot_write"
+        } else {
+            "slot_read"
+        };
+        verdict(
+            name,
+            Outcome::Declined(Blocker::SlotWriteMayMoveStorage),
+            format!("`{which}` is not proven to leave a taken slot addressing what it addressed"),
+        );
         return None;
     }
     // And the three the rewrite synthesises calls to must have the shape it
     // calls them with — nothing has type-checked those calls, because they do
     // not exist until this pass writes them.
     if !super::shape::is_callable(program, methods, &ops) {
+        verdict(
+            name,
+            Outcome::Declined(Blocker::MethodShapeNotCallable),
+            "probe, slot_read or slot_write cannot be called the way the rewrite emits it"
+                .to_string(),
+        );
         return None;
     }
+    verdict(
+        name,
+        Outcome::Applied(Reason::RolesDeclaredAndProven),
+        "five roles declared, and both addressed methods proven".to_string(),
+    );
     Some(ops)
 }
 
@@ -451,5 +539,128 @@ mod tests {
             1,
             "a dangling entry carries no role, so it changes nothing"
         );
+    }
+
+    // ── what a reader is told ───────────────────────────────────────────────
+    //
+    // The refusal is the point. Before these, asking why a container did not
+    // fuse answered "the pass had no opportunity in this program" — the
+    // schedule observer's verdict, filed because the fingerprint had not moved,
+    // and false: there was an opportunity and a gate refused it.
+
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+
+    /// Resolve under a recorder and hand back what was filed about slot fusion.
+    fn journal(funcs: Vec<HirFunction>) -> Vec<Decision> {
+        let r = recorder().expect("a fresh thread is not recording");
+        let _ = resolved(funcs);
+        r.take()
+            .into_iter()
+            .filter(|d| d.subject == Subject::SlotFusion)
+            .collect()
+    }
+
+    /// A container that fuses says so, and names itself.
+    #[test]
+    fn test_journal_records_a_container_that_fuses() {
+        let log = journal(five());
+        assert_eq!(log.len(), 1, "one verdict per candidate container");
+        assert!(log[0].outcome.applied());
+        assert!(log[0].detail.contains("`M`"), "got {:?}", log[0].detail);
+    }
+
+    /// A missing role is named, so a reader learns *which* one to declare
+    /// rather than that something was wrong.
+    #[test]
+    fn test_journal_names_the_role_that_was_not_declared() {
+        let mut funcs = five();
+        funcs[4].upsert_role = None;
+        let log = journal(funcs);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::RoleSetIncomplete)
+        );
+        assert!(
+            log[0].detail.contains("slot_write"),
+            "the missing role must be named: {:?}",
+            log[0].detail
+        );
+    }
+
+    /// A duplicated role reads differently from a missing one.
+    #[test]
+    fn test_journal_distinguishes_a_duplicated_role() {
+        let mut funcs = five();
+        funcs.push(method(5, Some(UpsertRole::Probe), 2));
+        let log = journal(funcs);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::RoleSetIncomplete)
+        );
+        assert!(log[0].detail.contains("two methods claim"));
+    }
+
+    /// An unproven addressed method names the proof that is missing, not the
+    /// declaration — which is the whole distinction the proof introduced.
+    #[test]
+    fn test_journal_names_the_unproven_method() {
+        let funcs = five();
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs
+            .iter()
+            .map(|f| f.id)
+            .filter(|id| *id != FunctionId::new(4))
+            .collect();
+        program.functions = funcs;
+
+        let r = recorder().expect("a fresh thread is not recording");
+        let _ = resolve(&program, &preserving);
+        let log: Vec<Decision> = r
+            .take()
+            .into_iter()
+            .filter(|d| d.subject == Subject::SlotFusion)
+            .collect();
+
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::SlotWriteMayMoveStorage)
+        );
+        assert!(log[0].detail.contains("slot_write"));
+    }
+
+    /// A shape the rewrite cannot call reads as its own refusal, not as a
+    /// missing role — the two are fixed by different edits.
+    #[test]
+    fn test_journal_distinguishes_an_uncallable_shape() {
+        let mut funcs = five();
+        funcs[4].params.pop();
+        let log = journal(funcs);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::MethodShapeNotCallable)
+        );
+    }
+
+    /// **A class that declared nothing files nothing.** Every other class in
+    /// the program would otherwise report a refusal, and an answer buried under
+    /// hundreds of irrelevant ones is the same as no answer.
+    #[test]
+    fn test_journal_is_silent_about_a_container_that_never_asked() {
+        let funcs = vec![method(0, None, 3), method(1, None, 3)];
+        assert!(journal(funcs).is_empty());
+    }
+
+    /// And nothing is built at all when no one is recording — the closure is
+    /// the mechanism, and a compilation that never asks pays one thread-local
+    /// read.
+    #[test]
+    fn test_journal_costs_nothing_when_not_recording() {
+        assert!(!axle_hir::decision::recording());
+        let _ = resolved(five());
     }
 }

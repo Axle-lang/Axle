@@ -74,6 +74,8 @@ use std::collections::HashMap;
 
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
     HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId,
@@ -91,6 +93,65 @@ pub(super) fn run(program: &mut HirProgram) {
     program.restore_node_id_allocator(ids);
 }
 
+/// File this function's tail-recursion verdict.
+///
+/// Only functions that **call themselves** are filed. Every other function in
+/// the program would otherwise report a refusal, and the answer to "why is my
+/// recursion not a loop" would arrive buried under every function that never
+/// asked the question.
+fn verdict(f: &HirFunction, outcome: Outcome, detail: String) {
+    let (id, name) = (f.id, f.name.clone());
+    record(move || Decision {
+        pass: "self_tail_call",
+        function: Some(id),
+        node: None,
+        subject: Subject::TailCall,
+        outcome,
+        detail: format!("`{name}`: {detail}"),
+    });
+}
+
+/// Why this function was left alone, when it calls itself and was not rewritten.
+///
+/// Each arm names the premise the rewrite needed, in the order
+/// [`is_eligible`] checks them, so the answer is the *first* thing that would
+/// have to change rather than a list of everything wrong at once.
+fn refusal(f: &HirFunction) -> (Blocker, String) {
+    if f.is_async {
+        return (
+            Blocker::BodyNotAnalysable,
+            "an async body suspends, so its frame outlives the call".to_string(),
+        );
+    }
+    if !matches!(
+        f.kind,
+        HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. }
+    ) {
+        return (
+            Blocker::BodyNotAnalysable,
+            "only a free or static function is rewritten; a receiver is not a shadowable parameter"
+                .to_string(),
+        );
+    }
+    if let Some(p) = f.params.iter().find(|p| !is_tre_shadowable(p)) {
+        return (
+            Blocker::ParameterOwnsItsArgument,
+            format!("parameter `{}` takes ownership of its argument", p.name),
+        );
+    }
+    if !axle_hir::control_flow::block_terminates(&f.body, true) {
+        return (
+            Blocker::NotEveryPathReturns,
+            "a path out of the body falls through, and a `while(true)` is left only by a `return`"
+                .to_string(),
+        );
+    }
+    (
+        Blocker::RecursionNotInTailPosition,
+        "the self-call is not the whole of what the function returns".to_string(),
+    )
+}
+
 fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let self_id = f.id;
     let arity = f.params.len();
@@ -99,13 +160,54 @@ fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // `result`-carried self-tail call into a trailing `return` so the rewrite
     // — which drives off `Return` statements — can loop it.
     normalize_self_tail_result(f, self_id, arity);
-    if !is_eligible(f) {
+    // Whether the question was even posed. A function that never calls itself
+    // has no tail recursion to fail at, and filing that would be noise.
+    let recursive = recording() && calls_itself(&f.body, self_id);
+    if !is_eligible(f) || count_rewritable(&f.body, self_id, arity) == 0 {
+        if recursive {
+            let (blocker, detail) = refusal(f);
+            verdict(f, Outcome::Declined(blocker), detail);
+        }
         return;
     }
-    if count_rewritable(&f.body, self_id, arity) == 0 {
-        return;
+    if recursive {
+        verdict(
+            f,
+            Outcome::Applied(Reason::EveryTailCallRewritable),
+            "every self-call is in tail position and every parameter is shadowable".to_string(),
+        );
     }
     transform(f, ids, self_id, arity);
+}
+
+/// Whether `block` calls `self_id` anywhere at all — in tail position or not.
+///
+/// The opportunity predicate, and deliberately looser than the rewrite's own:
+/// a self-call buried in the middle of the body is exactly the case a reader
+/// wants explained, so it must reach the journal even though it is refused.
+fn calls_itself(block: &axle_hir::HirBlock, self_id: FunctionId) -> bool {
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+
+    struct Scan {
+        want: FunctionId,
+        found: bool,
+    }
+    impl HirVisit for Scan {
+        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+            if let axle_hir::HirExprKind::Call(c) = &e.kind {
+                if matches!(c.target, axle_hir::HirCallTarget::Function(id) if id == self.want) {
+                    self.found = true;
+                }
+            }
+            walk_hir_expr(self, e);
+        }
+    }
+    let mut scan = Scan {
+        want: self_id,
+        found: false,
+    };
+    walk_hir_block(&mut scan, block);
+    scan.found
 }
 
 /// The single value a block yields in tail position: its `result` tail
@@ -734,5 +836,114 @@ mod tests {
             w.body.stmts.last().map(|s| &s.kind),
             Some(HirStmtKind::Continue)
         ));
+    }
+
+    // ── what a reader is told ───────────────────────────────────────────────
+    //
+    // `Subject::TailCall` shipped with no producer at all: asking why a
+    // recursion was not turned into a loop answered nothing, and nothing is
+    // what a *satisfied* query looks like.
+
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+
+    /// Run the pass over `f` under a recorder, and hand back the tail-call
+    /// verdicts it filed.
+    fn journal(f: HirFunction) -> Vec<Decision> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let r = recorder().expect("a fresh thread is not recording");
+        run(&mut p);
+        r.take()
+            .into_iter()
+            .filter(|d| d.subject == Subject::TailCall)
+            .collect()
+    }
+
+    /// A rewritten function says so, and names itself.
+    #[test]
+    fn test_journal_records_a_recursion_turned_into_a_loop() {
+        let log = journal(fact());
+        assert_eq!(log.len(), 1, "one verdict per recursive function");
+        assert!(log[0].outcome.applied());
+        assert!(
+            log[0].detail.contains("fact"),
+            "the function must be named: {:?}",
+            log[0].detail
+        );
+    }
+
+    /// **A function that never calls itself files nothing.** Every function in
+    /// the program would otherwise report a refusal about a rewrite it never
+    /// asked for.
+    #[test]
+    fn test_journal_is_silent_about_a_function_that_never_recurses() {
+        let mut f = fact();
+        if let HirStmtKind::Return(Some(e)) = &mut f.body.stmts[1].kind {
+            if let HirExprKind::Call(c) = &mut e.kind {
+                c.target = HirCallTarget::Function(FunctionId::new(99));
+            }
+        }
+        assert!(journal(f).is_empty());
+    }
+
+    /// A self-call that is not in tail position is refused, and the answer says
+    /// which premise is missing rather than that nothing happened.
+    #[test]
+    fn test_journal_names_a_recursion_that_is_not_in_tail_position() {
+        let mut f = fact();
+        // Wrap the tail call so the return value is computed *after* it: the
+        // caller frame still has work to do, which is what makes it not a tail
+        // call.
+        if let HirStmtKind::Return(Some(e)) = &mut f.body.stmts[1].kind {
+            let inner = e.clone();
+            *e = HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::I32,
+                HirExprKind::ArithBinary(HirArithBinary {
+                    op: ArithOp::Add,
+                    lhs: Box::new(inner),
+                    rhs: Box::new(param_ref(0)),
+                    unified_ty: HirType::I32,
+                    signedness: Default::default(),
+                    div: None,
+                }),
+            );
+        }
+        let log = journal(f);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::RecursionNotInTailPosition)
+        );
+    }
+
+    /// A parameter that takes ownership names itself in the answer, because
+    /// that is the one word a reader would have to change.
+    #[test]
+    fn test_journal_names_the_parameter_that_owns_its_argument() {
+        let mut f = fact();
+        f.params[0].ty = HirType::HeapOwned(Box::new(HirType::User(axle_hir::TypeId::new(1))));
+        f.params[0].ownership = OwnershipKind::Owned;
+        let log = journal(f);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::ParameterOwnsItsArgument)
+        );
+        assert!(
+            log[0].detail.contains('`'),
+            "the parameter must be named: {:?}",
+            log[0].detail
+        );
+    }
+
+    /// Nothing is built when no one is recording.
+    #[test]
+    fn test_journal_costs_nothing_when_not_recording() {
+        assert!(!axle_hir::decision::recording());
+        let mut p = HirProgram::new();
+        p.push_function(fact());
+        run(&mut p);
     }
 }

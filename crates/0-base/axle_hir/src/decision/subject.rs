@@ -45,6 +45,8 @@ pub enum Subject {
     TailCall,
     /// Whether a call is treated as able to raise.
     FaultDisposition,
+    /// Whether a container's lookup-then-update pair spends one probe.
+    SlotFusion,
     /// Did this pass change anything a later stage reads.
     ///
     /// Filed for every scheduled pass by the schedule-level observer, whether
@@ -71,12 +73,13 @@ impl Subject {
             Subject::ParameterAbi => "parameter abi",
             Subject::TailCall => "tail call",
             Subject::FaultDisposition => "fault disposition",
+            Subject::SlotFusion => "slot fusion",
             Subject::PassEffect => "pass effect",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 15] = [
+    pub const ALL: [Subject; 16] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -91,6 +94,7 @@ impl Subject {
         Subject::ParameterAbi,
         Subject::TailCall,
         Subject::FaultDisposition,
+        Subject::SlotFusion,
         Subject::PassEffect,
     ];
 }
@@ -114,7 +118,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 15);
+        assert_eq!(Subject::ALL.len(), 16);
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }
