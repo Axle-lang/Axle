@@ -33,6 +33,7 @@ use axle_sema_kernel::pass::{check_order, OrderSpec};
 
 use crate::hir_analyses::schedule as analyses;
 use crate::hir_passes::transforms_schedule as transforms;
+use crate::hir_shared::schedule_report::report_schedule_error;
 
 /// Every table's rows, in the order the pipeline drives them.
 ///
@@ -79,7 +80,7 @@ fn verdict() -> &'static Result<(), KernelError> {
 /// nobody declared.
 pub(crate) fn report_if_invalid(errors: &mut Vec<crate::SemanticError>) {
     if let Err(e) = verdict() {
-        crate::hir_shared::schedule_report::report_schedule_error(errors, e);
+        report_schedule_error(errors, e);
     }
 }
 

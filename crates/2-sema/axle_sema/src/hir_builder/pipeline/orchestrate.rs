@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use crate::hir_builder::{synth_dtor, LowerCtx};
-use crate::hir_passes::pipeline::PipelineConfig;
+use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
@@ -108,7 +108,7 @@ impl<'a> SemaPipeline<'a> {
             PipelineConfig::for_lsp()
         };
         if !ctx.run_optional_passes {
-            cfg.transforms = crate::hir_passes::pipeline::TransformsToggle::floor();
+            cfg.transforms = TransformsToggle::floor();
         }
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.

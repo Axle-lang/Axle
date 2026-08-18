@@ -87,6 +87,7 @@ mod return_summary;
 /// tier rules are global, and a per-table check cannot see them.
 pub(crate) mod schedule;
 
+use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
@@ -114,6 +115,6 @@ pub(crate) fn run_all(
         Ok(mut table) => {
             table.run_observed(program, &mut (), &ctx, prof, pass_watch::observer());
         }
-        Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
+        Err(e) => report_schedule_error(errors, &e),
     }
 }
