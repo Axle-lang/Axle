@@ -30,6 +30,50 @@ on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
 
+## When a rewrite destroys a stamp — `hir_shared::facts`
+
+A stamp is derived from a shape. A pass that later rewrites that shape can leave
+the stamp describing a shape the rewrite has replaced, and the reader has no way
+to tell. `SemaFact` is the domain of facts observed to go stale:
+
+| Fact | Derived by | Destroyed by | What a stale one costs |
+|---|---|---|---|
+| `SemaFact::DropPlan` | `drop_insertion` — each cleanup's shape, chosen from the binding's type **and its originating allocation** | `escape_promote`, `ctor_inline`, `array_idioms`, and the narrow `const_fold` verdict below — every row that moves where a binding's storage lives | a `free` aimed at a frame address: `free(%arr)` on an `alloca [10 x i32]` |
+
+The mechanism is the kernel's: a row declares what it destroys
+(`ScheduledPass::invalidates`), the driver applies it, and the producer publishes
+through its row's `on_ran` — so there is no call an author can omit. What the
+kernel cannot supply is *which* facts exist, because they are Axle's and not the
+scheduler's. The list is not a taxonomy of everything sema derives; it is the set
+of things that have been seen to go stale, and it grows one incident at a time.
+
+**`Changed::Yes` means "apply my declared invalidation", not "did I rewrite
+anything".** `const_fold` rewrites arithmetic on nearly every program, so a
+general verdict would clear the drop plan on every compilation and report a
+staleness that never happened. Its verdict is the narrow one: `Yes` only when a
+fold made an allocation's element count or fill value constant — a `None → Some`
+transition on `as_int_literal`, read on the `ArrayRepeat` / `MallocArray` parent,
+which is the one place both sides of the change are visible. Those two operands
+and no others, because `alloc_routing` reads exactly them to pick the tier, and
+one of the tiers is `StackAlloca`, which needs no free.
+
+### It detects; it does not repair
+
+`apply` clears the fact's bit in `AnalysesRun` and nothing re-runs the producer.
+So where an invalidation lands decides what it costs:
+
+```
+rewrite BEFORE the producer ──▶ clears a bit the producer will set anyway
+                                 (a statement with no consequence)
+
+rewrite AFTER the last producer ─▶ bit reaches the end of sema false
+                                 ──▶ assert_analyses_ran names the fact, in debug
+```
+
+That asymmetry inverts the direction of conservativity against the kernel's
+`Changed`: nothing recomputes here, so over-declaring produces a false report
+rather than a wasted recomputation.
+
 ## Where a stamped fact lives — `axle_hir::facts`
 
 A fact reaches codegen one of two ways, and the choice is not cosmetic.

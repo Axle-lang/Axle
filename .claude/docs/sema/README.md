@@ -26,6 +26,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 
 | Directory | Covers |
 |---|---|
+| [`tree.md`](tree.md) | **Module inventory, counted** — every module, its size, and the pipeline stage it belongs to. Answers *where* a decision is taken and *how many* there are by lookup instead of a tree walk. The directory taxonomy and the phase taxonomy are different partitions, and this page is where that shows. |
 | [`pipeline/`](pipeline/) | 6-stage orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
