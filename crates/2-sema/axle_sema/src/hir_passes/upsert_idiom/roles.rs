@@ -93,3 +93,363 @@ fn ops_of(
     }
     Some(ops)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirExprKind, HirFunction, HirParameter, HirType, ParamId};
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn p(ty: HirType) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: "x".into(),
+            ty,
+            ownership: Default::default(),
+            span: sp(),
+            container_move: Default::default(),
+            rc_convention: Default::default(),
+            abi_attrs: Default::default(),
+            slot_class: Default::default(),
+        }
+    }
+
+    /// `return self.field#0[param#1];` — a body that indexes with the slot
+    /// parameter, which is what `shape` reads to learn where the slot goes.
+    fn indexes_the_slot() -> Vec<axle_hir::HirStmt> {
+        let ex = |ty: HirType, kind: HirExprKind| {
+            axle_hir::HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
+        };
+        let arr = ex(
+            HirType::I64,
+            HirExprKind::Field(axle_hir::HirFieldExpr {
+                receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
+                index: 0,
+                origin: TypeId::new(0),
+                load_attrs: Default::default(),
+            }),
+        );
+        let read = ex(
+            HirType::I64,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(arr),
+                idx: Box::new(ex(HirType::I64, HirExprKind::Param(ParamId::new(1)))),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+            }),
+        );
+        vec![axle_hir::HirStmt::new(
+            axle_hir::HirStmtKind::Return(Some(read)),
+            sp(),
+        )]
+    }
+
+    /// A method carrying `role`, shaped so `shape::is_callable` accepts it.
+    ///
+    /// The shape is deliberately *valid* rather than stubbed out: `resolve` runs
+    /// both other gates, so a fixture that failed one of them would make every
+    /// assertion below pass for a reason that has nothing to do with roles.
+    fn method(id: u32, role: Option<UpsertRole>, arity: usize) -> HirFunction {
+        let addressed = matches!(
+            role,
+            Some(UpsertRole::SlotRead) | Some(UpsertRole::SlotWrite)
+        );
+        HirFunction {
+            id: axle_hir::FunctionId::new(id),
+            upsert_role: role,
+            params: vec![p(HirType::I64); arity],
+            return_type: if matches!(role, Some(UpsertRole::SlotWrite)) {
+                HirType::Unit
+            } else {
+                HirType::I64
+            },
+            body: HirBlock::new(
+                if addressed {
+                    indexes_the_slot()
+                } else {
+                    Vec::new()
+                },
+                sp(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    /// A class whose method table is `funcs`, in order.
+    fn class_of(funcs: &[HirFunction]) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: "M".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: funcs.iter().map(|f| f.id).collect(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            facts: Default::default(),
+            span: sp(),
+        }
+    }
+
+    /// Resolve one container with every method counted as slot-preserving, so a
+    /// refusal below is this file's and not the proof's.
+    fn resolved(funcs: Vec<HirFunction>) -> UpsertOps {
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        program.functions = funcs;
+        resolve(&program, &preserving)
+    }
+
+    /// The five roles, on methods `shape::is_callable` accepts: probe takes two,
+    /// the rest take three, and the two addressed ones index with parameter 1.
+    fn five() -> Vec<HirFunction> {
+        vec![
+            method(0, Some(UpsertRole::Lookup), 3),
+            method(1, Some(UpsertRole::Insert), 3),
+            method(2, Some(UpsertRole::Probe), 2),
+            method(3, Some(UpsertRole::SlotRead), 3),
+            method(4, Some(UpsertRole::SlotWrite), 3),
+        ]
+    }
+
+    /// A container that declares nothing is simply absent — the case that leaves
+    /// every ordinary class alone.
+    #[test]
+    fn test_roles_a_container_declaring_nothing_is_absent() {
+        let funcs = vec![method(0, None, 3), method(1, None, 3)];
+        assert!(resolved(funcs).is_empty());
+    }
+
+    /// Four of five is not five. The rewrite needs all three emit targets, so a
+    /// partial declaration buys nothing and is refused rather than half-used.
+    #[test]
+    fn test_roles_each_missing_role_leaves_the_container_out() {
+        for drop_at in 0..5 {
+            let mut funcs = five();
+            funcs[drop_at].upsert_role = None;
+            assert!(
+                resolved(funcs).is_empty(),
+                "dropping role #{drop_at} must leave the container out"
+            );
+        }
+    }
+
+    /// Two claimants for one role: the container did not say which, so nothing
+    /// here decides for it.
+    #[test]
+    fn test_roles_a_duplicated_role_refuses_the_whole_container() {
+        for role in [
+            UpsertRole::Lookup,
+            UpsertRole::Insert,
+            UpsertRole::Probe,
+            UpsertRole::SlotRead,
+            UpsertRole::SlotWrite,
+        ] {
+            let mut funcs = five();
+            funcs.push(method(5, Some(role), 3));
+            assert!(
+                resolved(funcs).is_empty(),
+                "two methods claiming {role:?} must refuse the container"
+            );
+        }
+    }
+
+    /// An extra method carrying no role changes nothing.
+    #[test]
+    fn test_roles_an_unannotated_method_is_ignored() {
+        let mut funcs = five();
+        funcs.push(method(5, None, 3));
+        assert_eq!(resolved(funcs).len(), 1);
+    }
+
+    /// The slot recorded for a role is its **index in the method table**, not
+    /// the function id — the two differ as soon as a class is not the first one
+    /// declared, and a rewrite that confused them would call the wrong body.
+    #[test]
+    fn test_roles_a_slot_is_a_table_index_not_a_function_id() {
+        let funcs = vec![
+            method(40, Some(UpsertRole::Lookup), 3),
+            method(41, Some(UpsertRole::Insert), 3),
+            method(42, Some(UpsertRole::Probe), 2),
+            method(43, Some(UpsertRole::SlotRead), 3),
+            method(44, Some(UpsertRole::SlotWrite), 3),
+        ];
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        // Function ids 40..44 index a table that must be that long.
+        let mut all: Vec<HirFunction> = (0..40).map(|i| method(i, None, 3)).collect();
+        all.extend(funcs.iter().cloned());
+        let preserving: HashSet<FunctionId> = all.iter().map(|f| f.id).collect();
+        program.functions = all;
+        let ops = resolve(&program, &preserving);
+        let got = ops.get(&TypeId::new(0)).expect("the container resolves");
+        assert_eq!(got.lookup, MethodId::new(0), "slots index the method table");
+        assert_eq!(got.set_value_at, MethodId::new(4));
+    }
+
+    /// The declaration is not enough on its own: a `slot_write` the proof did
+    /// not clear leaves the container out, exactly like a missing role.
+    #[test]
+    fn test_roles_an_unproven_slot_write_refuses_the_container() {
+        let funcs = five();
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs
+            .iter()
+            .map(|f| f.id)
+            .filter(|id| *id != FunctionId::new(4))
+            .collect();
+        program.functions = funcs;
+        assert!(resolve(&program, &preserving).is_empty());
+    }
+
+    /// And an unproven `slot_read`, for the same reason.
+    #[test]
+    fn test_roles_an_unproven_slot_read_refuses_the_container() {
+        let funcs = five();
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs
+            .iter()
+            .map(|f| f.id)
+            .filter(|id| *id != FunctionId::new(3))
+            .collect();
+        program.functions = funcs;
+        assert!(resolve(&program, &preserving).is_empty());
+    }
+
+    /// The probe hands the index out before there is one to invalidate, so its
+    /// verdict is not asked for.
+    #[test]
+    fn test_roles_an_unproven_probe_does_not_refuse_the_container() {
+        let funcs = five();
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs
+            .iter()
+            .map(|f| f.id)
+            .filter(|id| *id != FunctionId::new(2))
+            .collect();
+        program.functions = funcs;
+        assert_eq!(
+            resolve(&program, &preserving).len(),
+            1,
+            "the probe runs before the slot exists; it may rehash"
+        );
+    }
+
+    /// And the insert runs on the arm that holds no slot.
+    #[test]
+    fn test_roles_an_unproven_insert_does_not_refuse_the_container() {
+        let funcs = five();
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&funcs)));
+        let preserving: HashSet<FunctionId> = funcs
+            .iter()
+            .map(|f| f.id)
+            .filter(|id| *id != FunctionId::new(1))
+            .collect();
+        program.functions = funcs;
+        assert_eq!(resolve(&program, &preserving).len(), 1);
+    }
+
+    /// A `struct` may declare the roles too — the mechanism is about what a type
+    /// says, not about which keyword introduced it.
+    #[test]
+    fn test_roles_a_struct_may_declare_the_roles() {
+        let funcs = five();
+        let def = HirTypeDef::Struct {
+            name: "S".into(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            methods: funcs.iter().map(|f| f.id).collect(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        };
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), def));
+        let preserving: HashSet<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        program.functions = funcs;
+        assert_eq!(resolve(&program, &preserving).len(), 1);
+    }
+
+    /// A definition with no method table cannot declare a role at all.
+    #[test]
+    fn test_roles_a_definition_without_methods_is_skipped() {
+        let mut program = HirProgram::default();
+        program.types.push((
+            TypeId::new(0),
+            HirTypeDef::Alias {
+                name: "A".into(),
+                target: HirType::I64,
+                span: sp(),
+            },
+        ));
+        assert!(resolve(&program, &HashSet::new()).is_empty());
+    }
+
+    /// Two containers resolve independently: one bad declaration must not cost
+    /// the other its fusion.
+    #[test]
+    fn test_roles_one_bad_container_does_not_refuse_another() {
+        let good = five();
+        let mut bad: Vec<HirFunction> = five()
+            .into_iter()
+            .map(|mut f| {
+                f.id = FunctionId::new(f.id.0 + 10);
+                f
+            })
+            .collect();
+        bad[4].upsert_role = None;
+
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), class_of(&good)));
+        program.types.push((TypeId::new(1), class_of(&bad)));
+        let mut all: Vec<HirFunction> = good;
+        all.extend((5..10).map(|i| method(i, None, 3)));
+        all.extend(bad);
+        let preserving: HashSet<FunctionId> = all.iter().map(|f| f.id).collect();
+        program.functions = all;
+
+        let ops = resolve(&program, &preserving);
+        assert!(ops.contains_key(&TypeId::new(0)), "the good one resolves");
+        assert!(!ops.contains_key(&TypeId::new(1)), "the bad one does not");
+    }
+
+    /// A method table naming a function id that does not exist resolves nothing.
+    #[test]
+    fn test_roles_a_dangling_method_id_is_skipped() {
+        let funcs = five();
+        let mut methods: Vec<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        methods.push(FunctionId::new(99));
+        let def = HirTypeDef::Class {
+            name: "M".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods,
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            facts: Default::default(),
+            span: sp(),
+        };
+        let mut program = HirProgram::default();
+        program.types.push((TypeId::new(0), def));
+        let preserving: HashSet<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        program.functions = funcs;
+        assert_eq!(
+            resolve(&program, &preserving).len(),
+            1,
+            "a dangling entry carries no role, so it changes nothing"
+        );
+    }
+}

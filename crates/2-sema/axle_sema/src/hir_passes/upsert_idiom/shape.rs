@@ -160,3 +160,393 @@ impl HirVisit for Params {
         walk_hir_expr(self, expr);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt, HirStmtKind,
+        LocalId, ParamId, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn ex(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    }
+
+    fn param_read(i: u32) -> HirExpr {
+        ex(HirType::I64, HirExprKind::Param(ParamId::new(i)))
+    }
+
+    fn p(name: &str, ty: HirType) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: name.into(),
+            ty,
+            ownership: Default::default(),
+            span: sp(),
+            container_move: Default::default(),
+            rc_convention: Default::default(),
+            abi_attrs: Default::default(),
+            slot_class: Default::default(),
+        }
+    }
+
+    /// `return self.field#0[<idx>];` — the element read a `slot_read` is.
+    fn reads_element_at(idx: HirExpr) -> HirStmt {
+        let arr = ex(
+            HirType::I64,
+            HirExprKind::Field(axle_hir::HirFieldExpr {
+                receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
+                index: 0,
+                origin: TypeId::new(1),
+                load_attrs: Default::default(),
+            }),
+        );
+        let read = ex(
+            HirType::I64,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(arr),
+                idx: Box::new(idx),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Return(Some(read)), sp())
+    }
+
+    fn func(id: u32, params: Vec<HirParameter>, ret: HirType, body: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            params,
+            return_type: ret,
+            body: HirBlock::new(body, sp()),
+            ..Default::default()
+        }
+    }
+
+    /// The four methods the check reads, in the shape it expects: a map from
+    /// `i64` keys to `i64` values, indexing with parameter 1.
+    fn well_formed() -> Vec<HirFunction> {
+        vec![
+            // 0 — lookup(self, key: i64, default: i64) : i64
+            func(
+                0,
+                vec![
+                    p("self", HirType::Unit),
+                    p("key", HirType::I64),
+                    p("default", HirType::I64),
+                ],
+                HirType::I64,
+                vec![],
+            ),
+            // 1 — insert, never inspected by this check
+            func(1, vec![p("self", HirType::Unit)], HirType::Unit, vec![]),
+            // 2 — probe(self, key: i64) : i64
+            func(
+                2,
+                vec![p("self", HirType::Unit), p("key", HirType::I64)],
+                HirType::I64,
+                vec![],
+            ),
+            // 3 — slot_read(self, slot: i64, default: i64) : i64
+            func(
+                3,
+                vec![
+                    p("self", HirType::Unit),
+                    p("slot", HirType::I64),
+                    p("default", HirType::I64),
+                ],
+                HirType::I64,
+                vec![reads_element_at(param_read(1))],
+            ),
+            // 4 — slot_write(self, slot: i64, value: i64) : void
+            func(
+                4,
+                vec![
+                    p("self", HirType::Unit),
+                    p("slot", HirType::I64),
+                    p("value", HirType::I64),
+                ],
+                HirType::Unit,
+                vec![reads_element_at(param_read(1))],
+            ),
+        ]
+    }
+
+    fn ops() -> MapUpsertOps {
+        MapUpsertOps {
+            lookup: MethodId::new(0),
+            update: MethodId::new(1),
+            locate: MethodId::new(2),
+            value_at: MethodId::new(3),
+            set_value_at: MethodId::new(4),
+        }
+    }
+
+    /// Run the check over a container whose method table is `funcs`, in
+    /// declaration order.
+    fn callable(funcs: Vec<HirFunction>) -> bool {
+        let methods: Vec<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        let mut program = HirProgram::default();
+        program.functions = funcs;
+        is_callable(&program, &methods, &ops())
+    }
+
+    /// Apply `edit` to method `slot` of the well-formed table, and ask again.
+    fn with(slot: usize, edit: impl FnOnce(&mut HirFunction)) -> bool {
+        let mut funcs = well_formed();
+        edit(&mut funcs[slot]);
+        callable(funcs)
+    }
+
+    /// The control. Every refusal below is a single edit away from this, so a
+    /// check that refused everything would fail here first.
+    #[test]
+    fn test_shape_a_well_formed_container_is_callable() {
+        assert!(callable(well_formed()));
+    }
+
+    // ── arity ───────────────────────────────────────────────────────────────
+
+    /// `probe` takes the receiver and the key, and nothing else.
+    #[test]
+    fn test_shape_a_probe_of_the_wrong_arity_is_refused() {
+        assert!(!with(2, |f| f.params.push(p("extra", HirType::I64))));
+        assert!(!with(2, |f| {
+            f.params.pop();
+        }));
+    }
+
+    /// `slot_read(recv, slot, default)` — three, emitted as three.
+    #[test]
+    fn test_shape_a_slot_read_of_the_wrong_arity_is_refused() {
+        assert!(!with(3, |f| {
+            f.params.pop();
+        }));
+    }
+
+    /// `slot_write(recv, slot, value)`. One parameter short is the shape that
+    /// ends the build in LLVM verification rather than a diagnostic.
+    #[test]
+    fn test_shape_a_slot_write_of_the_wrong_arity_is_refused() {
+        assert!(!with(4, |f| {
+            f.params.pop();
+        }));
+        assert!(!with(4, |f| f.params.push(p("extra", HirType::I64))));
+    }
+
+    // ── types, stated relative to the user's own lookup ─────────────────────
+
+    /// The probe answers a slot index; the rewrite binds it as `i64`.
+    #[test]
+    fn test_shape_a_probe_returning_something_else_is_refused() {
+        assert!(!with(2, |f| f.return_type = HirType::I32));
+    }
+
+    /// The probe is handed the same key the lookup was.
+    #[test]
+    fn test_shape_a_probe_taking_a_different_key_type_is_refused() {
+        assert!(!with(2, |f| f.params[1].ty = HirType::String));
+    }
+
+    /// The slot parameter is the probe's answer, so it is `i64` on both.
+    #[test]
+    fn test_shape_a_slot_parameter_of_another_type_is_refused() {
+        assert!(!with(3, |f| f.params[1].ty = HirType::I32));
+        assert!(!with(4, |f| f.params[1].ty = HirType::I32));
+    }
+
+    /// `slot_read` is handed the lookup's own default, and answers what the
+    /// lookup answers.
+    #[test]
+    fn test_shape_a_slot_read_disagreeing_with_the_lookup_is_refused() {
+        assert!(!with(3, |f| f.params[2].ty = HirType::F64));
+        assert!(!with(3, |f| f.return_type = HirType::F64));
+    }
+
+    /// `slot_write` is handed the updated value, of the lookup's value type.
+    #[test]
+    fn test_shape_a_slot_write_taking_another_value_type_is_refused() {
+        assert!(!with(4, |f| f.params[2].ty = HirType::F64));
+    }
+
+    /// The rewrite emits the write as a statement, so a value it answered would
+    /// be dropped on the floor with the call typed `void`.
+    #[test]
+    fn test_shape_a_slot_write_that_returns_a_value_is_refused() {
+        assert!(!with(4, |f| f.return_type = HirType::I64));
+    }
+
+    /// Change the *lookup* instead, and the same disagreement is refused from
+    /// the other side — the types are relative, not hard-coded.
+    #[test]
+    fn test_shape_the_types_are_read_off_the_lookup_not_assumed() {
+        let mut funcs = well_formed();
+        funcs[0].params[1].ty = HirType::String;
+        assert!(
+            !callable(funcs),
+            "a `string`-keyed lookup with an `i64`-keyed probe must be refused"
+        );
+
+        let mut both = well_formed();
+        both[0].params[1].ty = HirType::String;
+        both[2].params[1].ty = HirType::String;
+        assert!(
+            callable(both),
+            "and moving both together must be accepted — nothing here is hard-coded to i64"
+        );
+    }
+
+    // ── which parameter carries the slot, read off the body ─────────────────
+
+    /// The body indexes with parameter 2 while the rewrite passes the slot in
+    /// parameter 1. No type distinguishes them; the body does.
+    #[test]
+    fn test_shape_a_slot_write_indexing_with_the_wrong_parameter_is_refused() {
+        assert!(!with(4, |f| f.body.stmts = vec![reads_element_at(param_read(2))]));
+    }
+
+    /// Same question of the read side.
+    #[test]
+    fn test_shape_a_slot_read_indexing_with_the_wrong_parameter_is_refused() {
+        assert!(!with(3, |f| f.body.stmts = vec![reads_element_at(param_read(2))]));
+    }
+
+    /// A body that indexes with no parameter at all has not shown where its slot
+    /// goes — refused rather than assumed.
+    #[test]
+    fn test_shape_a_body_that_indexes_with_no_parameter_is_refused() {
+        assert!(!with(4, |f| f.body.stmts = vec![reads_element_at(ex(
+            HirType::I64,
+            HirExprKind::IntLiteral(0)
+        ))]));
+    }
+
+    /// An empty body indexes nothing either.
+    #[test]
+    fn test_shape_an_empty_body_is_refused() {
+        assert!(!with(4, |f| f.body.stmts = vec![]));
+    }
+
+    /// A computed index built from the slot still names it.
+    #[test]
+    fn test_shape_an_index_computed_from_the_slot_is_accepted() {
+        let sum = ex(
+            HirType::I64,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                op: axle_hir::ArithOp::Add,
+                lhs: Box::new(param_read(1)),
+                rhs: Box::new(ex(HirType::I64, HirExprKind::IntLiteral(1))),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+                div: None,
+            }),
+        );
+        assert!(with(4, |f| f.body.stmts = vec![reads_element_at(sum)]));
+    }
+
+    /// And one built from the slot **and** another parameter is refused: the
+    /// rule is "parameter 1 and no other", not "parameter 1 somewhere".
+    #[test]
+    fn test_shape_an_index_mixing_two_parameters_is_refused() {
+        let sum = ex(
+            HirType::I64,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                op: axle_hir::ArithOp::Add,
+                lhs: Box::new(param_read(1)),
+                rhs: Box::new(param_read(2)),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+                div: None,
+            }),
+        );
+        assert!(!with(4, |f| f.body.stmts = vec![reads_element_at(sum)]));
+    }
+
+    /// An index deep inside a loop body is still found.
+    #[test]
+    fn test_shape_an_index_inside_a_loop_is_found() {
+        assert!(with(4, |f| {
+            let inner = HirBlock::new(vec![reads_element_at(param_read(1))], sp());
+            f.body.stmts = vec![HirStmt::new(
+                HirStmtKind::While(axle_hir::HirWhileStmt {
+                    condition: ex(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                    body: inner,
+                    bounds_prechecks: Vec::new(),
+                    meta: Default::default(),
+                }),
+                sp(),
+            )];
+        }));
+    }
+
+    /// A write target's index counts, not only a read's — `self.f[slot] = v` is
+    /// the shape `slot_write` actually has.
+    #[test]
+    fn test_shape_a_write_target_index_names_the_slot() {
+        assert!(with(4, |f| {
+            let arr = ex(
+                HirType::I64,
+                HirExprKind::Field(axle_hir::HirFieldExpr {
+                    receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
+                    index: 0,
+                    origin: TypeId::new(1),
+                    load_attrs: Default::default(),
+                }),
+            );
+            let store = ex(
+                HirType::Unit,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: axle_hir::HirLValue::Index {
+                        receiver: Box::new(arr),
+                        idx: Box::new(param_read(1)),
+                        idx_signedness: Default::default(),
+                        check: Default::default(),
+                        len_source: Default::default(),
+                    },
+                    value: Box::new(param_read(2)),
+                }),
+            );
+            f.body.stmts = vec![HirStmt::new(HirStmtKind::Expression(store), sp())];
+        }));
+    }
+
+    // ── the table itself ────────────────────────────────────────────────────
+
+    /// A slot pointing past the method table answers nothing, and nothing is
+    /// not callable.
+    #[test]
+    fn test_shape_a_slot_out_of_range_is_refused() {
+        let funcs = well_formed();
+        let methods: Vec<FunctionId> = funcs.iter().map(|f| f.id).collect();
+        let mut program = HirProgram::default();
+        program.functions = funcs;
+        let mut o = ops();
+        o.set_value_at = MethodId::new(99);
+        assert!(!is_callable(&program, &methods, &o));
+    }
+
+    /// An empty method table likewise.
+    #[test]
+    fn test_shape_an_empty_method_table_is_refused() {
+        let program = HirProgram::default();
+        assert!(!is_callable(&program, &[], &ops()));
+    }
+
+    /// A local written inside the body is not a parameter, so it neither names
+    /// the slot nor disqualifies it — only indices decide.
+    #[test]
+    fn test_shape_a_local_index_is_not_a_parameter() {
+        let local = ex(HirType::I64, HirExprKind::Local(LocalId::new(0)));
+        assert!(
+            !with(4, |f| f.body.stmts = vec![reads_element_at(local)]),
+            "no parameter appears in an index, so nothing showed where the slot goes"
+        );
+    }
+}

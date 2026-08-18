@@ -118,7 +118,15 @@ impl Scan<'_> {
     fn call(&mut self, target: &HirCallTarget) {
         match target {
             HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
-                match self.program.resolve_call_fid(target) {
+                // Resolved *and* present. `resolve_call_fid` hands back a
+                // `Function(id)` without checking the id names anything, so an
+                // edge to a dangling one would leave the taint with nowhere to
+                // start from and read as a clean callee.
+                match self
+                    .program
+                    .resolve_call_fid(target)
+                    .filter(|fid| (fid.0 as usize) < self.program.functions.len())
+                {
                     Some(fid) => {
                         self.callees.insert(fid);
                     }
@@ -337,7 +345,9 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirType, TypeId};
+    use axle_hir::{
+        HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirType, ParamId, TypeId,
+    };
 
     fn sp() -> Span {
         Span::dummy()
@@ -410,6 +420,74 @@ mod tests {
 
     fn preserves(p: &HirProgram, id: u32) -> bool {
         compute(p).contains(&FunctionId::new(id))
+    }
+
+    /// `<recv>.field#<i>` as an expression — one step of an access path.
+    fn field_of(recv: HirExpr, i: u32) -> HirExpr {
+        ex(HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(recv),
+            index: i,
+            origin: TypeId::new(1),
+            load_attrs: Default::default(),
+        }))
+    }
+
+    /// `<recv>[<idx>]` as an expression.
+    fn index_of(recv: HirExpr, idx: HirExpr) -> HirExpr {
+        ex(HirExprKind::Index(axle_hir::HirIndexExpr {
+            receiver: Box::new(recv),
+            idx: Box::new(idx),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+        }))
+    }
+
+    fn int(n: i64) -> HirExpr {
+        ex(HirExprKind::IntLiteral(n))
+    }
+
+    /// `<recv>.field#<i>` as a write target.
+    fn field_lv(recv: HirExpr, i: u32) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(recv),
+            index: i,
+            origin: TypeId::new(1),
+        }
+    }
+
+    /// `<recv>[<idx>]` as a write target.
+    fn index_lv(recv: HirExpr, idx: HirExpr) -> HirLValue {
+        HirLValue::Index {
+            receiver: Box::new(recv),
+            idx: Box::new(idx),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+        }
+    }
+
+    /// Whether a body holding exactly this one write is slot-preserving.
+    fn write_preserves(target: HirLValue) -> bool {
+        let p = program_of(vec![func(0, vec![assign(target)])]);
+        preserves(&p, 0)
+    }
+
+    /// Whether a body holding exactly this one statement is slot-preserving.
+    fn stmt_preserves(stmt: HirStmt) -> bool {
+        let p = program_of(vec![func(0, vec![stmt])]);
+        preserves(&p, 0)
+    }
+
+    /// Whether a body evaluating exactly this one expression is slot-preserving.
+    fn expr_preserves(kind: HirExprKind) -> bool {
+        stmt_preserves(HirStmt::new(HirStmtKind::Expression(ex(kind)), sp()))
+    }
+
+    /// The receiver every path below starts from: `self.field#0`, the container's
+    /// array field.
+    fn arr() -> HirExpr {
+        field_of(self_expr(), 0)
     }
 
     /// The distinction the analysis exists to draw, asserted on one program so a
@@ -502,5 +580,516 @@ mod tests {
         );
         let p = program_of(vec![func(0, vec![alloc])]);
         assert!(!preserves(&p, 0));
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // The write path. Every scenario is the same question — does this store
+    // move the storage a taken index designates — asked of a different shape.
+    // ───────────────────────────────────────────────────────────────────────
+
+    /// A whole local is not the container's storage.
+    #[test]
+    fn test_slot_preserving_a_write_to_a_local_preserves() {
+        assert!(write_preserves(HirLValue::Local(axle_hir::LocalId::new(0))));
+    }
+
+    /// Nor is a parameter.
+    #[test]
+    fn test_slot_preserving_a_write_to_a_param_preserves() {
+        assert!(write_preserves(HirLValue::Param(ParamId::new(1))));
+    }
+
+    /// `self.f = v` replaces the buffer an index addresses.
+    #[test]
+    fn test_slot_preserving_a_write_to_a_field_of_self_disturbs() {
+        assert!(!write_preserves(field_lv(self_expr(), 0)));
+    }
+
+    /// `self.f[i] = v` — the classic element store.
+    #[test]
+    fn test_slot_preserving_a_write_to_an_element_preserves() {
+        assert!(write_preserves(index_lv(arr(), int(0))));
+    }
+
+    /// `self.f[i].g = v` — a field step **under** an index. The shape
+    /// `fuse_entries` produces, and the one a last-step reading calls a field
+    /// store.
+    #[test]
+    fn test_slot_preserving_a_field_write_under_an_index_preserves() {
+        assert!(write_preserves(field_lv(index_of(arr(), int(0)), 1)));
+    }
+
+    /// `self.a.b = v` — two field steps, no index. Still the container's own
+    /// storage, however deep.
+    #[test]
+    fn test_slot_preserving_a_field_write_under_a_field_disturbs() {
+        assert!(!write_preserves(field_lv(field_of(self_expr(), 0), 1)));
+    }
+
+    /// `self.a.b[i] = v` — the index is the last step and the path above it is
+    /// all fields.
+    #[test]
+    fn test_slot_preserving_an_element_write_under_two_fields_preserves() {
+        assert!(write_preserves(index_lv(
+            field_of(field_of(self_expr(), 0), 1),
+            int(0)
+        )));
+    }
+
+    /// `self.f[i].g.h = v` — two field steps under one index. The index is what
+    /// settles it, however far below it the write lands.
+    #[test]
+    fn test_slot_preserving_two_field_steps_under_an_index_preserve() {
+        assert!(write_preserves(field_lv(
+            field_of(index_of(arr(), int(0)), 1),
+            2
+        )));
+    }
+
+    /// `self.f[i][j] = v` — an element of an element.
+    #[test]
+    fn test_slot_preserving_a_nested_element_write_preserves() {
+        assert!(write_preserves(index_lv(index_of(arr(), int(0)), int(1))));
+    }
+
+    /// `*p = v` — the HIR does not record what `p` points at, so it may be a
+    /// field.
+    #[test]
+    fn test_slot_preserving_a_write_through_a_pointer_disturbs() {
+        assert!(!write_preserves(HirLValue::Deref(Box::new(self_expr()))));
+    }
+
+    /// An error lvalue proves nothing about where it would have written.
+    #[test]
+    fn test_slot_preserving_an_error_lvalue_disturbs() {
+        assert!(!write_preserves(HirLValue::Error));
+    }
+
+    /// **The adversarial one.** `self.len = arr[i]` reads an element on the
+    /// right-hand side and writes a field on the left. The index is in the
+    /// *value*, not in the path being addressed, so a rule that asked "does an
+    /// index appear anywhere" would admit a store that moves the geometry.
+    #[test]
+    fn test_slot_preserving_an_index_in_the_value_does_not_excuse_a_field_write() {
+        let e = ex(HirExprKind::Assign(HirAssignExpr {
+            target: field_lv(self_expr(), 0),
+            value: Box::new(index_of(arr(), int(0))),
+        }));
+        assert!(
+            !stmt_preserves(HirStmt::new(HirStmtKind::Expression(e), sp())),
+            "the index sits in the value; the write still lands on a field"
+        );
+    }
+
+    /// And the mirror: an index expression that itself indexes something else
+    /// (`self.f[self.g[j]] = v`) is still an element write.
+    #[test]
+    fn test_slot_preserving_an_index_computed_from_an_element_still_preserves() {
+        let inner = index_of(field_of(self_expr(), 1), int(0));
+        assert!(write_preserves(index_lv(arr(), inner)));
+    }
+
+    // ── the same path question, asked of the other two write forms ──────────
+
+    /// `self.len += 1` is a write to a field, compound or not.
+    #[test]
+    fn test_slot_preserving_a_compound_write_to_a_field_disturbs() {
+        let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            target: field_lv(self_expr(), 0),
+            value: Box::new(int(1)),
+        }));
+        assert!(!stmt_preserves(HirStmt::new(
+            HirStmtKind::Expression(e),
+            sp()
+        )));
+    }
+
+    /// `self.f[i].v += 1` is a write inside an element, compound or not.
+    #[test]
+    fn test_slot_preserving_a_compound_write_under_an_index_preserves() {
+        let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            target: field_lv(index_of(arr(), int(0)), 1),
+            value: Box::new(int(1)),
+        }));
+        assert!(stmt_preserves(HirStmt::new(
+            HirStmtKind::Expression(e),
+            sp()
+        )));
+    }
+
+    /// `self.len++` — the third write form, same answer.
+    #[test]
+    fn test_slot_preserving_an_incdec_on_a_field_disturbs() {
+        let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            target: field_lv(self_expr(), 0),
+            op: axle_hir::IncDecOp::PostInc,
+        }));
+        assert!(!stmt_preserves(HirStmt::new(
+            HirStmtKind::Expression(e),
+            sp()
+        )));
+    }
+
+    /// `self.f[i].v++`.
+    #[test]
+    fn test_slot_preserving_an_incdec_under_an_index_preserves() {
+        let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            target: field_lv(index_of(arr(), int(0)), 1),
+            op: axle_hir::IncDecOp::PreDec,
+        }));
+        assert!(stmt_preserves(HirStmt::new(
+            HirStmtKind::Expression(e),
+            sp()
+        )));
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Statements. A disturbing operation must be caught wherever it sits, and
+    // the control-flow shapes must not be disturbing in themselves.
+    // ───────────────────────────────────────────────────────────────────────
+
+    /// A field store buried in a loop body is still a field store.
+    #[test]
+    fn test_slot_preserving_a_field_store_inside_a_loop_disturbs() {
+        let body = HirBlock::new(vec![assign(field_lv(self_expr(), 0))], sp());
+        let w = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: ex(HirExprKind::BoolLiteral(true)),
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        assert!(!stmt_preserves(w));
+    }
+
+    /// And a loop whose body only writes elements is not disturbing for being a
+    /// loop — otherwise the test above would pass for the wrong reason.
+    #[test]
+    fn test_slot_preserving_a_loop_over_element_writes_preserves() {
+        let body = HirBlock::new(vec![assign(index_lv(arr(), int(0)))], sp());
+        let w = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: ex(HirExprKind::BoolLiteral(true)),
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        assert!(stmt_preserves(w));
+    }
+
+    /// A `return` computes and leaves; it moves nothing.
+    #[test]
+    fn test_slot_preserving_a_return_preserves() {
+        assert!(stmt_preserves(HirStmt::new(
+            HirStmtKind::Return(Some(int(0))),
+            sp()
+        )));
+    }
+
+    /// `break` / `continue` are pure control flow.
+    #[test]
+    fn test_slot_preserving_break_and_continue_preserve() {
+        assert!(stmt_preserves(HirStmt::new(HirStmtKind::Break, sp())));
+        assert!(stmt_preserves(HirStmt::new(HirStmtKind::Continue, sp())));
+    }
+
+    /// A nested block is transparent, and what it holds is not.
+    #[test]
+    fn test_slot_preserving_a_block_is_transparent_to_what_it_holds() {
+        let clean = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![assign(index_lv(arr(), int(0)))], sp())),
+            sp(),
+        );
+        assert!(stmt_preserves(clean));
+        let dirty = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![assign(field_lv(self_expr(), 0))], sp())),
+            sp(),
+        );
+        assert!(!stmt_preserves(dirty));
+    }
+
+    /// A `throw` unwinds, and the teardowns it runs on the way out are not on
+    /// this walk.
+    #[test]
+    fn test_slot_preserving_a_throw_disturbs() {
+        let t = HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value: int(0),
+                thrown_class: None,
+            }),
+            sp(),
+        );
+        assert!(!stmt_preserves(t));
+    }
+
+    /// A teardown statement releases a buffer an index may address.
+    #[test]
+    fn test_slot_preserving_a_free_statement_disturbs() {
+        let f = HirStmt::new(HirStmtKind::Free(self_expr()), sp());
+        assert!(!stmt_preserves(f));
+    }
+
+    /// A `defer` runs its statement on a path this walk does not follow.
+    #[test]
+    fn test_slot_preserving_a_defer_disturbs() {
+        let d = HirStmt::new(
+            HirStmtKind::Defer(Box::new(HirStmt::new(
+                HirStmtKind::Expression(int(0)),
+                sp(),
+            ))),
+            sp(),
+        );
+        assert!(!stmt_preserves(d));
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Expressions. Reads and arithmetic must not disturb, or nothing would ever
+    // be preserving; allocation and ownership transfer must.
+    // ───────────────────────────────────────────────────────────────────────
+
+    /// Every leaf a body computes from.
+    #[test]
+    fn test_slot_preserving_literals_and_reads_preserve() {
+        for kind in [
+            HirExprKind::IntLiteral(1),
+            HirExprKind::BoolLiteral(true),
+            HirExprKind::CharLiteral('a'),
+            HirExprKind::NullLiteral,
+            HirExprKind::SelfExpr,
+            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
+        ] {
+            assert!(expr_preserves(kind.clone()), "{kind:?} must preserve");
+        }
+    }
+
+    /// Reading a field, an element, or a length changes nothing.
+    #[test]
+    fn test_slot_preserving_reading_a_path_preserves() {
+        assert!(expr_preserves(field_of(self_expr(), 0).kind));
+        assert!(expr_preserves(index_of(arr(), int(0)).kind));
+        assert!(expr_preserves(HirExprKind::ArrayLen(
+            axle_hir::HirArrayLen {
+                receiver: Box::new(arr()),
+                len_source: Default::default(),
+            }
+        )));
+    }
+
+    /// Arithmetic over reads is the body of every probe.
+    #[test]
+    fn test_slot_preserving_arithmetic_preserves() {
+        let a = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(int(1)),
+            rhs: Box::new(int(2)),
+            unified_ty: HirType::I64,
+            div: Default::default(),
+            signedness: Default::default(),
+        }));
+        assert!(expr_preserves(a.kind));
+    }
+
+    /// A cast computes from its operand.
+    #[test]
+    fn test_slot_preserving_a_cast_preserves() {
+        let c = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+            expr: Box::new(int(1)),
+            to: HirType::I32,
+            kind: axle_hir::CastKind::IntTruncation,
+            narrowing_fit: Default::default(),
+            signedness: Default::default(),
+        }));
+        assert!(expr_preserves(c.kind));
+    }
+
+    /// Reading *through* a pointer is not writing through one.
+    #[test]
+    fn test_slot_preserving_a_deref_read_preserves() {
+        assert!(expr_preserves(HirExprKind::Deref(Box::new(self_expr()))));
+    }
+
+    /// A string literal materialises a buffer.
+    #[test]
+    fn test_slot_preserving_a_string_literal_disturbs() {
+        assert!(!expr_preserves(HirExprKind::StringLiteral(
+            axle_hir::StringId::new(0)
+        )));
+    }
+
+    /// A concat allocates, and an allocation can rehash a container reached
+    /// another way.
+    #[test]
+    fn test_slot_preserving_a_concat_disturbs() {
+        assert!(!expr_preserves(HirExprKind::StringConcat {
+            parts: vec![int(0)],
+        }));
+    }
+
+    /// A refcount release can run a destructor.
+    #[test]
+    fn test_slot_preserving_a_refcount_release_disturbs() {
+        assert!(!expr_preserves(HirExprKind::RefcountDec {
+            class_id: None,
+            inner: Box::new(self_expr()),
+            atomicity: Default::default(),
+        }));
+    }
+
+    /// An allocation buried inside an otherwise clean expression is still
+    /// reached — the walk descends, it does not only look at the top.
+    #[test]
+    fn test_slot_preserving_an_allocation_nested_in_a_read_is_reached() {
+        let nested = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(int(1)),
+            rhs: Box::new(ex(HirExprKind::StringConcat {
+                parts: vec![int(0)],
+            })),
+            unified_ty: HirType::I64,
+            div: Default::default(),
+            signedness: Default::default(),
+        }));
+        assert!(!expr_preserves(nested.kind));
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Call targets. Each answers for a different reason.
+    // ───────────────────────────────────────────────────────────────────────
+
+    fn call_to(target: HirCallTarget) -> HirStmt {
+        let e = ex(HirExprKind::Call(HirCallExpr {
+            target,
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }));
+        HirStmt::new(HirStmtKind::Expression(e), sp())
+    }
+
+    /// A compiler intrinsic reaches no user field.
+    #[test]
+    fn test_slot_preserving_a_builtin_call_preserves() {
+        assert!(stmt_preserves(call_to(HirCallTarget::Builtin(
+            axle_hir::BuiltinId::new(0)
+        ))));
+    }
+
+    /// A constructor allocates.
+    #[test]
+    fn test_slot_preserving_a_constructor_call_disturbs() {
+        assert!(!stmt_preserves(call_to(HirCallTarget::Constructor(
+            TypeId::new(1)
+        ))));
+    }
+
+    /// A trait dispatch names no single body.
+    #[test]
+    fn test_slot_preserving_a_trait_call_disturbs() {
+        assert!(!stmt_preserves(call_to(HirCallTarget::TraitMethod {
+            trait_id: TypeId::new(1),
+            method_index: 0,
+        })));
+    }
+
+    /// An indirect call names none either.
+    #[test]
+    fn test_slot_preserving_an_indirect_call_disturbs() {
+        assert!(!stmt_preserves(call_to(HirCallTarget::Indirect(Box::new(
+            self_expr()
+        )))));
+    }
+
+    /// A call to a function id that resolves to nothing proves nothing.
+    #[test]
+    fn test_slot_preserving_an_unresolvable_callee_disturbs() {
+        let p = program_of(vec![func(0, vec![call_stmt(99)])]);
+        assert!(!preserves(&p, 0));
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Propagation. The taint must reach exactly as far as the call graph does.
+    // ───────────────────────────────────────────────────────────────────────
+
+    /// Three edges deep, so a propagation that stopped at one hop would show.
+    #[test]
+    fn test_slot_preserving_the_taint_climbs_a_three_edge_chain() {
+        let p = program_of(vec![
+            func(0, vec![call_stmt(1)]),
+            func(1, vec![call_stmt(2)]),
+            func(2, vec![call_stmt(3)]),
+            func(3, vec![assign(field_lv(self_expr(), 0))]),
+        ]);
+        for id in 0..4 {
+            assert!(!preserves(&p, id), "fn {id} must inherit the taint");
+        }
+    }
+
+    /// A sibling that calls nothing dirty keeps its verdict — the taint follows
+    /// edges, it does not flood.
+    #[test]
+    fn test_slot_preserving_the_taint_does_not_reach_an_unrelated_function() {
+        let p = program_of(vec![
+            func(0, vec![call_stmt(1)]),
+            func(1, vec![assign(field_lv(self_expr(), 0))]),
+            func(2, vec![assign(index_lv(arr(), int(0)))]),
+        ]);
+        assert!(!preserves(&p, 0));
+        assert!(!preserves(&p, 1));
+        assert!(preserves(&p, 2), "fn 2 calls nothing and writes an element");
+    }
+
+    /// Two callers of one disturbing callee both inherit it.
+    #[test]
+    fn test_slot_preserving_a_diamond_taints_both_callers() {
+        let p = program_of(vec![
+            func(0, vec![call_stmt(2)]),
+            func(1, vec![call_stmt(2)]),
+            func(2, vec![assign(field_lv(self_expr(), 0))]),
+        ]);
+        assert!(!preserves(&p, 0));
+        assert!(!preserves(&p, 1));
+    }
+
+    /// Direct self-recursion terminates and keeps a clean verdict.
+    #[test]
+    fn test_slot_preserving_clean_self_recursion_preserves() {
+        let p = program_of(vec![func(0, vec![call_stmt(0)])]);
+        assert!(preserves(&p, 0));
+    }
+
+    /// And a self-recursive body that writes a field does not.
+    #[test]
+    fn test_slot_preserving_dirty_self_recursion_disturbs() {
+        let p = program_of(vec![func(
+            0,
+            vec![call_stmt(0), assign(field_lv(self_expr(), 0))],
+        )]);
+        assert!(!preserves(&p, 0));
+    }
+
+    /// A three-node cycle with one dirty member taints the whole cycle.
+    #[test]
+    fn test_slot_preserving_a_three_node_cycle_propagates_all_the_way_round() {
+        let p = program_of(vec![
+            func(0, vec![call_stmt(1)]),
+            func(1, vec![call_stmt(2)]),
+            func(2, vec![call_stmt(0), assign(field_lv(self_expr(), 0))]),
+        ]);
+        for id in 0..3 {
+            assert!(!preserves(&p, id), "fn {id} is on the cycle");
+        }
+    }
+
+    /// An empty program answers without panicking, and answers nothing.
+    #[test]
+    fn test_slot_preserving_an_empty_program_is_empty() {
+        assert!(compute(&program_of(vec![])).is_empty());
     }
 }
