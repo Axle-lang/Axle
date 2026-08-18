@@ -20,7 +20,7 @@
 //!
 //! Both paths run [`Compiler::run_passes`] on the linked module
 //! so cross-module inlining / IPO fire on the unified output (a
-//! no-op at -O0).
+//! no-op below `-O2`, where there is no pass pipeline to run).
 //!
 //! Both paths deliberately diverge from
 //! [`Compiler::prepare_user_module`] (the user-facing emit pipeline):

@@ -16,6 +16,7 @@ pub mod facts;
 pub mod hir;
 pub mod llvm;
 pub mod matrix;
+mod matrix_args;
 pub mod spy;
 pub mod trace;
 pub mod verify;

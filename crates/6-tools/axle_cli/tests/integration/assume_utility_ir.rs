@@ -3,7 +3,7 @@
 //! `hir_analyses::range` proves an interval for a call argument and codegen
 //! turns it into `assume(arg >= lo)` + `assume(arg <= hi)`. Those fold the
 //! callee's guard away after inlining — when it has one. When it has none they
-//! are four instructions per call site with no consumer, and at `-O0`, whose
+//! are four instructions per call site with no consumer, and at `-O1`, whose
 //! pipeline is `always-inline,mem2reg,sroa,simplifycfg`, they reach ISel.
 //!
 //! `hir_analyses::assume_utility` withholds the inert ones. The direction of
@@ -23,7 +23,7 @@ const SAMPLE: &str = "tests/samples/compile_pass/optimize/assume_only_where_a_gu
 /// proven interval, differing only in what each does with the parameter.
 #[test]
 fn test_assume_emitted_for_a_tested_param_and_withheld_for_a_stored_one() {
-    let ir = emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O0).expect("raw emit");
+    let ir = emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O1).expect("raw emit");
 
     // `guarded` compares its parameter, so the bound discharges the guard —
     // both halves of the interval must be handed to LLVM.

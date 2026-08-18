@@ -91,6 +91,45 @@ pub enum Blocker {
     /// registry id an FFI call hands back, so no tier applies to it.
     HandleClassHasNoStorage,
 
+    // ── the tail-recursion family ─────────────────────────────────────────
+    /// The function calls itself, but never in tail position: a caller frame
+    /// still has work to do when the callee returns, so the call cannot become
+    /// a jump back to the top.
+    RecursionNotInTailPosition,
+    /// A parameter takes ownership of its argument, so the loop cannot
+    /// overwrite its shadow with the next iteration's value — the referent the
+    /// callee was responsible for would be dropped on the floor.
+    ParameterOwnsItsArgument,
+    /// Some path out of the body falls through rather than returning. The
+    /// rewrite turns the body into a `while(true)`, which can only be left by a
+    /// `return`, so a fall-through path would loop forever.
+    NotEveryPathReturns,
+
+    // ── the parameter-ABI family ──────────────────────────────────────────
+    /// Another pointer parameter of the same function could name the same
+    /// memory, so neither can be announced as non-aliasing.
+    SiblingPointerParameter,
+    /// The parameter is a pointer the caller may still reach — a shared or weak
+    /// handle, an arena reference, a borrow — so it is not a unique owner even
+    /// when it is the function's only pointer.
+    AliasablePointee,
+
+    // ── the slot-fusion family ────────────────────────────────────────────
+    /// The container did not declare all five upsert roles, or two of its
+    /// methods claim the same one.
+    RoleSetIncomplete,
+    /// The method that runs with a slot in hand is not proven to leave that
+    /// slot addressing what it addressed: it stores a whole field, allocates,
+    /// frees, or calls something that does.
+    SlotWriteMayMoveStorage,
+    /// The declared method cannot be called the way the rewrite emits the call
+    /// — its arity, its parameter types, or which parameter carries the slot
+    /// disagrees with the shape the rewrite was written against.
+    MethodShapeNotCallable,
+    /// The container is fusable but this pair is not the shape the rewrite
+    /// recognises.
+    PairShapeNotRecognised,
+
     // ── the schedule family (reported for every pass, by the observer) ────
     /// The pass ran over the whole program and left every decision field as it
     /// found it. Not a failure — most passes do this most of the time — but it
@@ -166,6 +205,31 @@ impl Blocker {
             Blocker::PassGatedOut => "enable the pass, or raise the optimisation level",
             Blocker::ProvenButNothingWouldUseIt => {
                 "nothing — the bound holds and no consumer would read it"
+            }
+            Blocker::RecursionNotInTailPosition => {
+                "make the recursive call the whole of what the function returns"
+            }
+            Blocker::ParameterOwnsItsArgument => {
+                "borrow the parameter instead of taking ownership of it"
+            }
+            Blocker::NotEveryPathReturns => "return on every path out of the body",
+            Blocker::SiblingPointerParameter => {
+                "nothing — a second pointer parameter could name the same memory"
+            }
+            Blocker::AliasablePointee => {
+                "pass an owned value rather than a shared, weak or borrowed one"
+            }
+            Blocker::RoleSetIncomplete => {
+                "declare all five `@upsert` roles, one method each"
+            }
+            Blocker::SlotWriteMayMoveStorage => {
+                "keep the method to element writes — no field store, allocation or teardown"
+            }
+            Blocker::MethodShapeNotCallable => {
+                "match the shape the rewrite calls: `(self, slot, value)`, indexing with the slot"
+            }
+            Blocker::PairShapeNotRecognised => {
+                "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"
             }
         }
     }

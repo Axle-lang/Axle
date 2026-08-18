@@ -26,7 +26,7 @@ const PARAM: &str = "tests/samples/compile_pass/unsafe/ptr_index_write_through_p
 /// integer round trip and no surviving stack slot.
 #[test]
 fn ptr_index_lowers_to_a_gep_and_not_an_integer_round_trip() {
-    let ir = emit_ir(&workspace_root().join(PARAM), OptLevel::O0).expect("O0 emit ptr index");
+    let ir = emit_ir(&workspace_root().join(PARAM), OptLevel::O1).expect("O1 emit ptr index");
 
     assert!(
         ir.contains("getelementptr inbounds i8, ptr %call"),
@@ -43,7 +43,7 @@ fn ptr_index_lowers_to_a_gep_and_not_an_integer_round_trip() {
     // The discriminating half. An access that GEPs the *binding's slot*
     // instead of the pointer loaded out of it takes that alloca's
     // address, which blocks `mem2reg` from promoting it — so the slot
-    // survives the O0 pipeline. No `alloca` anywhere is the observable
+    // survives the O1 pipeline. No `alloca` anywhere is the observable
     // form of "the GEP base is the buffer".
     assert_eq!(
         ir.matches("alloca").count(),

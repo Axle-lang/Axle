@@ -14,7 +14,7 @@
 //!   in-state; only the callee's effects are a barrier. Unwalked, the elision
 //!   depended on where the index was written rather than on what was proven.
 //!
-//! Read on the **raw** IR: the `-O0` pipeline runs `mem2reg` / `sroa` /
+//! Read on the **raw** IR: the `-O1` pipeline runs `mem2reg` / `sroa` /
 //! `simplifycfg`, which fold guards of their own, so a post-pass count cannot
 //! tell a guard sema elided from one LLVM happened to prove.
 use super::support::{emit_ir_raw, workspace_root};
@@ -24,9 +24,9 @@ const RECLAIM: &str = "tests/samples/compile_pass/optimize/reclaim_slot_index_is
 const CALL_ARG: &str =
     "tests/samples/compile_pass/optimize/index_as_a_call_argument_is_elided.axle";
 
-/// Raw `-O0` IR of `sample`.
+/// Raw `-O1` IR of `sample`.
 fn raw(sample: &str) -> String {
-    emit_ir_raw(&workspace_root().join(sample), OptLevel::O0).expect("raw emit")
+    emit_ir_raw(&workspace_root().join(sample), OptLevel::O1).expect("raw emit")
 }
 
 /// Count `axle_panic_oob` calls inside the body of the function whose `define`

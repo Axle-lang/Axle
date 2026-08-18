@@ -115,6 +115,16 @@ pub enum Reason {
     /// **width** premise, which holds for values an interval domain sends to ⊤
     /// because they came out of memory.
     ContainerWidthBound,
+    /// Every self-call sits in tail position and every parameter can live in a
+    /// shadow local, so the recursion is a loop.
+    EveryTailCallRewritable,
+    /// The parameter is its function's only pointer and provably owns what it
+    /// reaches, so nothing else names that memory.
+    LonePointerUniqueOwner,
+    /// The container declared the five upsert roles, and the two methods that
+    /// run with a slot in hand are proven to leave it addressing what it
+    /// addressed.
+    RolesDeclaredAndProven,
 }
 
 impl Reason {
@@ -129,6 +139,13 @@ impl Reason {
             // No proof to lose: the conservative default, and a contract that
             // rests on a signature rather than on the program's shape.
             Reason::Conservative | Reason::IntrinsicUnchecked => Invalidates::Nothing,
+
+            // A rewrite of the body's control flow is what unmakes a tail-call
+            // verdict; a re-layout is what unmakes the pointer one; and a slot
+            // fusion rests on the bodies of the methods it calls.
+            Reason::EveryTailCallRewritable => Invalidates::ControlFlow,
+            Reason::LonePointerUniqueOwner => Invalidates::Layout,
+            Reason::RolesDeclaredAndProven => Invalidates::ControlFlow,
 
             // Rest on where a guard, a precheck or a loop edge sits, or on a
             // dataflow fixpoint over the body — restructuring control flow moves

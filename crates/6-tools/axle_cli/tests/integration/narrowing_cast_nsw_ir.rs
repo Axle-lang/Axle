@@ -7,7 +7,7 @@
 //! IR says the high bits were unused — so the pair survives every optimisation
 //! level. `trunc nsw` is what lets LLVM fold it back to `x`.
 //!
-//! Read at `-O0` on the raw module, because `-O0` is the only level where both
+//! Read at `-O1` on the raw module, because `-O1` is the only level where both
 //! truncations are still present to be counted: the sample's two loops fold away
 //! entirely at `-O3`.
 //!
@@ -24,7 +24,7 @@ const SAMPLE: &str = "tests/samples/compile_pass/optimize/narrowing_cast_keeps_i
 
 fn raw_ir() -> String {
     let path = workspace_root().join(SAMPLE);
-    emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {SAMPLE}: {e}"))
+    emit_ir_raw(&path, OptLevel::O1).unwrap_or_else(|e| panic!("emit {SAMPLE}: {e}"))
 }
 
 fn truncations(ir: &str) -> Vec<&str> {

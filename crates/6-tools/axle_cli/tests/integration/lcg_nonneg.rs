@@ -7,10 +7,10 @@
 //! LLVM inlines `ArrayList.get`, the `index < 0` guard, the `T | null` it
 //! feeds, and the signed remainders all vanish.
 //!
-//! Both the naive (`O0`) and optimised (`O3`) builds exit `0`, so a regression
+//! Both the naive (`O1`) and optimised (`O3`) builds exit `0`, so a regression
 //! — the stamp not firing, or the `assume` not emitted — would be invisible to
 //! the run-only corpus. This asserts on the emitted IR at both levels instead:
-//! `O0` proves codegen emits the `assume` (and keeps the nullable, no inlining
+//! `O1` proves codegen emits the `assume` (and keeps the nullable, no inlining
 //! yet); `O3` proves the guard, nullable, and `srem` are gone.
 
 use super::support::{emit_ir, workspace_root};
@@ -25,19 +25,19 @@ fn count(ir: &str, needle: &str) -> usize {
 #[test]
 fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // O0: no inlining yet, so codegen's own output is visible. The stamp fired
+    // O1: no inlining yet, so codegen's own output is visible. The stamp fired
     // ⇒ `assume(idx >= 0)` calls are emitted, and the nullable `?? -1` is still
     // there (the guard folds only once `get` inlines under the assume at O2+).
     assert!(
-        count(&o0, "call void @llvm.assume") > 0,
-        "codegen must emit `assume(idx >= 0)` for the proven-nonneg index at O0"
+        count(&o1, "call void @llvm.assume") > 0,
+        "codegen must emit `assume(idx >= 0)` for the proven-nonneg index at O1"
     );
     assert!(
-        count(&o0, "coalesce.select") > 0,
-        "the `?? -1` nullable is expected to survive at O0 (no inlining)"
+        count(&o1, "coalesce.select") > 0,
+        "the `?? -1` nullable is expected to survive at O1 (no inlining)"
     );
 
     // O3: the assume dominates the inlined `get`, so the `index < 0` guard and

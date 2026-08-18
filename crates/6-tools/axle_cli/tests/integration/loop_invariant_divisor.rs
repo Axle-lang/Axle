@@ -3,11 +3,11 @@
 //! `hir_analyses::loop_invariant_divisor` stamps the `/` `%` whose divisor is
 //! invariant in its loop; `ops::magic_div` lowers each — at `-O ≥ 1` only — to
 //! a call to the pure `axle_sdiv_magic` prep plus a mulhi/shift sequence LLVM's
-//! LICM hoists out of the loop. Both the naive (`O0`) and optimised (`O2`)
+//! LICM hoists out of the loop. Both the naive (`O1`) and optimised (`O2`)
 //! builds must compute the same result, so a regression (the stamp not firing,
 //! the magic miscomputing) would be invisible to the run-only corpus. This
 //! asserts on the emitted IR at both levels instead: `O2` must reach the magic
-//! prep (the whole feature), `O0` must not (it is gated off, where LICM cannot
+//! prep (the whole feature), `O1` must not (it is gated off, where LICM cannot
 //! hoist the prep and it would be a per-iteration loss).
 
 use super::support::{emit_ir, workspace_root};
@@ -39,7 +39,7 @@ fn magic_enabled_on_host() -> bool {
 #[test]
 fn loop_invariant_divisor_uses_magic_at_o2_not_o0() {
     let sample = workspace_root().join(SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o2 = emit_ir(&sample, OptLevel::O2).expect("O2 emit");
 
     if magic_enabled_on_host() {
@@ -66,13 +66,13 @@ fn loop_invariant_divisor_uses_magic_at_o2_not_o0() {
         );
     }
 
-    // O0 is gated off on every target: the pipeline runs no LICM, so the prep
+    // O1 is gated off on every target: the pipeline runs no LICM, so the prep
     // must not be emitted (it would be a per-iteration division-bearing call,
     // a net loss).
     assert_eq!(
-        count(&o0, "@axle_sdiv_magic"),
+        count(&o1, "@axle_sdiv_magic"),
         0,
-        "the magic prep must be gated off at O0:\n{o0}"
+        "the magic prep must be gated off at O1:\n{o1}"
     );
 }
 

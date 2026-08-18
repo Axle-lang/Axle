@@ -22,7 +22,7 @@
 //!
 //! So the two halves fail in opposite directions without the fix — covered
 //! gains a check, unproven loses one — which is what makes the pair a gate
-//! rather than a snapshot. Read at O0 on the absolute count: each sample has
+//! rather than a snapshot. Read at O1 on the absolute count: each sample has
 //! exactly one indexed access, and the guard is either emitted or not.
 //!
 //! Both samples exit 0 either way. `unproven`'s elided read is in bounds *by
@@ -40,7 +40,7 @@ const BOUNDS_CMP: &str = "idx.bounds.cmp";
 
 fn bounds_checks(sample: &str) -> usize {
     let path = workspace_root().join(sample);
-    let ir = emit_ir(&path, OptLevel::O0).expect("the sample must compile");
+    let ir = emit_ir(&path, OptLevel::O1).expect("the sample must compile");
     ir.matches(BOUNDS_CMP).count()
 }
 

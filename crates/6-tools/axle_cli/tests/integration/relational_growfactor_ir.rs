@@ -24,7 +24,7 @@
 //!     runtime, which is the point: the rule is flow-insensitive over the writes,
 //!     so a value the local never actually takes still withdraws the floor.
 //!
-//! Compared at O0, on the *relative* trap count. Without the local rule both
+//! Compared at O1, on the *relative* trap count. Without the local rule both
 //! samples keep the trap and the counts are equal — the fail-without-fix
 //! property, and the reason the assertion is a comparison rather than `== 0`.
 
@@ -38,7 +38,7 @@ const ZERO: &str = "tests/samples/compile_pass/optimize/relational_growfactor_lo
 /// Out-of-bounds traps left in the emitted module.
 fn traps(sample: &str) -> usize {
     let path = workspace_root().join(sample);
-    let ir = emit_ir(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {sample}: {e}"));
+    let ir = emit_ir(&path, OptLevel::O1).unwrap_or_else(|e| panic!("emit {sample}: {e}"));
     ir.matches("call void @axle_panic_oob").count()
 }
 

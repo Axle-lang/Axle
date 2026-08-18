@@ -37,7 +37,7 @@ fn body_of<'a>(ir: &'a str, needle: &str) -> &'a str {
 }
 
 fn raw() -> String {
-    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O0).expect("raw emit")
+    emit_ir_raw(&workspace_root().join(SAMPLE), OptLevel::O1).expect("raw emit")
 }
 
 /// An owned `string` element: the release frees the retired key and clears the

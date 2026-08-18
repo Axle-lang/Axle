@@ -69,6 +69,7 @@ pub mod returns_owned_string;
 pub mod rtti_layout;
 pub mod scalar_signedness;
 pub mod shared_weak_usage;
+pub mod slot_preserving;
 pub mod subclass_closure;
 pub mod tail_call;
 pub mod tail_expr;
@@ -82,27 +83,39 @@ pub mod trip_count;
 pub mod zero_init;
 
 mod return_summary;
-mod schedule;
+/// The analyses table. `pub(crate)` so the whole-pipeline order check in
+/// `hir_builder::pipeline::whole_order` can read this phase's `OrderSpec`s — the
+/// tier rules are global, and a per-table check cannot see them.
+pub(crate) mod schedule;
 
+use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
 /// Run every read-only analysis on `program` and flip the matching
 /// `analyses_run` bit. The order, the per-analysis timing, and the
-/// bit-flip are driven by [`axle_sema_kernel::pass::Schedule`]; the
+/// bit-flip are driven by [`axle_sema_kernel::pass::Pipeline`]; the
 /// concrete list of analyses (the policy) lives in [`schedule`]. Adding
 /// a new analysis means adding one table row there plus its field on
 /// `axle_hir::program::AnalysesRun` — no separate manual flip, no
 /// separate registration list. A malformed table surfaces as an
 /// internal diagnostic in `errors` instead of running out of order.
+///
+/// `run_optional` is the level: `false` (the `-O0` floor) skips every row marked
+/// [`schedule::optional`], each of which documents the conservative default its
+/// absent stamp leaves behind.
 pub(crate) fn run_all(
     program: &mut HirProgram,
+    run_optional: bool,
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    match schedule::analyses_schedule() {
-        Ok(schedule) => schedule.run_observed(program, &mut (), &(), prof, pass_watch::observer()),
-        Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
+    let ctx = schedule::AnalysesCtx { run_optional };
+    match schedule::analyses_table() {
+        Ok(mut table) => {
+            table.run_observed(program, &mut (), &ctx, prof, pass_watch::observer());
+        }
+        Err(e) => report_schedule_error(errors, &e),
     }
 }

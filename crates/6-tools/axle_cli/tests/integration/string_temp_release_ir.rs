@@ -8,7 +8,7 @@
 //! the guard is the emitted release: `axle_string_free` inside the loop that
 //! produced the buffer.
 //!
-//! Read on the **raw** module. Even `-O0` runs `simplifycfg`, and the whole point
+//! Read on the **raw** module. Even `-O1` runs `simplifycfg`, and the whole point
 //! is what codegen emitted from the ownership stamp, not what survives.
 
 use super::support::{emit_ir_raw, workspace_root};
@@ -38,7 +38,7 @@ const READ_BY_A_CARRIED_BODY: &str =
 /// missing. That is the trap `owned_string_elems_ir` fell into once already —
 /// the assertion has to name the function whose decision is under test.
 fn string_frees_in_main(sample: &str) -> usize {
-    let ir = emit_ir_raw(&workspace_root().join(sample), OptLevel::O0)
+    let ir = emit_ir_raw(&workspace_root().join(sample), OptLevel::O1)
         .unwrap_or_else(|e| panic!("raw IR emit for {sample}: {e}"));
     let Some(start) = ir.find("define i32 @main(") else {
         panic!("no `main` definition in the raw module for {sample}:\n{ir}");

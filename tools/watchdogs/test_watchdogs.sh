@@ -122,6 +122,16 @@ expect_gate pass check_hir_read_is_confined.sh \
     "${FIXTURES}/hir_read_is_confined/good" \
     "read/, the addressing layer, and doc comments naming .hir are accepted"
 
+# check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
+# pass is rejected while the ten that predate the tables are not. Both fixtures
+# are needed to pin that: the bad one adds a twelfth pass beside a listed
+# exception (so a gate that merely counted, or that allowlisted by file, would
+# pass it), and the good one includes a *table* file naming an unlisted pass —
+# because a table naming passes is the thing this gate wants more of, and a gate
+# that scanned the tables would reject the mechanism it is defending.
+expect_gate fail check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/bad"     "a new pass invoked from the driver is rejected"
+expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/good"     "listed exceptions, table drivers and rows inside a table file are accepted"
+
 # check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
 # `$1` is the repo root, as it is for every gate here, and the scan path is
 # appended. A version taking `$1` as the scan directory behaves identically
@@ -223,6 +233,9 @@ expect_gate pass check_no_temporal_marker.sh \
 expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_trailing_item"     "an item after the test module is rejected (fuse_entries.rs: 650 lines uncounted)"
 expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_mid_file_helper"     "a mid-file #[cfg(test)] helper module is rejected (thread.rs: 400 lines uncounted)"
 expect_gate pass check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/good"     "a trailing test module embedding Axle source in string literals is accepted"
+
+expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
+expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
 
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being

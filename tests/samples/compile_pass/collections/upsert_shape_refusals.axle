@@ -1,0 +1,199 @@
+// EXPECTED_EXIT: 0
+// A container the rewrite cannot *call* is left alone.
+//
+// `@upsert("…")` names which method plays a part. It says nothing about that
+// method's signature, and `hir_passes::upsert_idiom` does not ask — it emits
+//
+//     probe(recv, key)
+//     slot_read(recv, slot, default)
+//     slot_write(recv, slot, value)
+//
+// because that is the shape it was written against. Those three calls are
+// synthesised, so no type check has seen them: whatever the container declared
+// is what they land on.
+//
+// Both containers below declare all five roles and neither can be called that
+// way. Each must be refused — costing a probe, changing no answer.
+
+class Swapped {
+    keys : i64[];
+    vals : i64[];
+    used : i64;
+
+    constructor() {
+        self.keys = malloc<i64>(8);
+        self.vals = malloc<i64>(8);
+        self.used = 0;
+    }
+
+    drop() {
+        free(self.keys);
+        free(self.vals);
+    }
+
+    @upsert("probe")
+    fn find(self, key : i64) : i64 {
+        let i : i64 = 0;
+        while (i < self.used) {
+            if (self.keys[i] == key) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    @upsert("slot_read")
+    fn at(self, slot : i64, fallback : i64) : i64 {
+        if (slot < 0) {
+            return fallback;
+        }
+        return self.vals[slot];
+    }
+
+    // The slot is the **second** parameter here, not the first. Both are `i64`,
+    // so nothing about the types says so — the body does: it indexes with
+    // `slot`. Emitting `(recv, slot, value)` against this would bind the two the
+    // wrong way round and write the value's worth of entries away.
+    @upsert("slot_write")
+    fn store(mut self, value : i64, slot : i64) : void {
+        self.vals[slot] = value;
+    }
+
+    @upsert("lookup")
+    fn read(self, key : i64, fallback : i64) : i64 {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                return self.vals[slot];
+            }
+            slot = slot + 1;
+        }
+        return fallback;
+    }
+
+    @upsert("insert")
+    fn write(mut self, key : i64, value : i64) : void {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                self.vals[slot] = value;
+                return;
+            }
+            slot = slot + 1;
+        }
+        self.keys[self.used] = key;
+        self.vals[self.used] = value;
+        self.used = self.used + 1;
+    }
+}
+
+class Narrow {
+    keys : i64[];
+    vals : i64[];
+    used : i64;
+
+    constructor() {
+        self.keys = malloc<i64>(8);
+        self.vals = malloc<i64>(8);
+        self.used = 0;
+    }
+
+    drop() {
+        free(self.keys);
+        free(self.vals);
+    }
+
+    @upsert("probe")
+    fn find(self, key : i64) : i64 {
+        let i : i64 = 0;
+        while (i < self.used) {
+            if (self.keys[i] == key) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    @upsert("slot_read")
+    fn at(self, slot : i64, fallback : i64) : i64 {
+        if (slot < 0) {
+            return fallback;
+        }
+        return self.vals[slot];
+    }
+
+    // Two parameters where the rewrite passes three. This one is not a wrong
+    // answer but a wrong *module*: the emitted call carries an argument the
+    // function has no parameter for, and the build ends in LLVM verification
+    // with no span to point at.
+    @upsert("slot_write")
+    fn store(mut self, slot : i64) : void {
+        self.vals[slot] = 0;
+    }
+
+    @upsert("lookup")
+    fn read(self, key : i64, fallback : i64) : i64 {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                return self.vals[slot];
+            }
+            slot = slot + 1;
+        }
+        return fallback;
+    }
+
+    @upsert("insert")
+    fn write(mut self, key : i64, value : i64) : void {
+        let slot : i64 = 0;
+        while (slot < self.used) {
+            if (self.keys[slot] == key) {
+                self.vals[slot] = value;
+                return;
+            }
+            slot = slot + 1;
+        }
+        self.keys[self.used] = key;
+        self.vals[self.used] = value;
+        self.used = self.used + 1;
+    }
+}
+
+fn main() : i32 {
+    // The keys come from an array so the pass sees a bare local: a `let k = 7;`
+    // is folded to its literal before this pass runs, and the pair would be
+    // refused for that reason instead of the one under test.
+    let ks : i64[3] = [7 as i64, 7 as i64, 7 as i64];
+
+    // Three increments on one key. Fused or not, the answer is 3 — the fused
+    // form with the arguments crossed writes elsewhere and leaves 1.
+    let sw : Swapped = new Swapped();
+    let i : i64 = 0;
+    while (i < 3) {
+        let key : i64 = ks[i];
+        let seen : i64 = sw.read(key, 0);
+        sw.write(key, seen + 1);
+        i = i + 1;
+    }
+    if (sw.read(7, 0) != 3) {
+        return 1;
+    }
+
+    // Same, on the container whose `slot_write` takes one argument too few.
+    // Reaching this line at all is half the assertion.
+    let nw : Narrow = new Narrow();
+    let j : i64 = 0;
+    while (j < 3) {
+        let key : i64 = ks[j];
+        let seen : i64 = nw.read(key, 0);
+        nw.write(key, seen + 1);
+        j = j + 1;
+    }
+    if (nw.read(7, 0) != 3) {
+        return 2;
+    }
+
+    return 0;
+}

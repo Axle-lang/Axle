@@ -341,6 +341,17 @@ fn test_upsert_update_reading_the_map_is_refused() {
 }
 
 #[test]
+fn test_upsert_update_calling_anything_is_refused() {
+    // The update value is computed with the slot already taken. This call names
+    // no container the pass can see — which is exactly the case the "does it
+    // mention the map" question cannot answer, because an alias reaches the
+    // probed container without naming it.
+    let elsewhere = call(MAP + 1, 0, HirType::I64, vec![]);
+    let stmts = vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, elsewhere)];
+    assert_eq!(fused(stmts).len(), 2);
+}
+
+#[test]
 fn test_upsert_effectful_default_is_refused() {
     // The default moves behind the probe, so a default that can notice when it
     // runs must not move.
@@ -423,4 +434,580 @@ fn test_upsert_inside_a_loop_body_is_fused() {
         panic!("the loop must survive its body being rewritten");
     };
     assert_eq!(w.body.stmts.len(), 4);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The pair's own shape. Each clause of `recognise::at` is a scenario, and each
+// must be shown to refuse on its own — a gate that never fires is a gate that
+// is not there.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Asserts the block came back untouched: same statement count, no probe.
+fn refused(stmts: Vec<HirStmt>) {
+    let n = stmts.len();
+    let out = fused(stmts);
+    assert_eq!(out.len(), n, "the block must be left exactly as it was");
+    assert!(
+        !out.iter().any(is_probe_decl),
+        "no probe may be emitted for a refused pair"
+    );
+}
+
+/// Asserts the pair fused: four statements, the last an `if` with both arms.
+fn accepted(stmts: Vec<HirStmt>) -> Vec<HirStmt> {
+    let out = fused(stmts);
+    assert!(
+        out.iter().any(is_probe_decl),
+        "an accepted pair must spend exactly one probe: {out:?}"
+    );
+    out
+}
+
+fn is_probe_decl(st: &HirStmt) -> bool {
+    matches!(called(st), Some((c, m)) if c == TypeId::new(MAP) && m == ops().locate)
+}
+
+/// The lookup must be a **declaration**. A bare `m.getOrDefault(k, 0);` binds
+/// nothing, so there is no value for the update to read and nothing to keep.
+#[test]
+fn test_upsert_a_lookup_that_binds_nothing_is_refused() {
+    let bare = HirStmt::new(
+        HirStmtKind::Expression(call(
+            MAP,
+            ops().lookup.0,
+            HirType::I64,
+            vec![
+                local_expr(0, HirType::Unit),
+                local_expr(1, HirType::String),
+                int(0),
+            ],
+        )),
+        sp(),
+    );
+    refused(vec![bare, update_stmt(0, 1, int(1))]);
+}
+
+/// A declaration with no initialiser at all.
+#[test]
+fn test_upsert_a_declaration_without_an_initialiser_is_refused() {
+    let empty = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: None,
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![empty, update_stmt(0, 1, incremented(2))]);
+}
+
+/// An initialiser that is not a call.
+#[test]
+fn test_upsert_a_declaration_initialised_by_a_literal_is_refused() {
+    let lit = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: Some(int(0)),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![lit, update_stmt(0, 1, incremented(2))]);
+}
+
+/// A method of the right class in the wrong slot: `slot_read` is not `lookup`,
+/// so the pair the rewrite would build is not the pair the source wrote.
+#[test]
+fn test_upsert_a_lookup_in_another_slot_is_refused() {
+    let wrong = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: Some(call(
+                MAP,
+                ops().value_at.0,
+                HirType::I64,
+                vec![
+                    local_expr(0, HirType::Unit),
+                    local_expr(1, HirType::String),
+                    int(0),
+                ],
+            )),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![wrong, update_stmt(0, 1, incremented(2))]);
+}
+
+/// A lookup with the wrong arity cannot be called as `(self, key, default)`.
+#[test]
+fn test_upsert_a_lookup_of_the_wrong_arity_is_refused() {
+    let two_args = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: Some(call(
+                MAP,
+                ops().lookup.0,
+                HirType::I64,
+                vec![local_expr(0, HirType::Unit), local_expr(1, HirType::String)],
+            )),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![two_args, update_stmt(0, 1, incremented(2))]);
+}
+
+/// The receiver must be a bare local: the rewrite emits it four times, and an
+/// expression would be re-evaluated each time.
+#[test]
+fn test_upsert_a_receiver_that_is_not_a_bare_local_is_refused() {
+    let init = call(
+        MAP,
+        ops().lookup.0,
+        HirType::I64,
+        vec![
+            expr(HirType::Unit, HirExprKind::SelfExpr),
+            local_expr(1, HirType::String),
+            int(0),
+        ],
+    );
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![decl, update_stmt(0, 1, incremented(2))]);
+}
+
+/// And the key, for the same reason — it is emitted twice.
+#[test]
+fn test_upsert_a_key_that_is_not_a_bare_local_is_refused() {
+    let init = call(
+        MAP,
+        ops().lookup.0,
+        HirType::I64,
+        vec![local_expr(0, HirType::Unit), int(7), int(0)],
+    );
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "c".into(),
+            ty: HirType::I64,
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![decl, update_stmt(0, 1, incremented(2))]);
+}
+
+/// Every scalar width is admitted, or the "scalars only" rule would be a rule
+/// about `i64` wearing a scalar's clothes.
+#[test]
+fn test_upsert_every_scalar_value_type_is_admitted() {
+    for ty in [
+        HirType::I8,
+        HirType::I16,
+        HirType::I32,
+        HirType::I64,
+        HirType::F32,
+        HirType::F64,
+        HirType::Bool,
+        HirType::Char,
+    ] {
+        let stmts = vec![
+            lookup_stmt_typed(2, 0, 1, int(0), ty.clone()),
+            update_stmt(0, 1, local_expr(2, ty.clone())),
+        ];
+        assert!(
+            fused(stmts).iter().any(is_probe_decl),
+            "`{ty:?}` is a scalar and must fuse"
+        );
+    }
+}
+
+/// A default that is a bare local moves past the probe safely.
+#[test]
+fn test_upsert_a_local_default_is_admitted() {
+    let stmts = vec![
+        lookup_stmt(2, 0, 1, local_expr(9, HirType::I64)),
+        update_stmt(0, 1, incremented(2)),
+    ];
+    accepted(stmts);
+}
+
+/// A cast default is transparent — `0` written where a `V` is expected arrives
+/// here as `0 as i64`, so refusing casts would refuse the idiom itself.
+#[test]
+fn test_upsert_a_cast_default_is_admitted() {
+    let cast = expr(
+        HirType::I64,
+        HirExprKind::Cast(axle_hir::HirCastExpr {
+            expr: Box::new(int(0)),
+            to: HirType::I64,
+            kind: axle_hir::CastKind::IntWidening,
+            narrowing_fit: Default::default(),
+            signedness: Default::default(),
+        }),
+    );
+    accepted(vec![
+        lookup_stmt(2, 0, 1, cast),
+        update_stmt(0, 1, incremented(2)),
+    ]);
+}
+
+/// A default that reads a field could notice being moved behind the probe.
+#[test]
+fn test_upsert_a_field_read_default_is_refused() {
+    let fld = expr(
+        HirType::I64,
+        HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(local_expr(0, HirType::Unit)),
+            index: 0,
+            origin: TypeId::new(MAP),
+            load_attrs: Default::default(),
+        }),
+    );
+    refused(vec![
+        lookup_stmt(2, 0, 1, fld),
+        update_stmt(0, 1, incremented(2)),
+    ]);
+}
+
+// ── the update statement ────────────────────────────────────────────────────
+
+/// The update must be an expression statement, not a declaration.
+#[test]
+fn test_upsert_an_update_bound_to_a_name_is_refused() {
+    let bound_update = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(8),
+            name: "ignored".into(),
+            ty: HirType::Unit,
+            init: Some(call(
+                MAP,
+                ops().update.0,
+                HirType::Unit,
+                vec![
+                    local_expr(0, HirType::Unit),
+                    local_expr(1, HirType::String),
+                    incremented(2),
+                ],
+            )),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    refused(vec![lookup_stmt(2, 0, 1, int(0)), bound_update]);
+}
+
+/// An insert of the wrong arity cannot be read as `(self, key, value)`.
+#[test]
+fn test_upsert_an_update_of_the_wrong_arity_is_refused() {
+    let two = HirStmt::new(
+        HirStmtKind::Expression(call(
+            MAP,
+            ops().update.0,
+            HirType::Unit,
+            vec![local_expr(0, HirType::Unit), local_expr(1, HirType::String)],
+        )),
+        sp(),
+    );
+    refused(vec![lookup_stmt(2, 0, 1, int(0)), two]);
+}
+
+/// A pair with no update at all before the block ends.
+#[test]
+fn test_upsert_a_lookup_with_no_update_is_left_alone() {
+    refused(vec![lookup_stmt(2, 0, 1, int(0))]);
+}
+
+/// An update expression that reads a **field** of the container is refused for
+/// the same reason a call is: the fused form evaluates it after the probe.
+#[test]
+fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
+    let fld = expr(
+        HirType::I64,
+        HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(local_expr(0, HirType::Unit)),
+            index: 0,
+            origin: TypeId::new(MAP),
+            load_attrs: Default::default(),
+        }),
+    );
+    refused(vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, fld)]);
+}
+
+/// A constant update — the value need not read the looked-up binding at all.
+#[test]
+fn test_upsert_an_update_that_ignores_the_looked_up_value_still_fuses() {
+    accepted(vec![
+        lookup_stmt(2, 0, 1, int(0)),
+        update_stmt(0, 1, int(42)),
+    ]);
+}
+
+// ── what may sit between ────────────────────────────────────────────────────
+
+/// Two inert statements, not one: the walk forward must not stop at the first.
+#[test]
+fn test_upsert_two_inert_statements_between_the_two_still_fuse() {
+    let mut stmts = counting_pair();
+    stmts.insert(1, inert_between());
+    stmts.insert(1, inert_between());
+    let out = accepted(stmts);
+    assert_eq!(
+        out.iter()
+            .filter(|st| matches!(st.kind, HirStmtKind::If(_)))
+            .count(),
+        3,
+        "both straddled `if`s must survive, plus the emitted hit/miss branch"
+    );
+}
+
+/// A straddled statement is re-emitted **between** the value binding and the
+/// branch — where it was, relative to the value it may read.
+#[test]
+fn test_upsert_a_straddled_statement_keeps_its_position() {
+    let mut stmts = counting_pair();
+    stmts.insert(1, inert_between());
+    let out = fused(stmts);
+    let probe = out.iter().position(is_probe_decl).expect("a probe");
+    let straddled = out
+        .iter()
+        .position(|st| matches!(st.kind, HirStmtKind::If(ref i) if i.else_arm.is_none()))
+        .expect("the straddled `if`");
+    let branch = out.len() - 1;
+    assert!(
+        probe < straddled && straddled < branch,
+        "the straddled statement must sit between the binding and the branch"
+    );
+}
+
+/// A `return` between the two is not inert: it leaves.
+#[test]
+fn test_upsert_a_return_between_the_two_is_refused() {
+    let mut stmts = counting_pair();
+    stmts.insert(1, HirStmt::new(HirStmtKind::Return(Some(int(0))), sp()));
+    refused(stmts);
+}
+
+/// A declaration between the two is inert as long as it computes.
+#[test]
+fn test_upsert_an_inert_declaration_between_the_two_still_fuses() {
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(20),
+            name: "t".into(),
+            ty: HirType::I64,
+            init: Some(int(3)),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, decl);
+    accepted(stmts);
+}
+
+/// A statement that writes the **key** between the two: the write would land
+/// under a key the probe never saw.
+#[test]
+fn test_upsert_a_statement_rebinding_the_key_is_refused() {
+    let rebind = expr(
+        HirType::Unit,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: axle_hir::HirLValue::Local(LocalId::new(1)),
+            value: Box::new(local_expr(9, HirType::String)),
+        }),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, HirStmt::new(HirStmtKind::Expression(rebind), sp()));
+    refused(stmts);
+}
+
+/// A statement that merely *reads* the map between the two is refused too — the
+/// inert rule is "mentions neither", not "mutates neither", because a read is
+/// indistinguishable from the receiver of a mutation this walk cannot see.
+#[test]
+fn test_upsert_a_statement_reading_the_map_between_the_two_is_refused() {
+    let read = HirStmt::new(HirStmtKind::Expression(local_expr(0, HirType::Unit)), sp());
+    let mut stmts = counting_pair();
+    stmts.insert(1, read);
+    refused(stmts);
+}
+
+/// An allocation between the two can rehash a container reached another way.
+#[test]
+fn test_upsert_an_allocation_between_the_two_is_refused() {
+    let alloc = HirStmt::new(
+        HirStmtKind::Expression(expr(
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![int(0)],
+            },
+        )),
+        sp(),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, alloc);
+    refused(stmts);
+}
+
+// ── several pairs in one block ──────────────────────────────────────────────
+
+/// Two independent pairs both fuse, and the second is found after the first was
+/// rewritten — the scan resumes past the update, not at the next statement.
+#[test]
+fn test_upsert_two_pairs_in_one_block_both_fuse() {
+    let mut stmts = counting_pair();
+    stmts.extend(vec![
+        lookup_stmt(12, 10, 11, int(0)),
+        update_stmt(10, 11, incremented(12)),
+    ]);
+    let out = fused(stmts);
+    assert_eq!(
+        out.iter().filter(|st| is_probe_decl(st)).count(),
+        2,
+        "both pairs must spend a probe: {out:?}"
+    );
+}
+
+/// A refused pair followed by a good one: the refusal must not swallow what
+/// comes after it.
+#[test]
+fn test_upsert_a_refusal_does_not_hide_the_next_pair() {
+    let mut stmts = vec![
+        lookup_stmt(2, 0, 1, int(0)),
+        update_stmt(0, 9, incremented(2)),
+    ];
+    stmts.extend(vec![
+        lookup_stmt(12, 10, 11, int(0)),
+        update_stmt(10, 11, incremented(12)),
+    ]);
+    let out = fused(stmts);
+    assert_eq!(
+        out.iter().filter(|st| is_probe_decl(st)).count(),
+        1,
+        "the second pair must still fuse: {out:?}"
+    );
+}
+
+/// An empty block is answered without a panic.
+#[test]
+fn test_upsert_an_empty_block_is_left_alone() {
+    assert!(fused(Vec::new()).is_empty());
+}
+
+// ── what the fused form is made of ──────────────────────────────────────────
+
+/// The probe takes exactly the receiver and the key — no default.
+#[test]
+fn test_upsert_the_probe_is_called_with_two_arguments() {
+    let out = accepted(counting_pair());
+    let probe = out.iter().find(|st| is_probe_decl(st)).expect("a probe");
+    let HirStmtKind::VariableDecl(d) = &probe.kind else {
+        panic!("the probe is bound to a name")
+    };
+    let Some(HirExprKind::Call(c)) = d.init.as_ref().map(|e| &e.kind) else {
+        panic!("the probe is a call")
+    };
+    assert_eq!(c.args.len(), 2, "probe(recv, key)");
+}
+
+/// The looked-up binding keeps its original `LocalId`, so every later read of
+/// it goes on working without this pass having to find them.
+#[test]
+fn test_upsert_the_bound_local_keeps_its_id() {
+    let out = accepted(counting_pair());
+    assert!(
+        out.iter().any(|st| matches!(
+            &st.kind,
+            HirStmtKind::VariableDecl(d) if d.local == LocalId::new(2)
+        )),
+        "the value binding must keep local#2: {out:?}"
+    );
+}
+
+/// The update value is bound once and read on both arms — evaluated once,
+/// whichever arm runs.
+#[test]
+fn test_upsert_the_updated_value_is_bound_once() {
+    let out = accepted(counting_pair());
+    let decls = out
+        .iter()
+        .filter(|st| matches!(&st.kind, HirStmtKind::VariableDecl(d) if d.name == "__upd"))
+        .count();
+    assert_eq!(decls, 1, "one binding for the updated value: {out:?}");
+}
+
+/// Every node the rewrite emits carries a fresh id: the receiver is cloned four
+/// times, and duplicate ids alias any later node-keyed table.
+#[test]
+fn test_upsert_every_emitted_node_has_a_distinct_id() {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    struct Ids(Vec<axle_hir::HirNodeId>);
+    impl HirVisit for Ids {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            self.0.push(e.id);
+            walk_hir_expr(self, e);
+        }
+    }
+    let out = accepted(counting_pair());
+    let mut ids = Ids(Vec::new());
+    for st in &out {
+        axle_hir::visitor::walk_hir_stmt(&mut ids, st);
+    }
+    let mut seen = ids.0.clone();
+    seen.sort_by_key(|i| i.0);
+    seen.dedup_by_key(|i| i.0);
+    assert_eq!(
+        seen.len(),
+        ids.0.len(),
+        "an emitted node id is reused: {:?}",
+        ids.0
+    );
+}
+
+/// The hit arm calls `slot_write`, the miss arm `insert` — and not the other
+/// way round, which would answer the same on a fresh key and corrupt on a
+/// present one.
+#[test]
+fn test_upsert_the_arms_are_not_swapped() {
+    let out = accepted(counting_pair());
+    let HirStmtKind::If(branch) = &out.last().expect("a branch").kind else {
+        panic!("the last statement is the branch")
+    };
+    let hit = called(&branch.then_block.stmts[0]).expect("a call in the hit arm");
+    assert_eq!(hit.1, ops().set_value_at, "the hit arm writes the slot");
+    let Some(HirElse::Block(b)) = &branch.else_arm else {
+        panic!("an else block")
+    };
+    let miss = called(&b.stmts[0]).expect("a call in the miss arm");
+    assert_eq!(miss.1, ops().update, "the miss arm inserts");
+}
+
+/// The emitted statements carry the spans of the two they replace, so a later
+/// diagnostic still points at what the user wrote.
+#[test]
+fn test_upsert_the_emitted_statements_keep_the_source_spans() {
+    let out = accepted(counting_pair());
+    assert!(
+        out.iter().all(|st| st.span == sp()),
+        "every emitted statement must carry a source span: {out:?}"
+    );
 }

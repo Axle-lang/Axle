@@ -9,6 +9,178 @@
 
 ---
 
+### 0.0.2. `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes 🔴
+
+La ligne portait, en toutes lettres : *« an un-run pass leaves every access on the
+length lowering already stamped … a redundant header load where a constant was
+available, **never a dropped guard** »*. C'est faux, et faux dans la direction
+dangereuse. Non exécutée, l'accès atteint codegen sans source de longueur
+utilisable et codegen n'émet **aucune** garde :
+
+```
+-O1  →  axle: index 0 out of bounds for length 0   (exit 1, correct)
+-O0  →  (rien)                                     (exit 0)
+```
+
+sur `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`,
+un sample dont le commentaire dit précisément qu'une longueur nulle n'a *aucun*
+index valide. L'IR le montre sans ambiguïté : 2 `axle_panic_oob` à `-O1`, zéro à
+`-O0`.
+
+**Trouvé** en marquant les analyses auto-documentées `optional` : le différentiel
+de comportement a rougi au premier passage avec deux samples, et la bissection
+(remettre `len_source` obligatoire) les a réparés tous les deux.
+
+**Corrigé** : la ligne est obligatoire et son commentaire dit maintenant
+l'inverse de ce qu'il disait. Aucun `AnalysesRun` bit ne la couvrait — c'est
+précisément ce qui rendait l'absence indétectable, et pourquoi « pas de bit » ne
+peut pas servir d'heuristique d'optionalité. Trois autres lignes sans bit sont
+obligatoires pour des raisons différentes : `buf_count`, `trait_box_synth`,
+`address_taken`.
+
+Le motif est celui que la doctrine du dépôt nomme : un commentaire qui certifie
+ce que personne n'a mesuré. Il a tenu tant que rien ne pouvait couper la passe.
+
+### 0.0.3. Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile 🔴
+
+`drop_insertion` décide si un local a besoin d'un `free` **à partir de la forme
+d'allocation**. Toute passe qui réécrit cette forme après lui met les deux en
+désaccord, et rien ne le recalcule : c'est le trou d'invalidation, nu.
+
+Reproduit en déplaçant `array_idioms` du pré-check vers l'après-check, sur
+`tests/samples/compile_pass/arrays/memset_inclusive_range.axle` (sortie 127) :
+
+```llvm
+%arr = alloca [10 x i32], align 4          ; alloc_routing → pile
+call void @llvm.memset...(ptr %arr, i8 0, i64 40, i1 false)
+call void @free(ptr %arr)                  ; drop_insertion → tas
+```
+
+Le memset est correct (40 octets, les 10 éléments). C'est le `free` sur une
+adresse de pile qui tue le programme.
+
+**Ce que ça révèle sur le modèle de tiers.** La position de ces passes est
+obligatoire alors que les passes elles-mêmes sont supprimables — deux questions
+que `PassTier` confondait. Les lignes du pré-check portent donc `Lower` (« peut
+précéder un vérificateur ») tout en restant `Optimise` dans le vocabulaire
+(`Transform::tier`), et `-O0` les coupe toutes. La divergence est documentée au
+`//!` de `transforms_schedule.rs` ; elle disparaît quand une passe pourra
+déclarer qu'elle invalide la décision de drop.
+
+**Correctif posé — détection, pas réparation.** `Inv` vaut désormais
+`hir_shared::facts::FactSet`, et le fait `SemaFact::DropPlan` porte précisément
+ce qui a ranci : « les nettoyages de fin de portée correspondent aux allocations
+pour lesquelles ils ont été choisis ». `drop_insertion` le publie via son
+`on_ran` ; les trois lignes qui déplacent le stockage d'un binding
+(`escape_promote`, `ctor_inline`, `array_idioms`) le déclarent détruit ; le
+driver applique. Le bit finit faux si l'une d'elles tourne après le producteur,
+et `assert_analyses_ran` le nomme.
+
+Vérifié en rejouant l'arrangement : `array_idioms` déplacé après les checks
+donne maintenant
+
+```
+the drop plan was invalidated after drop_insertion drew it and nothing
+recomputed it — a pass that rewrites where a binding's storage lives must
+run before the plan is drawn, not after
+```
+
+au lieu d'un `free` sur une adresse de pile. Le mécanisme ne **répare** pas : il
+efface le bit, personne ne relance la passe. Effacer avant le producteur ne coûte
+rien (il repose le bit), effacer après est le défaut — d'où le sens de la
+détection. Conséquence à connaître : la direction de conservativité s'inverse par
+rapport au `Changed` du kernel, sur-déclarer n'est plus gratuit mais devient un
+faux rapport. C'est écrit au `//!` de `hir_shared/facts.rs`.
+
+**`const_fold` est armé aussi.** Il peut figer un compte de `malloc`
+(`malloc<T>(2*4)` → `8`) ou une valeur de remplissage, ce qu'`alloc_routing` lit
+via `const_count` / `byte_replicable_fill_byte` pour choisir la tier — pile
+comprise, qui n'a *aucun* free. Même famille de danger, exposée par l'instance
+post-check qu'`inline_trivial` alimente.
+
+Il déclare donc `DropPlan`, sur un verdict étroit : `fold_program` répond
+`Changed::Yes` **uniquement** quand un pli a rendu constant le `count` ou la
+valeur d'une allocation (transition `None → Some` sur `as_int_literal`, relevée
+de part et d'autre du walk des enfants). Tout autre pli n'arme rien, et le
+déclarer aurait vidé le bit à chaque compilation — le faux rapport qui éteint un
+garde.
+
+Mesuré : sur les ~1350 samples du corpus, l'instance post-check ne gèle jamais un
+compte d'allocation. Le danger est réel en principe, absent en pratique
+aujourd'hui, et détecté le jour où il apparaît. Les trois verdicts sont épinglés
+(`test_folding_an_allocation_count_reports_changed`,
+`test_an_already_constant_count_reports_unchanged`,
+`test_folding_ordinary_arithmetic_reports_unchanged`) — sans le second, un
+tableau de taille fixe suffirait à vider le bit sur presque tout programme.
+
+Même famille que §0.0.4 : une passe obligatoire lit ce qu'une passe optionnelle
+a produit. Les deux ont été trouvées par le même garde,
+`opt_floor_equivalence`.
+
+### 0.0.4. `drop_insertion` n'émet rien pour un local de classe resté sur le tas 🔴
+
+Un `let g : Guard = new Guard(...)` dont l'allocation **n'a pas** été promue sur
+la pile ne reçoit ni son appel de destructeur ni son `free` : le `drop()` de
+l'utilisateur ne tire jamais, en silence, et l'objet fuit. Le diff HIR fait deux
+lignes, sur `tests/samples/compile_pass/memory/drop_user_destructor.axle` :
+
+```
+avec escape_promote     let g = stack Guard(...)  +  stack_dtor[class#19](local#2)
+sans escape_promote     let g = new Guard(...)    +  (rien)
+```
+
+Le sample sort `1` (« missing drop ») au lieu de `0`. Dix samples frères
+(refcount / teardown de `ArrayList` / `HashMap` / `HashSet` partagés,
+`base_dtor_runs_for_subclass`, l'unwind `l3d_unwind_cleanup_releases_owned_local`)
+échouent de la même façon.
+
+**Invisible jusqu'ici** parce que `escape::promote_stack_allocations` tourne
+toujours et promeut ce cas : le chemin tas n'était atteignable que par l'outillage
+interne (`disabled_transforms`, exposé au seul `axle_mcp`). Le nouveau plancher
+`-O0` l'aurait rendu atteignable en ligne de commande.
+
+**Une moitié corrigée : la dépendance est explicite.** `drop_insertion` lisait la
+*forme* du nœud (`is_async` était la seule cause connue de non-couverture).
+Il lit maintenant la propriété — `Walker::escape_unproven`, calculé depuis
+`analyses_run.escape_promotion` que la ligne d'`escape_promote` publie par son
+`on_ran`. Deux tests unitaires épinglent les deux lectures ; ni l'une ni l'autre
+seule ne distingue « lit le fait » de « enregistre toujours ».
+
+**L'autre moitié ne se corrige pas ainsi — mesuré.** Enregistrer un nettoyage pour
+tout `HeapAlloc` survivant quand la promotion n'a pas tourné double-free **onze**
+samples : `spawn_nested_class_field`, les trois `arena_*`, les alias
+inter-itération (`for_of_outer_local_alias_cross_iteration`),
+`arraylist_class_elements_distinct`, `stack_dtor_realias_no_double_free`,
+`promote_object_into_spawn_stays_heap`. Ce sont des allocations qui s'échappent
+réellement, par des chemins que les skips `moved_out` / `explicit_freed` ne
+couvrent pas.
+
+Donc **aucune des deux lectures n'est disponible** : l'absence de promotion ne
+veut dire ni « échappée » (fuite, §0.0.4) ni « non échappée » (double-free, les
+onze). La raison est que le fait n'est pas sur le programme — la marche d'escape
+le calcule et le promoteur le consomme.
+
+**Le correctif réel** est de scinder la passe : une **analyse obligatoire** qui
+estampille quelles allocations s'échappent, et une **promotion optionnelle** qui
+réécrit les autres. `drop_insertion` lit alors l'estampille au lieu de la forme
+du nœud, et `escape_promote` devient honnêtement `Optimise`. C'est un refactor de
+`hir_passes::escape` (collector / promoter / arena), pas une retouche.
+
+**Le chemin outillage est fermé.** Tant que les deux lectures sont fausses, la
+configuration sans promotion n'est pas une configuration : `Transform::is_mandatory`
+(dérivé de `tier()`) la fait refuser aux deux frontières qui acceptent un « tourne
+sans X » — `TransformsToggle::try_disable` côté typé, `axle_matrix` côté texte —
+et `drop_insertion::run` refuse un programme qui l'atteindrait quand même, plutôt
+que de choisir en silence l'un des deux torts. `assert_analyses_ran` tient le bit
+en conséquence. Le refus est prouvé rouge sans le garde
+(`transform_independence::test_disabling_a_mandatory_transform_is_refused`).
+
+En attendant, `EscapePromote` et `CtorInline` restent `Lower` avec ce raisonnement
+écrit au verdict. Le garde qui a tout mesuré :
+`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` — 950 samples
+compilés et exécutés aux deux niveaux. Reclasser sans scinder rougit ce test dans
+les deux sens : treize samples si le chemin tas fuit, onze s'il double-free.
+
 ### 0.0.5. `println` d'un `string | null` imprime le pointeur 🟡
 
 `Console::println(l.get(0))` sur un `ArrayList<string>` — donc sur un

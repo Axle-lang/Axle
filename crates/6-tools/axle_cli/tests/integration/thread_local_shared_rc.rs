@@ -10,7 +10,7 @@
 //! another thread, so it must stay on the atomic path. A regression here
 //! (the analysis stops promoting, or wrongly promotes an escaping class)
 //! is silent at the source level — both samples still compile and run —
-//! so this guards the emitted IR shape directly, sharing the O0-vs-O3
+//! so this guards the emitted IR shape directly, sharing the O1-vs-O3
 //! [`super::support::emit_ir`] engine with `native_ir_inline`.
 //!
 //! The strong-count GEP offset is `-16` (`SHARED_HEADER_SIZE`); the
@@ -50,12 +50,12 @@ fn has_strong_count_atomicrmw(ir: &str) -> bool {
 }
 
 /// `Node` never crosses a `spawn`: every strong-count inc/dec must be a
-/// plain `load`/`add`-or-`sub`/`store`, at both `O0` (no LLVM-level
+/// plain `load`/`add`-or-`sub`/`store`, at both `O1` (no LLVM-level
 /// inlining folds anything in) and `O3`.
 #[test]
 fn test_thread_local_class_strong_count_never_atomic() {
     let sample = workspace_root().join(NO_SPAWN_SAMPLE);
-    for opt in [OptLevel::O0, OptLevel::O3] {
+    for opt in [OptLevel::O1, OptLevel::O3] {
         let ir = emit_ir(&sample, opt).expect("emit IR");
         assert!(
             !has_strong_count_atomicrmw(&ir),
@@ -66,11 +66,11 @@ fn test_thread_local_class_strong_count_never_atomic() {
 }
 
 /// `Node` is handed to another thread via `spawn`: the strong count must
-/// stay on the atomic path at both `O0` and `O3`.
+/// stay on the atomic path at both `O1` and `O3`.
 #[test]
 fn test_spawn_escaping_class_strong_count_stays_atomic() {
     let sample = workspace_root().join(SPAWN_SAMPLE);
-    for opt in [OptLevel::O0, OptLevel::O3] {
+    for opt in [OptLevel::O1, OptLevel::O3] {
         let ir = emit_ir(&sample, opt).expect("emit IR");
         assert!(
             has_strong_count_atomicrmw(&ir),

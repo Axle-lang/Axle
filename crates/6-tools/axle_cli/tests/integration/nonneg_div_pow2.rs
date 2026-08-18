@@ -40,18 +40,18 @@ const CONTROL_SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_pow
 #[test]
 fn nonneg_div_pow2_lowers_to_bare_shift_and_mask() {
     let sample = workspace_root().join(NONNEG_SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     assert!(
-        o0.contains("lshr"),
-        "a proven-non-negative dividend divided by 16 must emit `lshr`:\n{o0}"
+        o1.contains("lshr"),
+        "a proven-non-negative dividend divided by 16 must emit `lshr`:\n{o1}"
     );
     assert!(
-        o0.contains("= and i"),
-        "a proven-non-negative dividend modded by 16 must emit a bare `and` mask:\n{o0}"
+        o1.contains("= and i"),
+        "a proven-non-negative dividend modded by 16 must emit a bare `and` mask:\n{o1}"
     );
     assert!(
-        !o0.contains("ashr"),
-        "a proven-non-negative dividend must never need the signed sign-correction `ashr`:\n{o0}"
+        !o1.contains("ashr"),
+        "a proven-non-negative dividend must never need the signed sign-correction `ashr`:\n{o1}"
     );
 }
 
@@ -63,10 +63,10 @@ fn nonneg_div_pow2_lowers_to_bare_shift_and_mask() {
 #[test]
 fn nonneg_div_pow2_control_keeps_signed_bias() {
     let sample = workspace_root().join(CONTROL_SAMPLE);
-    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     assert!(
-        o0.contains("ashr"),
+        o1.contains("ashr"),
         "an unproven (parameter) dividend divided/modded by 16 must keep the signed \
-         sign-correcting `ashr` bias:\n{o0}"
+         sign-correcting `ashr` bias:\n{o1}"
     );
 }

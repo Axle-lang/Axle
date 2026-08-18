@@ -42,7 +42,7 @@ const BOUND_FROM_A_FLOOR_OF_16: &str = r#"!"branch_weights", i32 58, i32 1"#;
 /// by that bound, not by the unclassified default.
 #[test]
 fn mul_induction_bounds_a_doubling_loop_behind_a_positivity_floor() {
-    let ir = emit_ir(&workspace_root().join(BOUNDED), OptLevel::O0).expect("O0 emit bounded grow");
+    let ir = emit_ir(&workspace_root().join(BOUNDED), OptLevel::O1).expect("O1 emit bounded grow");
 
     assert!(
         ir.contains(BOUND_FROM_A_FLOOR_OF_16),
@@ -57,7 +57,7 @@ fn mul_induction_bounds_a_doubling_loop_behind_a_positivity_floor() {
 #[test]
 fn mul_induction_leaves_a_doubling_loop_without_positivity_unclassified() {
     let ir =
-        emit_ir(&workspace_root().join(UNPROVEN), OptLevel::O0).expect("O0 emit unproven grow");
+        emit_ir(&workspace_root().join(UNPROVEN), OptLevel::O1).expect("O1 emit unproven grow");
 
     assert!(
         ir.contains(UNCLASSIFIED),

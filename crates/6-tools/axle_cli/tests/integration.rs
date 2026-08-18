@@ -61,6 +61,9 @@ mod parallel;
 #[path = "integration/samples.rs"]
 mod samples;
 
+#[path = "integration/opt_floor_equivalence.rs"]
+mod opt_floor_equivalence;
+
 #[path = "integration/stdlib_uses.rs"]
 mod stdlib_uses;
 

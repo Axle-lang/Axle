@@ -61,6 +61,8 @@
 //! decides".
 
 use axle_common::OwnershipKind;
+use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{HirProgram, HirType, HirTypeDef, ParamAbiAttrs, TypeId};
 use std::collections::HashSet;
 
@@ -77,6 +79,8 @@ pub(crate) fn run(program: &mut HirProgram) {
             .iter()
             .filter(|p| param_carries_pointer(&p.ty, &class_ptr_ids, &handle_ids))
             .count();
+        let fid = f.id;
+        let fname = f.name.clone();
         for p in f.params.iter_mut() {
             let annotated = p.abi_attrs.noalias;
             // The structural rule needs BOTH: the parameter is the lone
@@ -86,9 +90,81 @@ pub(crate) fn run(program: &mut HirProgram) {
             // is still reachable through a global / another live reference, so
             // "lone parameter" alone does not make it non-aliasing.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
+            noalias_verdict(
+                &fname,
+                fid,
+                p,
+                annotated,
+                structural,
+                pointer_params,
+                &class_ptr_ids,
+                &handle_ids,
+            );
             p.abi_attrs = derive(&p.ty, annotated || structural);
         }
     }
+}
+
+/// File one parameter's `noalias` verdict.
+///
+/// Only **pointer** parameters are filed: a by-value scalar has no pointee for
+/// the attribute to be about, so posing the question of it would bury the
+/// answer for the parameters that did ask.
+#[allow(clippy::too_many_arguments)]
+fn noalias_verdict(
+    fname: &str,
+    fid: axle_hir::FunctionId,
+    p: &axle_hir::HirParameter,
+    annotated: bool,
+    structural: bool,
+    pointer_params: usize,
+    class_ptr_ids: &std::collections::HashSet<TypeId>,
+    handle_ids: &std::collections::HashSet<TypeId>,
+) {
+    if !recording() || !param_carries_pointer(&p.ty, class_ptr_ids, handle_ids) {
+        return;
+    }
+    // The premises in the order they are *needed*, so the answer names the
+    // first thing that would have to change. Ownership before neighbourhood:
+    // a borrowed pointer would not be announced even as its function's only
+    // one, and telling its author to remove a sibling is advice that would not
+    // help. Ordering it the other way makes `SiblingPointerParameter` the
+    // answer for every receiver of every two-pointer method, which is both
+    // wrong and the bulk of the report.
+    let unique_owner = param_is_unique_owner(&p.ty, p.ownership);
+    let (outcome, detail) = if annotated {
+        (
+            Outcome::Applied(Reason::LonePointerUniqueOwner),
+            "declared `@noalias` at the source".to_string(),
+        )
+    } else if !unique_owner {
+        (
+            Outcome::Declined(Blocker::AliasablePointee),
+            "not an `own` pointer, so the caller may still reach what it points at".to_string(),
+        )
+    } else if pointer_params > 1 {
+        (
+            Outcome::Declined(Blocker::SiblingPointerParameter),
+            format!(
+                "owns what it reaches, but {pointer_params} pointer parameters could name the same memory"
+            ),
+        )
+    } else {
+        debug_assert!(structural, "a lone unique owner is the structural grant");
+        (
+            Outcome::Applied(Reason::LonePointerUniqueOwner),
+            "the function's only pointer, and a unique owner of what it reaches".to_string(),
+        )
+    };
+    let (fname, pname) = (fname.to_string(), p.name.clone());
+    record(move || Decision {
+        pass: "param_abi_attrs",
+        function: Some(fid),
+        node: None,
+        subject: Subject::ParameterAbi,
+        outcome,
+        detail: format!("`{fname}` parameter `{pname}`: {detail}"),
+    });
 }
 
 /// The set of `User(id)` type ids that lower to an LLVM **pointer** at
@@ -571,5 +647,160 @@ mod tests {
             .iter()
             .map(|p| p.abi_attrs)
             .collect()
+    }
+
+    // ── what a reader is told ───────────────────────────────────────────────
+    //
+    // `Subject::ParameterAbi` shipped with no producer: asking why a pointer
+    // parameter carried no `noalias` returned nothing, which is what a query
+    // with nothing to report also returns.
+
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+
+    /// Stamp one function under a recorder, and hand back the parameter-ABI
+    /// verdicts it filed.
+    fn journal(params: Vec<axle_hir::HirParameter>) -> Vec<Decision> {
+        let mut program = HirProgram::default();
+        program.functions.push(axle_hir::HirFunction {
+            name: "f".into(),
+            params,
+            ..Default::default()
+        });
+        let r = recorder().expect("a fresh thread is not recording");
+        run(&mut program);
+        r.take()
+            .into_iter()
+            .filter(|d| d.subject == Subject::ParameterAbi)
+            .collect()
+    }
+
+    fn value_param(id: u32) -> axle_hir::HirParameter {
+        axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(id),
+            ty: HirType::I32,
+            ..Default::default()
+        }
+    }
+
+    /// A lone owned pointer is announced, and the answer says under which rule.
+    #[test]
+    fn test_journal_records_a_granted_noalias() {
+        let log = journal(vec![own_ptr_param(0)]);
+        assert_eq!(log.len(), 1, "one verdict per pointer parameter");
+        assert!(log[0].outcome.applied());
+    }
+
+    /// Two pointers: the refusal names the sibling, which is the fact the
+    /// reader would have to change.
+    #[test]
+    fn test_journal_names_the_sibling_pointer() {
+        let log = journal(vec![own_ptr_param(0), own_ptr_param(1)]);
+        assert_eq!(log.len(), 2, "both pointer parameters are answered");
+        for d in &log {
+            assert_eq!(
+                d.outcome,
+                Outcome::Declined(Blocker::SiblingPointerParameter)
+            );
+            assert!(d.detail.contains('2'), "the count must be named: {d:?}");
+        }
+    }
+
+    /// A lone *aliasable* pointer reads as its own refusal, not as the sibling
+    /// one — a shared handle is reachable elsewhere however few parameters
+    /// there are, and the two are fixed by different changes.
+    #[test]
+    fn test_journal_distinguishes_an_aliasable_pointee() {
+        let shared = axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            ty: HirType::HeapShared(Box::new(HirType::I32)),
+            ..Default::default()
+        };
+        let log = journal(vec![shared]);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].outcome, Outcome::Declined(Blocker::AliasablePointee));
+    }
+
+    /// A source annotation is a different rule from the structural one, and the
+    /// answer says so rather than reporting a bare "granted".
+    #[test]
+    fn test_journal_records_an_annotated_noalias() {
+        let mut a = own_ptr_param(0);
+        a.abi_attrs.noalias = true;
+        let log = journal(vec![a, own_ptr_param(1)]);
+        let annotated = log
+            .iter()
+            .find(|d| d.outcome.applied())
+            .expect("the annotated parameter is granted");
+        assert!(
+            annotated.detail.contains("@noalias"),
+            "the source annotation must be named: {annotated:?}"
+        );
+    }
+
+    /// **A by-value scalar files nothing.** It has no pointee for the attribute
+    /// to be about, so posing the question of it would bury the parameters that
+    /// did ask.
+    #[test]
+    fn test_journal_is_silent_about_a_value_parameter() {
+        assert!(journal(vec![value_param(0)]).is_empty());
+    }
+
+    /// The parameter and its function are both named, because a report of
+    /// hundreds of verdicts is only useful if each one says where it is.
+    #[test]
+    fn test_journal_names_the_function_and_the_parameter() {
+        let mut p = own_ptr_param(0);
+        p.name = "buf".into();
+        let log = journal(vec![p]);
+        assert!(log[0].detail.contains("`f`"), "got {:?}", log[0].detail);
+        assert!(log[0].detail.contains("`buf`"), "got {:?}", log[0].detail);
+    }
+
+    /// **Ownership is asked before neighbourhood.** A borrowed pointer beside
+    /// another pointer is refused for being borrowed, not for the sibling:
+    /// removing the sibling would not grant it, so naming the sibling would be
+    /// advice that does not help. This is every method receiver in every
+    /// two-pointer method, so getting it the wrong way round is also most of
+    /// the report.
+    #[test]
+    fn test_journal_asks_about_ownership_before_the_sibling() {
+        let borrowed = axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            ownership: axle_common::OwnershipKind::Borrowed,
+            ..Default::default()
+        };
+        let log = journal(vec![borrowed, own_ptr_param(1)]);
+        assert_eq!(log.len(), 2);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::AliasablePointee),
+            "the borrowed one is refused for being borrowed"
+        );
+        assert_eq!(
+            log[1].outcome,
+            Outcome::Declined(Blocker::SiblingPointerParameter),
+            "the owned one is refused for the sibling, which is the only thing left"
+        );
+    }
+
+    /// And the sibling refusal says the parameter would otherwise qualify —
+    /// that is what makes it worth reading rather than a restatement of the
+    /// signature.
+    #[test]
+    fn test_journal_sibling_refusal_says_the_parameter_would_qualify() {
+        let log = journal(vec![own_ptr_param(0), own_ptr_param(1)]);
+        assert!(
+            log[0].detail.contains("owns what it reaches"),
+            "got {:?}",
+            log[0].detail
+        );
+    }
+
+    /// Nothing is built when no one is recording.
+    #[test]
+    fn test_journal_costs_nothing_when_not_recording() {
+        assert!(!axle_hir::decision::recording());
+        let _ = stamp_one_function(vec![own_ptr_param(0)]);
     }
 }

@@ -96,9 +96,17 @@ pub(crate) enum Commands {
         #[arg(long)]
         optimize: bool,
 
-        /// IR optimization level (0 = off, 3 = aggressive).
-        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
-        opt_level: u8,
+        /// Optimisation level. `0` runs no optimisation at all — neither the
+        /// HIR transforms nor the LLVM pipeline — and is the level to compile at
+        /// when the question is whether an optimisation is responsible for
+        /// something. `1` (the default) runs every HIR transform with no LLVM
+        /// pipeline behind it; `2` and `3` add LLVM's own.
+        ///
+        /// `Option` rather than a default value: `--optimize` fills it in only
+        /// when the user named no level, so an explicit `-O 1` beside the legacy
+        /// flag still means 1.
+        #[arg(short = 'O', value_name = "LEVEL")]
+        opt_level: Option<u8>,
 
         /// What artefact to produce.
         #[arg(long, value_enum, default_value_t = CliEmitKind::Binary)]
@@ -161,8 +169,12 @@ pub(crate) enum Commands {
         /// current directory as a project.
         input: Option<PathBuf>,
 
-        /// IR optimization level (0 = off, 3 = aggressive).
-        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
+        /// Optimisation level. `0` runs no optimisation at all — neither the
+        /// HIR transforms nor the LLVM pipeline — and is the level to compile at
+        /// when the question is whether an optimisation is responsible for
+        /// something. `1` (the default) runs every HIR transform with no LLVM
+        /// pipeline behind it; `2` and `3` add LLVM's own.
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 1)]
         opt_level: u8,
 
         /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
@@ -210,8 +222,8 @@ pub(crate) enum Commands {
         /// Input source file (.axle)
         input: PathBuf,
 
-        /// IR optimization level (0 = off, 3 = aggressive). Omit to
-        /// sweep the full O0..O3 range in a single invocation.
+        /// Optimisation level (see `build -O`). Omit to sweep the full O0..O3
+        /// range in a single invocation.
         #[arg(short = 'O', value_name = "LEVEL")]
         opt_level: Option<u8>,
 

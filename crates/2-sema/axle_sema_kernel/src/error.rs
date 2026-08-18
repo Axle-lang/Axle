@@ -80,6 +80,23 @@ pub enum KernelError {
         /// The label that had to come later and did not.
         ran: &'static str,
     },
+    /// A verifier runs downstream of an optional pass, so what it reports
+    /// depends on which configuration produced the unit it read.
+    ScheduleOptimiseBeforeVerify {
+        /// The verifier that would read a rewritten unit.
+        verify: &'static str,
+        /// The earliest optional pass that runs before it.
+        optimise: &'static str,
+    },
+    /// A mandatory pass declares a `requires` on an optional one. Disabling the
+    /// optional pass would then remove a fact something needed, rather than an
+    /// optimisation — so it was never optional.
+    ScheduleRequiresOptionalPass {
+        /// The mandatory pass with the dependency.
+        pass: &'static str,
+        /// The optional label it names.
+        optional: &'static str,
+    },
     /// A parameter fell outside the domain where the relation an engine
     /// asserts actually holds (`k < 1` for an affine scaling, a negative
     /// constant offset, …). Refused rather than applied, because outside that
@@ -159,6 +176,16 @@ impl fmt::Display for KernelError {
                 "pass `{pass}` {} `{ran}`",
                 msg::SCHEDULE_FORBIDDEN_PREDECESSOR
             ),
+            KernelError::ScheduleOptimiseBeforeVerify { verify, optimise } => write!(
+                f,
+                "verifier `{verify}` {} `{optimise}`",
+                msg::SCHEDULE_OPTIMISE_BEFORE_VERIFY
+            ),
+            KernelError::ScheduleRequiresOptionalPass { pass, optional } => write!(
+                f,
+                "mandatory pass `{pass}` {} `{optional}`",
+                msg::SCHEDULE_REQUIRES_OPTIONAL_PASS
+            ),
             KernelError::OutOfDomain { what, got } => {
                 write!(f, "{what} {} (got {got})", msg::OUT_OF_DOMAIN)
             }
@@ -217,6 +244,12 @@ impl From<OrderError> for KernelError {
             OrderError::ForbiddenPredecessor { pass, ran } => {
                 KernelError::ScheduleForbiddenPredecessor { pass, ran }
             }
+            OrderError::OptimiseBeforeVerify { verify, optimise } => {
+                KernelError::ScheduleOptimiseBeforeVerify { verify, optimise }
+            }
+            OrderError::RequiresOptionalPass { pass, optional } => {
+                KernelError::ScheduleRequiresOptionalPass { pass, optional }
+            }
         }
     }
 }
@@ -244,6 +277,10 @@ pub mod msg {
     pub const SCHEDULE_DUPLICATE_LABEL: &str = "is declared more than once";
     /// A schedule's negative precondition is broken.
     pub const SCHEDULE_FORBIDDEN_PREDECESSOR: &str = "must run before the already-run pass";
+    /// A verifier reads a unit an optional pass already rewrote.
+    pub const SCHEDULE_OPTIMISE_BEFORE_VERIFY: &str = "reads a unit already rewritten by";
+    /// Mandatory work depends on optional work.
+    pub const SCHEDULE_REQUIRES_OPTIONAL_PASS: &str = "requires the optional pass";
     /// A parameter left the domain the relation holds on.
     pub const OUT_OF_DOMAIN: &str = "is outside the range this relation holds on";
     /// A constraint state denotes nothing.
@@ -458,6 +495,30 @@ mod tests {
             KernelError::ScheduleForbiddenPredecessor {
                 pass: "stamp",
                 ran: "rewrite"
+            }
+        );
+        let early: KernelError = OrderError::OptimiseBeforeVerify {
+            verify: "check",
+            optimise: "fold",
+        }
+        .into();
+        assert_eq!(
+            early,
+            KernelError::ScheduleOptimiseBeforeVerify {
+                verify: "check",
+                optimise: "fold"
+            }
+        );
+        let optional: KernelError = OrderError::RequiresOptionalPass {
+            pass: "drop_insertion",
+            optional: "fold",
+        }
+        .into();
+        assert_eq!(
+            optional,
+            KernelError::ScheduleRequiresOptionalPass {
+                pass: "drop_insertion",
+                optional: "fold"
             }
         );
     }

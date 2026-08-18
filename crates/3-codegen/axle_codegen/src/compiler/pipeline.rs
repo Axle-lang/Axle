@@ -19,9 +19,10 @@ use std::rc::Rc;
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
     /// per-fn `target-cpu` / `target-features` attrs sourced from the
-    /// host — only at `-O ≥ 1` AND when the effective target is the
-    /// host (`host_tuned_cpu_attrs`). `-O0` and cross-compile targets
-    /// keep the attrs empty (generic CPU) for portable codegen.
+    /// host — only where an LLVM pass pipeline runs (`-O ≥ 2`) AND the
+    /// effective target is the host (`host_tuned_cpu_attrs`). Below that, and
+    /// for a cross-compile target, the attrs stay empty (generic CPU) for
+    /// portable codegen.
     pub(crate) fn compile_module<'ctx>(
         &self,
         hir: &axle_hir::HirProgram,
@@ -115,12 +116,13 @@ impl Compiler {
             internalize_post_link(&module);
             // Drop the pre-monomorphised stdlib / runtime bodies the user
             // never reaches now — before the (later) `default<O…>` pipeline —
-            // at every level. At `-O ≥ 1` this is a compile-time win: the
-            // expensive inlining / vectorisation / LICM passes never process
-            // the ~400 KB of dead stdlib (the pipeline's own end-of-run
-            // `globaldce` would drop it only *after* paying to optimise it).
-            // At `-O0` the pipeline is skipped, so this is the sole
-            // `globaldce` keeping that stdlib out of object emit. Output is
+            // at every level. Where the LLVM pipeline runs (`-O ≥ 2`) this is
+            // a compile-time win: the expensive inlining / vectorisation / LICM
+            // passes never process the ~400 KB of dead stdlib (the pipeline's
+            // own end-of-run `globaldce` would drop it only *after* paying to
+            // optimise it). Below that the pipeline is skipped entirely, so
+            // this is the sole `globaldce` keeping that stdlib out of object
+            // emit. Output is
             // unchanged either way — only the wasted pass work is removed.
             // `globaldce` is target-independent, so a generic machine suffices.
             self.strip_dead_globals(&module)?;

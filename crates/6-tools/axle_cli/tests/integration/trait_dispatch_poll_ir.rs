@@ -13,7 +13,7 @@
 //! `unresolvable`, which is what keeps the *callers* poll-free; codegen then
 //! gates the merge-block poll on the same set.
 //!
-//! Read on the **raw** module. The `-O0` pipeline's `always-inline` folds a
+//! Read on the **raw** module. The `-O1` pipeline's `always-inline` folds a
 //! statically-typed receiver's dispatch away entirely, so the optimised dump
 //! shows no `switch` to have elided a poll after — the guard would pass over
 //! any emission at all.
@@ -27,7 +27,7 @@ const THROWING: &str =
 
 /// `(dispatch sites, unwind polls)` in the raw module.
 fn dispatch_and_polls(sample: &str) -> (usize, usize) {
-    let ir = emit_ir_raw(&workspace_root().join(sample), OptLevel::O0)
+    let ir = emit_ir_raw(&workspace_root().join(sample), OptLevel::O1)
         .unwrap_or_else(|e| panic!("raw emit {sample}: {e}"));
     (
         ir.matches("trait.merge").count(),

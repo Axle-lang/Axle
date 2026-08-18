@@ -100,6 +100,20 @@ pub struct AnalyzeOptions<'a> {
     /// [`Transform::from_label`] first.
     pub disabled_transforms: &'a [Transform],
 
+    /// Whether the **optional** passes run at all — transforms and analyses
+    /// alike.
+    ///
+    /// `false` is the floor (`-O0`): sema does the work the program's
+    /// correctness depends on and stops. It is what makes "is one of my
+    /// optimisations doing this" an answerable question, and it is answerable
+    /// only if it covers *every* optional pass — a floor that still ran the
+    /// bounds-elision analyses could not bisect a bug one of them caused.
+    ///
+    /// Distinct from [`Self::disabled_transforms`], which names *individual*
+    /// passes to drop for attribution. This is the level; that is the bisection
+    /// tool. Defaults to `true`, so a caller that never asked keeps the full set.
+    pub run_optional_passes: bool,
+
     /// `true` to require a top-level `fn main(): i32 | void`. The
     /// CLI/codegen path keeps this on so missing-entry-point errors
     /// surface as E0001 instead of late linker failures. LSP /
@@ -134,6 +148,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             strict_error_model: false,
             profiler: None,
             disabled_transforms: &[],
+            run_optional_passes: true,
         }
     }
 }
@@ -150,6 +165,18 @@ impl<'a> AnalyzeOptions<'a> {
     /// [`AnalyzeOptions::disabled_transforms`].
     pub fn with_disabled_transforms(mut self, transforms: &'a [Transform]) -> Self {
         self.disabled_transforms = transforms;
+        self
+    }
+
+    /// Whether the optional passes run at all — the floor switch.
+    ///
+    /// `false` is `-O0`: sema does the work the program's correctness depends on
+    /// and nothing else. Callers that hold an
+    /// [`OptLevel`](axle_codegen::OptLevel) pass its
+    /// `enables_hir_transforms()`; the default is `true`, so every caller that
+    /// never asked keeps the full set.
+    pub fn with_optional_passes(mut self, enabled: bool) -> Self {
+        self.run_optional_passes = enabled;
         self
     }
 
@@ -247,6 +274,7 @@ fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.inline_trivial = opts.inline_trivial;
     ctx.disabled_transforms = opts.disabled_transforms.to_vec();
+    ctx.run_optional_passes = opts.run_optional_passes;
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
     ctx.strict_error_model = opts.strict_error_model;

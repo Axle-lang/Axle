@@ -112,7 +112,12 @@ impl Compiler {
             module_name: module_name.into(),
             target: None,
             stdlib_meta: None,
-            opt_level: OptLevel::O0,
+            // The enum's own default rather than a second opinion here. The two
+            // levels below `-O2` are indistinguishable to codegen — same
+            // pipeline spec, same machine tier, no IR passes — so this names
+            // the ladder's default instead of pinning a level that only differs
+            // in what sema did upstream.
+            opt_level: OptLevel::default(),
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
             native_ir: axle_codegen_kernel::NativeIrRegistry::new(),
@@ -224,8 +229,9 @@ impl Compiler {
         self
     }
 
-    /// Set the IR optimization level. Default `O0` keeps the
-    /// pre-pass-pipeline behaviour byte-for-byte.
+    /// Set the IR optimization level. The default is `O1`: every HIR
+    /// transform, and the canonicalisation set rather than an LLVM pipeline.
+    /// `O2` is the first level that runs `default<O…>`.
     pub fn with_opt_level(mut self, level: OptLevel) -> Self {
         self.opt_level = level;
         self

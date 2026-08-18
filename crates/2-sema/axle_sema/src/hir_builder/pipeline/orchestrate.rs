@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 
 use crate::hir_builder::{synth_dtor, LowerCtx};
-use crate::hir_passes::pipeline::PipelineConfig;
+use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
+use crate::hir_shared::schedule_report::report_mandatory_transform;
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
@@ -97,18 +98,30 @@ impl<'a> SemaPipeline<'a> {
         // survive for signature-help; `for_lsp()` also disables
         // DCE / peephole / strength-reduce, which rewrite or remove
         // expressions the LSP span index relies on.
+        //
+        // `run_optional_passes` is the level (`-O0` clears it), and it is
+        // read here rather than folded into `for_lsp` because the editor's
+        // exclusions are about keeping source shapes, not about optimisation
+        // budget: an LSP run at the floor wants both.
         let mut cfg = if ctx.inline_trivial {
-            PipelineConfig::for_opt_level(0)
+            PipelineConfig::for_optional(ctx.run_optional_passes)
         } else {
             PipelineConfig::for_lsp()
         };
+        if !ctx.run_optional_passes {
+            cfg.transforms = TransformsToggle::floor();
+        }
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.
         cfg.simd_capabilities = ctx.simd_capabilities;
-        // Requested by a caller comparing two compilations of one source: the
-        // only way to say what a pass bought is to run without it.
+        // Requested by a caller comparing two compilations of one source. A
+        // mandatory transform is not that kind of question — the program is not
+        // correct without it — so the request is reported, not granted.
+        let mut errors = Vec::new();
         for t in &ctx.disabled_transforms {
-            cfg.transforms.disable(*t);
+            if let Err(refused) = cfg.transforms.try_disable(*t) {
+                report_mandatory_transform(&mut errors, &refused);
+            }
         }
         Self {
             ctx,
@@ -117,7 +130,7 @@ impl<'a> SemaPipeline<'a> {
             multi,
             crate_names,
             root_bin,
-            errors: Vec::new(),
+            errors,
             prof,
         }
     }
@@ -148,9 +161,19 @@ impl<'a> SemaPipeline<'a> {
     /// lower to LLVM.
     pub(crate) fn run_recovering(mut self) -> (HirProgram, Vec<SemanticError>) {
         let prof = self.prof;
+        // Before any table runs: is the order they will run in well-formed when
+        // read as one sequence? Each table validates itself at construction, and
+        // that says nothing about the two tier rules, which are global — "no
+        // optional pass before a verifier" is vacuous inside a table holding no
+        // verifier. Computed once per process (`whole_order::verdict`).
+        super::whole_order::report_if_invalid(&mut self.errors);
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
-        self.errors = self.ctx.take_errors();
+        // Extend rather than assign: `report_if_invalid` above reports into this
+        // same vector before any table runs, and an assignment here discarded it —
+        // leaving the whole-order guard detected, reported and thrown away. Every
+        // other site in this driver appends; this was the one that did not.
+        self.errors.extend(self.ctx.take_errors());
 
         if self.errors.is_empty() {
             self.run_on_clean_program();
@@ -380,7 +403,12 @@ impl<'a> SemaPipeline<'a> {
     fn run_analyses(&mut self) {
         let prof = self.prof;
         timed(prof, "analyses", 1, || {
-            analysis::run_all(&mut self.ctx.program, prof, &mut self.errors);
+            analysis::run_all(
+                &mut self.ctx.program,
+                self.ctx.run_optional_passes,
+                prof,
+                &mut self.errors,
+            );
         });
     }
 

@@ -555,6 +555,37 @@ real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: `reviewer` + `coherence`.
 
+### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
+**Rule**: every row of a sema pass table declares a
+[`PassTier`](../../crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
+`Lower` or `Optimise` — and `Optimise` means the pass can be left out with **no
+change to any diagnostic and no change to observable behaviour**. `Lower` is the
+answer whenever something mandatory reads what the pass produced; it does not
+mean "an optimisation too valuable to skip". A `Verify` row is built from
+`VerifyPass`, whose body takes `&HirProgram`, so a check cannot rewrite the
+program.
+**Why**: a table that cannot say which work is optional cannot answer either of
+the two questions that matter — *does this configuration still produce a correct
+program* and *what did that pass buy*. And the mistake is asymmetric: a wrongly
+`Lower` pass costs a `-O0` that runs more than it must, while a wrongly
+`Optimise` pass is a `-O0` that miscompiles, silently. `escape_promote` was the
+proof — classified optional, and without it `drop_insertion` emits no destructor
+for a heap-resident owned local (ledger §0.0.4).
+**✅**: `Transform::tier` — an exhaustive match, each `Lower` verdict naming what
+reads the pass's output.
+**❌**: adding a transform to `TransformsToggle` without a tier verdict, or
+claiming `Optimise` without running the two guards.
+**Enforcement**: hard — `check_order`'s two tier rules (no `Optimise` before a
+`Verify`; no `Verify`/`Lower` `requires` an `Optimise`) reject a violating table
+in every build profile; `axle_sema/tests/transform_independence.rs` holds the
+diagnostics half of the claim and `axle_cli`'s `opt_floor_equivalence` the
+behaviour half. Both run over the real corpus, and both carry a non-vacuity
+assertion so a green result cannot mean "compared nothing". The verdict is also a
+refusal: `Transform::is_mandatory` is derived from `tier()`, and the two doors
+that accept a "run without X" request — `TransformsToggle::try_disable` for a
+typed caller, `axle_matrix` for one holding text — reject a `Lower` name rather
+than granting a configuration in which no reading of the HIR is correct.
+
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (which drives the `v$VERSION` tag and
 the release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
@@ -610,6 +641,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-034 | hard | `cargo test --workspace` + `reviewer` |
 | CONV-035 | soft | `reviewer` + `coherence` |
 | CONV-036 | soft | `reviewer` + `coherence` |
+| CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
 (caps the `CodegenError::Unsupported` sites — each one is a feature sema
@@ -640,7 +672,14 @@ against the 450-line cap: `instantiate/fuse_entries.rs` shipped a test module
 at line 122 with 650 production lines beneath it and measured 121 against a cap
 it was ~320 over, green because blind), `check_no_vestigial_handle.sh` (a `handle : i64`
 field only lives on a real handle class — one with a constructor or
-methods that populate it), `check_hash_seed_before_use.sh` (freezes the
+methods that populate it), `check_every_subject_has_a_producer.sh` (every
+`axle_hir::decision::Subject` variant is filed by at least one pass — an axis a
+reader can query but nobody answers returns empty forever, and empty is what a
+satisfied query also returns; `Subject::TailCall` and `Subject::ParameterAbi`
+both shipped with no producer, so "why is my recursion not a loop" answered
+nothing while the schedule observer called the pass opportunity-free. The gate
+reads the variants out of the enum rather than carrying a list, since a
+hand-kept list is the same failure one level up), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
 prologue and no pre-main static initialiser is emitted, so no `hash_key`
 ever hashes against the zero key — the HashDoS guard at the codegen
@@ -651,7 +690,16 @@ behind a single seam (`net/async_io_sys.rs`, `io_poller`'s
 `add_raw` / `modify_raw` / `delete_raw` raw-handle trio, …) and a
 unix-only import outside it must fail the gate, not break the other
 platform silently),
-`check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
+`check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
+`hir_builder/pipeline/`'s driver rather than as a row of a pass table is
+rejected. A row declares its tier, its `requires` / `forbids` edges and its
+gate, is timed, and is seen by the decision journal's observer; a statement in
+the driver declares nothing, and `Pipeline::try_new` has nothing to validate
+about its position — its ordering constraint survives only as prose in the
+comment above it. The ten that predate the tables are listed in the gate with a
+reason each; the list exists so an eleventh cannot arrive the way they did,
+which was silently. The table files themselves are deliberately not scanned:
+naming a pass is what a row *is*), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
 `axle_codegen_kernel` — are language-agnostic mechanism; they depend
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
 no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the

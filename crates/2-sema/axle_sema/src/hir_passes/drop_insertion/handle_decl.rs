@@ -72,9 +72,7 @@ impl Walker<'_> {
                 .as_ref()
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_closure_env_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
+            let skip = is_alias || self.released_elsewhere(decl.local);
             if !skip {
                 // Record the callee's env-teardown layout so the scope-exit
                 // `DropClosureEnv` releases each co-owned `Shared<T>` field
@@ -113,8 +111,7 @@ impl Walker<'_> {
                     .and_then(peel_to_local)
                     .is_some_and(|src| self.owned_enum_locals.contains(&src))
                     || init.is_some_and(init_reads_projection);
-                let moved_or_freed = self.moved_out.contains(&decl.local)
-                    || self.explicit_freed.contains(&decl.local);
+                let moved_or_freed = self.released_elsewhere(decl.local);
                 if !is_alias && !moved_or_freed {
                     self.owned_enum_locals.insert(decl.local);
                     self.register_cleanup(decl.local);
@@ -153,8 +150,7 @@ impl Walker<'_> {
                     .and_then(peel_to_local)
                     .is_some_and(|src| self.owned_handle_locals.contains(&src))
                     || init.is_some_and(init_reads_projection);
-                let moved_or_freed = self.moved_out.contains(&decl.local)
-                    || self.explicit_freed.contains(&decl.local);
+                let moved_or_freed = self.released_elsewhere(decl.local);
                 if !is_alias && !moved_or_freed {
                     self.owned_handle_locals.insert(decl.local);
                     self.register_cleanup(decl.local);
@@ -202,8 +198,7 @@ impl Walker<'_> {
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_array_locals.contains(&src))
                 || init.is_some_and(init_reads_projection);
-            let moved_or_freed =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let moved_or_freed = self.released_elsewhere(decl.local);
             if !is_alias && !moved_or_freed {
                 self.owned_array_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
@@ -272,8 +267,7 @@ impl Walker<'_> {
             // scope-exit `WeakDec` too would decrement one `downgrade` twice →
             // weak underflow / double-free. Skip on `moved_out` exactly like the
             // owned-array / enum / owned-object branches above.
-            let moved_or_freed =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let moved_or_freed = self.released_elsewhere(decl.local);
             if !is_alias && !moved_or_freed {
                 self.owned_weak_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
@@ -311,8 +305,7 @@ impl Walker<'_> {
             .as_ref()
             .is_some_and(|init| matches!(init.kind, HirExprKind::TryUnwrapShared(_)));
         if recovered {
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }
@@ -345,9 +338,7 @@ impl Walker<'_> {
                 .as_ref()
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_array_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
+            let skip = is_alias || self.released_elsewhere(decl.local);
             if !skip {
                 self.array_drops.insert(decl.local, plan);
                 self.owned_array_locals.insert(decl.local);
@@ -361,32 +352,26 @@ impl Walker<'_> {
             // return-referenced skip fires at the `Return` site. The
             // fresh-return gate excludes a returned alias (`return this`),
             // so this never double-frees.
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }
-        } else if self.is_async
+        } else if self.escape_unproven
             && decl
                 .init
                 .as_ref()
                 .is_some_and(|init| matches!(init.kind, HirExprKind::HeapAlloc(_)))
         {
-            // A bare `new T()` that stayed `HeapAlloc`. Outside an async
-            // body that shape means "escaped" (escape's
-            // `promote_stack_allocations` always runs there, so a
-            // non-escaping `new T()` would already have become a
-            // `StackAlloc` and taken the `stack_alloc_class_with_dtor`
-            // branch above). `promote_stack_allocations` skips an
-            // `is_async` body wholesale — a promotion would die at every
-            // suspend-return — so a `HeapAlloc` here carries no such
-            // proof: this scope may still be its sole owner. Registering
-            // the same scope-exit release a non-async factory-return local
-            // gets closes the leak measured on every path of an `async fn`
-            // (nominal completion and the post-await unwind edge alike),
-            // via the ordinary `moved_out` / `explicit_freed` skips.
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            // A bare `new T()` that stayed `HeapAlloc`. Where the promotion
+            // covered this body that shape means "escaped, some other owner frees
+            // it" — a non-escaping one would already be the `StackAlloc` the
+            // branch above handles. `promote_stack_allocations` skips an `async fn`
+            // wholesale (a promotion would die at every suspend-return), so there
+            // the shape proves nothing and this scope may be the sole owner: hence
+            // the same scope-exit release a factory-return local gets, filtered by
+            // the `moved_out` / `explicit_freed` skips. Reading the absence as a
+            // proof is what makes a user's `drop()` silently not fire.
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }

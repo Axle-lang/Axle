@@ -262,7 +262,7 @@ impl Walker<'_> {
         for local in aliases {
             // An alias that escapes (moved `own` into a callee, returned) has
             // its new owner free it; a second free here would double-free.
-            if !self.moved_out.contains(&local) && !self.explicit_freed.contains(&local) {
+            if !self.released_elsewhere(local) {
                 self.register_cleanup(local);
             }
         }
@@ -478,7 +478,7 @@ mod tests {
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),
-            is_async: false,
+            escape_unproven: false,
         };
         body(&mut walker);
         drop(walker);

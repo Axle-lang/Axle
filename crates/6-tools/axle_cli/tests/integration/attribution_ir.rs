@@ -21,10 +21,10 @@ const SAMPLE: &str = "tests/samples/compile_pass/optimize/relational_quotient_co
 #[test]
 fn attribution_observes_without_changing_the_module() {
     let path = workspace_root().join(SAMPLE);
-    let plain = emit_ir(&path, OptLevel::O0).expect("O0 emit without a recorder");
+    let plain = emit_ir(&path, OptLevel::O1).expect("O1 emit without a recorder");
 
     let live = recorder().expect("nothing else is recording on this thread");
-    let observed = emit_ir(&path, OptLevel::O0).expect("O0 emit with a recorder");
+    let observed = emit_ir(&path, OptLevel::O1).expect("O1 emit with a recorder");
     let log = live.take();
 
     assert_eq!(

@@ -48,9 +48,9 @@ pub enum EmitKind {
     Binary,
     Llvm,
     /// Textual LLVM IR **as codegen emits it**, before the LLVM pass pipeline
-    /// runs. `Llvm` prints the optimised module — even at `-O0`, where the
-    /// pipeline still promotes allocas and folds trivial callees — so this is
-    /// the one that answers "what did Axle actually produce".
+    /// runs. `Llvm` prints the optimised module — even below `-O2`, where the
+    /// canonicalisation set still promotes allocas and folds trivial callees —
+    /// so this is the one that answers "what did Axle actually produce".
     LlvmRaw,
     Bitcode,
     /// Native assembly text (`.s`).
@@ -89,7 +89,7 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
@@ -116,7 +116,7 @@ pub fn compile_emit_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
     let sources = errors::SourceIndex::single(path, source);
     let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
     render(&prof);

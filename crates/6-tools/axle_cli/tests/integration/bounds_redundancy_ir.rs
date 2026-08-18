@@ -19,10 +19,10 @@
 //!
 //! The discriminating signal is therefore the *relative* trap count: the
 //! covered sample must carry strictly fewer `axle_panic_oob` traps than the
-//! uncovered control. Compared at O0 so LLVM's own optimiser cannot merge or
+//! uncovered control. Compared at O1 so LLVM's own optimiser cannot merge or
 //! delete guards behind the pass's back.
 //! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
-//! passes proved, and the `-O0` pipeline now runs `early-cse`, which proves some
+//! passes proved, and the `-O1` pipeline now runs `early-cse`, which proves some
 //! of it by itself on samples this small — it elides the control's guards too,
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.
@@ -44,8 +44,8 @@ fn oob_mentions(ir: &str) -> usize {
 fn bounds_redundancy_wide_first_elides_covered_guards() {
     let covered = workspace_root().join(COVERED);
     let uncovered = workspace_root().join(UNCOVERED);
-    let c = emit_ir_raw(&covered, OptLevel::O0).expect("O0 emit covered");
-    let u = emit_ir_raw(&uncovered, OptLevel::O0).expect("O0 emit uncovered");
+    let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O1).expect("O1 emit uncovered");
 
     // Both samples declare `axle_panic_oob` once and would, without the pass,
     // guard all three accesses. Wide-first coverage removes two guards the

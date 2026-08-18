@@ -32,11 +32,15 @@
 //!   (drop insertion), the frame rewrite (async lowering) and the atomicity
 //!   stamp (thread locality) all read the set from here, so none can cover a
 //!   shorter list than the others.
+//! - [`facts`] — sema's invalidation domain: which derived facts a rewrite can
+//!   spoil, and the hook the pass driver applies for a row that says it spoils
+//!   one. The kernel owns the machinery; the facts are Axle's.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
 
+pub(crate) mod facts;
 pub(crate) mod int_transfers;
 pub(crate) mod local_writes;
 pub(crate) mod ownership_facts;

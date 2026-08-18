@@ -22,7 +22,7 @@
 //! sample must carry strictly fewer `{ i1, i64 }` boxes than the uncovered
 //! control. Without the interprocedural discharge both keep the box (equal
 //! counts) and the assertion fails — the fail-without-fix property. Compared at
-//! O0 so LLVM's own optimiser cannot fold the guard behind the pass's back.
+//! O1 so LLVM's own optimiser cannot fold the guard behind the pass's back.
 
 use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
@@ -95,8 +95,8 @@ fn exception_polls(ir: &str) -> usize {
 fn relational_interproc_size_entry_fact_elides_bounded_read_box() {
     let covered = workspace_root().join(COVERED);
     let uncovered = workspace_root().join(UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit interproc-fault covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit interproc-fault uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit interproc-fault covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit interproc-fault uncovered");
 
     // Every call site passing `v.size()` proves `n <= h.size()` at entry, so the
     // covered sample's `h.get(i) ?? 0` retargets to a raw read and drops its box;
@@ -123,8 +123,8 @@ fn relational_interproc_fault_trait_dispatch_keeps_the_bounded_read_box() {
     // runtime for the trait caller passing `n = 100` on a size-3 list.
     let escape = workspace_root().join(TRAIT_ESCAPE);
     let covered = workspace_root().join(COVERED);
-    let e = emit_ir(&escape, OptLevel::O0).expect("O0 emit trait-escape");
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit interproc-fault covered");
+    let e = emit_ir(&escape, OptLevel::O1).expect("O1 emit trait-escape");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit interproc-fault covered");
 
     assert!(
         nullable_boxes(&e) > nullable_boxes(&c),
@@ -140,8 +140,8 @@ fn relational_interproc_fault_trait_dispatch_keeps_the_bounded_read_box() {
 fn relational_interproc_dataflow_guard_elides_bounded_read_box() {
     let covered = workspace_root().join(DF_COVERED);
     let uncovered = workspace_root().join(DF_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit dataflow-fault covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit dataflow-fault uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit dataflow-fault covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit dataflow-fault uncovered");
 
     // The caller guards `if (n <= v.size())` with a bare local `n` (no syntactic
     // `v.size()` argument), so only the dataflow proof `n <= ContainerSize(v)`
@@ -161,8 +161,8 @@ fn relational_interproc_dataflow_guard_elides_bounded_read_box() {
 fn relational_dataflow_proof_bridges_into_the_getset_fault_elision() {
     let covered = workspace_root().join(BRIDGE_COVERED);
     let uncovered = workspace_root().join(BRIDGE_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit get/set-bridge covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit get/set-bridge uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit get/set-bridge covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit get/set-bridge uncovered");
 
     // Neither `buf.get(size)` has a syntactic dominating guard. The covered half's
     // loop maintains `size <= buf.size()` (recovered by the pre-meet close-over),
@@ -184,8 +184,8 @@ fn relational_dataflow_proof_bridges_into_the_getset_fault_elision() {
 fn relational_quotient_rule_bounds_the_sift_parent_index() {
     let covered = workspace_root().join(QUOTIENT_COVERED);
     let uncovered = workspace_root().join(QUOTIENT_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit quotient covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit quotient uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit quotient covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit quotient uncovered");
 
     // `parent = (i - 1) / 2` is `< i` and `>= 0` under the loop guard `i > 0` (the
     // quotient rule `a / k <= a` for a non-negative dividend). Composed with the
@@ -206,8 +206,8 @@ fn relational_quotient_rule_bounds_the_sift_parent_index() {
 fn relational_narrowing_index_cast_peels_only_within_the_size_width() {
     let covered = workspace_root().join(INDEX_CAST_COVERED);
     let uncovered = workspace_root().join(INDEX_CAST_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit index-cast covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit index-cast uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit index-cast covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit index-cast uncovered");
 
     // `h.get(parent as i32)`: the narrowing cast is value-preserving for an index
     // proven `< h.size()` because the size accessor returns `i32`, so the box
@@ -226,8 +226,8 @@ fn relational_narrowing_index_cast_peels_only_within_the_size_width() {
 fn relational_size_guard_peels_only_a_value_preserving_cast() {
     let widening = workspace_root().join(CAST_WIDENING);
     let narrowing = workspace_root().join(CAST_NARROWING);
-    let w = emit_ir(&widening, OptLevel::O0).expect("O0 emit widening-cast guard");
-    let n = emit_ir(&narrowing, OptLevel::O0).expect("O0 emit narrowing-cast guard");
+    let w = emit_ir(&widening, OptLevel::O1).expect("O1 emit widening-cast guard");
+    let n = emit_ir(&narrowing, OptLevel::O1).expect("O1 emit narrowing-cast guard");
 
     // The container is a parameter (opaque size), so the guard is the only proof.
     // `size_ctx` peels the widening `v.size() as i64` — the entry-fact holds and
@@ -247,8 +247,8 @@ fn relational_size_guard_peels_only_a_value_preserving_cast() {
 fn relational_interproc_size_floor_elides_from_concrete_container_growth() {
     let covered = workspace_root().join(FLOOR_COVERED);
     let uncovered = workspace_root().join(DF_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit size-floor covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit size-floor uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit size-floor covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit size-floor uncovered");
 
     // Both calls are unguarded. The covered half passes `n = 2`, provably
     // `<= v.size()` from the three `add`s once the `ContainerSize >= 0` floor
@@ -269,8 +269,8 @@ fn relational_interproc_size_floor_elides_from_concrete_container_growth() {
 fn relational_interproc_dataflow_guard_elides_through_a_value_preserving_cast() {
     let covered = workspace_root().join(DF_CAST_COVERED);
     let uncovered = workspace_root().join(DF_CAST_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit dataflow-cast covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit dataflow-cast uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit dataflow-cast covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit dataflow-cast uncovered");
 
     // The guard is `if (n <= (v.size() as i64))` — `n` is `i64`, the accessor
     // returns `i32`. The widening cast preserves the size's value, so peeling it
@@ -291,8 +291,8 @@ fn relational_interproc_dataflow_guard_elides_through_a_value_preserving_cast() 
 fn relational_interproc_set_discharge_elides_bounded_write_throw() {
     let covered = workspace_root().join(SET_COVERED);
     let uncovered = workspace_root().join(SET_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit set covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit set uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit set covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit set uncovered");
 
     // The write channel (S4): the guarded caller establishes `n <= h.size()`, so
     // `fill`'s `h.set(i < n, v)` retargets to a raw unchecked store — its
@@ -313,14 +313,14 @@ fn relational_interproc_set_discharge_elides_bounded_write_throw() {
 /// obligation to ask the runtime whether it threw — is gone with it. The control
 /// cannot discharge and keeps both.
 ///
-/// Read at `-O0`, because the poll is emitted by codegen: this is a claim about
+/// Read at `-O1`, because the poll is emitted by codegen: this is a claim about
 /// what sema licensed, not about what LLVM later folded away.
 #[test]
 fn relational_interproc_discharge_removes_the_caller_exception_poll() {
     let c =
-        emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O0).expect("O0 emit set covered");
-    let u = emit_ir(&workspace_root().join(SET_UNCOVERED), OptLevel::O0)
-        .expect("O0 emit set uncovered");
+        emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O1).expect("O1 emit set covered");
+    let u = emit_ir(&workspace_root().join(SET_UNCOVERED), OptLevel::O1)
+        .expect("O1 emit set uncovered");
     assert!(
         exception_polls(&u) > 0,
         "the control must keep a poll, or this test measures nothing:\n{u}"
@@ -348,8 +348,8 @@ fn relational_interproc_discharge_removes_the_caller_exception_poll() {
 fn relational_quotient_rule_reads_a_shift_as_the_same_halving() {
     let covered = workspace_root().join(QUOTIENT_SHIFT_COVERED);
     let uncovered = workspace_root().join(QUOTIENT_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit quotient shift covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit quotient uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit quotient shift covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit quotient uncovered");
     assert!(
         nullable_boxes(&c) < nullable_boxes(&u),
         "a `>> 1` halving must earn the same bound a `/ 2` one does:\n\
@@ -370,8 +370,8 @@ fn relational_quotient_rule_reads_a_shift_as_the_same_halving() {
 fn relational_selection_rule_bounds_a_minimum_but_not_a_maximum() {
     let covered = workspace_root().join(SELECTION_MIN_COVERED);
     let uncovered = workspace_root().join(SELECTION_MAX_UNCOVERED);
-    let c = emit_ir(&covered, OptLevel::O0).expect("O0 emit selection min covered");
-    let u = emit_ir(&uncovered, OptLevel::O0).expect("O0 emit selection max uncovered");
+    let c = emit_ir(&covered, OptLevel::O1).expect("O1 emit selection min covered");
+    let u = emit_ir(&uncovered, OptLevel::O1).expect("O1 emit selection max uncovered");
     assert!(
         nullable_boxes(&c) < nullable_boxes(&u),
         "a minimum must earn the bound its operand carries, and a maximum must \

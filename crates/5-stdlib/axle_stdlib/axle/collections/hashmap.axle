@@ -577,9 +577,11 @@ class HashMap<K, V> {
      * copy** — the key already in the slot is kept, which is the whole
      * saving over `put` on a key that is already present.
      *
-     * Crucially it does not insert, so it never runs the load-factor check
-     * and never rehashes. That is what keeps a slot from `__locate` valid
-     * across this call, by construction rather than by analysis.
+     * It does not insert, so it never runs the load-factor check and never
+     * rehashes — which is what keeps a slot from `__locate` valid across this
+     * call. The compiler checks that rather than believing it: the body writes
+     * one element and nothing else, and adding a field write here makes the
+     * fusion decline instead of writing through a stale slot.
      *
      * @param slot   a slot `__locate` returned
      * @param value  the value to store

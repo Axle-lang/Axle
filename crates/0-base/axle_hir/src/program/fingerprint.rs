@@ -423,3 +423,346 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
         walk_hir_expr(self, expr);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirNodeId,
+        HirStmt, HirStmtKind, HirType, LocalId,
+    };
+    use axle_diagnostics::Span;
+    use std::collections::hash_map::DefaultHasher;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn fingerprint(program: &HirProgram) -> u64 {
+        let mut h = DefaultHasher::new();
+        hash_program(program, &mut h);
+        h.finish()
+    }
+
+    fn ex(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::I64, kind)
+    }
+
+    /// A program with one function whose body indexes an array — the smallest
+    /// shape that carries a decision at every level the walk claims to reach.
+    fn program() -> HirProgram {
+        let idx = ex(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(ex(HirExprKind::Local(LocalId::new(0)))),
+            idx: Box::new(ex(HirExprKind::IntLiteral(0))),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+        }));
+        let f = HirFunction {
+            id: crate::FunctionId::new(0),
+            name: "main".into(),
+            locals: vec![HirLocal {
+                id: LocalId::new(0),
+                name: "a".into(),
+                ty: HirType::Array {
+                    elem: Box::new(HirType::I64),
+                    size: ArraySize::Static(4),
+                },
+                ..Default::default()
+            }],
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(idx), sp())], sp()),
+            ..Default::default()
+        };
+        HirProgram {
+            functions: vec![f],
+            ..Default::default()
+        }
+    }
+
+    /// Assert that `edit` moves the fingerprint — that a pass making exactly
+    /// that change is not reported as having changed nothing.
+    fn moves(what: &str, edit: impl FnOnce(&mut HirProgram)) {
+        let base = program();
+        let before = fingerprint(&base);
+        let mut after = program();
+        edit(&mut after);
+        assert_ne!(
+            before,
+            fingerprint(&after),
+            "changing {what} left the fingerprint alone — a pass that writes it \
+             reads as inert on the very program it changed"
+        );
+    }
+
+    /// The control: two builds of the same program hash the same, or every
+    /// assertion below would pass for free.
+    #[test]
+    fn test_fingerprint_is_stable_across_two_identical_programs() {
+        assert_eq!(fingerprint(&program()), fingerprint(&program()));
+    }
+
+    /// And it is stable across repeated calls on one program — the hasher must
+    /// not carry state between runs.
+    #[test]
+    fn test_fingerprint_is_stable_across_repeated_calls() {
+        let p = program();
+        assert_eq!(fingerprint(&p), fingerprint(&p));
+    }
+
+    // ── the expression level ────────────────────────────────────────────────
+
+    /// The bounds verdict is the decision `relational` exists to reach.
+    #[test]
+    fn test_fingerprint_moves_when_a_bounds_check_is_elided() {
+        moves("an index's bounds policy", |p| {
+            if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
+                if let HirExprKind::Index(i) = &mut e.kind {
+                    i.check = crate::BoundsCheckPolicy::Elided;
+                }
+            }
+        });
+    }
+
+    /// The signedness stamp codegen widens against.
+    #[test]
+    fn test_fingerprint_moves_when_index_signedness_changes() {
+        moves("an index's signedness", |p| {
+            if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
+                if let HirExprKind::Index(i) = &mut e.kind {
+                    i.idx_signedness = crate::IndexSignedness::KnownNonNeg;
+                }
+            }
+        });
+    }
+
+    /// A rewritten expression is a change even when no decision field moved.
+    #[test]
+    fn test_fingerprint_moves_when_the_body_is_rewritten() {
+        moves("the body's shape", |p| {
+            p.functions[0].body.stmts[0].kind =
+                HirStmtKind::Expression(ex(HirExprKind::IntLiteral(1)));
+        });
+    }
+
+    /// A statement removed — what `dce` does.
+    #[test]
+    fn test_fingerprint_moves_when_a_statement_is_removed() {
+        moves("a removed statement", |p| p.functions[0].body.stmts.clear());
+    }
+
+    // ── the local level ─────────────────────────────────────────────────────
+
+    /// Where a binding's storage lives is the decision `escape_promote` makes.
+    #[test]
+    fn test_fingerprint_moves_when_a_local_type_changes() {
+        moves("a local's type", |p| {
+            p.functions[0].locals[0].ty = HirType::I32;
+        });
+    }
+
+    /// A local added — what a temp minter does.
+    #[test]
+    fn test_fingerprint_moves_when_a_local_is_minted() {
+        moves("a minted local", |p| {
+            p.functions[0].locals.push(HirLocal {
+                id: LocalId::new(1),
+                name: "t".into(),
+                ty: HirType::I64,
+                ..Default::default()
+            });
+        });
+    }
+
+    // ── the function level ──────────────────────────────────────────────────
+
+    /// `may_throw` decides whether a call site gets an invoke.
+    #[test]
+    fn test_fingerprint_moves_when_may_throw_is_stamped() {
+        moves("a function's may_throw", |p| {
+            p.functions[0].may_throw = true;
+        });
+    }
+
+    /// `uses_arena` decides whether the frame resets an arena at exit.
+    #[test]
+    fn test_fingerprint_moves_when_uses_arena_is_stamped() {
+        moves("a function's uses_arena", |p| {
+            p.functions[0].uses_arena = true;
+        });
+    }
+
+    /// The inline verdict.
+    #[test]
+    fn test_fingerprint_moves_when_the_inline_hint_changes() {
+        moves("a function's inline hint", |p| {
+            p.functions[0].inline_hint = crate::InlineHint::Always;
+        });
+    }
+
+    /// A whole function added — what a monomorphisation or a thunk does.
+    #[test]
+    fn test_fingerprint_moves_when_a_function_is_added() {
+        moves("an added function", |p| {
+            p.functions.push(HirFunction {
+                id: crate::FunctionId::new(1),
+                name: "other".into(),
+                ..Default::default()
+            });
+        });
+    }
+
+    // ── the program level: the side tables a body walk cannot see ───────────
+    //
+    // Each of these is a decision whose *absence* means the conservative
+    // answer, so it is written where no walk over the functions would reach
+    // it. That is exactly the shape the module doc warns about.
+
+    /// `div_guard`'s proof table.
+    #[test]
+    fn test_fingerprint_moves_when_a_division_is_proven_safe() {
+        moves("the div-guard table", |p| {
+            p.div_guard_safe.insert(HirNodeId::new(0));
+        });
+    }
+
+    /// `zero_init`'s table — an allocation that needs no memset.
+    #[test]
+    fn test_fingerprint_moves_when_the_zero_init_table_changes() {
+        moves("the zero-init table", |p| {
+            p.requires_zero_init.insert(crate::TypeId::new(1), true);
+        });
+    }
+
+    /// The non-negativity facts `relational` publishes.
+    #[test]
+    fn test_fingerprint_moves_when_a_value_is_proven_non_negative() {
+        moves("the non-negative table", |p| {
+            p.nonneg_values.insert(
+                HirNodeId::new(0),
+                axle_sema_kernel::interval::Interval::range(0, 7),
+            );
+        });
+    }
+
+    /// The layout decision: which owned children live inside their parent.
+    #[test]
+    fn test_fingerprint_moves_when_a_field_is_inlined() {
+        moves("the inlined-field table", |p| {
+            p.inline_fields
+                .insert(crate::TypeId::new(1), [0u32].into_iter().collect());
+        });
+    }
+
+    /// A type whose layout is frozen for FFI.
+    #[test]
+    fn test_fingerprint_moves_when_a_layout_is_frozen() {
+        moves("the frozen-layout table", |p| {
+            p.frozen_layout_types.insert(crate::TypeId::new(1));
+        });
+    }
+
+    /// The whole-program flags codegen reads before it emits anything.
+    #[test]
+    fn test_fingerprint_moves_when_a_program_flag_flips() {
+        moves("uses_simd", |p| p.uses_simd = true);
+        moves("uses_hash_key", |p| p.uses_hash_key = true);
+        moves("uses_exceptions", |p| p.uses_exceptions = true);
+        moves("strict_error_model", |p| p.strict_error_model = true);
+    }
+
+    /// A type added to the program.
+    #[test]
+    fn test_fingerprint_moves_when_a_type_is_registered() {
+        moves("a registered type", |p| {
+            p.types.push((
+                crate::TypeId::new(1),
+                crate::HirTypeDef::Alias {
+                    name: "A".into(),
+                    target: HirType::I64,
+                    span: sp(),
+                },
+            ));
+        });
+    }
+
+    /// A string interned.
+    #[test]
+    fn test_fingerprint_moves_when_a_string_is_interned() {
+        moves("an interned string", |p| p.strings.push("hello".into()));
+    }
+
+    // ── what must NOT move it ───────────────────────────────────────────────
+
+    /// A `HashSet`'s iteration order is not a fact about the program. If it fed
+    /// the hasher as it came, every pass would report a change and the tool
+    /// would be broken in the opposite direction.
+    #[test]
+    fn test_fingerprint_ignores_the_iteration_order_of_a_set() {
+        let mut a = program();
+        let mut b = program();
+        for n in [3u32, 1, 2, 9, 4] {
+            a.div_guard_safe.insert(HirNodeId::new(n));
+        }
+        for n in [9u32, 4, 2, 1, 3] {
+            b.div_guard_safe.insert(HirNodeId::new(n));
+        }
+        assert_eq!(
+            fingerprint(&a),
+            fingerprint(&b),
+            "the same set inserted in another order is the same program"
+        );
+    }
+
+    /// But the *contents* of that set are, or the insensitivity above would be
+    /// blindness rather than correctness.
+    #[test]
+    fn test_fingerprint_still_sees_the_contents_of_a_set() {
+        let mut a = program();
+        let mut b = program();
+        a.div_guard_safe.insert(HirNodeId::new(1));
+        b.div_guard_safe.insert(HirNodeId::new(2));
+        assert_ne!(fingerprint(&a), fingerprint(&b));
+    }
+
+    /// Statement order **is** a fact: two statements swapped is a different
+    /// program, and a pass that reorders them changed something.
+    #[test]
+    fn test_fingerprint_sees_statement_order() {
+        let mut a = program();
+        a.functions[0]
+            .body
+            .stmts
+            .push(HirStmt::new(HirStmtKind::Break, sp()));
+        let mut b = a.clone();
+        b.functions[0].body.stmts.reverse();
+        assert_ne!(
+            fingerprint(&a),
+            fingerprint(&b),
+            "reordering statements must be visible"
+        );
+    }
+
+    /// Two adjacent fields must not render as one value another pair also
+    /// renders as — the boundary byte `debug_hash` writes is what prevents it.
+    #[test]
+    fn test_fingerprint_separates_adjacent_fields() {
+        let mut a = program();
+        let mut b = program();
+        a.functions[0].name = "ab".into();
+        b.functions[0].name = "a".into();
+        b.functions[0].locals[0].name = "b".into();
+        assert_ne!(
+            fingerprint(&a),
+            fingerprint(&b),
+            "`ab` and `a` + `b` must not hash alike"
+        );
+    }
+
+    /// An empty program hashes without panicking, and differs from a non-empty
+    /// one.
+    #[test]
+    fn test_fingerprint_handles_an_empty_program() {
+        let empty = HirProgram::default();
+        assert_ne!(fingerprint(&empty), fingerprint(&program()));
+    }
+}

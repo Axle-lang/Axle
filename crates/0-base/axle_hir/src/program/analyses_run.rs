@@ -59,4 +59,26 @@ pub struct AnalysesRun {
     /// every hash runs against a key of zero (HashDoS-exposed), with no
     /// diagnostic anywhere.
     pub hash_key_usage: bool,
+    /// Escape promotion has run, so a surviving `HeapAlloc` carries a proof:
+    /// the allocation escapes, and some other owner frees it.
+    ///
+    /// Read by `drop_insertion`, which chooses whether a `new T()` local needs a
+    /// scope-exit release from exactly that. Without the pass the shape proves
+    /// nothing — every non-escaping `new T()` also stays a `HeapAlloc` — and
+    /// neither reading is correct: "escaped" leaks, "still owned" double-frees.
+    /// So `escape_promote` is `PassTier::Lower`, no configuration may leave it
+    /// out, and `assert_analyses_ran` holds the bit.
+    pub escape_promotion: bool,
+    /// The scope-exit cleanups on the program are the ones the current
+    /// allocations call for.
+    ///
+    /// Unlike its neighbours this bit is not only *set* by the pass that derives
+    /// it (`hir_passes::drop_insertion`) — it is **cleared** by any later pass
+    /// that rewrites where a binding's storage lives, because the cleanup shape
+    /// was chosen from the binding's type and its originating allocation. A pass
+    /// that moves an allocation from the heap to the frame after the plan was
+    /// drawn leaves a `free` aimed at a stack address, which is a crash rather
+    /// than a lost optimisation; the bit going false at the end of sema is that
+    /// arrangement, named.
+    pub drop_plan: bool,
 }

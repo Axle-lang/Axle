@@ -2,7 +2,7 @@
 
 Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, called either side of blocking checks by `SemaPipeline`.
 
-**Scheduling:** The two halves are schedule tables run by `axle_sema_kernel::pass::Schedule`. Row order is the authored order (pinned by unit tests); `requires` encodes intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …), validated by `Schedule::try_new` in every build profile.
+**Scheduling:** The two halves are pass tables run by `axle_sema_kernel::pass::Pipeline`. Every row declares a `PassTier`, and `check_order` rejects a table that puts an `Optimise` row before a `Verify` one. Row order is the authored order (pinned by unit tests); `requires` encodes intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …), validated by `Pipeline::try_new` in every build profile.
 
 **Testing:** A combined `run` function (= `run_pre_check` + `run_post_check`, `#[cfg(test)]` in `hir_passes/pipeline.rs`) exists for fixtures with no checks to interleave.
 
@@ -78,7 +78,10 @@ the schedules — `synth-destructors`, `prim-bound-dispatch`,
 `returns-owned-string`, `upsert-idiom`, `container-acquire`,
 `materialize-temps` — because each has an ordering constraint against a
 *neighbour* rather than against a half. The last three are the clearest case:
-`upsert_idiom` fuses a container's lookup + insert into one probe and must
+`upsert_idiom` carries a slot index across two calls, and admits a container
+only when [`../analyses/slot-preserving.md`](../analyses/slot-preserving.md)
+proves those two cannot move the container's geometry. It fuses a container's
+lookup + insert into one probe and must
 precede `container_acquire`, which is what inserts the key copy at the `put`
 site; running first means the `put` that pass sees is already the one inside the
 miss arm, so the copy lands on the insert path without either pass moving
@@ -92,6 +95,73 @@ through `pass_watch::run_step`, which files the same ran / gated / inert verdict
 the schedule loop files, so "not observed" never masquerades as "changed
 nothing". Their order and its justification:
 [`../pipeline/overview.md`](../pipeline/overview.md).
+
+## The tier on a row answers a different question from `Transform::tier`
+
+A row's `PassTier` says what the row may do **at this position**; `Transform::tier`
+says whether the pass is **removable**. They coincide across the post-check half,
+where every row is optional and nothing verifies after it. They diverge across
+the pre-check half, and the divergence is a finding rather than a convenience.
+
+`const_fold`, `peephole` and `array_idioms` are removable — the two differential
+guards prove it, and `-O0` drops all three. Their *position* before the checks is
+not removable, because `drop_insertion` (mandatory, inside the check block)
+decides whether a local needs a `free` from the allocation shape, and
+`array_idioms` rewrites exactly that shape.
+
+Moving them past the checks was tried. `drop_insertion` then emits `free(%arr)`
+for a heap local while `alloc_routing` routes the same local to an
+`alloca [10 x i32]`, and the program frees a frame address
+(`arrays/memset_inclusive_range.axle`, exit 127; ledger §0.0.3).
+
+A `Lower` verdict is also a refusal, not only a default: `Transform::is_mandatory`
+is derived from `tier()`, and both boundaries that accept a "run without X"
+request — `TransformsToggle::try_disable` for a typed caller, `axle_matrix` for
+one holding text — reject a mandatory name instead of honouring it. `-O0` and the
+attribution tooling therefore cannot reach a configuration in which no reading of
+the HIR is correct.
+
+So those rows carry `PassTier::Lower` — the tier that says "may sit before a
+verifier" — while remaining `Optimise` in the vocabulary. What the pair records is
+a **missing recomputation**: a pass that rewrites the allocation shape must make
+the drop decision be redrawn, and nothing can do that yet. What exists instead is
+detection: the three rows that move a binding's storage declare
+`SemaFact::DropPlan`, `drop_insertion` publishes the fact through its row's
+`on_ran`, and the driver clears it. Run one of them after the producer and
+`HirProgram::assert_analyses_ran` names the fact in a debug build, instead of the
+program dying in one sample out of nine hundred and fifty.
+
+Clearing a fact **before** its producer costs nothing — the producer sets it when
+it runs — which is why the three pre-check rows declare it truthfully without
+reddening every build. That asymmetry is also why the direction of conservativity
+inverts against the kernel's `Changed`: nothing recomputes here, so over-declaring
+is a false report rather than a wasted recomputation. `hir_shared/facts.rs` states
+it at its `//!`.
+
+### What a row's `Changed` means once it declares a fact
+
+`Changed::Yes` is not "did this pass rewrite anything" — it is "apply my declared
+invalidation". For a row whose only declaration is `SemaFact::DropPlan`, the two
+readings pull apart hard, and `const_fold` is where it shows.
+
+`const_fold` rewrites arithmetic on nearly every program, so a general verdict
+would clear the drop plan on every compilation and report a staleness that never
+happened. Its verdict is therefore the narrow one: **`Yes` only when a fold made
+an allocation's element count or fill value constant.** That is a `None → Some`
+transition on `as_int_literal`, read on the `ArrayRepeat` / `MallocArray` node
+either side of the walk of its children — the count is folded while visiting the
+child, so the parent is the one place both sides of the change are visible.
+
+Why those two operands and no others: `alloc_routing` reads exactly them
+(`const_count`, `byte_replicable_fill_byte`) to pick the tier, and one of the
+tiers is `StackAlloca`, which needs no free. Freezing `malloc<T>(2 * 4)` into
+`malloc<T>(8)` can move a buffer from the heap to the frame; a drop plan drawn
+against the heap then frees a frame address.
+
+Both `const_fold` rows carry the same declaration, because a pass either can
+break a fact or cannot and its position does not change that. The pre-check
+instance clears a plan that has not been drawn — a statement with no consequence.
+The post-check instance is the one that reports.
 
 ## See also
 

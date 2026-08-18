@@ -36,8 +36,8 @@ fn vector_access_aligns(ir: &str) -> Vec<(u32, u32)> {
 
 #[test]
 fn vector_access_carries_the_element_alignment_not_one() {
-    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O0)
-        .expect("O0 emit of the vector alignment sample");
+    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O1)
+        .expect("O1 emit of the vector alignment sample");
     let accesses = vector_access_aligns(&ir);
 
     let f64x8: Vec<u32> = accesses

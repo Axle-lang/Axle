@@ -1,31 +1,63 @@
-//! The analyses schedule — the ordered table of read-only stamps.
+//! The analyses table — the ordered list of read-only stamps.
 //!
-//! This is the *policy* half of the analyses phase: which analyses run,
-//! in which order, and which `analyses_run` bit each flips. The
-//! *mechanism* (run in order, time each, fire `on_ran`, validate order)
-//! is [`axle_sema_kernel::pass::Schedule`].
+//! This is the *policy* half of the analyses phase: which analyses run, in
+//! which order, and which `analyses_run` bit each flips. The *mechanism* (run in
+//! order, time each, fire `on_ran`, validate order) is
+//! [`axle_sema_kernel::pass::Pipeline`].
 //!
-//! Order is load-bearing and authored here as data, not code. The
-//! `requires` column names the real intra-phase data dependencies;
-//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new)
-//! rejects a violated order in every build profile (it never re-sorts).
-//! Dependencies on passes outside this phase (e.g. `alloc_routing`
-//! reading the transform `uninit_alloc`'s result) are honoured by phase
-//! ordering in `orchestrate`, not expressible here.
+//! Order is load-bearing and authored here as data, not code. The `requires`
+//! column names the real intra-phase data dependencies;
+//! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) rejects a
+//! violated order in every build profile (it never re-sorts). Dependencies on
+//! passes outside this phase (e.g. `alloc_routing` reading the transform
+//! `uninit_alloc`'s result) are honoured by phase ordering in `orchestrate`, not
+//! expressible here.
+//!
+//! Fifty rows are a [`StampPass`], the adapter for a pass that derives facts and
+//! destroys none — its invalidation set is empty by construction, so it has
+//! nothing to declare. The three that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `trait_box_synth`) are a [`RewritePass`] and declare, each
+//! answering `FactSet::NONE` for a reason written at its row. "Destroys nothing,
+//! and here is why" is a different statement from "nobody looked", and only the
+//! adapter can tell them apart.
 
 use super::*;
+use crate::hir_shared::facts::{self, FactSet};
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
+use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::{
+    always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass, StampPass,
+};
 
-/// One analysis row: its label, its intra-phase `requires`, the compute
-/// entry point, and the `analyses_run` bit it flips on completion.
+/// What the analyses phase needs from the run: whether the optional rows run at
+/// all.
+///
+/// The level, reduced to the one question this table asks of it. `-O0` clears it
+/// and every row marked `optional` is skipped.
+pub(crate) struct AnalysesCtx {
+    pub(crate) run_optional: bool,
+}
+
+/// The analyses table's row type: it derives onto the program and reports
+/// nothing.
+type Row = PipelineEntry<HirProgram, (), AnalysesCtx, FactSet>;
+
+/// One analysis row: its label, its intra-phase `requires`, the compute entry
+/// point, and the `analyses_run` bit it flips on completion.
+///
+/// Mandatory by default. A row opts out through [`optional`], which is the safe
+/// direction: forgetting the marker costs a pass that runs when it need not,
+/// while a wrong `optional` is a `-O0` that miscompiles.
 macro_rules! analysis {
     ($label:literal, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
-        PassEntry {
+        PipelineEntry {
             label: $label,
+            tier: PassTier::Lower,
             requires: analysis!(@req $($req)?),
+            provides: &[],
+            forbids: &[],
             gate: always,
-            run: |p, _s| $run(p),
+            pass: Box::new(StampPass::new($run)),
             on_ran: analysis!(@flip $($flip)?),
         }
     };
@@ -35,17 +67,60 @@ macro_rules! analysis {
     (@flip) => { no_hook };
 }
 
-/// Build the read-only analyses schedule. Every row flips its
-/// `analyses_run` bit via `on_ran`, except `trait_box_synth` (which has
-/// no `AnalysesRun` field — it materialises vtable rows and is verified
-/// through the resulting dispatch, not a ran-bit).
+/// A row that **rewrites** the HIR rather than only deriving onto it.
+///
+/// Three rows here do, and until the invalidation domain existed they were built
+/// as [`StampPass`] like their fifty neighbours — an adapter whose whole claim is
+/// "only ever adds", which for a rewrite is not true. This one declares instead,
+/// and every use below says why its answer is what it is.
+macro_rules! rewrite {
+    ($label:literal, $run:path, destroys = $facts:expr
+     $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
+        PipelineEntry {
+            label: $label,
+            tier: PassTier::Lower,
+            requires: analysis!(@req $($req)?),
+            provides: &[],
+            forbids: &[],
+            gate: always,
+            pass: Box::new(RewritePass::new($run, $facts)),
+            on_ran: analysis!(@flip $($flip)?),
+        }
+    };
+}
+
+/// Mark a row optional: `PassTier::Optimise`, and skipped at the floor.
+///
+/// A claim, not a convenience. The row is asserting that with it skipped the
+/// program still compiles to correct code, because the stamp it would have
+/// written defaults to the conservative answer — and every row wearing this says
+/// which answer that is, in its own comment. A wrapper rather than a macro
+/// argument because `optional(analysis!(…))` reads as what it is at the call
+/// site, and because `requires` / `flips` are idents the marker would be
+/// ambiguous with.
+///
+/// The two differential guards are what hold the claim: identical diagnostics
+/// (`axle_sema/tests/transform_independence.rs`) and identical runtime behaviour
+/// (`axle_cli`'s `opt_floor_equivalence`) at the floor.
+fn optional(row: Row) -> Row {
+    Row {
+        tier: PassTier::Optimise,
+        gate: |c: &AnalysesCtx, _: &()| c.run_optional,
+        ..row
+    }
+}
+
+/// Build the analyses table. Every row flips its `analyses_run` bit via
+/// `on_ran`, except the ones whose absent stamp is already the conservative
+/// answer (called out at each row).
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
-/// column — a table-authoring bug, unreachable while the pinned-order
+/// A [`KernelError`] schedule variant when the authored table violates its own
+/// `requires` column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderError> {
-    Schedule::try_new(vec![
+pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
+{
+    let rows: Vec<Row> = vec![
         // `may_throw` fixpoint: which user functions can propagate an
         // exception. Drives codegen's polling-skip optimisation.
         analysis!("may_throw", may_throw::compute, flips = may_throw),
@@ -75,12 +150,16 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // after both. `arena_usage` is a *correctness* dependency (a function
         // whose `uses_arena` was not stamped would miss its arena-reset free
         // and be stamped `nofree` → LLVM hoists a load across the reset → UAF),
-        // so it is encoded in `requires` and enforced by `Schedule::try_new` in
+        // so it is encoded in `requires` and enforced by `Pipeline::try_new` in
         // every build profile, not left to the pinned-order test alone. No
         // `AnalysesRun` bit — it only ever *adds* a `nofree` to `purity`, so an
         // un-run pass leaves the strict body-local classification untouched
         // (correct, just less hoisting), like `div_guard` / `range`.
-        analysis!("nofree", nofree::run, requires = &["purity", "arena_usage"]),
+        optional(analysis!(
+            "nofree",
+            nofree::run,
+            requires = &["purity", "arena_usage"]
+        )),
         // Per-ctor "all fields initialised" — drives the
         // skip-pre-ctor-memset optimisation. (FFI-string ownership runs
         // earlier, before async lowering; see `orchestrate`.)
@@ -89,7 +168,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // for a throw-free ctor, so if `may_throw` were not stamped first a
         // possibly-throwing ctor would wrongly skip the memset and leak garbage
         // into unwritten `Shared<T>` slots (unwind-path double-free). Encoded in
-        // `requires` so `Schedule::try_new` enforces it in every build profile,
+        // `requires` so `Pipeline::try_new` enforces it in every build profile,
         // not just the pinned-order test.
         analysis!(
             "ctor_init",
@@ -128,17 +207,24 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // the weight every loop carried before the pass existed, so an un-run pass
         // forfeits a refinement and changes nothing else (like `range` /
         // `div_guard`).
-        analysis!("trip_count", trip_count::run),
+        optional(analysis!("trip_count", trip_count::run)),
         // Per-loop unroll/vectorize directive. Reads the trip count above.
         analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
         // Complete the index length-source stamp with the declaring local's
         // const buffer count — the second source of a length, which lowering
-        // cannot see from the receiver type. No `AnalysesRun` bit: this pass
-        // only ever moves a stamp towards a constant and never invents one for
-        // a receiver that had none, so an un-run pass leaves every access on
-        // the length lowering already stamped (`Header` for a headered buffer,
-        // `Const` for a static array) — a redundant header load where a
-        // constant was available, never a dropped guard.
+        // cannot see from the receiver type.
+        //
+        // **Mandatory**, and it has no `AnalysesRun` bit to say so. It is not
+        // the refinement it looks like: "a redundant header load where a
+        // constant was available, never a dropped guard" is the tempting
+        // reading, and it is false in the dangerous direction. Skipped, the
+        // access reaches codegen with
+        // no usable length source and codegen emits **no bounds guard at all**:
+        // `optimize/frontier/bounds_empty_array_index_zero_traps.axle` reads
+        // slot 0 of a zero-length buffer and exits 0 instead of trapping.
+        // Measured by `opt_floor_equivalence` the day the row was marked
+        // optional. The absent stamp is not the conservative answer, so this
+        // row runs at every level.
         analysis!("len_source", len_source::run),
         // Drop `HirLocal::static_buf_count` on any local the body re-binds. It is
         // stamped from the declaring initialiser and nothing invalidates it, so
@@ -148,7 +234,12 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // which needs the counts to decide `Const` vs `Header`, and before the
         // three consumers that read the field directly (`range`, `bounds_dom`,
         // and codegen's typed `[N x T]` GEP).
-        analysis!("buf_count", buf_count::run, requires = &["len_source"]),
+        // No `requires` on `len_source`. The two are ordered — `len_source`
+        // reads the counts this row then prunes — but the edge claimed a
+        // dependency that does not exist: nothing here reads what `len_source`
+        // wrote, and `len_source` is optional while this row is not. What the
+        // edge meant is a position, and the row order states positions.
+        analysis!("buf_count", buf_count::run),
         // Per-expression signedness stamps on index / range exprs.
         analysis!(
             "index_signedness",
@@ -161,20 +252,20 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // the conservative `Signed`, so an un-run pass cannot miscompile;
         // it is verified through the emitted instruction, like
         // `trait_box_synth`.
-        analysis!("scalar_signedness", scalar_signedness::run),
+        optional(analysis!("scalar_signedness", scalar_signedness::run)),
         // Signed div/mod UB-guard elision — stamps `div_guard_safe` with
         // the `ArithBinary` Div/Mod nodes whose divisor is proven `>= 1`,
         // so codegen drops the dead div-by-zero / `INT_MIN / -1` guard. No
         // `AnalysesRun` bit — an empty set keeps every guard (correct, just
         // unoptimised), like `scalar_signedness`.
-        analysis!("div_guard", div_guard::compute),
+        optional(analysis!("div_guard", div_guard::compute)),
         // Value-range bounds-check elision — stamps `BoundsCheckPolicy::Elided`
         // on array indices proven within `[0, N)` of a static-length receiver
         // (a forward interval analysis with loop widening). Runs after
         // `index_signedness` / `div_guard`. No `AnalysesRun` bit — an unproven
         // index keeps the conservative `Checked` default, so an un-run pass
         // can only lose optimisation, never miscompile (like `div_guard`).
-        analysis!("range", range::run),
+        optional(analysis!("range", range::run)),
         // Dominance-based bounds-check elision — stamps
         // `BoundsCheckPolicy::Elided` on an `arr[i]` guard already covered by
         // an identical guard earlier on the same straight-line path
@@ -182,7 +273,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // so it only ever upgrades a still-`Checked` access. No `AnalysesRun`
         // bit — a duplicate it cannot prove dominated keeps the conservative
         // guard, so an un-run pass can only lose optimisation (like `range`).
-        analysis!("bounds_dom", bounds_dom::run),
+        optional(analysis!("bounds_dom", bounds_dom::run)),
         // Dominance + affine-coverage bounds-check elision — stamps
         // `BoundsCheckPolicy::Elided` on an `arr[v + kA]` guard already
         // covered by an earlier, dominating `arr[v + kD]` (`kD >= kA`) on the
@@ -193,7 +284,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // No `AnalysesRun` bit — an access it cannot prove covered keeps the
         // conservative guard, so an un-run pass can only lose optimisation
         // (like `range` / `bounds_dom`).
-        analysis!("bounds_redundancy", bounds_redundancy::run),
+        optional(analysis!("bounds_redundancy", bounds_redundancy::run)),
         // Per-fn "is a generic-template body" stamp. Placed before **every**
         // consumer of the flag, not merely before `loop_bounds_hoist`: a freshly
         // instantiated `Class<T>` method is cloned from its template carrying the
@@ -214,9 +305,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // very shape each substituted clone is recognised by. Read the flag
         // before `template_body` and it is the template's own `true`, which
         // every clone inherits — the pass would then skip everything.
-        analysis!(
+        //
+        // Destroys nothing, and the reason is that it maintains the drop plan
+        // itself: the free it folds away is the very free `drop_insertion`
+        // emitted for the allocation it subsumes, so the cleanups still match
+        // the allocations after it as they did before. A rewrite that repairs
+        // what it disturbs declares nothing — which is a different statement
+        // from a rewrite nobody looked at, and the point of making it say so.
+        rewrite!(
             "realloc_idiom",
             crate::hir_passes::realloc_idiom::run,
+            destroys = FactSet::NONE,
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom
         ),
@@ -230,7 +329,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // the lower bound (`requires`). No `AnalysesRun` bit — an unproven
         // access keeps the conservative `Checked`, so an un-run pass can only
         // lose optimisation, never miscompile (like `range` / `bounds_dom`).
-        analysis!("relational", relational::run, requires = &["range"]),
+        optional(analysis!(
+            "relational",
+            relational::run,
+            requires = &["range"]
+        )),
         // Conditional-fault elision: retarget a `recv.f(i) ?? d` whose fault the
         // relational proof discharges (a bounded read proven in bounds) to `f`'s
         // unchecked happy-path access — dropping the nullable box + the call.
@@ -240,16 +343,28 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // function. Immediately before its only consumer, because the stamp
         // holds clones of body subtrees: a pass rewriting a body between the two
         // would leave it describing a body that no longer exists.
-        analysis!(
+        //
+        // Optional, and its two readers are the same: `length_narrowing` opens
+        // with `if !analyses_run.accessor_shape { return; }`, and `fault_lower`
+        // below is optional too, so an un-run pass leaves every conditional
+        // fault on its checked path — correct, just unelided.
+        optional(analysis!(
             "accessor_shape",
             relational::stamp_accessor_shapes,
             requires = &["relational"]
-        ),
-        analysis!(
+        )),
+        // An un-run pass elides nothing: the `?? d` keeps its nullable box and
+        // the bounded read keeps its guard, which is the shape the program had
+        // before this pass existed.
+        // Destroys nothing: it retargets a call and drops a nullable box,
+        // touching no allocation, so no cleanup `drop_insertion` chose is left
+        // aimed at storage that moved.
+        optional(rewrite!(
             "fault_lower",
             relational::elide_conditional_faults,
+            destroys = FactSet::NONE,
             requires = &["relational", "accessor_shape"]
-        ),
+        )),
         // Variable-divisor guard elision — extends `div_guard_safe` with every
         // signed `Div` / `Mod` whose divisor `range` proved `>= 1`
         // (`nonneg_values` interval with `lo >= 1`), the sound recovery of the
@@ -258,11 +373,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // `nonneg_values`), both named in `requires`. No `AnalysesRun` bit — it
         // only ever adds a proven-safe node, so an un-run pass keeps the strict
         // literal-only set (correct, just less elision), like `div_guard`.
-        analysis!(
+        optional(analysis!(
             "positive_range",
             positive_range::run,
             requires = &["div_guard", "range"]
-        ),
+        )),
         // Loop-invariant divisor selection — stamps `loop_invariant_divisors`
         // with the signed `i64` Div/Mod nodes whose divisor is loop-invariant,
         // so codegen replaces the in-loop `idiv` by a magic-multiply whose
@@ -270,7 +385,10 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // Purely a profitability gate: the magic is a pure function of the
         // divisor, so an un-stamped node keeps the hardware `idiv` and a
         // wrongly-stamped one can only lose hoisting, never miscompile.
-        analysis!("loop_invariant_divisor", loop_invariant_divisor::run),
+        optional(analysis!(
+            "loop_invariant_divisor",
+            loop_invariant_divisor::run
+        )),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -334,17 +452,20 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // `AnalysesRun` bit — an empty set (an un-run pass, or a program
         // with no `Shared<T>`) keeps every class on the atomic path,
         // correct, just unoptimised, like `range` / `div_guard`.
-        analysis!(
+        optional(analysis!(
             "thread_locality",
             thread_locality::run,
             requires = &["trait_dispatch_rows"]
-        ),
+        )),
         // Primitive→trait coercion boxes. Reads/extends `trait_dispatch_rows`,
         // which clears and rebuilds the table, so this must run after.
         // No `AnalysesRun` bit — verified through the dispatch it emits.
-        analysis!(
+        // Destroys nothing: it fills a dispatch table, and no fact anyone
+        // derived is a function of what was in it.
+        rewrite!(
             "trait_box_synth",
             trait_box_synth::run,
+            destroys = FactSet::NONE,
             requires = &["trait_dispatch_rows"]
         ),
         // Per-trait concrete-implementer tag set — codegen's `x is Trait`
@@ -406,7 +527,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // carried generic-body clone keeps but whose precheck it drops — an
         // unsound elision); the concrete instance is hoisted here instead. Only
         // ever writes `Elided`, so an un-run pass keeps every guard.
-        analysis!("loop_bounds_hoist", loop_bounds_hoist::run),
+        optional(analysis!("loop_bounds_hoist", loop_bounds_hoist::run)),
         // Per-fn faithful-libm intrinsic stamp (order-independent).
         analysis!(
             "intrinsic_lowering",
@@ -431,16 +552,16 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // Runs after `range` (which fills the call-argument intervals it reads
         // via `nonneg_values`) and `address_taken` (the visibility witness it
         // relies on to prove all callers are visible direct calls). Both are
-        // named in `requires` so `Schedule::try_new` enforces the order in
+        // named in `requires` so `Pipeline::try_new` enforces the order in
         // every build profile. No `AnalysesRun` bit — it only ever *adds*
         // proven-non-negative operands to `nonneg_values`, so an un-run pass
         // keeps the signed form (correct, just unoptimised), like `range` /
         // `div_guard`.
-        analysis!(
+        optional(analysis!(
             "nonneg_params",
             nonneg_params::run,
             requires = &["range", "address_taken"]
-        ),
+        )),
         // Witness the truncation a container's own size accessor returns
         // (`return self.len as i32`), which no interval can reach: the domain
         // routes a field read to ⊤. The bound is the accessor's declared width —
@@ -454,11 +575,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // stamped earlier would be cleared on a final binary. No `AnalysesRun`
         // bit: it only ever adds a witness, so an un-run pass keeps the
         // unflagged truncation (correct, just unfolded).
-        analysis!(
+        optional(analysis!(
             "length_narrowing",
             length_narrowing::run,
             requires = &["accessor_shape", "nonneg_params"]
-        ),
+        )),
         // Drop the `count < 0` guard of an array allocation whose count `range`
         // proved non-negative. `alloc_routing` owns the field but decides long
         // before any interval exists, so it can only see a literal; this asks the
@@ -467,11 +588,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // parameter counts too. No `AnalysesRun` bit — it only ever *removes* a
         // guard on proof, so an un-run pass keeps every one (correct, just
         // unoptimised), like `range` / `div_guard` / `nonneg_params`.
-        analysis!(
+        optional(analysis!(
             "malloc_check_downgrade",
             malloc_check_downgrade::run,
             requires = &["nonneg_params", "alloc_routing"]
-        ),
+        )),
         // Withhold the `llvm.assume` a callee cannot act on — the subset of
         // `nonneg_values`' call-argument entries whose parameter the callee
         // never compares, indexes or divides with. Runs after `nonneg_params`,
@@ -481,11 +602,11 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // behaviour it refines. The failure it guards against is a
         // pessimisation (a withheld fact costs a real bounds elision and
         // nothing reports it), never a miscompile.
-        analysis!(
+        optional(analysis!(
             "assume_utility",
             assume_utility::run,
             requires = &["range", "nonneg_params"]
-        ),
+        )),
         // Whole-program "a `hash_key` call survives" proof — gates the
         // process-random seed draw in `main`'s prologue. Last on purpose:
         // it must observe the *final* bodies, because a call it fails to
@@ -498,7 +619,21 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             hash_key_usage::run,
             flips = hash_key_usage
         ),
-    ])
+    ];
+    // Every row is a `StampPass`, whose declared set is empty by construction, so
+    // the hook has nothing to apply today. It is wired all the same: the day one
+    // of the three rewriting rows here declares what it destroys, the driver is
+    // already the thing that applies it.
+    Pipeline::try_new(rows, Box::new(facts::apply))
+}
+
+/// The order-relevant face of every analyses row, for the whole-pipeline order
+/// check in [`crate::hir_builder::pipeline`].
+///
+/// # Errors
+/// Whatever [`analyses_table`] refuses.
+pub(crate) fn order_specs() -> Result<Vec<OrderSpec>, KernelError> {
+    Ok(analyses_table()?.order_specs().collect())
 }
 
 #[cfg(test)]
@@ -566,13 +701,13 @@ mod tests {
 
     #[test]
     fn test_analyses_schedule_order_matches_expected_chain() {
-        let schedule = analyses_schedule().expect("the authored analyses table is well-ordered");
-        let labels: Vec<&str> = schedule.labels().collect();
+        let table = analyses_table().expect("the authored analyses table is well-ordered");
+        let labels: Vec<&str> = table.labels().collect();
         assert_eq!(labels, EXPECTED_ORDER);
     }
 
     #[test]
     fn test_analyses_schedule_requires_are_satisfied_by_order() {
-        assert!(analyses_schedule().is_ok());
+        assert!(analyses_table().is_ok());
     }
 }
