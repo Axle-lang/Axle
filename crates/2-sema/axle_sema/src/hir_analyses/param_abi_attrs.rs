@@ -124,25 +124,36 @@ fn noalias_verdict(
     if !recording() || !param_carries_pointer(&p.ty, class_ptr_ids, handle_ids) {
         return;
     }
+    // The premises in the order they are *needed*, so the answer names the
+    // first thing that would have to change. Ownership before neighbourhood:
+    // a borrowed pointer would not be announced even as its function's only
+    // one, and telling its author to remove a sibling is advice that would not
+    // help. Ordering it the other way makes `SiblingPointerParameter` the
+    // answer for every receiver of every two-pointer method, which is both
+    // wrong and the bulk of the report.
+    let unique_owner = param_is_unique_owner(&p.ty, p.ownership);
     let (outcome, detail) = if annotated {
         (
             Outcome::Applied(Reason::LonePointerUniqueOwner),
             "declared `@noalias` at the source".to_string(),
         )
-    } else if structural {
+    } else if !unique_owner {
         (
-            Outcome::Applied(Reason::LonePointerUniqueOwner),
-            "the function's only pointer, and a unique owner of what it reaches".to_string(),
+            Outcome::Declined(Blocker::AliasablePointee),
+            "not an `own` pointer, so the caller may still reach what it points at".to_string(),
         )
     } else if pointer_params > 1 {
         (
             Outcome::Declined(Blocker::SiblingPointerParameter),
-            format!("{pointer_params} pointer parameters could name the same memory"),
+            format!(
+                "owns what it reaches, but {pointer_params} pointer parameters could name the same memory"
+            ),
         )
     } else {
+        debug_assert!(structural, "a lone unique owner is the structural grant");
         (
-            Outcome::Declined(Blocker::AliasablePointee),
-            "the caller may still reach what this points at".to_string(),
+            Outcome::Applied(Reason::LonePointerUniqueOwner),
+            "the function's only pointer, and a unique owner of what it reaches".to_string(),
         )
     };
     let (fname, pname) = (fname.to_string(), p.name.clone());
@@ -743,6 +754,47 @@ mod tests {
         let log = journal(vec![p]);
         assert!(log[0].detail.contains("`f`"), "got {:?}", log[0].detail);
         assert!(log[0].detail.contains("`buf`"), "got {:?}", log[0].detail);
+    }
+
+    /// **Ownership is asked before neighbourhood.** A borrowed pointer beside
+    /// another pointer is refused for being borrowed, not for the sibling:
+    /// removing the sibling would not grant it, so naming the sibling would be
+    /// advice that does not help. This is every method receiver in every
+    /// two-pointer method, so getting it the wrong way round is also most of
+    /// the report.
+    #[test]
+    fn test_journal_asks_about_ownership_before_the_sibling() {
+        let borrowed = axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            ownership: axle_common::OwnershipKind::Borrowed,
+            ..Default::default()
+        };
+        let log = journal(vec![borrowed, own_ptr_param(1)]);
+        assert_eq!(log.len(), 2);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::AliasablePointee),
+            "the borrowed one is refused for being borrowed"
+        );
+        assert_eq!(
+            log[1].outcome,
+            Outcome::Declined(Blocker::SiblingPointerParameter),
+            "the owned one is refused for the sibling, which is the only thing left"
+        );
+    }
+
+    /// And the sibling refusal says the parameter would otherwise qualify —
+    /// that is what makes it worth reading rather than a restatement of the
+    /// signature.
+    #[test]
+    fn test_journal_sibling_refusal_says_the_parameter_would_qualify() {
+        let log = journal(vec![own_ptr_param(0), own_ptr_param(1)]);
+        assert!(
+            log[0].detail.contains("owns what it reaches"),
+            "got {:?}",
+            log[0].detail
+        );
     }
 
     /// Nothing is built when no one is recording.
