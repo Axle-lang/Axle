@@ -12,11 +12,23 @@ The `for i of lo..hi` and the C-style `for (i = lo; i < hi; i++)` are normalised
 
 ## Multi-statement loop-body fission
 
-A body of exactly one statement reaches `recognise_fill_or_copy` directly. A body carrying other, independent statements alongside the idiom statement — `for i of 0..n { a[i] = 0; count = count + 1; }` — goes through `fission.rs::try_peel` instead, once the direct match fails, for both loop forms.
+A single-statement body reaches `recognise_fill_or_copy` directly. A multi-statement body goes through `fission.rs::try_peel` for both loop forms.
 
-`try_peel` locates the single statement matching the idiom shape (via `recognise_assign`) and checks every OTHER statement against a narrow whitelist: a fresh `let` (or an uninitialised `let x;`) or a plain local assignment / compound-assignment / increment, all built from `HirExpr::is_pure_arith_leaf` — no memory read, no call, no allocation, no `if` / nested loop / `break` / `continue` / `return` / `throw`. The write target is additionally checked against the induction variable and the peeled bulk op's buffer-root local(s), so an "other" statement can never re-point the array variable (or the loop counter) out from under it.
+`try_peel` locates the idiom statement (via `recognise_assign`) and validates "other" statements against a narrow whitelist:
 
-Two consequences fall out of that whitelist by construction, not by extra bookkeeping: an "other" statement can never observe or corrupt the peeled buffer(s) (no memory read at all is in the whitelist), and the residual loop can never exit early (nothing in the whitelist can call, branch, or propagate an exception) — so it always completes the same `N` iterations the original loop would have. That means the peeled bulk op's position relative to the residual loop is behaviourally irrelevant, which is what makes emitting it unconditionally, ahead of a loop that might otherwise have stopped short, sound.
+- Fresh `let` / uninitialised `let x;`
+- Plain local assignment / compound-assignment / increment built from `HirExpr::is_pure_arith_leaf`
+- **No** memory read, call, allocation, `if`, nested loop, `break`, `continue`, `return`, `throw`
+
+Write targets are additionally checked against the induction variable and buffer-root locals, so no "other" statement can re-point the array or loop counter.
+
+**Soundness.** By construction:
+
+- "Other" statements cannot observe or corrupt the peeled buffer (no memory read in whitelist).
+- The residual loop cannot exit early (nothing in whitelist can call, branch, or throw).
+- It always completes the same `N` iterations the original loop would have.
+
+Therefore the peeled bulk op's position relative to the residual loop is irrelevant, making unconditional emission sound even ahead of a loop that might otherwise stop short.
 
 On success two statements replace the original loop: the peeled `ArrayFill` / `ArrayCopy`, then a residual loop of the same kind and range, body shrunk to the other statements. Ambiguous shapes — zero or more than one statement matching the idiom shape — are conservatively left as a plain loop, as is any body where an other-statement fails the whitelist.
 

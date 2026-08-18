@@ -4,9 +4,17 @@ Two analyses producing hints for codegen.
 
 ## `hir_analyses/tail_call.rs`
 
-Detects whether a `return` is in tail-call position: `return callee(args)` where `callee(args)` is the function's last act (no pending cleanup, no defer). The pass only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail calls (e.g. `return f() + 0;`) are not normalised back into tail position.
+Detects whether a `return` is in tail-call position: `return callee(args)` where
+`callee(args)` is the function's last act (no pending cleanup, no defer). The pass
+only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail calls
+(e.g. `return f() + 0;`) are not normalised back into tail position.
 
-The pass detects the sites into `program.tail_call_sites: HashSet<HirNodeId>`. A second analysis, `call_effects`, then **projects** that set onto each call node: `HirCallExpr.effect.tail_position` becomes `TailPosition::Tail`. Codegen reads the per-node field (no map lookup) and emits the LLVM `tail` qualifier on the matching call instruction — "sema decides, codegen reads" (CONV-001). See [`lowering-stamps.md`](lowering-stamps.md) for the `call_effects` projection.
+The pass records sites into `program.tail_call_sites: HashSet<HirNodeId>`. A second
+analysis, `call_effects`, then **projects** that set onto each call node:
+`HirCallExpr.effect.tail_position` becomes `TailPosition::Tail`. Codegen reads the
+per-node field (no map lookup) and emits the LLVM `tail` qualifier on the matching
+call instruction — "sema decides, codegen reads" (CONV-001). See
+[`lowering-stamps.md`](lowering-stamps.md) for the `call_effects` projection.
 
 LLVM can then do **tail call optimisation**: reuse the current frame instead of pushing a new one.
 

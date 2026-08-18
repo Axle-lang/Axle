@@ -1,8 +1,16 @@
 # Sema pipeline — staged orchestration
 
-`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator; `build_with_ctx` (in `hir_builder/mod.rs`) is a one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`. The pipeline module is split along the phase boundary: `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling), `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants). `run()` drives one method per phase behind two `errors.is_empty()` gates: the first guards the optimise/escape half (it runs only when lowering left no errors), the second guards async lowering + the post-check transforms + analyses + debug invariant asserts (they run only when the blocking checks then left no errors, so no phase ever runs on a HIR a check has already rejected). The order below is non-negotiable — every step's position is justified by an invariant a later step depends on. Each phase method carries a doc comment documenting that rationale.
+`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator. Its public entry is `build_with_ctx` (in `hir_builder/mod.rs`), which delegates to `SemaPipeline::new(ast, ctx, profiler).run()`.
 
-The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **schedule tables** run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`: each row is a `PassEntry { label, requires, gate, run, on_ran }`, `Schedule::try_new` rejects a table whose `requires` labels are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `hir_shared::schedule_report` instead of running out of order), and `Schedule::run` executes in declared order, never re-sorting.
+**Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling); `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants).
+
+**Gating.** `run()` drives one method per phase behind two `errors.is_empty()` gates:
+- **First gate** — guards the pre-check / escape half; runs only when lowering left no errors.
+- **Second gate** — guards async lowering, post-check transforms, analyses, and debug invariants; runs only when blocking checks left no errors.
+
+No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
+
+**Scheduling.** Blocking checks, transforms, and analyses are authored as **schedule tables** run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`. Each row is a `PassEntry { label, requires, gate, run, on_ran }`. `Schedule::try_new` rejects a table whose `requires` labels are unmet or duplicated (in every build profile); a malformed table surfaces as `SemanticError::pass_schedule_invalid` instead of running out of order. `Schedule::run` executes in declared order, never re-sorting.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -56,8 +64,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 18 schedule  │
-│     rows: 13 read-only checks + 5 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 19 schedule  │
+│     rows: 14 read-only checks + 5 mutating transforms,     │
 │     run in declared order by the kernel Schedule)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │

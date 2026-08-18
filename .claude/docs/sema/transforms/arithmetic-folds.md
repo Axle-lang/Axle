@@ -32,11 +32,11 @@ value must fit the binding's declared integer type, or it is not recorded
 | `x * 0` / `0 * x` | `0` |
 | `x / 1` | `x` |
 | `x % 1` | `0` (purity-gated) |
-| `x | 0` / `x ^ 0` | `x` |
+| `x \| 0` / `x ^ 0` | `x` |
 | `x & 0` | `0` |
 | `x & -1` | `x` |
-| `x | -1` | `-1` (purity-gated) |
-| `x & x` / `x | x` | `x` |
+| `x \| -1` | `-1` (purity-gated) |
+| `x & x` / `x \| x` | `x` |
 | `x ^ x` | `0` |
 | `x << 0` / `x >> 0` | `x` |
 | `x == x` / `x != x` | `true` / `false` (purity-gated) |
@@ -45,8 +45,8 @@ value must fit the binding's declared integer type, or it is not recorded
 | `-(-x)` / `~(~x)` | `x` |
 | `b == true` / `b != false` | `b` |
 | `b == false` / `b != true` | `!b` |
-| `b && true` / `b || false` | `b` |
-| `b && false` / `b || true` | `false` / `true` (purity-gated) |
+| `b && true` / `b \|\| false` | `b` |
+| `b && false` / `b \|\| true` | `false` / `true` (purity-gated) |
 | `c ? x : x` | `x` (purity-gated) |
 | `!!b` | `b` |
 

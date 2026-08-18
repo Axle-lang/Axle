@@ -104,9 +104,24 @@ transfers ownership, so a borrowed / `mut` param stays `LiveBorrow` (a later
 `LiveOwned`. A borrowed param never reaches `Consumed`, so its current state
 alone distinguishes the two.
 
-The walker also descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`, plus the `ArrayFill` / `ArrayCopy` statements emitted by the `array_idioms` transform — every HIR statement variant that can move or borrow a binding is covered. Scoped-block-bearing statements share the `walk_scoped_block` helper (walk the block, then forget its scope-locals), so a new scoped `HirStmtKind` cannot walk without also forgetting.
+The walker descends into all statement kinds that can move or borrow a binding:
 
-A callee parameter consumes its argument in two cases: it is declared `own<T>`, **or** it carries the `ContainerMove::Consumes` stamp — placed by the stdlib-collection reclaim rewrite (`instantiate::element_reclaim::insert_reclaim_and_mark_moves`) on every element the container **takes**: a `string`, an owned class, or a `Weak<U>`. A `Shared<U>` element is not consumed (the callee acquires it with a `RefcountInc`). For a `string`, what keeps the caller's binding alive is upstream, not the stamp: `hir_passes::container_acquire` rewrites the argument to `__string_clone(s)` whenever its source survives the call, so the consumed argument is the copy and `s` is only read. A name that *dies* at the call — declared in the same block from a producer, read once, never rewritten — is handed over instead, and then the binding really is consumed. Either way a later use of a consumed argument fires E0501 (`use_after_consume`), and passing a borrowed binding fires `own_from_borrow`.
+- `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall`, `Defer`
+- `ArrayFill` / `ArrayCopy` (emitted by `array_idioms`)
+- Scoped-block statements share the `walk_scoped_block` helper (walk, then forget scope-locals)
+
+A new scoped `HirStmtKind` cannot walk without also forgetting its locals.
+
+A callee parameter consumes its argument when:
+
+1. It is declared `own<T>`, **or**
+2. It carries `ContainerMove::Consumes` — a stamp placed by stdlib-collection reclaim (`instantiate::element_reclaim::insert_reclaim_and_mark_moves`) on elements the container **takes**: `string`, owned class, or `Weak<U>`.
+
+**Exception**: `Shared<U>` elements are **not** consumed; the callee acquires via `RefcountInc` instead.
+
+**Strings** — the caller's source binding is kept alive by `hir_passes::container_acquire`, which rewrites the argument to `__string_clone(s)` whenever the source survives. The consumed argument is the copy; `s` is only read. A name that **dies** at the call (declared in the same block from a producer, read once, never rewritten) is handed over bare, and then the binding truly is consumed.
+
+**Later uses** of a consumed argument fire **E0501** (`use_after_consume`); passing a borrowed binding fires `own_from_borrow`.
 
 See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) for code and algorithm detail.
 

@@ -52,7 +52,7 @@ for (i of 0..maxIter) {
 }
 ```
 
-Now LLVM sees the explicit `break` → real early-exit edge → better scheduling, better unroll, better vectorize cost-model.
+LLVM then sees the explicit `break` → real early-exit edge → better scheduling, better unroll, better vectorize cost-model.
 
 ## Soundness conditions
 

@@ -3,6 +3,15 @@
 Six grouped analyses producing structural facts about a function or, for the
 last one, about the program as a whole.
 
+| Analysis | Stamps onto | Effect | Codegen use |
+|---|---|---|---|
+| `arena_usage` | `HirFunction::uses_arena` | Detects `ArenaAlloc` anywhere in body | Emit `axle_arena_reset()` only when needed |
+| `ctor_init` | `HirFunction::ctor_inits_all` | `true` when all fields unconditionally written at top level | Input to `zero_init`: skip `memset(self, 0)` |
+| `loop_shape` | `HirForOfStmt.has_outer_continue` | `true` when body contains `continue` targeting this loop | `true` ⇒ dedicated `update_bb`; `false` ⇒ fold increment |
+| `main_signature` | (transforms `main` function) | Promote `fn main() : void` to `fn main() : i32` returning 0 | Codegen `main` wrapper expects `i32` return |
+| `template_body` | `HirFunction::is_template_body` | `true` for methods of un-instantiated generic templates | Skip body emission (already instantiated per site) |
+| `hash_key_usage` | `HirProgram::uses_hash_key` | `true` iff any `hash_key` builtin survives in final HIR | Emit `__axle_stdlib_random_nextI64` seed init in `main` prologue |
+
 ## `arena_usage.rs`
 
 Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Stamps `HirFunction::uses_arena`. Codegen reads the flag and emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.

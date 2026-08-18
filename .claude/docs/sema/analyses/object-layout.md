@@ -96,7 +96,7 @@ release is the operation inlining *deletes*. So `free(self.f)` inside `C::__dtor
 where `C` declares `f` is exempt — and nothing broader is, because a
 user-written `drop()` can hand the child anywhere.
 
-### Lending: the clause that used to be blunt
+### Lending: a child that is lent is not a child that escaped
 
 `p.a.method()` — a call with the child as argument zero — was refused outright,
 on the grounds that "most methods only borrow their receiver" is not a proof and

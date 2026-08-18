@@ -88,7 +88,7 @@ pub(crate) struct PipelineConfig {
     // Whether `const_fold` propagates a provably-unwritten `let` the way it
     // propagates a declared `const` — the two spellings mean the same thing
     // and should compile to the same facts. Off for the editor, where an
-    // identifier replaced by its literal is one hover can no longer resolve.
+    // identifier replaced by its literal is one hover cannot resolve.
     pub const_propagate_let: bool,
 }
 ```

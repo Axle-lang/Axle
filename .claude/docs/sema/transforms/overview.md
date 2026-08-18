@@ -1,6 +1,12 @@
 # Transforms — pre-check vs post-check
 
-Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, called either side of the blocking checks by `SemaPipeline`. The two halves are schedule tables run by `axle_sema_kernel::pass::Schedule` — the row order is the authored order (pinned by unit tests), the `requires` column encodes the intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …) and is validated by `Schedule::try_new` in every build profile. A combined test-only `run` (= `run_pre_check` + `run_post_check`, `#[cfg(test)]` in `hir_passes/pipeline.rs`) exists for fixtures that have no checks to interleave. Toggle via `TransformsToggle` (each field is a row's `gate`); presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
+Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, called either side of blocking checks by `SemaPipeline`.
+
+**Scheduling:** The two halves are schedule tables run by `axle_sema_kernel::pass::Schedule`. Row order is the authored order (pinned by unit tests); `requires` encodes intra-half dependencies (`self_tail_call` after `inline_trivial`, `cse` after `licm`, `dce` after both, …), validated by `Schedule::try_new` in every build profile.
+
+**Testing:** A combined `run` function (= `run_pre_check` + `run_post_check`, `#[cfg(test)]` in `hir_passes/pipeline.rs`) exists for fixtures with no checks to interleave.
+
+**Configuration:** Toggle via `TransformsToggle` (each field is a row's `gate`); presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Pre-check transforms (before safety walkers)
 
@@ -47,7 +53,13 @@ These four are rows of the blocking-check schedule (`hir_builder/pipeline/checks
 
 See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
 
-Every pass that rewrites or removes user expressions (the pre-check `ctor_inline` and `peephole`, and the post-check `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `strength_reduce`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)). `safe_field_narrow` is disabled there too — it flips a `SafeField` access node to `Field`, and the LSP wants the source-shaped `?.` for hover / semantic tokens.
+Passes that rewrite or remove user expressions desync the LSP span index, so `PipelineConfig::for_lsp()` disables them:
+
+- Pre-check: `ctor_inline`, `peephole`
+- Post-check: `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `strength_reduce`
+- Also: `safe_field_narrow` (flips `SafeField` to `Field`; LSP wants the source-shaped `?.`)
+
+See [`../pipeline/config.md`](../pipeline/config.md).
 
 ## Why the split
 
@@ -59,8 +71,31 @@ Folding and escape promotion **precede** because they only narrow value shapes t
 
 Runs last to see the post-inline shape. Otherwise, a local that seemed to escape before inlining could appear clean after — and we'd miss the stack-promote opportunity.
 
+## Transforms that are not in either schedule
+
+Six run directly from `SemaPipeline::orchestrate`, between HIR construction and
+the schedules — `synth-destructors`, `prim-bound-dispatch`,
+`returns-owned-string`, `upsert-idiom`, `container-acquire`,
+`materialize-temps` — because each has an ordering constraint against a
+*neighbour* rather than against a half. The last three are the clearest case:
+`upsert_idiom` fuses a container's lookup + insert into one probe and must
+precede `container_acquire`, which is what inserts the key copy at the `put`
+site; running first means the `put` that pass sees is already the one inside the
+miss arm, so the copy lands on the insert path without either pass moving
+anything. `container_acquire` in turn precedes `materialize_temps`, which binds
+nested temporaries to names. Ordering the first pair the other way would mean
+finding a clone, moving it into a branch, and keeping its release in step — three
+chances to be wrong in exchange for nothing.
+
+Being outside a schedule does not put them outside observation: each goes
+through `pass_watch::run_step`, which files the same ran / gated / inert verdict
+the schedule loop files, so "not observed" never masquerades as "changed
+nothing". Their order and its justification:
+[`../pipeline/overview.md`](../pipeline/overview.md).
+
 ## See also
 
-- [`../pipeline/overview.md`](../pipeline/overview.md) — full pipeline
+- [`../pipeline/overview.md`](../pipeline/overview.md) — full pipeline, including `upsert_idiom` and the other out-of-schedule transforms
 - [`../pipeline/config.md`](../pipeline/config.md) — how LSP disables some passes
 - [`escape-promote.md`](escape-promote.md) — escape algorithm in detail
+- [`../analyses/decision-journal.md`](../analyses/decision-journal.md) — what `pass_watch` reports, and for which passes

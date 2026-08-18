@@ -1,0 +1,269 @@
+# Bounds checking and array lengths
+
+Three stamps coordinate bounds checking: `len_source` for index guards, `buf_count` for the local-level repair, and `trip_count` for loop iteration bounds.
+
+## `len_source` — where an indexed access reads its element count
+
+Two-stage, because the answer has two sources and only one of them is visible at
+lowering.
+
+| Stamps onto | Field | Variants |
+|---|---|---|
+| `HirIndexExpr`, `HirLValue::Index` | `len_source: HirLenSource` | `Const(n)` / `Header` / `Unknown` |
+
+**Stage 1 — lowering.** `bounds::check_index_access` writes it from the same
+receiver match that decides `BoundsCheckPolicy`: `Array { Static(n) }` →
+`Const(n)`, `Array { Dynamic }` → `Header`, anything else → `Unknown`.
+
+**Stage 2 — the `len_source` analysis.** A heap buffer allocated with a constant
+count (`malloc<T>(16)`, `T[16](v)`) carries that count on the **declaring local**
+(`HirLocal::static_buf_count`), not on its type. The pass folds it in, for a
+receiver that is a bare `Local` — a field / index / call receiver has no
+declaring local to consult and keeps whatever its type said.
+
+Which way it folds turns on a second question: **does the body re-bind that
+local?** `static_buf_count` is written once, from the declaring initialiser, and
+nothing invalidates it, so a local re-bound to a different buffer still carries
+the first one's count. The two answers are not symmetric.
+
+| The declaring local is… | Stamp | Why |
+|---|---|---|
+| single-assignment | `Const(n)` | the count is this buffer's length, and it **wins over `Header`** — the two describe the same buffer and the constant is the more precise description, because a compile-time length lets LLVM's SCEV drop the guard where a loaded one cannot |
+| re-bound anywhere in the body | `Header` | the count belongs to the *first* buffer; only the header load tells the truth about the one the local holds |
+
+Trusting the count on a re-bound local is not conservative in the direction it
+looks. A re-binding may *shrink* the buffer, and the count is then **larger** than
+the real length — the one direction that un-guards an overrun.
+
+The downgrade stopping at `Header` and not at `Unknown` is the point of the
+second row, not a detail of it. Such a buffer types as `HeapOwned<T>`, not `T[]`,
+so its receiver carries no `Array` marker and the lowering stamp was `Unknown` to
+begin with: dropping the count without putting the header in its place would
+leave the access with **no length at all**, and an access that emits no guard is
+worse than one guarded against a stale bound. A `malloc<T>(n)` buffer always
+carries its `[capacity | length]` header, so the true runtime length is always
+obtainable — paid for with a load.
+
+The re-binding question is answered by the shared
+`hir_shared::local_writes::written_locals` scan — the same one `const_fold`
+consults before propagating an immutable `let` like the constant it means. Both
+readers fail identically (a value substituted, or a length assumed, that the
+running program does not hold), so the scan lives in one place and rides
+`HirVisit`, whose descent cannot silently stop covering part of a body.
+
+*Which* expressions write is not the scan's own list: it reads
+`HirExprKind::write` (`axle_hir::expr::writes`), a match that names every
+variant with no wildcard arm. The enumeration sits there — rather than being
+restated by each consumer — because the failure it guards against is invisible
+at the point it happens: a per-caller `_ => None` reads as "writes nothing" and
+is believed, so a new expression kind carrying a place would silently un-guard
+whatever rested on the binding. In the shared form, adding that variant stops
+the build instead. The relational engine's kill sets
+(`relational::extract::collect_writes`) ride the same answer.
+
+Apart from that downgrade the stamp only ever moves towards a constant, so an
+un-run pass costs precision, never a guard.
+
+The point is what codegen then does *not* do. Deriving the guard's length in
+`compute_index_gep` takes a four-branch if-chain over `receiver.ty.peel_array()`,
+`static_array_len()`, a locals-table lookup for `static_buf_count`, and
+`is_dynamic_array()` — four shape decisions taken in codegen, with the precedence
+between them expressed as nothing more than the order of the branches (CONV-001).
+Codegen instead reads one enum:
+
+```rust
+match len_source {
+    Const(n) => trap against the constant,
+    Header   => trap against the `[capacity | length]` load,
+    Unknown  => no length is known; emit no guard,
+}
+```
+
+`Unknown` is conservative in the only direction available: an access whose
+length codegen cannot obtain was already emitted unguarded, and sema stamps
+`Checked` there only as a default. Synthesised accesses (an `unsafe`
+`getUnchecked`, an owning-array init store) carry `Unknown` because no receiver
+match decided anything for them; the reclaim-slot rewrite in
+`stdlib_class/instantiate/element_reclaim.rs` carries the original's value
+through, like `check` and `idx_signedness` beside it, so the `ReclaimSlot` reads
+the identical slot the store wrote.
+
+The same field rides `HirArrayLen` (`arr.length`) and `HirBoundsPrecheck` (the
+hoisted once-per-loop check), written through the one classifier
+`bounds::len_source_of`, so a program cannot guard an access against one length
+while reading another for the same buffer. On the precheck an unstamped source
+is a **typed internal error**, not a fallback: that pass hoists only accesses
+whose length it could read, and the tempting fallback — load the header anyway —
+is exactly the crash a previous attempt produced (`index 13 out of bounds for
+length 0`, a header read off a buffer that carries none).
+
+The access facts travel to codegen as one `IndexAccess` spec rather than five
+positionals, two of which are same-typed enums (CONV-013/014).
+
+**Why the completion stops at the guard.** The pass writes the two index
+surfaces and nothing else: `HirArrayLen` keeps its lowering-time stamp, and no
+declaring local's count is folded into `arr.length`. A guard and a `.length` read
+want different things from the same number — the guard wants the largest index
+the allocation admits, the read wants the value the program observes. Keeping
+them apart means a `.length` that is not already `Const` loads the header (the
+live value) rather than answering with a compile-time description of the
+allocation, so the two can never disagree in a way that silently truncates a loop
+over the array. Codegen's `array_len` mirrors the asymmetry: only `Const(n)`
+short-circuits, every other source loads. Reading a length is not the same risk
+as trusting one — `arr.length` on a receiver carrying no header is already a
+malformed program, whereas a guard reading the wrong length silently admits an
+out-of-bounds access.
+
+Guarded by the stamp's own unit tests: static / dynamic / non-array at lowering;
+and in the completion pass, precedence over `Header`, a non-local receiver, the
+write path, the re-bound downgrade to `Header`, and the negative case where
+re-binding a *different* local leaves this one at `Const`. The codegen switch was
+additionally checked by a whole-corpus IR diff that came back byte-identical —
+moving a decision must decide the same thing, or it is a change wearing a
+refactor's clothes.
+
+Note for anyone tempted to reuse this as a *gate*: it cannot widen
+`loop_bounds_hoist`. Measured over the corpus, there is no access where this
+stamp knows a length the receiver type has lost — see
+[`../relational/limits.md`](../relational/limits.md), which records that sweep and the other
+re-attempts it settles.
+
+## `buf_count` — the same repair, for the readers that have no `Header` to fall back on
+
+`len_source` answers the re-binding question for itself, in the one place it can
+express the answer (downgrade the node to `Header`). Three other readers consult
+`HirLocal::static_buf_count` **directly**, and none of them has that escape
+hatch. `buf_count` therefore repairs the field itself.
+
+| Repairs | Field | Effect |
+|---|---|---|
+| `HirLocal` | `static_buf_count: Option<u64>` | cleared on every local its function writes |
+
+The four consumers and what a stale count does to each:
+
+| Consumer | Reads the count as | Stale-count failure |
+|---|---|---|
+| `len_source` | the node's `HirLenSource` | guards the access against the first buffer's size |
+| `range` (`range/env.rs`) | the receiver's length, to prove `0 ≤ i < N` | proves an index in range that is not |
+| `bounds_dom` | the length a dominating guard covers | treats a guard as covering indices it does not |
+| codegen `mem/index/gep.rs` | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end — UB rather than a trap |
+
+All four fail the same way and in the same direction. `static_buf_count` is
+stamped by `hir_builder::stmt::var_decl` from the **declaring initialiser**
+(`T[N]` / `T[N](v)` / `malloc<T>(N)` with a constant `N`); nothing else writes it
+and nothing invalidates it, so
+
+```text
+let a : i32[] = malloc<i32>(64);   // static_buf_count = Some(64)
+a = malloc<i32>(4);                // still Some(64)
+```
+
+leaves a count *larger* than the real length. Every one of the four then
+un-guards an access past the end.
+
+**Why the field and not each gate.** A fifth reader would inherit the hazard by
+default — which is how this one reached four. Repairing the field once means the
+invariant is carried by the data: **a surviving `static_buf_count` names a
+single-assignment binding.**
+
+**Direction of conservatism.** Dropping a count that was in fact stable costs a
+compile-time length: the access falls back to the header load it would have used
+anyway, and the GEP to the flat `T [i]` shape. Keeping a stale one un-guards a
+real overrun. So every write form counts, through the same
+`hir_shared::local_writes::written_locals` scan `len_source` and `const_fold`
+use, whose `HirLValue` match is exhaustive — a new place kind breaks the build
+rather than reading as "not a write".
+
+**Ordering.** Runs immediately **after** `len_source` (`requires =
+["len_source"]`), which needs the raw counts in order to decide `Const` vs
+`Header` at all, and **before** the other three consumers — `range` and
+`bounds_dom` come later in the schedule, and codegen reads the field last of all.
+The two passes are adjacent in the asserted `EXPECTED_ORDER`, so an accidental
+reorder reddens there rather than in a miscompile.
+
+This pass carries no `AnalysesRun` bit, and it is the one on this page whose
+absence is not merely a lost optimisation: most stamps here default to the
+conservative answer, whereas skipping this repair restores the stale count and
+every consumer with it. What holds it is the asserted `EXPECTED_ORDER` row and
+its own unit tests, not a runtime bit — so a schedule edit that drops it must be
+read as a correctness change.
+
+## `trip_count`
+
+Bounds how many times a loop runs, so codegen's back-edge `!prof` weight
+follows a proven fact instead of a fixed guess.
+
+| Stamps onto | Field | Variants |
+|---|---|---|
+| `HirLoopMeta` (all four loop payloads) | `trip_count: HirTripCount` | `Unknown` / `AtMost(NonZeroU32)` |
+
+Two shapes are proven, one per kind of induction.
+
+**Additive** — `for x of lo..hi` / `lo..=hi` with two integer-literal
+bounds, whose iteration count is the span itself: exact, so the weight
+derived from it is exact too. The span arithmetic is not this pass's own:
+it reads `axle_hir::const_trip_count` (`axle_hir/src/query/trip_count.rs`), the single spelling
+shared with the auto-vectoriser's profitability and empty-tail tests, so
+the two cannot disagree about which loops are short. An empty or reversed
+range (`5..0`) stamps `AtMost(1)`: the header is still visited once and
+leaves by the exit edge.
+
+**Multiplicative** — a capacity-doubling `while (cap < need) { cap = cap *
+2 }`, bounded by how many times the entry value can be multiplied inside
+its own integer type (58 from a floor of 16, in `i64`). The reasoning
+lives in `hir_analyses::mul_induction`; the fact that makes it possible is
+**positivity**, and it comes from the floor these loops are written with:
+
+```axle
+if (newcap < 16) { newcap = 16; }     // both paths leave newcap >= 16
+while (newcap < need) { newcap = newcap * 2; }
+```
+
+The negated test is the whole proof — the fall-through reaches the loop
+only because `newcap >= 16` already — so an `else` arm disqualifies the
+shape, and a floor of `0` proves nothing (from `0` the multiplication
+never moves and the loop does not terminate, which would make any bound
+false rather than loose). A positive literal binding is the other accepted
+proof. Two details are load-bearing and both were found by looking at real
+HIR: `strength_reduce` has already rewritten `cap * 2` into `cap << 1` by
+the time this runs, and lowering parks the body's single expression in
+`result` rather than `stmts`.
+
+This bound is **loose, not exact** — 58 against a truth of one or two
+doublings — which is adequate because of the saturation rule below: the
+alternative is 1024.
+
+Everything else stays `Unknown` — `do-while`, C-style `for`, a `for-of`
+over a runtime bound, and any `while` whose growth or positivity is
+unproven. `Unknown` is exactly the weight every loop carried before the
+stamp existed, so a prover that gives up forfeits a refinement and never
+mis-states one.
+
+Codegen turns the bound into a ratio in
+`optimization::metadata::branch_weights` — a loop of `n` iterations
+visits its header `n + 1` times and leaves on the last, so a proven bound
+of `n` weights the back-edge `(n, 1)`; a bound at or above the `Unknown`
+default saturates there, so proving a loop *long* never weights it hotter
+than leaving it unproven. That makes the whole mechanism one-directional:
+every loop is weighted either exactly as before, or strictly less hot
+because a bound was proven. The two attach sites read it through
+`HirLoopBuilder::with_trip_count` and `RangeLoopPlan::trip_count` — the
+literal bounds are in scope at the range-loop compare, and codegen still
+does not read them (CONV-001).
+
+**Ordering.** Sits with the other per-loop stamps, immediately after
+`loop_unroll`, and therefore after the `auto_vectorize` transform: it sees
+the rewritten vector main loop and its residual tail rather than the
+pre-rewrite loop that neither of them is. No `AnalysesRun` bit — the
+metadata is advisory, so an un-run pass forfeits a refinement and cannot
+miscompile (like `range` / `div_guard`). The `while` stamp is applied from
+`visit_block` rather than `visit_stmt`, because the positivity proof lives
+in the **preceding sibling statement**, which a per-statement visit cannot
+see.
+
+## See also
+
+- `../lowering-stamps.md` — the master index
+- `allocation.md` — allocation tier decisions
+- [`../relational.md`](../relational.md) — `range` bounds-check elision analysis
+- [`../../../codegen/lowering/memory.md`](../../../codegen/lowering/memory.md) — codegen consumer for bounds stamps
