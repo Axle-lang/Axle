@@ -1,6 +1,15 @@
 # Parameter attributes — `noalias` / `nonnull` / `nocapture` / `readonly` / `writeonly` / `dereferenceable`
 
-`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `nullness.rs::apply` (lowers the sema-stamped `abi_attrs.nonnull` / `abi_attrs.noundef`), `annotated.rs::apply` (lowers the sema-stamped `abi_attrs.noalias`), `ref_attrs.rs::apply` (lowers the sema-stamped `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`), and `mod.rs` (the param-attr application entry point). Every `apply` function reads `HirParameter.abi_attrs` and never inspects `HirType` — the classification is decided in sema.
+`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters.
+
+The folder splits into sub-modules by concern:
+
+- `nullness.rs::apply` — lowers `abi_attrs.nonnull` / `abi_attrs.noundef`
+- `annotated.rs::apply` — lowers `abi_attrs.noalias`
+- `ref_attrs.rs::apply` — lowers `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`
+- `mod.rs` — param-attr application entry point
+
+Every `apply` function reads `HirParameter.abi_attrs` and never inspects `HirType` — the classification is decided in sema (CONV-001).
 
 ## Attached attributes
 

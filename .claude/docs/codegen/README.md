@@ -64,9 +64,13 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 
 ## Navigation
 
-- [`pipeline/`](pipeline/) — 3-pass orchestration + state carriers + dispatch
+- [`pipeline/`](pipeline/) — 3-pass orchestration + state carriers
+  - [`pipeline/dispatch.md`](pipeline/dispatch.md) → [`pipeline/dispatch/routing.md`](pipeline/dispatch/routing.md) (stmt/expr tables) + [`pipeline/dispatch/contract.md`](pipeline/dispatch/contract.md) (CONV-002, exhaustiveness, CONV-001 facts)
+  - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
+  - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
 - [`types/`](types/) — type mapping, naming, labels
 - [`lowering/`](lowering/) — control-flow, loops, memory, exceptions, concurrency
+  - [`lowering/memory.md`](lowering/memory.md) → [`lowering/memory/allocation.md`](lowering/memory/allocation.md) + [`lowering/memory/addressing.md`](lowering/memory/addressing.md) + [`lowering/memory/lifecycle.md`](lowering/memory/lifecycle.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — target-spec, object emit, linker, lib lookup

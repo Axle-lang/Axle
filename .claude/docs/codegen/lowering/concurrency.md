@@ -162,7 +162,7 @@ poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
 throwing ctor never frees the allocation. A correct fix gates a
 `symbol::FREE` on `axle_has_exception()` immediately after the ctor call
 (a CFG-diamond change carrying S1 double-free risk). Tracked in
-[`.claude/roadmap/README.md`](../../../roadmap/README.md) §"leak"
+[`../../../roadmap/README.md`](../../../roadmap/README.md) §"leak"
 (F-01); deferred.
 
 ## See also

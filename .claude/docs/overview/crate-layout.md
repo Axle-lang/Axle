@@ -1,9 +1,9 @@
 # Crate layout
 
-20 workspace crates organised in 5 layers (L0–L4). A 21st crate,
-`axle_fuzz`, is kept outside the workspace (`exclude` in the root
-`Cargo.toml`) because it is a nightly-only `cargo-fuzz` target — see
-`crates/axle_fuzz/README.md`.
+20 workspace crates organised in 5 layers (L0–L4). Two further crates,
+`axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
+(`exclude` in the root `Cargo.toml`) because they are nightly-only
+`cargo-fuzz` targets — see `crates/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
@@ -28,7 +28,14 @@
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits one JSON per module (+ `index.json`) into `web/apps/docs/src/content/reference/`, which the docs site renders | `crates/6-tools/axle_doc/README.md` |
 | `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/6-tools/axle_mcp/README.md` |
 
-> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`. It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives AST→HIR lowering, the `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Schedule`), the `hir_passes::*` HIR rewrites, and the `hir_analyses::*` read-only stamps. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`.
+> It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives:
+> - AST→HIR lowering
+> - `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Schedule`)
+> - `hir_passes::*` HIR rewrites
+> - `hir_analyses::*` read-only stamps
+>
+> See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
 ## Layers
 

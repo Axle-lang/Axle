@@ -1,6 +1,6 @@
 # Asking the compiler why — the introspection surface
 
-Three `axle_mcp` tools, built on two records the compiler now keeps: the
+Three `axle_mcp` tools, built on two records the compiler keeps: the
 [decision journal](../sema/analyses/decision-journal.md) (what each pass
 concluded **and refused**) and the [lowering
 attribution](../codegen/introspection.md) (which node produced which SSA value).
@@ -97,16 +97,33 @@ once and a site that allocates three times per iteration are the same stamp.
 `axle build --alloc-stats` closes that. The build redirects the **linked**
 module's allocator declarations onto counting stand-ins in
 `axle_runtime::alloc_stats`, which print at exit. Nine entries, not four: the
-libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized pair, and
-the string-buffer recycler's — the authoritative list is
+libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
+(`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
+string-buffer recycler's pair (`axle_string_pool_alloc` /
+`axle_string_pool_free`) — the authoritative list is
 `axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, which a test holds
-complete. Each of the last two was added because its absence was *measured*, and
-an entry left out reads as a program that allocates less.
+complete. Each of the last two families was added because its absence was
+*measured*, and an entry left out reads as a program that allocates less. The
+string pool counts as its own family rather than under `malloc` because it *is*
+the allocator for string buffers ([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)),
+and string buffers are the volume.
 
 ```
 axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
 axle-alloc-stats: hist 8=2000 16=1000
 ```
+
+Two lines, fixed shape, so a bench harness can parse them without the format
+becoming a negotiation. The second is a histogram of *requested* sizes over
+32 power-of-two bands (`bucket(size) = 64 - size.leading_zeros()`, saturating at
+the last band); each entry is printed as `band_start=count` and only non-empty
+bands appear, so `8=2000` means two thousand requests in `[8, 16)`. A zero-byte
+request has its own band. `report` needs no flag of its own — it prints when
+there is something to print and is silent otherwise.
+
+One column is a floor rather than a total: `free` alone cannot recover the size
+it releases, so `sized_freed_bytes` counts only the ends that are sized (the
+huge tier's and the string pool's). `frees` itself is exact.
 
 Three properties are deliberate:
 

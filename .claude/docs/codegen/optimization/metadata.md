@@ -156,34 +156,33 @@ metadata.
 
 LLVM can hoist these loads out of loops.
 
-## `!nonnull`
+## Load metadata catalog
 
-`optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. The fact is **read off a sema stamp**, not recomputed from the HIR type at the load site (CONV-001): field loads read `HirFieldExpr.load_attrs.nonnull`, local loads read `HirLocal::load_nonnull`, both set by `hir_analyses::load_abi_attrs` via the shared `HirType::is_nonnull_pointer` predicate (same rule as the parameter-side `nonnull` in [`attrs-param.md`](attrs-param.md)). See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
-
-## `!dereferenceable`
-
-`optimization/metadata/dereferenceable_md.rs` — on field-pointer loads whose result addresses a live, statically-sized user class (`!{ i64 N }`). Sema (`hir_analyses::load_abi_attrs`) stamps `HirFieldExpr.load_attrs.dereferenceable` with the *pointee class id* when the field is an `own` / `shared` / `borrow` / `arenaref` of a class (`weak` excluded — its payload may already be freed). The *size* `N` is **not** carried from sema: codegen projects `abi_size` off its authoritative `TargetData` layout at the load site (the same oracle the parameter-side `dereferenceable` applier in [`attrs-param.md`](attrs-param.md) uses), so an over-stated `N` — which would be a UB speculative read — cannot arise from a sema↔codegen drift. LLVM may then hoist / speculate the load (LICM). The load-`!dereferenceable` sits alongside the parameter attribute of the same name; the load form applies it to a *loaded* field pointer rather than a function argument.
-
-## `!noundef`
-
-`optimization/metadata/noundef_md.rs` — stamped on **scalar** loads (int / float / pointer) produced by `ctx::llvm_helpers::typed_load`, gated by `is_scalar_load`. Sound for scalars because Axle's type system enforces init-at-decl (every `let` carries an initialiser ; struct literals zero-fill unset fields ; locals can't be observed before their first store), so the whole scalar was stored before the read. It is **not** attached to an aggregate loaded by value (`StructValue` / `ArrayValue` / `VectorValue` — reached when indexing e.g. `Tuple[]` or `T[N][]`): such a value carries genuinely-`undef` inter-field padding bytes, so a blanket `!noundef` would be UB. On the scalar shapes it holds, it lets LLVM fold `select` / phi simplifications and comparisons against the loaded value without the "could be poison" escape hatch.
-
-## `!align`
-
-`optimization/metadata/align_md.rs` — stamped on every pointer-valued `typed_load` (Axle's heap / arena / borrow / nullable / string types — all 8-byte aligned `ptr` on 64-bit targets). Describes the **loaded pointer**'s alignment ; the LLVM verifier rejects `!align` on non-pointer loads.
+| Metadata | Module | Emitted on | Soundness |
+|---|---|---|---|
+| `!nonnull` | `nonnull_md.rs` | loads of non-null pointers | sema-stamped field `HirFieldExpr.load_attrs.nonnull` (via `load_abi_attrs`); never recomputed (CONV-001) |
+| `!dereferenceable(N)` | `dereferenceable_md.rs` | field-pointer loads to sized user classes | sema stamps the class id; codegen reads `TargetData::abi_size` so `N` drifts only toward larger and cannot create UB |
+| `!noundef` | `noundef_md.rs` | scalar loads (int / float / ptr) via `typed_load` | Axle enforces init-at-decl; aggregate loads carry undef padding, so `!noundef` on them would be UB — gated by `is_scalar_load` |
+| `!align` | `align_md.rs` | every pointer-valued `typed_load` | describes the loaded pointer's alignment (all Axle pointers 8-byte on 64-bit); LLVM verifier rejects `!align` on non-pointer loads |
 
 ## `!prof` — branch weights
 
-`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns. The `BranchProfile` enum catalogs the supported sites :
+`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for cold/hot patterns. The `BranchProfile` enum catalogs six sites:
 
-- `ExceptionUnwind` — the throw path after a `axle_has_exception` poll
-- `RuntimeErrorGuard` — divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount last-strong-drop diamond (`hir_codegen::alloc::refcount::emit_refcount_dec_with_drop`: the `is_last` branch into the destructor + `axle_shared_free` arm is tagged cold, since a decrement on an aliased `shared<T>` is usually not the last reference)
-- `LoopContinuation(HirTripCount)` — back-edge branches of `while` / `do-while` / `for` / `for-of-range`. The only profile whose weight is *computed* rather than tabulated: it is a function of the sema stamp `HirLoopMeta::trip_count` (`hir_analyses::trip_count`), threaded to the two attach sites through `HirLoopBuilder::with_trip_count` and `RangeLoopPlan::trip_count`. A loop that runs `n` times visits its header `n + 1` times and leaves on the last, so a proven bound of `n` weights the back-edge `(n, 1)` — for a literal-bounded `for i of lo..hi` that is not an approximation of the profile, it *is* the profile. `HirTripCount::Unknown` falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024), and a bound at or above it saturates there, so proving a loop *long* can never weight it hotter than leaving it unproven. That one-directional rule is what makes the stamp a pure refinement: every loop is weighted either exactly as it was before the stamp existed, or strictly less hot because a bound was proven. The 1024 default is a **heuristic, not a claim** — nothing establishes that the continue path dominates the exit on an unclassified loop, so a loop sitting there is unclassified rather than measured. Sema proves two shapes (`hir_analyses::trip_count`): a `for-of` over a literal range, whose bound is exact, and a capacity-doubling `while (cap < need) { cap = cap * 2 }` behind a positivity floor (`hir_analyses::mul_induction`), whose bound is loose — 58 doublings against a truth of one or two. Loose is adequate precisely because of the saturation rule above: the alternative for that loop was 1024, so the refinement moves it an order of magnitude towards the truth and cannot move it the wrong way. `do-while`, C-style `for`, and any `while` whose growth or positivity is unproven stay `Unknown`
-- `NullCheck` — `??` / `?.` branches built on `is_null` (true=null=cold). Stamped via `attach_flipped`, which swaps the `(true, false)` weight pair so the physical branch order encodes the cold-when-null intent
-- `UserColdArm` — a user `if` / `else` arm sema proved always-cold, on either of two grounds. **By exit**: every path out of the arm leaves via `throw`, or unconditionally calls a `cold` function. **By position**: the arm is the enclosing function's *fault guard* — its body opens `if (P) { fault }`, which `hir_analyses::relational::leading_fault_guard` recognises for the conditional-fault elision. The second ground is what keeps the weight off the *spelling* of the exit: a fault path is cold whether it throws or returns `null`, and without it `ArrayList.set` was weighted while `ArrayList.get` — the same guard over the same relation — was not, leaving its failure block free to land inside a hot loop's layout. Only the **leading** clause counts; a mid-body `if (x == null) { return null }` is ordinary propagation and stays unweighted. The fact is a **sema stamp** (`hir_analyses::cold_fn` fills `HirProgram::cold_if_arms`, keyed by the condition node); the `stmt::if_stmt` lowering reads it and attaches the weight — `attach` when the `then` arm is cold, `attach_flipped` when the `else` arm is. Absent key → `ColdArm::Neither` → no metadata. Advisory only, so a wrong or missing value pessimises but never miscompiles
-- `ArenaChunkExhausted` — the inlined arena bump pointer overran the active chunk and must call the runtime's chunk-swap slow path (`alloc::arena_alloc::emit_bump_check`). Exhaustion costs one call per chunk's worth of allocations, and a scope-marked arena rewinds the cursor on exit instead of consuming a fresh chunk, so on a bump-heavy loop this is the function's coldest edge. Like `NullCheck` it is stamped via `attach_flipped`: the physical branch is built on the inverse `fits` predicate (true = the hot in-chunk path)
+| Profile | Emitted by | Sema input | Description |
+|---|---|---|---|
+| `ExceptionUnwind` | codegen | none | throw path after `axle_has_exception` poll |
+| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards; also refcount last-strong-drop (`is_last` → dtor + free, tagged cold) |
+| `LoopContinuation(HirTripCount)` | codegen | `HirLoopMeta::trip_count` | back-edge weight *computed* from sema trip-count bound (not tabulated): `n` visits → `(n, 1)` weight ratio; unknown → 1024; saturates at 1024 |
+| `NullCheck` | codegen | none | `??` / `?.` null-check branches (true=cold); weight swapped via `attach_flipped` |
+| `UserColdArm` | codegen | `HirProgram::cold_if_arms` | user `if`/`else` sema proved always-cold (by exit via throw/cold-call, or by position as fault guard) |
+| `ArenaChunkExhausted` | codegen | none | bump pointer overran chunk, calls slow path; weight swapped via `attach_flipped` |
 
-`ExceptionUnwind`, `RuntimeErrorGuard`, `NullCheck` and `ArenaChunkExhausted` are codegen-owned patterns (no sema input) — codegen itself emits the guard, so it knows the edge. The two that describe *user* code are sema-stamped: `UserColdArm` (selected by `HirProgram::cold_if_arms`) and `LoopContinuation` (parameterised by `HirLoopMeta::trip_count`). LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
+**Sema-stamped profiles**: `UserColdArm` (read by `stmt::if_stmt`) and `LoopContinuation` (threaded via `HirLoopBuilder::with_trip_count` / `RangeLoopPlan::trip_count`). All others are codegen-owned.
+
+**LoopContinuation details**: Sema proves two shapes (via `hir_analyses::trip_count`): literal-bounded `for-of` (exact) and capacity-doubling `while` behind a positivity floor (loose approximation). An unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (= 1024, a heuristic, not a claim); a proven bound saturates at the same 1024, so a proven loop is never weighted worse than an unproven one. The constant is codegen-local by design — sema stamps the *count*, never the weight — which is why it does not live in `axle_common::limits` with the thresholds the two crates must share. The `do-while`, C-style `for`, and any `while` with unproven growth stay `Unknown`.
+
+**UserColdArm details**: Two grounds sema recognises — **exit**: every path via `throw` or unconditional cold-call; **position**: fault guard (`if (P) { fault }` at block open, via `leading_fault_guard`). Only leading clauses count (mid-body `if (x == null) { return }` is ordinary propagation). Advisory only — wrong/missing values pessimise but never miscompile.
 
 ## `distinct !{}` — identity-pinned MDNodes
 

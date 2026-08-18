@@ -1,6 +1,12 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through three entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set), `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `memory: Some(MemoryEffect::ReadOnly)` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI), and `apply_if_native_producer(ctx, symbol, fn_val)` (the allocating-side counterpart, stamping the producer columns return-`noalias` / `nofree` / `willreturn` on a native `native_producer` row like `__stringRepeat` / `__txtFormatDecimal`).
+`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration.
+
+**Three entry points:**
+
+- `apply(ctx, symbol, fn_val)` — invoked at declaration time by `ProgramCodegen::declare_runtime_fn`; stamps the full catalog set.
+- `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
+- `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
 ## Why a separate catalog
 
@@ -71,59 +77,15 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
 | `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | — |
 
-These eight rows are conservative on purpose:
+**Conservative rows — rationale:**
 
-- **`nofree` is OFF** on the helpers that free or sit on the free chain —
-  `axle_refcount_decrement` (last strong drop → dtor + `axle_shared_free`),
-  `axle_arena_reset` (recycles chunks), and `axle_arena_reset_to_mark`
-  (releases every chunk / big allocation taken since the mark) — so LLVM
-  keeps them on the alias/free graph. It stays ON for the non-freeing
-  helpers (`axle_arena_mark` snapshots counts and frees nothing).
-- **`nosync` is OFF everywhere here.** Refcount inc/dec and the mutex ops
-  *are* synchronisation, so they can't claim `nosync` even though they
-  observe nothing the caller can name.
-- **`willreturn` is OFF** on `axle_mutex_lock` (it can block forever) and
-  on `__axle_exit` (it never returns — and so is `noreturn`).
-- **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow`'s nounwind /
-  nofree / willreturn but omits the `allocsize` / `allockind` /
-  `alloc_family` hints (the legacy slow path doesn't carry the shape).
-- **`axle_arena_mark` is `memory(inaccessiblemem: read)`**, the one row
-  whose summary is narrower than `read` on the *location* axis. The
-  signature is `axle_arena_mark(cursor: i64) -> u64`: it receives no
-  pointer, so it can reach no caller memory, and the chunk / big-alloc
-  counts it reads are allocator-private thread-local state. It notably
-  cannot touch `@axle_arena_cursor` — that global is `internal` and only
-  the inlined fast path names it, which is why the mark site loads it and
-  passes the *value* across the FFI boundary
-  ([`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)). Plain
-  `read` would be too weak: it still permits reading caller-visible
-  memory, forcing a reload of the cursor after every mark. The
-  rewinding / bump-allocating helpers (`axle_arena_reset_to_mark`,
-  `axle_arena_reset`, `axle_arena_alloc_slow`) write that state through
-  the pointers codegen hands them, so none may inherit this summary.
-
-- **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`**
-  (`MemoryEffect::ArgAndInaccessibleMem`). It reads the frame passed to it,
-  writes the private task table, and runs no user code — so it reaches no
-  `other` memory (no caller global / heap it was not handed), and a load of
-  a caller global stays live across the create. **`axle_coro_await` carries
-  no memory summary at all**: it drives the event loop, resuming coroutines
-  that can read and write any caller-visible global or heap object, so
-  bounding it would let LLVM forward a stale load across a suspension a
-  resumed coroutine mutated — a miscompile. The distinction is test-locked
-  (`coro_create_bounds_memory_await_does_not`).
-- **Native string producers earn their producer attributes through a second
-  gate.** `__stringConcat` is codegen-emitted (declared via
-  `declare_runtime_fn`, so `apply` stamps its full row), but `s.repeat(n)`
-  and the decimal formatter behind `i64ToString`
-  (`__stringRepeat` / `__txtFormatDecimal`) are bodyless *native* stdlib
-  fns: their purity is not analysed, so only `nounwind` is stamped upstream.
-  Their catalog rows carry `native_producer: true`, and
-  `apply_if_native_producer` — the allocating-side counterpart of
-  `apply_if_readonly_query` — stamps their `noalias` / `nofree` /
-  `willreturn` on the native declaration, so a dead `.repeat` / decimal temp
-  can be DSE'd. The gate fires only for producer rows, so no allocator or
-  driving row is ever re-shaped on a foreign binding.
+- **`nofree` OFF** on `axle_refcount_decrement` (last drop → dtor + free), `axle_arena_reset` / `axle_arena_reset_to_mark` (recycle chunks) — LLVM keeps them on the alias/free graph. ON for non-freeing helpers like `axle_arena_mark`.
+- **`nosync` OFF everywhere** — refcount inc/dec and mutex ops ARE synchronisation; they can't claim `nosync` even for caller-unobservable state.
+- **`willreturn` OFF** on `axle_mutex_lock` (can block forever) and `__axle_exit` (never returns, also `noreturn`).
+- **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family (legacy slow path has no shape).
+- **`axle_arena_mark` is `memory(inaccessiblemem: read)`** — receives no caller pointer, only reads thread-local allocator state. Cannot touch the `@axle_arena_cursor` global (internal, only inlined fast path names it). Plain `read` would permit caller-visible memory reads, forcing cursor reloads; inaccessiblemem bounds it correctly. The mutating helpers (`reset`, `reset_to_mark`, `alloc_slow`) write through passed pointers, so they cannot inherit this narrower summary.
+- **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries no summary** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
+- **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless native fns, so only `nounwind` is stamped upstream. Their catalog rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. Gate fires only on producer rows, never re-shaping allocators or mutating rows on foreign bindings.
 
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
 catalog stamps only the LLVM function attributes, the ordering lives in
@@ -142,7 +104,11 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 
 ## Extensibility
 
-Adding a new runtime fn → add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant. The attribute set is automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`. Regression tests in `runtime_attrs::tests` lock the partition (one test per family of invariant : allocator allocsize, allocator alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs the arena mutators, `free` is NOT `nofree`).
+To add a new runtime fn:
+
+1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
+2. Attributes are automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`.
+3. Lock the invariant with a regression test in `runtime_attrs::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
 
 ## See also
 

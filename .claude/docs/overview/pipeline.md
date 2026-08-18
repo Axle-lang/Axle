@@ -33,9 +33,16 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 
 1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/1-frontend/axle_lexer/README.md`.
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
-3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase). Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses. The blocking-check order is held as data by the schedule table in `pipeline/checks_schedule.rs`, run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
-4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md). Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim, and a handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary — see [`../runtime/README.md`](../runtime/README.md) §"Native-IR-leaf fold". This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
-5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/). After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment); a missing DLL is fine (static / system libs), a failed copy warns without failing the build.
+3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase).
+   Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
+   The blocking-check order is held as data by the schedule table in `pipeline/checks_schedule.rs`, run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
+   Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
+   A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
+   See [`../runtime/README.md`](../runtime/README.md) §"Native-IR-leaf fold". This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
+5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/).
+   After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment).
+   A missing DLL is fine (static / system libs); a failed copy warns without failing the build.
 
 ## Orchestration (axle_cli::pipeline)
 
@@ -58,10 +65,17 @@ let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out
 ```
 
 Notes:
-- `stdlib_metadata()` deserialises `STDLIB_METADATA` + `RUNTIME_METADATA` once per process behind a `OnceLock` via `StdlibMetadata::decode_checked`, which verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on a decode failure or stale schema — a mismatch in the embedded binary is the "binary is corrupt, reinstall" case. Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
+- `stdlib_metadata()` deserialises `STDLIB_METADATA` + `RUNTIME_METADATA` once per process behind a `OnceLock` via `StdlibMetadata::decode_checked`.
+  It verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on decode failure or stale schema.
+  A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
+  Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
 - The same shared `run_analysis_pipeline` powers `--emit={binary,llvm,bitcode,asm,object,hir,ast}`. Only the final step differs per emit kind.
-- LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`); open and save re-analyse immediately. There is no incremental (Salsa) memoisation. Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes. `last_good_analysis` retains the previous successful `HirProgram` so non-positional handlers (code actions, bare-identifier completion) stay live while the user types invalid code. See [`../lsp/README.md`](../lsp/README.md).
+- LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`).
+  Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
+  Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes.
+  `last_good_analysis` retains the previous successful `HirProgram` so non-positional handlers (code actions, bare-identifier completion) stay live while the user types invalid code.
+  See [`../lsp/README.md`](../lsp/README.md).
 
 ## Architectural invariants
 
@@ -143,9 +157,13 @@ every sema analysis having executed (one bit per pass on
 
 The contract is **sema decides, codegen transcribes**.
 
-- The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them. The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
-- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` — the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store — codegen never re-derives them.
-- Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary. A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).
+- The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them.
+  The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
+- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR.
+  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
+  Codegen never re-derives these facts.
+- Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary.
+  A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).
 
 ## LLVM emission policies
 

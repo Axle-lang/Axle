@@ -1,0 +1,234 @@
+# Addressing — field and index GEP emission
+
+`hir_codegen/mem/{field,index}/` — safe access to objects and arrays.
+
+## Field GEP — `mem/field.rs`
+
+For `obj.field`:
+```llvm
+%gep = getelementptr inbounds %ClassType, ptr %obj, i32 0, i32 <field_idx>
+%val = load <type>, ptr %gep, align <N>
+```
+
+`field_idx` comes from the offset in `HirTypeDef::Class.fields`. `align`
+computed via LLVM datalayout.
+
+### Safe field access — `obj?.field`
+
+Uses an **entry-block alloca slot** (zero-initialised so the null branch is a
+no-op), not a phi — the null and load branches both write the slot, and the
+merge reloads it as the `Nullable` result:
+
+```llvm
+%slot = alloca <Nullable T>          ; in the entry block
+store <null>, ptr %slot              ; null branch is a no-op
+%is_null = icmp eq ptr %obj, null
+br i1 %is_null, label %safe.null, label %safe.load
+
+safe.null:
+  br label %safe.merge               ; slot keeps its null init
+
+safe.load:
+  %val = load <inner> ...            ; GEP the field, store it into the slot
+  store <inner> %val, ptr %slot
+  br label %safe.merge
+
+safe.merge:
+  %result = load <Nullable T>, ptr %slot
+```
+
+The `is_null` branch carries a flipped `NullCheck` weight (null = cold).
+
+## Index GEP — `mem/index/`
+
+For `arr[i]`:
+```llvm
+%gep = getelementptr inbounds %ElemType, ptr %arr, i64 %i
+%val = load <type>, ptr %gep, align <N>
+```
+
+The i32→i64 widening picks `zext` when `HirIndexExpr.idx_signedness` is
+`KnownNonNeg`, `sext` otherwise. Sema stamps the field once via
+`hir_analyses::index_signedness` (literals ≥ 0, for-of induction over
+non-negative range, …). Codegen emits the matching cast with no shape
+inspection (CONV-001).
+
+## GEP base — receiver storage classification
+
+`mem/index/receiver.rs` resolves the pointer the GEP is built on. The whole
+question is whether the binding's storage slot **is** the buffer or merely
+**holds its address**. `HirType::slot_holds_buffer_pointer` is the single
+answer both this site and `stmt/var_decl.rs`'s load-cache seeding read:
+
+| Receiver type | Slot contains | GEP base |
+|---|---|---|
+| inline `T[N]` (local) | the buffer itself | the alloca |
+| `T[]`, `HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>` | the buffer address | `load ptr` out of the alloca |
+| `ptr<T>` (typed raw pointer) | the buffer address | `load ptr` out of the alloca |
+| `T[N]` **parameter** | the caller's buffer address (ABI) | `load ptr` out of the alloca |
+
+### Storage vs ownership
+
+Note `slot_holds_buffer_pointer` is deliberately wider than `is_pointer_like`,
+which answers an *ownership* question (a raw `ptr<T>` owns nothing and is not
+pointer-like). Storage layout and ownership are separate facts and one
+predicate cannot carry both.
+
+### Provenance preservation
+
+A `ptr<T>` receiver reaches the flat-GEP shape without a branch of its own:
+`len_source_of` stamps it `HirLenSource::Unknown`, which is the "no guard"
+case, and `peel_indexable` supplies `T` as the stride — so `buf[i]` is one
+`getelementptr` rather than the `ptrtoint` / `add` / `inttoptr` round trip the
+offset spelling needs (and which destroys provenance for alias analysis).
+
+### Corruption hazard avoided by design
+
+Getting this wrong does not fail loudly. An access that GEPs the slot of a
+pointer-holding binding reads *and* writes the stack-resident pointer, so a
+program that writes cells and reads them straight back still agrees with itself
+and returns the expected answer — it has simply corrupted the pointer.
+
+The guard for it therefore has to cross access paths (write by index, read by
+deref), which is what `compile_pass/unsafe/ptr_index_read.axle` does; the
+IR-side form is "no `alloca` survives `mem2reg`", pinned by
+`crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
+
+## Bounds guard
+
+The trap block itself is emitted once by `mem::index::gep::emit_bounds_trap`, so
+every guarded access branches to the same shape.
+
+For an index into a statically-sized inline array `T[N]`, codegen reads the
+sema-stamped `HirIndexExpr.check: BoundsCheckPolicy` and, when it is `Checked`,
+emits a runtime guard before the GEP:
+
+```llvm
+%bad = icmp uge i64 %i, N
+br i1 %bad, label %idx.bounds.panic, label %idx.bounds.ok  ; RuntimeErrorGuard weights
+idx.bounds.panic:
+  call void @axle_panic_oob(i64 %i, i64 N)
+  unreachable
+idx.bounds.ok:
+  ; assume(!bad); GEP + load
+```
+
+The single unsigned `uge` covers both bounds — a negative index sext'd to i64
+becomes a huge unsigned value ≥ N, and a too-large positive index is caught
+directly.
+
+### Guard elision
+
+`bounds::check_index_access` stamps `Elided` when it proves `0 ≤ idx < N`
+against the live range scope; codegen then emits the bare GEP with no guard
+(CONV-001).
+
+### Length source classification
+
+**Where the guard reads its length is stamped, not derived.** `HirLenSource`
+rides the access beside `check`:
+
+| Source | Meaning | LLVM annotation |
+|---|---|---|
+| `Const(n)` | compile-time count | static constant |
+| `Header` | runtime `length` at `ptr - 8` | `!invariant.load` so LLVM may hoist |
+| `Unknown` | receiver whose length codegen cannot obtain | emitted unguarded |
+
+Lowering writes it from the receiver type through the one classifier
+`hir_builder::bounds::len_source_of`, and `hir_analyses::len_source` completes
+it with the declaring local's `HirLocal::static_buf_count`, which **wins** over
+`Header`: the two describe the same buffer and a compile-time length is what
+lets SCEV drop the guard where a loaded one cannot.
+
+Codegen matches the enum rather than deriving the bound from `receiver.ty`; the
+receiver type remains the input to the *addressing-shape* decision below, which
+is a separate question from how long the buffer is.
+
+### Dynamic-array bounds
+
+For dynamic arrays (`T[]`), a header carries size + len. The static element count
+for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
+`HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
+the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
+IndVarSimplify on the i64 induction path. The layout helpers live under
+`hir_codegen/aggregates/array/` (not a separate `mem/array_storage.rs`).
+
+### Precheck hoisting
+
+The same field rides `HirArrayLen` (`arr.length`) and `HirBoundsPrecheck` (the
+hoisted once-per-loop check), so a program cannot guard an access against one
+length while reading another for the same buffer. On the precheck an unstamped
+source is a typed internal error rather than a fallback — `loop_bounds_hoist`
+hoists only accesses whose length it could read, and the tempting fallback of
+loading a header anyway would let a precheck read a header off a buffer that
+carries none.
+
+### Static vs dynamic length separation
+
+The completion writes the two index surfaces only: `static_buf_count` is
+**not** folded into `arr.length`. A guard wants the largest index the allocation
+admits; a `.length` read wants the value the program observes. Keeping them
+apart means a `.length` that is not already `Const` loads the header — the live
+value — so no divergence between the two can silently truncate a loop over the
+array.
+
+### Re-binding invalidates static count
+
+A count is a length only while the binding is single-assignment. `sema`'s
+`buf_count` pass drops `static_buf_count` on any local its function re-binds,
+and `len_source` downgrades such an access to `Header` rather than `Unknown`,
+because a re-binding may *shrink* the buffer and the stale count is then
+**larger** than the real length — the one direction that un-guards an overrun.
+See [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md).
+
+## Address-of a place — `assignment::addr_of`
+
+`&x` has two cases, and which one applies is a question about **storage**,
+not about the operand's spelling:
+
+| Operand | Result |
+|---|---|
+| `Local` / `Param` | the binding's alloca (`as_alloca`, which fails loudly on a `Direct` slot) |
+| `Index` / `Field` | the projection's own GEP, through `lvalue::index_place_ptr` / `field_place_ptr` — the same resolvers the write path uses |
+| `Deref(p)` | `p` itself: the operand already *is* the address |
+| anything else (`&42`, `&(a + b)`, a call result) | a fresh entry-block alloca initialised with the value |
+
+The projections route through the write path's resolvers on purpose, so `&p`
+and a store to `p` name one location by construction rather than by two
+implementations agreeing.
+
+Every fact the index GEP needs — widening signedness, bounds policy, length
+source — is read off the node sema stamped (CONV-001); the `match
+&operand.kind` sits in `assignment/mod.rs`, which
+`check_no_kind_match_outside_dispatcher.sh` declares an addressing unpacker
+(CONV-002).
+
+### Corrected gotcha: projections
+
+Before this, only `Local` and `Param` were handled and every projection fell
+into the last row — so `&arr[i]` handed back the address of a *temporary
+holding a copy of the element*. Nothing diagnosed it: the only use for such a
+pointer is to give it to something that writes through it, so the write landed
+in dead memory and the array kept its old contents. `putStr` in
+`core/bytes.axle` built empty buffers this way and took 17 red run samples to
+explain.
+
+The guards are `compile_pass/unsafe/addr_of_index_is_the_element.axle` and
+`addr_of_field_is_the_field.axle`, which cover both receiver kinds and both
+remaining place forms.
+
+### Global address-of
+
+`&GLOBAL` is in the last row and belongs there. A global is a **compile-time
+constant** (`HirGlobal { init: HirConstValue }`) that `expr/leaves/globals.rs::load_global`
+materialises inline at each use — there is no module-level storage, so there is
+no address of a global to hand out. The temporary is the only thing `&GLOBAL`
+can mean, exactly as for `&42`.
+
+## See also
+
+- [`../memory.md`](../memory.md) — memory lowering overview
+- [`allocation.md`](allocation.md) — allocation dispatch
+- [`lifecycle.md`](lifecycle.md) — free paths
+- [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
+- [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — what sema stamps for codegen to read

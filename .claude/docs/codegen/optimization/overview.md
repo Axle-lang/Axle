@@ -56,8 +56,11 @@ never spell the `@llvm.*` name inline — each forwards to a
 `LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
 `labels.rs` is the one file answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
-pointer call-args through the `attr::names::PARAM_ALIGN` (`"align"`)
-enum-attribute name rather than a local literal.
+pointer call-args through the kernel helper
+`axle_codegen_kernel::apply_call_param_align` rather than a local literal.
+The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
+`align`) are the kernel's to spell; `ctx::attr::names` holds only the
+free-form *string* key/value attributes (`allockind`, `alloc-family`).
 
 ## Sema → codegen contract
 

@@ -116,4 +116,4 @@ never at the body.
 - [`memory.md`](memory.md) — `ArrayBulkMode` + `HirIndexExpr.idx_signedness`
 - [`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md)
 - [`../../sema/analyses/shape.md`](../../sema/analyses/shape.md) — `loop_shape`
-- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — `loop_unroll`, `index_signedness`, …
+- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — master index and routing table for all stamped facts
