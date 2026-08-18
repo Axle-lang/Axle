@@ -17,9 +17,17 @@ use super::support::{emit_hir, workspace_root};
 /// claim.
 const SAMPLE: &str = "tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle";
 
-/// The lowered HIR of `main` — the only function the sample's pairs live in.
+/// The companion sample: containers that declare every role and cannot be
+/// called the way the rewrite calls them.
+const SHAPES: &str = "tests/samples/compile_pass/collections/upsert_shape_refusals.axle";
+
+/// The lowered HIR of `main` — the only function the samples' pairs live in.
 fn main_hir() -> String {
-    let hir = emit_hir(&workspace_root().join(SAMPLE)).expect("emit hir");
+    main_hir_of(SAMPLE)
+}
+
+fn main_hir_of(sample: &str) -> String {
+    let hir = emit_hir(&workspace_root().join(sample)).expect("emit hir");
     let start = hir
         .find(": main {")
         .unwrap_or_else(|| panic!("no `main` in the emitted HIR:\n{hir}"));
@@ -124,4 +132,31 @@ fn test_upsert_refuses_a_container_whose_slot_write_is_unproven() {
         "the sample must still drive the container, or the refusal above is vacuous — got:
 {hir}"
     );
+}
+
+/// A container the rewrite cannot *call* is refused, whichever way the mismatch
+/// runs.
+///
+/// `@upsert` names a role, not a signature, and the three addressed calls are
+/// synthesised — nothing type-checks them before codegen does. `Swapped` takes
+/// its slot second, which with `V = i64` no type distinguishes: fusing it writes
+/// the two arguments the wrong way round and the sample answers 1. `Narrow`
+/// takes one argument fewer, and fusing it ends the build in LLVM verification
+/// with no span. Both must be left alone.
+#[test]
+fn test_upsert_refuses_a_container_it_cannot_call() {
+    let hir = main_hir_of(SHAPES);
+    for container in ["Swapped::", "Narrow::"] {
+        assert!(
+            !hir.lines()
+                .any(|l| l.contains("let __slot") && l.contains(container)),
+            "`{container}` cannot be called the way the rewrite emits, so it must not fuse — got:
+{hir}"
+        );
+        assert!(
+            hir.contains(container),
+            "the sample must still drive `{container}`, or the refusal above is vacuous — got:
+{hir}"
+        );
+    }
 }

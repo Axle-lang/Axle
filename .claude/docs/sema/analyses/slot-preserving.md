@@ -25,8 +25,16 @@ the wrong value; it is a **write through a stale index into a freed buffer**.
 
 ## What the `@upsert` roles do and do not assert
 
-The five roles say *which* method plays each part. Only the two inside the
-window carry a claim the compiler checks.
+The five roles say *which* method plays each part — never with what signature.
+The three the rewrite synthesises calls to are checked for that separately
+(`upsert_idiom/shape.rs`): arity, types relative to `lookup`, and which
+parameter carries the slot, read off the body rather than assumed. A container
+that cannot be called the way the rewrite calls it is refused, which is what
+keeps a swapped parameter pair from becoming a wrong answer and a short one from
+becoming an LLVM verification failure.
+
+Only the two inside the window carry a claim about *behaviour* the compiler
+checks.
 
 | Role | In the window | Claim | Held by |
 |---|---|---|---|
@@ -113,6 +121,8 @@ that settles it.
 | `tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle` | end to end — `Audited` declares all five roles and writes a field in its `slot_write`; its `writeCount()` must be zero, which it is only if the fusion declined |
 | `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_whose_slot_write_is_unproven` | the refusal by name, with a non-vacuity assertion that the container is still driven |
 | `axle_cli` `upsert_idiom_ir::test_upsert_fuses_exactly_the_eligible_pairs` | the other direction — the stdlib `HashMap` and the proven user container still fuse, exactly three sites |
+| `tests/samples/compile_pass/collections/upsert_shape_refusals.axle` | `Swapped` takes its slot second and `Narrow` takes one argument fewer; without the shape check the first answers 1 and the second fails LLVM verification |
+| `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_it_cannot_call` | both refusals by name, each with its non-vacuity assertion |
 
 ## See also
 

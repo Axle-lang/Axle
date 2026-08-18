@@ -85,5 +85,11 @@ fn ops_of(
     if !proven(ops.value_at) || !proven(ops.set_value_at) {
         return None;
     }
+    // And the three the rewrite synthesises calls to must have the shape it
+    // calls them with — nothing has type-checked those calls, because they do
+    // not exist until this pass writes them.
+    if !super::shape::is_callable(program, methods, &ops) {
+        return None;
+    }
     Some(ops)
 }

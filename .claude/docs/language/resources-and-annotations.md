@@ -56,6 +56,7 @@ and some is taken on the author's word, and the split is worth knowing:
 | Claim | Who holds it |
 |---|---|
 | `"slot_read"` and `"slot_write"` leave a taken slot addressing what it addressed | **proven** — the compiler reads both bodies and declines the container if either could move the container's geometry |
+| the methods have the signatures the rewrite calls them with | **proven** — arity and types are checked, and which parameter holds the slot is read off the body, so declaring `(value, slot)` is refused rather than crossed |
 | `"probe"` names the slot `"lookup"` would have read | the author's, and unchecked |
 | `"lookup"` and `"probe"` mutate nothing observable | the author's, and unchecked |
 | `"slot_write"` writes an *occupied* slot | the author's, and unchecked |

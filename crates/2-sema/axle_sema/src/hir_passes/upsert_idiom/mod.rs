@@ -65,6 +65,7 @@
 mod inert;
 mod recognise;
 mod roles;
+mod shape;
 #[cfg(test)]
 mod tests;
 
