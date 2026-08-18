@@ -10,23 +10,21 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [0.8.5] - 2026-08-18
+## [0.8.6] - 2026-08-19
 
-Memory, where the language actually spends it. A struct now sits in memory the
-way its alignments want rather than the way it was written; a class-typed field
-its parent owns outright moves *inside* the parent; and the small buffer behind
-every `string` is recycled instead of returned to the allocator and asked for
-again. None of it changes what you write — the same source gets the denser
-layout and the shorter round-trip — and `axle build --alloc-stats` is there to
-show what your program asks the allocator for, since none of the static tiers
-say how many times a site actually ran.
+`-O` becomes a ladder you can actually stand on: its lowest rung now runs none
+of the compiler's own rewrites, which is what makes "is one of your
+optimisations responsible for this?" a question with an answer. The same work
+turned `@upsert` from a promise into a proof — the compiler checks the claim a
+container's annotation makes instead of taking it, so a container that would
+have miscompiled is now simply left alone.
 
 ### Breaking
-- **`-O0` now means *no optimisation*, and the default is `-O1`.** Until now
-  every level ran the same fifteen HIR rewrites and `-O` only chose the LLVM
+- **`-O0` now means *no optimisation*, and the default is `-O1`.** Every level
+  used to run the same fifteen HIR rewrites, with `-O` choosing only the LLVM
   pipeline behind them, so there was no way to compile a program without the
-  compiler's own optimisations — and therefore no way to answer "is one of them
-  responsible for this". The ladder is now:
+  compiler's own optimisations — and therefore no way to ask whether one of them
+  is responsible for a behaviour. The ladder is now:
 
   | level | HIR rewrites | LLVM IR passes |
   |---|---|---|
@@ -34,11 +32,11 @@ say how many times a site actually ran.
   | `-O1` *(default)* | all | none |
   | `-O2` / `-O3` | all | `-O2` / `-O3` |
 
-  **No build changes what it produces:** a plain `axle build` used to be `-O0`
-  and is now `-O1`, which runs exactly what it always ran. Scripts that pass
-  `-O0` explicitly and expect optimised output want `-O1`. The one capability
-  given up is LLVM's own `-O1` pipeline, which the numeric ladder spends on the
-  new floor; `-O2` is the first level with an LLVM pipeline.
+  **No build changes what it produces:** a plain `axle build` was `-O0` and is
+  now `-O1`, which runs exactly what it always ran. Scripts that pass `-O0`
+  explicitly and expect optimised output want `-O1`. The one capability given up
+  is LLVM's own `-O1` pipeline, which the numeric ladder spends on the new
+  floor; `-O2` is the first level with an LLVM pipeline.
 
   `-O0` is a diagnostic instrument, not a fast-build mode: it compiles about
   twice as fast, and the binary is slower.
@@ -51,6 +49,48 @@ say how many times a site actually ran.
   only through internal tooling; `-O0` would have made it reachable from the
   command line, so the promotion is now required rather than optional while the
   heap path is fixed.
+- **A container whose `@upsert` methods do not match the shape the fusion calls
+  no longer breaks the build.** Declaring `@upsert("slot_write")` on a method
+  taking one argument fewer than the rewrite passes it ended the compilation in
+  an LLVM verification error, with no source location and nothing naming the
+  annotation. The signatures are checked before the container is accepted, so a
+  mismatch costs the fusion and nothing else.
+
+### Changed
+- **`@upsert` slot validity is proven, not promised.** The annotation says which
+  method plays which part; it never said anything the compiler checked about
+  whether that method is *safe* to call with a slot in hand. A `slot_read` or
+  `slot_write` that reallocated the container would have had the fused form
+  write through a stale index into a freed buffer. Both are now read: a method
+  that stores a whole field, allocates, frees, or calls something that does is
+  refused, and its container keeps its two probes. Which parameter carries the
+  slot is read off the body too, so declaring `(self, value, slot)` is declined
+  rather than silently crossed.
+
+  The roles still say what they always said about *meaning* — that `probe` names
+  the slot `lookup` would have read, and that `slot_write` targets an occupied
+  one. Those stay yours to honour; their failure is a wrong number, never a bad
+  write.
+
+### Added
+- **`axle_why` answers about three more kinds of decision.** Asking why a
+  recursion was not turned into a loop, or why a pointer parameter carries no
+  `noalias`, returned nothing at all — and nothing is also what a question with
+  no refusals to report gives back, so the two were indistinguishable. Both now
+  name the missing premise, as does the lookup-then-update fusion: which role a
+  container never declared, which method is not proven, which parameter owns its
+  argument. Each answer says what would have to change.
+
+## [0.8.5] - 2026-08-18
+
+Memory, where the language actually spends it. A struct now sits in memory the
+way its alignments want rather than the way it was written; a class-typed field
+its parent owns outright moves *inside* the parent; and the small buffer behind
+every `string` is recycled instead of returned to the allocator and asked for
+again. None of it changes what you write — the same source gets the denser
+layout and the shorter round-trip — and `axle build --alloc-stats` is there to
+show what your program asks the allocator for, since none of the static tiers
+say how many times a site actually ran.
 
 ### Added
 - **`axle build --alloc-stats` — what the program asked the allocator for.**
