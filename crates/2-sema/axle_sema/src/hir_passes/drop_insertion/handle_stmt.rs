@@ -262,7 +262,7 @@ impl Walker<'_> {
         for local in aliases {
             // An alias that escapes (moved `own` into a callee, returned) has
             // its new owner free it; a second free here would double-free.
-            if !self.moved_out.contains(&local) && !self.explicit_freed.contains(&local) {
+            if !self.released_elsewhere(local) {
                 self.register_cleanup(local);
             }
         }

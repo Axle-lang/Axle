@@ -61,7 +61,7 @@ pub(crate) enum SemaFact {
     /// Observed: with `array_idioms` moved past the checks, `drop_insertion`
     /// emits `free(%arr)` for a heap local and `alloc_routing` then routes the
     /// same local to an `alloca [10 x i32]`. The program frees a frame address
-    /// and dies (ledger §0.0.3).
+    /// and dies.
     DropPlan,
 }
 
@@ -151,14 +151,12 @@ mod tests {
         assert!(program.analyses_run.drop_plan);
     }
 
-    /// The arrangement of ledger §0.0.3, replayed against the invariant that now
-    /// names it.
+    /// The arrangement the invariant names, replayed.
     ///
-    /// The bug was `array_idioms` running after `drop_insertion`: the plan is
-    /// drawn, the allocation shape is then rewritten, and the emitted `free`
-    /// aims at a frame address. What made it expensive was that nothing said so
-    /// — one sample in nine hundred and fifty died, and the report was an exit
-    /// code.
+    /// `array_idioms` running after `drop_insertion`: the plan is drawn, the
+    /// allocation shape is then rewritten, and the emitted `free` aims at a frame
+    /// address. What makes that expensive is that nothing says so — one sample in
+    /// nine hundred and fifty dies, and the report is an exit code.
     ///
     /// Here the sequence is played on the bits alone, which is the whole claim:
     /// a producer publishes, a later rewrite that declares the fact clears it,

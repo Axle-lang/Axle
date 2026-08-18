@@ -92,6 +92,11 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
             if mentions_local(updated, *map) {
                 return None;
             }
+            // And it is computed there with the slot already taken, so a call
+            // inside it runs while the slot is carried.
+            if !super::inert::computes_in_place(updated) {
+                return None;
+            }
             return Some(Upsert {
                 class,
                 ops,

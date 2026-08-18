@@ -8,11 +8,11 @@
 //! So the effect is asserted here, where it is visible. Counting is the point.
 //! "A probe exists somewhere" passes on a build that fused nothing and on one
 //! that fused a shape it should have refused; the sample is written so the
-//! expected count is exact — two pairs may fuse, six may not.
+//! expected count is exact — three pairs may fuse, seven may not.
 
 use super::support::{emit_hir, workspace_root};
 
-/// The corpus sample this counts. Its two fusable pairs and its six refusals
+/// The corpus sample this counts. Its three fusable pairs and its seven refusals
 /// are the same file, so the assertions below are a difference rather than a
 /// claim.
 const SAMPLE: &str = "tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle";
@@ -98,5 +98,30 @@ fn test_upsert_leaves_the_key_copy_on_the_miss_path() {
     assert!(
         clones.iter().all(|l| indent(l) > body_indent),
         "the key copy must sit inside the miss arm, not on the path every iteration takes — got:\n{hir}"
+    );
+}
+
+/// And a container whose declared `slot_write` is **not proven** slot-preserving
+/// is refused — by name, so the exact count above cannot pass by refusing some
+/// other shape instead.
+///
+/// `Audited` declares the same five roles as `Tally` and differs in one
+/// statement: its `store` writes a whole field. That single difference is what
+/// [`slot_preserving`](axle_sema) reads, and it is the only thing standing
+/// between a declaration and a write through a stale index — the annotation
+/// asserts nothing the compiler checks otherwise.
+#[test]
+fn test_upsert_refuses_a_container_whose_slot_write_is_unproven() {
+    let hir = main_hir();
+    assert!(
+        !hir.lines()
+            .any(|l| l.contains("let __slot") && l.contains("Audited::")),
+        "`Audited::store` writes a whole field, so its container must not fuse — got:
+{hir}"
+    );
+    assert!(
+        hir.contains("Audited::"),
+        "the sample must still drive the container, or the refusal above is vacuous — got:
+{hir}"
     );
 }

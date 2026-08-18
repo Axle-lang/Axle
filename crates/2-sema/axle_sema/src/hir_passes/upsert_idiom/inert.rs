@@ -63,6 +63,34 @@ impl HirVisit for Scan {
     }
 }
 
+/// Whether `expr` may be evaluated with a slot already taken.
+///
+/// Asked of the update value, which the fused form computes after the probe. A
+/// call there runs while the slot is carried and can reach the container through
+/// an alias this pass never sees — the same hazard as a call *between* the two
+/// statements, at a position the statement scan does not cover. Whether the
+/// update may *read* the receiver is a different question, and
+/// [`super::recognise`] asks it separately.
+pub(super) fn computes_in_place(expr: &HirExpr) -> bool {
+    let mut scan = CallFree { ok: true };
+    scan.visit_expr(expr);
+    scan.ok
+}
+
+/// Clears [`Self::ok`] on the first shape that could transfer control.
+struct CallFree {
+    ok: bool,
+}
+
+impl HirVisit for CallFree {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if !allowed(&expr.kind) {
+            self.ok = false;
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
 /// Whether an expression shape computes without transferring control.
 ///
 /// A positive list: every allocation, call, `await`, closure and string

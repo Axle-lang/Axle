@@ -78,7 +78,10 @@ the schedules — `synth-destructors`, `prim-bound-dispatch`,
 `returns-owned-string`, `upsert-idiom`, `container-acquire`,
 `materialize-temps` — because each has an ordering constraint against a
 *neighbour* rather than against a half. The last three are the clearest case:
-`upsert_idiom` fuses a container's lookup + insert into one probe and must
+`upsert_idiom` carries a slot index across two calls, and admits a container
+only when [`../analyses/slot-preserving.md`](../analyses/slot-preserving.md)
+proves those two cannot move the container's geometry. It fuses a container's
+lookup + insert into one probe and must
 precede `container_acquire`, which is what inserts the key copy at the `put`
 site; running first means the `put` that pass sees is already the one inside the
 miss arm, so the copy lands on the insert path without either pass moving

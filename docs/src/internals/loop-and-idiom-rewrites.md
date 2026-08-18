@@ -430,11 +430,26 @@ The standard library's `HashMap` earns the fusion because it declares these, and
 so does any container of yours that declares them. Renaming `getOrDefault`
 changes nothing; removing the annotation costs a probe and nothing else.
 
-The slot stays valid across the write **by construction**: declaring a method
-`slot_write` asserts it does not insert, so it never runs a load-factor check and
-never rehashes. That is a claim the container's author makes, not a conclusion
-the compiler draws about your program — which is also why the roles are declared
-rather than inferred.
+The slot stays valid across the read and the write because the compiler
+**proves** it, not because the annotation says so. A declaration names which
+method plays a part; it carries no authority over whether that method rehashes,
+and one that did would have the fused form write through a stale index into a
+freed buffer. So the two methods that run with the slot live are checked: their
+bodies must store no whole field, allocate nothing, free nothing, and call
+nothing that fails the same test.
+
+```text
+probe   ─▶ hands the index out          ─▶ free to rehash
+slot_read  ─┐
+            ├─ run with the index live  ─▶ must be proven
+slot_write ─┘
+insert  ─▶ runs on the arm with no index ─▶ free to rehash
+```
+
+A container whose `slot_write` writes a field is simply left alone — one probe
+instead of none, never a bad write. What the roles still assert on your word is
+semantic: that `probe` names the slot `lookup` would have read, and that
+`slot_write` targets an occupied one.
 
 A second saving falls out without being aimed at. Inserting a `string` key into a
 container that takes ownership of it costs a copy; because the fusion leaves the

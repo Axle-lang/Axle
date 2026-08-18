@@ -745,7 +745,7 @@ pub(super) struct Walker<'a> {
     /// body is one — `promote_stack_allocations` skips it wholesale, since a
     /// promotion would die at every suspend-return. The other is the promotion not
     /// having run at all, which [`run`] refuses at its entry, so the flag reduces
-    /// to the async cause by refusal rather than by assumption (ledger §0.0.4).
+    /// to the async cause by refusal rather than by assumption.
     pub(super) escape_unproven: bool,
 }
 
@@ -1917,9 +1917,9 @@ mod tests {
 
     /// And the same shape with promotion **not** run must be *refused*.
     ///
-    /// Ledger §0.0.4 as a unit: both readings are wrong once the promotion is
-    /// absent ("escaped" leaks thirteen samples, "still owned" double-frees
-    /// eleven), so the pass says so instead of picking one. The pair is what
+    /// Both readings are wrong once the promotion is absent ("escaped" leaks
+    /// thirteen samples, "still owned" double-frees eleven), so the pass says so
+    /// instead of picking one. The pair is what
     /// carries the reading — the half above alone cannot separate "reads the fact"
     /// from "never registers", and this one cannot separate it from "always
     /// refuses".

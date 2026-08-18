@@ -23,7 +23,7 @@
 //! allocation shape they rewrite. Those three declare
 //! [`SemaFact::DropPlan`](crate::hir_shared::facts::SemaFact::DropPlan) so the
 //! divergence is enforced rather than remembered. Full account:
-//! `.claude/docs/sema/transforms/overview.md`, and ledger §0.0.3.
+//! `.claude/docs/sema/transforms/overview.md`.
 
 mod post_check;
 mod pre_check;

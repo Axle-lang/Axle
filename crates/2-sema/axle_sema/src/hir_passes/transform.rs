@@ -87,8 +87,8 @@ impl Transform {
             // skipped: a surviving `HeapAlloc` is what a genuinely escaping
             // allocation *and* an unpromoted one both look like.
             //
-            // Reading the absence as "escaped" leaks every non-escaping one
-            // (§0.0.4). Reading it as "not escaped" double-frees the eleven
+            // Reading the absence as "escaped" leaks every non-escaping one.
+            // Reading it as "not escaped" double-frees the eleven
             // samples that escape through a `spawn`, an arena, a cross-iteration
             // alias or a field store — measured, not supposed. Neither reading is
             // available, because the fact is not on the program: the escape walk

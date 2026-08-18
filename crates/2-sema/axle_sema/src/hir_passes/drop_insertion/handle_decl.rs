@@ -72,9 +72,7 @@ impl Walker<'_> {
                 .as_ref()
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_closure_env_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
+            let skip = is_alias || self.released_elsewhere(decl.local);
             if !skip {
                 // Record the callee's env-teardown layout so the scope-exit
                 // `DropClosureEnv` releases each co-owned `Shared<T>` field
@@ -113,8 +111,7 @@ impl Walker<'_> {
                     .and_then(peel_to_local)
                     .is_some_and(|src| self.owned_enum_locals.contains(&src))
                     || init.is_some_and(init_reads_projection);
-                let moved_or_freed = self.moved_out.contains(&decl.local)
-                    || self.explicit_freed.contains(&decl.local);
+                let moved_or_freed = self.released_elsewhere(decl.local);
                 if !is_alias && !moved_or_freed {
                     self.owned_enum_locals.insert(decl.local);
                     self.register_cleanup(decl.local);
@@ -153,8 +150,7 @@ impl Walker<'_> {
                     .and_then(peel_to_local)
                     .is_some_and(|src| self.owned_handle_locals.contains(&src))
                     || init.is_some_and(init_reads_projection);
-                let moved_or_freed = self.moved_out.contains(&decl.local)
-                    || self.explicit_freed.contains(&decl.local);
+                let moved_or_freed = self.released_elsewhere(decl.local);
                 if !is_alias && !moved_or_freed {
                     self.owned_handle_locals.insert(decl.local);
                     self.register_cleanup(decl.local);
@@ -202,8 +198,7 @@ impl Walker<'_> {
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_array_locals.contains(&src))
                 || init.is_some_and(init_reads_projection);
-            let moved_or_freed =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let moved_or_freed = self.released_elsewhere(decl.local);
             if !is_alias && !moved_or_freed {
                 self.owned_array_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
@@ -272,8 +267,7 @@ impl Walker<'_> {
             // scope-exit `WeakDec` too would decrement one `downgrade` twice →
             // weak underflow / double-free. Skip on `moved_out` exactly like the
             // owned-array / enum / owned-object branches above.
-            let moved_or_freed =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let moved_or_freed = self.released_elsewhere(decl.local);
             if !is_alias && !moved_or_freed {
                 self.owned_weak_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
@@ -311,8 +305,7 @@ impl Walker<'_> {
             .as_ref()
             .is_some_and(|init| matches!(init.kind, HirExprKind::TryUnwrapShared(_)));
         if recovered {
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }
@@ -345,9 +338,7 @@ impl Walker<'_> {
                 .as_ref()
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_array_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
+            let skip = is_alias || self.released_elsewhere(decl.local);
             if !skip {
                 self.array_drops.insert(decl.local, plan);
                 self.owned_array_locals.insert(decl.local);
@@ -361,8 +352,7 @@ impl Walker<'_> {
             // return-referenced skip fires at the `Return` site. The
             // fresh-return gate excludes a returned alias (`return this`),
             // so this never double-frees.
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }
@@ -380,9 +370,8 @@ impl Walker<'_> {
             // the shape proves nothing and this scope may be the sole owner: hence
             // the same scope-exit release a factory-return local gets, filtered by
             // the `moved_out` / `explicit_freed` skips. Reading the absence as a
-            // proof is what made a user's `drop()` silently not fire (§0.0.4).
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            // proof is what makes a user's `drop()` silently not fire.
+            let skip = self.released_elsewhere(decl.local);
             if !skip {
                 self.register_cleanup(decl.local);
             }

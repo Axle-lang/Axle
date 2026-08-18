@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 /// tier from them — including `StackAlloca`, which needs no free at all. Turning
 /// `malloc<T>(2 * 4)` into `malloc<T>(8)` can therefore move a buffer from the
 /// heap to the frame, and a drop plan already drawn against the heap then frees a
-/// frame address (ledger §0.0.3). Every other fold leaves the tier where it was.
+/// frame address. Every other fold leaves the tier where it was.
 pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Changed {
     let mut folder = ConstFolder {
         propagate_let,

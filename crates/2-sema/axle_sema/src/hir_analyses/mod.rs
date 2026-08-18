@@ -69,6 +69,7 @@ pub mod returns_owned_string;
 pub mod rtti_layout;
 pub mod scalar_signedness;
 pub mod shared_weak_usage;
+pub mod slot_preserving;
 pub mod subclass_closure;
 pub mod tail_call;
 pub mod tail_expr;

@@ -341,6 +341,17 @@ fn test_upsert_update_reading_the_map_is_refused() {
 }
 
 #[test]
+fn test_upsert_update_calling_anything_is_refused() {
+    // The update value is computed with the slot already taken. This call names
+    // no container the pass can see — which is exactly the case the "does it
+    // mention the map" question cannot answer, because an alias reaches the
+    // probed container without naming it.
+    let elsewhere = call(MAP + 1, 0, HirType::I64, vec![]);
+    let stmts = vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, elsewhere)];
+    assert_eq!(fused(stmts).len(), 2);
+}
+
+#[test]
 fn test_upsert_effectful_default_is_refused() {
     // The default moves behind the probe, so a default that can notice when it
     // runs must not move.

@@ -29,6 +29,15 @@ fn ret_temp_name(id: LocalId) -> String {
 }
 
 impl Walker<'_> {
+    /// Whether this local's release is already accounted for somewhere else —
+    /// moved into a callee that took ownership, or freed by the user.
+    ///
+    /// The one question every binding kind asks before registering a cleanup, so
+    /// it is one name: two sets read apart is two chances to consult only one.
+    pub(super) fn released_elsewhere(&self, local: LocalId) -> bool {
+        self.moved_out.contains(&local) || self.explicit_freed.contains(&local)
+    }
+
     /// The owning bindings to release, in LIFO drop order (innermost
     /// scope first, reverse registration within each scope), across scopes
     /// `[from..]` and keeping only those `keep` accepts. Shared core of the

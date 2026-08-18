@@ -50,12 +50,21 @@ probe where the source spent two:
 @upsert("insert")     fn write(mut self, key : K, value : V) : void
 ```
 
-Each role is a **claim about behaviour**, and the fusion is only sound because
-the claim holds: `"lookup"` and `"probe"` mutate nothing, `"probe"` names the
-slot `"lookup"` would have read, `"slot_read"` and `"slot_write"` do not probe,
-and `"slot_write"` does not insert — so it never grows the container and never
-invalidates a slot. Declare all five and the pair fuses; declare none and nothing
-changes. The names are yours: the compiler reads the roles.
+A role says **which** method plays a part. Some of what that implies is checked
+and some is taken on the author's word, and the split is worth knowing:
+
+| Claim | Who holds it |
+|---|---|
+| `"slot_read"` and `"slot_write"` leave a taken slot addressing what it addressed | **proven** — the compiler reads both bodies and declines the container if either could move the container's geometry |
+| `"probe"` names the slot `"lookup"` would have read | the author's, and unchecked |
+| `"lookup"` and `"probe"` mutate nothing observable | the author's, and unchecked |
+| `"slot_write"` writes an *occupied* slot | the author's, and unchecked |
+
+The proven one is the one whose failure is memory corruption rather than a wrong
+number: a slot index survives the fused sequence, so a `slot_write` that rehashed
+would write into a freed buffer. Declare all five and the pair fuses — if the
+proof holds; declare none and nothing changes. The names are yours: the compiler
+reads the roles.
 
 `std::collections::HashMap` carries them already, so the idiom above costs one
 probe with no change to your code — and, because the copy of a stored key is

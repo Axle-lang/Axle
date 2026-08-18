@@ -174,11 +174,18 @@ rides alongside the payload, so a stored `0` is distinct from absence).
 | `put` / `getOrDefault` | `insert` / `lookup` | the un-fused pair the rewrite starts from |
 
 The token is a raw index, valid only until the table rehashes. What keeps it
-valid across the fused sequence is the `slot_write` role's own contract, not an
-analysis: declaring a method `slot_write` asserts it never inserts. The
-annotation is therefore a claim this class's author makes and must honour —
-`__setValueAt` writing into an empty slot would corrupt the size count with
-nothing to catch it.
+valid across the fused sequence is a **proof**, not the role's word:
+[`hir_analyses::slot_preserving`](../sema/analyses/slot-preserving.md) reads the
+bodies of `__valueAtOr` and `__setValueAt` and admits the container only if
+neither can move the geometry — no whole-field store, no allocation, no teardown,
+and nothing called that fails the same test. `__setValueAt` is one element write,
+so it passes; a version of it that bumped a counter field would not, and the
+fusion would decline rather than write through a stale index.
+
+What the role still asserts on the author's word is *semantic*: that
+`__setValueAt` writes an occupied slot. Writing into an empty one would corrupt
+the size count, and nothing catches that — the proof is about slot validity, not
+about the container's bookkeeping.
 
 `__valueAt(slot)` is the no-default sibling, used where a miss is already
 excluded.

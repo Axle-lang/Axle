@@ -34,6 +34,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0508](checks/ownership.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
+  - [`analyses/slot-preserving.md`](analyses/slot-preserving.md) — `slot_preserving`, what may run while a container slot is live
   - [`analyses/shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`
   - [`analyses/tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
   - [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `thread_locality`, `address_taken`. (`trait_dispatch_rows` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `thread_locality` and `trait_box_synth`.)
