@@ -162,6 +162,9 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         subclass_closure,
         trait_dispatch_rows,
         trait_impl_closure,
+        frozen_layout_types,
+        field_slots,
+        inline_fields,
         tagless_classes,
         requires_zero_init,
         uses_simd,
@@ -245,6 +248,26 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(tagless_classes, h);
     unordered(requires_zero_init, h);
 
+    // Where a field sits, and whether its child lives inside the parent. Both
+    // are the side-table shape this module's header describes: an absent entry
+    // means declaration order and a pointer field, so an un-run analysis reads
+    // as the layout the source was written with. Neither is stamped on
+    // `HirField`, so the body walk cannot see them — `field_layout` and
+    // `field_inline` would report as inert on every type they rearranged.
+    // `frozen_layout_types` is the author's refusal of both, and it is what
+    // those passes read to decide they may not.
+    unordered(frozen_layout_types, h);
+    unordered(field_slots, h);
+    // Flattened to `(type, field)` pairs rather than hashed as entries: the
+    // value is a `HashSet`, whose `Debug` order is not a fact about the
+    // program, and rendering it whole would move this number when nothing did.
+    unordered(
+        inline_fields
+            .iter()
+            .flat_map(|(ty, fields)| fields.iter().map(move |field| (ty, field))),
+        h,
+    );
+
     // Whole-program modes.
     debug_hash(uses_simd, h);
     debug_hash(uses_hash_key, h);
@@ -292,6 +315,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         inline_hint,
         link_name,
         intrinsic,
+        upsert_role,
         async_frame,
         async_owned_string_fields,
         is_template_body,
@@ -331,6 +355,11 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(inline_hint, h);
     debug_hash(link_name, h);
     debug_hash(intrinsic, h);
+    // The part this method plays in its container's lookup-then-update. Read
+    // by `hir_passes::upsert_idiom`, which fuses nothing when it is `None` —
+    // so it is a stamp the pipeline acts on, and a pass that sets one is a
+    // pass that changed the program.
+    debug_hash(upsert_role, h);
     debug_hash(async_frame, h);
     ordered(async_owned_string_fields, h);
     debug_hash(is_template_body, h);
