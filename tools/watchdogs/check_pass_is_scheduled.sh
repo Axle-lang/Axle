@@ -28,6 +28,7 @@ TARGET="${ROOT}/crates/2-sema/axle_sema/src/hir_builder/pipeline"
 # Passes already invoked directly, each with why it has not moved into a table.
 # A name here is debt, not permission.
 ALLOWLIST=(
+    'synth_dtor::run'                          # post-freeze (fresh ids), pre-check; no prefix, so the scan cannot see it
     'transforms::prim_bound_dispatch::run'      # after instantiation, before the safety walkers
     'analysis::returns_owned_string::compute'   # before materialize_temps hoists the calls it matches
     'transforms::upsert_idiom::run'             # before container_acquire, so the key clone lands in the miss arm
@@ -49,7 +50,12 @@ fi
 # pipeline's pass namespaces. Matched on one line because a path this short is
 # never split by rustfmt — unlike the method chains that made
 # `check_no_burst_builder.sh` blind, there is no receiver to break after.
-pattern='(transforms|analysis|checks)::[a-z_]+::[a-z_]+\('
+# A pass reaches the driver two ways, and both must be seen. Called directly it
+# ends in `(`; handed to the observation wrapper `pass_watch::run_step` it is a
+# function *value*, ending in `,` or `)`. Matching only the call form would let
+# wrapping a pass hide it from this gate — observable to the journal and invisible
+# here, which is the worst of both.
+pattern='(transforms|analysis|checks)::[a-z_]+::[a-z_]+[(,)]'
 
 # Driver files only: a `*_schedule.rs` is a table, and a table naming passes is
 # the thing this gate wants more of.
@@ -66,11 +72,14 @@ while IFS= read -r hit; do
     # Re-extract the match rather than cutting fields: a Windows path carries its
     # own colons, so `${hit##*:}` lands inside the `::` of the pass path.
     call=$(printf '%s' "$hit" | grep -oE "$pattern" | head -1)
-    call="${call%(}"
+    call="${call%[(,)]}"
     [[ -z "$call" ]] && continue
     # Running a table is the mechanism, not a bypass of it.
     case "$call" in
+    # `pass_watch::run_step` is the driver's observation helper, not a pass: it is
+    # exempt, while the pass it is handed is matched by the value form above.
     *::transforms_schedule::* | *::run_all | *::run_blocking_checks) continue ;;
+    *::pass_watch::run_step) continue ;;
     esac
     listed=0
     for allowed in "${ALLOWLIST[@]}"; do
