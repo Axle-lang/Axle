@@ -1,0 +1,153 @@
+# Classes and structs — the two aggregate kinds
+
+`class` is a reference type with inheritance and methods; `struct` is a value type. What each may declare, and how construction and dispatch differ.
+
+## Classes
+
+```axle
+class MyClass : Parent, Iface1, Iface2 {
+    field : i32,
+
+    constructor(x : i32) {
+        super(0);
+        self.field = x;
+    }
+
+    drop() {
+        // destructor
+    }
+
+    fn method(self, p : T) : R { ... }
+    fn mutate(mut self, p : T) { ... }
+    static fn factory() : MyClass { ... }
+}
+```
+
+- Single inheritance + multiple traits
+- Constructors are declared with the `constructor` keyword (`new` is
+  only the instantiation expression). A class with no explicit
+  constructor gets a synthesised zero-argument default: `new Box()`
+  works out of the box, with every field zero-initialised.
+- Destructors are declared with the reserved `drop()` member (no
+  parameters). The compiler still synthesises per-field cleanup; the
+  `drop()` body runs first. A class with no `drop()` relies entirely on
+  the synthesised destructor.
+- **Instance methods name their receiver as the first parameter** —
+  `self` (a read-only borrow of the instance), `mut self` (writes to
+  fields are visible on the caller's binding), or `own self` (consumes
+  the instance). The body refers to the instance through `self`; `self`
+  is read-only unless the method declares `mut self`. Constructors and
+  `drop()` keep an implicit mutable receiver (their bodies use `self`
+  and may write fields). A method with **no** `self` receiver is a
+  **static** (class-level) member, called on the type with `::`.
+- Static members with one-time init guard. **Static access uses `::`**, not
+  `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
+  A static member reached with `.` is **E0027** (the `.` operator is for
+  instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
+  form — they are type-constructor builtins, not class statics.
+- In a class/struct body, **fields** are comma-separated; **methods**,
+  **constructors** and **destructors** are juxtaposed (no separator). The
+  comma is a field-list separator, not a member separator.
+
+### Method overriding & static dispatch
+
+A subclass method with the same name as a base method overrides it. There
+is **no virtual table** — a call is resolved on the receiver's *static*
+type at compile time. So `dirt.surface()` on a `Dirt` binding runs
+`Dirt.surface`, while the same call through a `Biome`-typed binding runs
+`Biome.surface`. To dispatch on a base-typed receiver at runtime, model
+the capability as a `trait` (RTTI-backed dispatch) or narrow the concrete
+type with an `is` test (below). For a base that supplies shared state and
+a default body that subclasses override, a plain `class` suffices.
+
+### Runtime type tests: `is` / `!is` and `as`-downcast
+
+`x is T` / `x !is T` test a class value's runtime type against `T` (and
+its subclasses). Each class instance carries a hidden type tag stamped at
+allocation, so the test is a real runtime comparison.
+
+A successful `is` test **narrows** the binding (smart-cast): inside the
+proven scope a base-typed `Local` / `Param` is seen as the subclass, so
+its subclass members resolve and a call lands on the subclass override.
+
+```axle
+fn measure(s : Shape) : i32 {
+    if (s is Square) {
+        return s.area();          // s seen as Square here → Square.area()
+    }
+    return 0;
+}
+```
+
+The narrowing is flow-scoped (it holds only inside the then-branch / the
+guarded loop body) and is dropped if the binding is reassigned. The
+else-branch of `if (x !is T)` narrows symmetrically.
+
+A **downcast** `x as Sub` (base → subclass) is allowed **only** where an
+`is` has already proven the type; the `is` is the runtime check, so the
+`as` is then a zero-cost reinterpret. A downcast without a covering `is`
+is rejected — there is no unchecked downcast. An **upcast** (subclass →
+ancestor) is always a safe reinterpret and needs no `is`.
+
+## Structs
+
+A `struct` is a **value type**: an aggregate of named fields with no
+identity and no inheritance. It may declare **inherent methods** and
+associated functions in its body; dispatch is always static (a direct
+call — no vtable, no RTTI tag).
+
+```axle
+struct Point {
+    x: i32,
+    y: i32,
+
+    fn new(x : i32, y : i32) : Point { return Point { x: x, y: y }; } // associated fn
+    fn sum(self) : i32 { return self.x + self.y; }                    // read receiver
+    fn shift(mut self, dx : i32) { self.x = self.x + dx; }            // mutating receiver
+}
+
+let p : Point = Point::new(3, 4);       // associated fn, called on the type
+let s : i32   = p.sum();                // instance method, value receiver
+p.shift(10);                            // `mut self` — the write is visible on `p`
+```
+
+- **Value semantics.** Assigning a struct, passing it to a function, or
+  reading it into a derived literal **copies** every field. Mutating one
+  binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **Field writes** through a local persist (`p.x = 7;`) and may reach into
+  nested struct fields (`outer.inner.x = 1;` —
+  `nested_field_write.axle`). The write mutates that local's copy only.
+- **Partial literals** are rejected — every field must be supplied in the
+  `Struct { … }` literal.
+- A struct is laid out inline (no heap allocation, no refcount); it is the
+  right shape for small POD bundles. Reach for a `class` when you need a
+  constructor, identity, or inheritance.
+- **Methods.** An **instance method** names its receiver as the first
+  parameter — `self` (read borrow), `mut self` (writes visible to the
+  caller), or `own self` (consume) — and refers to the struct through
+  `self` in the body. `self` is read-only unless the method declares
+  `mut self`. Because a struct is a value type, the receiver is
+  passed by pointer to the caller's storage, which is what makes a
+  `mut self` write visible on the caller's binding. A method with **no**
+  `self` receiver is an **associated function**, called on the type
+  (`Point::new(…)`); it typically builds and returns a struct literal.
+  Calling a method the struct does not declare is E0015 (method not
+  found), the same code the class path emits. A struct also **implements a
+  trait** with a `: Trait` clause: it satisfies the contract through its
+  inherent methods (or a grafted trait default) and reaches a trait-typed
+  slot by being boxed into a tagged class-box whose `__type_id` drives
+  dispatch (see the *Traits* section).
+
+The behaviour is pinned by the samples under
+`tests/samples/compile_pass/structs/` (value semantics, copy
+independence, nested field writes, whole-field replacement) plus
+`struct_method_value.axle`, `struct_method_mut.axle`, and
+`struct_assoc_fn.axle` for the method forms.
+
+## See also
+
+- [`../language.md`](../language.md) — the language spec index
+- [`declarations.md`](declarations.md) — Declarations
+- [`types.md`](types.md) — Types
+- [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+- [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching

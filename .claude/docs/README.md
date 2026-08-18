@@ -10,7 +10,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 3. **`overview/crate-layout.md`** — the 20 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
 5. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
-6. **`language.md`** — the shipped user surface in detail
+6. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
 
 ## Areas
 
@@ -28,7 +28,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 | [`errors/`](errors/) | Error code catalogue + style guide |
 | [`runtime/`](runtime/) | libaxle_runtime contract (console, lang, …) |
 | [`stdlib/`](stdlib/) | Per-module stdlib specs (collections, io, net, …) |
-| [`language.md`](language.md) | User-facing language spec |
+| [`language.md`](language.md) + [`language/`](language/) | User-facing language spec — `language.md` is the index, one page per area under `language/` (declarations, types, classes, traits, enums, expressions, exceptions, concurrency, resources, interop, unimplemented) |
 
 ## Status convention
 
@@ -38,8 +38,9 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 20 crates (a 21st, `axle_fuzz`, is a nightly-only
-`cargo-fuzz` target kept outside the workspace). Each crate carries its
+The workspace has 20 crates. Two more — `axle_fuzz` and
+`axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
+because they are nightly-only `cargo-fuzz` targets. Each crate carries its
 own README :
 
 | Crate | README |
@@ -65,3 +66,4 @@ own README :
 | `axle_doc` | `crates/6-tools/axle_doc/README.md` |
 | `axle_mcp` | `crates/6-tools/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |
+| `axle_fuzz_kernel` | `crates/axle_fuzz_kernel/README.md` |

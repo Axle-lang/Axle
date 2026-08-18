@@ -1,0 +1,116 @@
+# Types — primitives, strings, composites, generics, SIMD
+
+Every type the user surface offers, how each is spelled, and which are value types versus reference types.
+
+## Types
+
+### Primitives
+- `i8`, `i16`, `i32`, `i64`
+- `f32`, `f64`
+- `bool`, `char`, `string`
+
+A primitive is non-null *by itself*; nullability is opt-in through the
+distinct union type `T | null` (see below), which works over every
+primitive — a value primitive (`i32`, `f64`, …) wrapped in `T | null`
+carries a present flag so a stored `0` is never confused with `null`.
+
+### String literals
+
+A `string` literal has two interchangeable spellings that lex to the **same**
+token and feed the same machinery — the classic double-quote form and the
+TS-style backtick form:
+
+```axle
+let a : string = "hello";
+let b : string = `hello`;             // identical token to "hello"
+```
+
+Both support `${…}` **interpolation** — the embedded expression is evaluated
+and rendered inline (resolved by the parser, not the lexer):
+
+```axle
+let n : i32 = 42;
+Console::println("the answer is ${n}");
+Console::println(`the answer is ${n}`);   // same result
+```
+
+The only difference: a backtick literal additionally **spans newlines**, so a
+multi-line template keeps its line breaks verbatim.
+
+### Numeric conversions (`as`)
+`x as T` converts between numeric types: integer widen / narrow,
+int→float, and float widen / narrow. **A float→int conversion via `as`
+is rejected** (E0001) — it is lossy and its rounding / out-of-range
+behaviour must be named. Use an explicit conversion instead:
+`Math::round(x)` (nearest), `Math::truncToInt(x)` (toward zero),
+`Math::floorToInt(x)`, or `Math::ceilToInt(x)`. These return `i64` and
+are **total**: an out-of-range value saturates to the `i64` bound and
+`NaN` maps to `0` (the conversion lowers through the saturating
+`llvm.fptosi.sat` intrinsic — the single sanctioned float→int site).
+
+Division by zero is an **error**, never an `±Inf` / `NaN` producer:
+a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and
+a non-literal divisor that turns out to be zero traps at runtime (both
+integer and float) instead of diverging.
+
+A `i64 ↔ ptr<T>` cast, a `ptr<A> → ptr<B>` reinterpret, and a dynamic
+`array → ptr` decay are **raw-pointer** operations: they are rejected
+outside an `unsafe { … }` block with **E0707** (as is dereferencing a
+`ptr<T>`). Managed pointers (`T*`, `Shared<T>`) and class up/downcasts
+carry no raw `ptr` and need no `unsafe`. See "C interop" below and
+[`../memory/philosophy.md`](../memory/philosophy.md) §"Raw pointers are
+confined".
+
+### Opt-in nullable
+- `T | null` (with flow-sensitive narrowing — see [`../sema/typing/nullable-narrowing.md`](../sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Works over any `T` — pointer-shaped inners (`string`, classes) lower to an opaque pointer (`null` = the null pointer); value primitives lower to a tagged `{ present, value }` so the value space keeps its full range.
+- **Comparison is direct.** `x == v` / `x != v` / `x < v` … on a `T | null` need no `??`: `null` is never equal to a concrete value (`null != v` is `true`) and satisfies no ordering (`null > v` is `false`). String `| null` compares by content, like bare `string`.
+- **`x ?? fallback`** yields `fallback` when `x` is `null`, else the unwrapped value.
+- **`x?.field` / `x?.method(args)`** short-circuit to `null` when `x` is `null`, else read the field / call the method; the result is `R | null`.
+
+### Composite
+- `T[N]` — fixed-size array.
+  - Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access.
+  - When sema proves the index is always in range, the guard is elided and the access costs nothing.
+- `T[]` — dynamic / heap array.
+  - The buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`).
+  - A constant-count buffer checks against its compile-time size.
+- `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
+- `a..b` / `a..=b` — ranges (gated as first-class type)
+- `Task<T>` — OS-thread work unit minted by `spawn`; consumed with `.join()`, probed with `.isAlive()`
+- `Future<T>` — async state-machine promise (minted by calling an `async fn`); consumed with `await`
+
+### Generic
+- `class Box<T> { … }` / `fn id<T>(v : T) : T` — **fully monomorphised**: each
+  distinct type argument produces its own instance, cached per concrete-arg
+  tuple. Any argument works (primitives, strings, user classes, nested
+  generics); user classes do **not** collapse to a shared dimension. A generic
+  free function infers its type arguments from the call (`id(42)` → `T = i32`;
+  no explicit `id<i32>(…)` syntax); a parameter inferable from no argument
+  (return-type-only) is `E0603`.
+- Stdlib collections (`HashMap` / `HashSet` / `ArrayList`) instantiate in your
+  compilation from method bodies carried in the metadata — see
+  [`../stdlib/collections.md`](../stdlib/collections.md). Any `K`/`V` is allowed
+  (no fixed type matrix).
+- Bounds: `<T : Trait>` (see Traits below) are verified at the instantiation
+  site (E0601).
+
+### SIMD (PARTIAL)
+- `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](../simd/)
+
+### Type aliases
+- `type Name = Target;` declares a named alias. Shipped end-to-end:
+  lexed (`Token::TypeAlias`), parsed (`TypeAliasDecl`), and lowered to
+  `HirTypeDef::Alias { target }` with `Target` resolved at sema time, so
+  the alias name is usable in type annotations.
+- It is **not a transparent typedef**: the alias gets its own `TypeId`
+  and codegen materialises it as a single-field struct wrapping the
+  target's layout (rather than substituting the target outright). Treat
+  it as a documented convenience name, not a zero-cost synonym.
+
+## See also
+
+- [`../language.md`](../language.md) — the language spec index
+- [`declarations.md`](declarations.md) — Declarations
+- [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
+- [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+- [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching

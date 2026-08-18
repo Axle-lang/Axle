@@ -1,0 +1,117 @@
+# Declarations — order, modifiers, variables, functions
+
+The shape of a declaration: what order a file's items may appear in, the one visibility keyword, when a `;` is required, and how `let` / `const` / `fn` are written.
+
+## Canonical declaration order
+
+```
+[visibility] [static] [readonly] [volatile] [async] name : Type [= value]
+```
+
+Example:
+```axle
+pub static readonly MAX_SIZE : i32 = 1024;
+counter : i64 = 0;              // no marker = private
+```
+
+## Visibility / modifiers
+
+| Modifier | Effect |
+|---|---|
+| `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
+| `static` | Class-level (not instance) |
+| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
+| `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
+| `volatile` | (PARTIAL — not observed by codegen) |
+| `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop of the awaiting thread (N machines interleave there; another thread runs its own loop over its own task table and reactor). Gates, each scoped to an `async fn` **body** — the same shapes are legal in an ordinary function: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0725 (no arena), E0726 (a body must contain a suspension point). E0724 (spawn-of-async) is **retired** — `spawn` of an `async fn` runs the coroutine on the worker thread's own loop, and an `async fn` may `spawn` a `Task<T>` and `.join()` it across a suspension. Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into one storable `Future<T[]>` (E0738 operand shape, E0739 arity). The awaitable stdlib IO surface: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor: the OS event queue behind `io_poller` — epoll / kqueue / event ports / IOCP), `dnsResolveAsync` / `HttpClient::getAsync/postAsync` (a 4-worker blocking-offload pool). File IO has no async verbs yet — `readFileAsync` / `writeFileAsync` are not implemented. |
+
+These modifiers span **three orthogonal channels** — keep them distinct:
+
+1. **Ownership of a parameter** — the prefixes `own` (consume) and `mut`
+   (mutable borrow), default = immutable borrow. They govern *who owns the
+   argument*, only at a parameter position.
+2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
+   cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
+3. **Writability of a binding/field** — `const` (binding) and `readonly`
+   (field) reject post-init writes (E0004); `volatile` marks a field's reads
+   ordered. They govern *mutation*, not ownership or sharing.
+
+## Statement termination
+
+Every statement ends with a mandatory `;` — variable declarations,
+expression statements, `return` / `break` / `continue` / `throw`, and
+`super(...)`. There is **no** automatic semicolon insertion and no
+newline-based termination; a missing `;` is a parse error. Block-bodied
+forms (`if` / `while` / `for` / `match` / a function or class body) are
+terminated by their closing `}` and take no trailing `;`. The `;` inside
+a `for (init; cond; step)` header separates clauses, not statements.
+
+## Variable declarations
+
+Two forms — `let` for mutable bindings, `const` for immutable ones.
+The type annotation is optional; it is inferred from the initialiser
+when absent.
+
+```axle
+let x : i32 = 0;          // mutable; reassignment allowed
+let y = "hello";          // type inferred → string
+
+const MAX : i32 = 1024;   // immutable; reassignment is E0004
+const pi = 3.14159;       // type inferred → f64
+```
+
+`let` always declares a mutable binding, so `let mut x = …` is **rejected** —
+`mut` is only a parameter-ownership prefix (mutable borrow), never a `let`
+modifier. `const` is the only way to opt into immutability.
+
+### `const` semantics
+
+- **Immutable root.** Sema rejects every write that bottoms out on a
+  `const` binding — direct (`MAX = 7`), through a field
+  (`MAX.field = 7`), through an index (`MAX[0] = 7`), or through a
+  deref (`*MAX = 7`). All four surface as **E0004
+  "Cannot assign to immutable variable"**.
+- **Range tracking.** Because the value cannot change after init, sema
+  carries the inferred `[lo, hi]` range of the initialiser across the
+  whole scope and uses it for bounds analysis on later reads. Mutable
+  bindings would need invalidation on every write, so the analysis is
+  intentionally limited to `const`.
+- **Compile-time `const`.** When the initialiser is a constant
+  integer expression, the value participates in `T[N]` array sizes
+  and other compile-time slots — see
+  [`../sema/lowering/int-eval.md`](../sema/lowering/int-eval.md).
+- **Function parameters.** Parameters without `mut` are also
+  immutable; the same E0004 fires on parameter reassignment.
+
+```axle
+fn main() : void {
+    const limit : i32 = 10;
+    for (i of 0..limit) {
+        print(i);
+    }
+    // limit = 20      // ❌ E0004 — Cannot assign to immutable variable 'limit'
+}
+```
+
+## Function declarations
+
+```axle
+fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
+    // body
+}
+```
+
+- Default args supported
+- `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
+- Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
+- Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
+- `inline fn name() : T { … }` requests inlining — a hint codegen honours for small hot functions
+
+## See also
+
+- [`../language.md`](../language.md) — the language spec index
+- [`types.md`](types.md) — Types
+- [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
+- [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+- [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching
