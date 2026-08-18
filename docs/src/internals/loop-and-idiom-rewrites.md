@@ -386,6 +386,61 @@ Result : the entry block's slot count stays minimal, and LLVM's
 generated IR side, a tight loop that operates on local scalars
 shows up as pure SSA register traffic with no `alloca` in sight.
 
+## Upsert fusion — one probe where the source spends two
+
+The counting idiom reads a key, then writes it back:
+
+```axle
+let c = counts.getOrDefault(w, 0);
+counts.put(w, c + 1);
+```
+
+Written that way it hashes `w` twice, walks the probe chain twice, and compares
+the key twice — for one logical update. On a three-million-update word count over
+two hundred thousand distinct keys, the second probe alone is 166 ms of 425.
+
+The compiler fuses the pair into a single probe plus a branch on whether the key
+was found:
+
+```text
+let __slot = counts.<probe>(w);              // the only probe
+let c      = counts.<slot_read>(__slot, 0);  // addresses the slot, no probe
+let __upd  = c + 1;                          // evaluated once
+if (__slot >= 0) { counts.<slot_write>(__slot, __upd); }
+else             { counts.<insert>(w, __upd); }
+```
+
+`c` keeps its identity, so every later use of it goes on working unchanged.
+
+### Why your container gets this too
+
+The rewrite matches **no method names**. A container declares which of its
+methods play the five parts — `probe`, `slot_read`, `slot_write`, `lookup`,
+`insert` — with `@upsert("…")` on each, and the compiler reads the declaration:
+
+```axle
+@upsert("probe")      fn find(self, key : K) : i64
+@upsert("slot_read")  fn at(self, slot : i64, fallback : V) : V
+@upsert("slot_write") fn store(mut self, slot : i64, value : V) : void
+@upsert("lookup")     fn read(self, key : K, fallback : V) : V
+@upsert("insert")     fn write(mut self, key : K, value : V) : void
+```
+
+The standard library's `HashMap` earns the fusion because it declares these, and
+so does any container of yours that declares them. Renaming `getOrDefault`
+changes nothing; removing the annotation costs a probe and nothing else.
+
+The slot stays valid across the write **by construction**: declaring a method
+`slot_write` asserts it does not insert, so it never runs a load-factor check and
+never rehashes. That is a claim the container's author makes, not a conclusion
+the compiler draws about your program — which is also why the roles are declared
+rather than inferred.
+
+A second saving falls out without being aimed at. Inserting a `string` key into a
+container that takes ownership of it costs a copy; because the fusion leaves the
+insert in the `else` arm, the pass that inserts that copy places it there — on
+the miss path only. An update to a key already present stops paying for it.
+
 ## See also
 
 - [Escape analysis and promotion](../memory/escape-and-promotion.md) — the

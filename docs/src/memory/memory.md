@@ -379,6 +379,15 @@ These properties hold for every program; no user opt-in.
   compiler and the runtime — no drift.
 - **Unhandled throws flush the arena** before `exit(1)` so
   Valgrind / ASAN don't report still-reachable chunks as leaks.
+- **Short-lived blocks are recycled, not re-allocated.** A freed
+  `Shared<T>` block or string buffer goes onto a per-thread free list
+  bucketed by size and is handed back to the next allocation of that
+  size — a few unlocked instructions instead of a `malloc`/`free`
+  round trip. The lists are depth-capped, so a churn-heavy phase
+  never grows the program's memory footprint, and a thread returns
+  everything it still holds when it exits. This is invisible from
+  your code: it changes where a block comes from, never which tier
+  the compiler chose or when the block is released.
 
 Implementation details live in this section's deep-dive pages:
 exact atomic ordering on each refcount op in [Refcount and

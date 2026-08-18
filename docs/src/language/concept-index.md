@@ -82,6 +82,8 @@ section covers it.
 | `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` | Enable / pin / disable loop vectorisation | [SIMD → Auto-vectorisation](../vectorisation/simd.md#auto-vectorisation) · [Annotations](../vectorisation/annotations.md#vectorize) |
 | `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](../vectorisation/simd.md#unrolln) · [Annotations](../vectorisation/annotations.md#unrolln) |
 | `@link_name("symbol")` | Pin C-side symbol name for `native fn` | [FFI → native fn + @link_name](../interop/ffi.md#native-fn--link_name) · [Annotations](../vectorisation/annotations.md#link_namesymbol) |
+| `@checked` | Mark an exception branch as expected-to-handle, even under the lenient stdlib rule | [Error handling → @checked](../errors/error-handling.md#checked--marking-a-branch-as-expected-to-handle) |
+| `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 
 ## Memory tiers
 
@@ -91,6 +93,7 @@ section covers it.
 | **Arena** | Escapes its scope but not the function | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Heap (owned)** | Escapes the function with a single owner | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Shared** (opt-in) | You wrote `new shared T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](../memory/shared.md) |
+| **No allocation** | An owned child provably living and dying with its parent is folded into it | [Memory placement → The cheapest tier is no allocation at all](../optimisations/memory-placement.md#the-cheapest-tier-is-no-allocation-at-all) |
 
 ## SIMD operations
 
@@ -165,10 +168,13 @@ feature it backs:
 |---|---|
 | The map of what the compiler optimises (and what it won't) | [Optimisations](../optimisations/README.md) |
 | Memory placement — the stack > arena > refcount > heap ladder | [Memory placement](../optimisations/memory-placement.md) |
+| Field inlining and alignment packing — one allocation instead of two, no padding between fields | [Memory placement → The cheapest tier is no allocation at all](../optimisations/memory-placement.md#the-cheapest-tier-is-no-allocation-at-all) |
+| Counting a run's allocations (`--alloc-stats`) | [Memory placement → Counting what actually ran](../optimisations/memory-placement.md#counting-what-actually-ran) |
 | Bounds-check elimination (between-variable + interprocedural) | [Bounds-check elimination](../optimisations/bounds-checks.md) |
 | Escape analysis (stack / arena promotion) | [Escape analysis and promotion](../memory/escape-and-promotion.md) |
 | Arithmetic strength reduction — constant/pow2 divide, hoisted divisor, guard elision | [Arithmetic strength reduction](../optimisations/arithmetic.md) |
 | `memset` / `memcpy` loop recognition, per-value range bounds elision, `abs` idiom, peepholes, dead-code elimination | [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) |
+| Upsert fusion — a container's lookup-then-insert collapsed to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 | Inline decisions + tail-call detection | [Inlining and tail calls](../internals/inlining-and-tail-calls.md) · [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md) |
 | Whole-program merge (stdlib + hot runtime leaves into your module) | [Runtime and stdlib inlining](../internals/runtime-inlining.md) |
 | LLVM attributes / metadata the compiler stamps (`noalias`, `!tbaa`, `!range`, fast-math) | [What the compiler tells LLVM](../optimisations/llvm-attributes.md) |

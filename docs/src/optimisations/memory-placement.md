@@ -139,6 +139,30 @@ fn hand_out() : Point {
 The bodies are identical except for the last line. That single
 difference — does the object escape? — is the whole decision.
 
+### Counting what actually ran
+
+`--emit=hir` shows the tier a site *got*; it says nothing about how many times
+that site ran, and a loop body that allocates once per iteration reads the same
+as a one-off. `axle build file.axle --alloc-stats` answers the other half: the
+built program counts every allocation it makes — the standard library's and the
+runtime's included, not just yours — and prints the tally when it exits.
+
+```text
+$ axle build word_count.axle --alloc-stats -o word_count && ./word_count
+axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
+axle-alloc-stats: hist 8=2000 16=1000
+```
+
+The second line is a histogram of requested sizes by power-of-two band, so
+`8=2000` means two thousand requests between 8 and 15 bytes — usually the fastest
+way to see that a program's allocation profile is one shape repeated, which is
+the shape the runtime recycles rather than re-allocates.
+
+Two caveats. The **counts** are exact but the **duration is not your program's**:
+each allocation pays a call and two atomics, so measure time with the flag off
+and shape with it on. And a build without the flag costs nothing at all — the
+counting is compiled in, not switched on at runtime.
+
 ## Why no GC, and no lifetime annotations
 
 Two well-known ways to manage the heap automatically, and why Axle
@@ -160,6 +184,54 @@ most objects, and fall back to a small explicit opt-in only when
 sharing is real. You get stack-allocation speed where it's provable,
 deterministic cleanup everywhere, and no annotations in the common
 case.
+
+## The cheapest tier is no allocation at all
+
+The ladder answers *where* an object goes. There is a rung below it: an owned
+child that lives and dies with its parent does not need a home of its own — it
+can live **inside** the parent.
+
+```axle
+class Inner  { value : i32 }
+
+class Outer {
+    a : Inner;
+    constructor() { self.a = new Inner(); }   // one allocation, not two
+}
+```
+
+Written this way, `Outer` is two objects and two `malloc`s: one for the parent,
+one for the child, with a pointer between them. The compiler folds the child's
+storage into the parent's, so there is one allocation, one free, and `o.a.value`
+becomes two constant offsets instead of an offset, a dependent load, and another
+offset. Nothing about the source changes — `o.a` still names the child, and you
+can still pass it to a function.
+
+It applies when the compiler can prove the child never outlives its parent:
+
+- every write to the field is a fresh `new` — never a pointer handed in from
+  elsewhere, and never a compound assignment;
+- the child is never stored anywhere else, returned, or thrown;
+- the field is not `Shared<T>` (a refcounted handle is shared by definition);
+- neither class is part of an inheritance chain, and neither is a `native`
+  layout (below).
+
+Passing `o.a` to a function is fine as long as the callee only *borrows* it: a
+parameter the compiler has already proven does not capture its argument and
+frees nothing. That is a lending, not an escape.
+
+### Fields sit where alignment wants them
+
+Independently of the fold, fields are ordered by descending alignment rather
+than by the order you wrote them, so the padding between them disappears. A
+struct of `{ i8, i64, i8 }` occupies 24 bytes laid out as written and 16 laid
+out by alignment.
+
+This is invisible from Axle — `p.flag` names the field you declared, whichever
+slot it landed in. It is *not* invisible across an FFI boundary, which is what
+`native struct` and `native class` are for: they declare that the C layout is
+the contract, and the compiler then touches neither the field order nor the
+fold. See [FFI and interop](../interop/ffi.md).
 
 ## Where it stops — honestly
 

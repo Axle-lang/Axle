@@ -152,8 +152,10 @@ method's `!` set as its contract for recoverable failures.
 
 > **The stdlib is compiled leniently — your code is not.** The standard
 > library itself is built under a more permissive rule where only the
-> *checked* families (the `IOException` / `ParseException` /
-> `InterruptedException` branches) are forced into `!` signatures; a
+> *checked* families are forced into `!` signatures — the branches whose
+> root carries `@checked`, which in the standard library are
+> `IOException`, `ParseException`, `InterruptedException` and
+> `TimeoutException`; a
 > programmer-error family like `IllegalArgumentException` may surface from a
 > stdlib call without being listed. This keeps stdlib signatures honest
 > about the failures you are *expected to handle* without drowning every
@@ -263,6 +265,30 @@ exception ConfigError : AppError {
 
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
+
+### `@checked` — marking a branch as expected-to-handle
+
+`@checked` on an exception declaration says *every function that may throw one
+of these must declare it*, even under the lenient rule the standard library is
+built with. It is what puts `IOException` and its kin on the left of the table
+above.
+
+```axle
+@checked
+exception TransportError {}
+
+exception ConnectionLost : TransportError {}   // checked, inherited
+```
+
+Only the **root** of a branch says it. A subclass inherits the verdict through
+its base chain — the same chain that already decides `catch e : TransportError`
+will catch a `ConnectionLost`. Marking the subclass too is redundant, not
+additive.
+
+In your own modules this changes nothing you can observe: there, *every* family
+is attested already. It matters when you write a library compiled under the
+lenient rule, and it is why "is this checked?" is a question about the type
+hierarchy rather than about the exception's name.
 
 ## Throwing
 
