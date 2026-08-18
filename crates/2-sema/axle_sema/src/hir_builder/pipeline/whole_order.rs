@@ -105,6 +105,26 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
+    /// The report **appends**. It is called before lowering, into the driver's
+    /// own error vector, and a caller that replaced that vector instead of
+    /// extending it discarded the verdict — the guard detected the violation,
+    /// reported it, and threw it away, so a malformed pipeline order compiled
+    /// clean with exit 0. Pinned here because the silent-on-valid test above
+    /// passes either way: only a non-empty vector tells the two apart.
+    #[test]
+    fn test_report_appends_and_keeps_what_the_caller_already_had() {
+        let mut errors = vec![crate::SemanticError::pass_schedule_invalid(
+            "a diagnostic reported before the order check",
+            axle_ast::Span::dummy(),
+        )];
+        report_if_invalid(&mut errors);
+        assert_eq!(
+            errors.len(),
+            1,
+            "the pre-existing diagnostic must survive the report: {errors:?}"
+        );
+    }
+
     /// Every label is unique across the four tables.
     ///
     /// Implied by [`validate`] — `check_order` rejects a duplicate — but asserted

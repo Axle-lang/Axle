@@ -164,7 +164,11 @@ impl<'a> SemaPipeline<'a> {
         super::whole_order::report_if_invalid(&mut self.errors);
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
-        self.errors = self.ctx.take_errors();
+        // Extend rather than assign: `report_if_invalid` above reports into this
+        // same vector before any table runs, and an assignment here discarded it —
+        // leaving the whole-order guard detected, reported and thrown away. Every
+        // other site in this driver appends; this was the one that did not.
+        self.errors.extend(self.ctx.take_errors());
 
         if self.errors.is_empty() {
             self.run_on_clean_program();
