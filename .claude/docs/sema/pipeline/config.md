@@ -15,7 +15,7 @@ selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 ## `TransformsToggle`
 
 One `bool` per pipeline transform. Each field is the `gate` of one row
-in the `hir_passes/transforms_schedule.rs` tables —
+in the `hir_passes/transforms_schedule/` tables —
 `transforms_schedule::run_pre_check` / `run_post_check` skip the
 disabled passes.
 
@@ -60,7 +60,7 @@ pub(crate) struct TransformsToggle {
 `abs_idiom` and `array_idioms` are **not** separate toggles — they
 are sibling canonicalisation passes that ride on `peephole`. There is
 one `bool` per shipped pass; a new transform lights up by adding its
-field here and one row in `hir_passes/transforms_schedule.rs`.
+field here and one row in `hir_passes/transforms_schedule/`.
 
 ## `DiagnosticToggle`
 
@@ -98,7 +98,7 @@ from it — *do the optional transforms run* — via
 `PipelineConfig::for_optional(enabled)`, which pre-fills `transforms` with
 `TransformsToggle::for_optional(enabled)`. The CLI derives that bit from
 `OptLevel::enables_hir_transforms()`, threaded through
-`AnalyzeOptions::run_optional_transforms` → `LowerCtx`.
+`AnalyzeOptions::run_optional_passes` → `LowerCtx`.
 
 | Preset | Description |
 |---|---|

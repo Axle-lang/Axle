@@ -240,7 +240,7 @@ the assertion says so rather than leaving the program to free a frame address.
 | `-O2` / `-O3` | all fifteen | `-O2` / `-O3` |
 
 `OptLevel::enables_hir_transforms()` is the floor switch, threaded through
-`AnalyzeOptions::run_optional_transforms` → `LowerCtx` → `PipelineConfig`. Before
+`AnalyzeOptions::run_optional_passes` → `LowerCtx` → `PipelineConfig`. Before
 it existed the level reached codegen only, so no configuration ran fewer HIR
 rewrites and "is an optimisation responsible for this" had no way to be asked.
 
@@ -756,7 +756,10 @@ src/
     safe_field_narrow.rs                         198
     strength_reduce.rs                           776
     transform.rs                                  89
-    transforms_schedule.rs                       388
+    transforms_schedule/                       596  (3 fichiers)
+      mod.rs                                     345
+      post_check.rs                              160
+      pre_check.rs                                91
     alias/                                     205  (1 fichiers)
       mod.rs                                     205
     array_idioms/                             2988  (7 fichiers)
