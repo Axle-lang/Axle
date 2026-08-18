@@ -8,11 +8,11 @@
 //! So the effect is asserted here, where it is visible. Counting is the point.
 //! "A probe exists somewhere" passes on a build that fused nothing and on one
 //! that fused a shape it should have refused; the sample is written so the
-//! expected count is exact — three pairs may fuse, seven may not.
+//! expected count is exact — four pairs may fuse, seven may not.
 
 use super::support::{emit_hir, workspace_root};
 
-/// The corpus sample this counts. Its three fusable pairs and its seven refusals
+/// The corpus sample this counts. Its four fusable pairs and its seven refusals
 /// are the same file, so the assertions below are a difference rather than a
 /// claim.
 const SAMPLE: &str = "tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle";
@@ -36,21 +36,41 @@ fn main_hir_of(sample: &str) -> String {
     rest[..end].to_string()
 }
 
-/// Three pairs fuse, and only three. A fourth would mean a gate stopped
-/// refusing — which the sample's own return codes would not catch, because a
-/// wrongly-fused refusal case computes the same answer right up until the shape
-/// it protects against actually occurs.
+/// Four pairs fuse, and only four. A fifth would mean a gate stopped refusing —
+/// which the sample's own return codes would not catch, because a wrongly-fused
+/// refusal case computes the same answer right up until the shape it protects
+/// against actually occurs.
 ///
-/// One of the three straddles an inert `if`, so the count also stands against
+/// One of the four straddles an inert `if`, so the count also stands against
 /// the opposite failure: a pass that only paired adjacent statements would find
-/// two and miss the shape it was written for.
+/// three and miss the shape it was written for.
 #[test]
 fn test_upsert_fuses_exactly_the_eligible_pairs() {
     let hir = main_hir();
     let probes = hir.matches("let __slot").count();
     assert_eq!(
-        probes, 3,
-        "expected one probe per eligible pair and none for the five refused shapes — got {probes} in:\n{hir}"
+        probes, 4,
+        "expected one probe per eligible pair and none for the seven refused shapes — got {probes} in:\n{hir}"
+    );
+}
+
+/// A map whose key and value are both scalars fuses too.
+///
+/// Named rather than left to the count, because it is reached only through a
+/// monomorphisation: `fuse_entries` folds its two parallel arrays into one
+/// `entries : Entry[]`, so `__setValueAt` writes `entries[slot].v` where the
+/// string-keyed instantiation writes `values[slot]`. A slot-preservation rule
+/// that read the outermost step of a write rather than its whole path called
+/// that a field store and silently switched this fusion off for every
+/// scalar-keyed map in the language — with the exact count above still green,
+/// because the three sites it does cover are not fused instantiations.
+#[test]
+fn test_upsert_fuses_a_map_whose_arrays_were_fused() {
+    let hir = main_hir();
+    assert!(
+        hir.lines()
+            .any(|l| l.contains("let __slot") && l.contains("HashMap<i64, i64>::")),
+        "the scalar-keyed map must fuse — its element write is one field step deeper, not a field store — got:\n{hir}"
     );
 }
 

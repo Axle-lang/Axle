@@ -22,12 +22,14 @@
 //! # What is proven
 //!
 //! A function is *slot-preserving* when no execution of it can change the
-//! geometry of any container: it stores no **whole field**, allocates nothing,
-//! frees nothing, and calls nothing that is not itself slot-preserving.
+//! geometry of any container: every write it makes lands **inside an element**,
+//! it allocates nothing, frees nothing, and calls nothing that is not itself
+//! slot-preserving.
 //!
 //! | Operation | Verdict | Because |
 //! |---|---|---|
 //! | `self.values[i] = v` | preserving | writes an element; the buffer, its length and every other index are untouched |
+//! | `self.entries[i].v = v` | preserving | writes *inside* an element — the array it sits in is not touched at all |
 //! | `self.len = n` | disturbs | the scalar fields are the geometry — a load factor, a mask, a capacity |
 //! | `self.values = …` | disturbs | replaces the buffer the index addresses |
 //! | `*p = …` | disturbs | the target is whatever `p` points at, which may be a field |
@@ -206,9 +208,9 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
 /// verdict is another function's.
 fn expr_is_preserving(kind: &HirExprKind) -> bool {
     match kind {
-        HirExprKind::Assign(a) => lvalue_is_element(&a.target),
-        HirExprKind::Compound(c) => lvalue_is_element(&c.target),
-        HirExprKind::IncDec(i) => lvalue_is_element(&i.target),
+        HirExprKind::Assign(a) => writes_inside_an_element(&a.target),
+        HirExprKind::Compound(c) => writes_inside_an_element(&c.target),
+        HirExprKind::IncDec(i) => writes_inside_an_element(&i.target),
         // Reads and arithmetic. `Deref` reads through a pointer; writing through
         // one is the `Assign` case above.
         HirExprKind::IntLiteral(_)
@@ -282,15 +284,52 @@ fn expr_is_preserving(kind: &HirExprKind) -> bool {
     }
 }
 
-/// Whether a write target addresses an **element** rather than a field.
+/// Whether a write lands inside an element rather than on the container itself.
 ///
-/// The distinction the whole analysis turns on. `m.values[i] = v` leaves every
-/// other index addressing what it did; `m.values = …` and `m.len = …` do not,
-/// and `*p = …` is whichever of the two `p` happens to point at.
-fn lvalue_is_element(target: &HirLValue) -> bool {
+/// The distinction the whole analysis turns on, and it is a property of the
+/// **whole access path**, not of its outermost step. Once the path has gone
+/// through an index it is addressing storage *within* one element, and no write
+/// there moves the array, changes its length, or disturbs any other index. A
+/// path that reaches its root through fields alone is writing a field of the
+/// container, which is exactly what the geometry is made of.
+///
+/// ```text
+/// self.entries[i].v = v     Field ← Index ← Field ← Self   an index is crossed  → preserving
+/// self.values[i]   = v      Index ← Field ← Self           an index is crossed  → preserving
+/// self.len         = n      Field ← Self                   fields only          → disturbs
+/// ```
+///
+/// Reading only the outermost step is what a struct-of-arrays container makes
+/// wrong: `stdlib_class::instantiate::fuse_entries` folds `keys : K[]` and
+/// `values : V[]` into one `entries : Entry[]` whenever both are scalars, and
+/// the element write that was `values[i] = v` becomes `entries[i].v = v`. Same
+/// store, same guarantee, one step deeper.
+fn writes_inside_an_element(target: &HirLValue) -> bool {
     match target {
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Index { .. } => true,
-        HirLValue::Field { .. } | HirLValue::Deref(_) | HirLValue::Error => false,
+        // A whole local or parameter is not the container's storage at all.
+        HirLValue::Local(_) | HirLValue::Param(_) => true,
+        HirLValue::Index { .. } => true,
+        HirLValue::Field { receiver, .. } => reaches_root_through_an_index(receiver),
+        // The path a pointer took to get here is not in the HIR, so the write is
+        // wherever it points — a field, for all this walk knows.
+        HirLValue::Deref(_) | HirLValue::Error => false,
+    }
+}
+
+/// Whether the access path `expr` denotes crosses an index before its root.
+///
+/// Walks only the *spine* — the receiver of each field or index step. The index
+/// expression itself is a value read, not part of the path being addressed, and
+/// it is walked elsewhere for the parameters it names.
+fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::Index(_) => true,
+        HirExprKind::Field(f) => reaches_root_through_an_index(&f.receiver),
+        HirExprKind::SafeField(f) => reaches_root_through_an_index(&f.receiver),
+        HirExprKind::TupleAccess { base, .. } => reaches_root_through_an_index(base),
+        // A root, or a shape this walk does not model as a path: either way no
+        // index was crossed on the way here.
+        _ => false,
     }
 }
 
