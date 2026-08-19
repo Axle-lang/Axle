@@ -40,6 +40,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -82,6 +86,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -162,6 +170,15 @@ impl HirType {
             // dimension set today — collections / hashmaps do not
             // instantiate over `ptr<T>`.
             HirType::Ptr(_) => None,
+            // The unsigned widths are `None` rather than sharing the signed
+            // dimension they have the same ABI slot as. The dimension is the
+            // key a generic body is *instantiated and cached* under, so
+            // `u32` collapsing onto `"i32"` would hand `ArrayList<u32>` the
+            // body already compiled for `ArrayList<i32>` — one that divides
+            // and compares its elements as signed. `None` refuses the
+            // instantiation with `generic_arg_no_flat_abi` instead, which is
+            // a diagnostic rather than a wrong answer.
+            HirType::U8 | HirType::U16 | HirType::U32 | HirType::U64 => None,
             HirType::TypeParam(_) => None,
         }
     }
@@ -172,10 +189,10 @@ impl HirType {
     /// or user types whose size needs the LLVM data layout.
     pub fn storage_size_bytes(&self) -> Option<u64> {
         match self {
-            HirType::I8 | HirType::Bool => Some(1),
-            HirType::I16 => Some(2),
-            HirType::I32 | HirType::F32 | HirType::Char => Some(4),
-            HirType::I64 | HirType::F64 | HirType::Ptr(_) => Some(8),
+            HirType::I8 | HirType::U8 | HirType::Bool => Some(1),
+            HirType::I16 | HirType::U16 => Some(2),
+            HirType::I32 | HirType::U32 | HirType::F32 | HirType::Char => Some(4),
+            HirType::I64 | HirType::U64 | HirType::F64 | HirType::Ptr(_) => Some(8),
             // Composite / user / deferred types need the LLVM data
             // layout — the constant-folded size paths skip them.
             HirType::String

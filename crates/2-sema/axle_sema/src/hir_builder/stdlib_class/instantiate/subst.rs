@@ -45,6 +45,10 @@ pub(crate) fn contains_type_param(ty: &HirType) -> bool {
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool
@@ -111,6 +115,10 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool
@@ -192,6 +200,10 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool

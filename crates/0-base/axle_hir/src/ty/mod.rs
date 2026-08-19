@@ -73,6 +73,19 @@ pub enum HirType {
     I16,
     I32,
     I64,
+    /// The four unsigned widths. Their whole difference from the signed four
+    /// is the *instruction* an operation on them selects — `udiv` over `sdiv`,
+    /// `lshr` over `ashr`, `ult` over `slt`, `zext` over `sext` — and that
+    /// choice is derived from one place, [`HirType::int_kind`], never from a
+    /// variant name spelled out at the use site.
+    ///
+    /// They do **not** get their own alias class: `u32` and `i32` name the same
+    /// four bytes, so a distinct class would let TBAA reorder a store to one
+    /// past a load of the other. See [`super::alias`].
+    U8,
+    U16,
+    U32,
+    U64,
     F32,
     F64,
     Bool,
@@ -136,11 +149,17 @@ pub enum HirType {
     // === SIMD vector types ===
     /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to
     /// LLVM `<lanes x elem>`. `elem` must be a numeric scalar primitive
-    /// and carries only the *bit* type (Axle has no unsigned scalar, so
-    /// `u8x16` and `i8x16` both carry `elem = I8`). `signed` distinguishes
-    /// them: it selects the signed vs unsigned LLVM op where the two
-    /// differ (`smax`/`umax`, `sdiv`/`udiv`, …). Float lanes are always
-    /// `signed = true` (the flag is meaningless for them).
+    /// and carries only the *bit* type: `u8x16` and `i8x16` both hold
+    /// `elem = I8`, and `signed` is what separates them — it selects the
+    /// signed vs unsigned LLVM op where the two differ (`smax`/`umax`,
+    /// `sdiv`/`udiv`, …). Float lanes are always `signed = true` (the flag
+    /// is meaningless for them).
+    ///
+    /// So this is the one place a lane's signedness is **not** read off its
+    /// element type, and the round trip is what keeps it honest:
+    /// `VectorShape::vec` derives the flag from the lane kind and
+    /// `from_vec_type` reads it back, so the pair cannot disagree while the
+    /// two spellings coexist.
     Vec {
         elem: Box<HirType>,
         lanes: u32,

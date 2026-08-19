@@ -76,6 +76,10 @@ fn is_plain_scalar(ty: &HirType) -> bool {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool

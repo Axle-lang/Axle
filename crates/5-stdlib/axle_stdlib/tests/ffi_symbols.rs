@@ -370,115 +370,15 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         CURRENT_SCHEMA_VERSION,
     };
 
-    // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
-    // sizes below change — a mismatch here means the on-disk layout moved.
-    // v19: `ParamRcConvention` added to `HirParameter` (borrows/consumes).
-    // v20: `visibility` added to `HirFieldExport` and `HirFunctionExport` —
-    //      the field- and method-privacy facts the relational engine's class
-    //      invariants rest on, so a stdlib container's `cap`/`mask` are as
-    //      private to user code as they are inside their own module.
-    // v21: `accessor` added to `HirFunction` — the container-accessor shape
-    //      (bounded read / bounded write / length accessor) recognised once and
-    //      stamped, so a stdlib container's `get`/`set`/`size` carry what they
-    //      are rather than being re-derived from their bodies each compile.
-    // v22: `nonneg_locals` added to `HirFunction` — the proven-non-negative
-    //      local set, stamped once by `index_signedness` instead of rebuilt by
-    //      each of its three consumers. `#[serde(skip)]`, so the wire format is
-    //      unchanged; the sizes below still move, because this canary watches
-    //      `size_of` as a conservative proxy for serialised drift.
-    // v23: `len_source` added to `HirIndexExpr`, `HirLValue::Index`,
-    //      `HirArrayLen` and `HirBoundsPrecheck` — where an indexed receiver's
-    //      element count comes from, so codegen picks the guard's length and
-    //      the GEP source type from one stamped field instead of re-deriving
-    //      either. All four are serialised positionally, so a v22 blob must be
-    //      rejected rather than read short.
-    // v24: `trip_count` added to `HirLoopMeta` — the bound sema proved on a
-    //      loop's iteration count, so codegen's back-edge `!prof` weight
-    //      follows a proven fact instead of one fixed ratio for every loop.
-    //      Serialised positionally on all four loop payloads, so a v23 blob
-    //      must be rejected rather than read short. The sizes below do not
-    //      move: loop statements sit behind `HirBlock`'s `Vec<HirStmt>`, so
-    //      the new field is heap-indirected out of every measured type.
-    // v25: `returns_fresh_alloc` on `HirFunction` becomes `Stamped<bool>` — the
-    //      fact now carries the pass that proved it and why, because it is what
-    //      grants LLVM `noalias` on a returned pointer and a wrong one is a
-    //      miscompile with no diagnostic. Serialised positionally and one byte
-    //      wider than the bare `bool`, so a v24 blob must be rejected rather
-    //      than read shifted. The node-level facts landing in the same change
-    //      (`DivFacts`, `CallSiteFacts`) are `#[serde(skip)]` and boxed, so
-    //      they move neither the wire format nor the sizes below.
-    // v26: `self_abi` added to `HirFunction` — how the `self` receiver crosses
-    //      the ABI, declared by the pass that gives a function a receiver
-    //      instead of recovered downstream from the spelling of its name. One
-    //      byte serialised positionally between `params` and `return_type`, so
-    //      a v25 blob must be rejected rather than read one position out: the
-    //      field decides whether the LLVM signature carries the receiver at
-    //      all. The sizes below do not move — `HirFunction`'s field sizes
-    //      already summed to seven bytes under its 8-byte-aligned 464, so the
-    //      new byte lands in that tail padding. The unwind-edge carriers
-    //      landing in the same change sit on `HirExpr` payloads reached through
-    //      `HirBlock`'s `Vec<HirStmt>`, and `ClassFacts` sits on `HirTypeDef`,
-    //      which is not serialised at all; neither is measured here.
-    // v27: `is_exception` added to `HirClassExport` — which of the two type
-    //      circuits the declaration belongs to. `HirTypeDef` is not
-    //      serialised, so the variant chosen at the declaration could not
-    //      reach the user-compilation side, which re-derived throwability
-    //      from a hardcoded list of class names. One byte appended to a class
-    //      entry, so every export after it in a module shifts and a v26 blob
-    //      must be rejected rather than read one position out. The
-    //      mis-decode this closes is a layout one: the circuit decides
-    //      whether the RTTI tag sits leading or trailing, i.e. whether
-    //      `message` is physical field 0 — and the throw path reads it with a
-    //      bare load. `HirClassExport` grows from 288 to 296: its twelve
-    //      24-byte fields left no tail padding for the new byte.
-    // v28: `returns_borrowed_field` added to `HirFunctionExport` — whether the
-    //      method's body hands back a field of its own receiver. The consumer
-    //      sees stdlib and runtime methods bodiless, so it classified a `string`
-    //      result by signature alone (`is_native` + returns `String` ⇒ a shim's
-    //      fresh buffer). That reading frees `Exception::getMessage`'s result,
-    //      which is the exception's own `message` field — a glibc abort. One byte
-    //      appended to a function entry, so every export after it in a module
-    //      shifts and a v27 blob must be rejected rather than read one position
-    //      out. The size below does not move: the new byte lands in
-    //      `HirFunctionExport`'s existing tail padding — which is exactly why the
-    //      snapshot cannot be the only gate and the version is pinned separately.
-    // v29: `narrowing_fit` added to `HirCastExpr` — whether a narrowing cast's
-    //      operand provably fits the narrower width, so codegen can emit the
-    //      truncation as `trunc nsw` and LLVM can fold the `sext (trunc x)` round
-    //      trip a narrow API forces on its callers. `#[serde(default)]`, so a v28
-    //      blob would decode — but the field sits inside `HirExprKind`, whose
-    //      layout is positional, so it would be read one position out. The sizes
-    //      below do not move: the new byte lands in existing tail padding, which
-    //      is again why the version is pinned separately from the snapshot.
-    // v30: that same `narrowing_fit` widened from a bare enum to a
-    //      `Stamped<NarrowingFit>` — the value plus which pass proved it and
-    //      under which premise. Two passes now write it from premises that
-    //      cannot see each other: `range` proves the operand's *interval* fits
-    //      the target and rewrites its verdict every round, while `relational`
-    //      and `length_narrowing` prove a *width* bound on a value the interval
-    //      domain sends to ⊤ because it came out of memory. Without the
-    //      provenance the interval round would clear the width witness on its
-    //      own ignorance. Two bytes appended inside the positionally-encoded
-    //      `HirExprKind`, so a v29 blob is read one position out from that point
-    //      on — the same failure v29 rejected v28 for.
-    // v31: `upsert_role` added to `HirFunction` — the part a method declared it
-    //      plays in its container's lookup-then-update, from `@upsert("…")`.
-    //      `hir_passes::upsert_idiom` reads roles, never method names, so the
-    //      declaration is the only thing that reaches it — and a generic stdlib
-    //      container ships its methods as `generic_body`, a whole serialised
-    //      `HirFunction`. `#[serde(default)]`, so a v30 blob would decode, but
-    //      `HirFunction` is positional like everything else here and would be
-    //      read one field out from that point on. Rejecting it is the cheaper
-    //      failure, for the same reason every version above was bumped.
-    // v32: `is_checked` added to `HirClassExport` — whether the exception
-    //      declared `@checked`, the marker that replaced the compiler's
-    //      built-in list of nine checked-exception *names*. The list was
-    //      unreachable from any `.axle` source and a rename would have emptied
-    //      it silently; the verdict now travels from the declaration, like
-    //      `is_exception` beside it. One byte appended inside a positionally
-    //      encoded class entry, so a v31 blob is read one position out from
-    //      that field on and is rejected instead.
-    const PINNED_SCHEMA_VERSION: u32 = 32;
+    // Bump this in lock-step with `CURRENT_SCHEMA_VERSION`. What each version
+    // changed, why the bytes move and what the mis-decode would have cost is
+    // one entry per bump in
+    // `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md` —
+    // **read it before bumping, and add an entry when you do.** Note that the
+    // size snapshot below is a *conservative proxy*: it cannot tell a skipped
+    // field from a carried one, and a variant inserted into an enum moves no
+    // size at all. The version is the gate; this is the canary.
+    const PINNED_SCHEMA_VERSION: u32 = 33;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -487,28 +387,19 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // (type name, size_of) — a change to any entry means the serialised
     // shape drifted; update the number AND bump the schema version.
     let sizes: &[(&str, usize)] = &[
-        ("StdlibMetadata", std::mem::size_of::<StdlibMetadata>()),
-        ("HirModuleExport", std::mem::size_of::<HirModuleExport>()),
-        ("HirTypeExport", std::mem::size_of::<HirTypeExport>()),
-        (
-            "HirTypeExportKind",
-            std::mem::size_of::<HirTypeExportKind>(),
-        ),
-        ("HirClassExport", std::mem::size_of::<HirClassExport>()),
-        ("HirTraitExport", std::mem::size_of::<HirTraitExport>()),
-        (
-            "HirTraitMethodExport",
-            std::mem::size_of::<HirTraitMethodExport>(),
-        ),
-        ("HirFieldExport", std::mem::size_of::<HirFieldExport>()),
-        (
-            "HirFunctionExport",
-            std::mem::size_of::<HirFunctionExport>(),
-        ),
+        ("StdlibMetadata", size_of::<StdlibMetadata>()),
+        ("HirModuleExport", size_of::<HirModuleExport>()),
+        ("HirTypeExport", size_of::<HirTypeExport>()),
+        ("HirTypeExportKind", size_of::<HirTypeExportKind>()),
+        ("HirClassExport", size_of::<HirClassExport>()),
+        ("HirTraitExport", size_of::<HirTraitExport>()),
+        ("HirTraitMethodExport", size_of::<HirTraitMethodExport>()),
+        ("HirFieldExport", size_of::<HirFieldExport>()),
+        ("HirFunctionExport", size_of::<HirFunctionExport>()),
         // Embedded wholesale via `HirFunctionExport::generic_body` — the
         // evolving-HIR types this canary most needs to watch.
-        ("HirFunction", std::mem::size_of::<axle_hir::HirFunction>()),
-        ("HirType", std::mem::size_of::<axle_hir::HirType>()),
+        ("HirFunction", size_of::<axle_hir::HirFunction>()),
+        ("HirType", size_of::<axle_hir::HirType>()),
     ];
     const EXPECTED: &[(&str, usize)] = &[
         ("StdlibMetadata", 280),

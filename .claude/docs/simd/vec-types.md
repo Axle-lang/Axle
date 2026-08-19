@@ -13,10 +13,19 @@ Lives in `axle_hir::ty::HirType`. The boxed inner `elem` is always a
 numeric scalar (`I8` / `I16` / `I32` / `I64` / `F32` / `F64`) and
 carries only the *bit* type; `signed` distinguishes the unsigned lanes
 (`u8x16` and `i8x16` both carry `elem = I8`, differing only in
-`signed`). Axle has no unsigned scalar, so an unsigned lane's scalar
-surface is its signed-width counterpart (`u8` lane ↔ `i8` scalar);
-`signed` selects the unsigned LLVM op where it differs (`umax`/`smax`,
-`udiv`/`sdiv`, …). The numeric-elem restriction is enforced by
+`signed`). An unsigned lane's scalar surface is therefore its
+signed-width counterpart (`u8` lane ↔ `i8` scalar); `signed` selects the
+unsigned LLVM op where it differs (`umax`/`smax`, `udiv`/`sdiv`, …).
+
+This is the one place in the type model where a value's signedness is not
+its own type's business — everywhere else `HirType::int_kind` answers it,
+and `HirType::{U8, U16, U32, U64}` exist to be asked. The two spellings
+coexist without contradicting each other only because the flag is
+*derived*: `VectorShape::vec` reads it off the lane kind and
+`from_vec_type` reads it back, so no caller sets it independently of the
+element it describes.
+
+The numeric-elem restriction is enforced by
 [`parse_simd_vec_name`](#parser-rule) at the type-resolution boundary
 and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane

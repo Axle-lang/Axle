@@ -12,7 +12,6 @@ use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Rel, Term};
-use crate::hir_analyses::relational::ty_facts::int_bits;
 
 /// Map a comparison / assignment operand to an affine `term + off` — the shape
 /// the relational domain reasons over. A bare binding or `place.length` is
@@ -235,8 +234,11 @@ pub(super) fn peel_widening_int_cast(e: &HirExpr) -> &HirExpr {
     let HirExprKind::Cast(c) = &e.kind else {
         return e;
     };
-    match (int_bits(&e.ty), int_bits(&c.expr.ty)) {
-        (Some(outer), Some(inner)) if outer >= inner => peel_widening_int_cast(&c.expr),
+    // `fits_in`, not `outer >= inner`: `u64 as i64` is a cast between two
+    // 64-bit types that changes the value of everything above `i64::MAX`, so
+    // a width comparison would peel a cast that does not preserve the term.
+    match (e.ty.int_kind(), c.expr.ty.int_kind()) {
+        (Some(outer), Some(inner)) if inner.fits_in(outer) => peel_widening_int_cast(&c.expr),
         _ => e,
     }
 }

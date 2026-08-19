@@ -760,6 +760,10 @@ fn hir_type_to_ref_with_hir(
         | T::I16
         | T::I32
         | T::I64
+        | T::U8
+        | T::U16
+        | T::U32
+        | T::U64
         | T::F32
         | T::F64
         | T::Bool
@@ -785,6 +789,10 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::I16 => R::I16,
         T::I32 => R::I32,
         T::I64 => R::I64,
+        T::U8 => R::U8,
+        T::U16 => R::U16,
+        T::U32 => R::U32,
+        T::U64 => R::U64,
         T::F32 => R::F32,
         T::F64 => R::F64,
         T::Bool => R::Bool,

@@ -923,9 +923,29 @@ Tests à réécrire :
 Chaque étape compile, passe `cargo test --workspace`, `clippy` et les watchdogs
 seule. L'ordre est celui des dépendances.
 
+**État : E1 et E2 sont faits** (E2 a absorbé E3, la sérialisation étant ce qui
+casse la compilation dès que `HirType` gagne une variante). E4 est la suivante,
+et c'est elle qui rend les types atteignables depuis une source `.axle`.
+
+Trois écarts au plan, décidés à l'écriture :
+
+- **Le schéma est passé de 33 à 34, pas à 35.** Le plan comptait deux bumps
+  parce qu'il comptait deux étapes ; les deux changements de forme ont atterri
+  dans le même commit, donc un seul bump les couvre. Il en reste un dû si E4
+  déplace encore une variante sérialisée.
+- **`ty/peel.rs` n'a pas eu besoin de l'`ORGANIC_ALLOWLIST`.** Les onze matchs
+  exhaustifs qu'il porte ont grandi de quatre lignes chacun, mais le compte de
+  production est resté sous le plafond — `check_file_lengths.sh` est vert sans
+  entrée. La prévision de ~455 lignes était pessimiste.
+- **`scalar_signedness` n'est plus une table.** Le plan la traitait comme un
+  site à trancher variante par variante ; elle est maintenant *dérivée* de
+  `int_kind`, donc le verdict pour `uN` n'a été écrit nulle part — il tombe de
+  la largeur. Même chose pour `is_integer`, `int_bit_width`, `alias_class`,
+  `single_slot_alias_class`, `int_bits` et `width_tag`.
+
 ---
 
-### E1 — Élargir la charge des littéraux entiers en `i128`
+### E1 — Élargir la charge des littéraux entiers en `i128` ✅
 
 **Sortie** : le compilateur se comporte à l'identique ; un littéral décimal ou
 hexadécimal jusqu'à `u64::MAX` traverse lexer → AST → HIR sans erreur de lex.
@@ -953,10 +973,35 @@ est simplement : **aucun sample existant ne change de résultat**.
 
 ---
 
-### E2 — Les quatre variantes `HirType` et leurs verdicts
+### E2 — Les quatre variantes `HirType` et leurs verdicts ✅
 
 **Sortie** : `HirType::{U8..U64}` existent, tous les matchs exhaustifs sont
 tranchés, aucune surface utilisateur ne les atteint encore.
+
+Ce que l'exhaustivité a réellement fait remonter, au-delà des verdicts prévus —
+quatre sites choisissaient une instruction que la signedness gouverne, et
+aucun n'avait de quoi la lire :
+
+- `match_int_width` (codegen) décidait `sext` contre `zext` **à partir de la
+  largeur LLVM**, qui ne distingue pas un `u32` d'un `i32`. Il prend
+  désormais le témoin en paramètre, et les quatre appelants le fournissent :
+  le stamp du cast pour `IntWidening` / `IntTruncation`, le type unifié pour
+  la coercition d'opérande (les deux ne peuvent pas diverger, le mélange étant
+  refusé en sema), `Signed` pour un tag d'enum.
+- `cmp3` portait un `enum Signedness` privé — une seconde orthographe de
+  `ScalarSignedness`. Supprimé ; le prédicat se lit sur le type.
+- `sortkey` avait deux fonctions pour une opération à deux étapes paramétrées
+  (étendre selon la signedness, basculer le bit de signe si signé). Une seule
+  reste.
+- `decompose::peel_widening_int_cast` pelait un cast dès que
+  `outer >= inner` — vrai pour `u64 as i64`, qui change la valeur de tout ce
+  qui dépasse `i64::MAX`. Il demande maintenant `IntKind::fits_in`.
+
+Et un gain tombé du type plutôt que d'un dataflow : `strength_reduce` exigeait
+une preuve de non-négativité pour réduire `x / 2^n`. Un dividende non signé
+n'en a pas besoin, donc `u32 / 8` devient un décalage même quand c'est un
+champ, un retour d'appel ou un arbre arithmétique — des formes que la preuve
+par flot ne couvrait pas.
 
 **Fichiers** : `axle_hir/src/ty/{mod,classify,dimension,peel,alias,tier}.rs`.
 
@@ -991,7 +1036,7 @@ rouge en donnant à `U32` une classe distincte.
 
 ---
 
-### E3 — `HirTypeRef`, sérialisation, métadonnées
+### E3 — `HirTypeRef`, sérialisation, métadonnées ✅ (fait avec E2)
 
 **Sortie** : le blob se reconstruit, `decode_checked` rejette proprement un blob
 v34.
@@ -1451,7 +1496,7 @@ feature incomplète par oubli.
 
 ## 11. Checklist de complétude
 
-- [ ] Chaque variante `HirType` référencée par codegen est définie (§D3, E2).
+- [x] Chaque variante `HirType` référencée par codegen est définie (§D3, E2).
 - [ ] Chaque « codegen lit X » a un « sema stampe X » en face :
       `signedness` sur arith / cmp / cast (existant) et **bit** (D8, E10) ;
       `elem` sur `Vec` (D12, E8) ; `DivGuard` (E11).
@@ -1459,12 +1504,14 @@ feature incomplète par oubli.
 - [ ] E0037 et E0038 ont chacun un `compile_fail` qui les déclenche (§8.2).
 - [ ] `axle_printf_lu` passe par `axle_common::abi` (CONV-005, E12).
 - [ ] Les nouveaux labels LLVM passent par `labels.rs` (CONV-006, E7).
-- [ ] Aucun fichier proposé ne dépasse 450 lignes de production, ou son ajout à
-      `ORGANIC_ALLOWLIST` est annoncé (`ty/peel.rs`, §E2).
+- [x] Aucun fichier proposé ne dépasse 450 lignes de production, ou son ajout à
+      `ORGANIC_ALLOWLIST` est annoncé (`ty/peel.rs`, §E2) — aucune entrée n'a
+      été nécessaire.
 - [ ] `scalar_signedness` est de tier `Lower` et sa porte est `always` (E5),
       et les deux règles de tier de `check_order` restent satisfaites.
-- [ ] Deux bumps de schéma, deux entrées `METADATA_VERSIONS.md`, un re-pin de
-      `PINNED_SCHEMA_VERSION`, un re-mesure du snapshot `size_of` (§5).
+- [x] Un bump de schéma (v34), son entrée `METADATA_VERSIONS.md` et le re-pin
+      de `PINNED_SCHEMA_VERSION` — le snapshot `size_of` n'a pas bougé, quatre
+      variantes unitaires ne changeant aucune largeur (§5).
 - [ ] `CHANGELOG.md` porte **Breaking** (mots réservés, `EXPECT_ERROR` du sample
       SIMD), **Added** (les quatre types), **Fixed** si un miscompile de §4 est
       corrigé au passage.

@@ -125,6 +125,11 @@ fn coerce_print_arg<'ctx, 'hir>(
         HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?)),
         HirType::I8 | HirType::I16 | HirType::I32 => Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?)),
         HirType::I64 => Ok((&PRINTF_LD_SPEC, value)),
+        // The narrow unsigned widths **zero**-extend, and to `i64` rather than
+        // `i32`: `u32(4000000000)` is not an `i32` at all, and sign-extending
+        // it would print a negative number. Every value of `u8`/`u16`/`u32`
+        // is an `i64`, so `%ld` renders each of them exactly.
+        HirType::U8 | HirType::U16 | HirType::U32 => Ok((&PRINTF_LD_SPEC, zext_to_i64(cg, value)?)),
         HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?)),
         HirType::F64 => Ok((&PRINTF_F_SPEC, value)),
         // Char is i32 in HIR (types.rs maps Char → i32).
@@ -143,7 +148,13 @@ fn coerce_print_arg<'ctx, 'hir>(
         // print-spec decision instead of silently falling into
         // "unsupported". These all reach `print` only via a sema /
         // codegen drift; the typed `internal_err` flags the bug.
-        HirType::Unit
+        // `u64` is the one integer the printf family cannot carry: its
+        // widest argument is an `i64`, and the runtime renders that argument
+        // through `i64`'s `Display`, so every `u64` above `i64::MAX` would
+        // print as a negative number. A faithful spelling needs a runtime
+        // entry point that takes the value unsigned.
+        HirType::U64
+        | HirType::Unit
         | HirType::ArenaRef(..)
         | HirType::Ptr(_)
         | HirType::Array { .. }
@@ -157,6 +168,23 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::TypeParam(_)
         | HirType::Error => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }
+}
+
+/// Zero-extend an integer to `i64` — the widening an unsigned source needs,
+/// where `sext` would invent a sign bit the value does not have. Pass-through
+/// for a value already `i64`-wide and for non-int operands.
+fn zext_to_i64<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    Ok(match value {
+        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 64 => cg
+            .ir()
+            .int_z_extend(iv, i64_ty, labels::LL_PRINT_ZEXT)?
+            .into(),
+        other => other,
+    })
 }
 
 /// Sign-extend a sub-i32 integer to i32. Pass-through for i32 and

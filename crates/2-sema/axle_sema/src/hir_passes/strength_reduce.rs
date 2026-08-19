@@ -3,8 +3,9 @@
 //! Rewrites a small set of arithmetic shapes whose canonical
 //! bit-level equivalent costs strictly less:
 //!
-//! * `Mul(x, 2^n)` → `Shl(x, n)` (signed widths only — Axle has no
-//!   unsigned integers).
+//! * `Mul(x, 2^n)` → `Shl(x, n)`. `shl` is the same instruction for both
+//!   signednesses — the product mod 2^width does not depend on how the
+//!   bits are read.
 //! * `Mul(x, -(2^n))` → `Neg(Shl(x, n))`, and `Mul(x, -1)` → `Neg(x)`.
 //!   Exact because Axle's `*` wraps in two's complement: `Shl` already
 //!   computes the product mod 2^n, and negation is exact mod 2^n.
@@ -42,7 +43,7 @@ use axle_hir::visitor::{
 use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, HirType, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
+    HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
 use std::collections::HashSet;
 
@@ -119,10 +120,7 @@ impl StrengthReducer<'_> {
             // A non-identity cast is never an arith rewrite target.
             return;
         }
-        if !matches!(
-            expr.ty,
-            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-        ) {
+        if !expr.ty.is_integer() {
             return;
         }
         // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
@@ -264,11 +262,20 @@ impl StrengthReducer<'_> {
         expr.kind = HirExprKind::BitBinary(bit);
     }
 
-    /// `true` when `x` is provably ≥ 0 — a non-negative integer literal or
-    /// a local in the per-body non-negativity set (the same proof
+    /// `true` when `x` is provably ≥ 0 — an unsigned type (where the
+    /// question has one answer), a non-negative integer literal, or a local
+    /// in the per-body non-negativity set (the same proof
     /// `hir_analyses::index_signedness` consumes for index widening). Every
     /// other shape stays unproven, so its `Div`/`Mod` is preserved.
+    ///
+    /// The type is asked first because it answers for *every* shape, not
+    /// just the two the flow proof covers: an unsigned dividend needs no
+    /// dataflow to be non-negative, so `u32 / 8` reduces to a shift even
+    /// when it is a field read, a call result, or an arithmetic tree.
     fn dividend_is_nonneg(&self, x: &HirExpr) -> bool {
+        if !x.ty.scalar_signedness().is_signed() {
+            return true;
+        }
         match &x.kind {
             HirExprKind::IntLiteral(n) => *n >= 0,
             HirExprKind::Local(id) => self.nonneg.contains(id),
@@ -373,7 +380,7 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::{HirArithBinary, HirNodeId, LocalId, NodeIdAllocator};
+    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, NodeIdAllocator};
 
     /// Run the in-place rewrite with a throwaway allocator and no
     /// proven-non-negative local (the tests only assert node *shape*, not

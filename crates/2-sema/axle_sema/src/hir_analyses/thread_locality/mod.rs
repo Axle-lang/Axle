@@ -163,6 +163,10 @@ pub(super) fn collect_nested_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool
@@ -216,6 +220,10 @@ pub(super) fn collect_shared_weak_class_ids(ty: &HirType, out: &mut Vec<TypeId>)
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool

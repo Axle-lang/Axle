@@ -9,45 +9,20 @@
 
 use axle_hir::{HirType, TypeId};
 
-/// Bit width of a signed integer scalar type, `None` for anything else.
+/// Bit width of a machine-integer scalar type, `None` for anything else.
 ///
-/// Every integer type in Axle is signed, so the width alone decides whether a
-/// cast is value-preserving (`outer >= inner`) and whether an index can be
-/// carried into a length's type without truncating.
+/// **Width only — it says nothing about which values fit.** `u64` and `i64`
+/// both answer 64 and do not hold the same numbers, so a caller asking
+/// "is this cast value-preserving" must ask [`axle_common::IntKind::fits_in`]
+/// instead; the callers that legitimately want a width are comparing an
+/// index's width against a length's, where the domain is already signed.
 ///
-/// Enumerated (no `_`): a future integer width answered `None` here would make
-/// every relation stated across its casts invisible — a silent loss of every
-/// bound proved through it, indistinguishable from a bound that failed to prove.
+/// One line over `HirType::int_kind`, so a new integer width is answered here
+/// the moment it is classified there rather than silently returning `None` —
+/// which would make every relation stated across its casts invisible, a loss
+/// indistinguishable from a bound that failed to prove.
 pub(super) fn int_bits(ty: &HirType) -> Option<u32> {
-    match ty {
-        HirType::I8 => Some(8),
-        HirType::I16 => Some(16),
-        HirType::I32 => Some(32),
-        HirType::I64 => Some(64),
-        HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::User(_)
-        | HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::Borrow(_)
-        | HirType::Nullable(_)
-        | HirType::ArenaRef(..)
-        | HirType::Ptr(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => None,
-    }
+    ty.int_kind().map(|k| k.bits())
 }
 
 /// The class a container-typed value names, peeling ownership / borrow /
@@ -73,6 +48,10 @@ pub(super) fn class_of(ty: &HirType) -> Option<TypeId> {
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool

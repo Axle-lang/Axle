@@ -16,9 +16,10 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// `true` when `ty` is the scalar (bit) form of `elem` — e.g.
-/// `HirType::F32` for `VectorElem::F32`. Unsigned lanes share their
-/// signed counterpart's bit type (`u8` lane ↔ `i8` scalar), since Axle
-/// has no unsigned scalar.
+/// `HirType::F32` for `VectorElem::F32`. An unsigned lane matches its
+/// signed counterpart's bit type (`u8` lane ↔ `i8` scalar), because
+/// `VectorElem::to_hir_type` projects the bit type and leaves signedness on
+/// the enclosing `HirType::Vec`.
 pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
     elem.to_hir_type() == *ty
 }

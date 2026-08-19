@@ -26,7 +26,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // the widening; every current scalar is signed, so the `sext`
         // path is taken today. Truncation is signedness-invariant.
         CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
-        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value),
+        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value, signedness),
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
@@ -39,6 +39,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             cg.match_int_width(
                 expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
+                // The discriminant is a signed tag whatever the target is:
+                // `enum E { A = -1 }` cast to a wider type sign-extends to the
+                // bit pattern the source names.
+                ScalarSignedness::Signed,
             )
             .map(Into::into)
         }
@@ -64,42 +68,19 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// Widen an integer whose source signedness is the sema stamp. A signed
-/// source routes through the shared [`ProgramCodegen::match_int_width`]
-/// (`i1 → zext`, else `sext`, defensive `trunc`/identity), the path every
-/// current scalar takes. An unsigned source zero-extends, so the two
-/// forms differ only the day an unsigned scalar type appears — the fact
-/// is read here off the stamp, never re-derived from the value width.
+/// Widen an integer whose source signedness is the sema stamp — a thin
+/// name over [`ProgramCodegen::match_int_width`], which is where the
+/// `zext` / `sext` choice is made. The fact is read off the stamp, never
+/// re-derived from the value's width.
 fn int_widen<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if signedness.is_signed() {
-        return width_match(cg, v, target_ty);
-    }
-    let iv = expect_int(v, "IntWidening cast source lowers to an integer")?;
-    let target = expect_int_type(target_ty, "IntWidening cast target is an integer type")?;
-    let got = iv.get_type().get_bit_width();
-    let want = target.get_bit_width();
-    if got == want {
-        Ok(iv.into())
-    } else if got < want {
-        Ok(cg.ir().int_z_extend(iv, target, labels::LL_ZEXT)?.into())
-    } else {
-        Ok(cg.ir().int_truncate(iv, target, labels::LL_TRUNC)?.into())
-    }
+    width_match(cg, v, target_ty, signedness)
 }
 
-/// Reconcile an int value's width against `target_ty` via the single
-/// [`ProgramCodegen::match_int_width`] helper. `IntTruncation` routes
-/// here, as does the signed arm of [`int_widen`]: the helper picks `zext`
-/// (i1) / `sext` (wider) / `trunc` (narrower) / identity (equal) from the
-/// runtime width pair, so a sema mis-classification (e.g. an
-/// `IntTruncation` stamped on an equal-width pair) degrades to a
-/// defensive identity rather than a raw `build_int_truncate`
-/// LLVM-verifier crash.
 /// Narrow an integer to `target_ty`, carrying `nsw` when sema proved the operand
 /// fits it.
 ///
@@ -117,14 +98,15 @@ fn narrow<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
     fit: axle_hir::NarrowingFit,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if fit != axle_hir::NarrowingFit::SignedValue {
-        return width_match(cg, v, target_ty);
+        return width_match(cg, v, target_ty, signedness);
     }
     let iv = expect_int(v, "IntTruncation cast source lowers to an integer")?;
     let target = expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
     if iv.get_type().get_bit_width() <= target.get_bit_width() {
-        return width_match(cg, v, target_ty);
+        return width_match(cg, v, target_ty, signedness);
     }
     Ok(cg
         .ir()
@@ -137,10 +119,18 @@ fn narrow<'ctx, 'hir>(
         .into())
 }
 
+/// Reconcile an int value's width against `target_ty` via the single
+/// [`ProgramCodegen::match_int_width`] helper. `IntWidening` and
+/// `IntTruncation` both route here: the helper picks the extension from
+/// `signedness` and the direction from the runtime width pair, so a sema
+/// mis-classification (e.g. an `IntTruncation` stamped on an equal-width
+/// pair) degrades to a defensive identity rather than a raw
+/// `build_int_truncate` LLVM-verifier crash.
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     cg.match_int_width(
         expect_int(
@@ -148,25 +138,31 @@ fn width_match<'ctx, 'hir>(
             "width_match reconciles an integer value against the target int width",
         )?,
         expect_int_type(target_ty, "int-width cast target is an integer type")?,
+        signedness,
     )
     .map(Into::into)
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Reconcile `iv`'s width with `target`: identity when equal,
-    /// `trunc` when wider, `zext` for `i1` (so `true` lands as `1`,
-    /// not `-1`), `sext` for every other narrower int. This is the
-    /// single int-width reconciliation point in codegen — the
-    /// `IntWidening` / `IntTruncation` cast lowering and the
-    /// `EnumToInt` tag reconciliation both route through it, so the
-    /// "i1 zext, else sext, wider trunc" rule has one home. Total on
-    /// Axle's type system because every scalar integer is signed and
-    /// only `i1` zero-extends; a new unsigned scalar would have to
-    /// touch this site.
+    /// Reconcile `iv`'s width with `target`: identity when equal, `trunc`
+    /// when wider, and on a widening the extension `signedness` names —
+    /// `sext` for a signed source, `zext` for an unsigned one. This is the
+    /// single int-width reconciliation point in codegen: the `IntWidening`
+    /// / `IntTruncation` cast lowering, the arithmetic-operand coercion and
+    /// the `EnumToInt` tag reconciliation all route through it, so the rule
+    /// has one home and two paths cannot pick different opcodes for the
+    /// same widening.
+    ///
+    /// The witness is a **parameter, not a derivation**: the high bits a
+    /// widening invents are a fact about the source *type*, and an LLVM
+    /// value's width cannot tell a `u32` from an `i32` (CONV-001). `i1` is
+    /// the one case decided here rather than passed in — `bool` classifies
+    /// as signed, and a `sext` would land `true` as `-1`.
     pub(in crate::hir_codegen) fn match_int_width(
         &self,
         iv: inkwell::values::IntValue<'ctx>,
         target: inkwell::types::IntType<'ctx>,
+        signedness: ScalarSignedness,
     ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
         let got = iv.get_type().get_bit_width();
         let want = target.get_bit_width();
@@ -174,7 +170,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(iv);
         }
         if got < want {
-            if got == 1 {
+            if got == 1 || !signedness.is_signed() {
                 Ok(self.ir().int_z_extend(iv, target, labels::LL_ZEXT)?)
             } else {
                 Ok(self.ir().int_s_extend(iv, target, labels::LL_SEXT)?)

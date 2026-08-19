@@ -202,11 +202,15 @@ impl VectorElem {
         !self.is_float()
     }
 
-    /// Project to the equivalent [`crate::ty::HirType`] scalar.
-    /// The lane's *bit* type — Axle has no unsigned scalar, so the
-    /// unsigned lanes project to their signed-width counterpart
-    /// (`U8 → I8`, …). Signedness lives on the enclosing
-    /// `HirType::Vec.signed`, not here.
+    /// Project to the equivalent [`crate::ty::HirType`] scalar — the lane's
+    /// *bit* type, so the unsigned lanes project to their signed-width
+    /// counterpart (`U8 → I8`, …) and signedness travels on the enclosing
+    /// `HirType::Vec.signed` instead.
+    ///
+    /// Deliberately lossy, and [`from_hir_type_signed`](Self::from_hir_type_signed)
+    /// is the inverse that takes the flag back. Projecting `U8 → HirType::U8`
+    /// would put the same fact in two places inside one `Vec` — the element
+    /// type and the flag — free to contradict each other.
     pub fn to_hir_type(self) -> crate::ty::HirType {
         match self {
             VectorElem::I8 | VectorElem::U8 => crate::ty::HirType::I8,
@@ -238,8 +242,15 @@ impl VectorElem {
         })
     }
 
-    /// Inverse of [`to_hir_type`] — `None` for non-numeric or
-    /// non-primitive types.
+    /// The lane kind a scalar element type names, on its own — `None` for
+    /// non-numeric or non-primitive types.
+    ///
+    /// Unlike [`from_hir_type_signed`](Self::from_hir_type_signed) this needs
+    /// no flag, because an unsigned scalar type answers for itself: a `u8[]`
+    /// gives `U8`. It is what `auto_vectorize` asks of an array's element
+    /// before choosing a shape, and `VectorShape::vec` then derives the
+    /// enclosing `signed` from the kind — so the flag agrees with the array
+    /// the loop actually reads rather than being assumed.
     pub fn from_hir_type(ty: &crate::ty::HirType) -> Option<Self> {
         use crate::ty::HirType;
         match ty {
@@ -247,6 +258,10 @@ impl VectorElem {
             HirType::I16 => Some(VectorElem::I16),
             HirType::I32 => Some(VectorElem::I32),
             HirType::I64 => Some(VectorElem::I64),
+            HirType::U8 => Some(VectorElem::U8),
+            HirType::U16 => Some(VectorElem::U16),
+            HirType::U32 => Some(VectorElem::U32),
+            HirType::U64 => Some(VectorElem::U64),
             HirType::F32 => Some(VectorElem::F32),
             HirType::F64 => Some(VectorElem::F64),
             HirType::Bool

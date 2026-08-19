@@ -69,7 +69,17 @@ pub(crate) fn cast(
     // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
-            && matches!(to, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+            && matches!(
+                to,
+                HirType::I8
+                    | HirType::I16
+                    | HirType::I32
+                    | HirType::I64
+                    | HirType::U8
+                    | HirType::U16
+                    | HirType::U32
+                    | HirType::U64
+            )
         {
             return ctx.make_expr(
                 span,

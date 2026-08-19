@@ -370,6 +370,10 @@ fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)
         | T::I16
         | T::I32
         | T::I64
+        | T::U8
+        | T::U16
+        | T::U32
+        | T::U64
         | T::F32
         | T::F64
         | T::Bool
