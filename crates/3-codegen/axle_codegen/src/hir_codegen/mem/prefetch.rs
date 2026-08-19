@@ -41,7 +41,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     };
 
     let access = mem::IndexAccess::unchecked(cg, &ix.receiver, &ix.idx);
-    let plan = mem::GepPlan::place(
+    let plan = mem::GepPlan::hint(
         crate::labels::LL_PREFETCH_TMP,
         crate::labels::LL_PREFETCH_IDX,
     );

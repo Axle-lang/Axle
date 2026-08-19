@@ -163,6 +163,7 @@ mod tests {
                 elem_ty: 0,
                 two_index: false,
                 struct_field: false,
+                hint: false,
             },
             seed.ptr,
         );

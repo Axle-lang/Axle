@@ -96,6 +96,16 @@ pub(in crate::hir_codegen) enum Addressing {
     /// The pointer is stored through, or its address escapes (`&arr[i]`). It
     /// must address the receiver's own storage.
     Place,
+    /// The address is *hinted at*, never dereferenced: a prefetch names a line
+    /// the program may never touch.
+    ///
+    /// Two things follow, and both are the reason this is a mode rather than a
+    /// flag on the caller. No bounds guard: an out-of-range prefetch is a
+    /// hardware no-op, so a trap would turn a wasted hint into a crash. And no
+    /// `inbounds`: claiming it would let LLVM assume the index is in range and
+    /// fold against that — including deleting the *real* access's bounds check
+    /// a few instructions later, which turns a clean trap into a wrong read.
+    Hint,
 }
 
 /// Everything about the emission that is the *caller's* choice rather than the
@@ -119,6 +129,16 @@ impl<'a> GepPlan<'a> {
     pub fn read(tmp_label: &'a str, gep_label: &'a str) -> Self {
         Self {
             addressing: Addressing::Value,
+            tmp_label,
+            gep_label,
+        }
+    }
+
+    /// A plan for a prefetch: the receiver's own storage, addressed without a
+    /// guard and without an `inbounds` claim. See [`Addressing::Hint`].
+    pub fn hint(tmp_label: &'a str, gep_label: &'a str) -> Self {
+        Self {
+            addressing: Addressing::Hint,
             tmp_label,
             gep_label,
         }
@@ -216,7 +236,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `self.slots` is a copy to read from and a place to write to.
     let ptr = match plan.addressing {
         Addressing::Value => receiver::receiver_base_ptr(cg, receiver, plan.tmp_label)?,
-        Addressing::Place => receiver::place_base_ptr(cg, receiver, plan.tmp_label)?,
+        // A hint addresses the receiver's own storage for the same reason a
+        // write does: a copy would name a buffer the program never reads from.
+        Addressing::Place | Addressing::Hint => {
+            receiver::place_base_ptr(cg, receiver, plan.tmp_label)?
+        }
     };
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical
@@ -333,6 +357,10 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         elem_ty: shape.pointee().as_type_ref() as u64,
         two_index: shape.is_inline(),
         struct_field: false,
+        // A hint's GEP carries no `inbounds`, so the two are different values
+        // for the same base and index. Sharing one would hand a hint the
+        // stronger claim it deliberately does not make.
+        hint: matches!(plan.addressing, Addressing::Hint),
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
@@ -343,7 +371,16 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `idx_val` is within the allocation and `element_gep`'s inbounds
     // precondition holds. inkwell's GEP builders are `unsafe` only as an API
     // boundary: they emit a non-dereferencing address computation.
-    let gep = unsafe { cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)? };
+    let gep = match plan.addressing {
+        // The hint has no in-bounds obligation to discharge, so it does not
+        // take the `unsafe` path — see `Addressing::Hint`.
+        Addressing::Hint => cg
+            .ir()
+            .element_gep_unchecked(shape, ptr, idx_val, plan.gep_label)?,
+        Addressing::Value | Addressing::Place => unsafe {
+            cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)?
+        },
+    };
     cg.record_gep(key, gep);
     Ok(gep)
 }
