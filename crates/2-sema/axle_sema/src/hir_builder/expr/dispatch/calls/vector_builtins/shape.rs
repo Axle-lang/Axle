@@ -15,13 +15,39 @@ use crate::hir_builder::int_eval;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
-/// `true` when `ty` is the scalar (bit) form of `elem` — e.g.
-/// `HirType::F32` for `VectorElem::F32`. An unsigned lane matches its
-/// signed counterpart's bit type (`u8` lane ↔ `i8` scalar), because
-/// `VectorElem::to_hir_type` projects the bit type and leaves signedness on
-/// the enclosing `HirType::Vec`.
+/// `true` when `ty` is the lane scalar of `elem` — `HirType::F32` for
+/// `VectorElem::F32`, `HirType::U8` for `VectorElem::U8`.
+///
+/// Exact, signedness included: a `u32x4` lane is a `u32` and an `i32` is not
+/// one. The projection used to answer the *bit* type, so a signed value
+/// entered an unsigned vector with nothing said — the same mix E0037 refuses
+/// on scalars, waved through one level down.
 pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
     elem.to_hir_type() == *ty
+}
+
+/// Give a bare integer literal in lane position the lane's own type, when the
+/// value fits it.
+///
+/// The same rule the binary operators apply, and here it needs no asymmetry:
+/// a lane demands its exact type, so there is no promotion whose meaning
+/// adopting could change. `u32x4(1, 2, 3, 4)` means four `u32`s, and
+/// `i8x16(1, …)` means sixteen `i8`s — neither has ever meant an `i32`.
+///
+/// A literal that does not fit is left alone, so `u8x16(300, …)` is reported
+/// against the lane type rather than silently truncated.
+pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
+    let HirExprKind::IntLiteral(value) = arg.kind else {
+        return;
+    };
+    let lane = elem.to_hir_type();
+    let Some(kind) = lane.int_kind() else {
+        return;
+    };
+    if arg.ty == lane || !kind.contains(value) {
+        return;
+    }
+    arg.ty = lane;
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or

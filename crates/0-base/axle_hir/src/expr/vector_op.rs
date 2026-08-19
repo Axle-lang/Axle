@@ -62,28 +62,20 @@ impl VectorShape {
         Self { elem, lanes }
     }
 
-    /// Build the corresponding [`crate::ty::HirType::Vec`] — boxes
-    /// `elem` once so callers don't repeat `Box::new`. The `signed`
-    /// flag is derived from the lane kind (`false` for `u*`).
+    /// Build the corresponding [`crate::ty::HirType::Vec`] — boxes `elem`
+    /// once so callers don't repeat `Box::new`.
     pub fn vec(self) -> crate::ty::HirType {
         crate::ty::HirType::Vec {
             elem: Box::new(self.elem.to_hir_type()),
             lanes: self.lanes,
-            signed: self.elem.is_signed(),
         }
     }
 
-    /// Recover a shape from a `HirType::Vec` (the inverse of [`vec`]),
-    /// reading the `signed` flag so a `u*` lane round-trips. `None` for
-    /// any non-vector type.
+    /// Recover a shape from a `HirType::Vec` (the inverse of [`vec`]). `None`
+    /// for any non-vector type, or a lane that is not a numeric primitive.
     pub fn from_vec_type(ty: &crate::ty::HirType) -> Option<Self> {
-        if let crate::ty::HirType::Vec {
-            elem,
-            lanes,
-            signed,
-        } = ty
-        {
-            VectorElem::from_hir_type_signed(elem, *signed).map(|e| Self::new(e, *lanes))
+        if let crate::ty::HirType::Vec { elem, lanes } = ty {
+            VectorElem::from_hir_type(elem).map(|e| Self::new(e, *lanes))
         } else {
             None
         }
@@ -202,52 +194,34 @@ impl VectorElem {
         !self.is_float()
     }
 
-    /// Project to the equivalent [`crate::ty::HirType`] scalar — the lane's
-    /// *bit* type, so the unsigned lanes project to their signed-width
-    /// counterpart (`U8 → I8`, …) and signedness travels on the enclosing
-    /// `HirType::Vec.signed` instead.
+    /// Project to the equivalent [`crate::ty::HirType`] scalar — a bijection
+    /// with [`from_hir_type`](Self::from_hir_type), signedness included.
     ///
-    /// Deliberately lossy, and [`from_hir_type_signed`](Self::from_hir_type_signed)
-    /// is the inverse that takes the flag back. Projecting `U8 → HirType::U8`
-    /// would put the same fact in two places inside one `Vec` — the element
-    /// type and the flag — free to contradict each other.
+    /// It used to answer the *bit* type (`U8 → I8`) and leave signedness to a
+    /// flag on the enclosing `Vec`. That made the projection lossy and the
+    /// lane's identity a pair of fields that could disagree; now the scalar
+    /// type says everything the lane kind says.
     pub fn to_hir_type(self) -> crate::ty::HirType {
         match self {
-            VectorElem::I8 | VectorElem::U8 => crate::ty::HirType::I8,
-            VectorElem::I16 | VectorElem::U16 => crate::ty::HirType::I16,
-            VectorElem::I32 | VectorElem::U32 => crate::ty::HirType::I32,
-            VectorElem::I64 | VectorElem::U64 => crate::ty::HirType::I64,
+            VectorElem::I8 => crate::ty::HirType::I8,
+            VectorElem::I16 => crate::ty::HirType::I16,
+            VectorElem::I32 => crate::ty::HirType::I32,
+            VectorElem::I64 => crate::ty::HirType::I64,
+            VectorElem::U8 => crate::ty::HirType::U8,
+            VectorElem::U16 => crate::ty::HirType::U16,
+            VectorElem::U32 => crate::ty::HirType::U32,
+            VectorElem::U64 => crate::ty::HirType::U64,
             VectorElem::F32 => crate::ty::HirType::F32,
             VectorElem::F64 => crate::ty::HirType::F64,
         }
     }
 
-    /// Recover the lane kind from the bit type + signedness flag — the
-    /// inverse of [`to_hir_type`] paired with `HirType::Vec.signed`. An
-    /// unsigned flag on an integer bit type yields the `U*` variant.
-    pub fn from_hir_type_signed(ty: &crate::ty::HirType, signed: bool) -> Option<Self> {
-        use crate::ty::HirType;
-        Some(match (ty, signed) {
-            (HirType::I8, true) => VectorElem::I8,
-            (HirType::I16, true) => VectorElem::I16,
-            (HirType::I32, true) => VectorElem::I32,
-            (HirType::I64, true) => VectorElem::I64,
-            (HirType::I8, false) => VectorElem::U8,
-            (HirType::I16, false) => VectorElem::U16,
-            (HirType::I32, false) => VectorElem::U32,
-            (HirType::I64, false) => VectorElem::U64,
-            (HirType::F32, _) => VectorElem::F32,
-            (HirType::F64, _) => VectorElem::F64,
-            _ => return None,
-        })
-    }
-
     /// The lane kind a scalar element type names, on its own — `None` for
     /// non-numeric or non-primitive types.
     ///
-    /// Unlike [`from_hir_type_signed`](Self::from_hir_type_signed) this needs
-    /// no flag, because an unsigned scalar type answers for itself: a `u8[]`
-    /// gives `U8`. It is what `auto_vectorize` asks of an array's element
+    /// A bijection with [`to_hir_type`](Self::to_hir_type): an unsigned
+    /// scalar type answers for itself, so a `u8[]` gives `U8` with no flag to
+    /// consult. It is what `auto_vectorize` asks of an array's element
     /// before choosing a shape, and `VectorShape::vec` then derives the
     /// enclosing `signed` from the kind — so the flag agrees with the array
     /// the loop actually reads rather than being assumed.

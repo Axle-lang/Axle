@@ -169,6 +169,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::BitBinary(HirBitBinary {
+                signedness: Default::default(),
                 op: BitOp::And,
                 lhs: Box::new(x),
                 rhs: Box::new(lit(7)),
@@ -203,6 +204,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::BitBinary(HirBitBinary {
+                signedness: Default::default(),
                 op: BitOp::Shr,
                 lhs: Box::new(lit(100)),
                 rhs: Box::new(count),
@@ -288,6 +290,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::BitBinary(axle_hir::HirBitBinary {
+                signedness: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

@@ -718,7 +718,6 @@ mod tests {
             HirType::Vec {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
-                signed: true,
             },
             HirType::Range(Box::new(HirType::I32)),
             HirType::Nullable(Box::new(HirType::I32)),

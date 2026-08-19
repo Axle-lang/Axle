@@ -873,7 +873,6 @@ mod tests {
         assert!(!HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         }
         .is_integer());
     }

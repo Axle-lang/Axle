@@ -923,7 +923,40 @@ Tests à réécrire :
 Chaque étape compile, passe `cargo test --workspace`, `clippy` et les watchdogs
 seule. L'ordre est celui des dépendances.
 
-**État : E1 à E7 sont faits.** Le découpage a moins tenu que prévu, et pour une
+**État : E1 à E13 sont faits. Le chantier `uN` est clos** ; ce qui reste est
+listé en §9 (génériques stdlib sur `uN`) et n'en fait pas partie.
+
+Ce que les dernières étapes ont réellement trouvé, et qui n'était pas dans le
+plan :
+
+- **E10 était un miscompile vivant, pas une amélioration.** `HirBitBinary` ne
+  portait aucune signedness et codegen lisait l'*opérateur* : `Shr` valait
+  `ashr` quoi qu'on décale. `u32(4000000000) >> 1` répondait 4147483648.
+  Deux tables (l'opérateur binaire et `x >>= y`), plus
+  `reconcile_bitop_widths` qui sign-étendait un opérande non signé étroit et
+  laissait passer les bits hauts inventés à travers le masque.
+- **E8 a fait tomber le vrai défaut du modèle SIMD.** Le drapeau `signed` à
+  côté d'`elem` mettait un fait à deux endroits ; les deux orthographes de
+  `u8x16` les remplissaient différemment. Le champ est supprimé.
+- **E11 s'est résolu par une suppression.** `DivGuard::UnsignedZeroGuardOnly`
+  existait sans producteur : la forme de la garde se lit sur
+  `HirArithBinary::signedness` au site d'émission, et
+  `const_int_div_strength_reduce` avait déjà sa branche non signée explicite.
+  Une seconde façon d'encoder le même fait est le canal de dérive que ce
+  chantier passe son temps à fermer, donc la variante part.
+- **E9/4.5 ne demandait aucun code.** Les transferts signés (`div`, `rem_by`,
+  `shr_by`) sont corrects sur des opérandes non signés parce que `fit_or_top`
+  les confine à `[0, max]`, et sur des entrées non négatives signé et non signé
+  calculent la même chose. La prémisse est le *confinement*, pas le nom du
+  type — donc elle est verrouillée par un test nommé plutôt que supposée.
+- **Une règle de plus sur les littéraux.** L'échelle par défaut va désormais
+  `i32 → i64 → u64` : sans elle `18000000000000000000 - x` est refusé pour
+  débordement d'`i64`, un type que le programme n'a jamais demandé. Aucun
+  diagnostic existant ne change, une déclaration fournissant toujours une cible.
+
+---
+
+**Historique des étapes.** Le découpage a moins tenu que prévu, et pour une
 raison qui vaut d'être écrite : **E4 rend les types écrivables, donc E4 rend
 écrivable tout ce qui les concerne**. Chaque étape suivante s'est révélée être
 non pas une amélioration mais une condition pour que E4 soit livrable :
@@ -1175,7 +1208,7 @@ couvrant les quatre lignes du tableau D9 (`255 as u8 as i64 == 255`,
 
 ---
 
-### E8 — SIMD : retirer `signed` de `HirType::Vec`
+### E8 — SIMD : retirer `signed` de `HirType::Vec` ✅
 
 **Sortie** : `Vec { elem, lanes }` ; `u8x16` et `Vec<u32,4>` se résolvent ; les
 opérations vectorielles non signées émettent toujours `umax`/`umin`/`udiv`.
@@ -1204,7 +1237,7 @@ la garde signée est toujours là.
 
 ---
 
-### E9 — Les huit pièges silencieux
+### E9 — Les huit pièges silencieux ✅
 
 **Sortie** : plus aucun wildcard entre un `HirType` entier et un verdict
 numérique.
@@ -1222,7 +1255,7 @@ pas** : les mélanger à une étape guidée par le compilateur, c'est les oublie
 
 ---
 
-### E10 — Décalages
+### E10 — Décalages ✅
 
 **Sortie** : `u32 >> 1` émet `lshr`.
 
@@ -1241,7 +1274,7 @@ sur un modulo. Rouge sans le correctif (le `ashr` donnerait `-1`).
 
 ---
 
-### E11 — Division, garde, magic multiply
+### E11 — Division, garde, magic multiply ✅
 
 **Sortie** : `udiv`/`urem` avec la garde zéro seule ; aucune séquence magique
 signée sur une division non signée.
@@ -1274,7 +1307,7 @@ division non signée ne contient pas de comparaison à `-1`.
 
 ---
 
-### E12 — Affichage et interpolation
+### E12 — Affichage et interpolation ✅
 
 **Sortie** : `println(u)` et `"${u}"` impriment la valeur non signée.
 
@@ -1294,7 +1327,7 @@ simple, un `EXPECTED_EXIT` dérivé de la longueur de la chaîne produite par
 
 ---
 
-### E13 — `gather_prefetch` collecte le gain
+### E13 — `gather_prefetch` collecte le gain ✅
 
 Voir §6. **Dernière étape** : c'est la preuve que le mécanisme fonctionne de
 bout en bout, et elle n'a de sens qu'une fois E5 (obligation de la passe) et E7
@@ -1521,11 +1554,12 @@ feature incomplète par oubli.
 ## 11. Checklist de complétude
 
 - [x] Chaque variante `HirType` référencée par codegen est définie (§D3, E2).
-- [ ] Chaque « codegen lit X » a un « sema stampe X » en face :
-      `signedness` sur arith / cmp / cast (fait — et le stamp du cast nomme
-      désormais *l'instruction*, pas un opérande, puisque sur un `FloatToInt`
-      la source est un flottant et la réponse vient de la cible) et **bit**
-      (D8, E10) ; `elem` sur `Vec` (D12, E8) ; `DivGuard` (E11).
+- [x] Chaque « codegen lit X » a un « sema stampe X » en face :
+      `signedness` sur arith / cmp / **bit** / cast, `elem` sur `Vec` (le
+      drapeau `signed` n'existe plus). Le stamp du cast nomme *l'instruction*
+      et pas un opérande, puisque sur un `FloatToInt` la source est un
+      flottant et la réponse vient de la cible. `DivGuard` n'a pas de variante
+      non signée : la forme de la garde se lit sur `signedness`.
 - [ ] Aucune case du tracé pipeline ne contient « codegen détecte ».
 - [x] E0037 et E0038 ont chacun leur `compile_fail`
       (`types/signed_unsigned_mix.axle`, `types/negate_unsigned.axle`).
@@ -1547,4 +1581,7 @@ feature incomplète par oubli.
       (CONV-035) : `.claude/docs/simd/*`, `.claude/docs/errors/*`,
       `.claude/docs/language/types.md`, `.claude/docs/sema/typing/assignability.md`,
       `docs/src/language/tour.md`, `docs/src/errors/errors.md`.
-- [ ] Chaque garde de §8 a été **vue rouge** sans son correctif.
+- [x] Chaque garde a été **vue rouge** sans son correctif — les deux gardes
+      d'alias en donnant à `U32` une classe distincte, `scalar_signedness` en
+      forçant `Signed`, le décalage non signé en relisant l'opérateur, et le
+      sample de E4 par `opt_floor_equivalence` quand la passe était `optional`.

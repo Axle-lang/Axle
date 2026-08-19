@@ -1,5 +1,6 @@
-//! Stamp `signedness` on every `HirArithBinary`, `HirCmpBinary`, and
-//! `HirCastExpr` from the operand type, so codegen picks the signed vs
+//! Stamp `signedness` on every `HirArithBinary`, `HirCmpBinary`,
+//! `HirBitBinary` and `HirCastExpr` from the operand type, so codegen picks
+//! the signed vs
 //! unsigned integer instruction (`sdiv`/`udiv`, `S*`/`U*` predicates,
 //! `sext`/`zext`, `sitofp`/`uitofp`) by reading a stamped field rather
 //! than hard-coding the signed form — the scalar mirror of the vector
@@ -44,6 +45,13 @@ impl HirVisitMut for ScalarSignednessStamper {
             HirExprKind::CmpBinary(b) => {
                 b.signedness = b.unified_ty.scalar_signedness();
             }
+            HirExprKind::BitBinary(b) => {
+                // The **left** operand, not a promoted join: a shift does not
+                // promote (`u32 << i64_count` is a `u32`), and for `& | ^` a
+                // signedness disagreement is E0037, so the left side answers
+                // for both.
+                b.signedness = b.lhs.ty.scalar_signedness();
+            }
             HirExprKind::Cast(c) => {
                 // A cast's instruction selection keys off the *source*
                 // signedness (sext/zext on widening, sitofp/uitofp on
@@ -72,8 +80,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CastKind, CmpOp, HirArithBinary, HirCastExpr, HirCmpBinary, HirNodeId, HirType,
-        ScalarSignedness,
+        ArithOp, BitOp, CastKind, CmpOp, HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary,
+        HirNodeId, HirType, ScalarSignedness,
     };
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
@@ -138,6 +146,100 @@ mod tests {
         ScalarSignednessStamper.visit_expr(&mut e);
         match e.kind {
             HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Signed),
+            _ => panic!("expected Cast"),
+        }
+    }
+
+    /// The shift's witness is the **left** operand, not a promotion of the
+    /// two: a shift does not join, so `u32 << i64_count` is a `u32` and the
+    /// count's type says nothing about the instruction.
+    ///
+    /// Reading a join here would make `u32 >> i64(1)` signed — an `ashr` on a
+    /// value with no sign bit — which is the miscompile the stamp exists to
+    /// prevent, reintroduced one level up.
+    #[test]
+    fn test_stamp_bit_reads_the_left_operand_not_the_count() {
+        let mut e = expr(
+            HirType::U32,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shr,
+                lhs: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(4_000_000_000))),
+                rhs: i64_lit(1),
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        ScalarSignednessStamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::BitBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected BitBinary"),
+        }
+    }
+
+    /// The same reading in the other direction: a signed left operand stays
+    /// signed however the count is typed. A stamp that read the *right* side
+    /// would flip this one and pass the test above.
+    #[test]
+    fn test_stamp_bit_signed_left_operand_stays_signed() {
+        let mut e = expr(
+            HirType::I32,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shr,
+                lhs: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(-8))),
+                rhs: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(1))),
+                signedness: ScalarSignedness::Unsigned,
+            }),
+        );
+        ScalarSignednessStamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::BitBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Signed),
+            _ => panic!("expected BitBinary"),
+        }
+    }
+
+    /// A `FloatToInt` has no signedness on its source — a float's is the inert
+    /// default — so its witness comes from the **target**, which is what picks
+    /// `fptosi` against `fptoui`.
+    ///
+    /// Reading the source here would answer `Signed` for `f64 as u32` and
+    /// clamp a negative input to `INT_MIN`, handing an unsigned slot the
+    /// largest value there is instead of zero.
+    #[test]
+    fn test_stamp_float_to_int_reads_the_target_not_the_source() {
+        let mut e = expr(
+            HirType::U32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(HirType::F64, HirExprKind::IntLiteral(1))),
+                to: HirType::U32,
+                kind: CastKind::FloatToInt,
+                narrowing_fit: Default::default(),
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        ScalarSignednessStamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected Cast"),
+        }
+    }
+
+    /// And every other cast still reads the source. `u32 as i64` widens with
+    /// `zext` because the *value being widened* has no sign bit — the target
+    /// being signed does not put one there.
+    #[test]
+    fn test_stamp_int_widening_reads_the_source_not_the_target() {
+        let mut e = expr(
+            HirType::I64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(4_000_000_000))),
+                to: HirType::I64,
+                kind: CastKind::IntWidening,
+                narrowing_fit: Default::default(),
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        ScalarSignednessStamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
             _ => panic!("expected Cast"),
         }
     }

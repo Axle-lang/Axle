@@ -271,3 +271,19 @@ change on a value crossing FFI.
 (`Function`, three `Vec`/`Box` fields), and four unit variants change no
 discriminant width — the tag already had room. Nothing here is measurable;
 the version is the whole gate.
+
+## v34
+
+Adds `crate::HirBitBinary::signedness`, the witness that decides `ashr` against
+`lshr` on `>>` and `sext` against `zext` when `& | ^` reconcile two widths.
+
+The field is `#[serde(default)]`, so a v33 blob would *decode* — every shift in
+it reading back as `Signed`, which is what it meant, since no unsigned value
+could reach one. That is why the version is the gate and not the decode: the
+struct sits inside `generic_body` and is encoded positionally, so the default
+only covers a field appended at the end of *this* struct, and says nothing
+about the fields of whatever follows it in the enclosing sequence.
+
+**Snapshot:** `HirBitBinary` grows by the enum's size. It is a leaf of the
+expression tree rather than a variant payload measured by the canary, so the
+pinned `size_of` set is unchanged — the version is what rejects the stale blob.

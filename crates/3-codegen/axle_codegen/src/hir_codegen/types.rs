@@ -475,7 +475,6 @@ mod tests {
         let v8f32 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
-            signed: true,
         };
         let lowered = m.map(&v8f32).unwrap();
         let vt = lowered.into_vector_type();
@@ -492,7 +491,6 @@ mod tests {
         let v4i32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         };
         let lowered = m.map(&v4i32).unwrap();
         let vt = lowered.into_vector_type();
@@ -508,7 +506,6 @@ mod tests {
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
             lanes: 4,
-            signed: true,
         };
         assert!(m.map(&bad).is_err());
     }

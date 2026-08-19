@@ -80,10 +80,6 @@ pub enum DivGuard {
     /// Both proofs hold: the divisor is loop-invariant **and** proven `>= 1`.
     /// A multiply in the body, and no guard around it.
     MagicMultiplyProvenPositive,
-    /// The operation is unsigned (`udiv` / `urem`). `INT_MIN / -1` has no
-    /// unsigned counterpart, so only the `divisor == 0` guard exists and only it
-    /// is emitted.
-    UnsignedZeroGuardOnly,
 }
 
 impl DivGuard {
@@ -92,10 +88,7 @@ impl DivGuard {
     /// A zero divisor faults in every signedness, so only a positivity proof
     /// discharges it — loop-invariance does not.
     pub fn needs_zero_guard(self) -> bool {
-        matches!(
-            self,
-            DivGuard::Checked | DivGuard::MagicMultiplyInvariant | DivGuard::UnsignedZeroGuardOnly
-        )
+        matches!(self, DivGuard::Checked | DivGuard::MagicMultiplyInvariant)
     }
 
     /// Whether the `INT_MIN / -1` overflow guard must still be emitted.
@@ -142,13 +135,6 @@ mod tests {
     }
 
     #[test]
-    fn test_div_guard_unsigned_keeps_only_the_zero_guard() {
-        let g = DivGuard::UnsignedZeroGuardOnly;
-        assert!(g.needs_zero_guard());
-        assert!(!g.needs_overflow_guard());
-    }
-
-    #[test]
     fn test_div_facts_default_is_the_fully_guarded_plan_with_no_range_claim() {
         let f = DivFacts::default();
         assert_eq!(*f.guard, DivGuard::Checked);
@@ -190,7 +176,6 @@ mod tests {
             DivGuard::ProvenPositiveDivisor,
             DivGuard::MagicMultiplyInvariant,
             DivGuard::MagicMultiplyProvenPositive,
-            DivGuard::UnsignedZeroGuardOnly,
         ] {
             let bytes = bincode::serde::encode_to_vec(g, cfg).expect("encode");
             let (back, _): (DivGuard, usize) =

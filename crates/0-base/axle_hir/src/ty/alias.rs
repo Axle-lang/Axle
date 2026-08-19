@@ -235,12 +235,10 @@ mod tests {
         let f32x4 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 4,
-            signed: true,
         };
         let i32x8 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 8,
-            signed: true,
         };
         assert_eq!(
             f32x4.alias_class(),
@@ -307,7 +305,6 @@ mod tests {
             HirType::Vec {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
-                signed: true,
             }
             .single_slot_alias_class(),
             None

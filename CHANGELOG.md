@@ -38,7 +38,26 @@ saying so.
   the bits (`-1 as u32` is `4294967295`). Unsigned values convert to float
   correctly too: `u64::MAX as f64` is about `1.8e19`, not `-1.0`.
 
+### Fixed
+- **`>>` on an unsigned value shifted in the sign bit.** The instruction was
+  picked from the *operator* rather than the operand's type, so `>>` always
+  meant an arithmetic shift: `u32(4000000000) >> 1` answered 4147483648 instead
+  of 2000000000. The same held for `>>=`, and for the width reconciliation of
+  `& | ^`, which sign-extended a narrow unsigned operand and let the invented
+  high bits through the mask.
+
+- **`u8x16` was two different types depending on how it was written.** The SIMD
+  vector carried its lane signedness in a flag beside the element type, and the
+  two spellings of the same vector filled them differently — comparing unequal
+  while rendering identically, so a mismatch read `declared u8x16, initializer
+  is u8x16`. Signedness now lives in the lane type, and there is no flag.
+
 ### Changed
+- **SIMD lane arguments are checked against the lane's exact type.**
+  `u32x4(…)` takes `u32`s; building one from an `i32` needs a cast. Bare
+  integer literals adopt the lane type, so `u32x4(1, 2, 3, 4)` is unchanged.
+  Unsigned loops also auto-vectorise now, which they never did.
+
 - **Mixing signed and unsigned in one operation is an error (E0037), not a
   silent conversion.** `a + b`, `a < b`, `a & b` where one side is signed and
   the other is not must say which reading is meant, with a cast on one side.

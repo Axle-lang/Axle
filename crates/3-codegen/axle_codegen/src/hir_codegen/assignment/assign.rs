@@ -140,12 +140,26 @@ fn apply_bit_op<'ctx, 'hir>(
     // (CONV-021/023) if the gate ever regressed.
     let l = expect_int(lhs)?;
     let r = expect_int(rhs)?;
+    // `x >>= n` must select the same instruction `x = x >> n` does, and that
+    // is the shifted value's signedness. `result_ty` is the target's type,
+    // which for a compound assignment *is* the left operand — the witness
+    // `HirBitBinary::signedness` carries on the stand-alone path. Both sides
+    // read it through `HirType::scalar_signedness`, the single producer, so
+    // the two paths cannot drift onto different opcodes.
+    let signed = result_ty.scalar_signedness().is_signed();
     let out: IntValue<'ctx> = match op {
         BitOp::And => cg.ir().and(l, r, labels::LL_AND)?,
         BitOp::Or => cg.ir().or(l, r, labels::LL_OR)?,
         BitOp::Xor => cg.ir().xor(l, r, labels::LL_XOR)?,
         BitOp::Shl => cg.ir().left_shift(l, r, labels::LL_SHL)?,
-        BitOp::Shr => cg.ir().right_shift(l, r, true, labels::LL_ASHR)?,
+        BitOp::Shr => {
+            let label = if signed {
+                labels::LL_ASHR
+            } else {
+                labels::LL_LSHR
+            };
+            cg.ir().right_shift(l, r, signed, label)?
+        }
         BitOp::Ushr => cg.ir().right_shift(l, r, false, labels::LL_LSHR)?,
     };
     Ok(out.into())
@@ -330,14 +344,20 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // SIMD compound (`v += w`, `v /= w`): route through the shared
-    // vector path so the lane-wise division guard and the stamped
-    // `signed` lane semantics apply exactly as for a stand-alone
+    // vector path so the lane-wise division guard and the lane's own
+    // signedness apply exactly as for a stand-alone
     // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar
     // `into_int_value()` / `into_float_value()` extractions below would
     // panic inside inkwell on a `VectorValue`, so this branch must come
     // first.
-    if let HirType::Vec { signed, .. } = result_ty {
-        return crate::hir_codegen::ops::arith_vector(cg, op, lhs, rhs, *signed);
+    if let HirType::Vec { elem, .. } = result_ty {
+        return crate::hir_codegen::ops::arith_vector(
+            cg,
+            op,
+            lhs,
+            rhs,
+            elem.scalar_signedness().is_signed(),
+        );
     }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;

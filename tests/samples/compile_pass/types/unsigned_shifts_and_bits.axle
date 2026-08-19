@@ -1,0 +1,55 @@
+// The instruction `>>` selects is the **type's** to choose, and this sample is
+// the end-to-end half of that claim.
+//
+// `HirBitBinary` carried no signedness at all: codegen read the *operator*, so
+// `Shr` meant `ashr` and `Ushr` meant `lshr`, whatever was being shifted.
+// `u32(4000000000) >> 1` therefore answered 4147483648 — well-formed IR
+// computing the wrong number, with nothing downstream to report it.
+//
+// Every value below is on the half of its range where the two readings
+// disagree; `argc()` is opaque at compile time, so nothing here folds and each
+// operation reaches codegen.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn main() : i32 {
+    let bump : u32 = (argc() as u32) - 1;
+
+    // `>>` on an unsigned value shifts in zeros. An `ashr` gives 4147483648.
+    let n : u32 = 4000000000 + bump;
+    if (n >> 1 != 2000000000) { return 1; }
+
+    // `>>>` asks for the logical shift outright, so it agrees here...
+    if (n >>> 1 != 2000000000) { return 2; }
+
+    // ...and on a *signed* negative value the two must differ, or `>>>` has
+    // stopped being the second spelling it exists to be.
+    let neg : i32 = (0 - 8) + (bump as i32);
+    if (neg >> 1 != (0 - 4)) { return 3; }
+    if (neg >>> 1 == (0 - 4)) { return 4; }
+
+    // 64-bit: `u64::MAX >> 32` is 4294967295. An `ashr` of all-ones is
+    // all-ones, so a wrong instruction answers u64::MAX and this catches it.
+    let top : u64 = 18446744073709551615;
+    let w : u64 = top - (bump as u64);
+    if (w >> 32 != 4294967295) { return 5; }
+
+    // The compound form must select the same instruction as the binary one —
+    // it is a second table in codegen, and it was wrong in the same way.
+    let c : u32 = 4000000000 + bump;
+    c >>= 1;
+    if (c != 2000000000) { return 6; }
+
+    // Width reconciliation on `&` is not cosmetic: sign-extending a `u32` with
+    // its top bit set into an `i64` sets all 32 high bits, and `&` keeps them.
+    let wide : u64 = 18446744073709551615 - (bump as u64);
+    let masked : u64 = (n as u64) & wide;
+    if (masked != 4000000000) { return 7; }
+
+    // `~` stays legal on unsigned, and is the useful one.
+    let zero : u64 = 0 + (bump as u64);
+    if (~zero != 18446744073709551615) { return 8; }
+
+    return 42;
+}

@@ -294,16 +294,17 @@ pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
         HirType::Vec {
             elem: ea,
             lanes: la,
-            signed: sa,
         },
         HirType::Vec {
             elem: eb,
             lanes: lb,
-            signed: sb,
         },
     ) = (a, b)
     {
-        if la == lb && ea == eb && sa == sb {
+        // The lane type carries signedness, so equality on it is the whole
+        // shape test — `u32x4` and `i32x4` differ here because `U32` and `I32`
+        // do, with no second field to compare and forget.
+        if la == lb && ea == eb {
             return Some(a.clone());
         }
         return None;

@@ -161,6 +161,7 @@ mod tests {
 
     fn bit_and(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         expr(HirExprKind::BitBinary(HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::And,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

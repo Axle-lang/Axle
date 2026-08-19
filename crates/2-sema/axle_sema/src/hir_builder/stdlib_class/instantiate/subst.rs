@@ -94,14 +94,9 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         }),
-        HirType::Vec {
-            elem,
-            lanes,
-            signed,
-        } => HirType::Vec {
+        HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(map_user_ids(elem, f)),
             lanes: *lanes,
-            signed: *signed,
         },
         // `ptr<Self>` — `Ptr(Some(User(template)))` must retarget just
         // like every other wrapper, or the cloned signature keeps naming
@@ -184,14 +179,9 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         }),
-        HirType::Vec {
-            elem,
-            lanes,
-            signed,
-        } => HirType::Vec {
+        HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(substitute(elem, args)),
             lanes: *lanes,
-            signed: *signed,
         },
         HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(substitute(inner, args)))),
         HirType::Ptr(None) => HirType::Ptr(None),

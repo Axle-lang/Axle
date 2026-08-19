@@ -71,6 +71,9 @@ pub(crate) fn check(
         span,
         ty,
         HirExprKind::BitBinary(HirBitBinary {
+            // Refreshed by `hir_analyses::scalar_signedness` after every
+            // transform; the default here is what an un-analysed tree means.
+            signedness: axle_hir::ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

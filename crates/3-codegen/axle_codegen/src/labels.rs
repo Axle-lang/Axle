@@ -879,8 +879,11 @@ pub const LL_ASHR: &str = "ashr";
 pub const LL_LSHR: &str = "lshr";
 pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
 pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
-pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";
-pub const LL_BITOP_RHS_SEXT: &str = "bitop.rhs.sext";
+/// The widening of a `& | ^` operand to the other's width. Named for what it
+/// does and not for the opcode, because the opcode is the operand type's to
+/// choose: `sext` on a signed operand, `zext` on an unsigned one.
+pub const LL_BITOP_LHS_WIDEN: &str = "bitop.lhs.widen";
+pub const LL_BITOP_RHS_WIDEN: &str = "bitop.rhs.widen";
 
 // ── Unary ────────────────────────────────────────────────────────────────────
 pub const LL_NEG: &str = "neg";

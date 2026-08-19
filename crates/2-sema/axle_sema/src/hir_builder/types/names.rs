@@ -12,7 +12,7 @@ use axle_hir::HirType;
 ///
 /// Recognised scalars: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`,
 /// `u64`, `f32`, `f64`. The `u*` lanes carry the same bit type as their
-/// signed counterpart with `signed = false`, selecting the unsigned
+/// unsigned lane type, selecting the unsigned
 /// LLVM op where it differs (`umax` / `udiv` / …). Total bit-width must
 /// be 64, 128, 256, or 512.
 pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
@@ -21,18 +21,19 @@ pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
     if lanes == 0 {
         return None;
     }
-    // `elem` is the bit type; `signed` records the source spelling.
-    let (elem, scalar_bits, signed) = match scalar_str {
-        "i8" => (HirType::I8, 8u32, true),
-        "i16" => (HirType::I16, 16, true),
-        "i32" => (HirType::I32, 32, true),
-        "i64" => (HirType::I64, 64, true),
-        "u8" => (HirType::I8, 8, false),
-        "u16" => (HirType::I16, 16, false),
-        "u32" => (HirType::I32, 32, false),
-        "u64" => (HirType::I64, 64, false),
-        "f32" => (HirType::F32, 32, true),
-        "f64" => (HirType::F64, 64, true),
+    // The lane spelling is the lane type — `u8x16` is sixteen `u8`s, not
+    // sixteen `i8`s under an unsigned flag.
+    let (elem, scalar_bits) = match scalar_str {
+        "i8" => (HirType::I8, 8u32),
+        "i16" => (HirType::I16, 16),
+        "i32" => (HirType::I32, 32),
+        "i64" => (HirType::I64, 64),
+        "u8" => (HirType::U8, 8),
+        "u16" => (HirType::U16, 16),
+        "u32" => (HirType::U32, 32),
+        "u64" => (HirType::U64, 64),
+        "f32" => (HirType::F32, 32),
+        "f64" => (HirType::F64, 64),
         _ => return None,
     };
     let total_bits = scalar_bits.checked_mul(lanes)?;
@@ -42,7 +43,6 @@ pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
     Some(HirType::Vec {
         elem: Box::new(elem),
         lanes,
-        signed,
     })
 }
 
@@ -72,16 +72,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_simd_vec_name_unsigned_is_unsigned_bit_type() {
-        // `u8x16` → 16 lanes of the 8-bit type, unsigned spelling.
+    fn test_parse_simd_vec_name_unsigned_lane_is_an_unsigned_type() {
+        // `u8x16` is sixteen `u8`s. It used to be sixteen `i8`s carrying an
+        // `unsigned` flag, which the sugar path spelled differently — the two
+        // produced unequal types that both rendered `u8x16`.
         let got = parse_simd_vec_name("u8x16").expect("u8x16 is a valid 128-bit vector");
         assert_eq!(
             got,
             HirType::Vec {
-                elem: Box::new(HirType::I8),
+                elem: Box::new(HirType::U8),
                 lanes: 16,
-                signed: false,
             }
+        );
+    }
+
+    /// The two spellings of the same vector must produce the *same* type.
+    /// `u8x16` reaches sema either as a name (here) or through the parser's
+    /// SIMD sugar, and the divergence between them was invisible: both render
+    /// `u8x16`, so the mismatch surfaced as `declared u8x16, initializer is
+    /// u8x16`.
+    #[test]
+    fn test_parse_simd_vec_name_agrees_with_the_shape_constructor() {
+        for (name, elem) in [
+            ("u8x16", axle_hir::VectorElem::U8),
+            ("i8x16", axle_hir::VectorElem::I8),
+            ("u32x4", axle_hir::VectorElem::U32),
+            ("i32x4", axle_hir::VectorElem::I32),
+            ("f64x2", axle_hir::VectorElem::F64),
+        ] {
+            let by_name = parse_simd_vec_name(name).expect("a valid 128-bit vector");
+            let lanes = 128 / elem.bits();
+            let by_shape = axle_hir::VectorShape::new(elem, lanes).vec();
+            assert_eq!(by_name, by_shape, "the two paths for `{name}` disagree");
+        }
+    }
+
+    /// And the unsigned vector must not equal its signed twin — the whole
+    /// point of the lane type carrying signedness.
+    #[test]
+    fn test_parse_simd_vec_name_unsigned_differs_from_its_signed_twin() {
+        assert_ne!(
+            parse_simd_vec_name("u8x16"),
+            parse_simd_vec_name("i8x16"),
+            "`u8x16` and `i8x16` are different types"
+        );
+        assert_ne!(
+            parse_simd_vec_name("u32x4"),
+            parse_simd_vec_name("i32x4"),
+            "`u32x4` and `i32x4` are different types"
         );
     }
 
@@ -93,7 +131,6 @@ mod tests {
             HirType::Vec {
                 elem: Box::new(HirType::I32),
                 lanes: 4,
-                signed: true,
             }
         );
     }

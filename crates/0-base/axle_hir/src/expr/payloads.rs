@@ -198,6 +198,22 @@ pub struct HirBitBinary {
     pub op: BitOp,
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Signedness of the shifted / masked value, stamped by sema's
+    /// `hir_analyses::scalar_signedness` from the **left** operand's type and
+    /// read by codegen's `ops::bit` to pick `ashr` vs `lshr` on `>>` and
+    /// `sext` vs `zext` when reconciling the widths of `& | ^`.
+    ///
+    /// The left operand rather than a promoted join, because a shift does not
+    /// promote: `u32 << i64_count` is a `u32`. For `& | ^` the two operands
+    /// already agree — a disagreement is E0037 — so the left one answers for
+    /// both.
+    ///
+    /// Without it `>>` picked its instruction from the *operator*: `Shr` meant
+    /// `ashr` and `Ushr` meant `lshr`, so `u32(4000000000) >> 1` answered
+    /// 4147483648. `#[serde(default)]` keeps a pre-field `stdlib_meta.bin`
+    /// deserialisable, and `Signed` is what every such blob meant.
+    #[serde(default)]
+    pub signedness: signedness::ScalarSignedness,
 }
 
 /// Range expression payload — `lo..hi` or `lo..=hi`.

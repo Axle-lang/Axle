@@ -101,26 +101,7 @@ fn pretty_with(
             let params: Vec<String> = sig.params.iter().map(&rec).collect();
             format!("fn({}) : {}", params.join(", "), rec(&sig.return_type))
         }
-        HirType::Vec {
-            elem,
-            lanes,
-            signed,
-        } => {
-            // Unsigned lanes have no scalar spelling — print the `u<bits>`
-            // surface name (`u8x16`), not the bit type's `i8`.
-            let lane: String = if *signed {
-                rec(elem)
-            } else {
-                match **elem {
-                    HirType::I8 => "u8".into(),
-                    HirType::I16 => "u16".into(),
-                    HirType::I32 => "u32".into(),
-                    HirType::I64 => "u64".into(),
-                    _ => rec(elem),
-                }
-            };
-            format!("{}x{}", lane, lanes)
-        }
+        HirType::Vec { elem, lanes } => format!("{}x{}", rec(elem), lanes),
         HirType::Ptr(None) => "ptr".into(),
         HirType::Ptr(Some(inner)) => format!("ptr<{}>", rec(inner)),
         HirType::TypeParam(idx) => render_param(*idx),
@@ -206,9 +187,8 @@ mod tests {
         // An unsigned-lane vector spells its element `u<bits>`, not the
         // backing `i<bits>`.
         let ty = HirType::Vec {
-            elem: Box::new(HirType::I8),
+            elem: Box::new(HirType::U8),
             lanes: 16,
-            signed: false,
         };
         assert_eq!(pretty_type(&[], &ty), "u8x16");
     }
@@ -218,7 +198,6 @@ mod tests {
         let ty = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         };
         assert_eq!(pretty_type(&[], &ty), "i32x4");
     }
@@ -270,7 +249,6 @@ mod tests {
         let ty = HirType::Vec {
             elem: Box::new(HirType::TypeParam(0)),
             lanes: 4,
-            signed: true,
         };
         assert_eq!(pretty_type_named(&[], &ty, &names), "Tx4");
     }

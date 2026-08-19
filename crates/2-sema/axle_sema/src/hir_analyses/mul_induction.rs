@@ -320,6 +320,7 @@ mod tests {
 
     fn shl(lhs: HirExpr, shift: i128) -> HirExpr {
         expr(HirExprKind::BitBinary(HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::Shl,
             lhs: Box::new(lhs),
             rhs: Box::new(lit(shift)),

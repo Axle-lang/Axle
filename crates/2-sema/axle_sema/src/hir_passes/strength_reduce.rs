@@ -182,6 +182,7 @@ impl StrengthReducer<'_> {
         } else {
             let shift_lit = self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(shift));
             let bit = HirBitBinary {
+                signedness: ty.scalar_signedness(),
                 op: BitOp::Shl,
                 lhs: var_side,
                 rhs: Box::new(shift_lit),
@@ -231,6 +232,7 @@ impl StrengthReducer<'_> {
         }
         let var_side = ab.lhs.clone();
         let ty = expr.ty.clone();
+        let signedness = ty.scalar_signedness();
         let span = Span::Inherited {
             from: expr.span.primary(),
             reason: SyntheticReason::StrengthReduce,
@@ -241,6 +243,7 @@ impl StrengthReducer<'_> {
                 let shift = value.trailing_zeros() as i128;
                 let shift_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(shift));
                 HirBitBinary {
+                    signedness,
                     op: BitOp::Ushr,
                     lhs: var_side,
                     rhs: Box::new(shift_lit),
@@ -251,6 +254,7 @@ impl StrengthReducer<'_> {
                 let mask = (value - 1) as i128;
                 let mask_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(mask));
                 HirBitBinary {
+                    signedness,
                     op: BitOp::And,
                     lhs: var_side,
                     rhs: Box::new(mask_lit),

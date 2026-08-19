@@ -169,9 +169,9 @@ fn field_rank(program: &HirProgram, host: TypeId, index: u32, ty: &HirType) -> u
 /// only be a missed byte.
 fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
     match ty {
-        HirType::I8 | HirType::Bool => 1,
-        HirType::I16 => 2,
-        HirType::I32 | HirType::F32 | HirType::Char => 4,
+        HirType::I8 | HirType::U8 | HirType::Bool => 1,
+        HirType::I16 | HirType::U16 => 2,
+        HirType::I32 | HirType::U32 | HirType::F32 | HirType::Char => 4,
         // A statically-sized inline array is aligned to its element, not to a
         // pointer: `i8[16]` is a 16-byte field wanting 1-byte alignment, and
         // ranking it 8 would push a genuinely 8-aligned neighbour behind it.
@@ -364,20 +364,17 @@ mod tests {
         let v8xf32 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
-            signed: true,
         };
         assert_eq!(rank(&v8xf32), 32, "<8 x float> is 32-byte aligned");
         let v4xi32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         };
         assert_eq!(rank(&v4xi32), 16);
         // A lane count that is not a power of two still rounds up to one.
         let v3xi32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 3,
-            signed: true,
         };
         assert_eq!(rank(&v3xi32), 16);
     }
@@ -389,7 +386,6 @@ mod tests {
         let huge = HirType::Vec {
             elem: Box::new(HirType::I64),
             lanes: 1024,
-            signed: true,
         };
         assert_eq!(rank(&huge), MAX_VECTOR_RANK);
     }

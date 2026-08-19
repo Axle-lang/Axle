@@ -22,9 +22,16 @@ and returns: implicit numeric widening never crosses signedness, not even
 `u32 → i64`. Shift counts are exempt (`x << n` types as `x`), and mixing an
 integer with a float is unchanged (`u32 + f64` is `f64`).
 
+`>>` follows the type: it keeps the sign on a signed value and shifts in zeros
+on an unsigned one. `>>>` is the logical shift whatever the operand, which is
+what the second spelling is for. `-x` on an unsigned type is
+[E0038](../errors/codes/types-and-members.md) — use `~x`, or `0 - x`.
+
 There is no literal suffix. A literal takes the type of what it is written
 against, so `n != 4000000000` compares two `u32`s and `let x : u8 = 300;` is
-rejected for being outside `[0, 255]`.
+rejected for being outside `[0, 255]`. With no context at all, a literal picks
+the narrowest of `i32`, `i64`, `u64` that holds it — `u64` is on that ladder
+because it is the only type that holds `[i64::MAX + 1, u64::MAX]`.
 
 A primitive is non-null *by itself*; nullability is opt-in through the
 distinct union type `T | null` (see below), which works over every

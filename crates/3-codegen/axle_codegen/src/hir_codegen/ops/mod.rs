@@ -34,7 +34,7 @@ use crate::error::CodegenError;
 use crate::labels;
 use axle_codegen_kernel::FnBuilder;
 use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
+use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
@@ -65,30 +65,43 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     op: BitOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_int(lhs)?;
     let r = cg.lower_int(rhs)?;
+    let signed = signedness.is_signed();
     Ok(match op {
         BitOp::And => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
             cg.ir().and(l, r, labels::LL_AND)?.into()
         }
         BitOp::Or => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
             cg.ir().or(l, r, labels::LL_OR)?.into()
         }
         BitOp::Xor => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
             cg.ir().xor(l, r, labels::LL_XOR)?.into()
         }
         BitOp::Shl => {
             let r = match_shift_width(cg.ir(), l, r)?;
             cg.ir().left_shift(l, r, labels::LL_SHL)?.into()
         }
+        // `>>` is the operator whose instruction the *type* decides: it means
+        // "keep the sign" on a signed value and "shift in zeros" on an
+        // unsigned one. Reading it off the operator instead answered
+        // `u32(4000000000) >> 1` with 4147483648.
         BitOp::Shr => {
             let r = match_shift_width(cg.ir(), l, r)?;
-            cg.ir().right_shift(l, r, true, labels::LL_ASHR)?.into()
+            let label = if signed {
+                labels::LL_ASHR
+            } else {
+                labels::LL_LSHR
+            };
+            cg.ir().right_shift(l, r, signed, label)?.into()
         }
+        // `>>>` is the spelling that asks for the logical shift outright, so
+        // it is logical on both signednesses — that is what it is for.
         BitOp::Ushr => {
             let r = match_shift_width(cg.ir(), l, r)?;
             cg.ir().right_shift(l, r, false, labels::LL_LSHR)?.into()
@@ -96,17 +109,19 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     })
 }
 
-/// Sign-extend the narrower operand to the wider type so LLVM's
-/// `and` / `or` / `xor` see same-typed operands. Bitwise semantics
-/// over a sign-extended value match the source language (every
-/// representable bit pattern is preserved on widening), so `sext`
-/// is the correct widening op even for unsigned-looking literals
-/// like `0xff` — the constant fits in `i32`, and `sext i32 0xff to
-/// i64` yields `0x00000000_000000ff`.
+/// Widen the narrower operand to the wider type so LLVM's `and` / `or` /
+/// `xor` see same-typed operands, extending the way `signed` says.
+///
+/// The extension is not cosmetic on a bitwise op — it decides the high bits
+/// the result carries. On a signed operand `sext` is what preserves the value
+/// (`sext i32 -1 to i64` is `-1`, and `-1 & x` must stay a full mask); on an
+/// unsigned one `zext` is (`u32(0x80000000)` sign-extended would set all 32
+/// high bits of the `i64` and `& ` would keep them).
 fn reconcile_bitop_widths<'ctx>(
     fb: FnBuilder<'ctx, '_>,
     l: inkwell::values::IntValue<'ctx>,
     r: inkwell::values::IntValue<'ctx>,
+    signed: bool,
 ) -> Result<
     (
         inkwell::values::IntValue<'ctx>,
@@ -119,12 +134,20 @@ fn reconcile_bitop_widths<'ctx>(
     if lhs_bits == rhs_bits {
         return Ok((l, r));
     }
-    if lhs_bits < rhs_bits {
-        let l_ext = fb.int_s_extend(l, r.get_type(), labels::LL_BITOP_LHS_SEXT)?;
-        Ok((l_ext, r))
+    let (narrow, wide_ty, label) = if lhs_bits < rhs_bits {
+        (l, r.get_type(), labels::LL_BITOP_LHS_WIDEN)
     } else {
-        let r_ext = fb.int_s_extend(r, l.get_type(), labels::LL_BITOP_RHS_SEXT)?;
-        Ok((l, r_ext))
+        (r, l.get_type(), labels::LL_BITOP_RHS_WIDEN)
+    };
+    let ext = if signed {
+        fb.int_s_extend(narrow, wide_ty, label)?
+    } else {
+        fb.int_z_extend(narrow, wide_ty, label)?
+    };
+    if lhs_bits < rhs_bits {
+        Ok((ext, r))
+    } else {
+        Ok((l, ext))
     }
 }
 

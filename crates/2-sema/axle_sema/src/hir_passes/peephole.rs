@@ -690,6 +690,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::BitBinary(HirBitBinary {
+                signedness: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

@@ -12,12 +12,21 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 /// Lower an integer literal, honouring an optional target type.
 ///
 /// Selection rule:
-/// 1. If `target` is a sized integer type (I8 / I16 / I32 / I64),
-///    use it. Truncation checks remain assignability's job.
-/// 2. Else, if the value exceeds the i32 range, fall back to I64 —
-///    otherwise a literal like `600851475143` would be typed `I32`
-///    and silently wrap before being widened at codegen time.
+/// 1. If `target` is an integer type, use it. Truncation checks remain
+///    assignability's job.
+/// 2. Else the value picks the narrowest type on the default ladder that
+///    holds it: `i32`, then `i64`, then `u64`. A literal like
+///    `600851475143` typed `i32` would silently wrap before being widened
+///    at codegen time.
 /// 3. Else I32 (the default for code that never crosses 2^31).
+///
+/// `u64` is on that ladder because it is the only type that holds
+/// `[i64::MAX + 1, u64::MAX]`, and a literal there has to be *some* type
+/// before any operator can look at it. Without it, `18000000000000000000 - x`
+/// is rejected for overflowing `i64` — a value the program never asked to be
+/// an `i64`. It changes no existing diagnostic: a declared slot supplies a
+/// target, so `let x : i64 = 18446744073709551615;` still takes rule 1 and
+/// still reports the out-of-range against `i64`.
 pub(crate) fn int_literal_with_target(
     ctx: &mut LowerCtx,
     value: i128,
@@ -26,6 +35,7 @@ pub(crate) fn int_literal_with_target(
 ) -> HirExpr {
     let ty = match target {
         Some(t) if t.is_integer() => t.clone(),
+        _ if value > i64::MAX as i128 && value <= u64::MAX as i128 => HirType::U64,
         _ if value > i32::MAX as i128 || value < i32::MIN as i128 => HirType::I64,
         _ => HirType::I32,
     };

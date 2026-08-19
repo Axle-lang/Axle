@@ -591,6 +591,7 @@ mod tests {
         let mut env = Env::new();
         env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
         let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::And,
             lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
             rhs: Box::new(int_lit(1023)),

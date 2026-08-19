@@ -34,6 +34,115 @@ pub(crate) fn int_type_range(ty: &HirType) -> Option<Interval> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirType;
+
+    /// Every unsigned window starts at zero and ends one below its power of
+    /// two. `u64`'s top is `2^64 - 1`, which the domain holds because the
+    /// domain is `i128` — no second, unsigned interval type is needed, and
+    /// that is what makes the rest of this file one line.
+    #[test]
+    fn test_int_type_range_unsigned_windows_start_at_zero() {
+        assert_eq!(int_type_range(&HirType::U8), Some(Interval::range(0, 255)));
+        assert_eq!(
+            int_type_range(&HirType::U16),
+            Some(Interval::range(0, 65_535))
+        );
+        assert_eq!(
+            int_type_range(&HirType::U32),
+            Some(Interval::range(0, 4_294_967_295))
+        );
+        assert_eq!(
+            int_type_range(&HirType::U64),
+            Some(Interval::range(0, 18_446_744_073_709_551_615))
+        );
+    }
+
+    /// An unsigned window and its signed twin share a width and share nothing
+    /// else: `u8` cannot hold -1 and `i8` cannot hold 200. A range analysis
+    /// that answered the signed window for a `u8` would prove `x >= -128`,
+    /// which is true but useless, and miss `x >= 0`, which is the fact that
+    /// elides a bounds check.
+    #[test]
+    fn test_int_type_range_unsigned_is_not_its_signed_twin() {
+        for (signed, unsigned) in [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ] {
+            assert_ne!(int_type_range(&signed), int_type_range(&unsigned));
+        }
+    }
+
+    /// **Unsigned subtraction needs no new rule, and this is why.**
+    ///
+    /// `a - b` on `u32` with `a < b` wraps upward, so the arithmetic interval
+    /// `[lo_a - hi_b, hi_a - lo_b]` is *not* a bound on the register. Nothing
+    /// special handles that: `fit_or_top` already crushes to ⊤ any interval
+    /// that does not fit wholly inside the type's window, and `[-10, 10]` does
+    /// not fit `[0, 4294967295]`.
+    ///
+    /// It is the same rule that already protects `i32` from its own wrap. A
+    /// future reader "optimising" this by keeping the arithmetic interval on
+    /// the grounds that unsigned values are non-negative would hand the
+    /// bounds-check elider a lower bound of -10 on a value that is 4294967286.
+    #[test]
+    fn test_fit_or_top_unsigned_subtraction_that_could_wrap_is_top() {
+        let u32_window = int_type_range(&HirType::U32);
+        let could_wrap = Interval::range(-10, 10);
+        assert_eq!(fit_or_top(could_wrap, u32_window), Interval::top());
+
+        // And the same computation that cannot wrap keeps its bound.
+        let cannot_wrap = Interval::range(0, 10);
+        assert_eq!(fit_or_top(cannot_wrap, u32_window), cannot_wrap);
+    }
+
+    /// One past each unsigned window's top is ⊤ — the boundary the wrap
+    /// happens at, checked on the exact value rather than a comfortable
+    /// distance from it.
+    #[test]
+    fn test_fit_or_top_one_past_an_unsigned_type_max_is_top() {
+        for (ty, max) in [
+            (HirType::U8, 255i128),
+            (HirType::U16, 65_535),
+            (HirType::U32, 4_294_967_295),
+            (HirType::U64, 18_446_744_073_709_551_615),
+        ] {
+            let window = int_type_range(&ty);
+            assert_eq!(
+                fit_or_top(Interval::range(0, max), window),
+                Interval::range(0, max),
+                "{ty:?}: its own maximum must fit"
+            );
+            assert_eq!(
+                fit_or_top(Interval::range(0, max + 1), window),
+                Interval::top(),
+                "{ty:?}: one past the maximum wraps, so it is unknown"
+            );
+        }
+    }
+
+    /// And one *below* zero, which is the boundary the signed types do not
+    /// have. `-1` in a `u8` is 255, so an interval reaching -1 says nothing.
+    #[test]
+    fn test_fit_or_top_one_below_zero_is_top_for_an_unsigned_type() {
+        let window = int_type_range(&HirType::U8);
+        assert_eq!(
+            fit_or_top(Interval::range(0, 10), window),
+            Interval::range(0, 10)
+        );
+        assert_eq!(fit_or_top(Interval::range(-1, 10), window), Interval::top());
+    }
+
+    /// `Bool` and `Char` are not arithmetic types, so they have no window and
+    /// every caller stays at ⊤. Admitting them would hand the interval domain
+    /// a width to do arithmetic on that the language does not offer.
+    #[test]
+    fn test_int_type_range_bool_and_char_have_no_window() {
+        assert_eq!(int_type_range(&HirType::Bool), None);
+        assert_eq!(int_type_range(&HirType::Char), None);
+        assert_eq!(fit_or_top(Interval::range(0, 1), None), Interval::top());
+    }
     use super::*;
     use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 

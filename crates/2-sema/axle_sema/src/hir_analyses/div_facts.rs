@@ -195,16 +195,24 @@ mod tests {
         }
     }
 
+    /// An unsigned `/` needs the zero guard and not the `INT_MIN / -1` one,
+    /// and that shape is decided by `HirArithBinary::signedness` at the emit
+    /// site — not by a `DivGuard` variant.
+    ///
+    /// There used to be one (`UnsignedZeroGuardOnly`), with tests and a fuse
+    /// rule and no pass that ever wrote it. Two encodings of one fact is the
+    /// drift channel this whole area exists to close: a node could carry
+    /// `Checked` with an unsigned `signedness`, and the two would say different
+    /// things about the same division. This test pins the surviving rule.
     #[test]
-    fn test_fuse_leaves_an_unsigned_operation_alone() {
-        // An unsigned `udiv` has no `INT_MIN / -1` fault to discharge and no
-        // signed magic sequence to hoist; claiming either would be a plan
-        // codegen cannot honour.
-        for half in [GuardHalf::ProvenPositive, GuardHalf::LoopInvariant] {
-            assert_eq!(
-                half.fuse(DivGuard::UnsignedZeroGuardOnly),
-                DivGuard::UnsignedZeroGuardOnly
-            );
-        }
+    fn test_unsigned_division_takes_its_guard_shape_from_the_signedness_stamp() {
+        use axle_hir::ScalarSignedness;
+        // The plan is over the *guard proof*, which is signedness-blind: a
+        // divisor proven `>= 1` discharges the zero clause either way.
+        assert!(DivGuard::Checked.needs_zero_guard());
+        assert!(!DivGuard::ProvenPositiveDivisor.needs_zero_guard());
+        // And the *shape* of what a `Checked` node emits comes from the stamp.
+        assert!(!ScalarSignedness::Unsigned.is_signed());
+        assert!(ScalarSignedness::Signed.is_signed());
     }
 }
