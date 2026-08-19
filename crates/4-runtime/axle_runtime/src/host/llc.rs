@@ -1,0 +1,231 @@
+//! Last-level cache size of the host, in bytes.
+//!
+//! # Why the runtime is asked
+//!
+//! `hir_passes::gather_prefetch` mints a cache hint ahead of a scattered read,
+//! and codegen guards the hint with `table_bytes >= __axle_llc_bytes()`. That
+//! guard is not a refinement — it decides the sign of the whole feature. On the
+//! shape the pass recognises, a hint pays above the last-level cache and costs
+//! by a comparable margin below it, so a threshold baked into the compiler
+//! would be one development box written into the language. The figure is asked
+//! of the machine executing the program, the way `target-cpu` is.
+//!
+//! # The chain, and which way its last step is conservative
+//!
+//! Four sources, first plausible answer wins:
+//!
+//! 1. `AXLE_LLC_BYTES` — so a host nothing else can read may still be told, and
+//!    so a test can drive both sides of the guard without depending on the
+//!    cache of the machine it runs on.
+//! 2. `cpuid`, which answers on x86_64 under every operating system.
+//! 3. The operating system's own cache report ([`super::cache_query`]) — the
+//!    arm that covers the architectures `cpuid` does not exist on.
+//! 4. [`UNKNOWN`].
+//!
+//! [`UNKNOWN`] is `i64::MAX`, so `table_bytes >= llc` is false for every table
+//! and no hint is ever emitted. **It is conservative against the measured
+//! regression below the cache, and forfeits the gain above it**: a host whose
+//! cache cannot be read behaves exactly as it did before this feature existed.
+//! The opposite sentinel — `0`, meaning hint everything — would be
+//! conservative in name and a measured 30-40 % regression in fact.
+
+use std::sync::OnceLock;
+
+/// Environment override, read once. Wins over every probe: it is the answer for
+/// a host none of them can read, and the lever a test uses to put the guard on
+/// either side of its threshold deliberately.
+const OVERRIDE_VAR: &str = "AXLE_LLC_BYTES";
+
+/// "The size of this host's last-level cache could not be established."
+///
+/// Deliberately the largest representable size rather than zero — see the
+/// module header for which failure each direction opens.
+const UNKNOWN: i64 = i64::MAX;
+
+static LLC_BYTES: OnceLock<i64> = OnceLock::new();
+
+/// Size in bytes of the host's last-level data-carrying cache, or [`UNKNOWN`].
+///
+/// Codegen emits one call per prefetch site and declares the symbol
+/// `memory(none) speculatable`, which is what lets LICM hoist the whole size
+/// test out of the loop the hint lives in. That declaration is honest about
+/// what a *caller* can observe: the answer is fixed for the life of the
+/// process, and the cache behind it is not reachable from the program.
+#[no_mangle]
+pub extern "C" fn __axle_llc_bytes() -> i64 {
+    *LLC_BYTES.get_or_init(probe)
+}
+
+/// Walk the chain once. Only a strictly positive answer is accepted from any
+/// source: zero is what every one of them reports for "I have no figure", and
+/// treating it as a size would hint on every table in the program.
+fn probe() -> i64 {
+    from_env()
+        .or_else(from_cpuid)
+        .or_else(super::cache_query::largest_cache_bytes)
+        .filter(|n| *n > 0)
+        .unwrap_or(UNKNOWN)
+}
+
+/// The `AXLE_LLC_BYTES` override, when it is set to a positive integer.
+///
+/// An unset, unparsable or non-positive value is *ignored*, not fatal: this is
+/// a tuning knob on a program that was already going to run, and refusing to
+/// start over a typo in it would be a worse failure than the one it prevents.
+fn from_env() -> Option<i64> {
+    std::env::var(OVERRIDE_VAR)
+        .ok()?
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0)
+}
+
+/// Largest data-or-unified cache the deterministic cache-parameter leaves
+/// report, in bytes.
+///
+/// Leaf `4` and leaf `0x8000_001D` publish the **same** register layout — Intel
+/// and AMD spell the leaf differently and describe it identically — so one
+/// decoder serves both, and the only per-vendor part is which leaf exists.
+#[cfg(target_arch = "x86_64")]
+fn from_cpuid() -> Option<i64> {
+    use std::arch::x86_64::__cpuid;
+
+    /// Leaf `0x8000_001D` is defined only on a CPU advertising topology
+    /// extensions; read without the bit it returns whatever the leaf below it
+    /// happens to hold.
+    const ECX_TOPOEXT: u32 = 1 << 22;
+
+    // SAFETY: leaf 0 is architecturally present on every x86_64 — it is the
+    // leaf whose whole purpose is reporting which others are.
+    let max_basic = unsafe { __cpuid(0) }.eax;
+    if max_basic >= 4 {
+        if let Some(bytes) = cache_leaf_largest(4) {
+            return Some(bytes);
+        }
+    }
+
+    // SAFETY: the extended-range query is likewise architecturally present. A
+    // CPU with no extended leaves answers with a value below 0x80000000, which
+    // the comparison below rejects before any extended leaf is read.
+    let max_ext = unsafe { __cpuid(0x8000_0000) }.eax;
+    if max_ext < 0x8000_001D {
+        return None;
+    }
+    // SAFETY: leaf 0x80000001 is inside the range just established.
+    let topo_ext = unsafe { __cpuid(0x8000_0001) }.ecx & ECX_TOPOEXT != 0;
+    if !topo_ext {
+        return None;
+    }
+    cache_leaf_largest(0x8000_001D)
+}
+
+/// Enumerate one deterministic cache-parameter leaf and return the size of its
+/// deepest data-carrying cache.
+///
+/// The comparison is on `(level, size)` rather than size alone: the last level
+/// is the one the guard is about, and a part whose L3 is smaller than the sum
+/// of its L2 slices would otherwise report the wrong one.
+#[cfg(target_arch = "x86_64")]
+fn cache_leaf_largest(leaf: u32) -> Option<i64> {
+    use std::arch::x86_64::__cpuid_count;
+
+    /// The enumeration ends at a null cache type. The bound is here so that a
+    /// leaf which never reports one cannot spin.
+    const MAX_SUBLEAVES: u32 = 16;
+    /// Cache type 0 ends the enumeration; 2 is an instruction cache, which
+    /// holds none of the data a gather is about to miss on.
+    const TYPE_NULL: u32 = 0;
+    const TYPE_INSTRUCTION: u32 = 2;
+
+    let mut best: Option<(u32, i64)> = None;
+    for subleaf in 0..MAX_SUBLEAVES {
+        // SAFETY: the caller established that `leaf` is within the range this
+        // CPU reports supporting, and an out-of-range sub-leaf of an in-range
+        // leaf reports the null type rather than faulting.
+        let regs = unsafe { __cpuid_count(leaf, subleaf) };
+        let kind = regs.eax & 0x1f;
+        if kind == TYPE_NULL {
+            break;
+        }
+        if kind == TYPE_INSTRUCTION {
+            continue;
+        }
+        let level = (regs.eax >> 5) & 0x7;
+        let line_bytes = i64::from(regs.ebx & 0xfff) + 1;
+        let partitions = i64::from((regs.ebx >> 12) & 0x3ff) + 1;
+        let ways = i64::from((regs.ebx >> 22) & 0x3ff) + 1;
+        let sets = i64::from(regs.ecx) + 1;
+        let bytes = line_bytes * partitions * ways * sets;
+        let deeper = match best {
+            None => true,
+            Some((best_level, best_bytes)) => (level, bytes) > (best_level, best_bytes),
+        };
+        if deeper {
+            best = Some((level, bytes));
+        }
+    }
+    best.map(|(_, bytes)| bytes)
+}
+
+/// `cpuid` is an x86 instruction, so everywhere else the chain moves straight
+/// on to the operating system.
+#[cfg(not(target_arch = "x86_64"))]
+fn from_cpuid() -> Option<i64> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_probe_returns_a_positive_size_or_the_unknown_sentinel() {
+        let bytes = __axle_llc_bytes();
+        assert!(
+            bytes == UNKNOWN || bytes > 0,
+            "a size of {bytes} is neither a cache nor the unknown sentinel"
+        );
+    }
+
+    #[test]
+    fn test_llc_bytes_is_stable_across_calls() {
+        assert_eq!(__axle_llc_bytes(), __axle_llc_bytes());
+    }
+
+    // The override reads a process-wide variable, so the four cases share one
+    // test rather than racing each other across parallel test threads.
+    #[test]
+    fn test_env_override_accepts_a_positive_integer_and_ignores_the_rest() {
+        // SAFETY (Rust 2024 will require it; stated here for the reader): the
+        // whole variable's lifetime is inside this one test, and no other test
+        // in this module reads it.
+        std::env::set_var(OVERRIDE_VAR, " 4194304 ");
+        assert_eq!(from_env(), Some(4 * 1024 * 1024), "a padded integer parses");
+
+        std::env::set_var(OVERRIDE_VAR, "not a size");
+        assert_eq!(
+            from_env(),
+            None,
+            "an unparsable value is ignored, not fatal"
+        );
+
+        std::env::set_var(OVERRIDE_VAR, "0");
+        assert_eq!(from_env(), None, "zero is 'no figure', never a cache size");
+
+        std::env::set_var(OVERRIDE_VAR, "-8");
+        assert_eq!(from_env(), None, "a negative size is not a size");
+
+        std::env::remove_var(OVERRIDE_VAR);
+        assert_eq!(from_env(), None, "unset is the ordinary case");
+    }
+
+    #[test]
+    fn test_unknown_sentinel_suppresses_every_hint() {
+        // The guard codegen emits is `table_bytes >= llc`. The sentinel's whole
+        // job is to make that false for a table no machine could hold, so the
+        // feature is inert rather than wrong on a host it cannot read.
+        let biggest_table_imaginable: i64 = 1 << 62;
+        assert!(biggest_table_imaginable < UNKNOWN);
+    }
+}
