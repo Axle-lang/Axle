@@ -675,6 +675,8 @@ pub fn ll_tbaa_struct_node(id: u32) -> String {
 /// `@llvm.assume(i1)` — static-fact optimisation hint.
 pub const LL_INTR_ASSUME: &str = "llvm.assume";
 /// `@llvm.lifetime.start.p0` — stack-slot live-range start marker.
+/// Cache hint for a gather the hardware cannot predict.
+pub const LL_INTR_PREFETCH: &str = "llvm.prefetch.p0";
 pub const LL_INTR_LIFETIME_START: &str = "llvm.lifetime.start.p0";
 /// `@llvm.lifetime.end.p0` — stack-slot live-range end marker.
 pub const LL_INTR_LIFETIME_END: &str = "llvm.lifetime.end.p0";

@@ -34,9 +34,6 @@ use inkwell::values::{FunctionValue, PointerValue};
 
 use super::{FnBuilder, IrError, IrResult};
 
-/// The canonical LLVM symbol, for the declaration registry.
-pub const LLVM_PREFETCH: &str = "llvm.prefetch.p0";
-
 /// Whether the prefetched line is going to be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefetchRw {

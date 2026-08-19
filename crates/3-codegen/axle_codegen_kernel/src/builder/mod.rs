@@ -163,7 +163,7 @@ pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
 pub use gep::ElemGep;
 pub use phi_seal::PhiSeal;
-pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec, LLVM_PREFETCH};
+pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.

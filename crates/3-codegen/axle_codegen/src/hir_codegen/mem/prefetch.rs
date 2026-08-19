@@ -20,7 +20,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{get_or_declare_fn, PrefetchLocality, PrefetchSpec, LLVM_PREFETCH};
+use axle_codegen_kernel::{get_or_declare_fn, PrefetchLocality, PrefetchSpec};
 use axle_hir::{HirExpr, HirExprKind};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -52,7 +52,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // asking for a place in every level would evict the lines that *are* reused.
     let spec = PrefetchSpec::read_data(PrefetchLocality::Low);
     let fty = cg.ir().prefetch_intrinsic_type();
-    let intrinsic = get_or_declare_fn(&cg.mcg.module, LLVM_PREFETCH, fty)?;
+    let intrinsic = get_or_declare_fn(&cg.mcg.module, crate::labels::LL_INTR_PREFETCH, fty)?;
     cg.ir().prefetch(intrinsic, addr, spec)?;
 
     Ok(cg.unit_placeholder())
