@@ -34,11 +34,12 @@ pub(crate) fn ordering(
 fn build(
     ctx: &mut LowerCtx,
     op: CmpOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
+    mut lhs: HirExpr,
+    mut rhs: HirExpr,
     span: Span,
     require_ordered: bool,
 ) -> HirExpr {
+    super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
     // Equality works on any two compatible types; ordering requires
     // both sides to be numeric. User↔User is accepted as "trust
     // sema", Unit is already-errored.
@@ -62,6 +63,16 @@ fn build(
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
+    }
+    // A signed/unsigned pair is refused before the join: the comparison is
+    // exactly where picking a side silently decides the answer (`-1 < 1u` is
+    // false in C for this reason). The node still types `Bool`, so nothing
+    // downstream cascades on it.
+    if matches!(
+        crate::assignability::join_numeric(&lhs.ty, &rhs.ty),
+        crate::assignability::NumericJoin::SignednessMismatch
+    ) {
+        super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
     }
     // Common operand type — `promote_numeric` for the numeric case
     // (the wider type, so `i32 == f64` unifies to `F64` and both

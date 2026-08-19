@@ -10,6 +10,53 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+Axle gets unsigned integers — `u8`, `u16`, `u32`, `u64` — and refuses the one
+thing that makes them dangerous in C: mixing them with signed integers without
+saying so.
+
+### Breaking
+- **`u8`, `u16`, `u32` and `u64` are now reserved words.** A variable,
+  parameter, field, or function named `u8` / `u16` / `u32` / `u64` no longer
+  compiles; rename it. Identifiers that merely *start* with one of them
+  (`u32_count`, `u8buf`) are unaffected, and so is the SIMD spelling `u8x16`.
+
+### Added
+- **The four unsigned integer types.** `let n : u32 = 4000000000;` holds a value
+  no `i32` can, and every operation on it selects the unsigned instruction —
+  division, remainder, comparison, right shift, widening, and conversion to
+  float. `u64` prints its full range, so `18446744073709551615` reads as itself
+  rather than as `-1`.
+
+  There is no literal suffix. A literal takes the type of what it is written
+  against: `n != 4000000000` compares two `u32`s, and `let x : u8 = 300;` is
+  rejected because 300 is not a `u8` — with the type named in the message.
+
+- **Casts between any two integer types.** `x as u32`, `x as i64`, `x as u8` and
+  every other pair, including same-width pairs that change only the reading of
+  the bits (`-1 as u32` is `4294967295`). Unsigned values convert to float
+  correctly too: `u64::MAX as f64` is about `1.8e19`, not `-1.0`.
+
+### Changed
+- **Mixing signed and unsigned in one operation is an error (E0037), not a
+  silent conversion.** `a + b`, `a < b`, `a & b` where one side is signed and
+  the other is not must say which reading is meant, with a cast on one side.
+
+  This is the one rule that keeps the types worth having. The same 32 bits are
+  `-1` read signed and `4294967295` read unsigned, and the two disagree about
+  whether `-1 < 1u` — C answers *false* there. Rather than pick a side, Axle
+  asks. Shifts are exempt (`x << n` does not join its operands), and mixing an
+  integer with a float is unchanged (`u32 + f64` is `f64`).
+
+- **Unary `-` on an unsigned type is an error (E0038).** It is well-defined —
+  Axle's integer operations wrap, so `-a` on a `u32` holding 5 is 4294967291 —
+  and that is the reason: the expression reads as "minus five". Use `~x` for
+  the bitwise complement, or `0 - x` for a subtraction from zero.
+
+- Out-of-range integer literals now name the type they overflow. The message
+  said `<sized int>` for any type it had not been taught by name.
+
 ## [0.8.6] - 2026-08-19
 
 `-O` becomes a ladder you can actually stand on: its lowest rung now runs none

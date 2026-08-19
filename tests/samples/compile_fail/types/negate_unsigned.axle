@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0038
+// `-a` on an unsigned type is refused, and not because it is undefined —
+// Axle's integer operations wrap, so it has a perfectly good answer:
+// `-5` on a `u32` is 4294967291.
+//
+// That *is* the reason. The expression reads as "minus five" and computes four
+// billion, nothing downstream would ever mention the gap, and no test that did
+// not already suspect it would catch the difference. `~x` stays legal (it is
+// the useful one — `~(0 as u64)` is `u64::MAX`), and `0 - x` stays legal too,
+// because a subtraction from zero says out loud that it is one.
+fn main() : i32 {
+    let a : u32 = 5;
+    let b : u32 = -a;
+    Console::println(b);
+    return 0;
+}

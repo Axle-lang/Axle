@@ -110,6 +110,16 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
+    // The same 64 bits as `PRINTF_LD` — LLVM has one `i64` — and a separate
+    // entry point because the *rendering* differs: the runtime reads the
+    // argument as `u64`, so a value above `i64::MAX` prints as itself instead
+    // of as a negative number.
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_LU,
+        llvm_symbol: symbol::PRINTF_LU,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::I32,
+    },
     RuntimeFnDef {
         axle_name: fn_name::PRINTF_F,
         llvm_symbol: symbol::PRINTF_F,

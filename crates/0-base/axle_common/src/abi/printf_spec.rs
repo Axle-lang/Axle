@@ -29,6 +29,16 @@ pub const PRINTF_LD_SPEC: PrintfSpec = PrintfSpec {
     symbol: fn_name::PRINTF_LD,
 };
 
+/// `%lu` — printed by `axle_printf_lu(fmt, u64)`.
+///
+/// Distinct from [`PRINTF_LD_SPEC`] in the *runtime* half, not the codegen
+/// half: both carry one 64-bit slot, and which one is chosen decides whether
+/// the top half of `u64` renders as itself or as a negative number.
+pub const PRINTF_LU_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%lu",
+    symbol: fn_name::PRINTF_LU,
+};
+
 /// `%f` — printed by `axle_printf_f(fmt, f64)`.
 pub const PRINTF_F_SPEC: PrintfSpec = PrintfSpec {
     fmt: "%f",

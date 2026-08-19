@@ -235,6 +235,45 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
     }
 }
 
+/// The verdict on joining two numeric operands into one result type.
+///
+/// Three answers, not two, because "there is no join" hides two situations a
+/// caller must report differently. A `string * 2` is a type error about what
+/// the operands *are*; a `u32 + i32` is two perfectly good integers whose join
+/// would have to invent a reading of the bits. Collapsing them onto `None`
+/// forces the caller to guess which happened, and the guess it made before
+/// there was anything to guess about was "fall back to `lhs.ty`" — which
+/// answers a signedness mix by silently taking the left operand's.
+pub enum NumericJoin {
+    /// The promoted type both operands coerce to.
+    Ok(HirType),
+    /// Both are integers, and one is signed while the other is not.
+    SignednessMismatch,
+    /// At least one side is not numeric, or two vector shapes disagree.
+    NotNumeric,
+}
+
+/// Join two numeric types, naming a signedness mix as its own verdict.
+///
+/// The refusal is the point: `i32` and `u32` have the same rank, so a join by
+/// width has no reason to prefer either, and whichever it picked would decide
+/// whether `-1 < 1` is true. Rust refuses this pair for that reason and Axle
+/// follows — the cast the user then writes says which reading they meant.
+///
+/// Mixing an integer with a float is untouched: `u32 + f64` is `f64`, exactly
+/// as `i32 + f64` is. The rule is about two integers.
+pub fn join_numeric(a: &HirType, b: &HirType) -> NumericJoin {
+    if let (Some(ka), Some(kb)) = (a.int_kind(), b.int_kind()) {
+        if ka.is_signed() != kb.is_signed() {
+            return NumericJoin::SignednessMismatch;
+        }
+    }
+    match promote_numeric(a, b) {
+        Some(t) => NumericJoin::Ok(t),
+        None => NumericJoin::NotNumeric,
+    }
+}
+
 /// Pick the wider of two numeric HIR types, returning it as the
 /// result type of a mixed arithmetic / comparison expression.
 ///
@@ -242,6 +281,11 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
 /// either operand is non-numeric — callers handle that case
 /// explicitly (usually by emitting a diagnostic or falling back to
 /// `lhs.ty`).
+///
+/// Blind to signedness by construction: `i32` and `u32` share a rank, so this
+/// returns one of them arbitrarily. Every caller that types a *user*
+/// expression must go through [`join_numeric`] instead and report the mix;
+/// this remains for the callers asking only "how wide does this get".
 pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
     // SIMD vectors keep their shape — no widening between lane shapes
     // and no scalar broadcasting. `a` and `b` must agree on element

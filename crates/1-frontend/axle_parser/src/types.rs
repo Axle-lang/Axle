@@ -21,6 +21,10 @@ fn parse_simd_sugar(name: &str) -> Option<AxleType> {
         prim::I16 => AxleType::I16,
         prim::I32 => AxleType::I32,
         prim::I64 => AxleType::I64,
+        prim::U8 => AxleType::U8,
+        prim::U16 => AxleType::U16,
+        prim::U32 => AxleType::U32,
+        prim::U64 => AxleType::U64,
         prim::F32 => AxleType::F32,
         prim::F64 => AxleType::F64,
         _ => return None,
@@ -122,6 +126,22 @@ impl Parser {
             Token::TypeI64 => {
                 self.advance();
                 Ok(AxleType::I64)
+            }
+            Token::TypeU8 => {
+                self.advance();
+                Ok(AxleType::U8)
+            }
+            Token::TypeU16 => {
+                self.advance();
+                Ok(AxleType::U16)
+            }
+            Token::TypeU32 => {
+                self.advance();
+                Ok(AxleType::U32)
+            }
+            Token::TypeU64 => {
+                self.advance();
+                Ok(AxleType::U64)
             }
             Token::TypeF32 => {
                 self.advance();

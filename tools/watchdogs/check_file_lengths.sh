@@ -24,6 +24,7 @@ THRESHOLD=450
 # Paths matching any of these patterns are exempt. Keep the list
 # short and justified — every entry is technical debt deferred.
 ORGANIC_ALLOWLIST=(
+    'crates/0-base/axle_common/src/abi/symbol.rs'  # one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs / labels.rs)
     'crates/0-base/axle_common/src/limits.rs'      # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/4-runtime/axle_runtime/src/mem/arena.rs'    # allocator impl

@@ -1,7 +1,69 @@
 //! Binary-operator dispatch: arith / bit / cmp / logic / range.
 
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+
 pub mod arith;
 pub mod bit;
 pub mod cmp;
 pub mod logic;
 pub mod range;
+
+/// Give a bare integer literal written against an unsigned operand that
+/// operand's type, when the value fits it.
+///
+/// A literal has no type of its own — `255` is whatever the context needs —
+/// and Axle already says so at a `let` (`let x : u8 = 255` types the literal
+/// `u8`). A binary operator is the same context: `a != 255` on a `u8` means
+/// the `u8` 255, and without this it means the `i32` 255 and the operator sees
+/// a signedness mix it must refuse. The refusal would be correct about the
+/// types and wrong about the program, and it would make the unsigned types
+/// unusable — every comparison against a constant would need a cast.
+///
+/// **Only an unsigned counterpart pulls the literal in**, and that asymmetry
+/// is deliberate rather than incidental. Against a signed operand the existing
+/// rule already accepts the literal by promoting both to the wider type, so
+/// there is nothing here to fix — and adopting would *change what a program
+/// computes*: `a + 100` on an `i8` promotes to `i32` today and yields 200,
+/// where typing the literal `i8` would wrap it to -56. A rule that makes
+/// unsigned usable must not silently re-answer signed arithmetic.
+///
+/// A negative literal is not a bare literal — the parser builds `-1` as
+/// `Unary(Neg, 1)` — so it never reaches here, and `c > -1` on an unsigned `c`
+/// stays the mix it is.
+pub(crate) fn adopt_unsigned_literal_type(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    adopt_one_side(lhs, &rhs.ty);
+    adopt_one_side(rhs, &lhs.ty);
+}
+
+fn adopt_one_side(lit: &mut HirExpr, other: &HirType) {
+    let HirExprKind::IntLiteral(value) = lit.kind else {
+        return;
+    };
+    let Some(kind) = other.int_kind() else {
+        return;
+    };
+    if kind.is_signed() || lit.ty == *other || !kind.contains(value) {
+        return;
+    }
+    lit.ty = other.clone();
+}
+
+/// Report a signed/unsigned mix on a binary operator, naming the signed side
+/// first whichever order the user wrote the operands in.
+///
+/// Shared by the three operators that join their operands (`arith`, `bit`,
+/// `cmp`) so the wording and the argument order have one home: the hint offers
+/// both casts by name, and a site that guessed which side was which would
+/// offer `… as u32` for the operand that already is one.
+pub(crate) fn report_signedness_mix(ctx: &mut LowerCtx, lhs: &HirType, rhs: &HirType, span: Span) {
+    let (signed, unsigned) = if lhs.scalar_signedness().is_signed() {
+        (lhs, rhs)
+    } else {
+        (rhs, lhs)
+    };
+    let (signed, unsigned) = (ctx.pretty_type(signed), ctx.pretty_type(unsigned));
+    ctx.err(SemanticError::signed_unsigned_mix(&signed, &unsigned, span));
+}

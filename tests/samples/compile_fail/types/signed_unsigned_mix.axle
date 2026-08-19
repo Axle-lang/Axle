@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0037
+// Signed and unsigned in one operation is refused, not reconciled.
+//
+// A join would have to pick a reading of the bits, and `i32` and `u32` have
+// the same width, so nothing about the pair prefers either. Whichever it
+// picked would decide the answer: read signed, `neg` is -1 and the comparison
+// is true; read unsigned, `neg` is 4294967295 and it is false. C picks
+// unsigned and gets the false — the trap this refusal exists to avoid.
+//
+// The fix is a cast, which is the user saying which reading they meant.
+fn main() : i32 {
+    let neg : i32 = 0 - 1;
+    let one : u32 = 1;
+    if (neg < one) {
+        return 1;
+    }
+    return 0;
+}

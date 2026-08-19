@@ -752,6 +752,16 @@ pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
     format!("llvm.fptosi.sat.i{}.f{}", int_bits, float_bits)
 }
 
+/// LLVM saturating float→**unsigned**-int intrinsic name — e.g.
+/// `llvm.fptoui.sat.i32.f64`. The unsigned twin of
+/// [`ll_fptosi_sat_intrinsic`]: same saturating contract (out of range clamps,
+/// NaN maps to `0`), and it clamps to `[0, 2^N - 1]` where the signed one
+/// clamps to `[-2^(N-1), 2^(N-1) - 1]`. A negative float reaching the unsigned
+/// form saturates to `0` rather than wrapping to a huge value.
+pub fn ll_fptoui_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptoui.sat.i{}.f{}", int_bits, float_bits)
+}
+
 /// LLVM intrinsic name for the horizontal bool-OR reduction over a
 /// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
 /// The vector div/mod guard folds its per-lane "bad divisor" mask to
@@ -883,6 +893,7 @@ pub const LL_SEXT: &str = "sext";
 pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
+pub const LL_UITOFP: &str = "uitofp";
 pub const LL_FPTOSI: &str = "fptosi";
 pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";

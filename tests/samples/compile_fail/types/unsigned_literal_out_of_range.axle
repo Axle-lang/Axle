@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// `300` does not fit `u8`, whose window is `[0, 255]` — the same rule that
+// rejects `1000` for an `i8`, read off the type rather than off a list of
+// types the diagnostic happens to know.
+//
+// The message names `u8`. It used to answer `<sized int>` for every integer
+// type it had not been taught, which tells the reader neither what they wrote
+// nor why 255 is the boundary.
+fn main() : i32 {
+    let x : u8 = 300;
+    Console::println(x);
+    return 0;
+}

@@ -237,6 +237,10 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         | AxleType::I16
         | AxleType::I32
         | AxleType::I64
+        | AxleType::U8
+        | AxleType::U16
+        | AxleType::U32
+        | AxleType::U64
         | AxleType::F32
         | AxleType::F64
         | AxleType::Boolean

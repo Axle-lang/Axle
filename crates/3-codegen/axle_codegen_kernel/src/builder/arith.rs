@@ -324,6 +324,21 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .build_signed_int_to_float(int, float_ty, name)?)
     }
 
+    /// Unsigned integer → float conversion (`uitofp`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn unsigned_int_to_float(
+        &self,
+        int: IntValue<'ctx>,
+        float_ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_unsigned_int_to_float(int, float_ty, name)?)
+    }
+
     /// Reinterpret `int` as a pointer of type `ptr_ty` (`inttoptr`).
     ///
     /// # Errors

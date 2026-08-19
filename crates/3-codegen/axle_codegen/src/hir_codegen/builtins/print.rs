@@ -118,7 +118,8 @@ fn coerce_print_arg<'ctx, 'hir>(
     CodegenError,
 > {
     use axle_common::abi::printf_spec::{
-        PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
+        PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC,
+        PRINTF_S_SPEC,
     };
     match ty {
         // Bool is i1: zero-extend, never sign-extend (sext i1 1 → -1).
@@ -148,13 +149,11 @@ fn coerce_print_arg<'ctx, 'hir>(
         // print-spec decision instead of silently falling into
         // "unsupported". These all reach `print` only via a sema /
         // codegen drift; the typed `internal_err` flags the bug.
-        // `u64` is the one integer the printf family cannot carry: its
-        // widest argument is an `i64`, and the runtime renders that argument
-        // through `i64`'s `Display`, so every `u64` above `i64::MAX` would
-        // print as a negative number. A faithful spelling needs a runtime
-        // entry point that takes the value unsigned.
-        HirType::U64
-        | HirType::Unit
+        // Same 64 bits as the `i64` arm, a different runtime entry point: the
+        // spec decides which `Display` renders them, and `%ld` would print
+        // every value above `i64::MAX` as a negative number.
+        HirType::U64 => Ok((&PRINTF_LU_SPEC, value)),
+        HirType::Unit
         | HirType::ArenaRef(..)
         | HirType::Ptr(_)
         | HirType::Array { .. }

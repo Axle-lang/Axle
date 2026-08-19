@@ -91,6 +91,10 @@ impl std::fmt::Display for Token {
             Token::TypeI16 => primitive_ty::I16,
             Token::TypeI32 => primitive_ty::I32,
             Token::TypeI64 => primitive_ty::I64,
+            Token::TypeU8 => primitive_ty::U8,
+            Token::TypeU16 => primitive_ty::U16,
+            Token::TypeU32 => primitive_ty::U32,
+            Token::TypeU64 => primitive_ty::U64,
             Token::TypeF32 => primitive_ty::F32,
             Token::TypeF64 => primitive_ty::F64,
             Token::TypeBoolean => primitive_ty::BOOLEAN,
@@ -241,6 +245,10 @@ mod tests {
         (Token::TypeI16, "`i16`"),
         (Token::TypeI32, "`i32`"),
         (Token::TypeI64, "`i64`"),
+        (Token::TypeU8, "`u8`"),
+        (Token::TypeU16, "`u16`"),
+        (Token::TypeU32, "`u32`"),
+        (Token::TypeU64, "`u64`"),
         (Token::TypeF32, "`f32`"),
         (Token::TypeF64, "`f64`"),
         (Token::TypeBoolean, "`bool`"),
@@ -329,7 +337,7 @@ mod tests {
         // StringLiteral, CharLiteral, DocComment) covered by the dedicated
         // tests below. A drift here (variant added/removed without
         // updating this table) means the count silently goes stale.
-        assert_eq!(UNIT_TOKENS.len(), 121);
+        assert_eq!(UNIT_TOKENS.len(), 125);
     }
 
     #[test]

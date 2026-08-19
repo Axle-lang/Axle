@@ -534,10 +534,15 @@ pub struct HirCastExpr {
     /// resulting who-wins rule.
     #[serde(default)]
     pub narrowing_fit: crate::stamp::Stamped<signedness::NarrowingFit>,
-    /// Signedness of the **source** operand, stamped by sema from
-    /// `expr.ty` and read by codegen's `expr::casts` to pick `sext` vs
-    /// `zext` on an `IntWidening` and `sitofp` vs `uitofp` on an
-    /// `IntToFloat`. Defaults to `Signed`. See
+    /// Which signed/unsigned instruction this cast lowers to — `sext` vs
+    /// `zext` on an `IntWidening`, `sitofp` vs `uitofp` on an `IntToFloat`,
+    /// `fptosi` vs `fptoui` on a `FloatToInt`.
+    ///
+    /// Stamped by sema's `hir_analyses::scalar_signedness` from whichever end
+    /// of the conversion is the integer one: the **source** for the first two,
+    /// the **target** for `FloatToInt`. It names the instruction rather than an
+    /// operand, because on a float→int cast the source has no signedness to
+    /// read and the answer is still needed. Defaults to `Signed`. See
     /// [`HirArithBinary::signedness`].
     #[serde(default)]
     pub signedness: signedness::ScalarSignedness,

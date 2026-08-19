@@ -190,6 +190,10 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
             | AxleType::I16
             | AxleType::I32
             | AxleType::I64
+            | AxleType::U8
+            | AxleType::U16
+            | AxleType::U32
+            | AxleType::U64
             | AxleType::F32
             | AxleType::F64
             | AxleType::Boolean

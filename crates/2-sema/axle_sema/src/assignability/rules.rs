@@ -268,6 +268,18 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
 }
 
 fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    // Implicit numeric widening never crosses signedness, in any context —
+    // not even `u32 → i64`, which loses no value. One rule, stated in one
+    // sentence, is worth more here than the largest sound set: it can be
+    // relaxed later without breaking a program, where tightening it later
+    // would. And the pairs it would have to carve out are the ones that read
+    // as safe and are not: `u32 → i32` keeps every bit and changes what four
+    // billion means.
+    if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
+        if f.is_signed() != t.is_signed() {
+            return false;
+        }
+    }
     // A float flowing into an integer slot is a lossy conversion in
     // EVERY context: the explicit surface `as` rejects it (the user
     // must name the rounding with `Math::round` / `truncToInt` / …),

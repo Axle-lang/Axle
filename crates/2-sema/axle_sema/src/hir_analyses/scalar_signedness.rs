@@ -48,7 +48,18 @@ impl HirVisitMut for ScalarSignednessStamper {
                 // A cast's instruction selection keys off the *source*
                 // signedness (sext/zext on widening, sitofp/uitofp on
                 // int→float), so read the operand's type, not the target.
-                c.signedness = c.expr.ty.scalar_signedness();
+                // A `FloatToInt` reads its witness off the **target**: the
+                // source is a float, whose signedness is the inert default,
+                // and the choice at hand is `fptosi` against `fptoui`. Every
+                // other cast reads the source, which is what decides `sext`
+                // against `zext` and `sitofp` against `uitofp`. One field,
+                // one job — *which signed/unsigned instruction* — rather than
+                // one field naming an operand that is sometimes the wrong one.
+                c.signedness = if c.kind == axle_hir::CastKind::FloatToInt {
+                    c.to.scalar_signedness()
+                } else {
+                    c.expr.ty.scalar_signedness()
+                };
             }
             _ => {}
         }

@@ -50,6 +50,17 @@ fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
         // Already-errored upstream; don't cascade.
         return;
     }
+    // `-x` on an unsigned type reads as "minus five" and computes four
+    // billion. It is well-defined — Axle's integer ops wrap — and that is
+    // exactly why it is refused rather than left alone: the answer is not
+    // wrong, the spelling is, and no diagnostic downstream would ever mention
+    // it. `~x` stays legal on unsigned, and is the useful one (`~(0 as u64)`
+    // is `u64::MAX`).
+    if matches!(op, UnaryOp::Neg) && ty.int_kind().is_some_and(|k| !k.is_signed()) {
+        let ty_p = ctx.pretty_type(ty);
+        ctx.err(SemanticError::negate_unsigned(&ty_p, span));
+        return;
+    }
     let ok = match op {
         UnaryOp::Neg => ty.is_numeric(),
         UnaryOp::LogicalNot => matches!(ty, HirType::Bool),

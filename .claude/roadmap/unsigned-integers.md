@@ -923,9 +923,33 @@ Tests à réécrire :
 Chaque étape compile, passe `cargo test --workspace`, `clippy` et les watchdogs
 seule. L'ordre est celui des dépendances.
 
-**État : E1 et E2 sont faits** (E2 a absorbé E3, la sérialisation étant ce qui
-casse la compilation dès que `HirType` gagne une variante). E4 est la suivante,
-et c'est elle qui rend les types atteignables depuis une source `.axle`.
+**État : E1 à E7 sont faits.** Le découpage a moins tenu que prévu, et pour une
+raison qui vaut d'être écrite : **E4 rend les types écrivables, donc E4 rend
+écrivable tout ce qui les concerne**. Chaque étape suivante s'est révélée être
+non pas une amélioration mais une condition pour que E4 soit livrable :
+
+- **E6 (E0037)** — sans lui, `u32 + i32` compile et la réponse dépend du rang,
+  c'est-à-dire de l'ordre où l'utilisateur a écrit les opérandes.
+- **E7 (casts)** — sans lui, l'indice de E0037 recommande `… as u32`, qui
+  n'existe pas. Un diagnostic qui ment est pire que pas de diagnostic.
+- **E5 (`scalar_signedness` obligatoire)** — sans lui, `-O0` émet `sdiv` pour
+  `u32 / 2`. Ce n'est pas une optimisation perdue, c'est une réponse fausse.
+  `opt_floor_equivalence` l'a attrapé sur le sample de E4, exactement là où
+  CONV-037 dit qu'il doit mordre.
+- **E12 (l'affichage `u64`)** — E2 l'avait laissé en erreur interne, ce qui
+  était tolérable tant qu'aucune source ne pouvait atteindre un `u64`.
+
+Reste E8 (retirer `Vec::signed`), E9 (les pièges de §4 non encore rencontrés),
+E10 (`>>` non signé), E11 (division / magic multiply), E13 (`gather_prefetch`).
+
+Une règle a dû être ajoutée, absente du plan : **un littéral entier nu prend le
+type de l'opérande non signé en face** quand la valeur y entre. Sans elle,
+`a != 255` sur un `u8` est un mélange, et E0037 rend les quatre types
+inutilisables — chaque comparaison à une constante exigerait un cast. Elle ne
+s'applique **pas** au côté signé, et l'asymétrie est délibérée : là, la
+promotion existante accepte déjà le littéral, et adopter changerait ce qu'un
+programme calcule (`a + 100` sur un `i8` vaut 200 aujourd'hui, et -56 si le
+littéral devenait `i8`).
 
 Trois écarts au plan, décidés à l'écriture :
 
@@ -1054,7 +1078,7 @@ v34.
 
 ---
 
-### E4 — Surface : tokens, AST, parseur, résolution, littéraux
+### E4 — Surface : tokens, AST, parseur, résolution, littéraux ✅
 
 **Sortie** : `let x : u8 = 200;` compile et vaut 200 ; `let x : u32 = 300;`
 compile ; `let x : u64 = 18446744073709551615;` compile.
@@ -1074,7 +1098,7 @@ affichage, `EXPECTED_EXIT`) ; `compile_fail/types/unsigned_literal_out_of_range.
 
 ---
 
-### E5 — `scalar_signedness` devient obligatoire
+### E5 — `scalar_signedness` devient obligatoire ✅
 
 **Sortie** : la passe tourne à tous les niveaux d'optimisation.
 
@@ -1101,7 +1125,7 @@ Vérifier que `check_order`'s deux règles de tier restent satisfaites (aucun
 
 ---
 
-### E6 — La règle de refus du mélange (E0037) et `-x` (E0038)
+### E6 — La règle de refus du mélange (E0037) et `-x` (E0038) ✅
 
 **Sortie** : `i32 + u32` est refusé avec un message qui dit quoi faire ;
 `-u` est refusé.
@@ -1124,7 +1148,7 @@ not slots »), `.claude/docs/errors/codes/types-and-members.md`,
 
 ---
 
-### E7 — Casts
+### E7 — Casts ✅
 
 **Sortie** : `x as u32`, `u32 as i64`, `u64 as f64`, `f64 as u32` (stdlib) sont
 classés et lowerés correctement.
@@ -1498,16 +1522,20 @@ feature incomplète par oubli.
 
 - [x] Chaque variante `HirType` référencée par codegen est définie (§D3, E2).
 - [ ] Chaque « codegen lit X » a un « sema stampe X » en face :
-      `signedness` sur arith / cmp / cast (existant) et **bit** (D8, E10) ;
-      `elem` sur `Vec` (D12, E8) ; `DivGuard` (E11).
+      `signedness` sur arith / cmp / cast (fait — et le stamp du cast nomme
+      désormais *l'instruction*, pas un opérande, puisque sur un `FloatToInt`
+      la source est un flottant et la réponse vient de la cible) et **bit**
+      (D8, E10) ; `elem` sur `Vec` (D12, E8) ; `DivGuard` (E11).
 - [ ] Aucune case du tracé pipeline ne contient « codegen détecte ».
-- [ ] E0037 et E0038 ont chacun un `compile_fail` qui les déclenche (§8.2).
-- [ ] `axle_printf_lu` passe par `axle_common::abi` (CONV-005, E12).
+- [x] E0037 et E0038 ont chacun leur `compile_fail`
+      (`types/signed_unsigned_mix.axle`, `types/negate_unsigned.axle`).
+- [x] `axle_printf_lu` passe par `axle_common::abi` (CONV-005, E12) — nom,
+      symbole, `RuntimeFnDef` et `PrintfSpec`, plus le point d'entrée runtime.
 - [ ] Les nouveaux labels LLVM passent par `labels.rs` (CONV-006, E7).
 - [x] Aucun fichier proposé ne dépasse 450 lignes de production, ou son ajout à
       `ORGANIC_ALLOWLIST` est annoncé (`ty/peel.rs`, §E2) — aucune entrée n'a
       été nécessaire.
-- [ ] `scalar_signedness` est de tier `Lower` et sa porte est `always` (E5),
+- [x] `scalar_signedness` est de tier `Lower` et sa porte est `always` (E5),
       et les deux règles de tier de `check_order` restent satisfaites.
 - [x] Un bump de schéma (v34), son entrée `METADATA_VERSIONS.md` et le re-pin
       de `PINNED_SCHEMA_VERSION` — le snapshot `size_of` n'a pas bougé, quatre

@@ -60,6 +60,55 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 | E0028 | The item exists in the dependency but is not `pub` |
 | E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036) |
 
+## Signed / unsigned mixing (E0037)
+
+| Code | Trigger |
+|---|---|
+| E0037 | An arithmetic (`+ - * / %`), comparison (`== != < <= > >=`) or bitwise (`& \| ^`) operator whose two operands are integers of different signedness; also an implicit conversion across signedness at a `let`, an argument, or a return |
+
+Both operands are well-typed and the *join* is what has no answer. `i32` and
+`u32` have the same width, so nothing about the pair prefers either reading,
+and whichever one a promotion picked would decide the result: read signed,
+`-1 < 1` holds; read unsigned, `-1` is `4294967295` and it does not. C promotes
+to unsigned and answers *false*. Axle asks instead, and the cast the user
+writes is the answer.
+
+The rule is one sentence — **implicit numeric widening never crosses
+signedness** — and it holds in every context, including the value-preserving
+ones like `u32 → i64`. A larger sound set was available and not taken: this can
+be relaxed later without breaking a program, where tightening it later would.
+
+Two exemptions, both because no join happens:
+
+- **Shift counts.** `x << n` types as `x`, so `u32 << i32` is legal exactly as
+  `i32 << i64` is.
+- **Integer with float.** `u32 + f64` is `f64`, as `i32 + f64` is. The rule is
+  about two integers.
+
+A bare integer literal is not a mix: written against an unsigned operand it
+takes that operand's type when the value fits, so `n != 4000000000` compares
+two `u32`s. Only an operand with a type of its own can conflict.
+
+Produced by `assignability::join_numeric`, whose `NumericJoin` verdict
+separates "not numeric" from "signedness mismatch"; reported through
+`binary::report_signedness_mix`, which names the signed side first whichever
+order the operands were written in.
+
+## Negating an unsigned integer (E0038)
+
+| Code | Trigger |
+|---|---|
+| E0038 | Unary `-` whose operand is `u8` / `u16` / `u32` / `u64` |
+
+Refused despite being well-defined. Axle's integer operations wrap, so `-a` on
+a `u32` holding 5 is 4294967291 — an answer, arrived at from an expression that
+reads as "minus five". Nothing downstream mentions the gap, so the only way to
+notice is to already suspect it.
+
+`~x` stays legal on unsigned and is the useful one (`~(0 as u64)` is
+`u64::MAX`); `0 - x` stays legal too, because a subtraction from zero says out
+loud that it is one.
+
 ## Shared allocation & construction (E0031, E0034)
 
 | Code | Trigger |

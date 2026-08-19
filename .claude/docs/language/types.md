@@ -6,8 +6,25 @@ Every type the user surface offers, how each is spelled, and which are value typ
 
 ### Primitives
 - `i8`, `i16`, `i32`, `i64`
+- `u8`, `u16`, `u32`, `u64`
 - `f32`, `f64`
 - `bool`, `char`, `string`
+
+The unsigned four are the same widths read without a sign bit, and the whole of
+their difference is which instruction an operation on them selects: `udiv` over
+`sdiv`, `lshr` over `ashr`, an unsigned comparison over a signed one, `zext`
+over `sext`. Array lengths and indices remain `i64`; there is no `usize`.
+
+**Signed and unsigned do not mix implicitly.** `a + b`, `a < b`, `a & b` with
+one of each is [E0037](../errors/codes/types-and-members.md), and a cast on one
+side says which reading was meant. The same is true of assignment, arguments,
+and returns: implicit numeric widening never crosses signedness, not even
+`u32 → i64`. Shift counts are exempt (`x << n` types as `x`), and mixing an
+integer with a float is unchanged (`u32 + f64` is `f64`).
+
+There is no literal suffix. A literal takes the type of what it is written
+against, so `n != 4000000000` compares two `u32`s and `let x : u8 = 300;` is
+rejected for being outside `[0, 255]`.
 
 A primitive is non-null *by itself*; nullability is opt-in through the
 distinct union type `T | null` (see below), which works over every

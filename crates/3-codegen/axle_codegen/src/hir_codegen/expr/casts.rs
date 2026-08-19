@@ -27,8 +27,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // path is taken today. Truncation is signedness-invariant.
         CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
         CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value, signedness),
-        CastKind::IntToFloat => sitofp(cg, v, target_ty),
-        CastKind::FloatToInt => fptosi(cg, v, target_ty),
+        CastKind::IntToFloat => int_to_float(cg, v, target_ty, signedness),
+        CastKind::FloatToInt => float_to_int(cg, v, target_ty, signedness),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
@@ -181,20 +181,23 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 }
 
-/// Signed int → float.
-fn sitofp<'ctx, 'hir>(
+/// Int → float, `sitofp` or `uitofp` as the stamp says. The two differ on
+/// exactly the top half of the source's range: `u64(2^63)` is `9.22e18` read
+/// unsigned and `-9.22e18` read signed.
+fn int_to_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
-        .ir()
-        .signed_int_to_float(
-            expect_int(v, "IntToFloat cast source lowers to an integer")?,
-            expect_float_type(target_ty, "IntToFloat cast target is a float type")?,
-            labels::LL_SITOFP,
-        )?
-        .into())
+    let iv = expect_int(v, "IntToFloat cast source lowers to an integer")?;
+    let fty = expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
+    let out = if signedness.is_signed() {
+        cg.ir().signed_int_to_float(iv, fty, labels::LL_SITOFP)?
+    } else {
+        cg.ir().unsigned_int_to_float(iv, fty, labels::LL_UITOFP)?
+    };
+    Ok(out.into())
 }
 
 /// Float → signed int via the **saturating** intrinsic
@@ -204,10 +207,11 @@ fn sitofp<'ctx, 'hir>(
 /// `as` is rejected in sema (`coerce::type_ops::cast`), so every call
 /// reaching here originates from a stdlib conversion (`Math::round`,
 /// `Math::truncToInt` / `floorToInt` / `ceilToInt`).
-fn fptosi<'ctx, 'hir>(
+fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let fv = expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
@@ -220,7 +224,14 @@ fn fptosi<'ctx, 'hir>(
         // a sema/type-mapper bug, not a user error — fail loud.
         return Err(internal_err(msg::FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH));
     };
-    let name = labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits);
+    // The saturating intrinsic the *target* signedness names: `fptoui.sat`
+    // clamps a negative input to `0`, where `fptosi.sat` would clamp it to
+    // `INT_MIN` and hand an unsigned slot the largest value there is.
+    let name = if signedness.is_signed() {
+        labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits)
+    } else {
+        labels::ll_fptoui_sat_intrinsic(int_ty.get_bit_width(), float_bits)
+    };
     let fty = int_ty.fn_type(&[fv.get_type().into()], false);
     let func = get_or_declare_fn(&cg.mcg.module, &name, fty)?;
     let call = cg.ir().call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;

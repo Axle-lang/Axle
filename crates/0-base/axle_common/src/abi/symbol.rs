@@ -75,6 +75,7 @@ pub const PRINTF_0: &str = "axle_printf_0";
 pub const PRINTF_S: &str = "axle_printf_s";
 pub const PRINTF_D: &str = "axle_printf_d";
 pub const PRINTF_LD: &str = "axle_printf_ld";
+pub const PRINTF_LU: &str = "axle_printf_lu";
 pub const PRINTF_F: &str = "axle_printf_f";
 
 // Axle runtime functions (prefixed with __axle_ to avoid collisions)

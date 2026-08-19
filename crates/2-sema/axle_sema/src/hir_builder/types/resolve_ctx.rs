@@ -13,7 +13,7 @@ use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{ArraySize, FunctionSig, HirType};
+use axle_hir::{ArraySize, FunctionSig, HirType, VectorElem, VectorShape};
 
 /// Bundle of context threaded through every recursive `resolve_type_in`
 /// call. The recursion is dense (every type constructor recurses on its
@@ -40,6 +40,10 @@ impl<'a> ResolveCtx<'a> {
             AxleType::I16 => HirType::I16,
             AxleType::I32 => HirType::I32,
             AxleType::I64 => HirType::I64,
+            AxleType::U8 => HirType::U8,
+            AxleType::U16 => HirType::U16,
+            AxleType::U32 => HirType::U32,
+            AxleType::U64 => HirType::U64,
             AxleType::F32 => HirType::F32,
             AxleType::F64 => HirType::F64,
             AxleType::Boolean => HirType::Bool,
@@ -79,37 +83,26 @@ impl<'a> ResolveCtx<'a> {
 
             AxleType::Simd { lane, lanes } => {
                 let lane_hir = self.resolve(lane);
-                // Lane must be a numeric primitive — the codegen
-                // `type_mapper` rejects vectors over composites with
-                // an internal error, so surface the rule at sema time
-                // with a typed message.
-                let lane_ok = matches!(
-                    lane_hir,
-                    HirType::I8
-                        | HirType::I16
-                        | HirType::I32
-                        | HirType::I64
-                        | HirType::U8
-                        | HirType::U16
-                        | HirType::U32
-                        | HirType::U64
-                        | HirType::F32
-                        | HirType::F64
-                );
-                if !lane_ok {
+                // `VectorElem` answers both halves of the lane question at
+                // once — is it a numeric primitive, and which signedness is
+                // it — and `VectorShape::vec` then builds the `Vec` from that
+                // one answer: the **bit** type into `elem`, the signedness
+                // into `signed`.
+                //
+                // Going through it is what keeps this path and
+                // `parse_simd_vec_name` (which resolves the same `u8x16`
+                // written as a name) producing the *same* type. Building the
+                // `Vec` here by hand meant storing the lane type verbatim and
+                // a `signed` decided separately, so `u8x16` resolved to
+                // `elem: U8, signed: true` — a contradiction whose two halves
+                // disagree, and which compares unequal to the identical type
+                // from the other path while rendering identically to it.
+                let Some(elem) = VectorElem::from_hir_type(&lane_hir) else {
                     self.errors
                         .push(SemanticError::simd_lane_not_numeric(self.span));
                     return HirType::Error;
-                }
-                HirType::Vec {
-                    elem: Box::new(lane_hir),
-                    lanes: *lanes,
-                    // The `Vec<elem, lanes>` generic form resolves `elem`
-                    // to a scalar primitive, all of which are signed in
-                    // Axle; the unsigned lanes are spelled `u8x16` and
-                    // built by `parse_simd_vec_name`.
-                    signed: true,
-                }
+                };
+                VectorShape::new(elem, *lanes).vec()
             }
 
             AxleType::Inferred => {

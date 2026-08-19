@@ -200,6 +200,21 @@ pub extern "C" fn axle_printf_ld(format: *const c_char, arg: i64) -> c_int {
     format_and_print(&fmt, args)
 }
 
+/// printf(format, u64_arg) - format string with one u64 argument.
+///
+/// The unsigned twin of [`axle_printf_ld`]. Codegen hands both the same 64
+/// bits; the difference is the type this signature reads them as, and so which
+/// `Display` renders them. Without it a `u64` above `i64::MAX` prints negative.
+#[no_mangle]
+pub extern "C" fn axle_printf_lu(format: *const c_char, arg: u64) -> c_int {
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
+    let args: &[&dyn std::fmt::Display] = &[&arg];
+    format_and_print(&fmt, args)
+}
+
 /// printf(format, float_arg) - format string with one f64 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_f(format: *const c_char, arg: f64) -> c_int {

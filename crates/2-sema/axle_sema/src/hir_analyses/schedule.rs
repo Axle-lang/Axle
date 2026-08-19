@@ -248,11 +248,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-scalar-op signedness stamp on arithmetic / comparison /
         // cast nodes (`sdiv`/`udiv`, `S*`/`U*`, `sext`/`zext`,
-        // `sitofp`/`uitofp`). No `AnalysesRun` bit — the stamp defaults to
-        // the conservative `Signed`, so an un-run pass cannot miscompile;
-        // it is verified through the emitted instruction, like
-        // `trait_box_synth`.
-        optional(analysis!("scalar_signedness", scalar_signedness::run)),
+        // `sitofp`/`uitofp`). Mandatory: the `Signed` default is the right
+        // answer for a signed operand and the *wrong instruction* for an
+        // unsigned one, so skipping the pass is not a lost optimisation but
+        // `4000000000 / 2` answering -147483648. There is nothing downstream
+        // to fail either — the IR is well-formed, it computes something else.
+        // No `AnalysesRun` bit: nothing queries whether the stamp was
+        // written, it is read directly off each node.
+        analysis!("scalar_signedness", scalar_signedness::run),
         // Signed div/mod UB-guard elision — stamps `div_guard_safe` with
         // the `ArithBinary` Div/Mod nodes whose divisor is proven `>= 1`,
         // so codegen drops the dead div-by-zero / `INT_MIN / -1` guard. No
