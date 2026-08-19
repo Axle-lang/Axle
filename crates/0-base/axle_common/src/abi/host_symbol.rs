@@ -19,8 +19,11 @@
 /// the executing machine. The `i64::MAX` answer makes `table_bytes >= llc`
 /// false for every table, which suppresses the hint rather than misapplying it.
 ///
-/// Declared `memory(none) speculatable` (see the codegen attribute catalogue),
-/// which is what lets LICM hoist the whole comparison out of the loop the hint
-/// sits in. The claim holds because the answer is fixed for the life of the
-/// process and the cache behind it is unreachable from the program.
+/// Declared `memory(none)` (see the codegen attribute catalogue), which is what
+/// lets LICM hoist the whole comparison out of the loop the hint sits in. The
+/// claim holds because the answer is fixed for the life of the process and the
+/// cache behind it is unreachable from the program. `speculatable` rides along
+/// as a true statement about a total, pure helper, but it is not what buys the
+/// hoist here — the call is emitted before the branch it feeds, so it is
+/// already unconditional.
 pub const LLC_BYTES: &str = "__axle_llc_bytes";

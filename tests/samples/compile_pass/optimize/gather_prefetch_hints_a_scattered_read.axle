@@ -1,0 +1,97 @@
+// The shape `hir_passes::gather_prefetch` exists for: `table[index[j]]` inside
+// a `for … of`, over two heap buffers whose counts are not compile-time
+// constants.
+//
+// `index[j]` walks in step and the hardware prefetcher has it. `table[…]` does
+// not — the address of the next iteration's load is a value this iteration has
+// not read yet — so the pass prepends
+//
+//     prefetch( table[ index[ (j + D) <u len(index) ? (j + D) : 0 ] ] );
+//
+// and codegen wraps that hint in a size test against `__axle_llc_bytes()`, the
+// host's last-level cache. Both halves are asserted on the emitted IR by
+// `axle_cli`'s `gather_prefetch_opt` suite; this sample is the behavioural
+// half, and it is the one that would catch a hint that changed an answer.
+//
+// The dynamic count is deliberate and is not decoration. A table whose count is
+// a literal carries `HirLocal::static_buf_count`, and the pass would read its
+// length from there; a table worth prefetching has no such count, and its
+// length is recovered from the declaring `malloc` instead. Writing `n` in terms
+// of `argc()` keeps that recovery on the tested path — a literal count would
+// exercise a different branch and leave the real one unproven.
+//
+// The lookahead reaches 128 elements past `j` and is clamped, not guarded, so
+// the last 128 iterations address `index[0]` instead. That is the address whose
+// GEP carries no `inbounds`: the prefetch never dereferences it, and claiming
+// in-range for a value that came from the program's own data would let LLVM
+// fold the *real* access's bounds check against a claim this makes only for a
+// hint. A correct compiler returns 42 whether or not the hint fires.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn gather(n : i64) : i64 {
+    let table : i64[] = malloc<i64>(n);
+    let index : i64[] = malloc<i64>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        table[i] = i;
+        // Every index is in range, and none of them is affine in `i`: the
+        // multiply-and-wrap is what makes the read a gather rather than a walk.
+        index[i] = (i * 2654435761) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    for (j of 0..n) {
+        total = total + table[index[j]];
+    }
+
+    free(index);
+    free(table);
+    return total;
+}
+
+fn main() : i32 {
+    // Opaque to the optimiser, so the count is not a constant and the buffers
+    // are not folded away.
+    let n : i64 = 1024 + (argc() as i64) - 1;
+
+    // Each element of `table` holds its own index, and every index in `[0, n)`
+    // is hit exactly once by `(i * 2654435761) % n` only if that map is a
+    // permutation — which it need not be. So the sum is checked against the
+    // same walk done without a loop the pass recognises.
+    let hinted : i64 = gather(n);
+    let plain : i64 = reference(n);
+    if (hinted != plain) {
+        return 1;
+    }
+    return 42;
+}
+
+// The same gather, written so the pass leaves it alone: a `while` names no
+// induction variable, so nothing here is classified and no hint is minted. Two
+// different sums would mean the hint changed an answer.
+fn reference(n : i64) : i64 {
+    let table : i64[] = malloc<i64>(n);
+    let index : i64[] = malloc<i64>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        table[i] = i;
+        index[i] = (i * 2654435761) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    let k : i64 = 0;
+    while (k < n) {
+        total = total + table[index[k]];
+        k = k + 1;
+    }
+
+    free(index);
+    free(table);
+    return total;
+}

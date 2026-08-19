@@ -48,15 +48,16 @@ These four are rows of the blocking-check schedule (`hir_builder/pipeline/checks
 | 15 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
 | 16 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }`, for `for-of` and for a C-style `for` whose header owns its induction — see [`monotonic-break.md`](monotonic-break.md) |
 | 17 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
-| 18 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` and `x * -(2^k) → -(x << k)` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). Runs **after** `auto_vectorize`: a shifted body has no `BitBinary` vector arm, so reducing earlier would de-vectorise the loop. |
-| 19 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
+| 18 | `gather_prefetch` | `gather_prefetch/` | Prepends a clamped lookahead cache hint to a `for-of` body holding `table[index[i]]` — see [`gather-prefetch.md`](gather-prefetch.md). Runs **after** `auto_vectorize` (the loop shape it reads must be the final one) and **before** `strength_reduce` (which would rewrite an affine `i * 8` into a shift the index classifier does not read, turning a predicted walk into an apparent gather). **Skipped by LSP** |
+| 19 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` and `x * -(2^k) → -(x << k)` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). Runs **after** `auto_vectorize`: a shifted body has no `BitBinary` vector arm, so reducing earlier would de-vectorise the loop. |
+| 20 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
 See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
 
 Passes that rewrite or remove user expressions desync the LSP span index, so `PipelineConfig::for_lsp()` disables them:
 
 - Pre-check: `ctor_inline`, `peephole`
-- Post-check: `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `strength_reduce`
+- Post-check: `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `gather_prefetch`, `strength_reduce`
 - Also: `safe_field_narrow` (flips `SafeField` to `Field`; LSP wants the source-shaped `?.`)
 
 See [`../pipeline/config.md`](../pipeline/config.md).

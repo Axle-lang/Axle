@@ -94,6 +94,19 @@ fn non_inbounds_geps(ir: &str) -> (usize, Vec<String>) {
         if line.contains("ptr null") {
             continue;
         }
+        // The gather prefetch's address, and the one place a bare GEP is the
+        // *correct* emission rather than a missing claim. It is never
+        // dereferenced — it is handed to `llvm.prefetch`, which drops an
+        // out-of-range address in hardware — and the index reaching it came out
+        // of the program's own data. Under `inbounds` LLVM may assume that
+        // index is in range and fold against the assumption, including deleting
+        // the bounds check the *real* access still needs: a clean trap becomes
+        // a wrong read, `PREFETCH_DISTANCE` iterations early. Recognised by the
+        // label `mem/prefetch.rs` gives it (`labels::LL_PREFETCH_IDX`), so a
+        // bare GEP anywhere else is still a finding.
+        if line.contains("%prefetch.idx") {
+            continue;
+        }
         seen += 1;
         // Checked as a bare keyword rather than as `getelementptr inbounds`:
         // LLVM prints the flag group (`inbounds nuw nusw`) in its own order,

@@ -27,10 +27,11 @@
 //! ```
 //!
 //! Every operand of that test is loop-invariant, and the call is declared
-//! `memory(none) speculatable`, so LICM lifts the whole comparison into the
-//! preheader and the loop body keeps only the branch — which is why the guarded
-//! form measured as fast as the better of the two unguarded ones at every
-//! working-set size.
+//! `memory(none)`, so LICM lifts the whole comparison into the preheader and
+//! the loop body keeps only the branch — which is why the guarded form measured
+//! as fast as the better of the two unguarded ones at every working-set size.
+//! `axle_cli`'s `gather_prefetch_opt` asserts that hoist on the emitted IR,
+//! because a guard left in the body still answers correctly.
 //!
 //! # Why the address itself is computed unchecked
 //!

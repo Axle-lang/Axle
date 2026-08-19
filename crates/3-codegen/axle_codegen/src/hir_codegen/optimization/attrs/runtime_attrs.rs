@@ -150,11 +150,16 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
-            // The attribute the gather prefetch's size test depends on. The
-            // call sits inside a loop body; only a `speculatable`,
-            // `memory(none)` call may be hoisted to the preheader along with
-            // the comparison that reads it, which is what makes the guard free.
+            // True of this helper and cheap to state, but *not* what buys the
+            // hoist: the size test's call is emitted before the branch it
+            // feeds, so LICM lifts it out of the loop on `memory(none)` alone —
+            // verified by removing each in turn against
+            // `axle_cli`'s `gather_prefetch_opt`. The attribute earns its place
+            // as the standing permission for an emission that ever does put the
+            // call under a branch, which is the shape `SDIV_MAGIC` is in.
             speculatable: true,
+            // The load-bearing one. Without it the call stays in the block that
+            // branches on it, and the guard costs a call per iteration.
             memory: Some(MemoryEffect::None),
             ..STUB
         },

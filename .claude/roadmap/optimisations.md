@@ -317,21 +317,29 @@ Réalité : chaque accès ≈ 150 cycles cache miss → MLP optimal 8-16.
 - **Gain estimé** : **−15 à −25 ms** sur Pass C (~50 ms actuels)
 - **Statut** : à implémenter
 
-### S1.3 — Software prefetch sur indirection (Pass E histogram)
+### S1.3 — Software prefetch sur indirection — FAIT
 
-**Pattern observé** (lignes 431-456 de l'IR -O2) :
-```
-load(bigArr[i]) → compute bin → load+store(hist[bin])
-```
-4 dépendances chaînées + cache miss probable sur `hist[bin]`.
+Livré comme `hir_passes::gather_prefetch` (`PassTier::Optimise`, moitié
+post-check, entre `auto_vectorize` et `strength_reduce`). Reconnaît
+`table[index[i]]` dans un `for … of` et préfixe le corps d'un hint à lookahead
+clampé ; `PREFETCH_DISTANCE = 128`, un compte d'itérations et non une taille.
 
-**Fix** : sema détecte `arr2[f(arr1[i])]`, précalcule le bin pour
-`i + K`, insère `@llvm.prefetch(hist + bin_at_iter_N+K)`.
+**Ce que la mesure a corrigé au passage** : le signe de l'effet **s'inverse au
+dernier niveau de cache** — sous le LLC un hint coûte 30-40 %, au-dessus il
+rapporte autant. Un seuil gravé dans le compilateur aurait donc été la machine
+de dev inscrite dans le langage, et la fonctionnalité aurait régressé partout où
+la table tient en cache. Le test de taille est émis par codegen contre
+`__axle_llc_bytes()`, que le runtime lit sur l'hôte (`axle_runtime::host::llc`).
+Un garde calculé hors boucle est **gratuit** : il suit le meilleur des deux à
+chaque taille.
 
-- **Sous-système** : `axle_sema/transforms/prefetch.rs` (nouveau)
-- **Effort** : 6-8h
-- **Gain estimé** : **−5 à −10 ms** sur Pass E
-- **Statut** : à implémenter
+Ce qui tient le résultat : `axle_cli/tests/gather_prefetch_opt.rs` (le hint est
+présent sur le gather, absent sur les refus, le garde voyage avec lui et l'appel
+est hissé hors de la boucle ; les deux côtés du garde tournent, forcés par
+`AXLE_LLC_BYTES`), les deux samples
+`tests/samples/compile_pass/optimize/gather_prefetch_*.axle`, et
+`axle_why --target not:prefetch` pour les huit refus.
+Design : [`.claude/docs/sema/transforms/gather-prefetch.md`](../docs/sema/transforms/gather-prefetch.md).
 
 ---
 
@@ -427,7 +435,7 @@ peut émettre du SIMD partiel : 4 accumulateurs scalaires en parallèle
 | S2.3 srem Granlund | 2-3h | -O0 only | moyen | 4 |
 | S1.2 cache-miss unroll | 2-3h | **−15 à −25 ms** | moyen | 5 |
 | S2.2 loop fusion | 6-8h | **−10 à −15 ms** | élevé | 6 |
-| S1.3 prefetch | 6-8h | **−5 à −10 ms** | élevé | 7 |
+| ~~S1.3 prefetch~~ | fait | mesuré : cf. la section | — | — |
 | S1.1 range + sat | ~1 sem | **−30 à −50 ms** | très élevé | 8 |
 | S2.6 SIMD reduce | 4h après S1.1 | (combiné) | dépend | 9 |
 

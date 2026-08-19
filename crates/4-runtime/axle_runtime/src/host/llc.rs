@@ -47,10 +47,10 @@ static LLC_BYTES: OnceLock<i64> = OnceLock::new();
 /// Size in bytes of the host's last-level data-carrying cache, or [`UNKNOWN`].
 ///
 /// Codegen emits one call per prefetch site and declares the symbol
-/// `memory(none) speculatable`, which is what lets LICM hoist the whole size
-/// test out of the loop the hint lives in. That declaration is honest about
-/// what a *caller* can observe: the answer is fixed for the life of the
-/// process, and the cache behind it is not reachable from the program.
+/// `memory(none)`, which is what lets LICM hoist the whole size test out of the
+/// loop the hint lives in. That declaration is honest about what a *caller* can
+/// observe: the answer is fixed for the life of the process, and the cache
+/// behind it is not reachable from the program.
 #[no_mangle]
 pub extern "C" fn __axle_llc_bytes() -> i64 {
     *LLC_BYTES.get_or_init(probe)

@@ -1,0 +1,63 @@
+// The refusal half. Each loop below is one edit away from the gather in
+// `gather_prefetch_hints_a_scattered_read.axle`, and each is left alone for a
+// reason the journal names — `axle_why --target not:prefetch` reports one
+// verdict per loop.
+//
+// A hint costs an instruction on every iteration of the path where it does not
+// pay, so a recognition that widened to any of these would be a measured
+// regression on programs that asked for nothing. The IR half of this is
+// asserted by `axle_cli`'s `gather_prefetch_opt` suite, which requires
+// `@llvm.prefetch` to be **absent** from this file's output.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn main() : i32 {
+    let n : i64 = 512 + (argc() as i64) - 1;
+    let table : i64[] = malloc<i64>(n);
+    let index : i64[] = malloc<i64>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        table[i] = i;
+        index[i] = (i * 2654435761) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+
+    // Affine: the address walks in step, so the hardware prefetcher already has
+    // the line and the hint would cost without buying anything back.
+    for (a of 0..n) {
+        total = total + table[a];
+    }
+
+    // Scattered, but with no lookahead: the index is a plain local, and there
+    // is no value at `a + D` to read. `table[v]` has one `v`, not a sequence.
+    let v : i64 = index[0];
+    for (b of 0..n) {
+        total = total + table[v];
+    }
+
+    // Doubly scattered: the index array is itself read at a position the loop
+    // does not determine, so the lookahead cannot be re-materialised — knowing
+    // it would mean running the loop forward, which is the thing being
+    // anticipated.
+    //
+    // The inner read is `index[v]` and not `index[c]` on purpose. Written the
+    // second way the *inner* pair `index[index[c]]` is itself a gather — over
+    // the index array rather than the table — and the pass hints it, correctly.
+    // What is refused is a chain no level of which walks in step.
+    for (c of 0..n) {
+        total = total + table[index[index[v]]];
+    }
+
+    free(index);
+    free(table);
+
+    // The three sums reach the output, which is what keeps the loops alive.
+    if (total < 0) {
+        return 1;
+    }
+    return 42;
+}
