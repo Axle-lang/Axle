@@ -17,11 +17,13 @@
 //! same shape of failure a mis-declared container's fused call produced before
 //! `upsert_idiom` learned to check the signatures it emits.
 //!
-//! So the domain is a type. [`PrefetchSpec::try_new`] is the only way to make
-//! one, and it refuses an out-of-domain value as an [`IrError::Shape`] the
-//! caller propagates like any other. A back-end that holds a `PrefetchSpec`
-//! holds a proof that the three operands are legal, and cannot spell them
-//! wrong on the way to the call.
+//! So the domain is a type, and the struct's fields are private: the only two
+//! ways in are [`PrefetchSpec::try_new`], which takes the integers a HIR node
+//! would carry and refuses an out-of-domain one as an [`IrError::Shape`] the
+//! caller propagates like any other, and [`PrefetchSpec::read_data`], which
+//! takes the domain already spelled as types and so has nothing to refuse.
+//! Either way, a back-end holding a `PrefetchSpec` holds a proof that the three
+//! operands are legal and cannot spell them wrong on the way to the call.
 //!
 //! # What stays with the back-end
 //!
@@ -71,7 +73,9 @@ pub enum PrefetchCache {
 
 /// The three `immarg` operands of `llvm.prefetch`, proven in domain.
 ///
-/// Constructed only through [`Self::try_new`], so holding one is the proof.
+/// The fields are private and the two constructors ([`Self::try_new`] from
+/// integers, [`Self::read_data`] from the typed domain) can produce nothing
+/// out of range, so holding one is the proof.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefetchSpec {
     rw: PrefetchRw,

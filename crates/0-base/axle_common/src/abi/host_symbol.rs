@@ -19,11 +19,10 @@
 /// the executing machine. The `i64::MAX` answer makes `table_bytes >= llc`
 /// false for every table, which suppresses the hint rather than misapplying it.
 ///
-/// Declared `memory(none)` (see the codegen attribute catalogue), which is what
-/// lets LICM hoist the whole comparison out of the loop the hint sits in. The
-/// claim holds because the answer is fixed for the life of the process and the
-/// cache behind it is unreachable from the program. `speculatable` rides along
-/// as a true statement about a total, pure helper, but it is not what buys the
-/// hoist here — the call is emitted before the branch it feeds, so it is
-/// already unconditional.
+/// Called once per function, from the entry block, so no loop carries it — see
+/// `hir_codegen::mem::prefetch`. Declared `memory(none) speculatable` (the
+/// codegen attribute catalogue), both true of a helper whose answer is fixed for
+/// the life of the process and whose cache is unreachable from the program.
+/// Those attributes let the rest of the size test fold with the call above
+/// `-O1`; they are not what places it outside the loop.
 pub const LLC_BYTES: &str = "__axle_llc_bytes";

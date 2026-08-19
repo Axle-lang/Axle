@@ -26,12 +26,18 @@
 //!   br (%bytes >= %llc), prefetch.hint, prefetch.cont
 //! ```
 //!
-//! Every operand of that test is loop-invariant, and the call is declared
-//! `memory(none)`, so LICM lifts the whole comparison into the preheader and
-//! the loop body keeps only the branch — which is why the guarded form measured
-//! as fast as the better of the two unguarded ones at every working-set size.
-//! `axle_cli`'s `gather_prefetch_opt` asserts that hoist on the emitted IR,
-//! because a guard left in the body still answers correctly.
+//! The call is emitted **once per function, in the entry block** — which
+//! dominates every prefetch site and sits outside every loop by construction —
+//! so the body keeps a compare and a branch and no call at all. That placement
+//! is deliberate and not an optimisation: `-O1` is the default level and runs no
+//! LLVM pipeline, so there is no LICM to lift a per-site call, and leaving one in
+//! a gather loop measured **~2.4x slower than no hint at all** on a table the
+//! size test then declines to hint.
+//!
+//! `memory(none)` still earns its place above `-O1`, where it lets the rest of
+//! the comparison hoist and fold with it. `axle_cli`'s `gather_prefetch_opt`
+//! asserts the placement on the emitted IR, because a guard left in the body
+//! still answers correctly.
 //!
 //! # Why the address itself is computed unchecked
 //!
@@ -51,7 +57,6 @@ use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
@@ -114,17 +119,46 @@ fn table_exceeds_llc<'ctx, 'hir>(
     let width = cg.context.i64_type().const_int(width, false);
     let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
 
-    let llc = RuntimeCall::new(
-        cg,
-        host_symbol::LLC_BYTES,
-        RuntimeReturn::Basic(cg.context.i64_type().into()),
-    )
-    .build_basic(labels::LL_PREFETCH_LLC)?;
-    let llc = expect_int(llc, "__axle_llc_bytes answers an i64 byte count")?;
+    let llc = host_cache_size(cg)?;
 
     Ok(cg
         .ir()
         .int_compare(IntPredicate::SGE, bytes, llc, labels::LL_PREFETCH_BIG)?)
+}
+
+/// The host's last-level cache size, asked **once per function** and emitted in
+/// the entry block.
+///
+/// The entry block dominates every prefetch site, so one value serves them all
+/// — and, crucially, it is outside every loop without anything having to hoist
+/// it. That distinction is the whole reason this is not a plain call at the
+/// site: `-O1` is the default level and runs no LLVM pipeline at all, so LICM is
+/// not there to lift it, and a call per iteration of a gather loop measured ~2.4x
+/// slower than no hint at all — on a table the size test then declines to hint.
+///
+/// At `-O2`+ this changes nothing the optimiser would not have done; it is the
+/// level below it that could not.
+fn host_cache_size<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    if let Some(cached) = cg.state.caches.llc_bytes {
+        return Ok(cached);
+    }
+    let i64_ty = cg.context.i64_type();
+    // Declared through the funnel so the purity attributes the catalogue holds
+    // for this symbol are stamped on the first declaration.
+    let func = cg.declare_runtime_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
+    let entry = cg
+        .current_function()?
+        .get_first_basic_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    let site = cg
+        .ir()
+        .call_at_top_of(entry, func, &[], labels::LL_PREFETCH_LLC)?;
+    let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE.to_string())?;
+    let value = expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
+    cg.state.caches.llc_bytes = Some(value);
+    Ok(value)
 }
 
 /// The hint itself: address the element without an `inbounds` claim and call
@@ -133,7 +167,9 @@ fn emit_hint<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
 ) -> Result<(), CodegenError> {
-    let access = mem::IndexAccess::unchecked(cg, &ix.receiver, &ix.idx);
+    // The same stamped length the size test weighed, so the address shape and
+    // the extent cannot be picked from two different answers about one buffer.
+    let access = mem::IndexAccess::hinted(&ix.receiver, &ix.idx, ix.len_source);
     let plan = mem::GepPlan::hint(labels::LL_PREFETCH_TMP, labels::LL_PREFETCH_IDX);
     let addr = mem::compute_index_gep(cg, access, plan)?;
 

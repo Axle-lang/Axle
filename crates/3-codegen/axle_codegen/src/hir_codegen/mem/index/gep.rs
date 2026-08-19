@@ -76,6 +76,31 @@ impl<'a> IndexAccess<'a> {
             len_source,
         }
     }
+
+    /// An unguarded access whose length sema **did** stamp — the gather
+    /// prefetch's, which reads the stamp to weigh the table against the host's
+    /// cache and hands the same field here so the GEP shape is picked from it
+    /// too.
+    ///
+    /// Separate from [`Self::unchecked`] rather than a parameter on it: the
+    /// vector builtins that call that one address an intrinsic's raw buffer,
+    /// which carries no stamp at all, and resolving a count from the declaring
+    /// local is the best answer available *there*. Here a stamp exists, and
+    /// re-deriving a second opinion beside it is the drift channel
+    /// [`compute_index_gep`] spends a paragraph refusing to open.
+    pub fn hinted(
+        receiver: &'a HirExpr,
+        idx: &'a HirExpr,
+        len_source: axle_hir::HirLenSource,
+    ) -> Self {
+        IndexAccess {
+            receiver,
+            idx,
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+            len_source,
+        }
+    }
 }
 
 /// Shared GEP computation for `arr[i]` — used by both the read path

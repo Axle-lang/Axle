@@ -6,13 +6,13 @@
 use std::collections::HashSet;
 
 use axle_hir::decision::Blocker;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
+use super::buffers::{declared_in, declared_inside, Buffers};
 use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
-use crate::hir_shared::local_writes::written_locals;
 
 /// One recognised gather, with everything the rewrite needs.
 ///
@@ -41,85 +41,18 @@ pub(super) struct Gather {
     /// a missing refinement there: codegen falls back to a header load, which
     /// on a static array reads the eight bytes *below* the buffer.
     pub(super) inner_len: HirLenSource,
-}
-
-/// The locals in one function body that name a header-carrying heap buffer.
-///
-/// # Why this exists next to `hir_analyses::len_source`
-///
-/// A table big enough for a prefetch to pay is a table whose count is not a
-/// literal, and such a buffer reaches this pass with **no length stamped at
-/// all**: by the time an index node is built its receiver types as
-/// `HeapOwned<T>` rather than `T[]`, which
-/// [`crate::hir_builder::bounds::len_source_of`] answers `Unknown` for, and
-/// `len_source` — which runs later, and completes the stamp from
-/// [`axle_hir::HirLocal::static_buf_count`] — has no count to complete it from.
-///
-/// So the length is recovered here, from the declaring initialiser, and the
-/// recovery is deliberately narrower than `len_source`'s: it is **not** a second
-/// opinion about bounds. Nothing here can remove a guard or widen one — the only
-/// thing this decides is whether a hint fires, and the refusal is "no hint".
-///
-/// # The premise, and where it is kept
-///
-/// `malloc<T>(count)` always carries the `[capacity | length]` header:
-/// [`crate::hir_analyses::alloc_routing::strategy::decide_malloc_array`] routes
-/// it to `LibcMalloc` or `HugeAlloc` and to nothing else, and both tiers
-/// allocate `payload + ARRAY_HEADER_SIZE`. A stack or arena tier reachable from
-/// that site is what would break this: the header read would then be the eight
-/// bytes below a frame slot. `len_source`'s own downgrade rests on the same
-/// sentence, which is why it is worth stating twice rather than assuming once.
-///
-/// A local the body **re-binds** is excluded. The count and the header belong to
-/// the buffer the declaration allocated, and a re-binding may hand the name a
-/// pointer that has neither.
-pub(super) struct Buffers {
-    headered: HashSet<u32>,
-}
-
-impl Buffers {
-    /// The locals of `body` that a `malloc<T>(…)` declaration allocated and
-    /// nothing re-binds.
-    pub(super) fn of(body: &HirBlock) -> Self {
-        let mut scan = DeclScan(HashSet::new());
-        walk_hir_block(&mut scan, body);
-        let rebound = written_locals(body);
-        Buffers {
-            headered: scan.0.difference(&rebound).copied().collect(),
-        }
-    }
-
-    /// The length source to stamp on a minted access over `receiver`, given the
-    /// stamp the real access carries. `None` when no length can be established,
-    /// which is a refusal.
-    fn len_of(&self, receiver: &HirExpr, stamped: HirLenSource) -> Option<HirLenSource> {
-        match stamped {
-            HirLenSource::Const(n) => Some(HirLenSource::Const(n)),
-            HirLenSource::Header => Some(HirLenSource::Header),
-            HirLenSource::Unknown => match &receiver.kind {
-                HirExprKind::Local(id) if self.headered.contains(&id.0) => {
-                    Some(HirLenSource::Header)
-                }
-                _ => None,
-            },
-        }
-    }
-}
-
-/// Collects the locals declared by a `malloc<T>(…)` initialiser.
-struct DeclScan(HashSet<u32>);
-
-impl HirVisit for DeclScan {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(init) = &decl.init {
-                if matches!(init.kind, HirExprKind::MallocArray(_)) {
-                    self.0.insert(decl.local.0);
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
+    /// The table's element type, and the index array's.
+    ///
+    /// Carried rather than re-peeled at the two mint sites. Both are peeled
+    /// *here*, where the scalar and integer clauses refuse a receiver that has
+    /// no element type at all — so re-peeling downstream would be asking a
+    /// question already answered, and would need a default for an answer that
+    /// cannot arrive. There is no defensible default: the table's element width
+    /// is what the size test scales the length by and what the address strides
+    /// on, so a wrong one is a wrong verdict and a wrong address, silently.
+    pub(super) elem: HirType,
+    /// See [`Self::elem`].
+    pub(super) index_elem: HirType,
 }
 
 /// The first gather in `body`, in the order the walk reaches it.
@@ -127,6 +60,7 @@ impl HirVisit for DeclScan {
 /// One per loop. A second over the same table would ask for a line the first
 /// already requested, and one over a different table would double the hint
 /// traffic for a win nothing has measured.
+///
 /// A refusal names the premise the **first candidate** was missing, because
 /// that is the read the author most likely meant. A body with no candidate at
 /// all is a different answer from one whose candidate fell a premise short, and
@@ -135,6 +69,10 @@ pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Resul
     let mut scan = Scan {
         induction,
         bufs,
+        // The hint is prepended to `body`, and the search walks all of `body`
+        // — nested blocks included. A receiver declared *within* it is
+        // therefore not in scope at the position the hint takes.
+        body_locals: declared_in(body),
         found: None,
         refused: None,
     };
@@ -149,21 +87,72 @@ pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Resul
 struct Scan<'a> {
     induction: LocalId,
     bufs: &'a Buffers,
+    body_locals: HashSet<u32>,
     found: Option<Gather>,
     refused: Option<Blocker>,
 }
 
 impl HirVisit for Scan<'_> {
+    /// Descend only through the statements the body runs on its **own** path.
+    ///
+    /// The hint is placed at `body.stmts[0]`, so a gather the body reaches only
+    /// under a branch — inside an `if`, a `try`, a `defer`, a nested loop — is a
+    /// gather whose index expression the hint would evaluate on iterations the
+    /// program never evaluates it on. That is not a wasted instruction, it is a
+    /// different program: `if (d != 0) { table[index[j / d]] }` divides by zero
+    /// from the head of the body, and a `let` inside the branch is not even in
+    /// scope there.
+    ///
+    /// Straight-line statements only, listed rather than defaulted: a statement
+    /// kind this does not name is not descended into, so a new one costs a hint
+    /// rather than silently widening what the hint may re-evaluate.
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::Expression(e) => self.visit_expr(e),
+            HirStmtKind::VariableDecl(d) => {
+                if let Some(init) = &d.init {
+                    self.visit_expr(init);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found.is_none() {
-            match gather_at(expr, self.induction, self.bufs) {
+            match gather_at(expr, self.induction, self.bufs, &self.body_locals) {
                 Some(Ok(g)) => self.found = Some(g),
                 Some(Err(b)) => self.refused = self.refused.or(Some(b)),
                 None => {}
             }
         }
+        // The same rule one level down: an operator that evaluates a child only
+        // sometimes puts that child on a path the head of the body is not on.
+        if evaluates_a_child_conditionally(&expr.kind) {
+            return;
+        }
         walk_hir_expr(self, expr);
     }
+}
+
+/// Whether `kind` evaluates at least one of its children only on some paths.
+///
+/// Named positively and kept short, because the list is the interesting part:
+/// everything else — arithmetic, casts, indexing, calls, field reads — runs all
+/// of its operands whenever it runs at all, so a gather inside one is reached
+/// exactly when the enclosing statement is.
+fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
+    matches!(
+        kind,
+        HirExprKind::Ternary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::Block(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Closure(_)
+    )
 }
 
 /// The gather `expr` is, if it is one.
@@ -187,6 +176,7 @@ fn gather_at(
     expr: &HirExpr,
     induction: LocalId,
     bufs: &Buffers,
+    body_locals: &HashSet<u32>,
 ) -> Option<Result<Gather, Blocker>> {
     let HirExprKind::Index(outer) = &expr.kind else {
         return None;
@@ -196,7 +186,7 @@ fn gather_at(
     if !matches!(outer.receiver.kind, HirExprKind::Local(_)) {
         return None;
     }
-    Some(qualify(outer, induction, bufs))
+    Some(qualify(outer, induction, bufs, body_locals))
 }
 
 /// The premises a candidate read must supply, in the order a reader would ask
@@ -205,6 +195,7 @@ fn qualify(
     outer: &axle_hir::HirIndexExpr,
     induction: LocalId,
     bufs: &Buffers,
+    body_locals: &HashSet<u32>,
 ) -> Result<Gather, Blocker> {
     // Scattered — an affine walk is already prefetched by the hardware, so the
     // instruction would cost without buying anything back.
@@ -220,6 +211,11 @@ fn qualify(
     }
     if classify(&inner.idx, induction) != IndexClass::Affine {
         return Err(Blocker::IndexArrayNotReadInStep);
+    }
+    // Affine says the index *moves in step*. It does not say the expression can
+    // be run again — and this pass emits it twice more.
+    if !rematerialisable(&inner.idx) {
+        return Err(Blocker::IndexWalkNotRematerialisable);
     }
 
     // Scalars only. A prefetch reads nothing and so touches no refcount, but an
@@ -248,6 +244,14 @@ fn qualify(
     // has no bound to clamp the lookahead into. Both are refusals rather than
     // fallbacks: the fallback in each case is a header load from a buffer that
     // may not carry one.
+    // Both arrays are re-emitted at the top of the body, so both must be in
+    // scope there. See [`declared_in`].
+    if declared_inside(&outer.receiver, body_locals)
+        || declared_inside(&inner.receiver, body_locals)
+    {
+        return Err(Blocker::ReceiverDeclaredInsideTheLoop);
+    }
+
     let base_len = bufs
         .len_of(&outer.receiver, outer.len_source)
         .ok_or(Blocker::BufferLengthNotEstablished)?;
@@ -261,7 +265,57 @@ fn qualify(
         affine: (*inner.idx).clone(),
         base_len,
         inner_len,
+        elem: elem.clone(),
+        index_elem: index_elem.clone(),
     })
+}
+
+/// Whether `e` may be **emitted a second and a third time**.
+///
+/// # Why this is not the same question `classify` answers
+///
+/// [`classify`] was written for `random_access`, which reads a verdict and
+/// stamps an unroll directive. Nothing there re-emits the expression, so its
+/// bias — "anything unrecognised is `Invariant`", and an argument-less call or a
+/// field read likewise — is the benign direction *for that consumer*: a lost
+/// boost.
+///
+/// This pass re-emits. `clamped_lookahead` materialises the index expression
+/// once inside the shifted value and once more inside the comparison that
+/// clamps it, so a recognised gather evaluates it **three times per iteration**
+/// counting the real access. Read as a licence to duplicate, `Invariant` stops
+/// being benign: `table[index[bump(j)]]` classifies affine (a call folds over
+/// its arguments), and the hint would call `bump` twice more per iteration. An
+/// assignment or an allocation in that position reads as `Invariant` through the
+/// catch-all arm and would be duplicated outright.
+///
+/// So the question is asked separately, as a closed whitelist of shapes that are
+/// pure, cheap and answer the same thing twice: literals, the bindings a loop
+/// body cannot change under it, and arithmetic over them. **Everything else is
+/// refused**, including loads (`Index` / `Field`) and the branching operators —
+/// a load is pure but doubles memory traffic for a hint, and refusing costs at
+/// most a hint on a shape nothing has measured.
+///
+/// Division is admitted: a re-emitted divide traps on exactly the operands the
+/// original would, in the same iteration and before it, so the trap a program
+/// was going to take is the trap it takes.
+fn rematerialisable(e: &HirExpr) -> bool {
+    match &e.kind {
+        // Leaves that read no memory the loop body could have written and call
+        // nothing: a literal, the induction or another binding, the receiver.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::SelfExpr => true,
+        HirExprKind::Cast(c) => rematerialisable(&c.expr),
+        HirExprKind::Unary(u) => rematerialisable(&u.operand),
+        HirExprKind::ArithBinary(b) => rematerialisable(&b.lhs) && rematerialisable(&b.rhs),
+        HirExprKind::BitBinary(b) => rematerialisable(&b.lhs) && rematerialisable(&b.rhs),
+        // The default is *refuse*, and it is the safe direction: an unmodelled
+        // shape costs a hint, where admitting one costs whatever running it a
+        // second time costs — up to a second allocation or a second store.
+        _ => false,
+    }
 }
 
 /// A plain copy with no owner — nothing a prefetch could disturb.

@@ -34,12 +34,31 @@ which answers about the whole index expression rather than testing whether it is
 `table[v]` for a plain non-induction local is scattered too, and is refused for
 exactly that reason: there is no `v` at `j + D` to read.
 
+### Affine is not enough: the index must survive being asked twice
+
+`classify` was written for `random_access`, which *reads* a verdict to stamp an
+unroll directive. Nothing there re-emits anything, so its catch-all — an
+unmodelled shape, and an argument-less call, read as `Invariant` — is a lost
+boost and nothing worse.
+
+This pass re-emits. The lookahead materialises the index expression once inside
+the shifted value and once inside the comparison that clamps it, so a recognised
+gather evaluates it **three times per iteration** counting the real access. Read
+as a licence to duplicate, that catch-all stops being benign:
+`table[index[bump(j)]]` classifies affine — a call folds over its arguments —
+and the hint would call `bump` twice more per iteration.
+
+So `recognise::rematerialisable` asks the question separately, as a closed
+whitelist: literals, bindings, `self`, and pure arithmetic / casts over them.
+Loads and calls are refused, and the default is refusal. Combined with the
+affine test, the only binding that can appear is the induction variable itself.
+
 ## What it emits
 
 At the head of the loop body, before the gather it anticipates:
 
 ```
-prefetch( table[ index[ (j + D) <u len(index) ? (j + D) : 0 ] ] );
+prefetch( table[ index[ (0 <= j+D && j+D < len(index)) ? (j + D) : 0 ] ] );
 ```
 
 `D` is `axle_common::limits::PREFETCH_DISTANCE` — a count of *iterations*, not a
@@ -47,11 +66,23 @@ size. What it has to cover is memory latency measured in cycles, which does not
 vary between machines the way a cache size does; it was swept over four
 distances spanning two orders of magnitude and sits in a broad flat optimum.
 
-The lookahead is **clamped, not guarded**. The comparison is unsigned, so one
-instruction rejects a negative `j + D` and an overlarge one alike, and the select
-that follows is branch-free. That clamp is what lets the inner read carry
-`BoundsCheckPolicy::Elided`: the index is in `[0, len)` by construction, so a
-guard would trap on nothing and cost a block.
+The lookahead is **clamped, not guarded**, and that clamp is what lets the inner
+read carry `BoundsCheckPolicy::Elided`: the index is in `[0, len)` by
+construction, so a guard would trap on nothing and cost a block.
+
+**Both bounds are tested, and the second one is not redundant.** A single
+unsigned `<` would reject a negative `j + D` and an overlarge one with one
+instruction — and this pass cannot ask for an unsigned comparison.
+`hir_analyses::scalar_signedness` is the single declared producer of
+`HirCmpBinary::signedness`, it runs in the analyses phase after every transform,
+and it re-derives the field from `unified_ty`. Every Axle scalar integer is
+signed, so a minted `Unsigned` is overwritten before codegen reads it: a lone
+`<` reaches the back end **signed**, accepts a negative lookahead, and hands it
+to an elided load. The lower bound is therefore asked for explicitly.
+
+*This is a boundary worth knowing about beyond this pass:* no HIR-minting pass
+can currently express an unsigned integer comparison, and nothing says so where
+a pass author would look.
 
 The *outer* index is not clamped and does not need to be — its address is only
 hinted at, and codegen forms it without an `inbounds` claim.
@@ -88,6 +119,13 @@ header, because `alloc_routing::decide_malloc_array` routes such a site to
 `payload + ARRAY_HEADER_SIZE`. A local the body **re-binds** is excluded — the
 declaration is evidence about the binding it initialised, not about a name.
 
+A *literal* count answers `Const(n)` rather than `Header`: the two describe the
+same buffer, the constant is the more precise description and folds the whole
+size test at compile time, and it is the same answer `HirLocal::static_buf_count`
+carries for that site — so the length the guard weighs and the one the GEP shape
+is picked from cannot come out different. Codegen reads that one field for both,
+through `IndexAccess::hinted`.
+
 That recovery is deliberately narrower than `len_source`'s and is **not a second
 opinion about bounds**: nothing here can remove a guard or widen one. The only
 thing it decides is whether a hint fires, and its refusal is "no hint".
@@ -96,9 +134,23 @@ A stack or arena tier reachable from a `malloc<T>(…)` site is what would break
 it — the header read would be the eight bytes below a frame slot. That is why
 the premise is written down beside the code that rests on it.
 
+## Only what the body runs anyway
+
+The hint is inserted at `body.stmts[0]`, so it may only re-materialise what the
+body reaches on its **own** path. `recognise::Scan` descends through
+straight-line statements and through operators that evaluate every operand — and
+into nothing else: not an `if`, a nested loop, a `try`, a `defer`, nor the arms
+of a ternary or a short-circuit.
+
+A gather under a branch is refused, and the reason is not that the hint would be
+wasted. It would be a **different program**: `if (d != 0) { table[index[j / d]] }`
+divides by zero from a position the guard does not cover, and a buffer the branch
+declares is not even in scope there. Both were reachable, and both are locked by
+samples in the corpus.
+
 ## The refusals, and where to read them
 
-Eight, filed as `Subject::Prefetch` decisions — one verdict per `for … of` loop,
+Ten, filed as `Subject::Prefetch` decisions — one verdict per `for … of` loop,
 anchored on its iterable. `axle_why --target not:prefetch` reports them, each
 naming the missing premise and what would supply it:
 
@@ -109,6 +161,8 @@ naming the missing premise and what would supply it:
 | `AccessAlreadyWalksInStep` | the hardware prefetcher already has the line |
 | `IndexIsNotAnArrayRead` | `table[v]` has one `v`, not a sequence |
 | `IndexArrayNotReadInStep` | the lookahead cannot be re-materialised |
+| `IndexWalkNotRematerialisable` | it walks in step, but cannot be *evaluated again* |
+| `ReceiverDeclaredInsideTheLoop` | the buffer is not in scope where the hint goes |
 | `ElementTypeNotScalar` | an owning element opens teardown decisions the hint has no reason to touch |
 | `IndexElementNotInteger` | those are not indices |
 | `BufferLengthNotEstablished` | no extent to weigh, no bound to clamp into |
@@ -118,12 +172,19 @@ anticipate, so no decision was taken.
 
 ## Guards
 
-- `hir_passes/gather_prefetch/tests.rs` — recognition, the eight refusals, the
-  length stamps reaching the minted nodes, and the journal.
+- `hir_passes/gather_prefetch/tests.rs` — recognition, the nine refusals, the
+  length stamps reaching the minted nodes, the re-materialisation clause in both
+  directions, and the journal.
 - `tests/samples/compile_pass/optimize/gather_prefetch_hints_a_scattered_read.axle`
   and `…_leaves_an_affine_read_alone.axle` — the end-to-end shapes, compiled and
   run by the CONV-034 corpus and by `opt_floor_equivalence`.
 - `axle_cli/tests/gather_prefetch_opt.rs` — the emitted IR at `-O2`: the hint is
   present on the gather and absent on the refusals, the size test travels with
-  it, and the query is hoisted out of the loop. Plus both sides of the guard
-  run, forced through `AXLE_LLC_BYTES`.
+  it, and the host query sits outside the loop. Plus every sample run at `-O0`,
+  `-O1` and `-O2` **with the hint forced on** through `AXLE_LLC_BYTES`.
+
+  That forcing is the non-vacuity half. The corpus-wide `opt_floor_equivalence`
+  runs each binary with no override, so the size test weighs the sample's table
+  against the runner's real cache — and a sample big enough to exceed a
+  last-level cache is unfit for a suite that runs on every push. Unforced, both
+  levels take the suppressed path and agree by never exercising the transform.

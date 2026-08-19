@@ -153,8 +153,11 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
         self.note_type(&expr.ty);
         match &expr.kind {
             // No embedded name of its own; the address expression is walked
-            // like any other child. A stdlib body never carries one anyway —
-            // the minting pass runs long after this collector.
+            // like any other child, and every type it mentions is noted there.
+            //
+            // The stdlib build *does* run the minting pass — `for_stdlib()`
+            // takes the default transform set — so this arm is not unreachable
+            // on the strength of a schedule. It is simply nothing to collect.
             K::Prefetch(_) => {}
             K::Field(f) | K::SafeField(f) => self.note_tid(f.origin),
             K::HeapAlloc(a) | K::StackAlloc(a) | K::SharedAlloc(a) => self.note_tid(a.ty),

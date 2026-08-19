@@ -292,3 +292,164 @@ fn test_gather_prefetch_address_makes_no_claim_it_cannot_keep() {
          being distinguishable, so the assertion above proves nothing"
     );
 }
+
+/// The two samples whose gather the loop body reaches only under a guard.
+const GUARDED_OFFSET: &str = "optimize/gather_prefetch_guarded_gather_stays_in_range.axle";
+const GUARDED_DIVIDE: &str = "optimize/gather_prefetch_conditional_gather_traps_on_nothing.axle";
+const DECLARED_IN_LOOP: &str = "optimize/gather_prefetch_buffer_declared_in_the_loop.axle";
+
+/// Compile `rel` at `opt` and answer its exit code with `AXLE_LLC_BYTES` forced
+/// to `llc_bytes`.
+///
+/// The level is a parameter because the property below is a **differential**
+/// between the floor and a level that runs the transform, and `-O0` is the only
+/// configuration in which the hint provably did not participate.
+fn exit_at(rel: &str, tag: &str, opt: OptLevel, llc_bytes: i64) -> Option<i32> {
+    let (src, path) = sample(rel);
+    let exe = ScratchExe::new(scratch_path(tag, if cfg!(windows) { "exe" } else { "bin" }));
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..Default::default()
+    };
+    compile_to_binary_with_opts(
+        &src,
+        &path.to_string_lossy(),
+        &exe.path().to_string_lossy(),
+        opts,
+    )
+    .unwrap_or_else(|_| panic!("compiling {rel} to a binary at {opt:?}"));
+    std::process::Command::new(exe.path())
+        .env("AXLE_LLC_BYTES", llc_bytes.to_string())
+        .output()
+        .expect("the sample binary runs")
+        .status
+        .code()
+}
+
+/// The hint fires on every iteration. Anything below the smallest real cache
+/// works; one byte is unambiguous.
+const HINT_ALWAYS: i64 = 1;
+
+/// A gather guarded so its index cannot go negative keeps that property under
+/// the hint.
+///
+/// # What breaks it
+///
+/// The lookahead is `affine + D`, and the pass clamps it with a comparison it
+/// stamps [`ScalarSignedness::Unsigned`] — the single instruction that is meant
+/// to reject a negative lookahead and an overlarge one alike. That stamp is
+/// what licenses the minted read's `BoundsCheckPolicy::Elided`. If the
+/// comparison reaching codegen is signed, a negative lookahead passes it, the
+/// ternary yields the negative value, and an unguarded read takes it —
+/// addressing *below* the index array by as many elements as the offset is
+/// wide.
+///
+/// Asserted as behaviour rather than as IR text because the property is "the
+/// read stays inside the buffer", and every spelling of the clamp that holds it
+/// should pass.
+#[test]
+fn test_gather_prefetch_keeps_a_guarded_gather_inside_its_buffer() {
+    assert_eq!(
+        exit_at(GUARDED_OFFSET, "gp_off_hi", OptLevel::O2, HINT_ALWAYS),
+        Some(42),
+        "the guarded-offset gather did not answer 42 with the hint firing on \
+         every iteration — the lookahead reached the minted read at an index \
+         the program's own guard exists to keep it away from"
+    );
+}
+
+/// The floor and the default answer the same thing on the shape above.
+///
+/// `-O0` runs no HIR transform, so it is the one configuration in which the
+/// hint provably did not participate. A difference here is the
+/// [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise) claim
+/// failing: an optional pass changed observable behaviour.
+///
+/// `opt_floor_equivalence` runs this comparison over the whole corpus and
+/// cannot see it, because it runs each binary with no `AXLE_LLC_BYTES` — so
+/// every gather whose table fits the runner's cache takes the suppressed path
+/// at both levels and the two agree by not exercising the feature.
+#[test]
+fn test_gather_prefetch_answers_the_same_at_the_floor_as_at_the_default() {
+    let floor = exit_at(GUARDED_OFFSET, "gp_off_o0", OptLevel::O0, HINT_ALWAYS);
+    let default = exit_at(GUARDED_OFFSET, "gp_off_o1", OptLevel::O1, HINT_ALWAYS);
+    assert_eq!(
+        floor,
+        Some(42),
+        "the floor itself does not answer 42 — this sample stopped being about \
+         the transform"
+    );
+    assert_eq!(
+        default, floor,
+        "the guarded-offset gather answers {default:?} at the default level and \
+         {floor:?} at the floor. An optional transform changed observable \
+         behaviour, which is the one thing `PassTier::Optimise` claims it cannot"
+    );
+}
+
+/// A gather the body reaches only under a guard has its index evaluated only
+/// where the guard allows.
+///
+/// The pass admits a division into the expression it re-materialises, reasoning
+/// that "a re-emitted divide traps on exactly the operands the original would".
+/// That holds for a gather the body reaches unconditionally. The search walks
+/// the whole body — nested blocks included — while the hint is prepended to it,
+/// so a guarded gather has its divisor evaluated on the path the guard was
+/// there to keep it off, and a program that never divides by zero traps.
+#[test]
+fn test_gather_prefetch_evaluates_no_index_the_body_would_not_have() {
+    assert_eq!(
+        exit_at(GUARDED_DIVIDE, "gp_div_hi", OptLevel::O2, HINT_ALWAYS),
+        Some(42),
+        "the conditional gather trapped with the hint firing on every \
+         iteration — the hint evaluated an index expression on a path the \
+         program's own guard keeps it off"
+    );
+}
+
+/// Every gather sample answers the same at the floor as at the default, **with
+/// the hint forced on**.
+///
+/// This is the non-vacuity half, and without it the corpus-wide
+/// `opt_floor_equivalence` says nothing about this feature. That harness runs
+/// each binary with no `AXLE_LLC_BYTES`, so the size test compares the sample's
+/// table against the runner's real cache — and every gather sample here is far
+/// smaller than any last-level cache, by necessity: a sample that allocated
+/// enough to exceed one would be unfit for a corpus that compiles and runs on
+/// every push. So the unforced comparison takes the *suppressed* path at both
+/// levels and the two agree by never exercising the transform.
+///
+/// Forcing the threshold to one byte is what makes the comparison mean
+/// something: the hint fires on every iteration at both levels, and the answer
+/// still has to match. `PassTier::Optimise` claims exactly this, and nothing
+/// else in the tree checks it for `gather_prefetch`.
+#[test]
+fn test_gather_prefetch_every_sample_answers_the_same_at_both_levels_when_hinted() {
+    for (rel, tag) in [
+        (HINTED, "gp_all_hint"),
+        (REFUSED, "gp_all_ref"),
+        (GUARDED_OFFSET, "gp_all_off"),
+        (GUARDED_DIVIDE, "gp_all_div"),
+        (DECLARED_IN_LOOP, "gp_all_decl"),
+    ] {
+        let floor = exit_at(rel, &format!("{tag}_o0"), OptLevel::O0, HINT_ALWAYS);
+        let default = exit_at(rel, &format!("{tag}_o1"), OptLevel::O1, HINT_ALWAYS);
+        let opt = exit_at(rel, &format!("{tag}_o2"), OptLevel::O2, HINT_ALWAYS);
+        assert_eq!(
+            floor,
+            Some(42),
+            "{rel} does not answer 42 at the floor — it stopped being a sample \
+             about the transform before it could say anything about it"
+        );
+        assert_eq!(
+            default, floor,
+            "{rel} answers {default:?} at the default level and {floor:?} at the \
+             floor, with the hint forced on"
+        );
+        assert_eq!(
+            opt, floor,
+            "{rel} answers {opt:?} at -O2 and {floor:?} at the floor, with the \
+             hint forced on"
+        );
+    }
+}

@@ -79,6 +79,9 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// pins that the per-block enumeration is *not* run here.
     pub(in crate::hir_codegen) fn clear_all_fn_scope_caches(&mut self) {
         self.state.caches.heap_ptr_cache_fn.clear();
+        // Emitted in the entry block of the function being left, so it names a
+        // value the next function cannot use.
+        self.state.caches.llc_bytes = None;
     }
 
     /// Full flush for an alias-leaking call: rotate the per-block caches

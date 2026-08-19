@@ -139,6 +139,14 @@ pub const PREFETCH_TABLE_LENGTH_UNSTAMPED: &str =
 pub const PREFETCH_ELEMENT_IS_UNSIZED: &str =
     "internal: a prefetch's element type must have a known width";
 
+/// The host cache-size query answered no value.
+///
+/// `__axle_llc_bytes` is declared `i64()`, and `declare_runtime_fn` refuses a
+/// divergent signature for a symbol already declared — so a void answer here
+/// means the declaration and the call disagree about the ABI.
+pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
+    "internal: the host cache-size query must answer an i64";
+
 /// `FloatLiteral` carries a non-float `HirType`.
 pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
     format!("FloatLiteral with non-float HirType: {:?}", ty)

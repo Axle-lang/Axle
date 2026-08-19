@@ -147,6 +147,12 @@ pub enum Blocker {
     /// lookahead cannot be re-materialised — knowing it would mean running the
     /// loop forward, which is the thing being anticipated.
     IndexArrayNotReadInStep,
+    /// The index array is read at a position the loop determines, but through an
+    /// expression that cannot be **evaluated a second time**: a call, a store, an
+    /// allocation, a load. The lookahead is built by re-emitting that expression
+    /// twice more, so anything but pure arithmetic over the loop variable would
+    /// be run three times per iteration instead of once.
+    IndexWalkNotRematerialisable,
     /// The table's elements own something. A prefetch reads nothing and touches
     /// no refcount, but an owning element type means the receiver's own
     /// indexing carries teardown decisions the hint has no reason to open.
@@ -157,6 +163,10 @@ pub enum Blocker {
     /// declaring allocation to recover one from. Without it there is no extent
     /// to weigh against the host's cache, and no bound to clamp into.
     BufferLengthNotEstablished,
+    /// The table or the index array is declared **inside** the loop body, and
+    /// the hint goes at the top of that body — above the declaration. The name
+    /// is not in scope where the hint would read it.
+    ReceiverDeclaredInsideTheLoop,
 
     // ── the schedule family (reported for every pass, by the observer) ────
     /// The pass ran over the whole program and left every decision field as it
@@ -271,12 +281,18 @@ impl Blocker {
             Blocker::IndexArrayNotReadInStep => {
                 "read the index array at a position affine in the loop variable"
             }
+            Blocker::IndexWalkNotRematerialisable => {
+                "index with plain arithmetic over the loop variable — no call, no load, no store"
+            }
             Blocker::ElementTypeNotScalar => {
                 "gather from a table of scalars rather than of owning values"
             }
             Blocker::IndexElementNotInteger => "hold the indices in an integer array",
             Blocker::BufferLengthNotEstablished => {
                 "declare the buffer with `malloc<T>(n)`, or give the receiver an array type"
+            }
+            Blocker::ReceiverDeclaredInsideTheLoop => {
+                "hoist the buffer's declaration out of the loop"
             }
             Blocker::PairShapeNotRecognised => {
                 "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"

@@ -337,12 +337,14 @@ pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block heap-pointer cache for indexed reads of
     /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
     pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// `BasicBlock` the block-scoped load + heap-ptr caches are
-    /// valid for. Builder moves to a different block invalidate.
+    /// `BasicBlock` the block-scoped caches are valid for; a builder move to
+    /// another block invalidates them.
     pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
     /// Function-scoped heap-pointer cache for entries defined in
     /// the function's entry BB (so they dominate every use site).
     pub(crate) heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
+    /// Host cache size, emitted once in the entry block — `mem::prefetch`.
+    pub(crate) llc_bytes: Option<inkwell::values::IntValue<'ctx>>,
     /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
     /// Per-basic-block GEP store-forwarding cache.
@@ -418,6 +420,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             heap_ptr_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             load_cache_block: None,
             heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            llc_bytes: None,
             gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             field_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),

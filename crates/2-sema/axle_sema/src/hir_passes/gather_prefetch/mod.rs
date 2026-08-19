@@ -33,16 +33,33 @@
 //! At the head of the loop body, before the gather it anticipates:
 //!
 //! ```text
-//! prefetch( table[ index[ (j + D) <u len(index) ? (j + D) : 0 ] ] );
+//! prefetch( table[ index[ (0 <= j+D && j+D < len(index)) ? (j + D) : 0 ] ] );
 //! ```
 //!
-//! The lookahead is clamped rather than guarded: the comparison is **unsigned**,
-//! so one instruction rejects a negative `j + D` and an overlarge one alike, and
-//! the select that follows is branch-free. That clamp is what lets the inner
-//! read carry [`BoundsCheckPolicy::Elided`] — the index is provably in
-//! `[0, len)` by construction, so a guard would trap on nothing and cost a
-//! block. The *outer* index is not clamped and does not need to be: its address
-//! is only hinted at, and codegen addresses it without an `inbounds` claim.
+//! The lookahead is clamped rather than guarded, and the clamp is what lets the
+//! inner read carry [`BoundsCheckPolicy::Elided`]: the index is in `[0, len)`
+//! by construction, so a guard would trap on nothing and cost a block.
+//!
+//! **Both bounds are asked for.** An unsigned `<` would settle it in one
+//! instruction, and this pass cannot have one: `signedness` has a single
+//! declared producer, `hir_analyses::scalar_signedness`, which re-derives it
+//! from `unified_ty` after every transform — and every Axle scalar integer is
+//! signed. A minted `Unsigned` stamp is overwritten before codegen reads it, so
+//! a lone `<` would reach the back end **signed**, accept a negative lookahead,
+//! and hand it to an elided load. See `clamped_lookahead`.
+//!
+//! The *outer* index is not clamped and does not need to be: its address is only
+//! hinted at, and codegen addresses it without an `inbounds` claim.
+//!
+//! # Only what the body runs anyway
+//!
+//! The hint sits at the head of the body, so it may only re-materialise what the
+//! body reaches on its own path. `recognise::Scan` descends through straight-line
+//! statements and through operators that evaluate every operand — never into an
+//! `if`, a nested loop, a `try`, a `defer`, or the arms of a ternary. A gather
+//! under a branch is refused, because hoisting its index to the head of the body
+//! is not a wasted instruction but a different program: `if (d != 0) { … j / d … }`
+//! would divide by zero from a position the guard does not cover.
 //!
 //! # Sema decides, codegen transcribes
 //!
@@ -55,6 +72,7 @@
 //! access it shadows. Codegen reads that stamp rather than asking the receiver
 //! what kind of array it is.
 
+mod buffers;
 mod recognise;
 #[cfg(test)]
 mod tests;
@@ -65,10 +83,12 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::Reason;
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, CmpOp, HirArithBinary, HirArrayLen, HirBlock, HirCmpBinary,
-    HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource, HirProgram, HirStmt,
-    HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness,
+    HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource, HirLogicBinary, HirProgram,
+    HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, LogicOp, NodeBuilder, NodeIdAllocator,
+    ScalarSignedness,
 };
-use recognise::{Buffers, Gather};
+use buffers::Buffers;
+use recognise::Gather;
 
 /// Insert a lookahead prefetch ahead of every recognised gather.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -172,10 +192,7 @@ impl Prefetcher<'_> {
         Ok(HirStmt::new(HirStmtKind::Expression(prefetch), span))
     }
 
-    /// `(j + D) <u len(index) ? (j + D) : 0` — provably in `[0, len)`.
-    ///
-    /// Unsigned, so the one comparison rejects a negative `j + D` and an
-    /// overlarge one alike; a signed pair would need two.
+    /// `(0 <= j+D && j+D < len(index)) ? (j + D) : 0` — provably in `[0, len)`.
     fn clamped_lookahead(&mut self, g: &Gather, span: axle_diagnostics::Span) -> HirExpr {
         let shifted = {
             let j = self.copy(&g.affine);
@@ -193,22 +210,42 @@ impl Prefetcher<'_> {
                 }),
             )
         };
+        let zero = self.int(0, span);
+        // Two comparisons, and the first one is not redundant.
+        //
+        // A single `<` would be enough if it were **unsigned**: one instruction
+        // rejecting a negative `j + D` and an overlarge one alike. This pass
+        // cannot ask for that. `signedness` has a single declared producer —
+        // `hir_analyses::scalar_signedness` — which runs in the analyses phase,
+        // after every transform, and re-derives the field from `unified_ty`.
+        // Every Axle scalar integer is signed, so whatever a minting pass writes
+        // there is overwritten with `Signed` before codegen reads it. An
+        // `Unsigned` stamp here is not a request; it is a comment that compiles.
+        //
+        // Signed, a lone `shifted < len` **accepts** a negative lookahead and
+        // hands it to a read carrying `Elided` — an unguarded load below the
+        // buffer. So the lower bound is asked for explicitly.
         let in_range = {
-            let lhs = self.copy(&shifted);
-            let len = self.array_len(&g.inner, g.inner_len, span);
+            let non_negative = {
+                let lhs = self.copy(&shifted);
+                let floor = self.int(0, span);
+                self.cmp(CmpOp::GreaterEq, lhs, floor, span)
+            };
+            let below_len = {
+                let lhs = self.copy(&shifted);
+                let len = self.array_len(&g.inner, g.inner_len, span);
+                self.cmp(CmpOp::Less, lhs, len, span)
+            };
             self.build_expr(
                 span,
                 HirType::Bool,
-                HirExprKind::CmpBinary(HirCmpBinary {
-                    op: CmpOp::Less,
-                    lhs: Box::new(lhs),
-                    rhs: Box::new(len),
-                    unified_ty: HirType::I64,
-                    signedness: ScalarSignedness::Unsigned,
+                HirExprKind::LogicBinary(HirLogicBinary {
+                    op: LogicOp::And,
+                    lhs: Box::new(non_negative),
+                    rhs: Box::new(below_len),
                 }),
             )
         };
-        let zero = self.int(0, span);
         self.build_expr(
             span,
             HirType::I64,
@@ -222,18 +259,28 @@ impl Prefetcher<'_> {
 
     /// `index[<ahead>]` — a real read, whose index the clamp already bounded.
     fn index_read(&mut self, g: &Gather, ahead: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
-        let elem = g.inner.ty.peel_indexable().cloned().unwrap_or(HirType::I64);
         let recv = self.copy(&g.inner);
         self.build_expr(
             span,
-            elem,
+            g.index_elem.clone(),
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(ahead),
                 idx_signedness: IndexSignedness::KnownNonNeg,
                 // The clamp is the proof: the ternary yields either a value the
-                // unsigned compare placed below `len`, or `0`, which the guard's
-                // `len > 0` makes legal.
+                // unsigned compare placed below `len`, or `0`.
+                //
+                // `0` is in range whenever `len > 0`, and there is no guard here
+                // that establishes it — so state what actually does. The loop
+                // runs this body, and the gather it shadows reads `index[j]` for
+                // the same `j`. A program in which `len == 0` is one whose own
+                // next statement is an out-of-range read, and that read carries
+                // its guard and traps. So the only programs that reach this
+                // unguarded `index[0]` are programs already about to abort — the
+                // hint does not create the fault, it precedes it by one
+                // statement. Widening this to `Checked` would trap on the *hint*
+                // instead, reporting a bounds failure at an index the source
+                // never wrote.
                 check: BoundsCheckPolicy::Elided,
                 len_source: g.inner_len,
             }),
@@ -246,11 +293,10 @@ impl Prefetcher<'_> {
     /// by the element width and weighs the result against the host's last-level
     /// cache. The stamp is the real access's, so the two describe one buffer.
     fn element_of(&mut self, g: &Gather, idx: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
-        let elem = g.base.ty.peel_indexable().cloned().unwrap_or(HirType::I64);
         let recv = self.copy(&g.base);
         self.build_expr(
             span,
-            elem,
+            g.elem.clone(),
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
@@ -283,6 +329,29 @@ impl Prefetcher<'_> {
 
     fn int(&mut self, v: i64, span: axle_diagnostics::Span) -> HirExpr {
         self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(v))
+    }
+
+    /// One half of the clamp. `signedness` is written for completeness and is
+    /// not load-bearing — see [`Self::clamped_lookahead`] for why nothing
+    /// minted here may depend on it.
+    fn cmp(
+        &mut self,
+        op: CmpOp,
+        lhs: HirExpr,
+        rhs: HirExpr,
+        span: axle_diagnostics::Span,
+    ) -> HirExpr {
+        self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
     }
 
     /// A copy of a source subtree with every node id replaced by a fresh one.

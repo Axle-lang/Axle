@@ -52,13 +52,17 @@ is the *sign* of the feature. So the emission is guarded at run time:
 
 Three things about that shape are load-bearing:
 
-- **The call is declared `memory(none)`.** Every operand of the test is
-  loop-invariant, so LICM lifts the whole comparison into the preheader and the
-  loop body keeps only the branch — which is what made the guarded form measure
-  as fast as the better of the two unguarded ones at every working-set size. A
-  guard left in the body is a call and a compare per iteration, and a binary
-  carrying one still answers correctly, so `axle_cli`'s `gather_prefetch_opt`
-  asserts the hoist on the emitted IR rather than on behaviour.
+- **The host query is emitted once per function, in the entry block.** That
+  block dominates every prefetch site and sits outside every loop by
+  construction, so the body keeps a compare and a branch and no call. The
+  placement is not an optimisation and must not be left to one: `-O1` is the
+  default level and runs no LLVM pipeline, so no LICM is there to lift a
+  per-site call, and leaving one in a gather loop measured **~2.4x slower than
+  no hint at all** — on a table the size test then declines to hint. The symbol
+  is still declared `memory(none)`, which is what lets the rest of the
+  comparison fold with it above `-O1`. A guard left in the body still answers
+  correctly, so `axle_cli`'s `gather_prefetch_opt` asserts the placement on the
+  emitted IR rather than on behaviour.
 - **The comparison is signed.** Both sides are non-negative in any real program,
   and an extent large enough to have overflowed is nonsense whose hint should not
   fire — signed answers false there, where unsigned would read the wrap as an

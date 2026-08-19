@@ -200,31 +200,50 @@ fn test_gather_prefetch_clamps_the_lookahead() {
     );
 }
 
-/// The clamp's comparison is **unsigned**: that is what rejects a negative
-/// `j + D` with the same instruction that rejects an overlarge one. A signed
-/// compare would admit a negative index into an elided read.
+/// Both halves of the clamp are present, and neither is the `signedness` field.
+///
+/// A lone `<` would do if it could be **unsigned**, and this pass cannot ask for
+/// that: `hir_analyses::scalar_signedness` is the single declared producer of
+/// `signedness` and re-derives it from `unified_ty` after every transform, so a
+/// minted `Unsigned` is overwritten with `Signed` before codegen reads it. The
+/// lower bound is therefore asked for as its own comparison — and asserted here
+/// as *structure*, which no later pass rewrites, rather than as a stamp that one
+/// does.
 #[test]
-fn test_gather_prefetch_clamps_with_an_unsigned_compare() {
+fn test_gather_prefetch_clamps_both_ends_of_the_lookahead() {
     let out = rewritten(vec![loop_over(gather(HirType::I64, HirType::I64))]);
-    let HirStmtKind::Expression(e) = &out[0].kind else {
-        panic!("expression")
-    };
-    let HirExprKind::Prefetch(place) = &e.kind else {
-        panic!("prefetch")
-    };
-    let HirExprKind::Index(outer) = &place.kind else {
-        panic!("index")
-    };
-    let HirExprKind::Index(inner) = &outer.idx.kind else {
-        panic!("inner index")
-    };
+    let (_, inner) = hinted_access(&out);
     let HirExprKind::Ternary(t) = &inner.idx.kind else {
-        panic!("ternary")
+        panic!("the lookahead is clamped by a ternary")
     };
-    let HirExprKind::CmpBinary(c) = &t.cond.kind else {
-        panic!("the clamp's condition is a comparison")
+    let HirExprKind::LogicBinary(and) = &t.cond.kind else {
+        panic!("the clamp tests two bounds, joined: {:?}", t.cond.kind)
     };
-    assert_eq!(c.signedness, ScalarSignedness::Unsigned);
+    assert_eq!(and.op, LogicOp::And);
+
+    let HirExprKind::CmpBinary(lo) = &and.lhs.kind else {
+        panic!("the first bound is a comparison")
+    };
+    assert_eq!(
+        lo.op,
+        CmpOp::GreaterEq,
+        "without a lower bound a negative lookahead reaches an elided read"
+    );
+    assert!(
+        matches!(lo.rhs.kind, HirExprKind::IntLiteral(0)),
+        "the lower bound is zero: {:?}",
+        lo.rhs.kind
+    );
+
+    let HirExprKind::CmpBinary(hi) = &and.rhs.kind else {
+        panic!("the second bound is a comparison")
+    };
+    assert_eq!(hi.op, CmpOp::Less);
+    assert!(
+        matches!(hi.rhs.kind, HirExprKind::ArrayLen(_)),
+        "the upper bound is the index array's length: {:?}",
+        hi.rhs.kind
+    );
 }
 
 /// Every emitted node carries a fresh id. The table, the index array and the
@@ -447,8 +466,11 @@ fn test_gather_prefetch_stamps_the_length_the_clamp_compares_against() {
     let HirExprKind::Ternary(clamp) = &inner.idx.kind else {
         panic!("the lookahead is clamped by a ternary")
     };
-    let HirExprKind::CmpBinary(cmp) = &clamp.cond.kind else {
-        panic!("the clamp's condition is a comparison")
+    let HirExprKind::LogicBinary(and) = &clamp.cond.kind else {
+        panic!("the clamp joins its two bounds")
+    };
+    let HirExprKind::CmpBinary(cmp) = &and.rhs.kind else {
+        panic!("the upper bound is a comparison")
     };
     let HirExprKind::ArrayLen(len) = &cmp.rhs.kind else {
         panic!("the comparison's right-hand side is the index array's length")
@@ -703,4 +725,220 @@ fn test_journal_names_the_premise_each_refusal_is_missing() {
         fo.pattern = HirForPattern::Destructure(vec![LocalId::new(IND), LocalId::new(7)]);
     }
     assert_eq!(refusal(vec![destructured]), Blocker::LoopNamesNoInduction);
+}
+
+// ── re-materialisation ──────────────────────────────────────────────────────
+
+/// `f(<args>)` used as an index into the index array.
+fn call_index(args: Vec<HirExpr>) -> HirExpr {
+    ex(
+        HirType::I64,
+        HirExprKind::Call(axle_hir::HirCallExpr {
+            target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(3)),
+            args,
+            callee_span: sp(),
+            effect: Default::default(),
+        }),
+    )
+}
+
+/// `lhs <op> rhs` over i64.
+fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+    ex(
+        HirType::I64,
+        HirExprKind::ArithBinary(HirArithBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: HirType::I64,
+            signedness: ScalarSignedness::Signed,
+            div: None,
+        }),
+    )
+}
+
+/// **The one a lost hint is cheaper than.** `classify` answers *affine* for a
+/// call whose argument is the induction variable — an argument-less call reads
+/// as invariant, and `join` lifts the pair — because its own consumer only
+/// reads that verdict to stamp an unroll directive.
+///
+/// This pass re-emits the expression twice more, so taking the same verdict as a
+/// licence to duplicate would call the function three times per iteration where
+/// the program calls it once. Nothing in a behavioural test would see it unless
+/// the callee's side effect happened to reach the output.
+#[test]
+fn test_gather_prefetch_refuses_an_index_that_cannot_be_evaluated_twice() {
+    let inner = index(
+        local(INDEX, arr(HirType::I64)),
+        call_index(vec![local(IND, HirType::I64)]),
+        HirType::I64,
+    );
+    refused(index(local(TABLE, arr(HirType::I64)), inner, HirType::I64));
+}
+
+/// The refusal above must not have swallowed the shapes the feature exists for.
+/// `index[i * 4 + 1]` is arithmetic over the loop variable — pure, cheap, and
+/// the same value every time it is asked — so it still receives the hint.
+#[test]
+fn test_gather_prefetch_still_hints_an_arithmetic_index_walk() {
+    let walk = arith(
+        ArithOp::Add,
+        arith(
+            ArithOp::Mul,
+            local(IND, HirType::I64),
+            ex(HirType::I64, HirExprKind::IntLiteral(4)),
+        ),
+        ex(HirType::I64, HirExprKind::IntLiteral(1)),
+    );
+    let inner = index(local(INDEX, arr(HirType::I64)), walk, HirType::I64);
+    let out = rewritten(vec![loop_over(index(
+        local(TABLE, arr(HirType::I64)),
+        inner,
+        HirType::I64,
+    ))]);
+    assert_eq!(out.len(), 2, "an arithmetic walk still qualifies: {out:?}");
+    assert!(is_hint(&out[0]));
+}
+
+/// And the journal says which premise was missing, rather than reporting the
+/// nearest neighbour — `IndexArrayNotReadInStep` would send a reader to fix a
+/// walk that is already in step.
+#[test]
+fn test_journal_names_an_index_that_cannot_be_re_emitted() {
+    let inner = index(
+        local(INDEX, arr(HirType::I64)),
+        call_index(vec![local(IND, HirType::I64)]),
+        HirType::I64,
+    );
+    assert_eq!(
+        refusal(vec![loop_over(index(
+            local(TABLE, arr(HirType::I64)),
+            inner,
+            HirType::I64,
+        ))]),
+        Blocker::IndexWalkNotRematerialisable
+    );
+}
+
+// ── what the hint's position claims about the body ──────────────────────────
+
+/// `if (cond) { <stmt> }` as the sole statement of a loop body.
+fn guarded(stmt: HirStmt) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::If(axle_hir::HirIfStmt {
+            condition: ex(HirType::Bool, HirExprKind::Local(LocalId::new(9))),
+            then_block: HirBlock::new(vec![stmt], sp()),
+            else_arm: None,
+        }),
+        sp(),
+    )
+}
+
+/// A gather the body reaches only under a branch receives no hint.
+///
+/// The search walks the whole body — nested blocks included — while the hint is
+/// prepended to that body, so a gather found inside a branch has its index
+/// expression re-materialised on a path the branch was there to keep it off.
+/// The pass re-emits that expression twice, and `rematerialisable` admits
+/// arithmetic including division on the premise that "a re-emitted divide traps
+/// on exactly the operands the original would" — a sentence that is only true
+/// when the body reaches the gather unconditionally.
+///
+/// The refusal is the conservative answer and costs a hint. Hoisting the
+/// evaluation of a guarded expression costs a program that never divided by
+/// zero its exit code.
+#[test]
+fn test_gather_prefetch_refuses_a_gather_the_body_only_conditionally_reaches() {
+    let out = rewritten(vec![loop_over_stmt(guarded(HirStmt::new(
+        HirStmtKind::Expression(gather(HirType::I64, HirType::I64)),
+        sp(),
+    )))]);
+    assert_eq!(
+        out.len(),
+        1,
+        "a gather under a branch was hinted from the head of the body, where \
+         the branch does not reach: {out:?}"
+    );
+    assert!(!out.iter().any(is_hint));
+}
+
+/// A `for (i of 0..1000)` whose body is one **statement** rather than one
+/// expression, so a fixture can nest.
+fn loop_over_stmt(body: HirStmt) -> HirStmt {
+    let range = ex(
+        HirType::I64,
+        HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(ex(HirType::I64, HirExprKind::IntLiteral(0))),
+            hi: Box::new(ex(HirType::I64, HirExprKind::IntLiteral(1000))),
+            signedness: Default::default(),
+        }),
+    );
+    HirStmt::new(
+        HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(IND)),
+            iterable: range,
+            body: HirBlock::new(vec![body], sp()),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: Default::default(),
+        }),
+        sp(),
+    )
+}
+
+// ── what the clamp still means once every analysis has run ──────────────────
+
+/// The clamp still rejects a negative lookahead **after the analyses phase**.
+///
+/// [`test_gather_prefetch_clamps_both_ends_of_the_lookahead`] reads the shape
+/// the instant this pass wrote it, which proves only that the pass agrees with
+/// itself. `hir_analyses::scalar_signedness` runs later and rewrites
+/// `signedness` on every comparison it finds — so this asserts what survives
+/// that: two comparisons, and a lower bound that does not depend on a stamp.
+///
+/// The distinction is not academic. The clamp is the whole proof behind the
+/// minted read's [`BoundsCheckPolicy::Elided`], and a single signed `<` accepts
+/// a negative `affine + D` — which any affine expression carrying a subtraction
+/// reaches — so the ternary would yield it and an unguarded read would address
+/// below the index array.
+#[test]
+fn test_gather_prefetch_clamp_survives_the_scalar_signedness_stamp() {
+    let mut program = HirProgram::default();
+    program.functions.push(HirFunction {
+        id: axle_hir::FunctionId::new(0),
+        name: "main".into(),
+        body: HirBlock::new(vec![loop_over(gather(HirType::I64, HirType::I64))], sp()),
+        ..Default::default()
+    });
+    run(&mut program);
+    crate::hir_analyses::scalar_signedness::run(&mut program);
+
+    let body = program.functions[0]
+        .body
+        .stmts
+        .iter()
+        .find_map(|st| match &st.kind {
+            HirStmtKind::ForOf(fo) => Some(fo.body.stmts.clone()),
+            _ => None,
+        })
+        .expect("the fixture holds one for-of loop");
+    let (_, inner) = hinted_access(&body);
+    let HirExprKind::Ternary(t) = &inner.idx.kind else {
+        panic!("the lookahead is clamped by a ternary")
+    };
+    let HirExprKind::LogicBinary(and) = &t.cond.kind else {
+        panic!(
+            "the analyses phase left the clamp with one comparison, so a              negative lookahead passes it: {:?}",
+            t.cond.kind
+        )
+    };
+    let HirExprKind::CmpBinary(lo) = &and.lhs.kind else {
+        panic!("the first bound is a comparison")
+    };
+    assert_eq!(
+        lo.op,
+        CmpOp::GreaterEq,
+        "the lower bound did not survive the analyses phase"
+    );
 }

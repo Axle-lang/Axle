@@ -46,10 +46,10 @@ static LLC_BYTES: OnceLock<i64> = OnceLock::new();
 
 /// Size in bytes of the host's last-level data-carrying cache, or [`UNKNOWN`].
 ///
-/// Codegen emits one call per prefetch site and declares the symbol
-/// `memory(none)`, which is what lets LICM hoist the whole size test out of the
-/// loop the hint lives in. That declaration is honest about what a *caller* can
-/// observe: the answer is fixed for the life of the process, and the cache
+/// Codegen calls this **once per function**, from the entry block, and reuses
+/// the answer at every prefetch site in the body — so no loop carries the call.
+/// The `memory(none)` declaration it rides under is honest about what a *caller*
+/// can observe: the answer is fixed for the life of the process, and the cache
 /// behind it is not reachable from the program.
 #[no_mangle]
 pub extern "C" fn __axle_llc_bytes() -> i64 {
@@ -68,17 +68,23 @@ fn probe() -> i64 {
 }
 
 /// The `AXLE_LLC_BYTES` override, when it is set to a positive integer.
+fn from_env() -> Option<i64> {
+    parse_override(std::env::var(OVERRIDE_VAR).ok().as_deref())
+}
+
+/// What the override means, apart from where it is read.
+///
+/// Split from [`from_env`] so the four cases below can be tested without
+/// writing to the process environment: `set_var` races every other thread that
+/// reads one, and a test binary runs its tests on several — including tests in
+/// this module that call [`__axle_llc_bytes`], which reads exactly this
+/// variable.
 ///
 /// An unset, unparsable or non-positive value is *ignored*, not fatal: this is
 /// a tuning knob on a program that was already going to run, and refusing to
 /// start over a typo in it would be a worse failure than the one it prevents.
-fn from_env() -> Option<i64> {
-    std::env::var(OVERRIDE_VAR)
-        .ok()?
-        .trim()
-        .parse::<i64>()
-        .ok()
-        .filter(|n| *n > 0)
+fn parse_override(raw: Option<&str>) -> Option<i64> {
+    raw?.trim().parse::<i64>().ok().filter(|n| *n > 0)
 }
 
 /// Largest data-or-unified cache the deterministic cache-parameter leaves
