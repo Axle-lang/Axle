@@ -121,8 +121,9 @@ impl HirExpr {
 /// projected by [`HirExpr::as_literal`]. Exhaustive over the six literals.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LiteralRef {
-    /// `IntLiteral`.
-    Int(i64),
+    /// `IntLiteral`. `i128` because a source literal is carried before its type
+    /// is known, and no 64-bit integer holds both `i64::MIN` and `u64::MAX`.
+    Int(i128),
     /// `FloatLiteral`.
     Float(f64),
     /// `BoolLiteral`.
@@ -141,7 +142,7 @@ impl LiteralRef {
     /// literal-projection path ([`HirExpr::as_literal`]) and the
     /// integer-shortcut ([`HirExpr::as_int_literal`]) extract an integer
     /// literal through one place.
-    pub fn as_int(self) -> Option<i64> {
+    pub fn as_int(self) -> Option<i128> {
         match self {
             LiteralRef::Int(v) => Some(v),
             LiteralRef::Float(_)
@@ -290,7 +291,7 @@ mod tests {
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -142,7 +142,7 @@ fn eval_int_literal(
     ctx: &mut LowerCtx,
     name: &str,
     declared: Option<&axle_hir::HirType>,
-    value: i64,
+    value: i128,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
     use axle_hir::{HirConstValue as CV, HirType as T};
@@ -161,7 +161,7 @@ fn eval_int_literal(
 fn checked_int(
     ctx: &mut LowerCtx,
     ty: &axle_hir::HirType,
-    value: i64,
+    value: i128,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
     if !crate::hir_builder::int_eval::limits::fits(value, ty) {
@@ -200,7 +200,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int_lit(v: i64) -> Expression {
+    fn int_lit(v: i128) -> Expression {
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }
 
@@ -445,7 +445,13 @@ mod tests {
         // i64::MAX fits — must NOT error (locks the boundary before the
         // overflow test below).
         let mut ctx = LowerCtx::new();
-        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I64), &int_lit(i64::MAX), sp());
+        let (ty, _val) = eval_const_expr(
+            &mut ctx,
+            "g",
+            Some(&T::I64),
+            &int_lit(i128::from(i64::MAX)),
+            sp(),
+        );
         assert_eq!(ty, T::I64);
         assert!(ctx.errors.is_empty(), "i64::MAX must fit an i64 global");
     }

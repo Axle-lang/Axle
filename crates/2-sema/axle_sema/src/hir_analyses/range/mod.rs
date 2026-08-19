@@ -401,7 +401,7 @@ impl HirVisit for ThresholdCollector<'_> {
                 if matches!(b.op, ArithOp::Mod) && b.rhs.as_int_literal().is_some() =>
             {
                 if let Some(c) = b.rhs.as_int_literal() {
-                    let m = (c as i128).abs().saturating_sub(1);
+                    let m = c.abs().saturating_sub(1);
                     self.thresholds.push(m);
                     self.thresholds.push(-m);
                 }
@@ -429,7 +429,7 @@ impl HirVisit for ThresholdCollector<'_> {
                 for side in [&b.lhs, &b.rhs] {
                     if let Some(m) = side.as_int_literal() {
                         if m >= 0 {
-                            self.thresholds.push(m as i128);
+                            self.thresholds.push(m);
                         }
                     }
                 }
@@ -456,7 +456,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
     }
 
-    fn int_lit(n: i64) -> HirExpr {
+    fn int_lit(n: i128) -> HirExpr {
         node(HirType::I64, HirExprKind::IntLiteral(n))
     }
 
@@ -531,7 +531,7 @@ mod tests {
         )
     }
 
-    fn int_lit_i32(n: i64) -> HirExpr {
+    fn int_lit_i32(n: i128) -> HirExpr {
         node(HirType::I32, HirExprKind::IntLiteral(n))
     }
 

@@ -209,7 +209,7 @@ mod tests {
         }
     }
 
-    fn int_literal(v: i64) -> HirExpr {
+    fn int_literal(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

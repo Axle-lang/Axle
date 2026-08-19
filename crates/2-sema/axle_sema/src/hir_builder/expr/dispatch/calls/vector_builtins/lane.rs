@@ -51,7 +51,7 @@ fn validate_lane_index(
             ));
             false
         }
-        Some(k) if k < 0 || k >= shape.lanes as i64 => {
+        Some(k) if k < 0 || k >= shape.lanes as i128 => {
             ctx.err(SemanticError::vector_lane_index_out_of_range(
                 &shape.name(),
                 k,

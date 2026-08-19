@@ -98,7 +98,7 @@ fn malloc_decl(
     count: usize,
     span: Span,
 ) -> HirStmt {
-    let count_expr = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(count as i64));
+    let count_expr = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(count as i128));
     let malloc = ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem_ty.clone())),
@@ -154,7 +154,7 @@ fn slot_store(
     elem: HirExpr,
     span: Span,
 ) -> HirStmt {
-    let idx = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(i as i64));
+    let idx = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(i as i128));
     let receiver = ctx.make_expr(span, buf.ty.clone(), HirExprKind::Local(buf.local));
     let store = ctx.make_expr(
         span,

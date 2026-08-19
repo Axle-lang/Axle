@@ -50,7 +50,7 @@ impl SemanticError {
     );
 
     def_error!(
-        shift_count_too_wide(count: i64, width: u32, ty: &str) = E0001,
+        shift_count_too_wide(count: i128, width: u32, ty: &str) = E0001,
         "Shift count {count} is out of range for type {ty} (must be 0..{width})"
     );
 

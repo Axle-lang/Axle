@@ -44,7 +44,7 @@ pub(super) enum Key {
     Local(u32),
     Param(u32),
     SelfExpr,
-    Int(i64, u8),
+    Int(i128, u8),
     Bool(bool),
     Char(char),
     FloatBits(u64, u8),

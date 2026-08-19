@@ -217,7 +217,7 @@ impl Parser {
             _ => return Err(self.error(msg)),
         };
         self.advance();
-        if v <= 0 || v > u32::MAX as i64 {
+        if v <= 0 || v > u32::MAX as i128 {
             return Err(self.error(msg));
         }
         Ok(v as u32)

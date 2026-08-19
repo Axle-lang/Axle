@@ -59,7 +59,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// A local helper rather than a `Decision` literal inside the walk: the record
 /// is the same shape every time, and the interesting part — which of the two
 /// premises was missing — reads better as one line beside the stamp it mirrors.
-fn note(node: HirNodeId, safe: bool, literal: Option<i64>) {
+fn note(node: HirNodeId, safe: bool, literal: Option<i128>) {
     record(move || Decision {
         pass: "div_guard",
         function: None,
@@ -120,7 +120,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
     }
 
-    fn int_lit(id: u32, n: i64) -> HirExpr {
+    fn int_lit(id: u32, n: i128) -> HirExpr {
         node(id, HirType::I64, HirExprKind::IntLiteral(n))
     }
 

@@ -20,13 +20,13 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 /// 3. Else I32 (the default for code that never crosses 2^31).
 pub(crate) fn int_literal_with_target(
     ctx: &mut LowerCtx,
-    value: i64,
+    value: i128,
     target: Option<&HirType>,
     span: Span,
 ) -> HirExpr {
     let ty = match target {
         Some(t) if t.is_integer() => t.clone(),
-        _ if value > i32::MAX as i64 || value < i32::MIN as i64 => HirType::I64,
+        _ if value > i32::MAX as i128 || value < i32::MIN as i128 => HirType::I64,
         _ => HirType::I32,
     };
     // When the target is a sized int, reject values that don't fit
@@ -46,7 +46,7 @@ pub(crate) fn int_literal_with_target(
 /// default applies (I64 above the i32 range, I32 otherwise). Call
 /// sites that know the declared slot type call
 /// [`int_literal_with_target`] directly.
-pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
+pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i128, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
 }
 

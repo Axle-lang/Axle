@@ -414,7 +414,7 @@ mod tests {
     use super::*;
     use axle_hir::{HirAssignExpr, HirLValue, HirNodeId};
 
-    fn lit(n: i64) -> HirExpr {
+    fn lit(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

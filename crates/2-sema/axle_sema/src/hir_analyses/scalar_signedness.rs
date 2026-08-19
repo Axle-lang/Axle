@@ -69,7 +69,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
     }
 
-    fn i64_lit(n: i64) -> Box<HirExpr> {
+    fn i64_lit(n: i128) -> Box<HirExpr> {
         Box::new(expr(HirType::I64, HirExprKind::IntLiteral(n)))
     }
 

@@ -11,7 +11,7 @@ use axle_hir::{
 };
 use inkwell::context::Context;
 
-fn int(v: i64) -> HirExpr {
+fn int(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -588,7 +588,7 @@ fn store_forward_primes_cache_after_variable_decl() {
 fn consecutive_stores_to_same_local_collapse_to_one() {
     // fn f() : i32 { let x : i32 = 1; x = 2; x = 3; return x; }
     let local = LocalId::new(0);
-    let assign = |v: i64| {
+    let assign = |v: i128| {
         HirStmt::new(
             HirStmtKind::Expression(HirExpr::new(
                 HirNodeId::new(0),

@@ -29,7 +29,7 @@ use crate::expr::{HirExpr, HirExprKind};
 
 /// The literal value of an integer-literal expression, or `None` for anything
 /// else (a local, a call, an arithmetic tree — a runtime bound).
-fn int_literal(e: &HirExpr) -> Option<i64> {
+fn int_literal(e: &HirExpr) -> Option<i128> {
     if let HirExprKind::IntLiteral(v) = e.kind {
         Some(v)
     } else {
@@ -50,10 +50,11 @@ pub fn const_trip_count(lo: &HirExpr, hi: &HirExpr, inclusive: bool) -> Option<u
     if hi < lo || (!inclusive && hi == lo) {
         return Some(0);
     }
-    // Widen before the arithmetic: `hi - lo` overflows `i64` for a span across
-    // the full range (`i64::MIN..i64::MAX`), and the inclusive `+ 1` overflows
-    // again at `lo..=i64::MAX`. Neither can overflow `i128`.
-    let span = i128::from(hi) - i128::from(lo);
+    // The subtraction is why the payload's width matters here: a span across
+    // the full range (`i64::MIN..i64::MAX`) overflows `i64`, and the inclusive
+    // `+ 1` overflows again at `lo..=i64::MAX`. Literals arrive as `i128`, whose
+    // headroom over every window a literal may denote makes both exact.
+    let span = hi - lo;
     let count = if inclusive { span + 1 } else { span };
     u64::try_from(count).ok()
 }
@@ -65,7 +66,7 @@ mod tests {
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -119,12 +120,16 @@ mod tests {
         // The two cases an inline `hi - lo (+ 1)` gets wrong, and the reason
         // this is computed in `i128`.
         assert_eq!(
-            const_trip_count(&lit(0), &lit(i64::MAX), true),
+            const_trip_count(&lit(0), &lit(i128::from(i64::MAX)), true),
             Some(i64::MAX as u64 + 1),
             "lo..=i64::MAX overflows the +1 in i64"
         );
         assert_eq!(
-            const_trip_count(&lit(i64::MIN), &lit(i64::MAX), false),
+            const_trip_count(
+                &lit(i128::from(i64::MIN)),
+                &lit(i128::from(i64::MAX)),
+                false
+            ),
             Some(u64::MAX),
             "the full span overflows the subtraction in i64"
         );

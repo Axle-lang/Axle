@@ -22,7 +22,7 @@ fn buffer_local(id: u32, count: u64) -> HirLocal {
     }
 }
 
-fn lit(v: i64) -> HirExpr {
+fn lit(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

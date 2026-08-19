@@ -17,7 +17,7 @@ use inkwell::context::Context;
 /// constant doesn't fold here — the shape is what matters.)
 #[test]
 fn tuple_access_lowers_to_extractvalue() {
-    let mk_int = |n: i64| {
+    let mk_int = |n: i128| {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -215,7 +215,7 @@ fn scoped_path_variants_have_distinct_indices() {
 fn compile_repeat_ir(
     elem_ty: HirType,
     value: HirExprKind,
-    count: i64,
+    count: i128,
     strategy: axle_hir::HirAllocStrategy,
     fill_byte: Option<u8>,
 ) -> String {
@@ -327,7 +327,7 @@ fn array_repeat_zero_init_large_uses_calloc() {
 fn compile_repeat_ir_uninit(
     elem_ty: HirType,
     value: HirExprKind,
-    count: i64,
+    count: i128,
     strategy: axle_hir::HirAllocStrategy,
     uninit_ok: bool,
 ) -> String {
@@ -532,7 +532,7 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
     );
 }
 
-fn mk_int(n: i64) -> HirExpr {
+fn mk_int(n: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

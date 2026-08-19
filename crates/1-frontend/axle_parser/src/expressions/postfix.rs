@@ -21,7 +21,7 @@ impl Parser {
         if let Token::IntLiteral(n) = self.peek() {
             self.advance();
             let span = start.merge(self.previous_span());
-            if !(0..=i64::from(u32::MAX)).contains(&n) {
+            if !(0..=i128::from(u32::MAX)).contains(&n) {
                 return Err(self.error(crate::messages::ERR_TUPLE_INDEX_TOO_LARGE));
             }
             return Ok(self.make_expr(

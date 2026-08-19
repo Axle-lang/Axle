@@ -184,7 +184,7 @@ mod tests {
                 HirNodeId::new(0),
                 sp(),
                 elem.to_hir_type(),
-                HirExprKind::IntLiteral(v as i64),
+                HirExprKind::IntLiteral(v as i128),
             )
         }
     }

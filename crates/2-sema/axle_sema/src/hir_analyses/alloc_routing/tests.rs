@@ -9,7 +9,7 @@ use axle_hir::{
     HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
 };
 
-fn lit_int(v: i64, ty: HirType) -> HirExpr {
+fn lit_int(v: i128, ty: HirType) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -299,7 +299,7 @@ mod router {
         assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
     }
 
-    fn int_lit(v: i64, ty: HirType) -> HirExpr {
+    fn int_lit(v: i128, ty: HirType) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

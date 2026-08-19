@@ -311,7 +311,7 @@ mod tests {
         HirVariableDecl, LocalId, ParamId,
     };
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

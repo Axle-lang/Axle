@@ -91,7 +91,7 @@ impl Vectorizer<'_> {
     }
 
     /// An `IntLiteral(v)` of type `ty`.
-    pub(super) fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
+    pub(super) fn int_lit(&mut self, v: i128, ty: &HirType, span: Span) -> HirExpr {
         self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(v))
     }
 

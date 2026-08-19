@@ -232,9 +232,9 @@ impl SemanticError {
     /// the user sees a span'd diagnostic instead of a silent
     /// codegen-time truncation.
     pub fn int_literal_out_of_range(
-        value: i64,
+        value: i128,
         ty: &HirType,
-        range: (i64, i64),
+        range: (i128, i128),
         span: Span,
     ) -> Self {
         // Render the primitive int type by name; sized ints have

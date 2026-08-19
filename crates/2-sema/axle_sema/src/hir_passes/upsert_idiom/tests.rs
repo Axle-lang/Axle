@@ -48,7 +48,7 @@ fn local_expr(id: u32, ty: HirType) -> HirExpr {
     expr(ty, HirExprKind::Local(LocalId::new(id)))
 }
 
-fn int(v: i64) -> HirExpr {
+fn int(v: i128) -> HirExpr {
     expr(HirType::I64, HirExprKind::IntLiteral(v))
 }
 

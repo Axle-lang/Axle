@@ -19,7 +19,7 @@ pub(super) fn is_small_const_zero_to_n(iter: &HirExpr) -> bool {
         return false;
     };
     matches!(lo.kind, HirExprKind::IntLiteral(0))
-        && matches!(hi.kind, HirExprKind::IntLiteral(n) if (1..=SMALL_TRIP_MAX).contains(&n))
+        && matches!(hi.kind, HirExprKind::IntLiteral(n) if (1..=i128::from(SMALL_TRIP_MAX)).contains(&n))
 }
 
 #[cfg(test)]
@@ -32,7 +32,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
-    fn range(lo: i64, hi: i64, inclusive: bool) -> HirExpr {
+    fn range(lo: i128, hi: i128, inclusive: bool) -> HirExpr {
         expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive,
             lo: Box::new(expr(HirExprKind::IntLiteral(lo))),
@@ -49,14 +49,18 @@ mod tests {
     #[test]
     fn test_is_small_const_zero_to_n_upper_bound_inclusive_is_true() {
         // `0..SMALL_TRIP_MAX` (the high edge of the window) qualifies.
-        assert!(is_small_const_zero_to_n(&range(0, SMALL_TRIP_MAX, false)));
+        assert!(is_small_const_zero_to_n(&range(
+            0,
+            i128::from(SMALL_TRIP_MAX),
+            false
+        )));
     }
 
     #[test]
     fn test_is_small_const_zero_to_n_above_window_is_false() {
         assert!(!is_small_const_zero_to_n(&range(
             0,
-            SMALL_TRIP_MAX + 1,
+            i128::from(SMALL_TRIP_MAX) + 1,
             false
         )));
     }

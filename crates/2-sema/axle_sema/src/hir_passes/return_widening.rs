@@ -92,7 +92,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId};
 
-    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+    fn int_lit(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -163,7 +163,7 @@ mod tests {
 
     /// An access on base local 0, index `var + off`, currently `Checked`, in
     /// the given CFG node.
-    fn acc(var: Option<u32>, off: i64, node: usize) -> Access {
+    fn acc(var: Option<u32>, off: i128, node: usize) -> Access {
         Access {
             base: Base::Local(0),
             var: var.map(LocalId::new),

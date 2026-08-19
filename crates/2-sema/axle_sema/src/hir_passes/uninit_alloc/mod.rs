@@ -104,7 +104,7 @@ fn scan_block(block: &mut HirBlock) {
 ///   * a statement that can `return` / `throw` — the fill never runs.
 ///
 /// Either ends the search, keeping the (always-sound) zero-fill.
-fn fill_loop_follows(rest: &[HirStmt], local: LocalId, count: i64) -> bool {
+fn fill_loop_follows(rest: &[HirStmt], local: LocalId, count: i128) -> bool {
     for stmt in rest {
         if for_loop_writes_all(stmt, local, count) {
             return true;
@@ -144,7 +144,7 @@ mod tests {
     /// tier and `uninit_alloc` is allowed to drop its fill. A stack-tier
     /// buffer registers no scope-exit free, so the guard rejects the flip
     /// (see `stack_tier_buffer_keeps_calloc`).
-    const HEAP_N: i64 = 20_000;
+    const HEAP_N: i128 = 20_000;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -188,7 +188,7 @@ mod tests {
         )
     }
 
-    fn lit_int(v: i64) -> HirExpr {
+    fn lit_int(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -206,7 +206,7 @@ mod tests {
         )
     }
 
-    fn array_repeat_zero(count: i64) -> HirExpr {
+    fn array_repeat_zero(count: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -249,7 +249,7 @@ mod tests {
         )
     }
 
-    fn for_of_inclusive(idx_local: u32, hi: i64, body: HirBlock) -> HirStmt {
+    fn for_of_inclusive(idx_local: u32, hi: i128, body: HirBlock) -> HirStmt {
         let range = HirRangeBinary {
             inclusive: true,
             lo: Box::new(lit_int(0)),
@@ -296,7 +296,7 @@ mod tests {
         )
     }
 
-    fn for_of_zero_to_n(idx_local: u32, count: i64, body: HirBlock) -> HirStmt {
+    fn for_of_zero_to_n(idx_local: u32, count: i128, body: HirBlock) -> HirStmt {
         let range = HirRangeBinary {
             inclusive: false,
             lo: Box::new(lit_int(0)),
@@ -615,7 +615,7 @@ mod tests {
     /// the fill even though the loop is an exhaustive cover.
     #[test]
     fn stack_tier_buffer_keeps_calloc() {
-        const STACK_N: i64 = 1000;
+        const STACK_N: i128 = 1000;
         let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![

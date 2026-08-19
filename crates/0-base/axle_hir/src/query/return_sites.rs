@@ -107,7 +107,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)
     }
 
-    fn lit(id: u32, n: i64) -> HirExpr {
+    fn lit(id: u32, n: i128) -> HirExpr {
         expr(id, HirExprKind::IntLiteral(n))
     }
 

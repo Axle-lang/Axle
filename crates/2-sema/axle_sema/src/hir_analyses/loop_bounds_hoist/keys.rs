@@ -85,7 +85,7 @@ pub(super) fn is_array(ty: &HirType) -> bool {
 /// value-preserving `IntWidening` cast (`0 as i64` is still `0`). `None`
 /// when the expression is not a literal `>= 0`. A truncating cast is NOT
 /// peeled: `129 as i8` is `-127`, unreadable from the pre-cast literal.
-pub(super) fn nonneg_literal(expr: &HirExpr) -> Option<i64> {
+pub(super) fn nonneg_literal(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(v) if *v >= 0 => Some(*v),
         HirExprKind::Cast(c) if matches!(c.kind, axle_hir::CastKind::IntWidening) => {

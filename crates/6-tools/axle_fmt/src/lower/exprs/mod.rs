@@ -212,7 +212,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
 /// source span. The AST keeps only the decoded `i64`, so re-printing `n`
 /// would rewrite `0xFFFFFFFF` to `4294967295`; a mask must stay a mask.
 /// Falls back to the decimal value if the span doesn't cover a literal.
-fn int_lit(cx: &LowerCtx, e: &Expression, n: i64) -> Doc {
+fn int_lit(cx: &LowerCtx, e: &Expression, n: i128) -> Doc {
     let (s, t) = (e.span.start() as usize, e.span.end() as usize);
     match cx.src.get(s..t) {
         Some(raw) if is_int_literal_text(raw) => text(raw.to_string()),

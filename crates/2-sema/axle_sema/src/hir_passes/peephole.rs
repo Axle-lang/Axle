@@ -359,7 +359,7 @@ fn invert_cmp(op: CmpOp) -> CmpOp {
     }
 }
 
-fn literal_eq(expr: &HirExpr, target: i64) -> bool {
+fn literal_eq(expr: &HirExpr, target: i128) -> bool {
     expr.as_int_literal() == Some(target)
 }
 
@@ -395,7 +395,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId, LocalId, LogicOp};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -223,7 +223,7 @@ impl Vectorizer<'_> {
     /// belt-and-braces fallback that never panics rather than an
     /// `expect` on an inter-function contract.
     pub(super) fn emit(&mut self, plan: VectorPlan) -> Option<HirStmt> {
-        let width = plan.shape.lanes as i64;
+        let width = plan.shape.lanes as i128;
         let main = self.emit_vector_main(&plan, width)?;
         let Some(tail) = self.emit_scalar_tail(&plan) else {
             return Some(main);
@@ -237,7 +237,7 @@ impl Vectorizer<'_> {
     /// `for (iv = lo; iv < n_vec; iv += width) { d[iv] = <vec expr> }` as
     /// a C-style `HirForLoopStmt` with its own fresh induction. `None`
     /// if the body shape does not match (cannot happen post-`analyze`).
-    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i64) -> Option<HirStmt> {
+    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i128) -> Option<HirStmt> {
         let span = plan.span;
         let ty = plan.iv_ty.clone();
 
@@ -339,7 +339,7 @@ impl Vectorizer<'_> {
             return None;
         }
         let span = plan.span;
-        let width = plan.shape.lanes as i64;
+        let width = plan.shape.lanes as i128;
         let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
         let iterable = self.build_expr(
             span,
@@ -377,7 +377,7 @@ impl Vectorizer<'_> {
         hi: &HirExpr,
         inclusive: bool,
         ty: &HirType,
-        width: i64,
+        width: i128,
         span: Span,
     ) -> HirExpr {
         let span_expr = self.arith(ArithOp::Sub, hi.clone(), lo.clone(), ty, span);
@@ -443,7 +443,7 @@ mod tests {
         NodeIdAllocator::new(0)
     }
 
-    fn i32_lit(n: i64) -> HirExpr {
+    fn i32_lit(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             span(),

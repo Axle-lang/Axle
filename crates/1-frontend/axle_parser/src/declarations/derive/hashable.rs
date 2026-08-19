@@ -48,7 +48,7 @@ impl Parser {
     /// An `i64`-typed integer literal (`<v> as i64`) — integer literals
     /// default to `i32`, so the cast keeps the fold in one width.
     fn i64_lit(&mut self, v: i64, span: axle_ast::Span) -> Expression {
-        let lit = self.synth_int(v, span);
+        let lit = self.synth_int(i128::from(v), span);
         self.synth_cast(lit, AxleType::I64, span)
     }
 }

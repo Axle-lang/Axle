@@ -11,7 +11,7 @@ use axle_hir::{
 };
 use inkwell::context::Context;
 
-fn int_lit(v: i64) -> HirExpr {
+fn int_lit(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

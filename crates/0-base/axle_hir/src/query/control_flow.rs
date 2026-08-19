@@ -344,7 +344,7 @@ mod tests {
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

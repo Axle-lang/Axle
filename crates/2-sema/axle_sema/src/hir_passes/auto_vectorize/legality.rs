@@ -154,7 +154,7 @@ mod tests {
 
     // ── select_lanes ───────────────────────────────────────────────────
 
-    fn int(v: i64) -> HirExpr {
+    fn int(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -163,7 +163,7 @@ mod tests {
         )
     }
 
-    fn lanes_for(caps: SimdCapabilities, trip: i64) -> Option<u32> {
+    fn lanes_for(caps: SimdCapabilities, trip: i128) -> Option<u32> {
         select_lanes(caps, VectorElem::I32, &int(0), &int(trip), false)
     }
 
@@ -321,7 +321,7 @@ mod tests {
         );
     }
 
-    fn lit(n: i64) -> HirExpr {
+    fn lit(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -386,7 +386,12 @@ mod tests {
         // removes the overflow, so the honest answer replaces the defensive
         // one. Unreachable in practice — no source writes this loop — which is
         // why the wrong answer survived.
-        assert!(is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
+        assert!(is_profitable_trip(
+            &lit(0),
+            &lit(i128::from(i64::MAX)),
+            true,
+            4
+        ));
     }
 
     #[test]

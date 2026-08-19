@@ -12,7 +12,7 @@ fn sp() -> Span {
     Span::new(0, 1)
 }
 
-fn int(v: i64) -> Expression {
+fn int(v: i128) -> Expression {
     Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
 }
 

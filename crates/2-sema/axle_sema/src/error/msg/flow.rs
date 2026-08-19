@@ -109,7 +109,7 @@ impl SemanticError {
     );
 
     def_error!(
-        enum_discriminant_out_of_range(enum_name: &str, variant: &str, value: i64, backing: &str) = E0001,
+        enum_discriminant_out_of_range(enum_name: &str, variant: &str, value: i128, backing: &str) = E0001,
         "`{enum_name}::{variant} = {value}` does not fit the backing type \
          `{backing}`",
         hint = "Widen the backing type (`enum {enum_name} : i64`) or pick a \
@@ -117,7 +117,7 @@ impl SemanticError {
     );
 
     def_error!(
-        duplicate_enum_discriminant(enum_name: &str, variant: &str, previous: &str, value: i64) = E0001,
+        duplicate_enum_discriminant(enum_name: &str, variant: &str, previous: &str, value: i128) = E0001,
         "`{enum_name}::{variant}` reuses discriminant `{value}`, already \
          assigned to `{enum_name}::{previous}`",
         hint = "Two variants with the same tag are indistinguishable at \

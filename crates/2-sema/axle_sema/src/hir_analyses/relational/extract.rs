@@ -157,7 +157,7 @@ pub(super) fn reassigned_terms(body: &HirBlock) -> HashSet<Term> {
 /// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
 /// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
 /// `bounds_redundancy::access::affine_of` — an unmodelled index is untracked.
-pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i64)> {
+pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i128)> {
     if let Some(t) = base_term(idx) {
         return Some((t, 0));
     }
@@ -205,7 +205,7 @@ pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i64)> {
 ///
 /// Returns `(base, shift, off)`. Order is not normalised — the consumer must
 /// hold for *either* assignment, since `a[i + n]` and `a[n + i]` are one shape.
-pub(super) fn shifted_index(idx: &HirExpr) -> Option<(Term, Term, i64)> {
+pub(super) fn shifted_index(idx: &HirExpr) -> Option<(Term, Term, i128)> {
     let HirExprKind::ArithBinary(b) =
         &crate::hir_analyses::relational::decompose::peel_widening_int_cast(idx).kind
     else {
@@ -254,7 +254,7 @@ fn base_term(e: &HirExpr) -> Option<Term> {
 }
 
 /// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i64> {
+fn int_lit(e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(k) => Some(*k),
         _ => None,
@@ -434,7 +434,7 @@ mod tests {
         node(HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn lit(k: i64) -> HirExpr {
+    fn lit(k: i128) -> HirExpr {
         node(HirExprKind::IntLiteral(k))
     }
 

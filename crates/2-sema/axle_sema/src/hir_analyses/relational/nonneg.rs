@@ -193,7 +193,7 @@ mod tests {
         node(HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn lit(k: i64) -> HirExpr {
+    fn lit(k: i128) -> HirExpr {
         node(HirExprKind::IntLiteral(k))
     }
 

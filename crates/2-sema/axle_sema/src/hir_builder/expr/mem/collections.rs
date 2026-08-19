@@ -482,7 +482,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int_ast(v: i64) -> AstExpression {
+    fn int_ast(v: i128) -> AstExpression {
         use axle_ast::{Expression, ExpressionKind, NodeId};
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }

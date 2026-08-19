@@ -165,14 +165,14 @@ impl StrengthReducer<'_> {
         // `i64::MIN` included, where both spellings wrap to the same value.
         // Widening to `i128` keeps `-(i64::MIN)` representable.
         let negate = lit_value < 0;
-        let magnitude = i128::from(lit_value).unsigned_abs();
+        let magnitude = lit_value.unsigned_abs();
         let Ok(magnitude) = u64::try_from(magnitude) else {
             return;
         };
         if !magnitude.is_power_of_two() {
             return;
         }
-        let shift = magnitude.trailing_zeros() as i64;
+        let shift = magnitude.trailing_zeros() as i128;
         let ty = expr.ty.clone();
         let span = Span::Inherited {
             from: expr.span.primary(),
@@ -240,7 +240,7 @@ impl StrengthReducer<'_> {
         let bit = match op {
             ArithOp::Div => {
                 // `x >>> n` (logical shift): exact `x / 2^n` for `x ≥ 0`.
-                let shift = value.trailing_zeros() as i64;
+                let shift = value.trailing_zeros() as i128;
                 let shift_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(shift));
                 HirBitBinary {
                     op: BitOp::Ushr,
@@ -250,7 +250,7 @@ impl StrengthReducer<'_> {
             }
             ArithOp::Mod => {
                 // `x & (2^n − 1)`: exact `x % 2^n` for `x ≥ 0`.
-                let mask = (value - 1) as i64;
+                let mask = (value - 1) as i128;
                 let mask_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(mask));
                 HirBitBinary {
                     op: BitOp::And,
@@ -303,7 +303,7 @@ impl StrengthReducer<'_> {
             // shape: (x, Mul(x, c))
             let folded = match outer_op {
                 ArithOp::Add => c.checked_add(1),
-                ArithOp::Sub => 1i64.checked_sub(c),
+                ArithOp::Sub => 1i128.checked_sub(c),
                 _ => None,
             };
             (v, folded)
@@ -345,7 +345,7 @@ impl StrengthReducer<'_> {
 
 /// If `left` is a pure leaf `x` and `right` is `Mul(x, IntLit(c))` (or
 /// the commuted `Mul(IntLit(c), x)`), return `(x, c)`.
-fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i64)> {
+fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i128)> {
     if !left.is_pure_leaf() {
         return None;
     }
@@ -393,7 +393,7 @@ mod tests {
         .try_rewrite_in_place(e);
     }
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -474,7 +474,7 @@ mod tests {
     /// rewrite is still exact because both spellings wrap identically.
     #[test]
     fn mul_by_i64_min_reduces_to_neg_shl_63() {
-        let mut e = arith(ArithOp::Mul, var(), lit(i64::MIN), HirType::I64);
+        let mut e = arith(ArithOp::Mul, var(), lit(i128::from(i64::MIN)), HirType::I64);
         reduce(&mut e);
         match &e.kind {
             HirExprKind::Unary(u) => {

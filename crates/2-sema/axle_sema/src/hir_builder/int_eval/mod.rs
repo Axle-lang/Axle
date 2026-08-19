@@ -23,7 +23,7 @@
 
 pub mod limits;
 
-use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
+use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirType, UnaryOp};
 
 /// Try to evaluate `expr` as a pure literal integer expression.
 ///
@@ -41,11 +41,11 @@ use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
 /// result is left unchecked here: the caller owns that decision
 /// (`const_fold` gates the fold on its own `fits`, `var_decl` turns an
 /// out-of-range top-level value into an E0001).
-pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
+pub(crate) fn try_eval(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Some(*v),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
-            eval_operand(&u.operand).and_then(i64::checked_neg)
+            eval_operand(&u.operand).and_then(i128::checked_neg)
         }
         HirExprKind::ArithBinary(ab) => {
             let lhs = eval_operand(&ab.lhs)?;
@@ -55,7 +55,7 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
         HirExprKind::BitBinary(bb) => {
             let lhs = eval_operand(&bb.lhs)?;
             let rhs = eval_operand(&bb.rhs)?;
-            apply_bit(bb.op, lhs, rhs)
+            apply_bit(bb.op, lhs, rhs, &expr.ty)
         }
         // Every variant not listed is non-const-evaluable by
         // construction (it reads a binding, calls a function, builds an
@@ -77,11 +77,11 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
 /// own result unchecked (the caller range-checks it against the *target*
 /// type) whereas every operand here is checked against its *operation*
 /// width.
-fn eval_operand(expr: &HirExpr) -> Option<i64> {
+fn eval_operand(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Some(*v),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
-            let v = eval_operand(&u.operand).and_then(i64::checked_neg)?;
+            let v = eval_operand(&u.operand).and_then(i128::checked_neg)?;
             limits::fits(v, &expr.ty).then_some(v)
         }
         HirExprKind::ArithBinary(ab) => {
@@ -93,7 +93,7 @@ fn eval_operand(expr: &HirExpr) -> Option<i64> {
         HirExprKind::BitBinary(bb) => {
             let lhs = eval_operand(&bb.lhs)?;
             let rhs = eval_operand(&bb.rhs)?;
-            let v = apply_bit(bb.op, lhs, rhs)?;
+            let v = apply_bit(bb.op, lhs, rhs, &expr.ty)?;
             limits::fits(v, &expr.ty).then_some(v)
         }
         _ => None,
@@ -105,7 +105,7 @@ fn eval_operand(expr: &HirExpr) -> Option<i64> {
 /// caller doesn't see a silently-wrapped result. Division and
 /// modulo with `rhs == 0` also return `None` — sema's E0019 path
 /// already diagnoses literal-zero divisors elsewhere.
-fn apply_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
+fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
     match op {
         ArithOp::Add => lhs.checked_add(rhs),
         ArithOp::Sub => lhs.checked_sub(rhs),
@@ -124,21 +124,40 @@ fn apply_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
 /// amount outside `0..64` returns `None` (the shift would be undefined /
 /// platform-dependent), keeping the same checked discipline as
 /// [`apply_arith`].
-fn apply_bit(op: BitOp, lhs: i64, rhs: i64) -> Option<i64> {
+fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
+    // Every shift below needs the **operand type's** width, not the width of
+    // the value that carries it: a literal is held in `i128` and the program
+    // shifts an `i8`/`i32`/… A logical `>>>` filling the vacated bits with zero
+    // is only meaningful against the type's own bit pattern, and a count at or
+    // past that width is poison in LLVM. Without a type there is nothing to
+    // fold against, so the honest answer is "not a constant".
+    let kind = ty.int_kind()?;
+    let bits = kind.bits();
     match op {
         BitOp::And => Some(lhs & rhs),
         BitOp::Or => Some(lhs | rhs),
         BitOp::Xor => Some(lhs ^ rhs),
-        BitOp::Shl => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shl(s)),
-        BitOp::Shr => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shr(s)),
-        // `>>>` is logical: reinterpret the bits as unsigned so the
-        // vacated high bits fill with zero, then reinterpret back. The
-        // `< 64` guard keeps the same out-of-range discipline as the
-        // arithmetic shifts (a count ≥ width is poison in LLVM).
+        BitOp::Shl => u32::try_from(rhs)
+            .ok()
+            .filter(|&s| s < bits)
+            .and_then(|s| lhs.checked_shl(s)),
+        BitOp::Shr => u32::try_from(rhs)
+            .ok()
+            .filter(|&s| s < bits)
+            .and_then(|s| lhs.checked_shr(s)),
+        // `>>>` is logical: take the operand's own bit pattern, shift zeros in
+        // from the top, and read the result back as a value of the type.
+        //
+        // The masking is what makes this correct at every width. The previous
+        // form reinterpreted through `u64` regardless of the operand's type, so
+        // `(-1 : i32) >>> 1` folded to `i64::MAX` — wrong, and reaching the
+        // program only because the range check downstream happened to reject a
+        // value that large for an `i32`. A fold that is correct because someone
+        // else refuses it is not correct.
         BitOp::Ushr => u32::try_from(rhs)
             .ok()
-            .filter(|&s| s < 64)
-            .map(|s| ((lhs as u64) >> s) as i64),
+            .filter(|&s| s < bits)
+            .map(|s| kind.wrap((lhs & ((1i128 << bits) - 1)) >> s)),
     }
 }
 
@@ -146,9 +165,9 @@ fn apply_bit(op: BitOp, lhs: i64, rhs: i64) -> Option<i64> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, HirUnaryExpr};
+    use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -244,10 +263,23 @@ mod tests {
         assert_eq!(try_eval(&neg), Some(-5));
     }
 
+    /// `i64::MAX + 1` folds to the value, and the **caller** is what rejects it.
+    ///
+    /// The evaluator works at the width a literal is carried at, which holds
+    /// this sum exactly; `try_eval` documents that only the outermost result is
+    /// left unchecked, because the caller range-checks it against the target
+    /// type. So the refusal moved rather than disappeared — and it moved
+    /// somewhere better: the fold now knows *which* value overflowed, and
+    /// `var_decl` reports "evaluates to 9223372036854775808 which overflows type
+    /// i64" where an unrepresentable intermediate could only decline to fold.
     #[test]
-    fn overflow_during_fold_returns_none() {
-        // i64::MAX + 1 overflows checked_add → None.
-        assert_eq!(try_eval(&arith(ArithOp::Add, lit(i64::MAX), lit(1))), None,);
+    fn overflow_during_fold_yields_the_value_for_the_caller_to_reject() {
+        let sum = try_eval(&arith(ArithOp::Add, lit(i128::from(i64::MAX)), lit(1)));
+        assert_eq!(sum, Some(i128::from(i64::MAX) + 1));
+        assert!(
+            !limits::fits(sum.expect("the sum folds"), &HirType::I64),
+            "the caller's range check is what refuses this, and it must"
+        );
     }
 
     #[test]
@@ -267,42 +299,61 @@ mod tests {
     }
 
     #[test]
-    fn test_try_eval_neg_of_i64_min_overflows_to_none() {
+    fn test_try_eval_neg_of_i64_min_yields_the_value_for_the_caller_to_reject() {
         let neg = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
-                operand: Box::new(lit(i64::MIN)),
+                operand: Box::new(lit(i128::from(i64::MIN))),
             }),
         );
-        assert_eq!(try_eval(&neg), None);
+        // `-i64::MIN` has no `i64` to land in, and the carrier holds it: the
+        // fold succeeds and the type check refuses it, naming the value.
+        let v = try_eval(&neg);
+        assert_eq!(v, Some(-i128::from(i64::MIN)));
+        assert!(!limits::fits(v.expect("the negation folds"), &HirType::I64));
     }
 
     #[test]
     fn test_apply_bit_shift_amount_out_of_range_returns_none() {
-        assert_eq!(apply_bit(BitOp::Shl, 1, 64), None);
-        assert_eq!(apply_bit(BitOp::Shl, 1, -1), None);
-        assert_eq!(apply_bit(BitOp::Shr, 1, 64), None);
-        assert_eq!(apply_bit(BitOp::Shr, 256, 1), Some(128));
+        assert_eq!(apply_bit(BitOp::Shl, 1, 64, &HirType::I64), None);
+        assert_eq!(apply_bit(BitOp::Shl, 1, -1, &HirType::I64), None);
+        assert_eq!(apply_bit(BitOp::Shr, 1, 64, &HirType::I64), None);
+        assert_eq!(apply_bit(BitOp::Shr, 256, 1, &HirType::I64), Some(128));
         // `>>>` is logical: the i64 sign bit shifts to a positive
         // result, where arithmetic `>>` would sign-extend.
-        assert_eq!(apply_bit(BitOp::Ushr, i64::MIN, 4), Some(1i64 << 59));
-        assert_eq!(apply_bit(BitOp::Shr, i64::MIN, 4), Some(i64::MIN >> 4));
-        assert_ne!(
-            apply_bit(BitOp::Ushr, i64::MIN, 4),
-            apply_bit(BitOp::Shr, i64::MIN, 4)
+        assert_eq!(
+            apply_bit(BitOp::Ushr, i128::from(i64::MIN), 4, &HirType::I64),
+            Some(1i128 << 59)
         );
-        assert_eq!(apply_bit(BitOp::Ushr, 1, 64), None);
+        assert_eq!(
+            apply_bit(BitOp::Shr, i128::from(i64::MIN), 4, &HirType::I64),
+            Some(i128::from(i64::MIN) >> 4)
+        );
+        assert_ne!(
+            apply_bit(BitOp::Ushr, i128::from(i64::MIN), 4, &HirType::I64),
+            apply_bit(BitOp::Shr, i128::from(i64::MIN), 4, &HirType::I64)
+        );
+        assert_eq!(apply_bit(BitOp::Ushr, 1, 64, &HirType::I64), None);
     }
 
     #[test]
     fn test_apply_bit_logical_ops_fold() {
-        assert_eq!(apply_bit(BitOp::And, 0b1100, 0b1010), Some(0b1000));
-        assert_eq!(apply_bit(BitOp::Or, 0b1100, 0b1010), Some(0b1110));
-        assert_eq!(apply_bit(BitOp::Xor, 0b1100, 0b1010), Some(0b0110));
-        assert_eq!(apply_bit(BitOp::Shl, 1, 4), Some(16));
+        assert_eq!(
+            apply_bit(BitOp::And, 0b1100, 0b1010, &HirType::I64),
+            Some(0b1000)
+        );
+        assert_eq!(
+            apply_bit(BitOp::Or, 0b1100, 0b1010, &HirType::I64),
+            Some(0b1110)
+        );
+        assert_eq!(
+            apply_bit(BitOp::Xor, 0b1100, 0b1010, &HirType::I64),
+            Some(0b0110)
+        );
+        assert_eq!(apply_bit(BitOp::Shl, 1, 4, &HirType::I64), Some(16));
     }
 
     #[test]

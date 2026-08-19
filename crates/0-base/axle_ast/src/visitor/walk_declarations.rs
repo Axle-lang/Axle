@@ -218,7 +218,7 @@ mod tests {
         events: Vec<String>,
     }
 
-    fn expr_int(n: i64) -> Expression {
+    fn expr_int(n: i128) -> Expression {
         Expression::new(
             ExpressionKind::IntLiteral(n),
             Span::new(0, 1),

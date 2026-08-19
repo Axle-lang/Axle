@@ -67,7 +67,7 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
     // `None`, which reads as ⊤ there.
     let self_ty_range = int_type_range(&expr.ty);
     match &expr.kind {
-        HirExprKind::IntLiteral(v) => Interval::constant(i128::from(*v)),
+        HirExprKind::IntLiteral(v) => Interval::constant(*v),
         HirExprKind::Local(id) => scope
             .range_of(*id)
             .map_or_else(Interval::top, |r| r.to_interval()),
@@ -101,7 +101,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -223,7 +223,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
-                operand: Box::new(lit(i64::MIN)),
+                operand: Box::new(lit(i128::from(i64::MIN))),
             }),
         );
         assert_eq!(infer_range(&neg, &s), IntRange::unknown());
@@ -245,7 +245,7 @@ mod tests {
                 div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
-                lhs: Box::new(lit(i64::MAX)),
+                lhs: Box::new(lit(i128::from(i64::MAX))),
                 rhs: Box::new(lit(1)),
                 unified_ty: HirType::I64,
             }),
@@ -264,7 +264,7 @@ mod tests {
         use axle_hir::BitOp;
         let mut s = BoundsScope::new();
         let big = 1i64 << 62;
-        let l = ranged_local(&mut s, 1, IntRange::from_range(0, big + 1));
+        let l = ranged_local(&mut s, 1, IntRange::from_range(0, i128::from(big) + 1));
         let e = bit(BitOp::Shl, l, lit(4));
         assert_eq!(infer_range(&e, &s), IntRange::unknown());
     }

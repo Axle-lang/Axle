@@ -169,7 +169,7 @@ enum NarrowView<'a> {
     },
     /// An integer literal, carried with its node so the rewrite keeps the
     /// original id and span and only restates the type.
-    Literal { node: &'a HirExpr, value: i64 },
+    Literal { node: &'a HirExpr, value: i128 },
 }
 
 impl NarrowView<'_> {
@@ -252,13 +252,18 @@ fn common_narrow_source(
 /// `sext` reaches exactly `[-2^(n-1), 2^(n-1) - 1]`. Unsigned: the value's
 /// bit pattern *at the wide width* must fit in `narrow_bits`, because
 /// `zext` reaches exactly `[0, 2^n - 1]`.
-fn literal_fits(value: i64, narrow_bits: u32, wide_bits: u32, extension: ScalarSignedness) -> bool {
+fn literal_fits(
+    value: i128,
+    narrow_bits: u32,
+    wide_bits: u32,
+    extension: ScalarSignedness,
+) -> bool {
     // A narrow width is strictly below a wide one and the widest Axle
     // integer is 64 bits, so `narrow_bits` is at most 32 and neither shift
     // below can reach the width of the type it shifts.
     match extension {
         ScalarSignedness::Signed => {
-            let bound = 1i64 << (narrow_bits - 1);
+            let bound = 1i128 << (narrow_bits - 1);
             (-bound..bound).contains(&value)
         }
         ScalarSignedness::Unsigned => {
@@ -296,7 +301,7 @@ mod tests {
         )
     }
 
-    fn lit(ty: HirType, value: i64) -> HirExpr {
+    fn lit(ty: HirType, value: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

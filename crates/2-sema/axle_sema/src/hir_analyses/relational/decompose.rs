@@ -20,7 +20,7 @@ use crate::hir_analyses::relational::ty_facts::int_bits;
 /// become difference bounds against κ0); `term ± k` carries the constant into
 /// the offset (`n - 1`, `a.length - 1`). Anything else (a call, a field, `k*i`)
 /// is untracked (`None`).
-pub(super) fn operand_affine(e: &HirExpr) -> Option<(Term, i64)> {
+pub(super) fn operand_affine(e: &HirExpr) -> Option<(Term, i128)> {
     if let Some(t) = bare_term(e) {
         return Some((t, 0));
     }
@@ -71,7 +71,7 @@ pub(super) fn operand_affine(e: &HirExpr) -> Option<(Term, i64)> {
 ///
 /// A non-positive or non-literal divisor, and a negative shift count (UB in
 /// LLVM), are not quotients here.
-pub(super) fn quotient_operand(e: &HirExpr) -> Option<(Term, i64)> {
+pub(super) fn quotient_operand(e: &HirExpr) -> Option<(Term, i128)> {
     match &e.kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Div) => {
             // A positive divisor (`k >= 1`): `q / k` lies in `[0, q]` for
@@ -181,10 +181,10 @@ pub(super) fn product_operand(e: &HirExpr) -> Option<(Term, i128, i128)> {
     if let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(e).kind {
         if matches!(b.op, ArithOp::Add) {
             if let (Some((t, k)), Some(c)) = (scaled_term(&b.lhs), int_lit(&b.rhs)) {
-                return (c >= 0).then_some((t, k, c as i128));
+                return (c >= 0).then_some((t, k, c));
             }
             if let (Some(c), Some((t, k))) = (int_lit(&b.lhs), scaled_term(&b.rhs)) {
-                return (c >= 0).then_some((t, k, c as i128));
+                return (c >= 0).then_some((t, k, c));
             }
             return None;
         }
@@ -197,12 +197,12 @@ fn scaled_term(e: &HirExpr) -> Option<(Term, i128)> {
     match &peel_widening_int_cast(e).kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
             if let (Some(t), Some(k)) = (bare_term(&b.lhs), int_lit(&b.rhs)) {
-                return (k >= 1).then_some((t, k as i128));
+                return (k >= 1).then_some((t, k));
             }
             let (Some(k), Some(t)) = (int_lit(&b.lhs), bare_term(&b.rhs)) else {
                 return None;
             };
-            (k >= 1).then_some((t, k as i128))
+            (k >= 1).then_some((t, k))
         }
         // `base << s` is `base * 2^s`. A shift at or past the i64 width has no
         // multiplier this domain can name (and is UB-adjacent), so it is refused
@@ -309,7 +309,7 @@ pub(super) fn len_term_of(e: &HirExpr) -> Option<Term> {
 }
 
 /// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i64> {
+fn int_lit(e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(k) => Some(*k),
         _ => None,
@@ -382,12 +382,12 @@ pub(super) fn decompose(cond: &HirExpr, truth: bool, out: &mut Vec<Rel>) {
 /// only when false.
 fn cmp_facts(
     op: CmpOp,
-    (a, oa): (Term, i64),
-    (c, oc): (Term, i64),
+    (a, oa): (Term, i128),
+    (c, oc): (Term, i128),
     truth: bool,
     out: &mut Vec<Rel>,
 ) {
-    let (oa, oc) = (oa as i128, oc as i128);
+    let (oa, oc) = (oa, oc);
     // `a < c`  ⟹  a − c ≤ (oc − oa) − 1 ;  `a ≤ c`  ⟹  a − c ≤ oc − oa.
     let lt_ac = |out: &mut Vec<Rel>| {
         out.push(Rel {
@@ -452,7 +452,7 @@ mod tests {
         node(HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn lit(k: i64) -> HirExpr {
+    fn lit(k: i128) -> HirExpr {
         node(HirExprKind::IntLiteral(k))
     }
 

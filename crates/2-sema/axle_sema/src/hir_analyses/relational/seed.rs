@@ -64,7 +64,6 @@ pub(super) fn seed_assign(
         }
         if let (Some(a), Some(b)) = (keys.intern(target), keys.intern(t)) {
             // target == t + off  ⟺  target − t ≤ off  ∧  t − target ≤ −off.
-            let off = off as i128;
             assume.push((DiffKey::new(a, b), MaxBound(off)));
             assume.push((DiffKey::new(b, a), MaxBound(-off)));
         }
@@ -84,7 +83,7 @@ pub(super) fn seed_assign(
                 // `x % k` < k for a positive literal k: target ≤ k − 1.
                 Some((Term::Zero, k)) if k > 0 => {
                     if let Some(a) = keys.intern(target) {
-                        assume.push((DiffKey::new(a, 0), MaxBound((k as i128) - 1)));
+                        assume.push((DiffKey::new(a, 0), MaxBound(k - 1)));
                     }
                 }
                 // A variable / non-length modulus cannot be proven positive here.
@@ -99,7 +98,6 @@ pub(super) fn seed_assign(
     if let HirExprKind::MallocArray(m) = &rhs.kind {
         if let (Some((ct, coff)), Some(lt)) = (operand_affine(&m.count), len_of_target(target)) {
             if let (Some(a), Some(b)) = (keys.intern(lt), keys.intern(ct)) {
-                let coff = coff as i128;
                 assume.push((DiffKey::new(a, b), MaxBound(coff))); // len − count ≤ coff
                 assume.push((DiffKey::new(b, a), MaxBound(-coff))); // count − len ≤ −coff
             }

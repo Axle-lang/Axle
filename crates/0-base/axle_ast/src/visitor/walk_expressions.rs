@@ -393,7 +393,7 @@ mod tests {
         }
     }
 
-    fn int(n: i64) -> Expression {
+    fn int(n: i128) -> Expression {
         Expression::new(
             ExpressionKind::IntLiteral(n),
             Span::new(0, 1),

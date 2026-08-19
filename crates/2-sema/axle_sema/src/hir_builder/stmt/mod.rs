@@ -203,7 +203,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int_stmt(v: i64) -> AstStatement {
+    fn int_stmt(v: i128) -> AstStatement {
         AstStatement::new(
             StatementKind::Expression(Expression::new(
                 ExpressionKind::IntLiteral(v),

@@ -238,7 +238,7 @@ mod tests {
     use super::*;
     use axle_hir::{ArraySize, BoundsCheckPolicy, HirNodeId, LocalId};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

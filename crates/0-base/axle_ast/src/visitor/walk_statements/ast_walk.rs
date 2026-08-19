@@ -240,7 +240,7 @@ mod tests {
         }
     }
 
-    fn expr_int(n: i64) -> Expression {
+    fn expr_int(n: i128) -> Expression {
         Expression::new(
             ExpressionKind::IntLiteral(n),
             Span::new(0, 1),
@@ -248,7 +248,7 @@ mod tests {
         )
     }
 
-    fn stmt_expr(n: i64) -> Statement {
+    fn stmt_expr(n: i128) -> Statement {
         Statement::new(
             StatementKind::Expression(expr_int(n)),
             Span::new(0, 1),

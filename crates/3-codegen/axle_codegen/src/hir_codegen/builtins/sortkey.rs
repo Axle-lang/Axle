@@ -225,7 +225,7 @@ mod tests {
         module.print_to_string().to_string()
     }
 
-    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+    fn int_lit(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
     }
 

@@ -314,7 +314,7 @@ pub enum Token {
     #[regex(r"0[bB][01][01_]*", crate::literals::parse_int_bin)]
     #[regex(r"0[oO][0-7][0-7_]*", crate::literals::parse_int_oct)]
     #[regex(r"[0-9][0-9_]*", crate::literals::parse_int_dec)]
-    IntLiteral(i64),
+    IntLiteral(i128),
 
     #[regex(
         r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?",

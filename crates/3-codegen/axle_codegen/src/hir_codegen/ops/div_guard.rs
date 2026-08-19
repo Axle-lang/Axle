@@ -215,7 +215,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{DivFacts, DivGuard, HirExpr, HirExprKind, HirNodeId, HirType, Stamped};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

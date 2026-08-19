@@ -114,7 +114,7 @@ pub(super) fn check_shuffle_indices_arg(
     arg: &HirExpr,
     shape: VectorShape,
     span: Span,
-) -> Option<Vec<i64>> {
+) -> Option<Vec<i128>> {
     let type_ok = matches!(
         &arg.ty,
         HirType::Array {
@@ -153,7 +153,7 @@ pub(super) fn check_shuffle_indices_arg(
     // lane permute, so the only sound indices are `v`'s own lanes `[0, lanes)`.
     // An index in `[lanes, 2*lanes)` would select the `undef` second operand
     // and silently yield a poison lane.
-    let valid_hi = shape.lanes as i64;
+    let valid_hi = shape.lanes as i128;
     let mut all_ok = true;
     let mut values = Vec::with_capacity(elems.len());
     for elem in elems {

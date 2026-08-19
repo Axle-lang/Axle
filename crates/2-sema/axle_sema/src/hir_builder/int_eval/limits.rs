@@ -1,56 +1,28 @@
-//! Inclusive value range for each signed integer HIR type.
+//! Inclusive value range for each integer HIR type.
 //!
-//! Pulled out as its own file so a future pass that needs the
-//! same table (e.g. cast validation, attribute parsing) can import
-//! the helper without dragging in the rest of `int_eval`.
+//! Both functions are one line over [`axle_common::IntKind`], the single
+//! description of what an integer type means to a value. They keep their names
+//! because the call sites read as range questions, and they keep their `None`
+//! contract — a non-integer carries no constraint to check.
 
 use axle_hir::HirType;
 
-/// Inclusive `[min, max]` range for a signed integer type.
-/// Returns `None` for non-integer or unsupported types — callers
-/// should treat that as "no constraint to check".
-pub(crate) fn signed_range_of(ty: &HirType) -> Option<(i64, i64)> {
-    match ty {
-        HirType::I8 => Some((i8::MIN as i64, i8::MAX as i64)),
-        HirType::I16 => Some((i16::MIN as i64, i16::MAX as i64)),
-        HirType::I32 => Some((i32::MIN as i64, i32::MAX as i64)),
-        HirType::I64 => Some((i64::MIN, i64::MAX)),
-        // Non-integer / non-ranged types carry no signed bound.
-        // Enumerated (not `_`) so a new `HirType` variant breaks this
-        // table at compile time instead of silently defaulting to
-        // "no constraint" — the anti-drift guard that CONV-003/028 give
-        // for free in axle_hir's `classify.rs`, applied by hand here
-        // because this crate does not opt into `wildcard_enum_match_arm`.
-        HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::ArenaRef(..)
-        | HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::Borrow(_)
-        | HirType::Ptr(_)
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Nullable(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::User(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => None,
-    }
+/// Inclusive `[min, max]` range of an integer type.
+///
+/// `None` for non-integer types — callers treat that as "no constraint to
+/// check". `Bool` and `Char` answer `None` deliberately: they are not
+/// arithmetic types, and a literal is never lowered into one through this path.
+pub(crate) fn signed_range_of(ty: &HirType) -> Option<(i128, i128)> {
+    ty.int_kind().map(|k| (k.min(), k.max()))
 }
 
 /// `true` iff `value` fits in the inclusive range of `ty`.
-/// Non-integer / unsupported types pass through (no constraint).
-pub(crate) fn fits(value: i64, ty: &HirType) -> bool {
-    signed_range_of(ty).is_none_or(|(lo, hi)| value >= lo && value <= hi)
+///
+/// Non-integer / unsupported types pass through (no constraint). The check is
+/// [`axle_common::IntKind::contains`], so the answer here and the window every
+/// other phase reasons against cannot come apart.
+pub(crate) fn fits(value: i128, ty: &HirType) -> bool {
+    ty.int_kind().is_none_or(|k| k.contains(value))
 }
 
 #[cfg(test)]
@@ -94,24 +66,27 @@ mod tests {
 
     #[test]
     fn test_fits_rejects_overflow_for_each_width() {
-        assert!(!fits(i16::MAX as i64 + 1, &HirType::I16));
-        assert!(!fits(i16::MIN as i64 - 1, &HirType::I16));
-        assert!(!fits(i32::MAX as i64 + 1, &HirType::I32));
-        assert!(!fits(i32::MIN as i64 - 1, &HirType::I32));
+        assert!(!fits(i16::MAX as i128 + 1, &HirType::I16));
+        assert!(!fits(i16::MIN as i128 - 1, &HirType::I16));
+        assert!(!fits(i32::MAX as i128 + 1, &HirType::I32));
+        assert!(!fits(i32::MIN as i128 - 1, &HirType::I32));
     }
 
     #[test]
     fn test_fits_accepts_boundary_for_each_width() {
-        assert!(fits(i16::MAX as i64, &HirType::I16));
-        assert!(fits(i32::MIN as i64, &HirType::I32));
-        assert!(fits(i64::MAX, &HirType::I64));
-        assert!(fits(i64::MIN, &HirType::I64));
+        assert!(fits(i16::MAX as i128, &HirType::I16));
+        assert!(fits(i32::MIN as i128, &HirType::I32));
+        assert!(fits(i128::from(i64::MAX), &HirType::I64));
+        assert!(fits(i128::from(i64::MIN), &HirType::I64));
     }
 
     #[test]
     fn test_fits_passes_through_composite_non_int() {
         // A pointer / user type carries no range → no constraint.
-        assert!(fits(i64::MAX, &HirType::User(axle_hir::TypeId::new(3))));
-        assert!(fits(i64::MIN, &HirType::F64));
+        assert!(fits(
+            i128::from(i64::MAX),
+            &HirType::User(axle_hir::TypeId::new(3))
+        ));
+        assert!(fits(i128::from(i64::MIN), &HirType::F64));
     }
 }

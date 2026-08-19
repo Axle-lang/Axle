@@ -11,7 +11,7 @@ use axle_hir::{
 };
 use inkwell::context::Context;
 
-fn int(v: i64) -> HirExpr {
+fn int(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -678,7 +678,7 @@ fn heap_ptr_load_is_cached_within_block() {
                     arr_ty.clone(),
                     HirExprKind::Local(arr_local),
                 )),
-                idx: Box::new(int(i)),
+                idx: Box::new(int(i128::from(i))),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
                 // `malloc<i32>(2)`: lowering sees no `Array` marker on the
@@ -1188,7 +1188,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
     let inits: Vec<HirFieldInit> = (0..field_count)
         .map(|i| HirFieldInit {
             index: i as u32,
-            value: int((i as i64 + 1) * 10),
+            value: int((i as i128 + 1) * 10),
             span: Span::dummy(),
         })
         .collect();

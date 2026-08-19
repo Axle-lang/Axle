@@ -54,7 +54,7 @@ pub(super) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
             index: Index {
                 base: rec.idx_key,
                 shift: rec.shift_key,
-                off: rec.off as i128,
+                off: rec.off,
             },
             bound: Bound::Key(rec.len_key),
         };

@@ -57,8 +57,8 @@ pub(super) fn site_facts(
             continue;
         };
         // `Param(pos) == k`, as the two difference edges that say so.
-        tighten(&mut facts, DiffKey::new(param, 0), k as i128);
-        tighten(&mut facts, DiffKey::new(0, param), -(k as i128));
+        tighten(&mut facts, DiffKey::new(param, 0), k);
+        tighten(&mut facts, DiffKey::new(0, param), -k);
     }
     for size_pos in 0..site.args.len() {
         for recv_pos in 0..site.args.len() {

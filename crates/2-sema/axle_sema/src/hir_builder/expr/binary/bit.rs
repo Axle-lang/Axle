@@ -78,7 +78,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn typed_int(ty: HirType, v: i64) -> HirExpr {
+    fn typed_int(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(
             axle_hir::HirNodeId::new(0),
             sp(),
