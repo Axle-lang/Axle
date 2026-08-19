@@ -356,6 +356,11 @@ pub const LL_PRINTLN_NL: &str = "println.nl";
 
 // ── Assignment / lvalue ──────────────────────────────────────────────────────
 pub const LL_LV_IDX: &str = "lv.idx";
+
+/// Temporary holding a prefetched array's base pointer.
+pub const LL_PREFETCH_TMP: &str = "prefetch.arr";
+/// The widened index of a prefetched element address.
+pub const LL_PREFETCH_IDX: &str = "prefetch.idx";
 pub const LL_ALLOC_SIZE: &str = "alloc.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";

@@ -44,6 +44,7 @@ fn lower_kind<'ctx, 'hir>(
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
+        HirExprKind::Prefetch(place) => mem::prefetch::lower(cg, place),
         HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
         HirExprKind::FloatLiteral(v) => leaves::literals::lower_float(cg, *v, &expr.ty),
         HirExprKind::BoolLiteral(b) => leaves::literals::lower_bool(cg, *b),

@@ -54,6 +54,10 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
     // read it without a borrow conflict.
     let self_ty_range = int_type_range(&expr.ty);
     match &mut expr.kind {
+        // Yields no value, so nothing bounds it. `top` is the answer for a
+        // node whose range is unknown — exact here rather than conservative,
+        // since there is no value at all.
+        HirExprKind::Prefetch(_) => Interval::top(),
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         // A parameter read carries its `nonneg_params` seed (see `param_range`).

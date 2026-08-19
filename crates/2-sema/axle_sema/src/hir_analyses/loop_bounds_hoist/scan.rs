@@ -208,6 +208,10 @@ impl HirVisit for BodyScan {
     /// classified, exactly as `loop_arena_scope::checker` enumerates.
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Index(i) => self.note_index(&i.receiver, &i.idx, i.check, i.len_source),
             // A call that runs user code can reach an array through an
             // alias and reallocate it. A pure builtin / SIMD op cannot

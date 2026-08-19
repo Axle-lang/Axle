@@ -146,6 +146,10 @@ impl HirVisit for ParamCaptureWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             // A bare reference reaching the generic path leaks the pointer
             // through a non-read position → captured (the backstop that
             // keeps the over-approximation sound).

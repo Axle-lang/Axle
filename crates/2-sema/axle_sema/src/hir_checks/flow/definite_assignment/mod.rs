@@ -302,6 +302,10 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Local(id) => self.read_local(*id, expr.span),
             HirExprKind::Assign(a) => {
                 self.visit_expr(&a.value);

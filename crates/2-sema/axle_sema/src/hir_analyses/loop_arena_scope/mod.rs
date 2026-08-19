@@ -240,6 +240,9 @@ pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> 
     // the next iteration, and the surviving ref dangles — a use-after-free,
     // not a lost optimisation. A new `HirExprKind` must break this match.
     match &expr.kind {
+        // Addresses arena storage at most; it allocates none, so it is not
+        // the arena-producing shape this asks about.
+        HirExprKind::Prefetch(_) => false,
         HirExprKind::ArenaAlloc(_) => true,
         HirExprKind::Local(id) => arena_locals.contains(id),
         // Value-forwarding shapes: the result IS the operand's value (or a

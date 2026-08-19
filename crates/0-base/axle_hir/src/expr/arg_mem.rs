@@ -39,6 +39,9 @@ impl HirExpr {
     /// argmem-only" until a maintainer classifies it.
     pub fn is_arg_mem_read_expr(&self) -> bool {
         match &self.kind {
+            // A prefetch touches a line the function was never handed: the
+            // address is a gather target, not an argument's own storage.
+            HirExprKind::Prefetch(_) => false,
             // Leaves that touch no memory at all (a bare local / param
             // read is a scalar value, not a dereference).
             HirExprKind::IntLiteral(_)

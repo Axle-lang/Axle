@@ -148,6 +148,9 @@ impl<'a> Rewriter<'a> {
 /// binds.
 fn defers_evaluation(kind: &HirExprKind) -> bool {
     match kind {
+        // Runs on every path the statement runs on — nothing here is
+        // conditional, so a temporary inside it is evaluated exactly once.
+        HirExprKind::Prefetch(_) => false,
         // Short-circuit and conditional: the right-hand side / the arms run only
         // on some paths. Blocking the *whole* node rather than just those
         // operands costs precision (a left-hand producer stays a temporary) and

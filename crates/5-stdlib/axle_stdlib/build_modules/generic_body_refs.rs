@@ -152,6 +152,10 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
         use axle_hir::HirExprKind as K;
         self.note_type(&expr.ty);
         match &expr.kind {
+            // No embedded name of its own; the address expression is walked
+            // like any other child. A stdlib body never carries one anyway —
+            // the minting pass runs long after this collector.
+            K::Prefetch(_) => {}
             K::Field(f) | K::SafeField(f) => self.note_tid(f.origin),
             K::HeapAlloc(a) | K::StackAlloc(a) | K::SharedAlloc(a) => self.note_tid(a.ty),
             K::ArenaAlloc(a) => self.note_tid(a.ty),

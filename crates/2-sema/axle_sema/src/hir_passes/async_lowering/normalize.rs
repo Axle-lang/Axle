@@ -178,6 +178,8 @@ impl Hoister<'_> {
 /// async normaliser).
 fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
     match &mut e.kind {
+        // The address is an ordinary child expression.
+        HirExprKind::Prefetch(inner) => vec![inner],
         // Eager operands — descend so a nested await is hoisted ahead
         // of the host expression.
         HirExprKind::ArithBinary(b) => vec![&mut b.lhs, &mut b.rhs],

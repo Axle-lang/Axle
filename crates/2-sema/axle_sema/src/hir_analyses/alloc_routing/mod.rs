@@ -90,6 +90,10 @@ impl HirVisitMut for AllocRouter {
         // reached — including those in lvalue targets and deep
         // expression positions a hand-rolled walk could miss.
         match &mut expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
                 // Stdlib FFI-handle classes are short-circuited by
                 // codegen before any malloc/calloc path, so the libc

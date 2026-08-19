@@ -62,6 +62,8 @@ impl HirExpr {
         match &self.kind {
             HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty)),
             HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty)),
+            // Not an allocation: it addresses storage that already exists.
+            HirExprKind::Prefetch(_) => None,
             HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty)),
             HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty)),
             HirExprKind::IntLiteral(_)

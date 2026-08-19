@@ -45,6 +45,10 @@ use axle_hir::{HirExpr, HirExprKind};
 /// as-is: they are the answer, not a wrapper around it.
 pub(crate) fn peel_transparent(expr: &HirExpr) -> &HirExpr {
     match &expr.kind {
+        // Not a wrapper around a place: a prefetch *consumes* an address and
+        // produces nothing, so peeling it would hand the caller a place the
+        // program never reads.
+        HirExprKind::Prefetch(_) => expr,
         HirExprKind::Cast(c) => peel_transparent(&c.expr),
         HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => peel_transparent(inner),
         HirExprKind::Block(b) => match b.result.as_deref() {

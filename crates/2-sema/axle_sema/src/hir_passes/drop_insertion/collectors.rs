@@ -266,6 +266,10 @@ struct MovedOutCollector<'a> {
 impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
                 // Moved when the callee keeps the argument past the call: a
                 // sync `own` param, or ANY param of an `async` callee (captured

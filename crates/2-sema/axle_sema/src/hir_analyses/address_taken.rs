@@ -118,6 +118,10 @@ impl HirVisit for SpawnScanner<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             K::Spawn(inner) => self.collect_spawn_target(inner),
             // A function materialised as a first-class value flows into a
             // fat function pointer and is invoked indirectly with `ccc`, so

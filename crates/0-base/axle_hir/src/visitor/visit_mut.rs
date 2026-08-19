@@ -222,6 +222,9 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
 
 pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr) {
     match &mut expr.kind {
+        // The address is an ordinary place expression and every walker that
+        // reads or rewrites places must reach it.
+        HirExprKind::Prefetch(inner) => v.visit_expr(inner),
         HirExprKind::IntLiteral(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)

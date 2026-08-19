@@ -111,6 +111,15 @@ pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
     format!("IntLiteral with non-integer HirType: {:?}", ty)
 }
 
+/// A `Prefetch` node whose child is not an indexed access.
+///
+/// `hir_passes::gather_prefetch` is the only minter, and it builds the child
+/// from the gather it recognised — an `Index`. Any other shape means the node
+/// was built by something that did not go through that pass, and the address
+/// this would compute is not the one the loop is about to touch.
+pub const PREFETCH_PLACE_IS_NOT_AN_ELEMENT: &str =
+    "internal: a prefetch node's place must be an indexed access";
+
 /// `FloatLiteral` carries a non-float `HirType`.
 pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
     format!("FloatLiteral with non-float HirType: {:?}", ty)

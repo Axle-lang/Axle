@@ -257,6 +257,10 @@ impl<'a> HirVisit for DoubleAwait<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Await(a) => {
                 // Descend into the awaited sub-expression first so a
                 // nested await is observed before this one records.
