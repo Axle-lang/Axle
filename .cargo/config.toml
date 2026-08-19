@@ -1,29 +1,22 @@
-# `cargo lint` == the CI clippy gate, byte-for-byte
-# (`.github/workflows/ci.yml`, `make clippy`). Plain `cargo clippy` only
-# builds the lib+bin targets, so `#[cfg(test)]` code is never compiled and
-# test-only lints (e.g. `duplicated_attributes` on an inner `#![cfg(test)]`)
-# never fire locally though CI's `--all-targets` catches them. Run
-# `cargo lint` before pushing to see exactly what the pipeline sees.
+# `cargo lint` == the CI clippy gate byte-for-byte. Plain `cargo clippy` skips
+# `#[cfg(test)]` code, so test-only lints fire in CI and not locally.
 [alias]
 lint = "clippy --workspace --all-targets -- -D warnings"
 
-# The LLVM 21 libraries under `LLVM_SYS_211_PREFIX` are built with the
-# static release CRT (`/MT` — their objects request `DEFAULTLIB:libcmt`).
-# Rust links the dynamic CRT (`/MD`) by default. Mixing the two puts two
-# C runtimes (two heaps) in one process: a string LLVM allocates (e.g.
-# `LLVMPrintModuleToString`, the `LLVMVerifyModule` status message) is
-# then freed by `LLVMDisposeMessage` on the wrong heap — a guaranteed
-# access violation that fires on every `Module::verify()` /
-# `print_to_string()`. Linking Rust against the static CRT too aligns
-# both sides on one heap.
+# `+crt-static`: the LLVM 21 libs under `LLVM_SYS_211_PREFIX` are built `/MT`,
+# Rust links `/MD` by default. Two CRTs means two heaps, and every string LLVM
+# hands back (`Module::verify`, `print_to_string`) is freed on the wrong one —
+# a reliable access violation.
 #
-# `+crt-static` makes `llvm-sys`'s build script request the Windows
-# system import libs (psapi, ole32, …) and the static ucrt as *static*
-# libraries, which rustc resolves only from explicit `-L native=` dirs
-# (it does not consult `%LIB%`). The two Windows SDK lib dirs below
-# supply them. The SDK version segment (`10.0.26100.0`) is host-specific
-# — adjust it to the SDK installed on the build machine.
+# The `-L` paths follow from it: `+crt-static` makes llvm-sys request the
+# Windows system import libs and the ucrt as *static*, and rustc resolves those
+# only from explicit `-L native=` dirs, never `%LIB%`. The SDK version segment
+# is host-specific.
+#
+# `linker`: maintainer preference — it is a wash against `link.exe` here, not a
+# speedup. Dropping the line is supported, at the cost of one full rebuild.
 [target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
 rustflags = [
     "-C", "target-feature=+crt-static",
     "-L", "native=C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/um/x64",
