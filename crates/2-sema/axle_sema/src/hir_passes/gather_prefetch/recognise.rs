@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
@@ -126,26 +127,40 @@ impl HirVisit for DeclScan {
 /// One per loop. A second over the same table would ask for a line the first
 /// already requested, and one over a different table would double the hint
 /// traffic for a win nothing has measured.
-pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Option<Gather> {
+/// A refusal names the premise the **first candidate** was missing, because
+/// that is the read the author most likely meant. A body with no candidate at
+/// all is a different answer from one whose candidate fell a premise short, and
+/// the two send a reader to different places.
+pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Result<Gather, Blocker> {
     let mut scan = Scan {
         induction,
         bufs,
         found: None,
+        refused: None,
     };
     walk_hir_block(&mut scan, body);
-    scan.found
+    match (scan.found, scan.refused) {
+        (Some(g), _) => Ok(g),
+        (None, Some(b)) => Err(b),
+        (None, None) => Err(Blocker::NoIndexedReadOverALocalArray),
+    }
 }
 
 struct Scan<'a> {
     induction: LocalId,
     bufs: &'a Buffers,
     found: Option<Gather>,
+    refused: Option<Blocker>,
 }
 
 impl HirVisit for Scan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found.is_none() {
-            self.found = gather_at(expr, self.induction, self.bufs);
+            match gather_at(expr, self.induction, self.bufs) {
+                Some(Ok(g)) => self.found = Some(g),
+                Some(Err(b)) => self.refused = self.refused.or(Some(b)),
+                None => {}
+            }
         }
         walk_hir_expr(self, expr);
     }
@@ -163,7 +178,16 @@ impl HirVisit for Scan<'_> {
 ///
 /// `table[v]` for a plain non-induction local is scattered too, and is refused
 /// for exactly that reason — there is no `v` at `j + D` to read.
-fn gather_at(expr: &HirExpr, induction: LocalId, bufs: &Buffers) -> Option<Gather> {
+/// `None` when `expr` is not even a candidate — anything that is not an element
+/// read through a plain local naming the array. That distinction is what keeps
+/// the journal readable: a body full of arithmetic would otherwise file one
+/// refusal per expression, and the answer to "why did this loop get no hint"
+/// would arrive buried under every node that never asked the question.
+fn gather_at(
+    expr: &HirExpr,
+    induction: LocalId,
+    bufs: &Buffers,
+) -> Option<Result<Gather, Blocker>> {
     let HirExprKind::Index(outer) = &expr.kind else {
         return None;
     };
@@ -172,30 +196,51 @@ fn gather_at(expr: &HirExpr, induction: LocalId, bufs: &Buffers) -> Option<Gathe
     if !matches!(outer.receiver.kind, HirExprKind::Local(_)) {
         return None;
     }
+    Some(qualify(outer, induction, bufs))
+}
+
+/// The premises a candidate read must supply, in the order a reader would ask
+/// them. The first one missing is the answer.
+fn qualify(
+    outer: &axle_hir::HirIndexExpr,
+    induction: LocalId,
+    bufs: &Buffers,
+) -> Result<Gather, Blocker> {
     // Scattered — an affine walk is already prefetched by the hardware, so the
     // instruction would cost without buying anything back.
     if classify(&outer.idx, induction) != IndexClass::Scattered {
-        return None;
+        return Err(Blocker::AccessAlreadyWalksInStep);
     }
 
     let HirExprKind::Index(inner) = &outer.idx.kind else {
-        return None;
+        return Err(Blocker::IndexIsNotAnArrayRead);
     };
     if !matches!(inner.receiver.kind, HirExprKind::Local(_)) {
-        return None;
+        return Err(Blocker::IndexIsNotAnArrayRead);
     }
     if classify(&inner.idx, induction) != IndexClass::Affine {
-        return None;
+        return Err(Blocker::IndexArrayNotReadInStep);
     }
 
-    let elem = outer.receiver.ty.peel_indexable()?;
-    let index_elem = inner.receiver.ty.peel_indexable()?;
     // Scalars only. A prefetch reads nothing and so touches no refcount, but an
     // owning element type means the receiver's own indexing carries teardown
     // decisions this pass has no reason to open — and the measured shape is a
     // table of scalars, read through a table of integers.
-    if !is_scalar(elem) || !is_integer(index_elem) {
-        return None;
+    let elem = outer
+        .receiver
+        .ty
+        .peel_indexable()
+        .ok_or(Blocker::ElementTypeNotScalar)?;
+    if !is_scalar(elem) {
+        return Err(Blocker::ElementTypeNotScalar);
+    }
+    let index_elem = inner
+        .receiver
+        .ty
+        .peel_indexable()
+        .ok_or(Blocker::IndexElementNotInteger)?;
+    if !is_integer(index_elem) {
+        return Err(Blocker::IndexElementNotInteger);
     }
 
     // A table whose length nothing can establish has nothing to weigh against
@@ -203,10 +248,14 @@ fn gather_at(expr: &HirExpr, induction: LocalId, bufs: &Buffers) -> Option<Gathe
     // has no bound to clamp the lookahead into. Both are refusals rather than
     // fallbacks: the fallback in each case is a header load from a buffer that
     // may not carry one.
-    let base_len = bufs.len_of(&outer.receiver, outer.len_source)?;
-    let inner_len = bufs.len_of(&inner.receiver, inner.len_source)?;
+    let base_len = bufs
+        .len_of(&outer.receiver, outer.len_source)
+        .ok_or(Blocker::BufferLengthNotEstablished)?;
+    let inner_len = bufs
+        .len_of(&inner.receiver, inner.len_source)
+        .ok_or(Blocker::BufferLengthNotEstablished)?;
 
-    Some(Gather {
+    Ok(Gather {
         base: (*outer.receiver).clone(),
         inner: (*inner.receiver).clone(),
         affine: (*inner.idx).clone(),

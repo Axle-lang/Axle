@@ -589,3 +589,118 @@ fn test_gather_prefetch_refuses_a_rebound_malloc_local() {
     ]);
     assert_eq!(out.len(), 1, "a re-bound table is not evidence: {out:?}");
 }
+
+// ── the journal ─────────────────────────────────────────────────────────────
+//
+// `axle_why not:prefetch` is only an answer if the pass files one. A refusal
+// that names nothing reads exactly like a query nobody asked, which is the
+// failure `check_every_subject_has_a_producer.sh` exists to stop.
+
+use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+
+/// Run the pass over a function whose body is `stmts`, under a recorder, and
+/// hand back the prefetch verdicts it filed.
+fn journal(stmts: Vec<HirStmt>) -> Vec<Decision> {
+    let mut program = HirProgram::default();
+    program.functions.push(HirFunction {
+        id: axle_hir::FunctionId::new(0),
+        name: "main".into(),
+        body: HirBlock::new(stmts, sp()),
+        ..Default::default()
+    });
+    let r = recorder().expect("a fresh thread is not recording");
+    run(&mut program);
+    r.take()
+        .into_iter()
+        .filter(|d| d.subject == Subject::Prefetch)
+        .collect()
+}
+
+/// The blocker a single-loop fixture was refused on.
+fn refusal(stmts: Vec<HirStmt>) -> Blocker {
+    let log = journal(stmts);
+    assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
+    match log[0].outcome {
+        Outcome::Declined(b) => b,
+        Outcome::Applied(r) => panic!("expected a refusal, got {r:?}"),
+    }
+}
+
+/// A hinted loop says so.
+#[test]
+fn test_journal_records_a_gather_that_received_a_hint() {
+    let log = journal(vec![loop_over(gather(HirType::I64, HirType::I64))]);
+    assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
+    assert!(log[0].outcome.applied());
+}
+
+/// **A body with no loop files nothing.** Every indexed read in the program
+/// would otherwise report a refusal about a hint it never asked for, and the
+/// one loop a reader is asking about would be buried under them.
+#[test]
+fn test_journal_is_silent_about_a_gather_outside_a_loop() {
+    let bare = HirStmt::new(
+        HirStmtKind::Expression(gather(HirType::I64, HirType::I64)),
+        sp(),
+    );
+    assert!(journal(vec![bare]).is_empty());
+}
+
+/// Each refusal names its own missing premise. One test rather than six,
+/// because what matters is that the six are *distinguishable*: a single
+/// catch-all blocker would pass a per-case assertion and still answer every
+/// question the same way.
+#[test]
+fn test_journal_names_the_premise_each_refusal_is_missing() {
+    let affine = index(
+        local(TABLE, arr(HirType::I64)),
+        local(IND, HirType::I64),
+        HirType::I64,
+    );
+    assert_eq!(
+        refusal(vec![loop_over(affine)]),
+        Blocker::AccessAlreadyWalksInStep
+    );
+
+    let scatter_no_lookahead = index(
+        local(TABLE, arr(HirType::I64)),
+        local(INDEX, HirType::I64),
+        HirType::I64,
+    );
+    assert_eq!(
+        refusal(vec![loop_over(scatter_no_lookahead)]),
+        Blocker::IndexIsNotAnArrayRead
+    );
+
+    assert_eq!(
+        refusal(vec![loop_over(gather(HirType::String, HirType::I64))]),
+        Blocker::ElementTypeNotScalar
+    );
+    assert_eq!(
+        refusal(vec![loop_over(gather(HirType::I64, HirType::F64))]),
+        Blocker::IndexElementNotInteger
+    );
+    assert_eq!(
+        refusal(vec![loop_over(heap_gather())]),
+        Blocker::BufferLengthNotEstablished
+    );
+
+    let empty = HirStmt::new(
+        HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(IND)),
+            iterable: ex(HirType::I64, HirExprKind::IntLiteral(0)),
+            body: HirBlock::new(Vec::new(), sp()),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: Default::default(),
+        }),
+        sp(),
+    );
+    assert_eq!(refusal(vec![empty]), Blocker::NoIndexedReadOverALocalArray);
+
+    let mut destructured = loop_over(gather(HirType::I64, HirType::I64));
+    if let HirStmtKind::ForOf(fo) = &mut destructured.kind {
+        fo.pattern = HirForPattern::Destructure(vec![LocalId::new(IND), LocalId::new(7)]);
+    }
+    assert_eq!(refusal(vec![destructured]), Blocker::LoopNamesNoInduction);
+}

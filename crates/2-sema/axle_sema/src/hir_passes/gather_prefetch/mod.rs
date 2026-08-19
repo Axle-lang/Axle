@@ -60,7 +60,9 @@ mod recognise;
 mod tests;
 
 use axle_common::limits::PREFETCH_DISTANCE;
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::Reason;
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, CmpOp, HirArithBinary, HirArrayLen, HirBlock, HirCmpBinary,
     HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource, HirProgram, HirStmt,
@@ -101,12 +103,38 @@ impl HirVisitMut for Prefetcher<'_> {
         // A `for … of` is the one loop shape that names its induction variable,
         // and the premise this rests on is stated against exactly that.
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
-            if let axle_hir::HirForPattern::Identifier(induction) = fo.pattern {
-                self.hint_loop(&mut fo.body, induction);
+            let anchor = fo.iterable.id;
+            match fo.pattern {
+                axle_hir::HirForPattern::Identifier(induction) => {
+                    self.hint_loop(&mut fo.body, induction, anchor);
+                }
+                // Every question below is asked *of* an induction variable, so
+                // a destructuring loop is refused before any of them.
+                axle_hir::HirForPattern::Destructure(_) => {
+                    verdict(anchor, Outcome::Declined(Blocker::LoopNamesNoInduction));
+                }
             }
         }
         axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
     }
+}
+
+/// File this loop's hint verdict.
+///
+/// Only a `for … of` is filed. Every other expression in the program would
+/// otherwise report a refusal, and the answer to "why did my gather get no
+/// hint" would arrive buried under every node that never asked the question.
+/// The loop's iterable anchors it — the node a reader points at when they mean
+/// "this loop".
+fn verdict(anchor: axle_hir::HirNodeId, outcome: Outcome) {
+    record(move || Decision {
+        pass: "gather_prefetch",
+        function: None,
+        node: Some(anchor),
+        subject: Subject::Prefetch,
+        outcome,
+        detail: "lookahead prefetch of a gather".to_string(),
+    });
 }
 
 impl Prefetcher<'_> {
@@ -115,15 +143,25 @@ impl Prefetcher<'_> {
     /// The first gather only. A second one over the same table would prefetch a
     /// line the first already asked for, and one over a different table would
     /// double the hint traffic for a second win nothing has measured.
-    fn hint_loop(&mut self, body: &mut HirBlock, induction: LocalId) {
-        let Some(hint) = self.first_gather_hint(body, induction) else {
-            return;
-        };
-        body.stmts.insert(0, hint);
+    fn hint_loop(&mut self, body: &mut HirBlock, induction: LocalId, anchor: axle_hir::HirNodeId) {
+        match self.first_gather_hint(body, induction) {
+            Ok(hint) => {
+                verdict(
+                    anchor,
+                    Outcome::Applied(Reason::ScatteredReadWithAffineIndex),
+                );
+                body.stmts.insert(0, hint);
+            }
+            Err(blocker) => verdict(anchor, Outcome::Declined(blocker)),
+        }
     }
 
     /// Build the guarded hint for the body's first recognised gather.
-    fn first_gather_hint(&mut self, body: &HirBlock, induction: LocalId) -> Option<HirStmt> {
+    fn first_gather_hint(
+        &mut self,
+        body: &HirBlock,
+        induction: LocalId,
+    ) -> Result<HirStmt, Blocker> {
         let found = recognise::find(body, induction, &self.bufs)?;
         let span = found.base.span;
 
@@ -131,7 +169,7 @@ impl Prefetcher<'_> {
         let read = self.index_read(&found, ahead, span);
         let addr = self.element_of(&found, read, span);
         let prefetch = self.build_expr(span, HirType::Unit, HirExprKind::Prefetch(Box::new(addr)));
-        Some(HirStmt::new(HirStmtKind::Expression(prefetch), span))
+        Ok(HirStmt::new(HirStmtKind::Expression(prefetch), span))
     }
 
     /// `(j + D) <u len(index) ? (j + D) : 0` — provably in `[0, len)`.

@@ -140,7 +140,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_why",
-            "Why the compiler did — or did NOT do — a thing. Answers from what THIS compilation recorded, not a re-derivation. `target`: summary (what was decided, by pass and subject) | not:<subject> (every refusal, each naming the missing premise and what would supply it — e.g. not:bounds, not:div, not:* ) | fn:<name> (every decision inside one function) | ir:<ssa-name> (the HIR node behind an emitted value, and what was decided about it). Reports conclusions, never dumps.",
+            "Why the compiler did — or did NOT do — a thing. Answers from what THIS compilation recorded, not a re-derivation. `target`: summary (what was decided, by pass and subject) | not:<subject> (every refusal, each naming the missing premise and what would supply it — e.g. not:bounds, not:div, not:prefetch, not:* ) | fn:<name> (every decision inside one function) | ir:<ssa-name> (the HIR node behind an emitted value, and what was decided about it). Reports conclusions, never dumps.",
             input_props(&[
                 ("target", json!({ "type": "string", "description": "summary (default) | not:<subject> | fn:<name> | ir:<ssa-name>" })),
                 ("max", grep_max),
