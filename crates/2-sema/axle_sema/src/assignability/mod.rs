@@ -215,15 +215,24 @@ where
 /// synchronised. `None` on non-numeric types so `rank_a <= rank_b`
 /// short-circuits to false when either side isn't numeric.
 pub fn numeric_rank(ty: &HirType) -> Option<u8> {
-    Some(match ty {
-        HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 => 3,
-        HirType::I64 => 4,
-        HirType::F32 => 5,
-        HirType::F64 => 6,
-        _ => return None,
-    })
+    // Integers rank by width, off the one mapping that knows what an integer
+    // type is. A second table here is a second answer to that question, and the
+    // `_ => None` that closed it would quietly rank a new integer as
+    // non-numeric — which reads as "not assignable" and loses a widening rather
+    // than reporting anything.
+    if let Some(kind) = ty.int_kind() {
+        return Some(match kind.width() {
+            axle_common::IntBits::B8 => 1,
+            axle_common::IntBits::B16 => 2,
+            axle_common::IntBits::B32 => 3,
+            axle_common::IntBits::B64 => 4,
+        });
+    }
+    match ty {
+        HirType::F32 => Some(5),
+        HirType::F64 => Some(6),
+        _ => None,
+    }
 }
 
 /// Pick the wider of two numeric HIR types, returning it as the

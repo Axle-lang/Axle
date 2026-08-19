@@ -204,41 +204,15 @@ impl HirType {
         self.storage_size_bytes().map(|b| b as u32 * 8)
     }
 
-    /// Bit width of a signed-integer primitive (`i8`..`i64`), or `None`
-    /// for any other type. Unlike [`storage_bit_width`](Self::storage_bit_width)
-    /// this rejects `Bool` / `Char` / pointers — callers that need a
-    /// genuine integer width (shift-count range, widening direction)
-    /// use this.
+    /// Bit width of a machine-integer primitive, or `None` for any other type.
+    ///
+    /// Unlike [`storage_bit_width`](Self::storage_bit_width) this rejects
+    /// `Bool` / `Char` / pointers — callers that need a genuine integer width
+    /// (shift-count range, widening direction) use this. One line over
+    /// [`int_kind`](Self::int_kind), so the width and the signedness are read
+    /// off the same answer and cannot drift apart.
     pub fn int_bit_width(&self) -> Option<u32> {
-        match self {
-            HirType::I8 => Some(8),
-            HirType::I16 => Some(16),
-            HirType::I32 => Some(32),
-            HirType::I64 => Some(64),
-            HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::String
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(..)
-            | HirType::User(_)
-            | HirType::Unit
-            | HirType::Error
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::Ptr(_)
-            | HirType::TypeParam(_) => None,
-        }
+        self.int_kind().map(|k| k.bits())
     }
 
     /// The two's-complement `INT_MIN` for a signed integer of `width`

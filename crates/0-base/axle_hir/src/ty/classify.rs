@@ -143,41 +143,17 @@ impl HirType {
         }
     }
 
-    /// `true` for any signed integer primitive.
+    /// `true` for any machine-integer primitive.
     ///
-    /// Enumerated (no `matches!` whitelist) so adding an `HirType`
-    /// variant breaks compilation here and forces an explicit verdict:
-    /// this is the load-bearing "signed integers only" invariant that
-    /// `const_fold` and `assignability` widening rely on, and a silent
-    /// `false` for a new integer-shaped variant would corrupt both with
-    /// no diagnostic.
+    /// Derived from [`int_kind`](Self::int_kind) rather than enumerated a
+    /// second time, and the exhaustiveness that used to live here lives there:
+    /// a new `HirType` variant still breaks compilation until someone says
+    /// which machine integer it is, or that it is none. What this buys over
+    /// keeping both lists is that they cannot answer differently — a silent
+    /// `false` for an integer-shaped variant would corrupt `const_fold` and
+    /// `assignability` widening with no diagnostic.
     pub fn is_integer(&self) -> bool {
-        match self {
-            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => true,
-            HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::ArenaRef(..)
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::Ptr(_)
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TypeParam(_)
-            | HirType::Error => false,
-        }
+        self.int_kind().is_some()
     }
 
     /// `true` for `f32` or `f64`.
