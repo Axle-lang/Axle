@@ -3,10 +3,15 @@
 //! Every clause answers *no* by default: a shape not positively recognised is
 //! left alone, which costs a hint and nothing else.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirType, LocalId};
+use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
+};
 
 use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
+use crate::hir_shared::local_writes::written_locals;
 
 /// One recognised gather, with everything the rewrite needs.
 ///
@@ -21,9 +26,99 @@ pub(super) struct Gather {
     /// The affine index into `inner`, shifted by the distance to build the
     /// lookahead.
     pub(super) affine: HirExpr,
-    /// The element type of the table — what codegen scales its length by to
-    /// weigh the table against the host's last-level cache.
-    pub(super) elem: HirType,
+    /// Where the table's element count comes from, copied off the real access.
+    ///
+    /// The rewrite re-stamps it on the node it mints, because that is the fact
+    /// codegen's size test reads: it weighs `len × sizeof(elem)` against the
+    /// host's last-level cache, and a length it had to re-derive from the
+    /// receiver would be codegen deciding a shape (CONV-001). The same receiver
+    /// is the same buffer, so the real access's stamp is the truth about it.
+    pub(super) base_len: HirLenSource,
+    /// Where the index array's element count comes from, likewise copied.
+    ///
+    /// The lookahead clamp reads `len(index)`, and an unstamped length is not
+    /// a missing refinement there: codegen falls back to a header load, which
+    /// on a static array reads the eight bytes *below* the buffer.
+    pub(super) inner_len: HirLenSource,
+}
+
+/// The locals in one function body that name a header-carrying heap buffer.
+///
+/// # Why this exists next to `hir_analyses::len_source`
+///
+/// A table big enough for a prefetch to pay is a table whose count is not a
+/// literal, and such a buffer reaches this pass with **no length stamped at
+/// all**: by the time an index node is built its receiver types as
+/// `HeapOwned<T>` rather than `T[]`, which
+/// [`crate::hir_builder::bounds::len_source_of`] answers `Unknown` for, and
+/// `len_source` — which runs later, and completes the stamp from
+/// [`axle_hir::HirLocal::static_buf_count`] — has no count to complete it from.
+///
+/// So the length is recovered here, from the declaring initialiser, and the
+/// recovery is deliberately narrower than `len_source`'s: it is **not** a second
+/// opinion about bounds. Nothing here can remove a guard or widen one — the only
+/// thing this decides is whether a hint fires, and the refusal is "no hint".
+///
+/// # The premise, and where it is kept
+///
+/// `malloc<T>(count)` always carries the `[capacity | length]` header:
+/// [`crate::hir_analyses::alloc_routing::strategy::decide_malloc_array`] routes
+/// it to `LibcMalloc` or `HugeAlloc` and to nothing else, and both tiers
+/// allocate `payload + ARRAY_HEADER_SIZE`. A stack or arena tier reachable from
+/// that site is what would break this: the header read would then be the eight
+/// bytes below a frame slot. `len_source`'s own downgrade rests on the same
+/// sentence, which is why it is worth stating twice rather than assuming once.
+///
+/// A local the body **re-binds** is excluded. The count and the header belong to
+/// the buffer the declaration allocated, and a re-binding may hand the name a
+/// pointer that has neither.
+pub(super) struct Buffers {
+    headered: HashSet<u32>,
+}
+
+impl Buffers {
+    /// The locals of `body` that a `malloc<T>(…)` declaration allocated and
+    /// nothing re-binds.
+    pub(super) fn of(body: &HirBlock) -> Self {
+        let mut scan = DeclScan(HashSet::new());
+        walk_hir_block(&mut scan, body);
+        let rebound = written_locals(body);
+        Buffers {
+            headered: scan.0.difference(&rebound).copied().collect(),
+        }
+    }
+
+    /// The length source to stamp on a minted access over `receiver`, given the
+    /// stamp the real access carries. `None` when no length can be established,
+    /// which is a refusal.
+    fn len_of(&self, receiver: &HirExpr, stamped: HirLenSource) -> Option<HirLenSource> {
+        match stamped {
+            HirLenSource::Const(n) => Some(HirLenSource::Const(n)),
+            HirLenSource::Header => Some(HirLenSource::Header),
+            HirLenSource::Unknown => match &receiver.kind {
+                HirExprKind::Local(id) if self.headered.contains(&id.0) => {
+                    Some(HirLenSource::Header)
+                }
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Collects the locals declared by a `malloc<T>(…)` initialiser.
+struct DeclScan(HashSet<u32>);
+
+impl HirVisit for DeclScan {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if let Some(init) = &decl.init {
+                if matches!(init.kind, HirExprKind::MallocArray(_)) {
+                    self.0.insert(decl.local.0);
+                }
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
 }
 
 /// The first gather in `body`, in the order the walk reaches it.
@@ -31,24 +126,26 @@ pub(super) struct Gather {
 /// One per loop. A second over the same table would ask for a line the first
 /// already requested, and one over a different table would double the hint
 /// traffic for a win nothing has measured.
-pub(super) fn find(body: &HirBlock, induction: LocalId) -> Option<Gather> {
+pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Option<Gather> {
     let mut scan = Scan {
         induction,
+        bufs,
         found: None,
     };
     walk_hir_block(&mut scan, body);
     scan.found
 }
 
-struct Scan {
+struct Scan<'a> {
     induction: LocalId,
+    bufs: &'a Buffers,
     found: Option<Gather>,
 }
 
-impl HirVisit for Scan {
+impl HirVisit for Scan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found.is_none() {
-            self.found = gather_at(expr, self.induction);
+            self.found = gather_at(expr, self.induction, self.bufs);
         }
         walk_hir_expr(self, expr);
     }
@@ -66,7 +163,7 @@ impl HirVisit for Scan {
 ///
 /// `table[v]` for a plain non-induction local is scattered too, and is refused
 /// for exactly that reason — there is no `v` at `j + D` to read.
-fn gather_at(expr: &HirExpr, induction: LocalId) -> Option<Gather> {
+fn gather_at(expr: &HirExpr, induction: LocalId, bufs: &Buffers) -> Option<Gather> {
     let HirExprKind::Index(outer) = &expr.kind else {
         return None;
     };
@@ -101,11 +198,20 @@ fn gather_at(expr: &HirExpr, induction: LocalId) -> Option<Gather> {
         return None;
     }
 
+    // A table whose length nothing can establish has nothing to weigh against
+    // the host's cache, and an index array whose length nothing can establish
+    // has no bound to clamp the lookahead into. Both are refusals rather than
+    // fallbacks: the fallback in each case is a header load from a buffer that
+    // may not carry one.
+    let base_len = bufs.len_of(&outer.receiver, outer.len_source)?;
+    let inner_len = bufs.len_of(&inner.receiver, inner.len_source)?;
+
     Some(Gather {
         base: (*outer.receiver).clone(),
         inner: (*inner.receiver).clone(),
         affine: (*inner.idx).clone(),
-        elem: elem.clone(),
+        base_len,
+        inner_len,
     })
 }
 

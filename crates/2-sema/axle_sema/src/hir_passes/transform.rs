@@ -33,11 +33,12 @@ pub enum Transform {
     AutoVectorize,
     MonotonicBreak,
     SafeFieldNarrow,
+    GatherPrefetch,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 15] = [
+    pub const ALL: [Transform; 16] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapePromote,
@@ -53,6 +54,7 @@ impl Transform {
         Transform::AutoVectorize,
         Transform::MonotonicBreak,
         Transform::SafeFieldNarrow,
+        Transform::GatherPrefetch,
     ];
 
     /// Whether this transform may be left out.
@@ -113,7 +115,8 @@ impl Transform {
             | Transform::UninitAlloc
             | Transform::AutoVectorize
             | Transform::MonotonicBreak
-            | Transform::SafeFieldNarrow => PassTier::Optimise,
+            | Transform::SafeFieldNarrow
+            | Transform::GatherPrefetch => PassTier::Optimise,
         }
     }
 
@@ -144,6 +147,7 @@ impl Transform {
             Transform::AutoVectorize => "auto_vectorize",
             Transform::MonotonicBreak => "monotonic_break",
             Transform::SafeFieldNarrow => "safe_field_narrow",
+            Transform::GatherPrefetch => "gather_prefetch",
         }
     }
 

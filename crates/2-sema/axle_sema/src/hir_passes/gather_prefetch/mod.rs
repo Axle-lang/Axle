@@ -49,13 +49,11 @@
 //! Everything above is ordinary HIR — an `if`, a ternary, two indexed reads —
 //! plus the one leaf `HirExprKind::Prefetch`, which means "address this place,
 //! read nothing". Codegen learns no arithmetic.
-
-// Not yet scheduled, and deliberately so. The hint pays above the host's
-// last-level cache and costs below it by a comparable margin, so running this
-// before codegen emits the size test would be shipping a measured regression on
-// every gather over a table that fits. The pass is complete and tested; what
-// gates it is the runtime figure the test compares against.
-#![allow(dead_code)]
+//!
+//! The one fact the size test needs is a **length**, and it arrives the same
+//! way: the minted access carries the [`HirLenSource`] copied off the real
+//! access it shadows. Codegen reads that stamp rather than asking the receiver
+//! what kind of array it is.
 
 mod recognise;
 #[cfg(test)]
@@ -68,13 +66,20 @@ use axle_hir::{
     HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource, HirProgram, HirStmt,
     HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness,
 };
-use recognise::Gather;
+use recognise::{Buffers, Gather};
 
 /// Insert a lookahead prefetch ahead of every recognised gather.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
-        let mut pass = Prefetcher { ids: &mut ids };
+        // Collected once per function, before the walk: the declarations the
+        // lengths are recovered from are the body's own, and the walk is about
+        // to rewrite that body.
+        let bufs = Buffers::of(&f.body);
+        let mut pass = Prefetcher {
+            ids: &mut ids,
+            bufs,
+        };
         pass.visit_block(&mut f.body);
     }
     program.restore_node_id_allocator(ids);
@@ -82,6 +87,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 struct Prefetcher<'a> {
     ids: &'a mut NodeIdAllocator,
+    bufs: Buffers,
 }
 
 impl NodeBuilder for Prefetcher<'_> {
@@ -118,12 +124,12 @@ impl Prefetcher<'_> {
 
     /// Build the guarded hint for the body's first recognised gather.
     fn first_gather_hint(&mut self, body: &HirBlock, induction: LocalId) -> Option<HirStmt> {
-        let found = recognise::find(body, induction)?;
+        let found = recognise::find(body, induction, &self.bufs)?;
         let span = found.base.span;
 
         let ahead = self.clamped_lookahead(&found, span);
         let read = self.index_read(&found, ahead, span);
-        let addr = self.element_of(&found.base, read, span);
+        let addr = self.element_of(&found, read, span);
         let prefetch = self.build_expr(span, HirType::Unit, HirExprKind::Prefetch(Box::new(addr)));
         Some(HirStmt::new(HirStmtKind::Expression(prefetch), span))
     }
@@ -151,7 +157,7 @@ impl Prefetcher<'_> {
         };
         let in_range = {
             let lhs = self.copy(&shifted);
-            let len = self.array_len(&g.inner, span);
+            let len = self.array_len(&g.inner, g.inner_len, span);
             self.build_expr(
                 span,
                 HirType::Bool,
@@ -191,20 +197,19 @@ impl Prefetcher<'_> {
                 // unsigned compare placed below `len`, or `0`, which the guard's
                 // `len > 0` makes legal.
                 check: BoundsCheckPolicy::Elided,
-                len_source: HirLenSource::Unknown,
+                len_source: g.inner_len,
             }),
         )
     }
 
     /// `table[<idx>]` as a place — never loaded, only addressed.
-    fn element_of(
-        &mut self,
-        base: &HirExpr,
-        idx: HirExpr,
-        span: axle_diagnostics::Span,
-    ) -> HirExpr {
-        let elem = base.ty.peel_indexable().cloned().unwrap_or(HirType::I64);
-        let recv = self.copy(base);
+    ///
+    /// This is the node codegen's size test reads: it scales the stamped length
+    /// by the element width and weighs the result against the host's last-level
+    /// cache. The stamp is the real access's, so the two describe one buffer.
+    fn element_of(&mut self, g: &Gather, idx: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
+        let elem = g.base.ty.peel_indexable().cloned().unwrap_or(HirType::I64);
+        let recv = self.copy(&g.base);
         self.build_expr(
             span,
             elem,
@@ -216,45 +221,30 @@ impl Prefetcher<'_> {
                 // hardware no-op, and codegen forms the address without an
                 // `inbounds` claim so no fold rests on it.
                 check: BoundsCheckPolicy::Elided,
-                len_source: HirLenSource::Unknown,
+                len_source: g.base_len,
             }),
         )
     }
 
-    fn array_len(&mut self, recv: &HirExpr, span: axle_diagnostics::Span) -> HirExpr {
+    fn array_len(
+        &mut self,
+        recv: &HirExpr,
+        len_source: HirLenSource,
+        span: axle_diagnostics::Span,
+    ) -> HirExpr {
         let receiver = self.copy(recv);
         self.build_expr(
             span,
             HirType::I64,
             HirExprKind::ArrayLen(HirArrayLen {
                 receiver: Box::new(receiver),
-                len_source: HirLenSource::Unknown,
+                len_source,
             }),
         )
     }
 
     fn int(&mut self, v: i64, span: axle_diagnostics::Span) -> HirExpr {
         self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(v))
-    }
-
-    fn cmp(
-        &mut self,
-        op: CmpOp,
-        lhs: HirExpr,
-        rhs: HirExpr,
-        span: axle_diagnostics::Span,
-    ) -> HirExpr {
-        self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::CmpBinary(HirCmpBinary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-                unified_ty: HirType::I64,
-                signedness: ScalarSignedness::Signed,
-            }),
-        )
     }
 
     /// A copy of a source subtree with every node id replaced by a fresh one.

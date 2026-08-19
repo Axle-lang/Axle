@@ -132,6 +132,25 @@ pub(super) fn post_check_schedule(
                 Changed::Yes
             },
         ),
+        // Anticipate the gather the hardware cannot predict. After
+        // `auto_vectorize`, because the loop shape it recognises must be the
+        // final one: vectorising splits the loop into a main body and a scalar
+        // tail, and a hint minted against the pre-split body would sit in a
+        // loop that no longer runs those iterations.
+        //
+        // And deliberately *before* `strength_reduce`. The recognition asks
+        // whether an index is affine or scattered, and it asks that of
+        // arithmetic — `i * 8` reduced to `i << 3` is the same index wearing a
+        // shape the classifier does not read, which turns a hardware-predicted
+        // walk into an apparent gather and mints a hint that pays nothing.
+        xform_req(
+            "gather_prefetch",
+            PassTier::Optimise,
+            FactSet::NONE,
+            &["auto_vectorize"],
+            |t, _| t.gather_prefetch,
+            gather_prefetch::run,
+        ),
         // Last rewriter, and deliberately after `auto_vectorize`: it turns
         // `s[i] * 2` into `s[i] << 1`, and `build_vec` has no `BitBinary`
         // arm (nor does codegen's `ops::bit` have a vector path), so a
