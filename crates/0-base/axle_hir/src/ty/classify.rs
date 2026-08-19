@@ -10,6 +10,8 @@
 //! shape decision. Sibling of [`super::dimension`] (ABI / size / layout
 //! classification).
 
+use axle_common::IntKind;
+
 use super::HirType;
 use crate::expr::ScalarSignedness;
 use crate::ids::TypeId;
@@ -43,6 +45,57 @@ pub enum EnumPayloadDrop {
 }
 
 impl HirType {
+    /// The machine integer this type *is*, or `None` when it is not one.
+    ///
+    /// **The single mapping from the language's type enum onto the value
+    /// algebra.** Six phases need an integer type's width and signedness — the
+    /// literal-range check, the interval domain, the alias classifier, the CSE
+    /// fingerprint, instruction selection, and the diagnostics that print a
+    /// range back — and each one that answers from its own `match` is a chance
+    /// to disagree. Two of those disagreements are silent: a fingerprint that
+    /// merges two trees which are not the same value, and an alias class that
+    /// lets TBAA reorder a store past a load of the same bytes.
+    ///
+    /// So they all route through here, and [`axle_common::IntKind`] carries the
+    /// answer. `Bool` and `Char` are deliberately **not** integers by this
+    /// question: they lower to `i1` and a codepoint, they are not arithmetic
+    /// types, and admitting them would hand the callers above a width to do
+    /// arithmetic on that the language does not offer.
+    ///
+    /// Enumerated with no wildcard, so a new scalar variant fails to compile
+    /// here until someone says what machine integer it is — or that it is none.
+    pub fn int_kind(&self) -> Option<IntKind> {
+        match self {
+            HirType::I8 => Some(IntKind::I8),
+            HirType::I16 => Some(IntKind::I16),
+            HirType::I32 => Some(IntKind::I32),
+            HirType::I64 => Some(IntKind::I64),
+            HirType::Bool
+            | HirType::Char
+            | HirType::F32
+            | HirType::F64
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Nullable(_)
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
+
     /// The scalar-integer signedness the instruction selection must use
     /// for an operation whose operands have this type — the single
     /// producer of the [`ScalarSignedness`] stamp, called by sema's

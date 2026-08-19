@@ -20,6 +20,11 @@ lignes pour savoir ce qui reste sur les exceptions.
 [`optimisations.md`](optimisations.md) (le détail par levier de perf, avec le
 prérequis qui bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
+Et une spec de feature, qui n'est ni un ledger ni un catalogue mais le tracé
+complet d'un chantier avant qu'il soit codé :
+[`unsigned-integers.md`](unsigned-integers.md) (`u8`/`u16`/`u32`/`u64` — langage
++ unification SIMD, découpé en étapes livrables).
+
 ## Comment lire un `§N.M`
 
 Les numéros sont des **identifiants stables** : ils ne suivent pas l'ordre du

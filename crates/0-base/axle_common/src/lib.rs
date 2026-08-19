@@ -9,6 +9,10 @@
 //!
 //! What stays here:
 //! - [`abi`] — runtime symbol names and ABI constants.
+//! - [`int_kind::IntKind`] — a machine integer's width and signedness, and the
+//!   two's-complement algebra that follows. Here rather than in the type system
+//!   because six phases ask the same question of an integer type and each used
+//!   to answer it from its own `match`.
 //! - [`node_id::NodeId`] — opaque AST node identity.
 //!
 //! [`Span`]: axle_diagnostics::Span
@@ -18,6 +22,7 @@
 pub mod abi;
 pub mod hashing;
 pub mod id_alloc;
+pub mod int_kind;
 pub mod journal;
 pub mod lang;
 pub mod limits;
@@ -35,6 +40,7 @@ pub mod vectorize;
 mod contract_tests;
 
 pub use abi::resolve_symbol;
+pub use int_kind::{IntBits, IntKind};
 pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;
 pub use profiling::{timed, PassSample, Profiler};

@@ -54,6 +54,22 @@ pub enum AliasClass {
     Unknown,
 }
 
+/// The alias class of a machine integer: its **width**, never its signedness.
+///
+/// `u32` and `i32` describe the same four bytes, so a store through one and a
+/// load through the other may alias. Handing them disjoint classes would let
+/// TBAA hoist the load above the store — a miscompile with nothing to report
+/// it. Width is therefore the whole of the question, which is also why a new
+/// signedness needs no edit here.
+fn int_width_class(kind: axle_common::IntKind) -> AliasClass {
+    match kind.width() {
+        axle_common::IntBits::B8 => AliasClass::I8,
+        axle_common::IntBits::B16 => AliasClass::I16,
+        axle_common::IntBits::B32 => AliasClass::I32,
+        axle_common::IntBits::B64 => AliasClass::I64,
+    }
+}
+
 impl HirType {
     /// The alias class of a *value* of this type.
     ///
@@ -71,10 +87,11 @@ impl HirType {
     /// primitives, so the recursion terminates on a concrete class.
     pub fn alias_class(&self) -> AliasClass {
         match self {
-            HirType::I8 => AliasClass::I8,
-            HirType::I16 => AliasClass::I16,
-            HirType::I32 => AliasClass::I32,
-            HirType::I64 => AliasClass::I64,
+            // Every machine integer answers through its **width**, and
+            // deliberately not its signedness — see [`int_width_class`].
+            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
+                self.int_kind().map_or(AliasClass::Unknown, int_width_class)
+            }
             HirType::F32 => AliasClass::F32,
             HirType::F64 => AliasClass::F64,
             HirType::Bool => AliasClass::Bool,
@@ -163,6 +180,35 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+
+    /// The alias class of an integer is its width, and a signedness flip must
+    /// not move it. Two kinds of one width describe the same bytes, so
+    /// disjoint classes would let TBAA reorder a store past a load of the same
+    /// address — silently.
+    #[test]
+    fn test_alias_class_of_an_integer_ignores_signedness() {
+        for kind in axle_common::IntKind::ALL {
+            assert_eq!(
+                super::int_width_class(kind),
+                super::int_width_class(kind.flip_sign()),
+                "{kind:?} and its signed sibling took different alias classes"
+            );
+        }
+    }
+
+    /// And two *different* widths must not share one, or the classes stop
+    /// buying any disjointness at all.
+    #[test]
+    fn test_alias_class_separates_the_integer_widths() {
+        let classes: Vec<_> = axle_common::IntBits::ALL
+            .into_iter()
+            .map(|b| super::int_width_class(axle_common::IntKind::of(b, true)))
+            .collect();
+        let mut seen = classes.clone();
+        seen.sort_by_key(|c| format!("{c:?}"));
+        seen.dedup_by_key(|c| format!("{c:?}"));
+        assert_eq!(seen.len(), classes.len(), "two widths share a class");
+    }
     use super::*;
     use crate::ty::ArraySize;
 
