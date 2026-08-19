@@ -1,0 +1,9 @@
+# Fixture: R-03 broken by a bare dependency key. `axle_hir` is L1; naming an L2
+# crate points the dependency edge back up the stack. Must stay rejected.
+[package]
+name = "axle_hir"
+version = "0.0.0"
+
+[dependencies]
+serde = "1"
+axle_sema = "0.1"

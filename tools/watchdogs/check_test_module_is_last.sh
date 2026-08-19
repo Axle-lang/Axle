@@ -26,6 +26,10 @@
 # every test region. Items nested inside a module are indented, so column 0 is
 # what separates "a new top-level item after the tests" from "the body of the
 # test module".
+#
+# Two passes over the tree, not two processes per file: `test_regions_bulk`
+# answers "where are the test regions" for every file at once, and one awk reads
+# that answer back while scanning for items.
 
 set -euo pipefail
 
@@ -36,53 +40,51 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 ROOT="${1:-$(pwd)}"
 TARGETS=("${ROOT}/crates")
 
-# Echo `file:line:content` for each top-level item of <file> that sits outside
-# every test region but *after* one of them.
-#
-# The regions come from `test_region_lines`, so this gate and the scanners agree
-# on what is test code by construction — including its raw-string handling,
-# without which a test module embedding Axle source closes at that source's own
-# column-0 brace and the rest of the module reads as production.
-items_after_a_region() {
-    local file="$1" regions
-    regions=$(test_region_lines "$file")
-    [[ -z "$regions" ]] && return 0
-    awk -v f="$file" -v spec="$regions" '
-        BEGIN {
-            n = split(spec, rows, "\n")
-            for (i = 1; i <= n; i++) {
-                split(rows[i], p, " ")
-                start[i] = p[1] + 0
-                end[i] = p[2] + 0
-            }
-        }
-        {
-            after = 0
-            for (i = 1; i <= n; i++) {
-                if (NR >= start[i] && NR <= end[i]) next
-                if (NR > end[i]) after = 1
-            }
-            if (!after) next
-            # POSIX awk has no word-boundary escape, so the word end is spelled
-            # out: an item keyword is followed by whitespace, "!", "<" or "(",
-            # never by a letter.
-            if ($0 ~ /^(pub[[:space:]]*(\([^)]*\))?[[:space:]]*)?(fn|struct|enum|impl|trait|const|static|type|mod|use|unsafe|async|extern)[[:space:]!<(]/) {
-                printf "%s:%d:%s\n", f, NR, $0
-            }
-        }
-    ' "$file"
-}
+mapfile -t FILES < <(
+    find "${TARGETS[@]}" -name '*.rs' -type f 2>/dev/null \
+        -not -path '*/tests/*' -not -name 'tests.rs' -not -name '*_tests.rs' \
+        | sort
+)
 
-hits=""
-while IFS= read -r file; do
-    case "$file" in
-        */tests.rs | *_tests.rs | */src/tests/* | */tests/*) continue ;;
-    esac
-    found=$(items_after_a_region "$file")
-    [[ -n "$found" ]] && hits+="${found}"$'\n'
-done < <(find "${TARGETS[@]}" -name '*.rs' -type f 2>/dev/null | sort)
+if ((${#FILES[@]} == 0)); then
+    echo "OK: every inline test module is the last item in its file."
+    exit 0
+fi
 
-hits=${hits%$'\n'}
+REGIONS=$(mktemp)
+trap 'rm -f "$REGIONS"' EXIT
+test_regions_bulk "${FILES[@]}" >"$REGIONS"
+
+# One awk over every file, with the regions loaded up front and keyed by name.
+# `after` means "this line sits below a region that has already closed".
+hits=$(printf '%s\0' "${FILES[@]}" | xargs -0 awk -v regfile="$REGIONS" '
+    BEGIN {
+        FS = "\t"
+        while ((getline row < regfile) > 0) {
+            split(row, p, "\t")
+            n = ++count[p[1]]
+            start[p[1], n] = p[2] + 0
+            end[p[1], n] = p[3] + 0
+        }
+        close(regfile)
+    }
+    FNR == 1 { n = count[FILENAME] }
+    n == 0 { next }
+    {
+        after = 0
+        for (i = 1; i <= n; i++) {
+            if (FNR >= start[FILENAME, i] && FNR <= end[FILENAME, i]) next
+            if (FNR > end[FILENAME, i]) after = 1
+        }
+        if (!after) next
+        # POSIX awk has no word-boundary escape, so the word end is spelled
+        # out: an item keyword is followed by whitespace, "!", "<" or "(",
+        # never by a letter.
+        if ($0 ~ /^(pub[[:space:]]*(\([^)]*\))?[[:space:]]*)?(fn|struct|enum|impl|trait|const|static|type|mod|use|unsafe|async|extern)[[:space:]!<(]/) {
+            printf "%s:%d:%s\n", FILENAME, FNR, $0
+        }
+    }
+' || true)
 
 if [[ -n "$hits" ]]; then
     echo "Production code found AFTER an inline test module:"

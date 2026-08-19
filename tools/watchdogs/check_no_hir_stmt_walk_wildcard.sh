@@ -75,22 +75,37 @@ ALLOWLIST=(
     "crates/2-sema/axle_sema/src/hir_analyses/loop_invariant_divisor.rs"  # pushes loop context on loop statements only; rest delegates to walk_hir_stmt
 )
 
+# One list, one regions pass, two scans. Each scan is a brace-depth walk over
+# lines, so it runs once over the whole list rather than once per file.
+mapfile -t FILES < <(
+    for dir in "${SCAN_DIRS[@]}"; do
+        abs="${ROOT}/${dir}"
+        [[ -d "$abs" ]] && find "$abs" -name '*.rs' -type f 2>/dev/null
+    done | sort
+)
+
+KEPT=()
+for file in "${FILES[@]}"; do
+    rel="${file#"$ROOT/"}"
+    skip=0
+    for w in "${ALLOWLIST[@]}"; do
+        [[ "$rel" == "$w" ]] && skip=1 && break
+    done
+    ((skip == 0)) && KEPT+=("$file")
+done
+
 found=0
-for dir in "${SCAN_DIRS[@]}"; do
-    abs="${ROOT}/${dir}"
-    [[ -d "$abs" ]] || continue
-    while IFS= read -r file; do
-        rel="${file#"$ROOT/"}"
+if ((${#KEPT[@]} > 0)); then
+    REGIONS=$(mktemp)
+    trap 'rm -f "$REGIONS"' EXIT
+    test_regions_bulk "${KEPT[@]}" >"$REGIONS"
 
-        skip=0
-        for w in "${ALLOWLIST[@]}"; do
-            [[ "$rel" == "$w" ]] && skip=1 && break
-        done
-        [[ $skip -eq 1 ]] && continue
+    scan() {
+        printf '%s\0' "${KEPT[@]}" | xargs -0 awk -v regfile="$REGIONS" "${BOUNDARY_PROLOGUE}$1" || true
+    }
 
-        boundary="$(test_boundary_line "$file")"
-
-        hits="$(awk -v boundary="$boundary" '
+    # A `match` on `*.kind` that covers ≥3 loop variants and ends in a wildcard.
+    hits=$(scan '
             function nbraces(s, ch,   n, i, c) {
                 n = 0
                 for (i = 1; i <= length(s); i++) {
@@ -99,8 +114,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 }
                 return n
             }
-            BEGIN { depth = 0; in_match = 0 }
-            NR >= boundary { exit }
+            FNR == 1 { depth = 0; in_match = 0 }
             {
                 line = $0
                 sub(/\/\/.*/, "", line)   # drop line comments
@@ -113,7 +127,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 # backspace, so the match anchor relies on the `.kind`
                 # suffix instead of a word boundary.
                 if (in_match == 0 && line ~ /match[[:space:]]+&?[[:space:]]*(mut[[:space:]]+)?[A-Za-z0-9_.]+\.kind([^A-Za-z0-9_]|$)/) {
-                    in_match = 1; match_depth = depth; match_line = NR
+                    in_match = 1; match_depth = depth; match_line = FNR
                     w = 0; sw = 0; sdw = 0; sfl = 0; sfo = 0; sfi = 0
                 }
 
@@ -136,34 +150,26 @@ for dir in "${SCAN_DIRS[@]}"; do
                 if (in_match == 1 && newdepth <= match_depth) {
                     loops = sw + sdw + sfl + sfo + sfi
                     if (loops >= 3 && w == 1) {
-                        print match_line
+                        printf "%s:%d\n", FILENAME, match_line
                     }
                     in_match = 0
                 }
 
                 depth = newdepth
             }
-        ' "$file")"
+        ')
 
-        if [[ -n "$hits" ]]; then
-            while IFS= read -r ln; do
-                echo "${rel}:${ln}: statement walk with a wildcard arm"
-            done <<< "$hits"
-            found=1
-        fi
-
-        # The same non-exhaustive walk, spelled without a `match`: a run
-        # of `if let HirStmtKind::… = …` / `} else if let HirStmtKind::…`
-        # arms. There is no wildcard to find because there is no `match`
-        # — falling off the end of the chain IS the wildcard, and it is
-        # invisible to the scanner above. A new `HirStmtKind` is skipped
-        # just as silently, with no compile error.
-        #
-        # Trigger: the same signature the `match` half uses — a function
-        # whose if-let arms mention ≥3 of the five loop variants, which
-        # is what tells a full statement walk apart from a targeted
-        # router over a handful of named kinds.
-        chain_hits="$(awk -v boundary="$boundary" '
+    # The same non-exhaustive walk, spelled without a `match`: a run of
+    # `if let HirStmtKind::… = …` / `} else if let HirStmtKind::…` arms. There is
+    # no wildcard to find because there is no `match` — falling off the end of
+    # the chain IS the wildcard, and it is invisible to the scanner above. A new
+    # `HirStmtKind` is skipped just as silently, with no compile error.
+    #
+    # Trigger: the same signature the `match` half uses — a function whose
+    # if-let arms mention ≥3 of the five loop variants, which is what tells a
+    # full statement walk apart from a targeted router over a handful of named
+    # kinds.
+    chain_hits=$(scan '
             function nbraces(s, ch,   n, i, c) {
                 n = 0
                 for (i = 1; i <= length(s); i++) {
@@ -172,8 +178,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 }
                 return n
             }
-            BEGIN { depth = 0; in_fn = 0; pending_fn = 0 }
-            NR >= boundary { exit }
+            FNR == 1 { depth = 0; in_fn = 0; pending_fn = 0 }
             {
                 line = $0
                 sub(/\/\/.*/, "", line)
@@ -181,7 +186,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 # A signature rustfmt wrapped opens its body on a later
                 # line, so the brace is tracked separately from the `fn`.
                 if (in_fn == 0 && line ~ /(^|[^A-Za-z0-9_])fn[[:space:]]+[A-Za-z0-9_]+/) {
-                    pending_fn = 1; pending_line = NR
+                    pending_fn = 1; pending_line = FNR
                 }
                 if (in_fn == 0 && pending_fn == 1 && line ~ /\{/) {
                     in_fn = 1; fn_depth = depth; fn_line = pending_line
@@ -203,23 +208,24 @@ for dir in "${SCAN_DIRS[@]}"; do
                 if (in_fn == 1 && newdepth <= fn_depth) {
                     loops = sw + sdw + sfl + sfo + sfi
                     if (arms >= 2 && loops >= 3) {
-                        print fn_line
+                        printf "%s:%d\n", FILENAME, fn_line
                     }
                     in_fn = 0
                 }
 
                 depth = newdepth
             }
-        ' "$file")"
+        ')
 
-        if [[ -n "$chain_hits" ]]; then
-            while IFS= read -r ln; do
-                echo "${rel}:${ln}: statement walk as a non-exhaustive if-let chain"
-            done <<< "$chain_hits"
-            found=1
-        fi
-    done < <(find "$abs" -name '*.rs' -type f 2>/dev/null)
-done
+    if [[ -n "$hits" ]]; then
+        printf '%s\n' "$hits" | sed -E "s#^${ROOT}/##; s#\$#: statement walk with a wildcard arm#"
+        found=1
+    fi
+    if [[ -n "$chain_hits" ]]; then
+        printf '%s\n' "$chain_hits" | sed -E "s#^${ROOT}/##; s#\$#: statement walk as a non-exhaustive if-let chain#"
+        found=1
+    fi
+fi
 
 if [[ $found -ne 0 ]]; then
     echo

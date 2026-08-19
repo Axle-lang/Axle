@@ -1,0 +1,11 @@
+# Fixture: the same violation spelled as a path, which is how every
+# in-workspace edge is written. The key is renamed, so the crate name appears
+# only inside the path — a gate matching the key alone sees nothing here, and
+# would therefore be checking nothing in this repo. Must stay rejected.
+[package]
+name = "axle_hir"
+version = "0.0.0"
+
+[dependencies]
+serde = "1"
+semantics = { path = "../../2-sema/axle_sema" }

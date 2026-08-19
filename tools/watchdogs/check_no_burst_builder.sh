@@ -55,11 +55,23 @@ inline_hits=$(scan_production_hits '&cg\.mcg\.builder|cg\.mcg\.builder\.build_' 
 # Split form: rustfmt broke the chain. Walk each production file, remember a
 # line that trails off at `.builder`, and judge the `.build_*` that follows it.
 # The reported line is the `.build_*` call, which is what a reader needs.
+#
+# One awk over the whole list: the walk is a two-state machine over lines, so
+# the only reason to start a process is the list, not the file.
+mapfile -t FILES < <(
+    find "${TARGET}" -name '*.rs' -type f \
+        -not -path '*/tests/*' -not -name 'tests.rs' -not -name '*_tests.rs' \
+        2>/dev/null | sort
+)
+
 split_hits=""
-for f in $(find "${TARGET}" -name '*.rs' -not -path '*/tests/*' -not -name 'tests.rs' -not -name '*_tests.rs' | sort); do
-    boundary=$(test_boundary_line "$f")
-    file_hits=$(awk -v limit="$boundary" '
-        NR > limit { exit }
+if ((${#FILES[@]} > 0)); then
+    REGIONS=$(mktemp)
+    trap 'rm -f "$REGIONS"' EXIT
+    test_regions_bulk "${FILES[@]}" >"$REGIONS"
+    split_hits=$(printf '%s\0' "${FILES[@]}" | xargs -0 awk -v regfile="$REGIONS" \
+        "$BOUNDARY_PROLOGUE"'
+        FNR == 1 { pending = 0 }
         {
             line = $0
             sub(/^[[:space:]]+/, "", line)
@@ -67,18 +79,17 @@ for f in $(find "${TARGET}" -name '*.rs' -not -path '*/tests/*' -not -name 'test
             if (line ~ /^\/\//) { next }
             if (pending && line ~ /^\.build_/) {
                 if (line !~ /^\.build_(in_bounds_)?gep[[:space:]]*\(/) {
-                    printf "%s:%d:%s\n", FILENAME, NR, line
+                    printf "%s:%d:%s\n", FILENAME, FNR, line
                 }
                 pending = 0
                 next
             }
             pending = (line ~ /\.builder$/)
         }
-    ' "$f" || true)
-    [[ -n "$file_hits" ]] && split_hits="${split_hits}${file_hits}"$'\n'
-done
+    ' || true)
+fi
 
-hits=$(printf '%s\n%s' "$inline_hits" "${split_hits%$'\n'}" | grep -vE '^[[:space:]]*$' || true)
+hits=$(printf '%s\n%s' "$inline_hits" "$split_hits" | grep -vE '^[[:space:]]*$' || true)
 
 if [[ -n "$hits" ]]; then
     echo "raw 'cg.mcg.builder' use found in codegen production:"

@@ -93,22 +93,33 @@ ALLOWLIST=(
     'crates/2-sema/axle_sema/src/hir_analyses/purity.rs'
 )
 
+# One list, one regions pass, one scan. The scan is a brace-depth walk over
+# lines, so it runs once over the whole list rather than once per file.
+mapfile -t FILES < <(
+    for dir in "${SCAN_DIRS[@]}"; do
+        abs="${ROOT}/${dir}"
+        [[ -d "$abs" ]] && find "$abs" -name '*.rs' -type f 2>/dev/null
+    done | sort
+)
+
+KEPT=()
+for file in "${FILES[@]}"; do
+    rel="${file#"$ROOT/"}"
+    skip=0
+    for w in "${ALLOWLIST[@]}"; do
+        [[ "$rel" == "$w" ]] && skip=1 && break
+    done
+    ((skip == 0)) && KEPT+=("$file")
+done
+
 found=0
-for dir in "${SCAN_DIRS[@]}"; do
-    abs="${ROOT}/${dir}"
-    [[ -d "$abs" ]] || continue
-    while IFS= read -r file; do
-        rel="${file#"$ROOT/"}"
+if ((${#KEPT[@]} > 0)); then
+    REGIONS=$(mktemp)
+    trap 'rm -f "$REGIONS"' EXIT
+    test_regions_bulk "${KEPT[@]}" >"$REGIONS"
 
-        skip=0
-        for w in "${ALLOWLIST[@]}"; do
-            [[ "$rel" == "$w" ]] && skip=1 && break
-        done
-        [[ $skip -eq 1 ]] && continue
-
-        boundary="$(test_boundary_line "$file")"
-
-        hits="$(awk -v boundary="$boundary" '
+    hits=$(printf '%s\0' "${KEPT[@]}" | xargs -0 awk -v regfile="$REGIONS" \
+        "${BOUNDARY_PROLOGUE}"'
             function nbraces(s, ch,   n, i, c) {
                 n = 0
                 for (i = 1; i <= length(s); i++) {
@@ -117,8 +128,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 }
                 return n
             }
-            BEGIN { depth = 0; in_impl = 0; impl_depth = 0; in_match = 0 }
-            NR >= boundary { exit }
+            FNR == 1 { depth = 0; in_impl = 0; impl_depth = 0; in_match = 0 }
             {
                 line = $0
                 sub(/\/\/.*/, "", line)   # drop line comments
@@ -128,7 +138,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 }
 
                 if (in_match == 0 && line ~ /match[[:space:]]+&?[[:space:]]*(mut[[:space:]]+)?[A-Za-z0-9_.]+\.kind([^A-Za-z0-9_]|$)/) {
-                    in_match = 1; match_depth = depth; match_line = NR
+                    in_match = 1; match_depth = depth; match_line = FNR
                     match_in_impl = in_impl
                     sw = 0; sdw = 0; sfl = 0; sfo = 0; sfi = 0; delegates = 0
                 }
@@ -150,7 +160,7 @@ for dir in "${SCAN_DIRS[@]}"; do
                 if (in_match == 1 && newdepth <= match_depth) {
                     loops = sw + sdw + sfl + sfo + sfi
                     if (loops >= 4 && match_in_impl == 0 && delegates == 0) {
-                        print match_line
+                        printf "%s:%d\n", FILENAME, match_line
                     }
                     in_match = 0
                 }
@@ -158,16 +168,13 @@ for dir in "${SCAN_DIRS[@]}"; do
 
                 depth = newdepth
             }
-        ' "$file")"
+        ' || true)
 
-        if [[ -n "$hits" ]]; then
-            while IFS= read -r ln; do
-                echo "${rel}:${ln}: hand-rolled full HIR statement walk"
-            done <<< "$hits"
-            found=1
-        fi
-    done < <(find "$abs" -name '*.rs' -type f 2>/dev/null)
-done
+    if [[ -n "$hits" ]]; then
+        printf '%s\n' "$hits" | sed -E "s#^${ROOT}/##; s#\$#: hand-rolled full HIR statement walk#"
+        found=1
+    fi
+fi
 
 if [[ $found -ne 0 ]]; then
     echo

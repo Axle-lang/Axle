@@ -32,68 +32,32 @@
 # the production part stop" — a file-length count, which must not charge a file
 # for its tests. A caller asking "is line N production?" wants the ranges.
 
+WATCHDOG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REGIONS_AWK="${WATCHDOG_LIB_DIR}/regions.awk"
+
+# `test_region_lines <file>` echoes one `start end` pair per test region.
+#
+# One awk per call, which is the right cost for a caller holding one file. A
+# caller holding a *list* must use `test_regions_bulk` instead — a fork per file
+# dwarfs the scan itself by two orders of magnitude.
 test_region_lines() {
-    awk '
-        # A `mod …` declaration opens a body when its line carries the `{`.
-        # A `mod x;` names a sibling file and leaves this one going.
-        function opens_body(s) { return s ~ /\{/ }
-        # Unescaped `"` on a line, ignoring a `//` comment that starts outside a
-        # string. Used to track a plain multi-line literal.
-        function quote_parity(s,   i, c, prev, n, instr2) {
-            n = 0
-            prev = ""
-            for (i = 1; i <= length(s); i++) {
-                c = substr(s, i, 1)
-                if (!instr2 && c == "/" && prev == "/") break
-                if (c == "\"" && prev != "\\") { n++; instr2 = !instr2 }
-                prev = (prev == "\\" && c == "\\") ? "" : c
-            }
-            return n % 2
-        }
-        {
-            lines[NR] = $0
-            # Mark the lines that sit inside a multi-line string literal. A test
-            # module routinely embeds Axle source, whose own column-0 `}` would
-            # otherwise close the region early and expose the rest of the module
-            # as production — which is how `size_effect/mod.rs` reported a
-            # test-only `panic!` as a CONV-023 violation and how `hover.rs`
-            # reported its Axle fixtures as top-level items. Two carriers: a raw
-            # string (`r#"` … `"#`) and a plain `"` literal spanning lines.
-            instr[NR] = inraw || inplain
-            if (inraw) {
-                if ($0 ~ /"#/) inraw = 0
-            } else if ($0 ~ /r#"/ && $0 !~ /"#/) {
-                inraw = 1
-            } else if (quote_parity($0)) {
-                inplain = !inplain
-            }
-        }
-        END {
-            for (i = 1; i <= NR; i++) {
-                line = lines[i]
-                start = 0
-                if (line ~ /^[[:space:]]*mod[[:space:]]+tests[[:space:]]*\{/) {
-                    start = i
-                } else if (line ~ /^[[:space:]]*#\[cfg\(test\)\]/) {
-                    if (line ~ /[[:space:]]mod[[:space:]]/) {
-                        if (opens_body(line)) start = i
-                    } else {
-                        j = i + 1
-                        while (j <= NR && (lines[j] ~ /^[[:space:]]*#\[/ || lines[j] ~ /^[[:space:]]*$/)) j++
-                        if (j <= NR && lines[j] ~ /^[[:space:]]*(pub[[:space:]]*(\([^)]*\))?[[:space:]]*)?mod[[:space:]]/ && opens_body(lines[j])) start = i
-                    }
-                }
-                if (start == 0) continue
-                # Close at the first column-0 "}" — a nested item is indented.
-                end = NR
-                for (k = start + 1; k <= NR; k++) {
-                    if (!instr[k] && lines[k] ~ /^\}/) { end = k; break }
-                }
-                print start, end
-                i = end
-            }
-        }
-    ' "$1"
+    awk -f "$REGIONS_AWK" "$1" | while IFS=$'\t' read -r _ start end; do
+        printf '%s %s\n' "$start" "$end"
+    done
+}
+
+# `test_regions_bulk <file>...` echoes `file<TAB>start<TAB>end` for every test
+# region in every file named, in a handful of awk processes rather than one per
+# file. The chunking is `xargs`'s: ~1500 Rust paths are ~85 kB of argv, well
+# past what Windows accepts in one command line, so a bare expansion would fail
+# on a full tree and succeed on every fixture — green because untested at
+# scale, which is the failure this suite exists to refuse.
+#
+# Callers read it into an awk array keyed by filename, so their own scan is one
+# more pass rather than one per file.
+test_regions_bulk() {
+    (($# == 0)) && return 0
+    printf '%s\0' "$@" | xargs -0 awk -f "$REGIONS_AWK"
 }
 
 test_boundary_line() {
@@ -101,3 +65,32 @@ test_boundary_line() {
     first=$(test_region_lines "$1" | head -n 1 | cut -d' ' -f1)
     printf '%s\n' "${first:-999999}"
 }
+
+# An awk prologue for a gate that scans production lines across MANY files in
+# one process. Prepend it to the gate's own program:
+#
+#     regions=$(mktemp); test_regions_bulk "${files[@]}" >"$regions"
+#     printf '%s\0' "${files[@]}" | xargs -0 awk -v regfile="$regions" \
+#         "$BOUNDARY_PROLOGUE"'  … the gate rules …  '
+#
+# It loads the first region start per file and skips every line at or past it,
+# so the gate's rules see production only — the same reading
+# `test_boundary_line` gives, for one process over the whole list.
+#
+# Line 1 is deliberately never skipped: a gate that carries state across lines
+# (brace depth, a pending chain, an open string) resets it in its own `FNR == 1`
+# rule, and that rule must run even for a file whose region starts at line 1 —
+# otherwise the previous file's depth leaks into this one. Line 1 of a region is
+# the `#[cfg(test)]` attribute, which no gate pattern matches, so letting it
+# through costs nothing.
+BOUNDARY_PROLOGUE='
+    BEGIN {
+        while ((getline __row < regfile) > 0) {
+            split(__row, __p, "\t")
+            if (!(__p[1] in __stop) || __p[2] + 0 < __stop[__p[1]]) __stop[__p[1]] = __p[2] + 0
+        }
+        close(regfile)
+    }
+    FNR == 1 { __limit = (FILENAME in __stop) ? __stop[FILENAME] : 999999 }
+    FNR > 1 && FNR >= __limit { next }
+'
