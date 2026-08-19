@@ -361,6 +361,17 @@ pub const LL_LV_IDX: &str = "lv.idx";
 pub const LL_PREFETCH_TMP: &str = "prefetch.arr";
 /// The widened index of a prefetched element address.
 pub const LL_PREFETCH_IDX: &str = "prefetch.idx";
+/// Extent of the prefetched table in bytes — its stamped element count scaled
+/// by the element width, the left-hand side of the size test.
+pub const LL_PREFETCH_BYTES: &str = "prefetch.bytes";
+/// The host's last-level cache size, as answered by the runtime.
+pub const LL_PREFETCH_LLC: &str = "prefetch.llc";
+/// "This table does not fit in the host's last-level cache."
+pub const LL_PREFETCH_BIG: &str = "prefetch.big";
+/// The block holding the hint — entered only when the size test passes.
+pub const LL_PREFETCH_HINT_BB: &str = "prefetch.hint";
+/// Where both sides of the size test rejoin.
+pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
 pub const LL_ALLOC_SIZE: &str = "alloc.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";

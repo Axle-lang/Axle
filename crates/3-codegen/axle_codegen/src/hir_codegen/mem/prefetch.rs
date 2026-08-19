@@ -1,37 +1,66 @@
-//! Lowering `HirExprKind::Prefetch` — address the place, hand it to the
-//! kernel, yield nothing.
+//! Lowering `HirExprKind::Prefetch` — weigh the table, then address the place
+//! and hand it to the kernel, yielding nothing.
 //!
 //! # Pipeline role
 //!
-//! Sema decided *whether* to prefetch and *what address*: the node exists only
-//! where `hir_passes::gather_prefetch` minted it, and its child is the place
-//! expression that pass built, with the lookahead already clamped into the
-//! receiver's own range. Nothing here re-derives any of that (CONV-001) — this
-//! addresses the place and calls the intrinsic.
+//! Sema decided *whether this gather qualifies* and *what address to name*: the
+//! node exists only where `hir_passes::gather_prefetch` minted it, its child is
+//! the place expression that pass built with the lookahead already clamped into
+//! the receiver's own range, and the table's length arrives as a stamp on that
+//! child. Nothing here re-derives any of it (CONV-001).
 //!
-//! # Why the address is computed unchecked
+//! # The one thing that is not a compile-time decision
+//!
+//! Whether a hint pays is decided by a number no compiler can hold: the
+//! last-level cache of the machine **running** the program. Below it the line
+//! was already on its way and the instruction is pure cost; above it the stall
+//! is the loop. Measured both ways the magnitudes are comparable, so this is
+//! not a refinement that can be skipped — it is the sign of the feature.
+//!
+//! So the emission is guarded, at run time, against a figure the runtime reads
+//! off the host:
+//!
+//! ```text
+//!   %bytes = <stamped length> * sizeof(elem)
+//!   %llc   = call i64 @__axle_llc_bytes()
+//!   br (%bytes >= %llc), prefetch.hint, prefetch.cont
+//! ```
+//!
+//! Every operand of that test is loop-invariant, and the call is declared
+//! `memory(none) speculatable`, so LICM lifts the whole comparison into the
+//! preheader and the loop body keeps only the branch — which is why the guarded
+//! form measured as fast as the better of the two unguarded ones at every
+//! working-set size.
+//!
+//! # Why the address itself is computed unchecked
 //!
 //! A prefetch of an out-of-range address is architecturally a no-op: the
-//! hardware drops it. Emitting a bounds guard would therefore spend a compare
-//! and a branch, per iteration, to prevent nothing — and the branch is the one
-//! cost that would eat the win the prefetch exists for. What keeps the address
-//! sane is the clamp the minting pass applies; this reads the place the way an
-//! address-of does, with the guard policy sema stamped.
+//! hardware drops it. A bounds guard would therefore spend a compare and a
+//! branch, per iteration, to prevent nothing — and a per-iteration branch is
+//! the one cost that would eat the win. What keeps the address sane is the
+//! clamp the minting pass applies; this reads the place the way an address-of
+//! does, with the guard policy sema stamped.
 
 use inkwell::values::BasicValueEnum;
+use inkwell::IntPredicate;
 
-use axle_codegen_kernel::{get_or_declare_fn, PrefetchLocality, PrefetchSpec};
-use axle_hir::{HirExpr, HirExprKind};
+use axle_codegen_kernel::{expect_int, get_or_declare_fn, PrefetchLocality, PrefetchSpec};
+use axle_common::abi::host_symbol;
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array::elem_size_bytes;
+use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::{mem, ProgramCodegen};
+use crate::labels;
 
-/// Emit the prefetch and answer the unit placeholder.
+/// Emit the guarded prefetch and answer the unit placeholder.
 ///
 /// # Errors
-/// [`CodegenError`] when the place is not an indexed access — the only shape
-/// the minting pass produces, so a different one means the node was built by
-/// something that did not go through it.
+/// [`CodegenError`] when the place is not an indexed access, when its table
+/// carries no length source, or when its element type has no known width — the
+/// three things the minting pass establishes, so any of them means the node was
+/// built by something that did not go through it.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     place: &HirExpr,
@@ -40,11 +69,71 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         return Err(internal_err(msg::PREFETCH_PLACE_IS_NOT_AN_ELEMENT));
     };
 
+    // The whole test is emitted before the split, so both its operands are
+    // computed once on the path every iteration takes and LICM sees one
+    // loop-invariant chain rather than one buried in a conditional block.
+    let too_big = table_exceeds_llc(cg, ix, &place.ty)?;
+
+    let function = cg.current_function()?;
+    let hint_bb = cg.ir().append_in(function, labels::LL_PREFETCH_HINT_BB);
+    let cont_bb = cg.ir().append_in(function, labels::LL_PREFETCH_CONT_BB);
+    // No branch weights: which way this goes is a property of the host, not a
+    // static profile, and a hot/cold hint here would be an invention.
+    cg.ir().cond_br(too_big, hint_bb, cont_bb)?;
+
+    cg.ir().position(hint_bb);
+    emit_hint(cg, ix)?;
+    cg.ir().br(cont_bb)?;
+
+    cg.ir().position(cont_bb);
+    // A fresh constant, so it is valid in the block the caller continues in
+    // rather than the one it entered — no φ is owed for a value nothing reads.
+    Ok(cg.unit_placeholder())
+}
+
+/// `len(table) * sizeof(elem) >= __axle_llc_bytes()`.
+///
+/// The comparison is **signed**. Both sides are non-negative in every real
+/// program, and an extent large enough to have overflowed is nonsense whose
+/// hint should not fire — a signed compare answers `false` there, where an
+/// unsigned one would read the wrap as an enormous table and hint on it.
+fn table_exceeds_llc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ix: &HirIndexExpr,
+    elem: &axle_hir::HirType,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    if ix.len_source == HirLenSource::Unknown {
+        return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));
+    }
+    let Some(width) = elem_size_bytes(cg, elem) else {
+        return Err(internal_err(msg::PREFETCH_ELEMENT_IS_UNSIZED));
+    };
+
+    let count = mem::stamped_array_len(cg, &ix.receiver, ix.len_source)?;
+    let width = cg.context.i64_type().const_int(width, false);
+    let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
+
+    let llc = RuntimeCall::new(
+        cg,
+        host_symbol::LLC_BYTES,
+        RuntimeReturn::Basic(cg.context.i64_type().into()),
+    )
+    .build_basic(labels::LL_PREFETCH_LLC)?;
+    let llc = expect_int(llc, "__axle_llc_bytes answers an i64 byte count")?;
+
+    Ok(cg
+        .ir()
+        .int_compare(IntPredicate::SGE, bytes, llc, labels::LL_PREFETCH_BIG)?)
+}
+
+/// The hint itself: address the element without an `inbounds` claim and call
+/// the intrinsic.
+fn emit_hint<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ix: &HirIndexExpr,
+) -> Result<(), CodegenError> {
     let access = mem::IndexAccess::unchecked(cg, &ix.receiver, &ix.idx);
-    let plan = mem::GepPlan::hint(
-        crate::labels::LL_PREFETCH_TMP,
-        crate::labels::LL_PREFETCH_IDX,
-    );
+    let plan = mem::GepPlan::hint(labels::LL_PREFETCH_TMP, labels::LL_PREFETCH_IDX);
     let addr = mem::compute_index_gep(cg, access, plan)?;
 
     // `Low` keeps the line in the last level only. The access this anticipates
@@ -52,8 +141,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // asking for a place in every level would evict the lines that *are* reused.
     let spec = PrefetchSpec::read_data(PrefetchLocality::Low);
     let fty = cg.ir().prefetch_intrinsic_type();
-    let intrinsic = get_or_declare_fn(&cg.mcg.module, crate::labels::LL_INTR_PREFETCH, fty)?;
+    let intrinsic = get_or_declare_fn(&cg.mcg.module, labels::LL_INTR_PREFETCH, fty)?;
     cg.ir().prefetch(intrinsic, addr, spec)?;
-
-    Ok(cg.unit_placeholder())
+    Ok(())
 }

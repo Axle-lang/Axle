@@ -120,6 +120,25 @@ pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
 pub const PREFETCH_PLACE_IS_NOT_AN_ELEMENT: &str =
     "internal: a prefetch node's place must be an indexed access";
 
+/// A `Prefetch` whose table carries no length source.
+///
+/// The size test weighs the table's extent against the host's last-level cache,
+/// and `hir_passes::gather_prefetch` refuses to mint a hint over a table whose
+/// length nothing can read — precisely so this cannot be reached. Arriving here
+/// means the mint and the emission disagree about what a hint requires, and the
+/// alternatives are both wrong: hinting unguarded ships the measured regression,
+/// and inventing a header load reads whatever precedes the buffer.
+pub const PREFETCH_TABLE_LENGTH_UNSTAMPED: &str =
+    "internal: a prefetch's table must carry the length source its size test reads";
+
+/// A `Prefetch` whose element type has no statically known width.
+///
+/// The minting pass admits scalar elements only, and every Axle scalar sizes to
+/// a literal. An unsized element here means the recognition and the emission
+/// disagree about which element types qualify.
+pub const PREFETCH_ELEMENT_IS_UNSIZED: &str =
+    "internal: a prefetch's element type must have a known width";
+
 /// `FloatLiteral` carries a non-float `HirType`.
 pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
     format!("FloatLiteral with non-float HirType: {:?}", ty)
