@@ -123,12 +123,39 @@ or split the binding into its own arm.
 
 ```text
 i8 / i16 / i32 / i64            signed integers (wrap on overflow)
+u8 / u16 / u32 / u64            unsigned integers (wrap on overflow)
 f32 / f64                       IEEE-754 floats
 bool                            true / false
 char                            a single UTF-32 code point
 string                          immutable, UTF-8, refcounted
 void                            statement-position only — never a value
 ```
+
+**Signed and unsigned do not mix.** `a + b`, `a < b`, `a & b` with one of each
+is an error, and you write the cast that says which reading you meant :
+
+```axle
+let big : u32 = 4000000000;
+let one : i32 = 1;
+
+// big + one                      // E0037 — one is signed, the other is not
+let ok : u32 = big + (one as u32); // say it, and it compiles
+```
+
+The rule exists because the same 32 bits are `-1` read signed and `4294967295`
+read unsigned, and the two disagree about whether `-1 < 1`. C picks unsigned
+and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
+join its operands — and mixing an integer with a float is unchanged
+(`u32 + f64` is `f64`).
+
+`-x` on an unsigned value is an error too (E0038): it is well-defined, since
+Axle's integers wrap, which is exactly the problem — `-a` on a `u32` holding 5
+reads as "minus five" and computes 4294967291. Write `~x` for the complement,
+or `0 - x` for a subtraction from zero.
+
+There is no literal suffix. A literal takes the type of whatever it flows into,
+so `big != 4000000000` compares two `u32`s and `let x : u8 = 300;` is rejected
+for being outside `[0, 255]`.
 
 Composite shapes :
 

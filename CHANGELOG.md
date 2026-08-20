@@ -10,11 +10,18 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.8.7] - 2026-08-20
 
 Axle gets unsigned integers — `u8`, `u16`, `u32`, `u64` — and refuses the one
 thing that makes them dangerous in C: mixing them with signed integers without
-saying so.
+saying so. They reach as far as the stdlib containers, so `ArrayList<u32>` and
+`HashMap<u64, V>` sort and compare their elements as what they are.
+
+Two things that had nothing to do with unsigned integers came out with them,
+because writing programs in the new types is what exposed them: `-85` is now a
+negative literal rather than a negation applied to `85` (which is what made
+`i64`'s own minimum unwritable), and printing a `T | null` works at all —
+`println(xs.get(0))` on a container was a compiler error.
 
 ### Breaking
 - **`u8`, `u16`, `u32` and `u64` are now reserved words.** A variable,

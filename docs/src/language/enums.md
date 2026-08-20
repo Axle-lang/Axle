@@ -46,7 +46,7 @@ By default the tag is an `i32` and the variants number from `0` upward.
 Two knobs override that:
 
 - **The backing type** — an optional `: T` after the enum name picks the
-  integer type that stores the tag (`i8`, `i16`, `i32`, `i64`; default
+  integer type that stores the tag (`i8`…`i64`, `u8`…`u64`; default
   `i32`). Use a narrow type when the enum lives in a large array and every
   byte counts.
 - **Explicit discriminants** — a variant may fix its integer value with

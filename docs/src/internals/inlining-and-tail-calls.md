@@ -194,8 +194,8 @@ emitted `call` instruction. The matching `return` is rewritten so
 the call result flows directly into the function's return slot
 without an intermediate `alloca`.
 
-By-value-scalar means: `i8` / `i16` / `i32` / `i64` / `f32` /
-`f64` / `bool` / `char`. Pointers, arrays, `Shared<T>`, and
+By-value-scalar means: `i8` / `i16` / `i32` / `i64` / `u8` / `u16` /
+`u32` / `u64` / `f32` / `f64` / `bool` / `char`. Pointers, arrays, `Shared<T>`, and
 class types are all rejected — any of them could carry a stale
 address into the freed caller frame.
 

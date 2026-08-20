@@ -293,11 +293,17 @@ impl Parser {
 
     /// Check if token is a primitive type keyword or type wrapper.
     ///
-    /// Includes: primitives (i8..i64, f32, f64, bool, char, string,
-    /// void) and Ptr (pointer wrapper).
+    /// Includes: primitives (i8..i64, u8..u64, f32, f64, bool, char,
+    /// string, void) and Ptr (pointer wrapper).
     ///
     /// INVARIANT: this list must match all primitive-type arms in
-    /// `types.rs::parse_base_type`.
+    /// `types.rs::parse_base_type`. It is a list and not a derivation, so
+    /// nothing but that sentence keeps the two together — a type missing here
+    /// still *parses* wherever a type is expected outright, and is invisible
+    /// at every site that decides by lookahead whether a type is coming. An
+    /// enum's backing type is one of those: `enum Flag : u8` reported
+    /// "expected an identifier, found `u8`".
+    /// `test_is_type_token_covers_every_primitive_spelling` holds it.
     pub fn is_type_token(t: &Token) -> bool {
         matches!(
             t,
@@ -305,6 +311,10 @@ impl Parser {
                 | Token::TypeI16
                 | Token::TypeI32
                 | Token::TypeI64
+                | Token::TypeU8
+                | Token::TypeU16
+                | Token::TypeU32
+                | Token::TypeU64
                 | Token::TypeF32
                 | Token::TypeF64
                 | Token::TypeBoolean
@@ -318,5 +328,50 @@ impl Parser {
     /// Check if the token at `offset` positions ahead is a type token.
     pub fn is_type_token_at(&self, offset: usize) -> bool {
         Self::is_type_token(&self.peek_ahead(offset))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Parser as Cursor;
+    use axle_lexer::token::{primitive_ty, Token};
+
+    /// Every primitive spelling the lexer knows is a type token here.
+    ///
+    /// The two are separate lists — `primitive_ty::ALL` is the lexer's set of
+    /// spellings, `is_type_token` the parser's set of tokens — and nothing but
+    /// this test holds them together. A spelling missing from the parser's
+    /// list still parses wherever a type is *expected*, and disappears at
+    /// every site that decides by lookahead whether a type is coming: the four
+    /// unsigned widths were added to `parse_base_type` and not here, so
+    /// `enum Flag : u8` reported "expected an identifier, found `u8`" while
+    /// `let x : u8` was fine.
+    #[test]
+    fn test_is_type_token_covers_every_primitive_spelling() {
+        for spelling in primitive_ty::ALL {
+            // Through the lexer rather than a hand-written token, so the test
+            // reads the same path a source file does.
+            let toks = axle_lexer::tokenize(spelling)
+                .unwrap_or_else(|e| panic!("`{spelling}` lexes: {e:?}"));
+            let tok = &toks
+                .first()
+                .unwrap_or_else(|| panic!("`{spelling}` lexes to at least one token"))
+                .token;
+            assert!(
+                Cursor::is_type_token(tok),
+                "`{spelling}` lexes as a primitive type but the parser does not \
+                 recognise it in type position"
+            );
+        }
+    }
+
+    /// And nothing else is. A list that answered `true` too widely would let a
+    /// keyword open a type position and turn a mistyped program into a
+    /// confusing parse rather than a clear one.
+    #[test]
+    fn test_is_type_token_rejects_a_non_type_keyword() {
+        for tok in [Token::Let, Token::Fn, Token::If, Token::Return] {
+            assert!(!Cursor::is_type_token(&tok), "{tok:?} is not a type");
+        }
     }
 }
