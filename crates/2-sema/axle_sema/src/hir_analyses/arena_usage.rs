@@ -1,4 +1,4 @@
-//! Per-function "uses arena" analysis.
+//! Per-function arena-usage analyses — two answers about one body.
 //!
 //! Walks each non-native function body once and flips
 //! [`axle_hir::HirFunction::uses_arena`] when any
@@ -22,9 +22,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         if f.is_native {
             f.uses_arena = false;
+            f.uses_arena_finalizers = false;
             continue;
         }
         f.uses_arena = body_uses_arena(&f.body);
+        // The narrower sibling, written here so the two answers come from one
+        // walk of one body and cannot disagree about which arena a scope is.
+        f.uses_arena_finalizers = axle_hir::block_registers_arena_finalizer(&f.body);
     }
 }
 
@@ -79,6 +83,7 @@ mod tests {
                 arena: axle_hir::ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
         );
         let body = HirBlock::new(

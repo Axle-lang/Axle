@@ -14,15 +14,14 @@
 //! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
 //! `cg.state.caches.local_load_cache`, etc.
 
-use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
 use axle_codegen_kernel::DenseMap;
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use std::collections::HashMap;
+use inkwell::values::{IntValue, PointerValue};
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
 /// that has no matching `HirLocal` in the current function's table —
@@ -198,6 +197,10 @@ pub(crate) struct BindingState<'ctx> {
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
+
+    /// [`axle_hir::HirFunction::uses_arena_finalizers`], mirrored the same way
+    /// — gates the pair below.
+    pub(crate) current_fn_uses_arena_finalizers: bool,
     /// The `axle_arena_mark` snapshot taken in this function's entry
     /// block when [`Self::current_fn_uses_arena`] is set, `None`
     /// otherwise. Every exit rewinds to it rather than freeing the
@@ -209,6 +212,13 @@ pub(crate) struct BindingState<'ctx> {
     /// carries it. Emitting it in the entry block is what makes it
     /// dominate every exit, so no stack slot is needed.
     pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
+
+    /// The finalizer-registration count this frame inherited — the same nesting
+    /// contract [`Self::current_fn_arena_mark`] carries for the bump position,
+    /// applied to the teardown list: the frame runs what it registered and none
+    /// of its caller's. `None` (the common case) emits neither the capture nor
+    /// the run.
+    pub(crate) current_fn_arena_finalizer_mark: Option<IntValue<'ctx>>,
     /// Entry-block `alloca` holding the arena bump **cursor** for this
     /// function's arena scope. The fast path bumps this slot instead of the
     /// `@axle_arena_cursor` thread-local, and the slow path
@@ -324,111 +334,6 @@ impl<'ctx> ScopeStacks<'ctx> {
         // `@llvm.lifetime.end`, which is best-effort metadata. The
         // bulk reset between functions (`Self::reset` and the
         // higher-level `EmitState::default()` swap) clears it.
-    }
-}
-
-/// Per-block + per-function caches that speed up -O0 IR by mirroring
-/// what mem2reg / GVN do at -O1+. Reset between functions via
-/// [`Self::reset`]; the per-block sub-caches additionally rotate
-/// when the builder moves to a fresh basic block.
-pub(crate) struct BlockCaches<'ctx> {
-    /// Per-basic-block load cache for `Local` reads.
-    pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
-    /// Per-basic-block heap-pointer cache for indexed reads of
-    /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
-    pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// `BasicBlock` the block-scoped caches are valid for; a builder move to
-    /// another block invalidates them.
-    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
-    /// Function-scoped heap-pointer cache for entries defined in
-    /// the function's entry BB (so they dominate every use site).
-    pub(crate) heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// Host cache size, emitted once in the entry block — `mem::prefetch`.
-    pub(crate) llc_bytes: Option<inkwell::values::IntValue<'ctx>>,
-    /// Per-basic-block GEP CSE cache.
-    pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
-    /// Per-basic-block GEP store-forwarding cache.
-    ///
-    /// The key is the SSA identity of the GEP pointer
-    /// (`gep.as_value_ref() as u64`). This is sound because no cached
-    /// instruction is erased before the cache is invalidated: the only
-    /// `erase_from_basic_block` on this path concerns pending `store`s
-    /// (`record_pending_local_store`), never the GEP pointers keyed
-    /// here, so a key's backing address is never freed-then-recycled
-    /// while its entry is live. The cache is block-scoped and broadly
-    /// invalidated (block rotation, aliasing calls,
-    /// `invalidate_all_gep_values`), so a stale identity cannot survive
-    /// into a later block.
-    pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
-    /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
-    /// keyed by the field GEP's SSA identity. Distinct from
-    /// `gep_value_cache` on purpose: it holds the value at its **HIR
-    /// type** (the field path loads at `map(result_ty)` with no
-    /// storage/narrow round-trip), so sharing that storage-typed cache
-    /// would read a field back at the wrong width. Read-only (seeded from
-    /// a load, never a store); invalidation régime documented on the
-    /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
-    /// methods (block rotation, aliasing call, `Field`/`Deref` store).
-    pub(crate) field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>,
-    /// Per-basic-block arithmetic CSE.
-    pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
-    /// Per-basic-block CSE for *single-operand* casts
-    /// (`sext` / `zext` / `trunc`). A pure cast of the same SSA
-    /// source to the same destination width always produces the
-    /// same SSA result; without this cache the GEP-index widening
-    /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
-    /// the two GEPs lower independently.
-    pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
-    /// `LocalId.0` → its most recent `store` instruction. A new
-    /// store to the same slot erases this one when no intercalated
-    /// real load / alias-leaking call / block transition has
-    /// invalidated the entry — the prior store was consumed only by
-    /// the `local_load_cache` store-forward, not by any LLVM load.
-    pub(crate) pending_local_stores: HashMap<u32, inkwell::values::InstructionValue<'ctx>>,
-    /// Per-basic-block cache for `expr::args::array_arg_pointer`'s
-    /// non-lvalue spill: the entry alloca backing a computed (not
-    /// `Local` / `Param`) static-array argument, keyed by the
-    /// argument's `HirNodeId`. If the exact same expression node is
-    /// ever lowered a second time in the same block — a transform pass
-    /// can clone a subtree without minting fresh `HirNodeId`s
-    /// (`auto_vectorize`'s documented duplication contract is the one
-    /// place this already happens elsewhere in the pipeline) — this
-    /// reuses the first spill instead of allocating + storing again.
-    /// Sound regardless of why the repeat happened: the alloca lives
-    /// in the entry block (it dominates every block) and nothing else
-    /// ever writes through it, so the cached pointer stays valid for
-    /// as long as the cache entry itself does; block rotation and an
-    /// alias-leaking call still flush it defensively, same as
-    /// `gep_value_cache`.
-    pub(crate) array_arg_spill_cache: HashMap<axle_hir::HirNodeId, PointerValue<'ctx>>,
-}
-
-impl<'ctx> Default for BlockCaches<'ctx> {
-    /// Pre-size every cache to a small power-of-two so the first
-    /// dozen inserts in each fresh function avoid the `HashMap`
-    /// grow + rehash. Empty `HashMap::new()` allocates lazily on the
-    /// first insert and then rehashes twice before settling — paying
-    /// 64 buckets up front is a few hundred bytes per function and
-    /// trades one alloc for none in the hot codegen path.
-    fn default() -> Self {
-        /// Buckets pre-allocated per per-function cache: a small
-        /// power-of-two chosen so the first dozen inserts avoid the
-        /// `HashMap` grow + rehash (see the doc above).
-        const CACHE_PRESIZE_BUCKETS: usize = 64;
-        Self {
-            local_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            heap_ptr_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            load_cache_block: None,
-            heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            llc_bytes: None,
-            gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            field_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            array_arg_spill_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-        }
     }
 }
 

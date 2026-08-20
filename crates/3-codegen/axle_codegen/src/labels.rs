@@ -20,6 +20,13 @@ pub const LL_MODULE_FLAG_PIE_LEVEL: &str = "PIE Level";
 pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
+/// The `axle_arena_push_finalizer` call handing one arena object's destructor
+/// to the allocator. Void, so the name is on the call site rather than a value.
+pub const LL_ARENA_PUSH_FINALIZER: &str = "arena.push.finalizer";
+/// The captured registration count an arena scope rewinds its finalizers to.
+pub const LL_ARENA_FINALIZER_MARK: &str = "arena.final.mark";
+/// The `axle_arena_run_finalizers_to` call on an arena scope's exit edge.
+pub const LL_ARENA_RUN_FINALIZERS: &str = "arena.run.finalizers";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 /// The `@axle_arena_cursor` load feeding the inlined mark's pack.
 /// Distinct from [`LL_ARENA_CUR_LOAD`] (the bump prologue's own load)

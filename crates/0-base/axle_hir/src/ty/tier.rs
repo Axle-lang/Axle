@@ -283,6 +283,7 @@ mod tests {
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::default(),
                 unwind: Default::default(),
+                finalizer: None,
             }),
         );
         assert_eq!(arena.alloc_tier(), Some(Tier::Arena));

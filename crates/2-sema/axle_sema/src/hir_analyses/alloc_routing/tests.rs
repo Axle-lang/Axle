@@ -284,6 +284,7 @@ mod router {
             arena: ArenaId(0),
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
+            finalizer: None,
         }));
         match e.kind {
             HirExprKind::ArenaAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::ArenaBump),

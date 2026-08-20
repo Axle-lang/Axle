@@ -53,22 +53,36 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
             return;
         }
         // The third reason, asked as the three-valued fact rather than as
-        // "does a destructor exist". The two refusals it separates are not the
-        // same refusal, and only one of them is a property of this class:
+        // "does a destructor exist". Only `Trivial` passes — but the refusal it
+        // states is a **scope** property now, not a class one, and the
+        // distinction is what the next step turns on.
         //
-        // - `UserEffecting` — the teardown runs a `drop()` the user wrote. A
-        //   bulk reclaim cannot run it, so the object stays on the heap. That
-        //   is about the class, and no tier changes it.
-        // - `FieldRelease` — the teardown runs no user code. What it owes is
-        //   the deallocation of what its fields point at, and that is a
-        //   question about **those fields' tiers**, not about this class. The
-        //   release shape is chosen from a field's type, which names
-        //   `libc::free` for an owned field wherever it lives, so a field
-        //   co-resident in this arena would be handed to the wrong
-        //   deallocator. The refusal is therefore the release's, borrowed.
+        // A rewind reclaims chunks as raw bytes and runs nothing, so a class
+        // whose teardown does something could not live here. That half is
+        // answered: the runtime keeps a list of the objects that asked
+        // (`axle_arena_push_finalizer`), the HIR node carries the destructor to
+        // register, and codegen brackets a **function**-scoped arena with the
+        // watermark pair that runs them. Only a non-trivial class ever
+        // registers, so plain data still rewinds in O(chunks).
         //
-        // Reading both off one `has_dtor` bit is what made the second look
-        // like a property of the class.
+        // What is not answered is the *loop*-scoped arena.
+        // `hir_analyses::loop_arena_scope` rewinds a qualifying body every
+        // iteration through a path that runs no finalizers, so a registration
+        // made inside one outlives the storage it names and the run at function
+        // exit walks pointers into chunks already handed back. Measured, not
+        // feared: three iterations over a `drop()`-bearing class ran four
+        // teardowns, two of them reading the same recycled slot.
+        //
+        // A tier is not where a value happens to sit. It is a fact every reader
+        // of that value has to agree on, and until every scope that rewinds
+        // runs what it registered, promoting here trades a leak for a double
+        // teardown. The leak is the direction this refuses in.
+        //
+        // The destructor to register, when that day comes, is
+        // `ClassFacts::dtor.function()` — carried on the class beside the
+        // verdict read here, so nothing needs a second index of the function
+        // table to find it.
+        let finalizer: Option<axle_hir::FunctionId> = None;
         if finalization_of(self.finalization, ty) != Finalization::Trivial {
             return;
         }
@@ -90,6 +104,7 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 // node with a fresh edge would drop whatever cleanups the
                 // frame owes when this constructor throws.
                 unwind,
+                finalizer,
             });
             // Type annotation stays as the original `HeapOwned<T>`
             // — codegen dispatches on `kind`, not `ty`, mirroring

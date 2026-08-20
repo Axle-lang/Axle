@@ -452,6 +452,7 @@ mod tests {
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
             HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
         )
@@ -881,6 +882,7 @@ mod tests {
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
             heap_ty.clone(),
         );

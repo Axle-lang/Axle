@@ -174,6 +174,12 @@ fn lower_named_alloc(
                 arena: ArenaId::new(0),
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                // Stamped later by `hir_passes::escape::arena`, which is where
+                // the class's `Finalization` is in hand. Lowering knows the
+                // tier the source asked for, not what tearing the class down
+                // costs, and `None` here registers nothing — the answer for a
+                // plain-data object and the safe start for any other.
+                finalizer: None,
             }),
         ),
     }

@@ -80,6 +80,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `bool` instead of dereferencing through `cg.hir.functions[i]`
     // at every exit path.
     emit.state.bindings.current_fn_uses_arena = f.uses_arena;
+    emit.state.bindings.current_fn_uses_arena_finalizers = f.uses_arena_finalizers;
     emit.state.bindings.current_fn_is_program_entry = f.is_program_entry();
 
     bind_parameters(&mut emit, llvm_fn, f)?;

@@ -229,10 +229,19 @@ mod tests {
         );
     }
 
-    /// Class with a user destructor must NOT be arena-promoted — the
-    /// reset would silently skip the dtor.
+    /// A class with a user destructor stays on the heap — the tier costs more
+    /// than the registration mechanism alone can pay for.
+    ///
+    /// The refusal was never about the class: a rewind reclaims chunks as raw
+    /// bytes and would skip the `drop()`. The runtime can now run a registered
+    /// teardown and the HIR node can carry one, so the class half is solved.
+    /// The scope half is not: `loop_arena_scope` rewinds a qualifying loop body
+    /// every iteration through a path that runs no finalizers, so a
+    /// registration made inside one outlives the storage it names. Promoting
+    /// here would trade a leak for a double teardown, and the leak is the
+    /// direction to be wrong in.
     #[test]
-    fn class_with_destructor_stays_heap() {
+    fn class_with_destructor_stays_heap_until_every_scope_runs_finalizers() {
         use axle_hir::{HirParameter, ParamId};
         let ty = TypeId::new(0);
         let body = HirBlock::new(
@@ -269,7 +278,7 @@ mod tests {
         };
         assert!(
             matches!(e.kind, HirExprKind::HeapAlloc(_)),
-            "alloc of class with dtor must stay HeapAlloc; got {:?}",
+            "alloc of a class with a dtor stays HeapAlloc while any arena scope              rewinds without running finalizers; got {:?}",
             e.kind
         );
     }
@@ -491,8 +500,14 @@ mod tests {
             unreachable!("test fixture inserted an Expression statement above");
         };
         let HirExprKind::HeapAlloc(a) = &e.kind else {
-            unreachable!("a class with a destructor is never arena-promoted");
+            unreachable!("a class with a destructor is not arena-promoted")
         };
+        // The invariant any future promotion of the container depends on: the
+        // child it **owns** stays on the heap. The container's destructor
+        // releases it with `libc::free`, so a child co-resident in the arena
+        // would hand an arena pointer to the libc deallocator — a heap
+        // corruption, not a missed optimisation. `escape::place_ctor_arg`
+        // frame-escapes an `own` argument for exactly this reason.
         assert!(
             matches!(a.args[0].kind, HirExprKind::HeapAlloc(_)),
             "own ctor-arg child must stay HeapAlloc; got {:?}",

@@ -158,6 +158,7 @@ mod tests {
                 arena: axle_hir::ArenaId::new(0),
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             })),
             expr(HirExprKind::Await(HirAwait {
                 future: future(),

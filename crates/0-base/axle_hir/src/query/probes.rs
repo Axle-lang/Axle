@@ -31,6 +31,38 @@ pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
     d.found
 }
 
+/// Whether `block` allocates into the arena an object whose teardown the
+/// rewind has to run — an `ArenaAlloc` carrying a stamped `finalizer`.
+///
+/// The gate for the watermark pair codegen brackets an arena scope with. It is
+/// a **separate** question from [`block_contains_arena_alloc`] and deliberately
+/// narrower: nearly every arena scope holds plain data, registers nothing, and
+/// must keep paying nothing — no call to capture a watermark, and no call to
+/// walk a list that is empty by construction. Answering this with
+/// "does it use the arena" would put both calls in every arena function in the
+/// program to serve the few that need them.
+pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
+    #[derive(Default)]
+    struct Detector {
+        found: bool,
+    }
+    impl HirVisit for Detector {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if self.found {
+                return;
+            }
+            if matches!(&expr.kind, HirExprKind::ArenaAlloc(a) if a.finalizer.is_some()) {
+                self.found = true;
+                return;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut d = Detector::default();
+    walk_hir_block(&mut d, block);
+    d.found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,6 +80,7 @@ mod tests {
                 arena: ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
         )
     }
