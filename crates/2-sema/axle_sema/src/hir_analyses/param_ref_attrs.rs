@@ -298,10 +298,13 @@ impl HirVisit for RefWalk {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
-            // A prefetch reads no value, writes nothing, allocates nothing and
-            // runs no user code: there is nothing here to note. Its address
-            // expression is reached by the descent like any other child.
-            HirExprKind::Prefetch(_) => {}
+            // Descent is per-arm here, so the hint has to ask for it. Its
+            // address expression names the same buffers the gather it shadows
+            // reads, and *reading* is what kills `writeonly` — the direction a
+            // missed use gets wrong. Today the real access marks them anyway;
+            // resting a parameter attribute on that coincidence is what this
+            // arm refuses to do.
+            HirExprKind::Prefetch(_) => walk_hir_expr(self, expr),
             // A bare parameter / receiver value neither reads nor writes
             // through its own pointee — it is a pointer value, its escape
             // tracked by the shared `captured_params` walk, not here.

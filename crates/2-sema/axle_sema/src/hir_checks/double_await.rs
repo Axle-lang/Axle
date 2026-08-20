@@ -257,10 +257,11 @@ impl<'a> HirVisit for DoubleAwait<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            // A prefetch reads no value, writes nothing, allocates nothing and
-            // runs no user code: there is nothing here to note. Its address
-            // expression is reached by the descent like any other child.
-            HirExprKind::Prefetch(_) => {}
+            // Descent is per-arm here, so the hint has to ask for it. The node
+            // is minted by a transform and the checks run before those, so
+            // nothing reaches this arm today — which is exactly why it must not
+            // be the one arm that silently stops the walk.
+            HirExprKind::Prefetch(_) => walk_hir_expr(self, expr),
             HirExprKind::Await(a) => {
                 // Descend into the awaited sub-expression first so a
                 // nested await is observed before this one records.
