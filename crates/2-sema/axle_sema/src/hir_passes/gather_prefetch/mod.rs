@@ -33,20 +33,22 @@
 //! At the head of the loop body, before the gather it anticipates:
 //!
 //! ```text
-//! prefetch( table[ index[ (0 <= j+D && j+D < len(index)) ? (j + D) : 0 ] ] );
+//! prefetch( table[ index[ ((j+D) as u64 < len(index) as u64) ? (j + D) : 0 ] ] );
 //! ```
 //!
 //! The lookahead is clamped rather than guarded, and the clamp is what lets the
 //! inner read carry [`BoundsCheckPolicy::Elided`]: the index is in `[0, len)`
 //! by construction, so a guard would trap on nothing and cost a block.
 //!
-//! **Both bounds are asked for.** An unsigned `<` would settle it in one
-//! instruction, and this pass cannot have one: `signedness` has a single
-//! declared producer, `hir_analyses::scalar_signedness`, which re-derives it
-//! from `unified_ty` after every transform — and every Axle scalar integer is
-//! signed. A minted `Unsigned` stamp is overwritten before codegen reads it, so
-//! a lone `<` would reach the back end **signed**, accept a negative lookahead,
-//! and hand it to an elided load. See `clamped_lookahead`.
+//! **One comparison settles both ends, because it is unsigned.** Read as `u64`,
+//! a negative `j + D` is a value above `2^63`, so a single `<` against the
+//! length rejects a lookahead that ran off either end. Asking for it is a matter
+//! of *type*, not of stamp: `signedness` has a single declared producer,
+//! `hir_analyses::scalar_signedness`, which re-derives it from `unified_ty`
+//! after every transform — so an `Unsigned` minted on an `i64` node comes back
+//! `Signed`, and a signed `<` accepts a negative lookahead and hands it to an
+//! elided load. The `as u64` reinterpret is what makes the request survive. See
+//! `clamped_lookahead`.
 //!
 //! The *outer* index is not clamped and does not need to be: its address is only
 //! hinted at, and codegen addresses it without an `inbounds` claim.
@@ -332,11 +334,12 @@ impl Prefetcher<'_> {
         self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(v))
     }
 
-    /// One half of the clamp. `signedness` is written for completeness and is
-    /// not load-bearing — see [`Self::clamped_lookahead`] for why nothing
-    /// minted here may depend on it.
     /// `e as u64` — a `Reinterpret`, since `i64` and `u64` are the same width
     /// and the cast changes only how the bits are read.
+    ///
+    /// It is the type, not the stamp, that carries the request: see
+    /// [`Self::clamped_lookahead`] for why a minted `signedness` does not
+    /// survive to codegen and `unified_ty` does.
     fn as_u64(&mut self, e: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
         self.build_expr(
             span,

@@ -126,28 +126,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// [`IrError::Shape`] if no block is positioned or the function has no
     /// entry block; propagates an inkwell [`BuilderError`] from the alloca.
-    /// Emit a call at the **top of `block`**, wherever the builder currently
-    /// sits, and leave the builder where it was.
-    ///
-    /// For a value that must dominate every use in the function without relying
-    /// on a later pass to hoist it: the entry block dominates everything, and a
-    /// call placed there is outside every loop by construction. The caller owns
-    /// the claim that the callee is safe to run unconditionally — placing it in
-    /// the entry block executes it on every path through the function, including
-    /// paths that would never have reached the original site.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`] from the call.
-    pub fn call_at_top_of(
-        &self,
-        block: BasicBlock<'ctx>,
-        function: FunctionValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
-        name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
-    }
-
     pub fn alloca_in_entry<T: BasicType<'ctx>>(
         &self,
         ty: T,
@@ -172,6 +150,28 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             )
         })?;
         self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
+    }
+
+    /// Emit a call at the **top of `block`**, wherever the builder currently
+    /// sits, and leave the builder where it was.
+    ///
+    /// For a value that must dominate every use in the function without relying
+    /// on a later pass to hoist it: the entry block dominates everything, and a
+    /// call placed there is outside every loop by construction. The caller owns
+    /// the claim that the callee is safe to run unconditionally — placing it in
+    /// the entry block executes it on every path through the function, including
+    /// paths that would never have reached the original site.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] from the call.
+    pub fn call_at_top_of(
+        &self,
+        block: BasicBlock<'ctx>,
+        function: FunctionValue<'ctx>,
+        args: &[BasicMetadataValueEnum<'ctx>],
+        name: &str,
+    ) -> IrResult<CallSiteValue<'ctx>> {
+        self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
     }
 
     /// Load a `pointee_ty` value from `ptr`. Plain load — callers that

@@ -58,7 +58,7 @@ affine test, the only binding that can appear is the induction variable itself.
 At the head of the loop body, before the gather it anticipates:
 
 ```
-prefetch( table[ index[ (0 <= j+D && j+D < len(index)) ? (j + D) : 0 ] ] );
+prefetch( table[ index[ ((j+D) as u64 < len(index) as u64) ? (j + D) : 0 ] ] );
 ```
 
 `D` is `axle_common::limits::PREFETCH_DISTANCE` — a count of *iterations*, not a
@@ -70,19 +70,20 @@ The lookahead is **clamped, not guarded**, and that clamp is what lets the inner
 read carry `BoundsCheckPolicy::Elided`: the index is in `[0, len)` by
 construction, so a guard would trap on nothing and cost a block.
 
-**Both bounds are tested, and the second one is not redundant.** A single
-unsigned `<` would reject a negative `j + D` and an overlarge one with one
-instruction — and this pass cannot ask for an unsigned comparison.
-`hir_analyses::scalar_signedness` is the single declared producer of
-`HirCmpBinary::signedness`, it runs in the analyses phase after every transform,
-and it re-derives the field from `unified_ty`. Every Axle scalar integer is
-signed, so a minted `Unsigned` is overwritten before codegen reads it: a lone
-`<` reaches the back end **signed**, accepts a negative lookahead, and hands it
-to an elided load. The lower bound is therefore asked for explicitly.
+**One comparison tests both ends, because it is unsigned.** Read as `u64`, a
+negative `j + D` is a value above `2^63`, so a single `<` against the length
+rejects a lookahead that ran off either end — below the buffer and past it —
+with one instruction. Signed, the same lone `<` accepts a negative index and
+hands it to a read carrying `Elided`: an unguarded load below the buffer.
 
-*This is a boundary worth knowing about beyond this pass:* no HIR-minting pass
-can currently express an unsigned integer comparison, and nothing says so where
-a pass author would look.
+*This is a boundary worth knowing about beyond this pass:* the request is made
+by **type**, not by stamp. `hir_analyses::scalar_signedness` is the single
+declared producer of `HirCmpBinary::signedness`, it runs in the analyses phase
+after every transform, and it re-derives the field from `unified_ty` — so an
+`Unsigned` minted on an `i64` node is overwritten with `Signed` before codegen
+reads it. The two `as u64` reinterprets (`CastKind::Reinterpret`: the same 64
+bits, read the other way) are what make the claim survive, and any other
+minting pass wanting an unsigned operation has to do the same.
 
 The *outer* index is not clamped and does not need to be — its address is only
 hinted at, and codegen forms it without an `inbounds` claim.
@@ -151,8 +152,9 @@ samples in the corpus.
 ## The refusals, and where to read them
 
 Ten, filed as `Subject::Prefetch` decisions — one verdict per `for … of` loop,
-anchored on its iterable. `axle_why --target not:prefetch` reports them, each
-naming the missing premise and what would supply it:
+anchored on its iterable. The `axle_why` tool reports them with
+`target: not:prefetch`, each naming the missing premise and what would supply
+it:
 
 | Blocker | The premise |
 |---|---|
@@ -160,7 +162,7 @@ naming the missing premise and what would supply it:
 | `NoIndexedReadOverALocalArray` | the body holds nothing shaped like a gather |
 | `AccessAlreadyWalksInStep` | the hardware prefetcher already has the line |
 | `IndexIsNotAnArrayRead` | `table[v]` has one `v`, not a sequence |
-| `IndexArrayNotReadInStep` | the lookahead cannot be re-materialised |
+| `IndexArrayNotReadInStep` | the index array is itself read somewhere the loop does not determine, so there is no `j + D` to shift |
 | `IndexWalkNotRematerialisable` | it walks in step, but cannot be *evaluated again* |
 | `ReceiverDeclaredInsideTheLoop` | the buffer is not in scope where the hint goes |
 | `ElementTypeNotScalar` | an owning element opens teardown decisions the hint has no reason to touch |
@@ -172,7 +174,7 @@ anticipate, so no decision was taken.
 
 ## Guards
 
-- `hir_passes/gather_prefetch/tests.rs` — recognition, the nine refusals, the
+- `hir_passes/gather_prefetch/tests.rs` — recognition, all ten refusals, the
   length stamps reaching the minted nodes, the re-materialisation clause in both
   directions, and the journal.
 - `tests/samples/compile_pass/optimize/gather_prefetch_hints_a_scattered_read.axle`

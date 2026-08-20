@@ -60,10 +60,15 @@ pub extern "C" fn __axle_llc_bytes() -> i64 {
 /// source: zero is what every one of them reports for "I have no figure", and
 /// treating it as a size would hint on every table in the program.
 fn probe() -> i64 {
-    from_env()
-        .or_else(from_cpuid)
-        .or_else(super::cache_query::largest_cache_bytes)
-        .filter(|n| *n > 0)
+    // The filter sits on each source rather than on the chain's result. On the
+    // result it would only ever see the *first* source that answered, so a
+    // non-positive figure from `cpuid` — a wrapped product from a nonsense
+    // cache descriptor is the way that arrives — would suppress the operating
+    // system's answer instead of falling through to it.
+    let positive = |f: fn() -> Option<i64>| f().filter(|n| *n > 0);
+    positive(from_env)
+        .or_else(|| positive(from_cpuid))
+        .or_else(|| positive(super::cache_query::largest_cache_bytes))
         .unwrap_or(UNKNOWN)
 }
 
@@ -162,7 +167,17 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
         let partitions = i64::from((regs.ebx >> 12) & 0x3ff) + 1;
         let ways = i64::from((regs.ebx >> 22) & 0x3ff) + 1;
         let sets = i64::from(regs.ecx) + 1;
-        let bytes = line_bytes * partitions * ways * sets;
+        // Checked, not because a real part reports these sizes, but because the
+        // four factors are attacker-shaped kernel data reaching an `extern "C"`
+        // frame declared `nounwind`: an overflow panic here would unwind across
+        // it. A descriptor whose product does not fit is no cache size.
+        let Some(bytes) = line_bytes
+            .checked_mul(partitions)
+            .and_then(|n| n.checked_mul(ways))
+            .and_then(|n| n.checked_mul(sets))
+        else {
+            continue;
+        };
         let deeper = match best {
             None => true,
             Some((best_level, best_bytes)) => (level, bytes) > (best_level, best_bytes),

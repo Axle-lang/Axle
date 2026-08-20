@@ -14,6 +14,9 @@ const IND: u32 = 0;
 /// The table gathered from, and the array its indices come out of.
 const TABLE: u32 = 1;
 const INDEX: u32 = 2;
+/// A plain local, for the shape whose index array is read at a position the
+/// loop does not determine.
+const OTHER: u32 = 3;
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -680,10 +683,15 @@ fn test_journal_is_silent_about_a_gather_outside_a_loop() {
     assert!(journal(vec![bare]).is_empty());
 }
 
-/// Each refusal names its own missing premise. One test rather than six,
-/// because what matters is that the six are *distinguishable*: a single
+/// Each refusal names its own missing premise. One test rather than ten,
+/// because what matters is that the ten are *distinguishable*: a single
 /// catch-all blocker would pass a per-case assertion and still answer every
 /// question the same way.
+///
+/// Every `Blocker` the pass can file appears here. An axis nobody asserts is an
+/// axis that answers whatever it answers — and the two added last were already
+/// reachable and already wrong-able, with only the end-to-end samples (which
+/// assert "no hint", not *which* premise) standing between them and silence.
 #[test]
 fn test_journal_names_the_premise_each_refusal_is_missing() {
     let affine = index(
@@ -737,6 +745,48 @@ fn test_journal_names_the_premise_each_refusal_is_missing() {
         fo.pattern = HirForPattern::Destructure(vec![LocalId::new(IND), LocalId::new(7)]);
     }
     assert_eq!(refusal(vec![destructured]), Blocker::LoopNamesNoInduction);
+
+    // `table[index[other]]`: the outer index *is* an array read, so the shape
+    // gets past the clause `scatter_no_lookahead` stops at — and then the index
+    // array is itself read at a position nothing relates to the loop, so there
+    // is no `j + D` to shift.
+    //
+    // `other` is a plain local rather than a second gather on purpose: written
+    // `table[index[other[i]]]`, the walk refuses the outer shape here and then
+    // *recognises the inner one*, which is a gather and gets the hint.
+    let chained = {
+        let inner = index(
+            local(INDEX, arr(HirType::I64)),
+            local(OTHER, HirType::I64),
+            HirType::I64,
+        );
+        index(local(TABLE, arr(HirType::I64)), inner, HirType::I64)
+    };
+    assert_eq!(
+        refusal(vec![loop_over(chained)]),
+        Blocker::IndexArrayNotReadInStep
+    );
+
+    // The hint goes at `body.stmts[0]`, above a declaration the body itself
+    // makes — so the name it would read is not in scope there.
+    let declares_its_table = {
+        let mut l = loop_over(gather(HirType::I64, HirType::I64));
+        if let HirStmtKind::ForOf(fo) = &mut l.kind {
+            fo.body.stmts.insert(
+                0,
+                malloc_decl(
+                    TABLE,
+                    "table",
+                    ex(HirType::I64, HirExprKind::IntLiteral(1024)),
+                ),
+            );
+        }
+        l
+    };
+    assert_eq!(
+        refusal(vec![declares_its_table]),
+        Blocker::ReceiverDeclaredInsideTheLoop
+    );
 }
 
 // ── re-materialisation ──────────────────────────────────────────────────────
