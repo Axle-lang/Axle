@@ -60,11 +60,39 @@ web/               The marketing + docs websites (SvelteKit → Cloudflare Pages
                    docs / reference) + optimisations.md et lsp-roadmap.md. Carte : README.md.
 ```
 
-**Before touching an area, read its spec.** e.g. for codegen, read
-`.claude/docs/codegen/README.md` then the targeted sub-page
-(`pipeline/dispatch.md` to add an HIR variant, `optimization/attrs-fn.md` for
-LLVM attributes). Open work lives in `.claude/roadmap/README.md` — fix bugs
-there rather than opening ad-hoc scratch docs.
+## Read the spec before the code — it is the source of truth
+
+**`.claude/docs/` is read first, not consulted after.** The 200-odd pages under
+it are the design SSOT: they are written so the compiler is understood from the
+`.md` faster than from the `.rs`, and they are kept true in the same commit as
+the behaviour (CONV-035). Opening the relevant page before editing is not
+diligence, it is the shortest path — every hour spent reconstructing from source
+what a page already states is an hour lost, and the reconstruction is usually
+wrong in a way the page would have prevented.
+
+The rule, concretely:
+
+1. **Before touching an area, read `.claude/docs/<area>/README.md`, then the
+   targeted sub-page.** Codegen: `pipeline/dispatch.md` to add an HIR variant,
+   `optimization/attrs-fn.md` for LLVM attributes. Memory: `tiers/overview.md`
+   before any allocation question, `runtime/destructors.md` before any teardown
+   one. Sema: `analyses/lowering-stamps.md` for what is already stamped.
+2. **Read the whole folder when the question spans it.** These pages are short
+   and cross-referenced; reading `tiers/arena.md` alone and missing
+   `runtime/allocator-routing.md` is how a mechanism gets rebuilt beside the one
+   that exists.
+3. **A page that contradicts the code is a bug in one of them — settle which,
+   and fix that one.** Never route around a doc silently. If the code is right,
+   the page's claim was paid for by something and its removal is part of the
+   change.
+4. **What the docs say about intent outranks what the code appears to do.** A
+   field's name is not its contract; the page is. `DropOwnedObject.class_id`
+   read as "the class with a destructor" and was in fact "the class of the
+   object" — one meaning frees correctly, the other hands a recycler's block to
+   `libc::free`.
+
+Open work lives in `.claude/roadmap/README.md` — fix bugs there rather than
+opening ad-hoc scratch docs.
 
 ---
 
