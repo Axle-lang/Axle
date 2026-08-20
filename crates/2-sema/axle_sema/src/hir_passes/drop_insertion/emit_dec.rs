@@ -173,9 +173,10 @@ impl Walker<'_> {
         // Reached only for bindings `handle_stmt` registered with a real
         // heap init, so the `free` is the sole release.
         if let Some(nullable) = super::drop_owned_object_nullable(&local_ty) {
-            let class_id = local_ty
-                .peel_class_id()
-                .filter(|c| self.destructors.contains(c));
+            // The class of the object, whether or not it has a destructor:
+            // codegen needs it to pick the release matching the allocation,
+            // and asks the destructor question separately.
+            let class_id = local_ty.peel_class_id();
             return HirStmt::new(
                 HirStmtKind::DropOwnedObject {
                     class_id,

@@ -372,17 +372,27 @@ pub enum HirStmtKind {
     StackDtor { class: TypeId, ptr: HirExpr },
 
     /// Compiler-inserted teardown of a heap `HeapOwned<T>` object at
-    /// scope exit: emits `<class>::__dtor(ptr)` (when `class_id` is
-    /// `Some` — the class has a registered destructor) followed by
-    /// `libc::free(ptr)`. Distinct from [`Self::StackDtor`] (dtor only,
-    /// no free) and [`Self::FreeArray`] (array layout, header offset).
-    /// `ptr` is the single libc allocation — no `[capacity|length]`
+    /// scope exit: the class destructor when there is one, then the
+    /// release of the allocation. Distinct from [`Self::StackDtor`] (dtor
+    /// only, no free) and [`Self::FreeArray`] (array layout, header
+    /// offset). `ptr` is the single allocation — no `[capacity|length]`
     /// header. When `nullable` is `true` the operand is
     /// `Nullable<HeapOwned<T>>` (e.g. the value `Shared::try_unwrap`
-    /// recovers) and codegen guards the dtor+free behind a null check.
+    /// recovers) and codegen guards the teardown behind a null check.
     /// Inserted only for bindings whose init is a real heap allocation
     /// (never a stack/arena-promoted one — freeing those corrupts the
-    /// frame), so this `free` is always the sole release.
+    /// frame), so this release is always the sole one.
+    ///
+    /// **`class_id` is the class of the object, not the presence of a
+    /// destructor.** It is `Some` whenever the pointee is a class, POD or
+    /// not, and `None` only for a non-class pointee such as
+    /// `HeapOwned<i32>`. The distinction is the whole contract: the class
+    /// answers *which allocator owns this block* — a class instance comes
+    /// from the instance recycler, an `i64` from libc — while *whether a
+    /// destructor runs* is a separate question with its own answer. Filing
+    /// the two on one field made every POD class allocate from the recycler
+    /// and release to `libc::free`, which is a mismatched pair and so a heap
+    /// corruption, not a missed optimisation.
     DropOwnedObject {
         class_id: Option<TypeId>,
         ptr: HirExpr,
