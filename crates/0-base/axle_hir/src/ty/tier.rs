@@ -148,10 +148,27 @@ impl HirExpr {
 }
 
 impl HirType {
-    /// `Some(tier)` for wrapper types that pin storage to a tier
-    /// (`HeapOwned`, `HeapShared`, `ArenaRef`). `None` for every
-    /// other type — including `Borrow<T>`, which is a non-owning
-    /// view that can target any tier.
+    /// The tier this **type** names, which is not always the tier the value
+    /// ends up in.
+    ///
+    /// `Some(tier)` for the wrapper types that spell one (`HeapOwned`,
+    /// `HeapShared`, `ArenaRef`); `None` for every other type — including
+    /// `Borrow<T>`, a non-owning view that can target any tier.
+    ///
+    /// # What this cannot answer
+    ///
+    /// **Where a value actually lives.** The escape passes rewrite the
+    /// allocation *node* — a `HeapAlloc` becomes a `StackAlloc` or an
+    /// `ArenaAlloc` — and deliberately leave the annotation alone, because
+    /// codegen dispatches on the node's kind and rewriting the type would churn
+    /// every reader of it for nothing. So a value promoted to the arena still
+    /// types as `HeapOwned<T>`, and that is the dominant case: an auto-promoted
+    /// arena value is the one this answers `Heap` for.
+    ///
+    /// A caller deciding **what to emit** must therefore read the node
+    /// ([`HirExpr::alloc_tier`]), never this. A caller merely *describing* a
+    /// declaration to a human — the LSP's hover is the one in the tree — may
+    /// read it, as long as it says "the type says" and not "the value is".
     pub fn type_tier(&self) -> Option<Tier> {
         match self {
             HirType::HeapOwned(_) => Some(Tier::Heap),
