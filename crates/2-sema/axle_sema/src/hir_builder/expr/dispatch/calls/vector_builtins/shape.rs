@@ -37,17 +37,7 @@ pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
 /// A literal that does not fit is left alone, so `u8x16(300, …)` is reported
 /// against the lane type rather than silently truncated.
 pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
-    let HirExprKind::IntLiteral(value) = arg.kind else {
-        return;
-    };
-    let lane = elem.to_hir_type();
-    let Some(kind) = lane.int_kind() else {
-        return;
-    };
-    if arg.ty == lane || !kind.contains(value) {
-        return;
-    }
-    arg.ty = lane;
+    crate::hir_builder::expr::literals::adopt_literal_type(arg, &elem.to_hir_type());
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or

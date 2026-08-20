@@ -40,7 +40,7 @@ fn main() : i32 {
     for (j of 0..2) {
         two = two + 1;
     }
-    let minus_two : i64 = 0 - two;
+    let minus_two : i64 = -two;
 
     if (quotient(neg, two) != -3) {
         return 1;

@@ -28,7 +28,7 @@ class Ring {
             if (self.buf[slot] == h) { return slot; }
             pos = pos + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }
 fn main() : i32 {

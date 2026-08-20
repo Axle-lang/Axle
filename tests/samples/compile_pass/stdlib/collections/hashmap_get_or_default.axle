@@ -8,10 +8,10 @@ fn main() : i32 {
     m.put("a", 1);
     m.put("b", 2);
 
-    if (m.getOrDefault("a", 0 - 1) != 1) { return 1; }
-    if (m.getOrDefault("b", 0 - 1) != 2) { return 2; }
+    if (m.getOrDefault("a", -1) != 1) { return 1; }
+    if (m.getOrDefault("b", -1) != 2) { return 2; }
     // Absent key → the default flows through.
-    if (m.getOrDefault("z", 0 - 1) != 0 - 1) {
+    if (m.getOrDefault("z", -1) != -1) {
         return 3;
     }
 

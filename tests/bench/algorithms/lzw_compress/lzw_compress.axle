@@ -58,7 +58,7 @@ fn main() : i32 {
     while (k < L) {
         let sym : i64 = data[k] as i64;
         let key : i64 = cur * 256 + sym;
-        let found : i64 = dict.getOrDefault(key, 0 - 1);
+        let found : i64 = dict.getOrDefault(key, -1);
         if (found >= 0) {
             cur = found;
         } else {

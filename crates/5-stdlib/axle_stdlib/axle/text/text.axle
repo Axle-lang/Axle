@@ -1073,7 +1073,7 @@ class StringBuilder {
         let remaining : i64 = v;
         while (remaining != 0) {
             let digit : i64 = remaining % 10;
-            if (digit < 0) { digit = 0 - digit; }
+            if (digit < 0) { digit = -digit; }
             self.data[pos] = (ZERO_DIGIT + digit) as i8;
             pos = pos + 1;
             remaining = remaining / 10;

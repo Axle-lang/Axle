@@ -39,9 +39,9 @@ fn main() : i32 {
     let best_product : i64 = 0;
     let max_chain : i64 = 0;
 
-    let a : i64 = 0 - A;
+    let a : i64 = -A;
     while (a <= A) {
-        let b : i64 = 0 - B;
+        let b : i64 = -B;
         while (b <= B) {
             let n : i64 = 0;
             let len : i64 = 0;

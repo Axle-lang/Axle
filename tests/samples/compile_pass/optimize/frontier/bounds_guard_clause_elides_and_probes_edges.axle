@@ -19,7 +19,7 @@ fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
     if (at(a, 0) != 10) { return 1; }
     if (at(a, 3) != 40) { return 2; }
-    if (at(a, 4) != 0 - 1) { return 3; }
-    if (at(a, 0 - 1) != 0 - 1) { return 4; }
+    if (at(a, 4) != -1) { return 3; }
+    if (at(a, -1) != -1) { return 4; }
     return 0;
 }

@@ -13,7 +13,7 @@ fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 {
         }
         i = i + 1;
     }
-    return 0 - 1;
+    return -1;
 }
 
 fn main() : i32 {

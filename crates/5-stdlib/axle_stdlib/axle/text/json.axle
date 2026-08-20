@@ -402,7 +402,7 @@ fn jsonI64ToString(v : i64) : string {
     let remaining : i64 = v;
     while (remaining != 0) {
         let digit : i64 = remaining % 10;
-        if (digit < 0) { digit = 0 - digit; }
+        if (digit < 0) { digit = -digit; }
         putByte(buffer, pos, (ZERO_CHAR as i64 + digit) as i32);
         pos = pos + 1;
         remaining = remaining / 10;

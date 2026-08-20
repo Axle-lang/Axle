@@ -22,8 +22,8 @@ class Point {
 fn manhattan(p : Point) : i32 {
     let ax : i32 = p.x;
     let ay : i32 = p.y;
-    if (ax < 0) { ax = 0 - ax; }
-    if (ay < 0) { ay = 0 - ay; }
+    if (ax < 0) { ax = -ax; }
+    if (ay < 0) { ay = -ay; }
     return ax + ay;
 }
 

@@ -212,7 +212,7 @@ class Game : World {
                     let right : i32 = (self.enemies.ex[i] + ew - 1) / cell;
                     if (self.level.solidRow(right, top, bot)) {
                         self.enemies.ex[i] = right * cell - ew;
-                        self.enemies.evx[i] = 0 - enemySpeed;
+                        self.enemies.evx[i] = -enemySpeed;
                     }
                 } else if (self.enemies.evx[i] < 0) {
                     let left : i32 = self.enemies.ex[i] / cell;
@@ -250,7 +250,7 @@ class Game : World {
                         ahead = right2 + 1;
                     }
                     if (!isSolid(self.level.at(ahead, footRow))) {
-                        self.enemies.evx[i] = 0 - self.enemies.evx[i];
+                        self.enemies.evx[i] = -self.enemies.evx[i];
                     }
                 }
             }
@@ -326,6 +326,6 @@ class Game : World {
             }
             i = i + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }

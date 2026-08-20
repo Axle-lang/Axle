@@ -27,9 +27,18 @@ on an unsigned one. `>>>` is the logical shift whatever the operand, which is
 what the second spelling is for. `-x` on an unsigned type is
 [E0038](../errors/codes/types-and-members.md) — use `~x`, or `0 - x`.
 
-There is no literal suffix. A literal takes the type of what it is written
-against, so `n != 4000000000` compares two `u32`s and `let x : u8 = 300;` is
-rejected for being outside `[0, 255]`. With no context at all, a literal picks
+There is no literal suffix. A literal takes the type of the slot it flows into
+— a declared type, a call argument, a vector lane, an operand written against a
+typed value — so `n != 4000000000` compares two `u32`s, `xs.add(1)` on an
+`ArrayList<u32>` passes a `u32`, and `let x : u8 = 300;` is rejected for being
+outside `[0, 255]`. `-85` is one such literal and not a negation applied to
+`85`, which is what makes `let x : i8 = -85;` and `i64`'s own minimum
+writable.
+
+The stdlib generics instantiate over them: `ArrayList<u32>`, `HashMap<u64, V>`,
+`HashSet<u8>`. Each unsigned width has its own ABI dimension rather than
+sharing the signed one it has the same size as, so a body compiled for `u32`
+compares, divides and prints its elements as unsigned. With no context at all, a literal picks
 the narrowest of `i32`, `i64`, `u64` that holds it — `u64` is on that ladder
 because it is the only type that holds `[i64::MAX + 1, u64::MAX]`.
 

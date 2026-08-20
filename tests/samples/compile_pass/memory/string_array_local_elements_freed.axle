@@ -27,7 +27,7 @@ fn build(n : i64) : i64 {
     let j : i64 = 0;
     while (j < n) {
         total = total + keys[j].length;
-        if (keys[j].byteAt(0) != 49) { return 0 - 1; }
+        if (keys[j].byteAt(0) != 49) { return -1; }
         j = j + 1;
     }
     return total;

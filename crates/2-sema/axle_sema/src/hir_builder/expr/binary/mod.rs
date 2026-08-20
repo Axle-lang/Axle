@@ -3,7 +3,7 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirType};
 
 pub mod arith;
 pub mod bit;
@@ -34,21 +34,18 @@ pub mod range;
 /// `Unary(Neg, 1)` — so it never reaches here, and `c > -1` on an unsigned `c`
 /// stays the mix it is.
 pub(crate) fn adopt_unsigned_literal_type(lhs: &mut HirExpr, rhs: &mut HirExpr) {
-    adopt_one_side(lhs, &rhs.ty);
-    adopt_one_side(rhs, &lhs.ty);
+    adopt_against_unsigned(lhs, &rhs.ty);
+    adopt_against_unsigned(rhs, &lhs.ty);
 }
 
-fn adopt_one_side(lit: &mut HirExpr, other: &HirType) {
-    let HirExprKind::IntLiteral(value) = lit.kind else {
-        return;
-    };
-    let Some(kind) = other.int_kind() else {
-        return;
-    };
-    if kind.is_signed() || lit.ty == *other || !kind.contains(value) {
+fn adopt_against_unsigned(lit: &mut HirExpr, other: &HirType) {
+    // Peeled here too, so the signedness read is of the value being compared
+    // and not of the `T | null` wrapper, whose `scalar_signedness` is the
+    // inert default.
+    if other.peel_nullable().scalar_signedness().is_signed() {
         return;
     }
-    lit.ty = other.clone();
+    crate::hir_builder::expr::literals::adopt_literal_type(lit, other);
 }
 
 /// Report a signed/unsigned mix on a binary operator, naming the signed side

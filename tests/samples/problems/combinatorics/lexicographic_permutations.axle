@@ -19,7 +19,7 @@ fn main() : void {
     }
 
     let count : i32 = 10;       // unused digits still available
-    let index : i32 = 999999;   // 0-based rank of the millionth permutation
+    let index : i32 = 999999;   // -based rank of the millionth permutation
     let result : i64 = 0;
     let k : i32 = 0;
     while (k < 10) {

@@ -170,7 +170,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     let acc : i64 = 0;
     while (i < len) {
         let c : i32 = s.byteAt(i) & BYTE_MASK;
-        let d : i32 = 0 - 1;
+        let d : i32 = -1;
         if (c >= ZERO_CHAR && c <= NINE_CHAR) {
             d = c - ZERO_CHAR; // '0'..'9'
         } else {
@@ -185,7 +185,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         acc = (acc * (base as i64)) + (d as i64);
         i = i + 1;
     }
-    if (neg) { acc = 0 - acc; }
+    if (neg) { acc = -acc; }
     return acc;
 }
 
@@ -296,7 +296,7 @@ class I32 {
      */
     static fn parseBase(s : string, base : i32) : i32 ! ParseException {
         let wide : i64 = __parseRadix(s, base);
-        if (wide > 2147483647 || wide < (0 - 2147483648)) {
+        if (wide > 2147483647 || wide < -2147483648) {
             throw ParseException("value out of i32 range");
         }
         return wide as i32;
@@ -340,7 +340,7 @@ class I32 {
 
     /** Smallest representable `i32` (`i32::MIN`). */
     static fn min() : i32 {
-        return (0 - 2147483647) - 1; // i32::MIN
+        return (-2147483647) - 1; // i32::MIN
     }
 
     /** Largest representable `i32` (`i32::MAX`). */
@@ -404,7 +404,7 @@ class I64 {
 
     /** Smallest representable `i64` (`i64::MIN`). */
     static fn min() : i64 {
-        return (0 - 9223372036854775807) - 1; // i64::MIN
+        return (-9223372036854775807) - 1; // i64::MIN
     }
 
     /** Largest representable `i64` (`i64::MAX`). */

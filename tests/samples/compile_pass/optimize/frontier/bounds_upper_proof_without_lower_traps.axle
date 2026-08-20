@@ -13,7 +13,7 @@
 fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
     let src : i64[] = malloc<i64>(1);
-    src[0] = 0 - 1;
+    src[0] = -1;
     let i : i64 = src[0];
     if (i < a.length) {
         return a[i];

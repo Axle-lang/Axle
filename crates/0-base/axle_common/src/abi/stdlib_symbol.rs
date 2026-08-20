@@ -65,16 +65,19 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
 ///   64-bit values at the runtime ABI, so a single `Vec<i64>` backs
 ///   `Vec<MyClass>`. Routing a class through the `i32` slot would
 ///   truncate every store at the FFI boundary.
+/// - `u32` absorbs `u8` / `u16` / `u32`, and `u64` absorbs `u64`. They are
+///   distinct from the signed slots of the same width on purpose: the
+///   dimension picks which instantiated body a call reaches, and a body
+///   compiled for signed elements compares, divides and prints them wrong.
 /// - `f64` absorbs `f32` and `f64`.
 /// - `string` flows through the `AxleString` marshalling type.
 ///
 /// The single decider is
 /// `axle_sema::hir_builder::stdlib_class::instantiate::mono_dimension_in`
 /// — this list is the set of legal results, not the collapse rule.
-pub const MONO_DIMS: &[&str] = &["i32", "i64", "f64", "string"];
+pub const MONO_DIMS: &[&str] = &["i32", "i64", "u32", "u64", "f64", "string"];
 
-/// Validate that `dim` is one of the four supported mono
-/// dimensions. Used by build.rs / codegen to refuse a malformed
+/// Validate that `dim` is one of the supported mono dimensions. Used by build.rs / codegen to refuse a malformed
 /// mangling rather than emitting a symbol that nothing provides.
 pub fn is_mono_dim(dim: &str) -> bool {
     MONO_DIMS.contains(&dim)
@@ -207,9 +210,23 @@ mod tests {
         for d in MONO_DIMS {
             assert!(is_mono_dim(d));
         }
-        assert!(!is_mono_dim("u32"));
+        // `u32` and `u64` are dimensions of their own; `i8` / `f32` are not,
+        // because they collapse onto a wider slot rather than getting one.
+        assert!(is_mono_dim("u32"));
+        assert!(is_mono_dim("u64"));
+        assert!(!is_mono_dim("i8"));
         assert!(!is_mono_dim("f32"));
         assert!(!is_mono_dim("MyClass"));
+
+        // The signed and unsigned slots of one width are distinct, which is
+        // what keeps `ArrayList<u32>` from reaching the body compiled to read
+        // its elements as signed.
+        assert_ne!(MONO_DIMS.iter().position(|d| *d == "i32"), None);
+        assert_ne!(MONO_DIMS.iter().position(|d| *d == "u32"), None);
+        assert_ne!(
+            MONO_DIMS.iter().position(|d| *d == "i32"),
+            MONO_DIMS.iter().position(|d| *d == "u32")
+        );
     }
 
     #[test]

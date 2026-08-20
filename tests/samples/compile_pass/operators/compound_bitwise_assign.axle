@@ -21,7 +21,7 @@ fn main() : i32 {
     if (x != 20) { exit(105); }
 
     let n : i32 = ~0; // bitwise complement of 0 is -1
-    if (n != 0 - 1) { exit(106); }
+    if (n != -1) { exit(106); }
 
     return x; // 20
 }

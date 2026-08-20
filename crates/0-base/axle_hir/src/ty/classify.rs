@@ -842,13 +842,27 @@ mod tests {
     }
 
     #[test]
-    fn test_mono_dimension_unsigned_has_no_flat_abi_slot() {
-        // Deliberately **not** the signed dimension it shares an ABI slot
-        // with: the dimension keys generic instantiation, so answering
-        // `"i32"` for `u32` would hand `ArrayList<u32>` the body compiled to
-        // divide and compare its elements as signed. `None` refuses instead.
-        for ty in [HirType::U8, HirType::U16, HirType::U32, HirType::U64] {
-            assert_eq!(ty.mono_dimension(), None);
+    fn test_mono_dimension_unsigned_has_its_own_slot_not_the_signed_one() {
+        // The dimension keys which instantiated body a generic call reaches,
+        // so `u32` sharing `"i32"` would hand `ArrayList<u32>` the body
+        // compiled to compare, divide and print its elements as signed —
+        // sorting four billion below one.
+        for ty in [HirType::U8, HirType::U16, HirType::U32] {
+            assert_eq!(ty.mono_dimension(), Some("u32"));
+        }
+        assert_eq!(HirType::U64.mono_dimension(), Some("u64"));
+
+        for (signed, unsigned) in [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ] {
+            assert_ne!(
+                signed.mono_dimension(),
+                unsigned.mono_dimension(),
+                "{signed:?} and {unsigned:?} must not share an instantiation"
+            );
         }
     }
 

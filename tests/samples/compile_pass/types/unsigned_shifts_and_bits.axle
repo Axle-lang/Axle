@@ -25,9 +25,9 @@ fn main() : i32 {
 
     // ...and on a *signed* negative value the two must differ, or `>>>` has
     // stopped being the second spelling it exists to be.
-    let neg : i32 = (0 - 8) + (bump as i32);
-    if (neg >> 1 != (0 - 4)) { return 3; }
-    if (neg >>> 1 == (0 - 4)) { return 4; }
+    let neg : i32 = -8 + (bump as i32);
+    if (neg >> 1 != -4) { return 3; }
+    if (neg >>> 1 == -4) { return 4; }
 
     // 64-bit: `u64::MAX >> 32` is 4294967295. An `ashr` of all-ones is
     // all-ones, so a wrong instruction answers u64::MAX and this catches it.

@@ -23,6 +23,13 @@ saying so.
   (`u32_count`, `u8buf`) are unaffected, and so is the SIMD spelling `u8x16`.
 
 ### Added
+- **The stdlib generics instantiate over the unsigned types.**
+  `ArrayList<u32>`, `HashMap<u64, V>`, `HashSet<u8>` and the rest. Each unsigned
+  width has its own ABI dimension rather than sharing the signed slot of the
+  same size, so a container's `sort`, `compare` and `toString` read its elements
+  as what they are: `[4000000000, 1]` sorts to `[1, 4000000000]` in an
+  `ArrayList<u32>`, and the same bits sort the other way in an `ArrayList<i32>`.
+
 - **The four unsigned integer types.** `let n : u32 = 4000000000;` holds a value
   no `i32` can, and every operation on it selects the unsigned instruction —
   division, remainder, comparison, right shift, widening, and conversion to
@@ -53,6 +60,18 @@ saying so.
   is u8x16`. Signedness now lives in the lane type, and there is no flag.
 
 ### Changed
+- **`-85` is a negative literal, not a negation applied to `85`.** It always
+  parsed, but the sign was a separate operator, so a declared type reached the
+  magnitude and not the value: `let x : i8 = -85;` was rejected, and `i64`'s own
+  minimum had no spelling at all (its magnitude is not an `i64`). An
+  out-of-range negative literal now also names the value and the window it
+  missed.
+
+- **A bare integer literal takes the type of the slot it flows into**, wherever
+  that slot is known — a declared type, a call argument, a SIMD lane. `xs.add(1)`
+  on an `ArrayList<u32>` passes a `u32` rather than reporting "expected u32,
+  found i32".
+
 - **SIMD lane arguments are checked against the lane's exact type.**
   `u32x4(…)` takes `u32`s; building one from an `i32` needs a cast. Bare
   integer literals adopt the lane type, so `u32x4(1, 2, 3, 4)` is unchanged.

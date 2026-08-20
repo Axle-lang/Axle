@@ -95,7 +95,7 @@ class StrMap {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
-        let tomb : i32 = 0 - 1;
+        let tomb : i32 = -1;
         let probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
@@ -134,7 +134,7 @@ class StrMap {
         let probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
-            if (st == 0) { return 0 - 1; }
+            if (st == 0) { return -1; }
             if (st == 1) {
                 if (self.hashes[i] == h) {
                     if (self.keys[i].equals(key)) {
@@ -145,7 +145,7 @@ class StrMap {
             i = (i + 1) & m;
             probed = probed + 1;
         }
-        return 0 - 1;
+        return -1;
     }
     fn containsKey(self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);

@@ -8,13 +8,13 @@
 // dividend from the array (not a literal / provable induction) is what keeps it
 // opaque — a bare literal would fold away before any div instruction is emitted.
 fn main() : i32 {
-    let xs : i32[] = [0 - 100, 100];
+    let xs : i32[] = [-100, 100];
     let neg : i32 = xs[0];   // -100, an opaque load: not const, not proven >= 0
     let pos : i32 = xs[1];   // 100
-    if (neg / 16 != 0 - 6) {
+    if (neg / 16 != -6) {
         return 1;
     }
-    if (neg % 16 != 0 - 4) {
+    if (neg % 16 != -4) {
         return 2;
     }
     if (pos / 16 != 6) {

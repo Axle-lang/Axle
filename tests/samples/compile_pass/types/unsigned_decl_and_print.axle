@@ -35,7 +35,7 @@ fn main() : i32 {
 
     // The reinterpretation the cast exists to name: same bits, other reading.
     let asSigned : i32 = c as i32;
-    if (asSigned != 0 - 294967296) { return 7; }
+    if (asSigned != -294967296) { return 7; }
 
     // `uitofp`. `sitofp` would produce -1.0 and this would hold by accident,
     // so the comparison is against the value only the unsigned reading gives.

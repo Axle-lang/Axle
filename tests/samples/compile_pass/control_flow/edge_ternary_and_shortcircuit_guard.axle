@@ -21,20 +21,20 @@
 //  105       — safe_div guard let a divide-by-zero through / wrong fallback
 
 fn sign(n : i32) : i32 {
-    return (n > 0) ? 1 : ((n < 0) ? (0 - 1) : 0);
+    return (n > 0) ? 1 : ((n < 0) ? (-1) : 0);
 }
 
 fn safe_div(num : i32, den : i32) : i32 {
-    return (den != 0 && num / den >= 0) ? num / den : (0 - 1);
+    return (den != 0 && num / den >= 0) ? num / den : (-1);
 }
 
 fn main() : i32 {
     if (sign(7) != 1) { exit(101); }
-    if (sign(0 - 7) != (0 - 1)) { exit(102); }
+    if (sign(-7) != -1) { exit(102); }
     if (sign(0) != 0) { exit(103); }
 
     if (safe_div(20, 4) != 5) { exit(104); }
-    if (safe_div(20, 0) != (0 - 1)) { exit(105); } // guard short-circuits the divide
+    if (safe_div(20, 0) != -1) { exit(105); } // guard short-circuits the divide
 
     return 0;
 }

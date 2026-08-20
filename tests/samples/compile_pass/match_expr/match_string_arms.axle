@@ -27,7 +27,7 @@ fn main() : i32 {
     if (classify(11) != "large") { exit(104); }
     if (classify(20) != "twenties") { exit(105); }
     if (classify(30) != "large") { exit(106); }
-    if (classify(0 - 5) != "large") { exit(107); }
+    if (classify(-5) != "large") { exit(107); }
 
     // The match value is a first-class string: bindable and printable.
     let label : string = classify(7);

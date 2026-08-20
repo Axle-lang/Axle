@@ -323,8 +323,8 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
         if (value > I32_ABS_MIN) { return -1; }
     }
 
-    if (negative) { value = 0 - value; }
-    if (value > I32_MAX || value < (0 - I32_ABS_MIN)) {
+    if (negative) { value = -value; }
+    if (value > I32_MAX || value < (-I32_ABS_MIN)) {
         return -1;
     }
     return value;

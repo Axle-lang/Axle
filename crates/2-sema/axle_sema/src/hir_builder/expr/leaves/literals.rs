@@ -52,6 +52,46 @@ pub(crate) fn int_literal_with_target(
     ctx.make_expr(span, ty, HirExprKind::IntLiteral(value))
 }
 
+/// Give a bare integer literal the type of the slot it flows into, when the
+/// value fits it. Answers whether it did.
+///
+/// A literal has no type of its own — `255` is whatever the context needs —
+/// and a declared slot already says so (`let x : u8 = 255` types the literal
+/// `u8`). Every other position a literal reaches with a known target wants the
+/// same answer: a call argument, a vector lane, an operand written against a
+/// typed value. Without it `xs.add(1)` on an `ArrayList<u32>` is "expected
+/// u32, found i32", about a `1` that is whatever it needs to be.
+///
+/// The value must **fit**, so an out-of-range literal keeps its own type and
+/// is reported against the slot rather than silently truncated into it.
+///
+/// This decides only whether the literal *can* take the type. Whether it
+/// *should* is the caller's: a binary operator adopts only against an unsigned
+/// counterpart, because against a signed one the existing promotion already
+/// accepts the literal and adopting would change what the program computes
+/// (`a + 100` on an `i8` yields 200 through `i32`, and -56 if the literal
+/// becomes an `i8`). A call argument and a vector lane have no such promotion
+/// — the value is passed or stored, not folded into arithmetic — so they adopt
+/// against either.
+pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
+    let HirExprKind::IntLiteral(value) = e.kind else {
+        return false;
+    };
+    // A `T | null` slot is compared against, and assigned from, its `T`: the
+    // literal is never the `null`. Without the peel, `xs.get(0) != 4000000000`
+    // on an `ArrayList<u32>` leaves the literal at its own default width and
+    // reads as a comparison between `u32?` and `i64`.
+    let target = target.peel_nullable();
+    let Some(kind) = target.int_kind() else {
+        return false;
+    };
+    if e.ty == *target || !kind.contains(value) {
+        return false;
+    }
+    e.ty = target.clone();
+    true
+}
+
 /// Lower an integer literal with no target context — the value-based
 /// default applies (I64 above the i32 range, I32 otherwise). Call
 /// sites that know the declared slot type call

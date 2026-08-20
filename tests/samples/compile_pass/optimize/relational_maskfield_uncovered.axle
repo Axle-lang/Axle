@@ -26,7 +26,7 @@ class Ring {
             pos = pos + 1;
             probed = probed + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }
 fn main() : i32 {

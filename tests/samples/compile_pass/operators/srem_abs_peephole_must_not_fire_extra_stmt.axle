@@ -4,9 +4,9 @@
 // remain observable.
 fn main() : i32 {
     let touched : i32 = 0;
-    let v : i32 = (-9) % 4; // -1
+    let v : i32 = -9 % 4; // -1
     if (v < 0) {
-        v = 0 - v;
+        v = -v;
         touched = touched + 1; // extra stmt
     }
     if (v != 1) { return 1; }

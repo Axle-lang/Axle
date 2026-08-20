@@ -114,8 +114,20 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     let lowered = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
-        HirType::I64 => inline_mix_i64(cg, lowered),
-        HirType::I32 | HirType::I16 | HirType::I8 | HirType::Bool | HirType::Char => {
+        HirType::I64 | HirType::U64 => inline_mix_i64(cg, lowered),
+        // Every narrow key widens by `zext`, signed or not: the hash is over
+        // the key's bits, and a `sext` would make `i8(-1)` and `u8(255)` —
+        // the same byte — hash apart while the map compares them within one
+        // instantiation only. Zero-extension keeps the hash a function of the
+        // bytes the equality is also over.
+        HirType::I32
+        | HirType::I16
+        | HirType::I8
+        | HirType::U32
+        | HirType::U16
+        | HirType::U8
+        | HirType::Bool
+        | HirType::Char => {
             let widened = widen_int_to_i64(cg, lowered)?;
             inline_mix_i64(cg, widened)
         }

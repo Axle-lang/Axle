@@ -15,16 +15,16 @@ fn main() : i32 {
     let xs : i32[] = [1, 7];
     let one : i32 = xs[0];
     let seven : i32 = xs[1];
-    let lo : i32 = (0 - 2147483647 - 1) * one;
-    let n : i32 = 0 - seven;
+    let lo : i32 = (-2147483647 - 1) * one;
+    let n : i32 = -seven;
 
     // 2147483648 / 3 = 715827882.66… → 715827882; neg/neg is positive.
     if (lo / -3 != 715827882) { return 1; }
     // INT_MIN - (-3 * 715827882) = -2147483648 + 2147483646 = -2.
-    if (lo % -3 != 0 - 2) { return 2; }
+    if (lo % -3 != -2) { return 2; }
     // -7 = -3*2 + (-1): quotient truncates toward zero, remainder follows the
     // dividend.
     if (n / -3 != 2) { return 3; }
-    if (n % -3 != 0 - 1) { return 4; }
+    if (n % -3 != -1) { return 4; }
     return 0;
 }

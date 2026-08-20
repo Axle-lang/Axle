@@ -5,7 +5,7 @@
 
 fn main() : i32 {
     // Lane 0 is negative (MSB set), the rest are 0 -> movemask == 0b0001.
-    let v : i32x4 = i32x4(0 - 1, 0, 0, 0);
+    let v : i32x4 = i32x4(-1, 0, 0, 0);
     if (v.movemask() != 1) { return 1; }
 
     // An all-zero vector packs to 0 regardless of shape.

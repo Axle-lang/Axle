@@ -922,7 +922,7 @@ class Scanner : Closeable {
     /** Bind to the process-wide stdin handle with an empty pushback. */
     constructor() {
         self.handle = streamHandle(axle_libc_stdin());
-        self.peeked = 0 - 1;
+        self.peeked = -1;
     }
 
     /**
@@ -932,7 +932,7 @@ class Scanner : Closeable {
     fn __nextByte(mut self) : i32 {
         if (self.peeked >= 0) {
             let b : i32 = self.peeked;
-            self.peeked = 0 - 1;
+            self.peeked = -1;
             return b;
         }
         return fs::fgetc(asStream(self.handle));
@@ -1026,7 +1026,7 @@ class Scanner : Closeable {
      */
     fn close(mut self) : void ! IOException {
         self.handle = 0;
-        self.peeked = 0 - 1;
+        self.peeked = -1;
     }
 }
 fn copy(src : InputStream, dst : OutputStream) : i64 ! IOException {

@@ -29,7 +29,7 @@ use std::text::hashing::hashString;
 
 fn main() : i32 {
     // Empty message: no block, tail word carries only the length byte.
-    if (hashString("") != (0 - 3315872660926475476)) { return 1; }
+    if (hashString("") != -3315872660926475476) { return 1; }
 
     // One byte, entirely in the tail.
     if (hashString("a") != 4644417185603328019) { return 2; }
@@ -38,12 +38,12 @@ fn main() : i32 {
     if (hashString("abcdefgh") != 4574395652268504554) { return 3; }
 
     // One block plus a 3-byte tail.
-    if (hashString("hello world") != (0 - 5642461784034726774)) { return 4; }
+    if (hashString("hello world") != -5642461784034726774) { return 4; }
 
     if (hashString("axle") != 1443699550893971192) { return 5; }
 
     // One block plus a 1-byte tail — the widest tail shift.
-    if (hashString("abcdefghi") != (0 - 532774252720507163)) { return 8; }
+    if (hashString("abcdefghi") != -532774252720507163) { return 8; }
 
     // One block plus a 7-byte tail — the narrowest.
     if (hashString("abcdefghijklmno") != 2293029479765367930) { return 9; }

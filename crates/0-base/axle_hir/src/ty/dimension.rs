@@ -16,6 +16,15 @@ use super::HirType;
 /// `stdlib_class::instantiate::mono_dimension_in` (class → `i64`) emit,
 /// so the two paths can never disagree on the spelling of a dimension.
 pub const MONO_DIM_I32: &str = "i32";
+/// The unsigned width classes. Separate from the signed ones by necessity, not
+/// by symmetry: a generic body is instantiated per dimension, and every method
+/// whose meaning depends on signedness — `compare`, `sortKey`, `toString`,
+/// `indexOf`'s ordering — would otherwise get the body compiled to read its
+/// elements as signed. Collapsing `u32` onto `"i32"` would make
+/// `ArrayList<u32>` sort four billion below one.
+pub const MONO_DIM_U32: &str = "u32";
+/// See [`MONO_DIM_U32`].
+pub const MONO_DIM_U64: &str = "u64";
 /// Mono-dimension tag for 64-bit-wide values (`i64`, and every class
 /// id — handle or heap pointer — via `mono_dimension_in`).
 pub const MONO_DIM_I64: &str = "i64";
@@ -119,6 +128,8 @@ impl HirType {
     ///
     /// - `"i32"` — `i8` / `i16` / `i32` / `Bool` / `Char`.
     /// - `"i64"` — `i64`.
+    /// - `"u32"` — `u8` / `u16` / `u32`.
+    /// - `"u64"` — `u64`.
     /// - `"f64"` — `f32` / `f64`.
     /// - `"string"` — `String` (crosses as `AxleString`).
     /// - `None` — everything else, **including class / pointer-wrapped
@@ -170,15 +181,14 @@ impl HirType {
             // dimension set today — collections / hashmaps do not
             // instantiate over `ptr<T>`.
             HirType::Ptr(_) => None,
-            // The unsigned widths are `None` rather than sharing the signed
-            // dimension they have the same ABI slot as. The dimension is the
-            // key a generic body is *instantiated and cached* under, so
-            // `u32` collapsing onto `"i32"` would hand `ArrayList<u32>` the
-            // body already compiled for `ArrayList<i32>` — one that divides
-            // and compares its elements as signed. `None` refuses the
-            // instantiation with `generic_arg_no_flat_abi` instead, which is
-            // a diagnostic rather than a wrong answer.
-            HirType::U8 | HirType::U16 | HirType::U32 | HirType::U64 => None,
+            // The unsigned widths get their **own** dimensions rather than
+            // sharing the signed slot of the same width. The dimension keys
+            // the mangled symbol, so sharing would give `ArrayList<u32>` the
+            // body compiled to read its elements as signed — and every method
+            // that compares, divides or prints them would answer for the wrong
+            // type. See [`MONO_DIM_U32`].
+            HirType::U8 | HirType::U16 | HirType::U32 => Some(MONO_DIM_U32),
+            HirType::U64 => Some(MONO_DIM_U64),
             HirType::TypeParam(_) => None,
         }
     }

@@ -16,7 +16,7 @@ fn main() : i32 {
     let m : i32 = xs[0];
     let one : i32 = xs[1];
     let w : i32 = m + one;
-    if (w != 0 - 2147483647 - 1) { return 1; }
+    if (w != -2147483647 - 1) { return 1; }
     // The sum of two positive i32s is negative. Any analysis that assumes
     // otherwise is unsound on this line.
     if (w >= 0) { return 2; }

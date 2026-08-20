@@ -9,7 +9,7 @@
 //
 // The fix is a cast, which is the user saying which reading they meant.
 fn main() : i32 {
-    let neg : i32 = 0 - 1;
+    let neg : i32 = -1;
     let one : u32 = 1;
     if (neg < one) {
         return 1;

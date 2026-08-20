@@ -10,8 +10,8 @@
 fn main() : i32 {
     let xs : i32[] = [1];
     let one : i32 = xs[0];
-    let lo : i32 = (0 - 2147483647 - 1) * one;
-    let m : i32 = 0 - lo;
+    let lo : i32 = (-2147483647 - 1) * one;
+    let m : i32 = -lo;
     if (m != lo) { return 1; }
     // Negating a negative did NOT make it positive.
     if (m >= 0) { return 2; }

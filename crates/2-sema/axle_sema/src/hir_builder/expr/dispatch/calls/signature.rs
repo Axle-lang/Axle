@@ -121,6 +121,23 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             continue;
         }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            // A bare literal takes the parameter's type: `xs.add(1)` on an
+            // `ArrayList<u32>` passes a `u32`. The literal has no type of its
+            // own, and the slot's is right here.
+            //
+            // Only once the flow has already failed, and that ordering is the
+            // whole of the rule. Adopting first would retype every literal
+            // argument that flows fine today — `seed(3)` into an `i64`
+            // parameter becomes an `i64` literal instead of an `i32` one plus
+            // the widening cast — which is the same value through a different
+            // HIR, and the later passes are entitled to the shape they were
+            // built against. Rescuing only what would otherwise be an error
+            // adds programs without moving any that already compile.
+            if crate::hir_builder::expr::literals::adopt_literal_type(arg, pty)
+                && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument)
+            {
+                continue;
+            }
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }

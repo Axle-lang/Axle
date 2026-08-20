@@ -33,7 +33,7 @@ class Enemies {
         let i : i32 = self.count;
         self.ex[i] = cx * fp;
         self.ey[i] = cy * fp;
-        self.evx[i] = 0 - enemySpeed;
+        self.evx[i] = -enemySpeed;
         self.evy[i] = 0;
         self.live[i] = 1;
         self.count = self.count + 1;

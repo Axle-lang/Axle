@@ -3,7 +3,7 @@
 // canonical lowering handles the `if (v < 0) v = -v;` normally.
 fn main() : i32 {
     let v : i32 = -42; // simple negative literal
-    if (v < 0) { v = 0 - v; }
+    if (v < 0) { v = -v; }
     if (v != 42) { return 1; }
 
     let w : i32 = 3 + (-10); // arith, not mod
