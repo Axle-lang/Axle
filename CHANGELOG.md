@@ -46,6 +46,14 @@ saying so.
   correctly too: `u64::MAX as f64` is about `1.8e19`, not `-1.0`.
 
 ### Fixed
+- **Printing a `T | null` works, and prints `null` when there is nothing.**
+  `println(xs.get(0))` on an `ArrayList<i32>` — the most direct use a container
+  has — was an internal compiler error, and an out-of-bounds read could not be
+  printed at all. A `T | null` has two representations and both were read as a
+  pointer: over a value primitive it is a tagged pair, not a pointer with `null`
+  for a sentinel. A `string | null` also printed its address rather than its
+  text. Both now render through the inner type's own rule.
+
 - **`>>` on an unsigned value shifted in the sign bit.** The instruction was
   picked from the *operator* rather than the operand's type, so `>>` always
   meant an arithmetic shift: `u32(4000000000) >> 1` answered 4147483648 instead

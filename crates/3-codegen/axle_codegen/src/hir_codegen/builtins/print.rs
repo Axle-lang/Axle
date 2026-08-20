@@ -10,12 +10,12 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue};
-use inkwell::AddressSpace;
+use inkwell::{AddressSpace, IntPredicate};
 
 /// `print(a, b, …)` / `println(a, b, …)` — emit one typed
 /// `axle_printf_*` call per argument (from `axle_runtime.lib`, which
@@ -55,6 +55,34 @@ pub(super) fn lower_print<'ctx, 'hir>(
     Ok(cg.unit_placeholder())
 }
 
+/// What `print` needs to emit one argument: the format/wrapper pair, the value
+/// coerced to the wrapper's ABI shape, and — for a nullable — the `i1` that is
+/// true when the value is absent.
+type PrintArg<'ctx> = (
+    &'static axle_common::abi::printf_spec::PrintfSpec,
+    BasicValueEnum<'ctx>,
+    Option<inkwell::values::IntValue<'ctx>>,
+);
+
+/// What a null prints as. A format string with no directive renders its
+/// literal and ignores the argument, so this doubles as the "no value here"
+/// format.
+const NULL_TEXT: &str = "null";
+
+/// A zero of `v`'s own type — the placeholder an absent nullable's payload is
+/// replaced by, so no undef crosses the call boundary.
+fn zero_like<'ctx>(cg: &ProgramCodegen<'ctx, '_>, v: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    match v {
+        BasicValueEnum::IntValue(i) => i.get_type().const_zero().into(),
+        BasicValueEnum::FloatValue(f) => f.get_type().const_zero().into(),
+        BasicValueEnum::PointerValue(p) => p.get_type().const_null().into(),
+        other => {
+            let _ = cg;
+            other
+        }
+    }
+}
+
 /// Emit a single typed `axle_printf_*` call for one argument.
 /// Shared between `print` and `println` so variadic calls produce
 /// one call per arg.
@@ -71,19 +99,36 @@ fn emit_print_arg<'ctx, 'hir>(
     trailing_newline: bool,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
-    let (spec, call_val) = coerce_print_arg(cg, value, &arg.ty)?;
+    let (spec, call_val, absent) = coerce_print_arg(cg, value, &arg.ty)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     // Embed `\n` in the fmt string when this is the last arg of a
     // `println` call. `intern_cstring` builds a private global per
     // unique string so both shapes (`"%d"` and `"%d\n"`) cohabit
     // without colliding.
-    let fmt_ptr = if trailing_newline {
-        let mut owned = String::with_capacity(spec.fmt.len() + 1);
-        owned.push_str(spec.fmt);
-        owned.push('\n');
-        intern_cstring(cg, &owned, labels::LL_CSTR)?
-    } else {
-        intern_cstring(cg, spec.fmt, labels::LL_CSTR)?
+    let fmt_of = |cg: &mut ProgramCodegen<'ctx, 'hir>, body: &str| {
+        if trailing_newline {
+            let mut owned = String::with_capacity(body.len() + 1);
+            owned.push_str(body);
+            owned.push('\n');
+            intern_cstring(cg, &owned, labels::LL_CSTR)
+        } else {
+            intern_cstring(cg, body, labels::LL_CSTR)
+        }
+    };
+    let fmt_ptr = fmt_of(cg, spec.fmt)?;
+    // A nullable that is null prints `null`, and it does so by **selecting the
+    // format string** rather than by branching: a format with no directive
+    // renders its literal and ignores the argument, so both arms are the one
+    // call that was already here.
+    let fmt_ptr = match absent {
+        None => fmt_ptr,
+        Some(is_null) => {
+            let null_fmt = fmt_of(cg, NULL_TEXT)?;
+            let chosen = cg
+                .ir()
+                .select(is_null, null_fmt, fmt_ptr, labels::LL_PRINT_NULL_FMT)?;
+            expect_ptr(chosen, "the selected print format is a string pointer")?
+        }
     };
     let fn_val = declare_axle_printf(
         cg,
@@ -110,40 +155,83 @@ fn coerce_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: BasicValueEnum<'ctx>,
     ty: &HirType,
-) -> Result<
-    (
-        &'static axle_common::abi::printf_spec::PrintfSpec,
-        BasicValueEnum<'ctx>,
-    ),
-    CodegenError,
-> {
+) -> Result<PrintArg<'ctx>, CodegenError> {
     use axle_common::abi::printf_spec::{
         PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC,
         PRINTF_S_SPEC,
     };
     match ty {
         // Bool is i1: zero-extend, never sign-extend (sext i1 1 → -1).
-        HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?)),
-        HirType::I8 | HirType::I16 | HirType::I32 => Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?)),
-        HirType::I64 => Ok((&PRINTF_LD_SPEC, value)),
+        HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?, None)),
+        HirType::I8 | HirType::I16 | HirType::I32 => {
+            Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?, None))
+        }
+        HirType::I64 => Ok((&PRINTF_LD_SPEC, value, None)),
         // The narrow unsigned widths **zero**-extend, and to `i64` rather than
         // `i32`: `u32(4000000000)` is not an `i32` at all, and sign-extending
         // it would print a negative number. Every value of `u8`/`u16`/`u32`
         // is an `i64`, so `%ld` renders each of them exactly.
-        HirType::U8 | HirType::U16 | HirType::U32 => Ok((&PRINTF_LD_SPEC, zext_to_i64(cg, value)?)),
-        HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?)),
-        HirType::F64 => Ok((&PRINTF_F_SPEC, value)),
+        HirType::U8 | HirType::U16 | HirType::U32 => {
+            Ok((&PRINTF_LD_SPEC, zext_to_i64(cg, value)?, None))
+        }
+        HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?, None)),
+        HirType::F64 => Ok((&PRINTF_F_SPEC, value, None)),
         // Char is i32 in HIR (types.rs maps Char → i32).
-        HirType::Char => Ok((&PRINTF_CHAR_SPEC, value)),
+        HirType::Char => Ok((&PRINTF_CHAR_SPEC, value, None)),
         // String is an opaque pointer to a C string in HIR.
-        HirType::String => Ok((&PRINTF_S_SPEC, value)),
-        // Class instances / borrows / nullable: ptrtoint so the typed
-        // wrapper receives an i64, avoiding variadic-boundary UB.
+        HirType::String => Ok((&PRINTF_S_SPEC, value, None)),
+        // Class instances / borrows: ptrtoint so the typed wrapper receives an
+        // i64, avoiding variadic-boundary UB.
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
-        | HirType::Borrow(_)
-        | HirType::Nullable(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?)),
+        | HirType::Borrow(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?, None)),
+        // `T | null` prints its value, or `null`.
+        //
+        // Both halves reduce to the same two questions — *is it absent*, and
+        // *how does the inner type print* — so both recurse on `inner` for the
+        // second. What differs is only how the value is reached:
+        //
+        // - a nullable over a **value** primitive is a tagged `{ i1, T }`
+        //   pair, so the payload is extracted and the tag answers the first
+        //   question;
+        // - a nullable over a **pointer** is the pointer itself, with `null`
+        //   as its own sentinel, so the value is already the inner's
+        //   representation and the question is a null compare.
+        //
+        // Treating both as a pointer is what made `println(xs.get(0))` on an
+        // `ArrayList<i32>` an internal error, and printed a `string | null` as
+        // its address. `is_tagged_nullable_inner` is the single decider of
+        // which shape a nullable has.
+        HirType::Nullable(inner) => {
+            let (absent, payload) = if inner.is_tagged_nullable_inner() {
+                let present = crate::hir_codegen::nullable::present_flag(cg, value)?
+                    .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
+                let payload = crate::hir_codegen::nullable::extract_value(cg, value)?;
+                (cg.ir().not(present, labels::LL_PRINT_IS_NULL)?, payload)
+            } else {
+                // Compared as an integer rather than against a null pointer:
+                // the guarded builder's compare takes integers, and the
+                // address is the whole of the question either way.
+                let as_int = ptr_to_i64(cg, value)?;
+                let int_v = expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
+                let zero = int_v.get_type().const_zero();
+                let is_null =
+                    cg.ir()
+                        .int_compare(IntPredicate::EQ, int_v, zero, labels::LL_PRINT_IS_NULL)?;
+                (is_null, value)
+            };
+            let (spec, coerced, _) = coerce_print_arg(cg, payload, inner)?;
+            // An absent value's payload was never written, so it is passed as
+            // a zero rather than as whatever the slot held. The `null` format
+            // ignores it either way; what this avoids is undef crossing a call
+            // boundary.
+            let zero = zero_like(cg, coerced);
+            let arg = cg
+                .ir()
+                .select(absent, zero, coerced, labels::LL_PRINT_NULL_VALUE)?;
+            Ok((spec, arg, Some(absent)))
+        }
         // Every remaining variant is enumerated so a new `HirType`
         // breaks this match (CONV-003) and forces a deliberate
         // print-spec decision instead of silently falling into
@@ -152,7 +240,7 @@ fn coerce_print_arg<'ctx, 'hir>(
         // Same 64 bits as the `i64` arm, a different runtime entry point: the
         // spec decides which `Display` renders them, and `%ld` would print
         // every value above `i64::MAX` as a negative number.
-        HirType::U64 => Ok((&PRINTF_LU_SPEC, value)),
+        HirType::U64 => Ok((&PRINTF_LU_SPEC, value, None)),
         HirType::Unit
         | HirType::ArenaRef(..)
         | HirType::Ptr(_)

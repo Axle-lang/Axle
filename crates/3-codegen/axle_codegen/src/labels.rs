@@ -342,6 +342,13 @@ pub const LL_LOGIC_PHI: &str = "logic.phi";
 
 // ── I/O ──────────────────────────────────────────────────────────────────────
 pub const LL_PRINT_SEXT: &str = "print.sext";
+/// The format string a nullable argument selects: its type's, or `null`.
+pub const LL_PRINT_NULL_FMT: &str = "print.null.fmt";
+/// The payload a nullable argument passes — zeroed when absent, so no undef
+/// crosses the call boundary.
+pub const LL_PRINT_NULL_VALUE: &str = "print.null.value";
+/// The `i1` that is true when a nullable print argument holds no value.
+pub const LL_PRINT_IS_NULL: &str = "print.is.null";
 pub const LL_PRINT_ZEXT: &str = "print.zext";
 pub const LL_PRINT_FPEXT: &str = "print.fpext";
 pub const LL_PTR_INT: &str = "ptr.int";
