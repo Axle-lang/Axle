@@ -102,8 +102,8 @@ pub use expr::{
 };
 pub use facts::{
     ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
-    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, PointerNullability, ProvenRange,
-    RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
+    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, Finalization, PointerNullability,
+    ProvenRange, RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,

@@ -6,8 +6,8 @@
 //! Kept apart from either pass so the two read the same facts and cannot
 //! drift.
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
-use std::collections::HashSet;
+use axle_hir::{Finalization, HirProgram, HirType, HirTypeDef, TypeId};
+use std::collections::{HashMap, HashSet};
 
 /// A `HeapOwned<class>` field's class id (`None` for a POD / buffer /
 /// shared / borrow field). Mirrors `arena::frame_util::is_heap_owned_object`.
@@ -43,4 +43,38 @@ pub(super) fn owned_heap_field_indices(types: &[(TypeId, HirTypeDef)], class: Ty
 /// child (its own owned children would need their dtor to run).
 pub(super) fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
     program.destructor_classes()
+}
+
+/// What tearing each class down *does*, for the tier decisions that ask.
+///
+/// # Why a map and not [`collect_destructor_classes`]
+///
+/// The set answers one bit — "is there a destructor" — and a tier decision
+/// needs three answers, because two of them are not the same refusal. A
+/// user-written `drop()` may close a handle, so a bulk reclaim must not take
+/// its storage. A **synthesised** field-release destructor runs no user code:
+/// what it owes is the deallocation of what its fields point at, which is a
+/// question about *those fields' tiers*, not about this class.
+///
+/// # What an absent entry means
+///
+/// [`Finalization::UserEffecting`], the same direction
+/// [`ClassFacts`](axle_hir::ClassFacts) takes for every fact it carries. A type
+/// with no facts slot — an `exception` is a distinct circuit and has none —
+/// therefore forfeits the cheap tier rather than having an effect skipped when
+/// its chunk is recycled. Built once per pass, like the set it sits beside, so
+/// the per-allocation lookup stays O(1).
+pub(super) fn collect_finalization(program: &HirProgram) -> HashMap<TypeId, Finalization> {
+    program
+        .types
+        .iter()
+        .filter_map(|(tid, def)| Some((*tid, def.class_facts()?.finalization)))
+        .collect()
+}
+
+/// The verdict for `class`, conservative when nothing recorded one.
+pub(super) fn finalization_of(map: &HashMap<TypeId, Finalization>, class: TypeId) -> Finalization {
+    map.get(&class)
+        .copied()
+        .unwrap_or(Finalization::UserEffecting)
 }

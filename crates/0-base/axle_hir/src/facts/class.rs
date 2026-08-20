@@ -191,8 +191,94 @@ impl DtorOrigin {
     }
 
     /// Whether the owned-graph stack promotion may drop this destructor call.
+    ///
+    /// Answers about **this class's own** destructor and nothing else. A
+    /// subclass whose own destructor is synthesised may still reach a
+    /// user-written `drop()` through its base chain, and this returns `true`
+    /// for it — which is correct for the promotion (it elides a container's
+    /// call only when it has reclaimed every child, and the chain tail is a
+    /// separate call) and **wrong** for any reader asking "does tearing this
+    /// down run user code". That reader wants [`Finalization`].
     pub fn is_elidable(self) -> bool {
         matches!(self, DtorOrigin::None | DtorOrigin::Synthesised(_))
+    }
+}
+
+/// What tearing an instance down actually *does* — **chain included**.
+///
+/// # Why this is not [`DtorOrigin`]
+///
+/// `DtorOrigin` is about one function: who wrote this class's destructor. This
+/// is about one teardown: what running it, and everything it chains to, costs.
+/// The two answer differently for exactly the shape inheritance produces —
+/// `class B : A` where `B` owns a field and `A` wrote a `drop()`. `B`'s own
+/// destructor is synthesised, so `DtorOrigin::Synthesised`; but its tail
+/// invokes `A::__dtor`, so the teardown runs user code and [`Self::Trivial`] /
+/// [`Self::FieldRelease`] would both be lies about it.
+///
+/// # Which way each answer is wrong
+///
+/// The reader is a tier decision — an allocator that reclaims in bulk cannot
+/// run per-object code, so it needs to know whether there *is* any. Reporting
+/// [`Self::UserEffecting`] for a teardown that is in fact inert costs a tier: a
+/// class that could have lived in an arena lives on the heap. Reporting
+/// [`Self::FieldRelease`] for a teardown that closes a socket **skips the
+/// close**, silently, at the moment the chunk is recycled.
+///
+/// # Where the conservatism lives, and why not in the default
+///
+/// The default is [`Self::Trivial`], mirroring [`DtorOrigin::None`] — the two
+/// are derived from each other in the same pass, and a default that disagreed
+/// with its own source would be a third answer nobody wrote. It is also nearly
+/// unobservable: the stamp walks **every** facts-carrying class, so a class
+/// that reaches a tier decision has had its verdict computed, not defaulted.
+///
+/// The conservatism sits one level out, on the **lookup**: a type with no facts
+/// slot at all — an `exception` is a separate circuit and has none — has no
+/// entry to read, and the reader answers [`Self::UserEffecting`] for it. That
+/// is the silence worth being afraid of, and it is a different silence from
+/// "this class was classified and the answer is nothing to run".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Finalization {
+    /// No destructor anywhere in the chain. Nothing runs at teardown.
+    #[default]
+    Trivial,
+    /// Every destructor in the chain is compiler-synthesised: each releases
+    /// its own class's owned fields and does nothing else, so the teardown has
+    /// no effect a caller can observe beyond the deallocations it performs.
+    FieldRelease,
+    /// A user-written `drop()` is reachable through the chain. Its body is
+    /// arbitrary — it may close a handle, unlock a mutex, or write to a log —
+    /// so the teardown has to run, wherever the instance lives.
+    UserEffecting,
+}
+
+impl Finalization {
+    /// Whether tearing an instance down runs code a caller could observe.
+    ///
+    /// The question a bulk-reclaiming tier asks. `false` does **not** mean
+    /// "nothing to do": a [`Self::FieldRelease`] teardown still owes the
+    /// deallocation of whatever its fields point at, which is a separate
+    /// question answered per field.
+    pub fn runs_user_code(self) -> bool {
+        matches!(self, Finalization::UserEffecting)
+    }
+
+    /// The weaker of two verdicts — the one that promises less.
+    ///
+    /// Used to fold a base chain: a class is only as inert as the least inert
+    /// destructor it reaches, so `join` is what makes the chain walk a fold
+    /// rather than a special case at each level.
+    pub fn join(self, other: Finalization) -> Finalization {
+        match (self, other) {
+            (Finalization::UserEffecting, _) | (_, Finalization::UserEffecting) => {
+                Finalization::UserEffecting
+            }
+            (Finalization::FieldRelease, _) | (_, Finalization::FieldRelease) => {
+                Finalization::FieldRelease
+            }
+            (Finalization::Trivial, Finalization::Trivial) => Finalization::Trivial,
+        }
     }
 }
 

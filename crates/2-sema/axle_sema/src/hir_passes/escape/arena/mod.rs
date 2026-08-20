@@ -52,7 +52,7 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 
-use super::owned_util::collect_destructor_classes;
+use super::owned_util::collect_finalization;
 use escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
@@ -64,7 +64,7 @@ use promote::ArenaPromoter;
 /// that escape their block but not their frame (borrowed ctor args, loop-body
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
-    let classes_with_dtor = collect_destructor_classes(program);
+    let finalization = collect_finalization(program);
     let HirProgram {
         functions,
         lambdas,
@@ -85,8 +85,7 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
             continue;
         }
         let frame = collect_frame_escape(&f.body, facts);
-        ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
-            .visit_block(&mut f.body);
+        ArenaPromoter::new(frame, &finalization, stdlib_handle_classes).visit_block(&mut f.body);
     }
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
@@ -151,8 +150,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -177,8 +175,12 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        // The allocated class has to exist: a `TypeId` with no entry in
+        // `program.types` carries no facts, and a class whose facts nobody
+        // wrote reads as `UserEffecting` — which is the right answer to
+        // "should the arena take a class I know nothing about".
+        push_empty_class(&mut prog, 0, "T");
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -216,8 +218,7 @@ mod tests {
             carried_body: true,
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -262,8 +263,7 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -299,8 +299,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -359,8 +358,7 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -392,6 +390,20 @@ mod tests {
                 facts: Default::default(),
             },
         ));
+    }
+
+    /// Stamp the class facts, then promote — the order the real pipeline runs.
+    ///
+    /// `hir_builder::synth_dtor` writes `ClassFacts::finalization`, and its
+    /// module doc pins it **before** any escape pass for exactly this reason.
+    /// A fixture that skips it hands every class the conservative default
+    /// (`UserEffecting`), the arena refuses the whole program, and the tests
+    /// below would be asserting against a model of sema rather than against
+    /// sema — the failure mode the repo's doctrine names for hand-built HIR.
+    fn promote_like_the_pipeline(prog: &mut HirProgram) {
+        crate::hir_builder::synth_dtor::run(prog);
+        let facts = OwnershipFacts::build(prog);
+        promote_arena_allocations(prog, &facts);
     }
 
     /// Push a constructor for `class` with a single value parameter of the
@@ -474,8 +486,7 @@ mod tests {
                 ..Default::default()
             });
         }
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -516,8 +527,7 @@ mod tests {
         push_empty_class(&mut prog, 0, "Box");
         push_empty_class(&mut prog, 1, "Inner");
         push_ctor(&mut prog, 1, box_ty, OwnershipKind::Borrowed);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -562,8 +572,8 @@ mod tests {
         );
         let body = HirBlock::new(vec![decl], sp());
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        push_empty_class(&mut prog, 0, "T");
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a VariableDecl");
         };
@@ -593,8 +603,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a Return(Some(_))");
         };
@@ -638,8 +647,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a Return(Some(_))");
         };
@@ -673,8 +681,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted an Expression");
         };
@@ -732,8 +739,7 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted an Expression");
         };

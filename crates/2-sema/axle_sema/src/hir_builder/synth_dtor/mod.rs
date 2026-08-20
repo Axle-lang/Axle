@@ -37,14 +37,16 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    CrateId, DtorOrigin, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
+    CrateId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
     StringElemOwnership, TypeId,
 };
 
 pub(crate) mod field_cleanup;
+mod stamp;
 
 use field_cleanup::{field_cleanup_stmt, is_owned_heap_field, owned_field_cleanup, OwnedField};
+use stamp::stamp_dtor_origins;
 
 /// A class that needs a synthesised destructor, with everything the
 /// body builder needs — collected under a shared borrow of the
@@ -264,44 +266,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     stamp_dtor_origins(program);
 }
 
-/// Record on each class definition where its destructor comes from.
-///
-/// Read off the two things this pass has just settled: which functions are
-/// destructors, and which classes it synthesised one for
-/// ([`HirProgram::synth_dtor_classes`]). A class with a destructor outside that
-/// set wrote its own — an arbitrary body the owned-graph promotion must never
-/// elide, which is the whole point of telling the two apart.
-///
-/// A no-op for a type that carries no [`axle_hir::ClassFacts`]: an `exception`
-/// is a distinct circuit whose definition has no facts slot, so its destructor
-/// stays known through the registry alone.
-fn stamp_dtor_origins(program: &mut HirProgram) {
-    let synthesised = program.synth_dtor_classes.clone();
-    let origins: Vec<(TypeId, DtorOrigin)> = program
-        .functions
-        .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some((
-                class,
-                if synthesised.contains(&class) {
-                    DtorOrigin::Synthesised(f.id)
-                } else {
-                    DtorOrigin::UserWritten(f.id)
-                },
-            )),
-            _ => None,
-        })
-        .collect();
-    for (class, origin) in origins {
-        if let Some(facts) = program
-            .types_def_mut(class)
-            .and_then(|d| d.class_facts_mut())
-        {
-            facts.dtor = origin;
-        }
-    }
-}
-
 /// The destructor plan for one type definition, or `None` when it
 /// needs no synthesised destructor: not a class, already declares one,
 /// or has neither own heap fields to release nor an ancestor
@@ -450,7 +414,10 @@ fn base_dtor_chain_stmt(
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArrayElementCleanup, ArraySize, HirField, HirFunctionKind, Visibility};
+    use axle_hir::{
+        ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirField, HirFunctionKind,
+        Visibility,
+    };
 
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
         HirTypeDef::Class {
@@ -814,6 +781,87 @@ mod tests {
         run(&mut p);
         let dtor = dtor_of_class(&p, sub);
         assert_eq!(dtor.body.stmts.len(), 1, "second run appends nothing");
+    }
+
+    /// A subclass whose own destructor is synthesised, but whose base wrote a
+    /// `drop()`, is **`UserEffecting`** — and the reason the fact exists.
+    ///
+    /// `DtorOrigin` reads `Synthesised` for that subclass, truthfully: the
+    /// compiler wrote the function. But its tail invokes the base's
+    /// user-written body, so the teardown runs user code. A tier that reclaims
+    /// in bulk and reads the *origin* would conclude "nothing to run" and skip
+    /// the user's `drop()` at the moment it recycles the chunk. Nothing else in
+    /// this file distinguishes the two, which is why the assertion pairs them:
+    /// origin `Synthesised`, finalization `UserEffecting`, on one class.
+    #[test]
+    fn test_finalization_folds_a_user_drop_up_the_base_chain() {
+        let mut p = HirProgram::new();
+        // `push_type`, not a hand-minted id: the stamp writes through
+        // `types_def_mut`, which resolves only ids this program minted — a
+        // fabricated one leaves every fact at its default and the assertions
+        // below would be reading `Default` rather than a verdict.
+        let base = p.push_type(class_with_fields("Base", vec![("tag", HirType::I64)]));
+        // Flattened layout: the base's field first, then Sub's own — which is
+        // what makes `buf` Sub's and gives it a field-release dtor of its own.
+        let sub = p.push_type(class_with_base(
+            "Sub",
+            base,
+            vec![("tag", HirType::I64), ("buf", dyn_arr(HirType::I32))],
+        ));
+        let plain = p.push_type(class_with_fields("Plain", vec![("n", HirType::I64)]));
+        let owner = p.push_type(class_with_fields(
+            "Owner",
+            vec![("buf", dyn_arr(HirType::I32))],
+        ));
+        // The base's destructor is the user's: outside `synth_dtor_classes`.
+        p.push_function(HirFunction {
+            name: axle_hir::naming::dtor_of("Base"),
+            kind: HirFunctionKind::Destructor {
+                class: base,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter::self_ptr(base, Span::dummy())],
+            return_type: HirType::Unit,
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        run(&mut p);
+
+        let facts_of = |p: &HirProgram, want: TypeId| {
+            p.type_def(want)
+                .class_facts()
+                .map(|f| (f.dtor, f.finalization))
+                .expect("the class carries facts")
+        };
+
+        let (sub_origin, sub_final) = facts_of(&p, sub);
+        assert!(
+            matches!(sub_origin, DtorOrigin::Synthesised(_)),
+            "the compiler wrote Sub's own destructor: {sub_origin:?}"
+        );
+        assert_eq!(
+            sub_final,
+            Finalization::UserEffecting,
+            "Sub's teardown chains into Base's user `drop()`, so it runs user \
+             code — reading the origin alone would call this inert and a bulk \
+             reclaim would skip the drop"
+        );
+        assert!(sub_final.runs_user_code());
+
+        // The other two verdicts, so a stamp that answered `UserEffecting`
+        // everywhere would fail here rather than pass the assertion above.
+        assert_eq!(facts_of(&p, base).1, Finalization::UserEffecting);
+        assert_eq!(
+            facts_of(&p, plain).1,
+            Finalization::Trivial,
+            "a class with no destructor anywhere runs nothing"
+        );
+        assert_eq!(
+            facts_of(&p, owner).1,
+            Finalization::FieldRelease,
+            "a synthesised field-release dtor with no user code in its chain"
+        );
     }
 
     /// The stamped origin must agree with `synth_dtor_classes` for every class

@@ -28,7 +28,7 @@
 //! — so reading them requires remembering which. The enums below say the answer
 //! out loud, and their `Default` is that same silence made explicit.
 
-use crate::facts::{ClassOrigin, DtorOrigin, RttiLayout, ZeroInitPolicy};
+use crate::facts::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
 use crate::ids::{FunctionId, TypeId};
 
 /// The sema-decided facts a class definition carries.
@@ -72,6 +72,21 @@ pub struct ClassFacts {
     /// destructor for has none to run.
     pub dtor: DtorOrigin,
 
+    /// What tearing an instance down *does*, base chain included — see
+    /// [`Finalization`]. The question a bulk-reclaiming tier asks, and a
+    /// different one from [`Self::dtor`]: that field is about one function,
+    /// this one about one teardown.
+    ///
+    /// Defaults to [`Finalization::Trivial`], mirroring [`DtorOrigin::None`]
+    /// beside it: the two are written by one pass from one another, and a
+    /// default that disagreed with its own source would be a third answer
+    /// nobody wrote. Unlike the fields above, this default is not where the
+    /// conservatism lives — the stamp reaches every facts-carrying class, so
+    /// the value a tier decision reads is computed rather than defaulted, and
+    /// a type with **no facts slot** is the silence that answers
+    /// [`Finalization::UserEffecting`] at the lookup instead.
+    pub finalization: Finalization,
+
     /// Every class whose `base` chain reaches this one, transitively.
     ///
     /// Empty by default, which is the conservative direction for its reader: an
@@ -107,6 +122,27 @@ mod tests {
         assert_eq!(f.dtor, DtorOrigin::None);
         assert!(f.descendants.is_empty());
         assert_eq!(f.handle_ctor, None);
+    }
+
+    /// The two destructor facts default to the same answer.
+    ///
+    /// One pass writes both, deriving one from the other, so a default that
+    /// disagreed with its own source would be a third verdict nobody wrote:
+    /// `dtor` saying "no destructor" while `finalization` said "runs user
+    /// code". The conservatism for this pair is not here — it is on the
+    /// *lookup*, for a type carrying no facts at all — and pinning the
+    /// agreement is what keeps that split deliberate rather than accidental.
+    #[test]
+    fn test_the_two_destructor_facts_default_to_the_same_answer() {
+        let f = ClassFacts::default();
+        assert_eq!(f.dtor, DtorOrigin::None);
+        assert_eq!(f.finalization, Finalization::Trivial);
+        assert!(
+            !f.finalization.runs_user_code(),
+            "a default that ran user code would contradict `DtorOrigin::None` \
+             beside it"
+        );
+        assert!(f.dtor.is_elidable());
     }
 
     #[test]

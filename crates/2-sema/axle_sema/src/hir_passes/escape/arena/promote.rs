@@ -3,25 +3,28 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirNodeId, TypeId,
+    ArenaId, Finalization, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirNodeId,
+    TypeId,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use super::super::owned_util::finalization_of;
 
 pub(super) struct ArenaPromoter<'h> {
     frame_escaped: HashSet<HirNodeId>,
-    classes_with_dtor: &'h HashSet<TypeId>,
+    finalization: &'h HashMap<TypeId, Finalization>,
     stdlib_handle_classes: &'h HashSet<TypeId>,
 }
 
 impl<'h> ArenaPromoter<'h> {
     pub(super) fn new(
         frame_escaped: HashSet<HirNodeId>,
-        classes_with_dtor: &'h HashSet<TypeId>,
+        finalization: &'h HashMap<TypeId, Finalization>,
         stdlib_handle_classes: &'h HashSet<TypeId>,
     ) -> Self {
         Self {
             frame_escaped,
-            classes_with_dtor,
+            finalization,
             stdlib_handle_classes,
         }
     }
@@ -42,14 +45,31 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
         //   1. It frame-escapes — caller may read after the reset.
         //   2. Stdlib handle class — value is an i64 registry handle,
         //      not a real struct.
-        //   3. Class has a user destructor — arena reset would skip it.
+        //   3. Tearing it down does something the reset would skip.
         if self.frame_escaped.contains(&expr.id) {
             return;
         }
         if self.stdlib_handle_classes.contains(&ty) {
             return;
         }
-        if self.classes_with_dtor.contains(&ty) {
+        // The third reason, asked as the three-valued fact rather than as
+        // "does a destructor exist". The two refusals it separates are not the
+        // same refusal, and only one of them is a property of this class:
+        //
+        // - `UserEffecting` — the teardown runs a `drop()` the user wrote. A
+        //   bulk reclaim cannot run it, so the object stays on the heap. That
+        //   is about the class, and no tier changes it.
+        // - `FieldRelease` — the teardown runs no user code. What it owes is
+        //   the deallocation of what its fields point at, and that is a
+        //   question about **those fields' tiers**, not about this class. The
+        //   release shape is chosen from a field's type, which names
+        //   `libc::free` for an owned field wherever it lives, so a field
+        //   co-resident in this arena would be handed to the wrong
+        //   deallocator. The refusal is therefore the release's, borrowed.
+        //
+        // Reading both off one `has_dtor` bit is what made the second look
+        // like a property of the class.
+        if finalization_of(self.finalization, ty) != Finalization::Trivial {
             return;
         }
 
