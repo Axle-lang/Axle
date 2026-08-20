@@ -38,7 +38,6 @@ mod module_target;
 mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;
-mod runtime_attrs;
 
 pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 pub(crate) use emit_fn_ctx::EmitFnCtx;
