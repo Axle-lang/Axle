@@ -20,10 +20,10 @@ lignes pour savoir ce qui reste sur les exceptions.
 [`optimisations.md`](optimisations.md) (le détail par levier de perf, avec le
 prérequis qui bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
-Et une spec de feature, qui n'est ni un ledger ni un catalogue mais le tracé
-complet d'un chantier avant qu'il soit codé :
-[`unsigned-integers.md`](unsigned-integers.md) (`u8`/`u16`/`u32`/`u64` — langage
-+ unification SIMD, découpé en étapes livrables).
+Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
+en survit est ce qui reste ouvert, replié dans le fichier thématique qui le
+concerne — un fait résolu ne reste pas dans le ledger, sinon la seule façon de
+savoir ce qui reste est de tout relire.
 
 ## Comment lire un `§N.M`
 
@@ -42,7 +42,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0.2` | `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes | [`bugs.md`](bugs.md) |
 | `§0.0.3` | Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile | [`bugs.md`](bugs.md) |
 | `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
-| `§0.0.5` | `println` d'un `string \| null` imprime le pointeur | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
@@ -121,6 +120,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§18.4` | Phase F — `/performance` dashboard | [`tooling.md`](tooling.md) |
 | `§18.5` | Phase G — Long-tail | [`tooling.md`](tooling.md) |
 | `§19` | Multi-crate / workspaces — follow-ups | [`features.md`](features.md) |
+| `§20` | Entiers non signés — surface stdlib manquante | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 

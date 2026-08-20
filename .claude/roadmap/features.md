@@ -426,6 +426,26 @@ actual shipped surface. Corrected per-module:*
 - **Modules à venir** (non démarrés) — `std/crypto`, `std/db`.
 - **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
 
+### 20. Entiers non signés — surface stdlib manquante
+
+Le langage est livré (types, opérateurs, casts, E0037/E0038, lanes SIMD,
+génériques). Ce qui manque est de la stdlib et de la perf :
+
+- **`parseU32` / `parseU64`** — n'existent pas.
+- **Formatage large** — radix, padding, `toString` avec base. Seul le décimal
+  est livré (`axle_printf_lu`).
+- **Constantes nommées** — pas de `u32::MAX`. Ça s'écrit `4294967295`, ou
+  `~(0 as u32)`.
+- **`nuw`** — `IntWrapFlags::NUW` est sans consommateur. Le brancher demande
+  une variante `NarrowingFit::UnsignedValue` et la preuve qui va avec.
+- **`relational::width_stamp`** — projette vers `NarrowingFit::SignedValue`, et
+  sur une source non signée codegen ignore donc le stamp. Un `nsw` perdu sur un
+  aller-retour `zext (trunc x)` : gain de perf, pas correction.
+- **Divergence de validation des voies SIMD** — `parse_simd_sugar` valide
+  `lanes ∈ {2,4,8,16,32,64}` là où `parse_simd_vec_name` valide
+  `total_bits ∈ {64,128,256,512}`, donc `i8x2` passe l'une et pas l'autre.
+  Antérieur aux `uN`.
+
 ### 19. Multi-crate / workspaces — follow-ups
 
 Open follow-ups (none blocking):
