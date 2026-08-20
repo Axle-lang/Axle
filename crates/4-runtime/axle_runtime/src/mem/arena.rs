@@ -205,7 +205,22 @@ struct ArenaState {
     freelist: Vec<ArenaChunk>,
     /// "Big" allocations (size > CHUNK_SIZE) tracked for arena_reset.
     big_allocs: Vec<(*mut u8, Layout)>,
+    /// Objects in this arena whose teardown has to run before their bytes are
+    /// recycled, oldest first — see [`axle_arena_push_finalizer`].
+    ///
+    /// Empty for the case the arena exists for. A bump allocator's whole claim
+    /// is that reclaiming costs O(chunks) and not O(objects), so this list must
+    /// never be the price of allocating: it is pushed **only** for a class
+    /// whose destructor does something, and a program of plain data leaves it
+    /// at zero length and pays one comparison at the rewind.
+    finalizers: Vec<(*mut u8, ArenaFinalizer)>,
 }
+
+/// A destructor the arena will invoke on one object before recycling its
+/// storage: `extern "C" fn(*mut u8)`, the same shape every other
+/// codegen→runtime function-pointer crossing uses (the resume fn, the spawn
+/// thunk, [`crate::coro::types::ResultDrop`]'s class destructors).
+pub type ArenaFinalizer = extern "C" fn(*mut u8);
 
 thread_local! {
     /// Per-thread arena bookkeeping. `UnsafeCell` rather than
@@ -215,6 +230,7 @@ thread_local! {
         chunks: Vec::new(),
         freelist: Vec::new(),
         big_allocs: Vec::new(),
+        finalizers: Vec::new(),
     }) };
 }
 
@@ -672,6 +688,103 @@ pub extern "C" fn axle_arena_mark(cursor: i64) -> u64 {
     }
 }
 
+/// Register `dtor` to run on `ptr` before the arena recycles the chunk it
+/// lives in.
+///
+/// # Why an arena has a finalizer list at all
+///
+/// A rewind is a bulk free: chunks go back to the freelist as raw bytes, and
+/// the runtime has no record of what lived in them. That is the arena's whole
+/// performance claim, and it is why a class whose teardown *does* something
+/// could not be arena-resident — the reset would skip it.
+///
+/// The claim survives because this list is not a record of what lived in the
+/// chunks. It is a record of the objects that asked, and only a class whose
+/// [`Finalization`](axle_hir::Finalization) is not `Trivial` asks. A program of
+/// plain data pushes nothing and the rewind stays O(chunks); a program with ten
+/// resource-owning objects pays for ten.
+///
+/// # Ordering
+///
+/// LIFO at the rewind, matching every other teardown order the language holds:
+/// `defer` flushes last-registered-first, and a class releases its fields in
+/// reverse declaration order. An object constructed after another may hold a
+/// reference to it, so the later one has to be torn down first.
+#[no_mangle]
+pub extern "C" fn axle_arena_push_finalizer(ptr: *mut u8, dtor: ArenaFinalizer) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: top-level entry, no reentrancy — the push touches only the Vec.
+    unsafe { with_state(|state| state.finalizers.push((ptr, dtor))) }
+}
+
+/// How many finalizers this thread's arena currently holds.
+///
+/// The watermark an arena frame captures at its mark and hands back to
+/// [`axle_arena_reset_to_mark`], so the rewind runs exactly the finalizers
+/// registered inside that frame and none of its caller's. Read by codegen's
+/// inlined mark, which cannot reach the thread-local table itself.
+#[no_mangle]
+pub extern "C" fn axle_arena_finalizers_len() -> i64 {
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe { with_state(|state| state.finalizers.len() as i64) }
+}
+
+/// Run every finalizer registered after `watermark`, most recent first.
+///
+/// # Why this is its own entry point and not part of the rewind
+///
+/// The rewind's `mark` is a saturated `u64` — 16 bits of chunk count, 16 of big
+/// count, 32 of cursor — with no room for a fourth field, and widening its
+/// signature would make every arena frame in the program pay for a list almost
+/// none of them use. Instead the emission is **gated**: codegen emits this call
+/// only in a scope that actually allocated a finalizing object, so a program of
+/// plain data does not pay a comparison, let alone a call.
+///
+/// # Ordering, and why before the rewind
+///
+/// Called **before** the rewind, because the objects live in the chunks the
+/// rewind is about to recycle: running them afterwards would hand each
+/// destructor storage already back on the freelist.
+///
+/// The list is drained into a local vector before any destructor runs, and the
+/// run happens **outside** the state borrow. A destructor is user code and may
+/// allocate — a `drop()` that formats a message bumps this very arena — so
+/// holding the single-mutator TLS borrow across the call is exactly the
+/// reentrancy the debug guard exists to catch. Draining first also makes the
+/// walk idempotent: an entry that has run is gone, so a second call with the
+/// same watermark (an unwind edge crossing a normal exit) runs nothing twice.
+///
+/// # Safety
+///
+/// `watermark` must come from an [`axle_arena_finalizers_len`] call on this
+/// thread, taken at the mark this rewind pairs with. A larger value runs
+/// nothing; a smaller one runs a caller's finalizers early, on objects it still
+/// holds.
+#[no_mangle]
+pub extern "C" fn axle_arena_run_finalizers_to(watermark: i64) {
+    run_finalizers_above(watermark.max(0) as usize);
+}
+
+/// See [`axle_arena_run_finalizers_to`].
+fn run_finalizers_above(watermark: usize) {
+    // SAFETY: top-level entry, no reentrancy — the split touches only the Vec.
+    let pending = unsafe {
+        with_state(|state| {
+            let at = watermark.min(state.finalizers.len());
+            state.finalizers.split_off(at)
+        })
+    };
+    for (ptr, dtor) in pending.into_iter().rev() {
+        // `dtor` is a safe `extern "C" fn` value resolved by codegen for the
+        // class of the object at `ptr`; calling it needs no `unsafe` of its
+        // own, and `ptr` was non-null when registered and lives in a chunk this
+        // rewind has not yet popped.
+        dtor(ptr);
+    }
+}
+
 /// Rewind the arena back to a snapshot taken by [`axle_arena_mark`].
 /// Releases every chunk and big allocation pushed since the mark ;
 /// the bump cursor is restored to the marked value so allocations
@@ -828,6 +941,10 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
 /// allocation.
 #[no_mangle]
 pub extern "C" fn axle_arena_free_all() {
+    // Every registered teardown runs first, and for the same reason a rewind
+    // runs its own: the objects live in the chunks about to be released. This
+    // is thread shutdown, so the watermark is zero — nothing outlives it.
+    run_finalizers_above(0);
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
         with_state(|state| {
@@ -1462,6 +1579,114 @@ mod tests {
                 1,
                 "the mark after the rewind packs the restored chunk count"
             );
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    // ── Finalizers ────────────────────────────────────────────────────────
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::thread;
+
+    /// Order of the destructor calls this thread observed, as the low byte of
+    /// each object pointer — enough to tell three registrations apart.
+    static FINAL_ORDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    static FINAL_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn record(ptr: *mut u8) {
+        FINAL_RUNS.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: the test registers pointers into a live boxed byte, and the
+        // finalizer runs before any chunk is recycled.
+        FINAL_ORDER.lock().unwrap().push(unsafe { *ptr });
+    }
+
+    fn reset_recording() {
+        FINAL_RUNS.store(0, Ordering::SeqCst);
+        FINAL_ORDER.lock().unwrap().clear();
+    }
+
+    /// Registered teardowns run **LIFO**, and only those above the watermark.
+    ///
+    /// The watermark is the whole nesting contract restated for finalizers: an
+    /// inner frame must run what it registered and nothing its caller did, or a
+    /// caller's object is torn down while the caller still holds it.
+    #[test]
+    fn test_finalizers_run_lifo_and_stop_at_the_watermark() {
+        thread::spawn(|| {
+            reset_recording();
+            let mut outer = Box::new(1u8);
+            let mut a = Box::new(2u8);
+            let mut b = Box::new(3u8);
+
+            // The caller's object, registered before the inner frame's mark.
+            axle_arena_push_finalizer(outer.as_mut() as *mut u8, record);
+            let watermark = axle_arena_finalizers_len();
+            assert_eq!(watermark, 1, "the caller's registration is below the mark");
+
+            axle_arena_push_finalizer(a.as_mut() as *mut u8, record);
+            axle_arena_push_finalizer(b.as_mut() as *mut u8, record);
+
+            axle_arena_run_finalizers_to(watermark);
+            assert_eq!(
+                *FINAL_ORDER.lock().unwrap(),
+                vec![3u8, 2u8],
+                "LIFO, and the caller's object is untouched — a later object may                  reference an earlier one, so it is torn down first"
+            );
+
+            // Idempotent: the entries are drained, so a second exit edge over
+            // the same watermark runs nothing twice.
+            axle_arena_run_finalizers_to(watermark);
+            assert_eq!(FINAL_RUNS.load(Ordering::SeqCst), 2, "no entry ran twice");
+
+            // Thread shutdown takes the rest.
+            axle_arena_free_all();
+            assert_eq!(
+                *FINAL_ORDER.lock().unwrap(),
+                vec![3u8, 2u8, 1u8],
+                "free_all runs what the frames left, still LIFO"
+            );
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// A destructor may allocate in the very arena being rewound.
+    ///
+    /// User code runs here — a `drop()` that formats a message bumps this
+    /// arena — so the list is drained and the calls happen outside the
+    /// single-mutator TLS borrow. Held across the call, the debug reentrance
+    /// guard fires; in release it would be an aliased `&mut ArenaState`.
+    #[test]
+    fn test_a_finalizer_may_allocate_in_the_arena_it_is_rewinding() {
+        static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn allocates(_ptr: *mut u8) {
+            let p = axle_arena_allocate(32);
+            assert!(!p.is_null(), "the arena served the destructor's request");
+            ALLOCATED.fetch_add(1, Ordering::SeqCst);
+        }
+        thread::spawn(|| {
+            ALLOCATED.store(0, Ordering::SeqCst);
+            let mut obj = Box::new(7u8);
+            axle_arena_push_finalizer(obj.as_mut() as *mut u8, allocates);
+            axle_arena_run_finalizers_to(0);
+            assert_eq!(ALLOCATED.load(Ordering::SeqCst), 1);
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// A null object registers nothing — the null-safety every other release
+    /// primitive in the runtime carries, so a zero-initialised slot that was
+    /// never assigned costs a no-op rather than a call through null.
+    #[test]
+    fn test_pushing_a_null_finalizer_target_is_a_no_op() {
+        thread::spawn(|| {
+            let before = axle_arena_finalizers_len();
+            axle_arena_push_finalizer(ptr::null_mut(), record);
+            assert_eq!(axle_arena_finalizers_len(), before);
             axle_arena_free_all();
         })
         .join()
