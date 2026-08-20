@@ -1,87 +1,36 @@
-//! Substitution mechanics for the trivial-inliner. Given a callee
-//! body and a positional argument list, clone the body with each
-//! `Param(idx)` swapped for `args[idx]`, then re-allocate every
-//! `HirNodeId` in the substituted subtree so the program-wide
-//! "every node id is unique" invariant survives inlining.
+//! Substitution for the trivial inliner — the map, and nothing else.
+//!
+//! The walk, the refusal to descend into a grafted argument and the fresh-id
+//! discipline are [`axle_hir::splice_expr`], and the map is the shared
+//! [`axle_hir::PositionalArgs`] — a positional parameter reads its argument,
+//! which is what this inliner and the factory inliner both mean. What is left
+//! here is the arity contract the gate upstream must honour.
 
-use axle_hir::{HirExpr, HirExprKind, NodeIdAllocator, ParamId};
+use axle_hir::{splice_expr, HirExpr, NodeIdAllocator, PositionalArgs};
 
-/// Clone `body` while replacing every `Param(idx)` with a clone of
-/// `args[idx]`, then re-allocate every `HirNodeId` in the resulting
-/// subtree from `next_node_id`. Two passes:
+/// Clone `body` with every `Param(idx)` replaced by a clone of `args[idx]`,
+/// then re-stamp every `HirNodeId` in the result from `ids` — body-original
+/// and argument-substituted nodes alike, so the program-wide uniqueness
+/// invariant survives inlining.
 ///
-/// 1. [`rewrite_params_in_place`] swaps `Param(idx)` nodes for
-///    cloned arg subtrees. Arg subtrees keep their original ids
-///    here — they get fresh ones in the second pass.
-/// 2. [`renumber_in_place`] walks the substituted tree and replaces
-///    every node id, drawing from `next_node_id`. Both
-///    body-original nodes and arg-substituted nodes get unique ids
-///    so the program-wide uniqueness invariant holds.
-///
-/// The body's HIR shape is small (single arith tree) so the
-/// recursive walk has bounded depth.
+/// `try_inline_call` has already refused an under-supplied call, so every
+/// `Param` a body references is covered; a leaf with no matching argument is
+/// therefore left as it is rather than reading a neighbour.
 pub(super) fn substitute_params(
     body: &HirExpr,
     args: &[HirExpr],
     ids: &mut NodeIdAllocator,
 ) -> HirExpr {
-    let mut out = body.clone();
-    rewrite_params_in_place(&mut out, args);
-    renumber_in_place(&mut out, ids);
-    out
-}
-
-fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
-    if let HirExprKind::Param(id) = expr.kind {
-        if let Some(arg) = arg_for_param(id, args) {
-            *expr = arg.clone();
-            return;
-        }
-    }
-    // The trivial-leaf whitelist + its child shape lives on
-    // `HirExpr::trivial_leaf_children_mut`. `try_inline_call` rejected
-    // expressions outside the whitelist via `is_pure_arith_leaf` and
-    // refused under-supplied calls (so every referenced `Param` is
-    // covered), so a `None` here only means a leaf with no children —
-    // nothing to descend into.
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            rewrite_params_in_place(child, args);
-        }
-    }
-}
-
-/// Replace every `HirNodeId` in `expr` (and recursively, every
-/// trivial-leaf descendant) with a fresh id drawn from
-/// `next_node_id`. The whitelist + recursion shape is centralised
-/// on [`HirExpr::trivial_leaf_children_mut`] — a new variant joining
-/// the whitelist updates a single match arm there, not three
-/// scattered visitors.
-fn renumber_in_place(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
-    expr.id = ids.fresh();
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            renumber_in_place(child, ids);
-        }
-    }
-}
-
-/// Find the call argument matching a callee `Param(id)`. Sema
-/// numbers params sequentially starting at 0, mirroring positional
-/// args, so the lookup is `args[id.0]`. `try_inline_call` has already
-/// refused any call whose `args.len()` is below the callee arity, so a
-/// referenced `Param` is always covered; the `Option` exists only to
-/// keep this lookup total — a `None` cannot reach a substituted tree
-/// that gets hoisted into the caller.
-fn arg_for_param(id: ParamId, args: &[HirExpr]) -> Option<&HirExpr> {
-    args.get(id.0 as usize)
+    // Sema numbers parameters sequentially from 0, mirroring positional
+    // arguments — which is exactly what `PositionalArgs` maps.
+    splice_expr(body, &mut PositionalArgs::new(args), ids)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirProgram, HirType};
+    use axle_hir::{ArithOp, HirArithBinary, HirExprKind, HirNodeId, HirProgram, HirType, ParamId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

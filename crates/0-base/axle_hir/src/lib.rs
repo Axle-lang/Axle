@@ -84,7 +84,8 @@ pub use tables::{builtin_properties, builtins, primitive_methods};
 // === Re-exports: new HIR ===
 pub use build::{
     refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
-    refresh_subtree_ids_mapped, HirTypeIdRewrite, NodeBuilder, NodeIdRemap,
+    refresh_subtree_ids_mapped, splice_expr, splice_stmts, HirTypeIdRewrite, LeafAction,
+    NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,

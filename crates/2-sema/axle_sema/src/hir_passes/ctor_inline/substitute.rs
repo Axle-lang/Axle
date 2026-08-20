@@ -1,15 +1,13 @@
-//! Constructor-body substitution for [`super`]. Given a cloned ctor
-//! body and an allocation site's arguments, rewrite each statement so
-//! `self` addresses the container local and each value parameter reads
-//! its matching argument, then re-stamp fresh node ids.
+//! Constructor-body substitution for [`super`] — the map, and nothing else.
 //!
-//! The whole-HIR mechanism (fresh-id re-stamping) is the shared
-//! [`axle_hir::refresh_stmt_ids`] utility — this module owns only the
-//! Axle-specific mapping (`self` / `Param` → local / argument).
+//! The walk, the refusal to descend into a grafted argument and the fresh-id
+//! discipline are [`axle_hir::splice_stmts`]; what belongs here is the one
+//! thing that makes this inliner different from the others: which leaf of a
+//! constructor body addresses what at the allocation site.
 
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    refresh_stmt_ids, HirExpr, HirExprKind, HirStmt, LocalId, NodeIdAllocator, ParamId,
+    splice_stmts, HirExpr, HirExprKind, HirStmt, LeafAction, LocalId, NodeIdAllocator, ParamId,
+    SpliceMap,
 };
 
 /// Rewrite `self` → `Local(container)` and each value parameter
@@ -29,34 +27,23 @@ pub(super) fn substitute_ctor_body(
     args: &[HirExpr],
     ids: &mut NodeIdAllocator,
 ) -> Vec<HirStmt> {
-    body.iter()
-        .map(|stmt| {
-            let mut cloned = stmt.clone();
-            let mut subst = CtorSubst {
-                self_param,
-                container,
-                args,
-            };
-            subst.visit_stmt(&mut cloned);
-            // Fresh ids for the whole spliced statement — including the
-            // cloned argument subtrees, which carried the caller's ids.
-            refresh_stmt_ids(&mut cloned, ids);
-            cloned
-        })
-        .collect()
+    let mut map = CtorSubst {
+        self_param,
+        container,
+        args,
+    };
+    splice_stmts(body, &mut map, ids)
 }
 
-/// The mapping visitor. Overrides only `visit_expr`: it rewrites the two
-/// leaf shapes and stops descending into a substituted argument (whose
-/// `Param` nodes belong to the *caller*, not the ctor).
+/// The mapping. Two leaf shapes, and everything else is left to the walk.
 struct CtorSubst<'a> {
     self_param: ParamId,
     container: LocalId,
     args: &'a [HirExpr],
 }
 
-impl HirVisitMut for CtorSubst<'_> {
-    fn visit_expr(&mut self, e: &mut HirExpr) {
+impl SpliceMap for CtorSubst<'_> {
+    fn map_leaf(&mut self, e: &mut HirExpr) -> LeafAction {
         match &e.kind {
             // `self` — either the explicit receiver expression or a read
             // of the receiver parameter — becomes a read of the container
@@ -64,25 +51,26 @@ impl HirVisitMut for CtorSubst<'_> {
             // which is exactly the container local's type.
             HirExprKind::SelfExpr => {
                 e.kind = HirExprKind::Local(self.container);
-                return;
+                LeafAction::Substituted
             }
             HirExprKind::Param(p) if *p == self.self_param => {
                 e.kind = HirExprKind::Local(self.container);
-                return;
+                LeafAction::Substituted
             }
             // A value parameter reads its matching allocation argument.
             // Param index 0 is `self`; value params start at 1, so `k`
-            // maps to `args[k-1]`. The argument replaces the whole node;
-            // its own ids are re-stamped by the caller's `refresh_stmt_ids`.
+            // maps to `args[k-1]`.
             HirExprKind::Param(p) => {
                 let k = p.0 as usize;
-                if let Some(arg) = k.checked_sub(1).and_then(|i| self.args.get(i)) {
-                    *e = arg.clone();
-                    return;
+                match k.checked_sub(1).and_then(|i| self.args.get(i)) {
+                    Some(arg) => {
+                        *e = arg.clone();
+                        LeafAction::Substituted
+                    }
+                    None => LeafAction::Descend,
                 }
             }
-            _ => {}
+            _ => LeafAction::Descend,
         }
-        walk_hir_expr_mut(self, e);
     }
 }
