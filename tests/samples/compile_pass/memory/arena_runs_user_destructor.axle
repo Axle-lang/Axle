@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// An arena-resident class with a user `drop()` has its teardown run — in LIFO
+// order, once per object, before the chunks are recycled.
+//
+// # What this locks
+//
+// A rewind reclaims chunks as raw bytes with no record of what lived in them,
+// so for as long as that was the only story a class with a destructor could not
+// be arena-resident at all: the `drop()` would be skipped. The runtime keeps a
+// list of the objects that *asked* (`axle_arena_push_finalizer`), and every
+// scope that rewinds runs what it registered first. Only a class whose teardown
+// does something ever registers, so plain data still rewinds in O(chunks).
+//
+// # Why the loop is shaped like this
+//
+// `prev` is published to an outer-scope local the next iteration reads back.
+// That cross-iteration alias is what stops the escape pass from stack-promoting
+// each `new Tracker(...)`, so the arena pass — proving it never leaves the
+// frame — routes it to the bump tier. Simplify the loop and the objects go to
+// the stack, and this sample stops testing the arena at all.
+//
+// # The two ways it fails
+//
+// Print nothing between the markers: the teardowns were skipped, which is the
+// silent leak the blanket refusal used to prevent.
+//
+// Print a value twice: a second teardown reached the same object. That is what
+// a scope-exit `StackDtor` registered against a *rebound* local does — it runs
+// over whatever the local holds at exit rather than the storage its declaration
+// allocated, and an arena object already registered its own destructor.
+
+class Tracker {
+    id : i64;
+
+    constructor(v : i64) {
+        self.id = v;
+    }
+
+    drop() {
+        Console::println(self.id);
+    }
+}
+
+fn run(n : i64) : i64 {
+    let prev : Tracker = new Tracker(10);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    while (i <= n) {
+        acc = acc + prev.id;
+        prev = new Tracker(10 + i);
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // -1 and -2 bracket the teardowns, so their position is asserted too: they
+    // run inside `run`, at its rewind, not at process exit.
+    Console::println(-1);
+    let total : i64 = run(3);
+    Console::println(-2);
+    // 10 + 11 + 12 — the value each iteration read back through `prev`.
+    if (total != 33) {
+        return 1;
+    }
+    return 0;
+}

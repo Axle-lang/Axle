@@ -1,8 +1,8 @@
 //! [`Walker`] helper operations shared by the statement dispatcher
 //! ([`super::handle_stmt`]) and the per-binding emitter
 //! ([`super::emit_dec`]): scope-exit dec emission (function exit, loop
-//! exit), loop-body scope tracking, the stack-dtor / array-element
-//! classification hooks, and the return-value temp minter.
+//! exit), loop-body scope tracking, and the return-value temp minter.
+//! Deciding *which* cleanup a binding owes is [`super::classify`].
 //!
 //! These are the cleanup-mechanics of the pass; the block-walk driver
 //! and the owning-type predicates stay in [`super`].
@@ -18,7 +18,7 @@ use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, TypeId,
+    LocalId,
 };
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
@@ -248,43 +248,6 @@ impl Walker<'_> {
             out.push(dec);
         }
     }
-
-    /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
-    /// of a class that owns a user destructor. The cleanup pass
-    /// pairs that binding with a `HirStmtKind::StackDtor` so the
-    /// dtor runs before the frame pops — without this hook the
-    /// dtor would never fire for stack-promoted objects.
-    pub(super) fn stack_alloc_class_with_dtor(
-        &self,
-        decl: &axle_hir::HirVariableDecl,
-    ) -> Option<TypeId> {
-        let init = decl.init.as_ref()?;
-        let HirExprKind::StackAlloc(alloc) = &init.kind else {
-            return None;
-        };
-        if self.destructors.contains(&alloc.ty) {
-            Some(alloc.ty)
-        } else {
-            None
-        }
-    }
-
-    /// Per-slot cleanup for a local `T[]`'s element type, resolved
-    /// against this walker's destructor registry via the shared
-    /// [`axle_hir::ArrayElementCleanup::classify`].
-    ///
-    /// A local `string[]` is [`StringElemOwnership::Borrowed`]: its
-    /// elements may be literals, borrows, or aliased into a collection, so
-    /// a per-slot free would risk a double-free. Only a collection's
-    /// stamped backing field owns its string elements (see `synth_dtor`).
-    pub(super) fn classify_array_element(&self, elem: &HirType) -> axle_hir::ArrayElementCleanup {
-        axle_hir::ArrayElementCleanup::classify(
-            elem,
-            |class| self.destructors.contains(&class),
-            axle_hir::StringElemOwnership::Borrowed,
-        )
-    }
-
     /// Mint a fresh local of type `ty`, registering it for append to the
     /// function's `locals`. Used to hoist a return value before the
     /// scope-exit frees (F3).
@@ -453,6 +416,7 @@ mod tests {
     use crate::error::SemanticError;
     use crate::hir_passes::LocalMinter;
     use crate::hir_shared::ownership_facts::OwnershipFacts;
+    use axle_hir::TypeId;
     use axle_hir::{
         AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
         HirCallExpr, HirCallTarget, NodeIdAllocator,
@@ -631,6 +595,7 @@ mod tests {
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
+                rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
                 transition_consumed: HashSet::new(),

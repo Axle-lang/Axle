@@ -64,17 +64,45 @@ pub(super) fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId
 /// therefore forfeits the cheap tier rather than having an effect skipped when
 /// its chunk is recycled. Built once per pass, like the set it sits beside, so
 /// the per-allocation lookup stays O(1).
-pub(super) fn collect_finalization(program: &HirProgram) -> HashMap<TypeId, Finalization> {
+///
+/// # Why the destructor id rides along
+///
+/// A caller that promotes a non-trivial class needs the function to register,
+/// and that is [`DtorOrigin::function`] — carried on the very [`ClassFacts`]
+/// this walk already opens. Collecting the two together is one pass over
+/// `program.types`; asking for the id separately means a second scan, over
+/// `program.functions`, rebuilding an index the class already holds.
+pub(super) fn collect_teardown(program: &HirProgram) -> HashMap<TypeId, ClassTeardown> {
     program
         .types
         .iter()
-        .filter_map(|(tid, def)| Some((*tid, def.class_facts()?.finalization)))
+        .filter_map(|(tid, def)| {
+            let facts = def.class_facts()?;
+            Some((
+                *tid,
+                ClassTeardown {
+                    finalization: facts.finalization,
+                    dtor: facts.dtor.function(),
+                },
+            ))
+        })
         .collect()
 }
 
+/// What one class's teardown is, and which function performs it.
+#[derive(Clone, Copy)]
+pub(super) struct ClassTeardown {
+    /// What running the teardown does — see [`Finalization`].
+    pub finalization: Finalization,
+    /// The destructor to invoke, or hand to an allocator that will. `None`
+    /// exactly when [`Self::finalization`] is [`Finalization::Trivial`], since
+    /// both are derived from the same [`DtorOrigin`] by one pass.
+    pub dtor: Option<axle_hir::FunctionId>,
+}
+
 /// The verdict for `class`, conservative when nothing recorded one.
-pub(super) fn finalization_of(map: &HashMap<TypeId, Finalization>, class: TypeId) -> Finalization {
+pub(super) fn finalization_of(map: &HashMap<TypeId, ClassTeardown>, class: TypeId) -> Finalization {
     map.get(&class)
-        .copied()
+        .map(|t| t.finalization)
         .unwrap_or(Finalization::UserEffecting)
 }

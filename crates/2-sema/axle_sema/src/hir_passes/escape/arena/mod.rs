@@ -52,7 +52,7 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 
-use super::owned_util::collect_finalization;
+use super::owned_util::collect_teardown;
 use escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
@@ -64,7 +64,7 @@ use promote::ArenaPromoter;
 /// that escape their block but not their frame (borrowed ctor args, loop-body
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
-    let finalization = collect_finalization(program);
+    let teardown = collect_teardown(program);
     let HirProgram {
         functions,
         lambdas,
@@ -85,7 +85,7 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
             continue;
         }
         let frame = collect_frame_escape(&f.body, facts);
-        ArenaPromoter::new(frame, &finalization, stdlib_handle_classes).visit_block(&mut f.body);
+        ArenaPromoter::new(frame, &teardown, stdlib_handle_classes).visit_block(&mut f.body);
     }
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
@@ -229,19 +229,19 @@ mod tests {
         );
     }
 
-    /// A class with a user destructor stays on the heap — the tier costs more
-    /// than the registration mechanism alone can pay for.
+    /// A class with a user destructor **is** arena-promoted, carrying the
+    /// destructor the rewind will run.
     ///
-    /// The refusal was never about the class: a rewind reclaims chunks as raw
-    /// bytes and would skip the `drop()`. The runtime can now run a registered
-    /// teardown and the HIR node can carry one, so the class half is solved.
-    /// The scope half is not: `loop_arena_scope` rewinds a qualifying loop body
-    /// every iteration through a path that runs no finalizers, so a
-    /// registration made inside one outlives the storage it names. Promoting
-    /// here would trade a leak for a double teardown, and the leak is the
-    /// direction to be wrong in.
+    /// This asserted the opposite for as long as a rewind could only reclaim
+    /// chunks as raw bytes. The refusal was never about the class — it was that
+    /// nothing would run the `drop()`. Every scope that rewinds now runs what it
+    /// registered first, so the answer is to register rather than to refuse.
+    ///
+    /// Both halves are asserted together on purpose: promoting *without* a
+    /// stamped finalizer is the silent skip the old refusal existed to prevent,
+    /// and it would pass a test that only checked the tier.
     #[test]
-    fn class_with_destructor_stays_heap_until_every_scope_runs_finalizers() {
+    fn class_with_destructor_is_arena_promoted_carrying_its_finalizer() {
         use axle_hir::{HirParameter, ParamId};
         let ty = TypeId::new(0);
         let body = HirBlock::new(
@@ -252,6 +252,12 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
+        // The class has to exist: `ClassFacts` is where both the verdict and
+        // the destructor id live, and a `TypeId` with no entry in
+        // `program.types` carries neither — which the lookup answers
+        // `UserEffecting` with no destructor, i.e. keeps the heap. Correct, and
+        // not what this test is about.
+        push_empty_class(&mut prog, 0, "Foo");
         // Register a destructor for the class.
         prog.push_function(HirFunction {
             kind: axle_hir::HirFunctionKind::Destructor {
@@ -276,10 +282,16 @@ mod tests {
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
-        assert!(
-            matches!(e.kind, HirExprKind::HeapAlloc(_)),
-            "alloc of a class with a dtor stays HeapAlloc while any arena scope              rewinds without running finalizers; got {:?}",
-            e.kind
+        let HirExprKind::ArenaAlloc(a) = &e.kind else {
+            panic!(
+                "a destructor costs a registration, not the tier; got {:?}",
+                e.kind
+            )
+        };
+        assert_eq!(
+            a.finalizer,
+            Some(FunctionId::new(1)),
+            "the promoted object must carry the destructor the rewind runs"
         );
     }
 
@@ -499,15 +511,25 @@ mod tests {
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
-        let HirExprKind::HeapAlloc(a) = &e.kind else {
-            unreachable!("a class with a destructor is not arena-promoted")
+        // The container reaches the arena and registers its teardown.
+        let HirExprKind::ArenaAlloc(a) = &e.kind else {
+            panic!(
+                "a destructor costs a registration, not the tier; got {:?}",
+                e.kind
+            )
         };
-        // The invariant any future promotion of the container depends on: the
-        // child it **owns** stays on the heap. The container's destructor
-        // releases it with `libc::free`, so a child co-resident in the arena
-        // would hand an arena pointer to the libc deallocator — a heap
-        // corruption, not a missed optimisation. `escape::place_ctor_arg`
-        // frame-escapes an `own` argument for exactly this reason.
+        assert!(
+            a.finalizer.is_some(),
+            "a promoted non-trivial class must carry the destructor the rewind              runs; without one the `drop()` is skipped exactly the way the old              blanket refusal existed to prevent"
+        );
+        // And the invariant that registration rests on: the child the container
+        // **owns** stays on the heap. The container's destructor releases it
+        // with `libc::free`, so a child co-resident in the arena would hand an
+        // arena pointer to the libc deallocator — a heap corruption, not a
+        // missed optimisation. `escape::place_ctor_arg` frame-escapes an `own`
+        // argument for exactly this reason, and the finalizer now depends on
+        // it: promoting the container is sound only while every pointer its
+        // destructor frees came from the allocator that destructor names.
         assert!(
             matches!(a.args[0].kind, HirExprKind::HeapAlloc(_)),
             "own ctor-arg child must stay HeapAlloc; got {:?}",

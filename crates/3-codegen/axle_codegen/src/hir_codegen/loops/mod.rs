@@ -40,6 +40,10 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     update: Option<&'r HirExpr>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     arena_per_iteration: bool,
+    /// `HirLoopMeta::arena_finalizers_per_iteration` — implied by the flag
+    /// above, and gated apart from it because the pair of calls it emits lands
+    /// in the hot loop.
+    arena_finalizers_per_iteration: bool,
     bounds_prechecks: &'r [axle_hir::HirBoundsPrecheck],
     /// `HirLoopMeta::trip_count` — what sema proved about how many times
     /// this loop runs. The back-edge `!prof` weight is a function of it.
@@ -56,6 +60,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             update: None,
             vectorize_hint: None,
             arena_per_iteration: false,
+            arena_finalizers_per_iteration: false,
             bounds_prechecks: &[],
             trip_count: HirTripCount::Unknown,
         }
@@ -89,8 +94,14 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
-    pub(super) fn with_arena_per_iteration(mut self, flag: bool) -> Self {
-        self.arena_per_iteration = flag;
+    /// Both halves of the loop's arena scope, taken together because the
+    /// second is meaningless without the first: a body that is not
+    /// per-iteration scoped rewinds with its function, which runs its own
+    /// registered teardowns. Passing them as one pair is what stops a caller
+    /// from setting the rewind and forgetting the teardowns it now owes.
+    pub(super) fn with_arena_scope(mut self, per_iteration: bool, finalizers: bool) -> Self {
+        self.arena_per_iteration = per_iteration;
+        self.arena_finalizers_per_iteration = finalizers;
         self
     }
 
@@ -111,6 +122,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             update,
             vectorize_hint,
             arena_per_iteration,
+            arena_finalizers_per_iteration,
             bounds_prechecks,
             trip_count,
         } = self;
@@ -187,7 +199,16 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         } else {
             None
         };
-        let ffi_string_depth = cg.push_loop_context(continue_target, exit_bb, arena_mark);
+        // Captured beside the bump position, and gated separately: these two
+        // calls land in the hot loop, and a body of plain data — what the
+        // per-iteration arena exists for — must keep paying nothing.
+        let arena_finalizer_mark = if arena_finalizers_per_iteration {
+            Some(alloc::arena_finalizer::emit_mark(cg)?)
+        } else {
+            None
+        };
+        let ffi_string_depth =
+            cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark);
         lower_block(cg, body)?;
         // End-of-iteration cleanups before the back-edge, as break /
         // continue do in `stmt::break_continue`.
@@ -197,6 +218,12 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             // strings register here; the freed slot is nulled so the exit
             // sweep never re-frees.
             cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+            // This iteration's registered teardowns run **before** the rewind:
+            // their objects live in the chunks it is about to hand back, and
+            // the next iteration bumps into those same chunks.
+            if let Some(at) = arena_finalizer_mark {
+                alloc::arena_finalizer::emit_run_to(cg, at)?;
+            }
             // Rewind the bump allocator to reuse the arena region.
             if let Some(mark) = arena_mark {
                 alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
@@ -263,7 +290,10 @@ pub(super) fn lower_while<'ctx, 'hir>(
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(w.meta.arena_per_iteration)
+        .with_arena_scope(
+            w.meta.arena_per_iteration,
+            w.meta.arena_finalizers_per_iteration,
+        )
         .with_bounds_prechecks(&w.bounds_prechecks)
         .with_trip_count(w.meta.trip_count)
         .build(&w.body)
@@ -277,7 +307,10 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(dw.meta.arena_per_iteration)
+        .with_arena_scope(
+            dw.meta.arena_per_iteration,
+            dw.meta.arena_finalizers_per_iteration,
+        )
         .with_trip_count(dw.meta.trip_count)
         .build(&dw.body)
 }
@@ -306,7 +339,10 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     let hint = vectorize_hint_from_directive(fl.meta.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(fl.meta.arena_per_iteration)
+        .with_arena_scope(
+            fl.meta.arena_per_iteration,
+            fl.meta.arena_finalizers_per_iteration,
+        )
         .with_trip_count(fl.meta.trip_count);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
@@ -355,6 +391,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
                     vectorize_hint: effective_hint,
                     body_has_outer_continue: fo.has_outer_continue,
                     arena_per_iteration: fo.meta.arena_per_iteration,
+                    arena_finalizers_per_iteration: fo.meta.arena_finalizers_per_iteration,
                     bounds_prechecks: &fo.bounds_prechecks,
                     trip_count: fo.meta.trip_count,
                 },

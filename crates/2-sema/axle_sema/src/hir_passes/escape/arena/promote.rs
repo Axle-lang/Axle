@@ -8,23 +8,23 @@ use axle_hir::{
 };
 use std::collections::{HashMap, HashSet};
 
-use super::super::owned_util::finalization_of;
+use super::super::owned_util::{finalization_of, ClassTeardown};
 
 pub(super) struct ArenaPromoter<'h> {
     frame_escaped: HashSet<HirNodeId>,
-    finalization: &'h HashMap<TypeId, Finalization>,
+    teardown: &'h HashMap<TypeId, ClassTeardown>,
     stdlib_handle_classes: &'h HashSet<TypeId>,
 }
 
 impl<'h> ArenaPromoter<'h> {
     pub(super) fn new(
         frame_escaped: HashSet<HirNodeId>,
-        finalization: &'h HashMap<TypeId, Finalization>,
+        teardown: &'h HashMap<TypeId, ClassTeardown>,
         stdlib_handle_classes: &'h HashSet<TypeId>,
     ) -> Self {
         Self {
             frame_escaped,
-            finalization,
+            teardown,
             stdlib_handle_classes,
         }
     }
@@ -52,40 +52,43 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
         if self.stdlib_handle_classes.contains(&ty) {
             return;
         }
-        // The third reason, asked as the three-valued fact rather than as
-        // "does a destructor exist". Only `Trivial` passes — but the refusal it
-        // states is a **scope** property now, not a class one, and the
-        // distinction is what the next step turns on.
+        // The third reason is not a refusal — it is a **registration**.
         //
-        // A rewind reclaims chunks as raw bytes and runs nothing, so a class
-        // whose teardown does something could not live here. That half is
-        // answered: the runtime keeps a list of the objects that asked
-        // (`axle_arena_push_finalizer`), the HIR node carries the destructor to
-        // register, and codegen brackets a **function**-scoped arena with the
-        // watermark pair that runs them. Only a non-trivial class ever
-        // registers, so plain data still rewinds in O(chunks).
+        // A rewind reclaims chunks as raw bytes and runs nothing, which is why
+        // a class whose teardown does something could not live here: the reset
+        // would skip it. The runtime keeps a list of the objects that asked
+        // (`axle_arena_push_finalizer`), and every scope that rewinds runs what
+        // it registered before handing the chunks back — the function scope and
+        // the per-iteration loop scope alike. Only a non-trivial class ever
+        // registers, so the plain-data case the arena exists for still rewinds
+        // in O(chunks) with no list to walk.
         //
-        // What is not answered is the *loop*-scoped arena.
-        // `hir_analyses::loop_arena_scope` rewinds a qualifying body every
-        // iteration through a path that runs no finalizers, so a registration
-        // made inside one outlives the storage it names and the run at function
-        // exit walks pointers into chunks already handed back. Measured, not
-        // feared: three iterations over a `drop()`-bearing class ran four
-        // teardowns, two of them reading the same recycled slot.
+        // Reading this off a `has_dtor` bit is what made it look like a
+        // property of the class. It is a property of the *teardown*:
         //
-        // A tier is not where a value happens to sit. It is a fact every reader
-        // of that value has to agree on, and until every scope that rewinds
-        // runs what it registered, promoting here trades a leak for a double
-        // teardown. The leak is the direction this refuses in.
+        // - `Trivial` — nothing to run, nothing to register.
+        // - `FieldRelease` / `UserEffecting` — register the class's destructor.
+        //   Its body releases the class's own fields with `libc::free` and
+        //   friends, which is correct because those fields are heap-resident:
+        //   `escape::place_ctor_arg` and the field-write arm frame-escape an
+        //   owned child of a destructor-bearing container for exactly this
+        //   reason, so no arena pointer ever reaches a libc deallocator.
         //
-        // The destructor to register, when that day comes, is
-        // `ClassFacts::dtor.function()` — carried on the class beside the
-        // verdict read here, so nothing needs a second index of the function
-        // table to find it.
-        let finalizer: Option<axle_hir::FunctionId> = None;
-        if finalization_of(self.finalization, ty) != Finalization::Trivial {
-            return;
-        }
+        // The destructor is read off `ClassFacts::dtor`, carried on the class
+        // beside the verdict — no second index of the function table.
+        let finalizer = match finalization_of(self.teardown, ty) {
+            Finalization::Trivial => None,
+            Finalization::FieldRelease | Finalization::UserEffecting => {
+                // A class the fact calls non-trivial whose destructor it does
+                // not name is a disagreement inside one `ClassFacts`. Keep the
+                // heap rather than promote an object whose teardown nothing
+                // would run.
+                match self.teardown.get(&ty).and_then(|t| t.dtor) {
+                    Some(f) => Some(f),
+                    None => return,
+                }
+            }
+        };
 
         let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
         if let HirExprKind::HeapAlloc(HirAllocation {

@@ -70,6 +70,14 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     cg.flush_pending_defers_above_depth(target.defer_depth)?;
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
+    // This iteration's registered teardowns, before the rewind that recycles
+    // the chunks they live in. `break` and `continue` are exit edges of the
+    // per-iteration scope exactly as the back-edge is, so the pair has to fire
+    // on all three or a loop that breaks early leaves a registration pointing
+    // into storage the next allocation hands out.
+    if let Some(at) = target.arena_finalizer_mark {
+        crate::hir_codegen::alloc::arena_finalizer::emit_run_to(cg, at)?;
+    }
     if let Some(mark) = target.arena_mark {
         arena_inline::emit_arena_reset_to_mark(cg, mark)?;
     }

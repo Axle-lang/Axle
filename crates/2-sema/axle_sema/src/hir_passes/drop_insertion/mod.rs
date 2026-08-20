@@ -80,6 +80,7 @@
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
 
+mod classify;
 mod collectors;
 mod emit_dec;
 mod handle_decl;
@@ -513,6 +514,10 @@ fn rewrite_function(
         owning_enums: tables.owning_enums,
         owned_enum_locals: HashSet::new(),
         stack_dtor_classes: HashMap::new(),
+        // Locals the body writes after their declaration. A `StackDtor` is
+        // registered against a *local*, and codegen runs it over whatever that
+        // local holds at scope exit — see `stack_alloc_class_with_dtor`.
+        rebound_locals: crate::hir_shared::local_writes::written_locals(&f.body),
         // Seeded past every existing id so a hoisted return temp (the
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.
@@ -645,6 +650,14 @@ pub(super) struct Walker<'a> {
     /// allocation, just the user-defined dtor that must run before
     /// the frame pops.
     pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
+    /// `LocalId.0` of every local the body assigns to after its declaration.
+    ///
+    /// A scope-exit destructor is registered against a **local**, but codegen
+    /// runs it over the value that local holds when the scope ends. For a local
+    /// nothing rebinds those are the same object; for a rebound one they are
+    /// not, and the destructor runs over storage this declaration never
+    /// allocated — possibly of another tier entirely.
+    pub(super) rebound_locals: std::collections::HashSet<u32>,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
     /// skips registering these into [`Self::stack_dtor_classes`].

@@ -271,6 +271,7 @@ mod tests {
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
+                rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
                 transition_consumed: HashSet::new(),

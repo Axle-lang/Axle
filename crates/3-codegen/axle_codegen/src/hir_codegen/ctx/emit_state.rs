@@ -64,6 +64,15 @@ pub(crate) struct LoopContext<'ctx> {
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
     /// rewind the bump allocator to its pre-iteration state.
     pub(crate) arena_mark: Option<inkwell::values::IntValue<'ctx>>,
+    /// The finalizer-registration count captured beside [`Self::arena_mark`],
+    /// when the body was also stamped
+    /// `HirLoopMeta::arena_finalizers_per_iteration`.
+    ///
+    /// Every edge that rewinds this scope runs the teardowns above it first:
+    /// the objects live in the chunks the rewind is about to hand back, so a
+    /// registration that outlived one iteration would be walked at the
+    /// function's own rewind against storage already reused.
+    pub(crate) arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit

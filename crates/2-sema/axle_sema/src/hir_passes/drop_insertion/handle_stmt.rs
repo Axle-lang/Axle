@@ -461,6 +461,7 @@ mod tests {
             handle_teardowns: &handle_teardowns,
             destructors: &destructors,
             stack_dtor_classes: HashMap::new(),
+            rebound_locals: HashSet::new(),
             dtor_elided_containers: HashSet::new(),
             minter: crate::hir_passes::LocalMinter::from_seed(0),
             transition_consumed: HashSet::new(),
