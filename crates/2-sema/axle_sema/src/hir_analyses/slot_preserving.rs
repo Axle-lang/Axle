@@ -216,6 +216,9 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
 /// verdict is another function's.
 fn expr_is_preserving(kind: &HirExprKind) -> bool {
     match kind {
+        // Moves a cache line, never storage: every index still addresses
+        // what it addressed.
+        HirExprKind::Prefetch(_) => true,
         HirExprKind::Assign(a) => writes_inside_an_element(&a.target),
         HirExprKind::Compound(c) => writes_inside_an_element(&c.target),
         HirExprKind::IncDec(i) => writes_inside_an_element(&i.target),

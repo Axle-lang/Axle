@@ -74,6 +74,11 @@ impl HirExprKind {
             // The address escape: the operand's binding may be written through
             // the pointer at any later point, by anything.
             HirExprKind::AddrOf(inner) => Some(ExprWrite::AddrOf(inner)),
+            // Not the unclear case this arm's neighbour warns about: a
+            // prefetch stores nothing, whatever its rw operand says. `rw = 1`
+            // fetches the line for ownership; the store that follows is a
+            // separate expression with its own write.
+            HirExprKind::Prefetch(_) => None,
 
             // Everything else writes nothing *at this node*. Reads, literals and
             // pure constructions are obvious; the rest are enumerated because

@@ -382,6 +382,23 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// smaller histograms are exactly the ones a floor would drop.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// How many iterations ahead a gather prefetch reaches.
+///
+/// A count of iterations, not a size: it says how far in front of the load the
+/// hint is issued, and what it has to cover is memory latency measured in
+/// cycles — which does not vary between machines the way a cache size does.
+///
+/// Swept over four distances spanning two orders of magnitude, at every working
+/// set large enough to gain. The curve has an interior optimum with a broad
+/// flat middle, and this sits in it: too short and the line has not arrived
+/// when the load wants it, too long and it is evicted before the load reaches
+/// it. Both ends were measurably worse than the middle.
+///
+/// **The threshold that decides *whether* to hint is deliberately not here.**
+/// It is the last-level cache size, a property of the machine the program runs
+/// on rather than of the one that compiled it, so it is asked of the runtime.
+pub const PREFETCH_DISTANCE: u32 = 128;
+
 /// Lane width, in bits, an AVX2 host executes natively (`f32x8`,
 /// `i32x8`, …). Selected by `SimdCapabilities::max_lane_bits`.
 pub const SIMD_AVX2_LANE_BITS: u32 = 256;
@@ -516,6 +533,8 @@ const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 // `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
 // infallible — fail the build here rather than at the `.expect`.
 const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
+// A zero distance would prefetch the line the loop is already reading.
+const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
 // The small-trip window is a positive count.
 const _: () = assert!(SMALL_TRIP_MAX > 0);

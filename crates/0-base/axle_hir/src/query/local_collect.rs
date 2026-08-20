@@ -42,6 +42,12 @@ impl Escape {
     /// here rather than silently defaulting (CONV-003/028).
     fn classify<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
         match &expr.kind {
+            // The address is a place expression that may name the binding, so
+            // the walk descends into it. This asks about *escape*, and a
+            // prefetch is the one address-taking shape that does not escape:
+            // nothing keeps the pointer, so a contained read inside it is a
+            // contained read like any other.
+            HirExprKind::Prefetch(_) => BoundRead::Descend,
             HirExprKind::Local(id) if *id == self.binding => BoundRead::Whole,
             HirExprKind::Field(f) | HirExprKind::SafeField(f) if self.is_binding(&f.receiver) => {
                 BoundRead::Field

@@ -89,6 +89,16 @@ pub struct TransformsToggle {
     // plain `Field`, so codegen drops the dead null-check branch. Runs in
     // `run_post_check` after `inline_trivial` (sees inlined receivers).
     pub safe_field_narrow: bool,
+
+    // Anticipate the one load the hardware cannot: prepend a clamped
+    // lookahead prefetch to a loop body holding `table[index[i]]`
+    // (`transforms::gather_prefetch`). Runs last of the loop-shaping
+    // passes, so the shape it recognises is the final one — after
+    // `auto_vectorize` has split main from tail and `licm` has emptied
+    // the body of what it could hoist. Whether the hint fires is not
+    // decided here: codegen guards it against the host's last-level
+    // cache, read at run time.
+    pub gather_prefetch: bool,
 }
 
 impl TransformsToggle {
@@ -142,6 +152,7 @@ impl TransformsToggle {
             Transform::AutoVectorize => &mut self.auto_vectorize,
             Transform::MonotonicBreak => &mut self.monotonic_break,
             Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
+            Transform::GatherPrefetch => &mut self.gather_prefetch,
         }
     }
     /// Every transform on — the set `-O1` and above run.
@@ -167,6 +178,7 @@ impl TransformsToggle {
             licm: true,
             cse: true,
             safe_field_narrow: true,
+            gather_prefetch: true,
         }
     }
 
@@ -287,6 +299,12 @@ impl PipelineConfig {
         // kind; the LSP wants the source-shaped `SafeField` for hover /
         // semantic tokens, and never codegens, so keep the guard shape.
         cfg.transforms.safe_field_narrow = false;
+        // The hint prepends a statement to a loop body, built out of copies of
+        // the table, the index array and the affine index — each carrying the
+        // *original's* span at a position the user never wrote. The LSP would
+        // then answer hover and go-to-definition from a synthesised node, and
+        // an editor never codegens, so the hint buys it nothing to offset that.
+        cfg.transforms.gather_prefetch = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }

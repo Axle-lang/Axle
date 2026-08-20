@@ -84,4 +84,10 @@ pub(crate) struct GepCacheKey {
     /// the LLVM ops are different shapes — keep separate cache
     /// slots).
     pub struct_field: bool,
+    /// `true` for a prefetch's address, which is emitted **without**
+    /// `inbounds`. The two are different values for the same base and
+    /// index, and sharing one entry would hand a hint the stronger claim
+    /// it deliberately does not make — or hand a real access the weaker
+    /// one, costing the folding `inbounds` buys.
+    pub hint: bool,
 }

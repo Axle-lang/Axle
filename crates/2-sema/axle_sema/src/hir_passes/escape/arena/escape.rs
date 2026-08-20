@@ -366,6 +366,10 @@ impl<'a> HirVisit for FrameWalker<'a> {
             cf.for_each_branch(|b| self.mark_frame(b));
         }
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
                 // Frame-escape only the args the callee keeps (an `own`
                 // param). An unknown target (Constructor / Builtin / Lambda

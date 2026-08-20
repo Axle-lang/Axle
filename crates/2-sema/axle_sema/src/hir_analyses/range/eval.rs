@@ -54,6 +54,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
     // read it without a borrow conflict.
     let self_ty_range = int_type_range(&expr.ty);
     match &mut expr.kind {
+        // Yields no value, so nothing bounds it — `top` is exact here rather
+        // than conservative, since there is no value at all. The walk still
+        // happens, which is what [`descend_opaque`] is for: this interpreter
+        // threads `env` through every embedded write, and an unvisited subtree
+        // would leave `env` describing a local the subtree had changed. That
+        // the hint's address holds no write is `gather_prefetch`'s
+        // `rematerialisable` whitelist talking, and a bounds-check elision
+        // downstream is too expensive a thing to rest on another file's list.
+        HirExprKind::Prefetch(inner) => descend_opaque(ctx, env, inner, stamp),
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         // A parameter read carries its `nonneg_params` seed (see `param_range`).

@@ -17,6 +17,7 @@ pub mod dce;
 pub mod drop_insertion;
 pub mod escape;
 pub mod field_reclaim;
+pub mod gather_prefetch;
 pub mod inline_trivial;
 pub mod licm;
 pub mod materialize_temps;

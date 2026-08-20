@@ -108,6 +108,24 @@ signature is therefore the SSOT for the runtime symbol's *shape*,
 mirroring `axle_common::abi::*` for its *name*. Every caller
 propagates the `Result` via `?`.
 
+## Host queries
+
+`__axle_llc_bytes() -> i64` is the one runtime symbol that answers a question
+about the *machine* rather than about the program: the size of the host's
+last-level data-carrying cache, or `i64::MAX` when it could not be established.
+It is implemented in `axle_runtime::host::llc` (an override, `cpuid`, the OS's
+own report, then the sentinel) and reached from
+`hir_codegen/mem/prefetch.rs` through `axle_common::abi::host_symbol::LLC_BYTES`.
+
+It lives in `abi::host_symbol` rather than `abi::symbol` because it is a
+different kind of name — not the lowering detail of a language construct, but an
+interrogation of the host — and it carries no `fn_name` key, no `RuntimeFnDef`
+row and no `InternalRole`, in the same direct manner as `symbol::SIMD_INIT`.
+
+Its `memory(none)` declaration is what lets LICM hoist the gather prefetch's
+size test out of the loop it guards; see
+[`../lowering/memory.md`](../lowering/memory.md).
+
 ## Centralisation invariant
 
 No site calls `cg.mcg.module.add_function("axle_…", …)` directly.

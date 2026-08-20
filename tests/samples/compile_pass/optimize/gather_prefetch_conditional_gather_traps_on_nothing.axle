@@ -1,0 +1,52 @@
+// A gather whose index divides by a value the loop body checks first.
+//
+//     if (d != 0) { total = total + table[index[j / d]]; }
+//
+// This program never divides by zero. `hir_passes::gather_prefetch` admits a
+// division into the expression it re-materialises, on the premise that "a
+// re-emitted divide traps on exactly the operands the original would, in the
+// same iteration and before it". That premise holds only for a gather the body
+// reaches unconditionally: the search walks the whole body — nested blocks
+// included — while the hint is prepended to it, so a guarded gather has its
+// index evaluated on a path the guard was there to keep it off.
+//
+// Run with `d` zero, so the guarded read never executes and no correct compiler
+// has anything to divide.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn gather(n : i64, d : i64) : i64 {
+    let table : i64[] = malloc<i64>(n);
+    let index : i64[] = malloc<i64>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        table[i] = i;
+        index[i] = (i * 2654435761) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    for (j of 0..n) {
+        if (d != 0) {
+            total = total + table[index[j / d]];
+        }
+    }
+
+    free(index);
+    free(table);
+    return total;
+}
+
+fn main() : i32 {
+    let n : i64 = 1048576 + (argc() as i64) - 1;
+    // Zero, opaquely: the guard below is the only thing standing between this
+    // program and a division by it.
+    let d : i64 = (argc() as i64) - 1;
+
+    if (gather(n, d) != 0) {
+        return 1;
+    }
+    return 42;
+}

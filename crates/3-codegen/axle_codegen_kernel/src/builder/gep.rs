@@ -246,6 +246,41 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
         }
     }
+
+    /// [`Self::element_gep`] without the `inbounds` claim — the address of an
+    /// element the caller may not dereference.
+    ///
+    /// Its one use is an address computed to be *hinted at* rather than read:
+    /// a prefetch names a line the program may never touch, and an index that
+    /// runs past the allocation makes the prefetch a hardware no-op. Claiming
+    /// `inbounds` there would let LLVM assume the index is in range and fold
+    /// against that assumption — including deleting a bounds check the program
+    /// still needs, turning a clean trap into a wrong read.
+    ///
+    /// Not `unsafe`, and that is the point: with no in-bounds obligation there
+    /// is nothing for a caller to get wrong.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the block is already terminated.
+    pub fn element_gep_unchecked(
+        &self,
+        shape: ElemGep<'ctx>,
+        ptr: PointerValue<'ctx>,
+        idx: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        // SAFETY: forming the address is exactly what the caller is entitled
+        // to do here. Without `inbounds`, `getelementptr` is defined for any
+        // offset — the constraint is on *dereferencing* the result, and the one
+        // consumer of this address hands it to a prefetch, which reads nothing.
+        match shape {
+            ElemGep::Inline(arr) => {
+                let zero = self.ctx.i32_type().const_zero();
+                unsafe { self.gep(arr, ptr, &[zero, idx], name) }
+            }
+            ElemGep::Flat(elem) => unsafe { self.gep(elem, ptr, &[idx], name) },
+        }
+    }
 }
 
 #[cfg(test)]

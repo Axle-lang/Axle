@@ -130,6 +130,44 @@ pub enum Blocker {
     /// recognises.
     PairShapeNotRecognised,
 
+    // ── the cache-hint family ─────────────────────────────────────────────
+    /// The loop destructures its iteration value, so it names no single
+    /// induction variable — and every question below is asked *of* one.
+    LoopNamesNoInduction,
+    /// The body holds no `table[…]` read whose table is a plain local. There is
+    /// nothing here shaped like a gather to look ahead of.
+    NoIndexedReadOverALocalArray,
+    /// The address walks in step with the loop, so the hardware prefetcher
+    /// already has the line and the hint would cost without buying anything.
+    AccessAlreadyWalksInStep,
+    /// The index is unpredictable but is not itself an array read, so there is
+    /// no value at `i + D` to look up: `table[v]` has one `v`, not a sequence.
+    IndexIsNotAnArrayRead,
+    /// The index array is itself read at an unpredictable position, so the
+    /// lookahead cannot be re-materialised — knowing it would mean running the
+    /// loop forward, which is the thing being anticipated.
+    IndexArrayNotReadInStep,
+    /// The index array is read at a position the loop determines, but through an
+    /// expression that cannot be **evaluated a second time**: a call, a store, an
+    /// allocation, a load. The lookahead is built by re-emitting that expression
+    /// twice more, so anything but pure arithmetic over the loop variable would
+    /// be run three times per iteration instead of once.
+    IndexWalkNotRematerialisable,
+    /// The table's elements own something. A prefetch reads nothing and touches
+    /// no refcount, but an owning element type means the receiver's own
+    /// indexing carries teardown decisions the hint has no reason to open.
+    ElementTypeNotScalar,
+    /// The index array's elements are not integers, so they are not indices.
+    IndexElementNotInteger,
+    /// Nothing establishes the buffer's element count: no length stamp, and no
+    /// declaring allocation to recover one from. Without it there is no extent
+    /// to weigh against the host's cache, and no bound to clamp into.
+    BufferLengthNotEstablished,
+    /// The table or the index array is declared **inside** the loop body, and
+    /// the hint goes at the top of that body — above the declaration. The name
+    /// is not in scope where the hint would read it.
+    ReceiverDeclaredInsideTheLoop,
+
     // ── the schedule family (reported for every pass, by the observer) ────
     /// The pass ran over the whole program and left every decision field as it
     /// found it. Not a failure — most passes do this most of the time — but it
@@ -227,6 +265,34 @@ impl Blocker {
             }
             Blocker::MethodShapeNotCallable => {
                 "match the shape the rewrite calls: `(self, slot, value)`, indexing with the slot"
+            }
+            Blocker::LoopNamesNoInduction => {
+                "iterate with a single variable rather than a destructuring pattern"
+            }
+            Blocker::NoIndexedReadOverALocalArray => {
+                "read an array element in the loop, through a plain local naming the array"
+            }
+            Blocker::AccessAlreadyWalksInStep => {
+                "nothing — an in-step walk is already prefetched by the hardware"
+            }
+            Blocker::IndexIsNotAnArrayRead => {
+                "index the table with an array of indices, read at the loop's own position"
+            }
+            Blocker::IndexArrayNotReadInStep => {
+                "read the index array at a position affine in the loop variable"
+            }
+            Blocker::IndexWalkNotRematerialisable => {
+                "index with plain arithmetic over the loop variable — no call, no load, no store"
+            }
+            Blocker::ElementTypeNotScalar => {
+                "gather from a table of scalars rather than of owning values"
+            }
+            Blocker::IndexElementNotInteger => "hold the indices in an integer array",
+            Blocker::BufferLengthNotEstablished => {
+                "declare the buffer with `malloc<T>(n)`, or give the receiver an array type"
+            }
+            Blocker::ReceiverDeclaredInsideTheLoop => {
+                "hoist the buffer's declaration out of the loop"
             }
             Blocker::PairShapeNotRecognised => {
                 "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"

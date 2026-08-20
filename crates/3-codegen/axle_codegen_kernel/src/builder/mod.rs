@@ -149,6 +149,7 @@ mod ops;
 mod overflow;
 mod phi_seal;
 mod position;
+mod prefetch;
 mod sizes;
 mod vector;
 
@@ -162,6 +163,7 @@ pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
 pub use gep::ElemGep;
 pub use phi_seal::PhiSeal;
+pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.

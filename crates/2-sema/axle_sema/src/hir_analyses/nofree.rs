@@ -253,6 +253,10 @@ impl<'a> HirVisit for FreeScanner<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             // Compiler-inserted refcount / ownership releases free at zero;
             // the concurrency-driving nodes run opaque user code that frees.
             // New free-driving expression kinds MUST be registered here — the

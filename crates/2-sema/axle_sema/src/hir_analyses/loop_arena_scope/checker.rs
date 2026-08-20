@@ -75,6 +75,10 @@ impl<'a> HirVisit for Checker<'a> {
             self.has_arena_alloc = true;
         }
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(call) => {
                 for arg in &call.args {
                     if self.is_arena_value(arg) {

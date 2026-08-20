@@ -14,6 +14,10 @@ use axle_hir::{HirCallTarget, HirExprKind, HirProgram};
 pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
     use HirExprKind::*;
     match kind {
+        // The editor runs sema with the optional transforms off, so this
+        // never reaches a hover in practice — described rather than left
+        // unhandled, because "never in practice" is not a compile-time fact.
+        Prefetch(_) => "cache prefetch".into(),
         IntLiteral(_) => "integer literal".into(),
         FloatLiteral(_) => "float literal".into(),
         BoolLiteral(_) => "bool literal".into(),

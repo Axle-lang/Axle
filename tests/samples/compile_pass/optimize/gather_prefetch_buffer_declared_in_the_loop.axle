@@ -1,0 +1,77 @@
+// A gather whose table is allocated **inside** the loop body.
+//
+// The hint goes at `body.stmts[0]`, and the search that finds the gather walks
+// the whole body — nested blocks included. So a table the body declares is a
+// table the hint would read one statement above its own `let`, and the name is
+// not in scope there. Codegen answered `index receiver: Local(n) not bound`: a
+// program that compiled at `-O0` stopped compiling at `-O1`, on source with
+// nothing wrong with it. Had the addressing resolved anyway, the size test's
+// header load through an uninitialised slot would have been next.
+//
+// This sample is the end-to-end half of that refusal. It is in the corpus
+// rather than only in the pass's unit tests because the failure was a **codegen
+// error on valid input**, which no HIR-level assertion about the pass would have
+// produced — the unit tests build their own HIR and never reach codegen, and
+// `opt_floor_equivalence` compiles every `EXPECTED_EXIT` sample at both `-O0`
+// and `-O1`, which is exactly the comparison that was missing a case.
+//
+// The allocation is per-iteration on purpose, and so is the `free`: that is the
+// shape whose buffer cannot be named at the top of the body.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn main() : i32 {
+    let n : i64 = 64 + (argc() as i64) - 1;
+
+    let index : i64[] = malloc<i64>(n);
+    let i : i64 = 0;
+    while (i < n) {
+        // Scattered, and in range: the outer read qualifies by shape, so only
+        // the scope clause stands between this loop and a hint.
+        index[i] = (i * 7) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    for (j of 0..n) {
+        let table : i64[] = malloc<i64>(n);
+        let k : i64 = 0;
+        while (k < n) {
+            table[k] = k;
+            k = k + 1;
+        }
+        total = total + table[index[j]];
+        free(table);
+    }
+    free(index);
+
+    // Every index in `[0, n)` is hit as often as `(i * 7) % n` hits it, and each
+    // slot holds its own index, so the sum is the sum of the permuted indices —
+    // whatever it is, it is the same with and without a hint.
+    let expected : i64 = reference(n);
+    if (total != expected) {
+        return 1;
+    }
+    return 42;
+}
+
+// The same walk with the table hoisted out, which the pass *does* hint. Two
+// different sums would mean the hint changed an answer.
+fn reference(n : i64) : i64 {
+    let index : i64[] = malloc<i64>(n);
+    let table : i64[] = malloc<i64>(n);
+    let i : i64 = 0;
+    while (i < n) {
+        index[i] = (i * 7) % n;
+        table[i] = i;
+        i = i + 1;
+    }
+    let total : i64 = 0;
+    for (j of 0..n) {
+        total = total + table[index[j]];
+    }
+    free(table);
+    free(index);
+    return total;
+}

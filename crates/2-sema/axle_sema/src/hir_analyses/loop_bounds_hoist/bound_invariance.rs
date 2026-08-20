@@ -46,6 +46,8 @@ struct BoundInvariance<'a> {
 /// match rather than inherit "cannot move".
 fn disqualifies(expr: &HirExpr) -> bool {
     match &expr.kind {
+        // Writes nothing, so it cannot move a bound out from under a hoist.
+        HirExprKind::Prefetch(_) => false,
         // An array element (`sizes[0]`) or a pointee (`*p`): the store that
         // changes them leaves the *binding* untouched, so it never enters
         // `mutated` yet does change the value read here.

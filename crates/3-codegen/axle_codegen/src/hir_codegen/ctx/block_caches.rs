@@ -79,6 +79,12 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// pins that the per-block enumeration is *not* run here.
     pub(in crate::hir_codegen) fn clear_all_fn_scope_caches(&mut self) {
         self.state.caches.heap_ptr_cache_fn.clear();
+        // Listed for the enumeration's sake rather than for a stale answer:
+        // the figure is a process-wide constant no callee can change, and the
+        // cross-function reset is `reset_per_function_state`. Dropping it here
+        // costs a second entry-block call in a function that prefetches after
+        // an alias-leaking one, which is outside every loop either way.
+        self.state.caches.llc_bytes = None;
     }
 
     /// Full flush for an alias-leaking call: rotate the per-block caches
@@ -163,6 +169,7 @@ mod tests {
                 elem_ty: 0,
                 two_index: false,
                 struct_field: false,
+                hint: false,
             },
             seed.ptr,
         );

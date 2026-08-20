@@ -1,0 +1,61 @@
+// A gather the loop body reaches only under a guard, at an index the guard is
+// what keeps non-negative.
+//
+//     if (j >= k) { total = total + table[index[j - k]]; }
+//
+// Every read this program performs is in range: `j - k` is non-negative
+// wherever the read happens. `hir_passes::gather_prefetch` re-materialises
+// `j - k` at the head of the loop body — a position the guard does not reach —
+// shifts it by the lookahead distance and clamps the result against
+// `len(index)` before feeding it to a read stamped
+// `BoundsCheckPolicy::Elided`.
+//
+// Two premises have to hold for that read to stay in range, and each is a
+// separate way for this sample to go red:
+//
+//   1. The clamp rejects a negative lookahead. `j - k + D` is negative for
+//      every `j < k - D`, which is most of this loop.
+//   2. Whatever the hint evaluates, it evaluates on a path the program itself
+//      takes — or it evaluates nothing at all.
+//
+// The answer is asserted on both sides of the size test by `axle_cli`'s
+// `gather_prefetch_opt`, because which side an unforced run takes is a property
+// of the host's cache rather than of this program.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn gather(n : i64, k : i64) : i64 {
+    let table : i64[] = malloc<i64>(n);
+    let index : i64[] = malloc<i64>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        table[i] = i;
+        index[i] = (i * 2654435761) % n;
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    for (j of 0..n) {
+        if (j >= k) {
+            total = total + table[index[j - k]];
+        }
+    }
+
+    free(index);
+    free(table);
+    return total;
+}
+
+fn main() : i32 {
+    // Opaque to the optimiser: the table must not fold away, and the offset
+    // must not become a constant the guard can be proved against.
+    let n : i64 = 1048576 + (argc() as i64) - 1;
+    let k : i64 = 1000000 + (argc() as i64) - 1;
+
+    if (gather(n, k) < 0) {
+        return 1;
+    }
+    return 42;
+}

@@ -26,6 +26,10 @@ fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
 
 pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     match &expr.kind {
+        // Addresses a place and consumes the address on the spot: nothing is
+        // moved, nothing is read out, and no binding changes hands. The child
+        // is walked below with everything else.
+        HirExprKind::Prefetch(_) => {}
         HirExprKind::Local(id) => {
             check_readable(t, BindingKey::Local(id.0), expr.span, state);
         }

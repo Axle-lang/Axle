@@ -356,6 +356,26 @@ pub const LL_PRINTLN_NL: &str = "println.nl";
 
 // ── Assignment / lvalue ──────────────────────────────────────────────────────
 pub const LL_LV_IDX: &str = "lv.idx";
+
+/// Temporary holding a prefetched array's base pointer.
+pub const LL_PREFETCH_TMP: &str = "prefetch.arr";
+/// The address of a prefetched element — the `getelementptr` itself, which is
+/// the operand handed to `llvm.prefetch`. Two gates read this spelling to tell
+/// that address apart from every other: `axle_cli`'s `gather_prefetch_opt`
+/// asserts it carries no `inbounds`, and the corpus-wide `inbounds` gate in
+/// `axle_codegen`'s `kernel_engine_adoption` exempts it on the strength of that.
+pub const LL_PREFETCH_IDX: &str = "prefetch.idx";
+/// Extent of the prefetched table in bytes — its stamped element count scaled
+/// by the element width, the left-hand side of the size test.
+pub const LL_PREFETCH_BYTES: &str = "prefetch.bytes";
+/// The host's last-level cache size, as answered by the runtime.
+pub const LL_PREFETCH_LLC: &str = "prefetch.llc";
+/// "This table does not fit in the host's last-level cache."
+pub const LL_PREFETCH_BIG: &str = "prefetch.big";
+/// The block holding the hint — entered only when the size test passes.
+pub const LL_PREFETCH_HINT_BB: &str = "prefetch.hint";
+/// Where both sides of the size test rejoin.
+pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
 pub const LL_ALLOC_SIZE: &str = "alloc.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";
@@ -670,6 +690,8 @@ pub fn ll_tbaa_struct_node(id: u32) -> String {
 /// `@llvm.assume(i1)` — static-fact optimisation hint.
 pub const LL_INTR_ASSUME: &str = "llvm.assume";
 /// `@llvm.lifetime.start.p0` — stack-slot live-range start marker.
+/// Cache hint for a gather the hardware cannot predict.
+pub const LL_INTR_PREFETCH: &str = "llvm.prefetch.p0";
 pub const LL_INTR_LIFETIME_START: &str = "llvm.lifetime.start.p0";
 /// `@llvm.lifetime.end.p0` — stack-slot live-range end marker.
 pub const LL_INTR_LIFETIME_END: &str = "llvm.lifetime.end.p0";

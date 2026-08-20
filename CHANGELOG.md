@@ -10,6 +10,48 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.8] - 2026-08-20
+
+A loop that reads `table[index[i]]` — a *gather* — now issues a cache hint a
+fixed number of iterations ahead of the read it anticipates. This is the one
+access pattern the hardware prefetcher cannot help with: the address of the
+next load is a value the current iteration has not read yet, so past the
+last-level cache that stall is the loop.
+
+Nothing about it is annotated and nothing about it is a new keyword. The
+compiler recognises the shape, and the *decision to act on it is made by the
+machine running the program*, not by the one that compiled it.
+
+### Added
+- **Lookahead prefetch on gathers, at `-O1` and above.** A `for … of` loop whose
+  body reads an array through an index taken from another array — the histogram,
+  the permutation walk, the lookup table — gets a `prefetch` for the element it
+  will read `128` iterations later. The lookahead is clamped into the index
+  array's own range, so it never reads outside it and never changes an answer.
+
+  The pass is deliberately narrow: the outer index must be unpredictable (an
+  in-order walk is already prefetched by the hardware, so a hint there is pure
+  cost), the inner index must move in step with the loop, and it must be plain
+  arithmetic over the loop variable — a call, a load or an assignment in that
+  position is refused rather than run three times per iteration. A gather sitting
+  under an `if`, inside a nested loop, or in a `try` is left alone: hoisting its
+  index to the head of the body would evaluate it on iterations the program does
+  not.
+
+  Every loop that did not get one files a refusal naming the premise it was
+  missing, readable through the `axle_why` tool the MCP server exposes
+  (`target: not:prefetch`).
+
+### Changed
+- **Whether the hint fires is decided at run time, against the host's cache.**
+  A prefetch pays on a table larger than the last-level cache and costs about as
+  much as it saves on one that fits — so the threshold is a property of the
+  executing machine, and the compiler emits a size test rather than baking in a
+  number. The runtime reads the figure from `cpuid` or the operating system;
+  `AXLE_LLC_BYTES` overrides it, and a host whose cache cannot be read issues no
+  hints at all, behaving exactly as before. The test itself is lifted out of the
+  loop, so a loop that declines the hint pays a compare and nothing more.
+
 ## [0.8.7] - 2026-08-20
 
 Axle gets unsigned integers — `u8`, `u16`, `u32`, `u64` — and refuses the one

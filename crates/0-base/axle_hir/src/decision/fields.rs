@@ -63,6 +63,9 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("idx", format!("{:?}", i.idx_signedness)));
         }
         HirExprKind::ArrayLen(l) => f(Field::bare("len", format!("{:?}", l.len_source))),
+        // The presence of the node *is* the decision; it carries no field a
+        // later pass could change without minting or removing the node itself.
+        HirExprKind::Prefetch(_) => {}
         HirExprKind::Cast(c) => f(Field {
             name: "narrowing_fit",
             value: format!("{:?}", c.narrowing_fit.value),

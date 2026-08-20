@@ -22,9 +22,9 @@ Source: `crates/4-runtime/axle_runtime/axle/`. Native shims:
 `axle_runtime` produces `libaxle_runtime.a`, statically linked into every user
 binary by `axle_codegen::binary`. Sources live under
 `crates/4-runtime/axle_runtime/src/`, organised by taxonomy into `mem/`,
-`concurrency/`, `ffi/`, `exception/` and `simd_dispatch/` — each mapped to a flat
-module name by a `#[path]` attribute in `lib.rs` — plus top-level `lib.rs` and
-`diag.rs`.
+`concurrency/`, `ffi/`, `exception/`, `simd_dispatch/` and `host/` — each mapped
+to a flat module name by a `#[path]` attribute in `lib.rs` — plus top-level
+`lib.rs` and `diag.rs`.
 
 | Page | Modules |
 |---|---|
@@ -35,6 +35,30 @@ module name by a `#[path]` attribute in `lib.rs` — plus top-level `lib.rs` and
 
 `simd_dispatch/` is documented with the rest of the SIMD subsystem rather than
 here: [`../simd/cpu-dispatch.md`](../simd/cpu-dispatch.md).
+
+### `host/` — what the compiler cannot know
+
+`host/` answers facts that belong to the machine *running* the program, where a
+compile-time constant would answer with the machine that built it. Its one
+occupant today is `__axle_llc_bytes()`, the size of the host's last-level
+data-carrying cache, read by the gather prefetch's size test — a hint pays above
+that figure and costs by a comparable margin below it, so it decides the sign of
+the feature rather than refining it.
+
+Every query here is **total** (a value or a documented "unknown" sentinel, never
+a failure) and **cached** for the life of the process, and none has an init to
+sequence — which is what distinguishes them from `simd_dispatch`'s tables.
+
+`llc` walks four sources and takes the first plausible one: the `AXLE_LLC_BYTES`
+override (so a host nothing else can read may still be told, and so a test can
+drive both sides of the guard), `cpuid` leaves 4 / `0x8000001D` (x86_64, every
+OS), the operating system's own report (`cache_query`, one arm per OS behind a
+single seam — Linux sysfs, which is arch-neutral and therefore what covers
+aarch64, Darwin `sysctlbyname`, Win32 `GetLogicalProcessorInformation`), and
+finally `i64::MAX`. That sentinel names its direction: `table_bytes >= i64::MAX`
+is false for every table, so a host that cannot be read emits no hints and
+behaves exactly as it did before the feature existed — conservative against the
+measured regression below the cache, forfeiting the gain above it.
 
 ### Three embedded blobs
 

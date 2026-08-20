@@ -5,7 +5,8 @@
 //! keyed table — new attributes land by adding a column to
 //! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
 //! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
-//! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`,
+//! `nosync`, `willreturn`, `cold`, `speculatable`, `noinline`,
+//! `allocsize`, `allockind`,
 //! `alloc_family`, and the typed `memory(...)` summary (the `memory`
 //! column, mapped onto the kernel spec by `attr::api::memory_effect_spec`
 //! and stamped via the kernel `apply_fn_memory_effect`).
@@ -15,6 +16,7 @@ use axle_codegen_kernel::{
     apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_return_attr,
     AttrKind,
 };
+use axle_common::abi::host_symbol as host_sym;
 use axle_common::abi::stdlib_text;
 use axle_common::abi::symbol as sym;
 use axle_hir::analysis::MemoryEffect;
@@ -133,6 +135,31 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // would sink that loop inside — unhoistable. Out-of-line, the whole
             // call hoists as one unit.
             noinline: true,
+            memory: Some(MemoryEffect::None),
+            ..STUB
+        },
+    ),
+    // Host last-level cache size: probed once and cached behind a `OnceLock`,
+    // so from a caller's side the answer is a process-wide constant that reads
+    // and writes nothing reachable — `memory(none)` plus the four totality
+    // columns.
+    (
+        host_sym::LLC_BYTES,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            nosync: true,
+            willreturn: true,
+            // True of this helper and cheap to state, but *not* what buys the
+            // hoist: the size test's call is emitted before the branch it
+            // feeds, so LICM lifts it out of the loop on `memory(none)` alone —
+            // verified by removing each in turn against
+            // `axle_cli`'s `gather_prefetch_opt`. The attribute earns its place
+            // as the standing permission for an emission that ever does put the
+            // call under a branch, which is the shape `SDIV_MAGIC` is in.
+            speculatable: true,
+            // The load-bearing one. Without it the call stays in the block that
+            // branches on it, and the guard costs a call per iteration.
             memory: Some(MemoryEffect::None),
             ..STUB
         },
@@ -1349,6 +1376,12 @@ mod tests {
         assert_eq!(got.nosync, exp.nosync, "{name}: nosync");
         assert_eq!(got.willreturn, exp.willreturn, "{name}: willreturn");
         assert_eq!(got.cold, exp.cold, "{name}: cold");
+        // These two are the pair that decides whether a call may leave the
+        // block it was emitted in. A wrong `speculatable` lets LLVM run a
+        // guarded call unguarded; a wrong `noinline` sinks a helper's own loop
+        // into the caller's hot one. Both are silent, so both are compared.
+        assert_eq!(got.speculatable, exp.speculatable, "{name}: speculatable");
+        assert_eq!(got.noinline, exp.noinline, "{name}: noinline");
         assert_eq!(
             got.allocsize_args, exp.allocsize_args,
             "{name}: allocsize_args"
@@ -1387,6 +1420,22 @@ mod tests {
                     nofree: true,
                     nosync: true,
                     willreturn: true,
+                    speculatable: true,
+                    noinline: true,
+                    memory: readnone,
+                    ..STUB
+                },
+            ),
+            // Host last-level cache size — a cached constant from the caller's
+            // side, hoistable out of the loop its size test guards.
+            (
+                host_sym::LLC_BYTES,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    nofree: true,
+                    nosync: true,
+                    willreturn: true,
+                    speculatable: true,
                     memory: readnone,
                     ..STUB
                 },
@@ -2051,15 +2100,39 @@ mod tests {
     }
 
     /// `nosync` is stamped on EXACTLY the helpers that touch no atomic /
-    /// observable synchronised state: the two exception-state pollers and the
-    /// pure `sdiv_magic` transform.
+    /// observable synchronised state: the two exception-state pollers, the
+    /// pure `sdiv_magic` transform, and the host cache-size query.
     #[test]
     fn nosync_is_carried_by_exactly_the_pure_and_polling_helpers() {
         for (name, set) in CATALOG {
             let expected = *name == sym::HAS_EXCEPTION
                 || *name == sym::CURRENT_EXCEPTION_CLASS_ID
-                || *name == sym::SDIV_MAGIC;
+                || *name == sym::SDIV_MAGIC
+                || *name == host_sym::LLC_BYTES;
             assert_eq!(set.nosync, expected, "{name}: nosync");
+        }
+    }
+
+    /// `speculatable` is stamped on EXACTLY the two total, `memory(none)`
+    /// queries. The attribute says a call may be executed where the program
+    /// would not have executed it — sound only for a helper that cannot fault,
+    /// diverge or observe anything, so the set is closed on purpose.
+    #[test]
+    fn speculatable_is_carried_by_exactly_the_total_pure_queries() {
+        for (name, set) in CATALOG {
+            let expected = *name == sym::SDIV_MAGIC || *name == host_sym::LLC_BYTES;
+            assert_eq!(set.speculatable, expected, "{name}: speculatable");
+            if set.speculatable {
+                assert_eq!(
+                    set.memory,
+                    Some(MemoryEffect::None),
+                    "{name}: a speculatable helper must also read and write nothing"
+                );
+                assert!(
+                    set.willreturn && set.nounwind,
+                    "{name}: a speculatable helper must be total"
+                );
+            }
         }
     }
 
@@ -2169,8 +2242,9 @@ mod tests {
                 // task table; a release touching the argument's own mapping and
                 // the allocator's bookkeeping. Neither reaches a caller global.
                 Some(MemoryEffect::ArgAndInaccessibleMem)
-            } else if *name == sym::SDIV_MAGIC {
-                // Pure integer transform — reads/writes nothing.
+            } else if *name == sym::SDIV_MAGIC || *name == host_sym::LLC_BYTES {
+                // A pure integer transform, and a host constant probed once —
+                // neither reads nor writes anything a caller can reach.
                 Some(MemoryEffect::None)
             } else {
                 None

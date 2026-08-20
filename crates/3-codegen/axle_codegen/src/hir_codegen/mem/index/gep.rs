@@ -9,6 +9,7 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
+pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
@@ -75,61 +76,29 @@ impl<'a> IndexAccess<'a> {
             len_source,
         }
     }
-}
 
-/// How the receiver of an `arr[i]` is addressed.
-///
-/// A read may resolve an aggregate receiver by lowering it to a value and
-/// spilling that into a temporary: the copy holds the same bytes, so the load
-/// answers the same thing. **A write may not.** The store would land on the
-/// temporary and be discarded with it — a lost mutation, with no diagnostic and
-/// no crash, which is the shape `self.slots[i] = v` took on an inline `T[N]`
-/// field until this distinction existed.
-///
-/// So the two callers ask different questions of the same dispatcher, and the
-/// answer is a property of the caller rather than of the receiver — an enum
-/// rather than a bare `bool` (CONV-015).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::hir_codegen) enum Addressing {
-    /// The pointer is loaded through. A faithful copy will do.
-    Value,
-    /// The pointer is stored through, or its address escapes (`&arr[i]`). It
-    /// must address the receiver's own storage.
-    Place,
-}
-
-/// Everything about the emission that is the *caller's* choice rather than the
-/// access's: how the receiver is addressed, and what the two emitted values are
-/// called.
-///
-/// Grouped because they travel together and the two labels are same-typed
-/// neighbours whose swap would be silent (CONV-013/014).
-#[derive(Clone, Copy)]
-pub(in crate::hir_codegen) struct GepPlan<'a> {
-    /// Read-through or written-through — see [`Addressing`].
-    pub addressing: Addressing,
-    /// Name for the spilled receiver temporary, when one is needed.
-    pub tmp_label: &'a str,
-    /// Name for the emitted `getelementptr`.
-    pub gep_label: &'a str,
-}
-
-impl<'a> GepPlan<'a> {
-    /// A plan for a read: the receiver may be copied.
-    pub fn read(tmp_label: &'a str, gep_label: &'a str) -> Self {
-        Self {
-            addressing: Addressing::Value,
-            tmp_label,
-            gep_label,
-        }
-    }
-
-    /// A plan for a write or an address-of: the receiver's own storage.
-    pub fn place(tmp_label: &'a str, gep_label: &'a str) -> Self {
-        Self {
-            addressing: Addressing::Place,
-            tmp_label,
-            gep_label,
+    /// An unguarded access whose length sema **did** stamp — the gather
+    /// prefetch's, which reads the stamp to weigh the table against the host's
+    /// cache and hands the same field here so the GEP shape is picked from it
+    /// too.
+    ///
+    /// Separate from [`Self::unchecked`] rather than a parameter on it: the
+    /// vector builtins that call that one address an intrinsic's raw buffer,
+    /// which carries no stamp at all, and resolving a count from the declaring
+    /// local is the best answer available *there*. Here a stamp exists, and
+    /// re-deriving a second opinion beside it is the drift channel
+    /// [`compute_index_gep`] spends a paragraph refusing to open.
+    pub fn hinted(
+        receiver: &'a HirExpr,
+        idx: &'a HirExpr,
+        len_source: axle_hir::HirLenSource,
+    ) -> Self {
+        IndexAccess {
+            receiver,
+            idx,
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+            len_source,
         }
     }
 }
@@ -216,7 +185,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `self.slots` is a copy to read from and a place to write to.
     let ptr = match plan.addressing {
         Addressing::Value => receiver::receiver_base_ptr(cg, receiver, plan.tmp_label)?,
-        Addressing::Place => receiver::place_base_ptr(cg, receiver, plan.tmp_label)?,
+        // A hint addresses the receiver's own storage for the same reason a
+        // write does: a copy would name a buffer the program never reads from.
+        Addressing::Place | Addressing::Hint => {
+            receiver::place_base_ptr(cg, receiver, plan.tmp_label)?
+        }
     };
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical
@@ -333,6 +306,10 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         elem_ty: shape.pointee().as_type_ref() as u64,
         two_index: shape.is_inline(),
         struct_field: false,
+        // A hint's GEP carries no `inbounds`, so the two are different values
+        // for the same base and index. Sharing one would hand a hint the
+        // stronger claim it deliberately does not make.
+        hint: matches!(plan.addressing, Addressing::Hint),
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
@@ -343,7 +320,16 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `idx_val` is within the allocation and `element_gep`'s inbounds
     // precondition holds. inkwell's GEP builders are `unsafe` only as an API
     // boundary: they emit a non-dereferencing address computation.
-    let gep = unsafe { cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)? };
+    let gep = match plan.addressing {
+        // The hint has no in-bounds obligation to discharge, so it does not
+        // take the `unsafe` path — see `Addressing::Hint`.
+        Addressing::Hint => cg
+            .ir()
+            .element_gep_unchecked(shape, ptr, idx_val, plan.gep_label)?,
+        Addressing::Value | Addressing::Place => unsafe {
+            cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)?
+        },
+    };
     cg.record_gep(key, gep);
     Ok(gep)
 }

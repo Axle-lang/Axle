@@ -1,0 +1,105 @@
+// EXPECTED_EXIT: 0
+// Gather sweep — the same scattered read, over a table swept across the
+// cache hierarchy. Shared logic with gather_sweep.cpp / gather_sweep.rs
+// (run via `axle bench --compare cpp,rust`).
+//
+// # What it measures, and why a sweep
+//
+// A cache question cannot be answered at one working-set size. The point is
+// the *shape of the curve*: a gather over a table that fits L1 is bounded by
+// the dependent chain `index -> load -> accumulate`, and the same gather over
+// a table past L3 is bounded by memory latency instead. Whether this language
+// pays more than C++ for the second is a question about how the two curves
+// diverge, not about either endpoint.
+//
+// So one kernel runs at five sizes — 64 B, 16 KiB, 256 KiB, 4 MiB, 64 MiB —
+// landing inside L1, inside L2, around L3, and well past it on a typical
+// desktop part. Each is timed on its own and reported as **picoseconds per
+// element**; the iteration count is held fixed across sizes, so a rising
+// number is the memory system and nothing else.
+//
+// # Why the reads cannot be elided or predicted
+//
+// Each index comes from an xorshift step over the previous one, so the address
+// of a read depends on arithmetic the hardware prefetcher cannot run ahead of
+// — that is what makes this a *gather* rather than a stride. The accumulator
+// reaches the output, so no read is dead, and the table is filled from its own
+// index, so no load folds to a constant.
+//
+// # Why these five sizes
+//
+// They are the sweep behind `axle_common::limits::RANDOM_ACCESS_UNROLL_FACTOR`,
+// deliberately: that constant's measurement is the only prior reading of this
+// hierarchy in the tree, and a second instrument choosing other points could
+// not be compared against it.
+
+use std::system::process::argc;
+use std::system::nanoTime;
+
+// Element counts, 8 bytes each: 64 B, 16 KiB, 256 KiB, 4 MiB, 64 MiB.
+const SIZE_L1 : i64 = 8;
+const SIZE_L2 : i64 = 2048;
+const SIZE_L3 : i64 = 32768;
+const SIZE_BIG : i64 = 524288;
+const SIZE_RAM : i64 = 8388608;
+
+// Held fixed across every size, so picoseconds/element compare directly.
+const ITERS : i64 = 20000000;
+
+// Time one working-set size and report picoseconds per gathered element.
+//
+// Allocation, fill, gather and release all happen here: a heap buffer whose
+// count is dynamic is a pointer, and handing it across a call would say
+// nothing this loop does not already say.
+fn measure(len : i64, seed : i64) : i64 {
+    let table : i64[] = malloc<i64>(len);
+
+    let i : i64 = 0;
+    while (i < len) {
+        table[i] = i * 2654435761 + 1;
+        i = i + 1;
+    }
+
+    // `len` is a power of two, so the index wraps with an `and` rather than a
+    // division — the loop measures the memory system, not the modulo.
+    let mask : i64 = len - 1;
+    let acc : i64 = 0;
+    let state : i64 = seed;
+    let start : i64 = nanoTime();
+    let k : i64 = 0;
+    while (k < ITERS) {
+        state = state ^ (state << 13);
+        state = state ^ (state >> 7);
+        state = state ^ (state << 17);
+        acc = acc + table[state & mask];
+        k = k + 1;
+    }
+    let elapsed : i64 = nanoTime() - start;
+
+    free(table);
+    // Picoseconds per gathered element. `acc` is *not* folded in here: an
+    // expression a constant-fold can prove is zero (`acc & 0`) takes the whole
+    // accumulation with it, and the first draft of this file measured five
+    // eliminated loops. It is returned instead, and printed by the caller.
+    Console::println(elapsed * 1000 / ITERS);
+    return acc;
+}
+
+fn main() : i32 {
+    // `argc()` is opaque to the optimiser, so the seed is not a constant and
+    // the sweep cannot be evaluated at compile time.
+    let seed : i64 = 88172645463325252 + (argc() as i64);
+    let sink : i64 = 0;
+
+    // Ascending working-set order: the curve reads top to bottom.
+    sink = sink + measure(SIZE_L1, seed);
+    sink = sink + measure(SIZE_L2, seed);
+    sink = sink + measure(SIZE_L3, seed);
+    sink = sink + measure(SIZE_BIG, seed);
+    sink = sink + measure(SIZE_RAM, seed);
+
+    // The accumulators reach the output, which is what keeps five gather loops
+    // alive. Printed after the curve so the five timings read as a block.
+    Console::println(sink);
+    return 0;
+}

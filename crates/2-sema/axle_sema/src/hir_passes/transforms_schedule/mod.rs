@@ -45,8 +45,8 @@ use axle_sema_kernel::pass::{
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, const_fold, cse, ctor_inline, dce, escape,
-    inline_trivial, licm, monotonic_break, peephole, safe_field_narrow, self_tail_call, slot_class,
-    strength_reduce, uninit_alloc,
+    gather_prefetch, inline_trivial, licm, monotonic_break, peephole, safe_field_narrow,
+    self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 
 /// Target facts a transform needs beyond the HIR itself. Threaded as the
@@ -337,6 +337,7 @@ mod tests {
                 "uninit_alloc",
                 "monotonic_break",
                 "auto_vectorize",
+                "gather_prefetch",
                 "strength_reduce",
                 "slot_class",
             ]

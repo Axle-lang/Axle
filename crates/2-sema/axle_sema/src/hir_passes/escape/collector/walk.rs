@@ -117,6 +117,10 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             cf.for_each_branch(|b| self.mark_if_heap(b));
         }
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
                 // Only mark args the callee keeps (an `own` param) —
                 // Borrowed / Mutable params can't outlive the call, so a

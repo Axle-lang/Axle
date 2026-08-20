@@ -287,3 +287,18 @@ about the fields of whatever follows it in the enclosing sequence.
 **Snapshot:** `HirBitBinary` grows by the enum's size. It is a leaf of the
 expression tree rather than a variant payload measured by the canary, so the
 pinned `size_of` set is unchanged — the version is what rejects the stale blob.
+
+## v35
+
+Adds `crate::HirExprKind::Prefetch`, the cache hint minted by
+`hir_passes::gather_prefetch`. The variant is declared immediately before
+`Error`, and `HirExprKind` is encoded by variant **index**, so `Error` moved
+one position: a v34 blob decodes an `Error` node as a `Prefetch` and then
+reads a `Box<HirExpr>` out of whatever follows it. Rejecting the blob is the
+cheap failure; the alternative is a stdlib body silently mis-parsed from
+that node on.
+
+**Snapshot:** unmoved, and that is the point. The payload is a `Box` and
+`HirExprKind` was already wider than eight bytes, so no measured size changes
+at all — a variant inserted into an enum is invisible to the canary. The
+version is the only gate here.

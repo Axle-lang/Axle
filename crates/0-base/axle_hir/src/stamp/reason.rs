@@ -125,6 +125,12 @@ pub enum Reason {
     /// run with a slot in hand are proven to leave it addressing what it
     /// addressed.
     RolesDeclaredAndProven,
+
+    /// A gather: the address is unpredictable, and the index it comes from is
+    /// read at a position the loop's own variable determines. The first half is
+    /// what makes the load worth anticipating; the second is what makes
+    /// anticipating it possible.
+    ScatteredReadWithAffineIndex,
 }
 
 impl Reason {
@@ -146,6 +152,10 @@ impl Reason {
             Reason::EveryTailCallRewritable => Invalidates::ControlFlow,
             Reason::LonePointerUniqueOwner => Invalidates::Layout,
             Reason::RolesDeclaredAndProven => Invalidates::ControlFlow,
+            // The gather verdict is about a loop: its induction variable, its
+            // body's shape, and which of the two indices walks in step. Move
+            // the control flow and none of those questions has the same answer.
+            Reason::ScatteredReadWithAffineIndex => Invalidates::ControlFlow,
 
             // Rest on where a guard, a precheck or a loop edge sits, or on a
             // dataflow fixpoint over the body — restructuring control flow moves

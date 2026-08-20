@@ -227,8 +227,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             // assignment set, which this in-order walk has not reached yet.
             // The body is checked against `assigned_anywhere` (every local
             // assigned somewhere in the function): a read of a local assigned
-            // later in the scope is not flagged (no false positive), while a
-            // read of a local never assigned on any path still fires E0010.
+            // later is not flagged, while one never assigned still fires E0010.
             // The body's own assignments do not leak into the main flow.
             HirStmtKind::Defer(inner) => {
                 let baseline = self.assigned_anywhere.clone();
@@ -376,6 +375,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::SelfExpr
+            | HirExprKind::Prefetch(_)
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::BitBinary(_)

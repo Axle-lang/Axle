@@ -118,6 +118,9 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => a.ty = self.tid(a.ty),
             HirExprKind::ArenaAlloc(a) => a.ty = self.tid(a.ty),
+            // A prefetch annotates nothing: its address expression carries
+            // whatever types it carries, and the descent walk reaches it.
+            HirExprKind::Prefetch(_) => {}
             HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
             HirExprKind::MallocArray(m) => m.elem = self.ty(&m.elem),
             // `unified_ty` can carry a `User` / `TypeParam` type; a stale

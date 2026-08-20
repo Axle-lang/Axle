@@ -91,6 +91,10 @@ pub mod marshal;
 pub(crate) mod diag;
 
 pub mod exception;
+/// Facts about the machine running the program — the ones a compile-time
+/// constant would get wrong because they belong to the host, not the build.
+#[allow(unsafe_code)]
+pub mod host;
 #[allow(unsafe_code)]
 pub mod simd_dispatch;
 pub mod strength_reduce;

@@ -19,6 +19,10 @@ pub(super) fn expr_to_str(program: &HirProgram, e: &HirExpr) -> String {
 
 pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
     match &e.kind {
+        HirExprKind::Prefetch(inner) => {
+            let _ = write!(out, "prefetch ");
+            write_expr(out, program, inner);
+        }
         HirExprKind::IntLiteral(v) => {
             let _ = write!(out, "{}", v);
         }

@@ -27,6 +27,7 @@ mod array_size;
 mod field;
 mod index;
 mod malloc_array;
+pub(in crate::hir_codegen) mod prefetch;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 

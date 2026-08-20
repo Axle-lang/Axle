@@ -209,6 +209,10 @@ impl HirVisit for DirectWalker {
     /// "cannot use a bound".
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A prefetch reads no value, writes nothing, allocates nothing and
+            // runs no user code: there is nothing here to note. Its address
+            // expression is reached by the descent like any other child.
+            HirExprKind::Prefetch(_) => {}
             // A comparison against a constant is the direct consumer of a range
             // fact — it is precisely what an assume lets LLVM fold. Against
             // another runtime value it consumes nothing (see

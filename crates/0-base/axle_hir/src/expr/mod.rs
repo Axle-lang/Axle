@@ -457,6 +457,21 @@ pub enum HirExprKind {
     /// never appears in a creating frame.
     EnvCapture(u32),
 
+    // === Cache ===
+    /// Bring the line the inner place expression addresses into cache, and
+    /// yield nothing.
+    ///
+    /// The inner expression is *addressed, never loaded*: codegen computes its
+    /// element address and hands it to `llvm.prefetch`. It carries no bounds
+    /// guard for the same reason — a prefetch of an out-of-range address is
+    /// architecturally a no-op, so the guard would cost a branch to prevent
+    /// nothing. What keeps the address sane is the pass that mints it, which
+    /// clamps the lookahead into the receiver's own range.
+    ///
+    /// Minted only by [`hir_passes::gather_prefetch`], never written by a user:
+    /// the premise is proven, not annotated.
+    Prefetch(Box<HirExpr>),
+
     // === Error recovery ===
     /// Sema emitted a diagnostic on this node but kept the tree
     /// walkable. Codegen should not see this in a valid

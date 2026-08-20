@@ -192,6 +192,10 @@ impl HirVisit for AsyncRules<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.in_async_body {
             match &expr.kind {
+                // A prefetch reads no value, writes nothing, allocates nothing and
+                // runs no user code: there is nothing here to note. Its address
+                // expression is reached by the descent like any other child.
+                HirExprKind::Prefetch(_) => {}
                 // `.timeout(ms)` (`AwaitTimeout`) is a suspension just like
                 // `await`: the flat loop+dispatch machine cannot re-enter a
                 // structured loop, and a protected scope would replay its

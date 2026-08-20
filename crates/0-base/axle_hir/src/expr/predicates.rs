@@ -105,6 +105,9 @@ impl HirExpr {
     /// maintainer classifies it.
     pub fn is_read_only_expr(&self) -> bool {
         match &self.kind {
+            // Architecturally a hint: it moves a line between cache levels and
+            // stores nothing, so a body holding one is still read-only.
+            HirExprKind::Prefetch(inner) => inner.is_read_only_expr(),
             // Leaves with no memory access at all.
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
@@ -200,6 +203,9 @@ impl HirExpr {
     /// [`Self::trivial_leaf_children_mut`] keeps the same shape.
     pub fn trivial_leaf_children(&self) -> Option<Vec<&HirExpr>> {
         match &self.kind {
+            // Not a leaf shape the inliner substitutes: a prefetch is minted
+            // against one loop's induction and means nothing moved elsewhere.
+            HirExprKind::Prefetch(_) => None,
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
@@ -282,6 +288,9 @@ impl HirExpr {
     /// in-place without re-matching the variant.
     pub fn trivial_leaf_children_mut(&mut self) -> Option<Vec<&mut HirExpr>> {
         match &mut self.kind {
+            // Not a leaf shape the inliner substitutes: a prefetch is minted
+            // against one loop's induction and means nothing moved elsewhere.
+            HirExprKind::Prefetch(_) => None,
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)

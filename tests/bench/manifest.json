@@ -31,6 +31,10 @@
     "category": "Memory",
     "blurb": "Thread-locality feature bench — Axle's Shared<T> proven never to cross a spawn drops to a non-atomic refcount, compared against Rust's non-atomic Rc<T> (the fair baseline) and the always-atomic Arc<T> / std::shared_ptr<T>."
   },
+  "gather_sweep": {
+    "category": "Memory",
+    "blurb": "One scattered read swept across the whole cache hierarchy — five working sets from 64 B to 64 MiB, reported as picoseconds per gathered element. The point is the shape of the two curves rather than either endpoint: inside L1 the loop is bound by the dependent index -> load -> accumulate chain, past L3 by memory latency, and whether Axle pays more than C++ for the second is a question about how they diverge."
+  },
   "arraylist_intensive": {
     "category": "Collections",
     "blurb": "ArrayList push / get / remove churn with geometric growth."

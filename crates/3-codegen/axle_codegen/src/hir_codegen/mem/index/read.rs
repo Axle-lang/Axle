@@ -27,7 +27,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     access: gep::IndexAccess<'_>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let plan = gep::GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
+    let plan = super::plan::GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
     let gep = gep::compute_index_gep(cg, access, plan)?;
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return crate::hir_codegen::array_storage::narrow_to_hir(cg, forwarded, result_ty);

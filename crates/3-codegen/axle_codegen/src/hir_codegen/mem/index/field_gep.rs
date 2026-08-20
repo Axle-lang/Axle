@@ -33,6 +33,8 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         elem_ty: struct_ty.as_type_ref() as u64,
         two_index: false,
         struct_field: true,
+        // A field GEP is never a prefetch address.
+        hint: false,
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);

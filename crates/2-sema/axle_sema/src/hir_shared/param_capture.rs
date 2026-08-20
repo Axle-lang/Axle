@@ -146,6 +146,11 @@ impl HirVisit for ParamCaptureWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
+            // Descent is per-arm here, so the hint has to ask for it. This walk
+            // is the over-approximation backstop `nocapture` rests on, and an
+            // unvisited subtree is not an over-approximation — it is a
+            // parameter use nobody classified.
+            HirExprKind::Prefetch(_) => walk_hir_expr(self, expr),
             // A bare reference reaching the generic path leaks the pointer
             // through a non-read position → captured (the backstop that
             // keeps the over-approximation sound).
