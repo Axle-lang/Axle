@@ -200,49 +200,61 @@ fn test_gather_prefetch_clamps_the_lookahead() {
     );
 }
 
-/// Both halves of the clamp are present, and neither is the `signedness` field.
+/// The clamp is **one** unsigned comparison, and both ends of the range fall
+/// out of it.
 ///
-/// A lone `<` would do if it could be **unsigned**, and this pass cannot ask for
-/// that: `hir_analyses::scalar_signedness` is the single declared producer of
-/// `signedness` and re-derives it from `unified_ty` after every transform, so a
-/// minted `Unsigned` is overwritten with `Signed` before codegen reads it. The
-/// lower bound is therefore asked for as its own comparison — and asserted here
-/// as *structure*, which no later pass rewrites, rather than as a stamp that one
-/// does.
+/// Read as `u64`, a negative `j + D` is a value above `2^63`, so `<` against
+/// the length rejects a lookahead that ran off either end. Signed, the same
+/// lone `<` accepts a negative index and hands it to a read carrying `Elided`
+/// — an unguarded load below the buffer — which is why the lower bound used to
+/// be a second comparison joined by an `&&`.
+///
+/// The `U64` on `unified_ty` is what makes the claim survive:
+/// `hir_analyses::scalar_signedness` re-derives `signedness` from it after
+/// every transform, so an `Unsigned` minted on an `i64` node would be
+/// overwritten with `Signed` before codegen ever read it. The type is the
+/// request; the stamp is the answer.
 #[test]
-fn test_gather_prefetch_clamps_both_ends_of_the_lookahead() {
+fn test_gather_prefetch_clamps_with_one_unsigned_comparison() {
     let out = rewritten(vec![loop_over(gather(HirType::I64, HirType::I64))]);
     let (_, inner) = hinted_access(&out);
     let HirExprKind::Ternary(t) = &inner.idx.kind else {
         panic!("the lookahead is clamped by a ternary")
     };
-    let HirExprKind::LogicBinary(and) = &t.cond.kind else {
-        panic!("the clamp tests two bounds, joined: {:?}", t.cond.kind)
+    let HirExprKind::CmpBinary(c) = &t.cond.kind else {
+        panic!(
+            "the clamp is a single comparison, not a conjunction: {:?}",
+            t.cond.kind
+        )
     };
-    assert_eq!(and.op, LogicOp::And);
-
-    let HirExprKind::CmpBinary(lo) = &and.lhs.kind else {
-        panic!("the first bound is a comparison")
-    };
+    assert_eq!(c.op, CmpOp::Less);
     assert_eq!(
-        lo.op,
-        CmpOp::GreaterEq,
-        "without a lower bound a negative lookahead reaches an elided read"
+        c.unified_ty,
+        HirType::U64,
+        "the comparison must be unsigned, or a negative lookahead passes it"
     );
-    assert!(
-        matches!(lo.rhs.kind, HirExprKind::IntLiteral(0)),
-        "the lower bound is zero: {:?}",
-        lo.rhs.kind
+    assert_eq!(c.signedness, axle_hir::ScalarSignedness::Unsigned);
+
+    let HirExprKind::Cast(lhs) = &c.lhs.kind else {
+        panic!(
+            "the shifted index is reinterpreted as u64: {:?}",
+            c.lhs.kind
+        )
+    };
+    assert_eq!(lhs.to, HirType::U64);
+    assert_eq!(
+        lhs.kind,
+        axle_hir::CastKind::Reinterpret,
+        "same 64 bits, other reading — not a widening"
     );
 
-    let HirExprKind::CmpBinary(hi) = &and.rhs.kind else {
-        panic!("the second bound is a comparison")
+    let HirExprKind::Cast(rhs) = &c.rhs.kind else {
+        panic!("the length is reinterpreted too: {:?}", c.rhs.kind)
     };
-    assert_eq!(hi.op, CmpOp::Less);
     assert!(
-        matches!(hi.rhs.kind, HirExprKind::ArrayLen(_)),
+        matches!(rhs.expr.kind, HirExprKind::ArrayLen(_)),
         "the upper bound is the index array's length: {:?}",
-        hi.rhs.kind
+        rhs.expr.kind
     );
 }
 
@@ -466,13 +478,13 @@ fn test_gather_prefetch_stamps_the_length_the_clamp_compares_against() {
     let HirExprKind::Ternary(clamp) = &inner.idx.kind else {
         panic!("the lookahead is clamped by a ternary")
     };
-    let HirExprKind::LogicBinary(and) = &clamp.cond.kind else {
-        panic!("the clamp joins its two bounds")
+    let HirExprKind::CmpBinary(cmp) = &clamp.cond.kind else {
+        panic!("the clamp is one comparison")
     };
-    let HirExprKind::CmpBinary(cmp) = &and.rhs.kind else {
-        panic!("the upper bound is a comparison")
+    let HirExprKind::Cast(widened) = &cmp.rhs.kind else {
+        panic!("the length is reinterpreted as u64 for the unsigned compare")
     };
-    let HirExprKind::ArrayLen(len) = &cmp.rhs.kind else {
+    let HirExprKind::ArrayLen(len) = &widened.expr.kind else {
         panic!("the comparison's right-hand side is the index array's length")
     };
     assert_eq!(len.len_source, HirLenSource::Header);
@@ -927,18 +939,16 @@ fn test_gather_prefetch_clamp_survives_the_scalar_signedness_stamp() {
     let HirExprKind::Ternary(t) = &inner.idx.kind else {
         panic!("the lookahead is clamped by a ternary")
     };
-    let HirExprKind::LogicBinary(and) = &t.cond.kind else {
-        panic!(
-            "the analyses phase left the clamp with one comparison, so a              negative lookahead passes it: {:?}",
-            t.cond.kind
-        )
-    };
-    let HirExprKind::CmpBinary(lo) = &and.lhs.kind else {
-        panic!("the first bound is a comparison")
+    let HirExprKind::CmpBinary(c) = &t.cond.kind else {
+        panic!("the clamp is one comparison: {:?}", t.cond.kind)
     };
     assert_eq!(
-        lo.op,
-        CmpOp::GreaterEq,
-        "the lower bound did not survive the analyses phase"
+        c.signedness,
+        axle_hir::ScalarSignedness::Unsigned,
+        "the analyses phase re-derives `signedness` from `unified_ty`, so a \
+         clamp typed anything but `u64` comes back signed — and a signed `<` \
+         accepts a negative lookahead, handing it to an elided read below the \
+         index array"
     );
+    assert_eq!(c.unified_ty, HirType::U64);
 }

@@ -326,6 +326,10 @@ fn is_scalar(ty: &HirType) -> bool {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -335,5 +339,15 @@ fn is_scalar(ty: &HirType) -> bool {
 
 /// The index array holds indices, so its elements are integers.
 fn is_integer(ty: &HirType) -> bool {
-    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+    matches!(
+        ty,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+    )
 }

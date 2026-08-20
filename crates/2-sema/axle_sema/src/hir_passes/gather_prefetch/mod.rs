@@ -82,10 +82,10 @@ use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::Reason;
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, CmpOp, HirArithBinary, HirArrayLen, HirBlock, HirCmpBinary,
-    HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource, HirLogicBinary, HirProgram,
-    HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, LogicOp, NodeBuilder, NodeIdAllocator,
-    ScalarSignedness,
+    ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
+    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource,
+    HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
+    NodeIdAllocator, ScalarSignedness,
 };
 use buffers::Buffers;
 use recognise::Gather;
@@ -192,11 +192,11 @@ impl Prefetcher<'_> {
         Ok(HirStmt::new(HirStmtKind::Expression(prefetch), span))
     }
 
-    /// `(0 <= j+D && j+D < len(index)) ? (j + D) : 0` — provably in `[0, len)`.
+    /// `((j+D) as u64 < len as u64) ? (j + D) : 0` — provably in `[0, len)`.
     fn clamped_lookahead(&mut self, g: &Gather, span: axle_diagnostics::Span) -> HirExpr {
         let shifted = {
             let j = self.copy(&g.affine);
-            let d = self.int(i64::from(PREFETCH_DISTANCE), span);
+            let d = self.int(i128::from(PREFETCH_DISTANCE), span);
             self.build_expr(
                 span,
                 HirType::I64,
@@ -211,38 +211,39 @@ impl Prefetcher<'_> {
             )
         };
         let zero = self.int(0, span);
-        // Two comparisons, and the first one is not redundant.
+        // **One** comparison, and it is unsigned.
         //
-        // A single `<` would be enough if it were **unsigned**: one instruction
-        // rejecting a negative `j + D` and an overlarge one alike. This pass
-        // cannot ask for that. `signedness` has a single declared producer —
-        // `hir_analyses::scalar_signedness` — which runs in the analyses phase,
-        // after every transform, and re-derives the field from `unified_ty`.
-        // Every Axle scalar integer is signed, so whatever a minting pass writes
-        // there is overwritten with `Signed` before codegen reads it. An
-        // `Unsigned` stamp here is not a request; it is a comment that compiles.
+        // Read as `u64`, a negative `j + D` is a value above `2^63`, so a
+        // single `<` against the length rejects a lookahead that ran off
+        // either end — below the buffer and past it — with one instruction.
+        // Signed, `shifted < len` accepts a negative index and hands it to a
+        // read carrying `Elided`: an unguarded load below the buffer. That is
+        // why the lower bound had to be asked for explicitly, and why it no
+        // longer does.
         //
-        // Signed, a lone `shifted < len` **accepts** a negative lookahead and
-        // hands it to a read carrying `Elided` — an unguarded load below the
-        // buffer. So the lower bound is asked for explicitly.
+        // The `as u64` is a `Reinterpret`: `i64` and `u64` are the same 64
+        // bits and only the reading changes, which is exactly the claim being
+        // made. `scalar_signedness` re-derives the witness from `unified_ty`
+        // after every transform, so `U64` is what makes the stamp survive —
+        // a minted `Unsigned` on an `i64` node would be overwritten.
         let in_range = {
-            let non_negative = {
-                let lhs = self.copy(&shifted);
-                let floor = self.int(0, span);
-                self.cmp(CmpOp::GreaterEq, lhs, floor, span)
+            let lhs = {
+                let s = self.copy(&shifted);
+                self.as_u64(s, span)
             };
-            let below_len = {
-                let lhs = self.copy(&shifted);
+            let rhs = {
                 let len = self.array_len(&g.inner, g.inner_len, span);
-                self.cmp(CmpOp::Less, lhs, len, span)
+                self.as_u64(len, span)
             };
             self.build_expr(
                 span,
                 HirType::Bool,
-                HirExprKind::LogicBinary(HirLogicBinary {
-                    op: LogicOp::And,
-                    lhs: Box::new(non_negative),
-                    rhs: Box::new(below_len),
+                HirExprKind::CmpBinary(HirCmpBinary {
+                    op: CmpOp::Less,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                    unified_ty: HirType::U64,
+                    signedness: ScalarSignedness::Unsigned,
                 }),
             )
         };
@@ -327,29 +328,25 @@ impl Prefetcher<'_> {
         )
     }
 
-    fn int(&mut self, v: i64, span: axle_diagnostics::Span) -> HirExpr {
+    fn int(&mut self, v: i128, span: axle_diagnostics::Span) -> HirExpr {
         self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(v))
     }
 
     /// One half of the clamp. `signedness` is written for completeness and is
     /// not load-bearing — see [`Self::clamped_lookahead`] for why nothing
     /// minted here may depend on it.
-    fn cmp(
-        &mut self,
-        op: CmpOp,
-        lhs: HirExpr,
-        rhs: HirExpr,
-        span: axle_diagnostics::Span,
-    ) -> HirExpr {
+    /// `e as u64` — a `Reinterpret`, since `i64` and `u64` are the same width
+    /// and the cast changes only how the bits are read.
+    fn as_u64(&mut self, e: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
         self.build_expr(
             span,
-            HirType::Bool,
-            HirExprKind::CmpBinary(HirCmpBinary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-                unified_ty: HirType::I64,
-                signedness: ScalarSignedness::Signed,
+            HirType::U64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(e),
+                to: HirType::U64,
+                kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
+                signedness: ScalarSignedness::Unsigned,
             }),
         )
     }
