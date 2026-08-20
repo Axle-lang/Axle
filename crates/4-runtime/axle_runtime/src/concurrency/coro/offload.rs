@@ -30,6 +30,7 @@
 //! below start their own throwaway instances to exercise queuing and
 //! shutdown without touching that shared singleton.
 
+use crate::coro::types::ResultDrop;
 use crate::task_table::TaskEntry;
 use crate::thread::{next_handle, with_tasks};
 use axle_common::lang::exception_name as exception_class_name;
@@ -53,17 +54,47 @@ const OFFLOAD_POOL_SIZE: usize = 4;
 /// What a blocking offload produced. Errors carry the exception class +
 /// message so the consuming thread can raise them — the offload thread's own
 /// exception slot dies with its TLS.
+///
+/// `result` is a **widened** value, exactly like [`TaskEntry::Done`]'s: an
+/// `i64` that may be a scalar or an owned pointer, and Rust cannot tell which.
+/// `error`'s `String`s free themselves; `result` does not, so the outcome
+/// carries how to release it. Whoever builds one says which it is by choosing
+/// the constructor — see [`Self::ok`] and [`Self::ok_string`].
 pub struct OffloadOutcome {
     pub result: i64,
     pub error: Option<(String, String)>,
+    /// How `result` must be released if nothing consumes it. Read only by
+    /// [`OffloadSlot`]'s `Drop`; a normal `await` takes the outcome and hands
+    /// the value to the program, which owns it from there.
+    pub(crate) result_drop: ResultDrop,
 }
 
 impl OffloadOutcome {
-    /// Successful outcome carrying `result`.
+    /// Successful outcome carrying a **plain scalar** `result` — a count, a
+    /// status, a zero. Nothing to release.
+    ///
+    /// A job handing out an owned pointer must use [`Self::ok_string`] instead,
+    /// or the buffer leaks whenever the future is cancelled rather than awaited.
     pub fn ok(result: i64) -> Self {
         Self {
             result,
             error: None,
+            result_drop: ResultDrop::None,
+        }
+    }
+
+    /// Successful outcome whose `result` is an **owned `AxleString` pointer**
+    /// (`AxleString::into_raw_i64`) — the shape `Future<string>` offloads
+    /// return.
+    ///
+    /// Separate constructor rather than a flag, because the two cases are not
+    /// distinguishable from the `i64` and the job site is the only place that
+    /// knows: naming it there is what keeps the release honest.
+    pub fn ok_string(result: i64) -> Self {
+        Self {
+            result,
+            error: None,
+            result_drop: ResultDrop::String,
         }
     }
 
@@ -72,6 +103,7 @@ impl OffloadOutcome {
         Self {
             result: 0,
             error: Some((class.to_string(), message)),
+            result_drop: ResultDrop::None,
         }
     }
 }
@@ -102,6 +134,43 @@ impl OffloadSlot {
     /// observed [`Self::is_finished`] return `true` always gets `Some` here.
     pub(crate) fn take(&self) -> Option<OffloadOutcome> {
         self.result.lock().take()
+    }
+}
+
+/// Release an outcome nobody took.
+///
+/// # Why the release lives here and not on the cancel path
+///
+/// `axle_future_cancel` drops the runtime's `Arc` while the pool worker may
+/// still hold its own, so **either side can be the last one out** and the two
+/// orderings are both ordinary:
+///
+/// - the worker published, dropped its `Arc`, and the cancel drops the last one;
+/// - the cancel removed the entry first, and the worker publishes into a slot
+///   only it still references, then drops it.
+///
+/// A release written into the cancel arm would close the first and miss the
+/// second. `Drop` runs for whichever `Arc` is last, so it closes both with one
+/// statement — and `take()` on the `await` path empties the slot before it can
+/// ever get here, which is what makes this a release and not a double free.
+///
+/// What it releases is the same payload class [`TaskEntry::Done`] documents:
+/// `result` is a widened `i64` with no `Drop` of its own, so a `Future<string>`
+/// offload — `dnsResolveAsync`, the async HTTP fetches — leaks its buffer if
+/// nothing does this. `ResultDrop::None` (every scalar job) is a no-op, and
+/// every underlying primitive is null-safe, so a slot that never published
+/// costs nothing.
+impl Drop for OffloadSlot {
+    fn drop(&mut self) {
+        // `get_mut` rather than `lock`: `&mut self` proves no other reference
+        // exists, so there is no one left to contend with.
+        if let Some(outcome) = self.result.get_mut().take() {
+            // SAFETY: the slot is being destroyed, so this is the only code
+            // that will ever observe `result` — `take()` removes the outcome
+            // on the consuming path, and a slot reaching `Drop` still holding
+            // one is by construction a slot no `await` took.
+            unsafe { outcome.result_drop.release(outcome.result) };
+        }
     }
 }
 
