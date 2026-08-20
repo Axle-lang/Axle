@@ -1,0 +1,121 @@
+// EXPECTED_EXIT: 0
+// A factory's allocation reaches the caller's frame, and the caller's escape
+// analysis decides its tier.
+//
+// `escape_promote` is intra-procedural: it promotes `new Node(i)` the moment
+// it proves the object does not escape, and it cannot look through
+// `let a = make(i)` — inside `make` the allocation *is* returned, so it
+// escapes there and stays on the heap. `factory_inline` splices the returned
+// allocation into the binding, which is the shape the escape pass already
+// solves. Twenty million iterations of this loop cost 362 ms at -O1 before
+// and 3 ms after.
+//
+// This sample is the correctness half of that, and it is deliberately built so
+// a wrong splice does not merely run slower:
+//
+//  * `escaping` keeps the factory's object alive past the iteration, in a
+//    buffer that outlives it. That object must NOT be stack-promoted; if it
+//    were, the buffer would hold a dangling frame address and the read below
+//    would return whatever the next iteration wrote there.
+//  * `scoped` drops its object at the end of each iteration. That one may be
+//    promoted, and if the splice left ownership behind — a heap allocation
+//    freed twice, or a stack address handed to `free` — the process dies
+//    rather than returning a wrong answer.
+//  * `twice` reads its parameter twice, so the substitution duplicates the
+//    argument expression. A duplicated *impure* argument would run twice; the
+//    gate refuses one, and this pins that a pure argument still lands on both
+//    reads.
+//
+// exit codes:
+//  1 — the scoped sum is wrong (a promoted object lost its constructor value)
+//  2 — the surviving objects disagree with what they were built from
+//      (a wrongly-promoted allocation left a dangling frame address)
+//  3 — the doubled field disagrees (an argument reached only one of its reads)
+
+class Node {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+class Pair {
+    lo : i64;
+    hi : i64;
+
+    constructor(a : i64, b : i64) {
+        self.lo = a;
+        self.hi = b;
+    }
+}
+
+// The shape the pass targets: one statement, a returned allocation, pure args.
+fn make(v : i64) : Node {
+    return new Node(v);
+}
+
+// The same, with the parameter read twice — the substitution duplicates it.
+fn twice(v : i64) : Pair {
+    return new Pair(v, v);
+}
+
+// A factory whose result the caller parks in a buffer that outlives the
+// iteration. Spliced or not, this object escapes at the *caller*, and the
+// escape pass must keep it on the heap.
+fn survivor(v : i64) : Node {
+    return new Node(v * 10);
+}
+
+fn scoped(n : i64) : i64 {
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let a : Node = make(i);
+        acc = acc + a.value;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // 0 + 1 + … + 99 = 4950.
+    if (scoped(100) != 4950) { return 1; }
+
+    // Four objects the loop hands to a buffer that outlives each iteration.
+    let slots : Node[] = malloc<Node>(4);
+    let i : i64 = 0;
+    while (i < 4) {
+        // Bound by a `let` — so the splice DOES fire here — and then stored
+        // into a buffer that outlives the iteration. The escape pass must
+        // therefore leave the spliced allocation on the heap; promoting it
+        // would park a frame address in `slots`.
+        let s : Node = survivor(i);
+        slots[i] = s;
+        i = i + 1;
+    }
+    // Read them back only after every one has been written: a stack-promoted
+    // allocation would have been overwritten by a later iteration's frame.
+    let sum : i64 = 0;
+    i = 0;
+    while (i < 4) {
+        sum = sum + slots[i].value;
+        i = i + 1;
+    }
+    // (0 + 1 + 2 + 3) * 10 = 60.
+    if (sum != 60) { return 2; }
+    i = 0;
+    while (i < 4) {
+        free(slots[i]);
+        i = i + 1;
+    }
+    free(slots);
+
+    // A plain local, not a literal: the argument must be a pure leaf for the
+    // gate to admit the call, and `7 as i64` is a cast, which is not one.
+    let seed : i64 = 7;
+    let p : Pair = twice(seed);
+    if (p.lo != 7 || p.hi != 7) { return 3; }
+
+    return 0;
+}

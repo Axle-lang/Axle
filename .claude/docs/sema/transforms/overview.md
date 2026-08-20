@@ -16,8 +16,9 @@ Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, call
 | 2 | `peephole` | `peephole.rs` | Expression-level rewrites — `x + 0`, `x * 1`, `x == x`, etc. |
 | 3 | `abs_idiom` | `abs_idiom.rs` | Statement-pair — recognises `if x<0 { x = -x }` as `abs(x)` |
 | 4 | `array_idioms` | `array_idioms/` | `for i { a[i] = c }` → `HirStmtKind::ArrayFill`; `for i { dst[i] = src[i] }` → `ArrayCopy` |
-| 5 | `ctor_inline` | `ctor_inline/` | Splices a synth-only-dtor owned container's ctor in at its `let p = new C(...)` site (`self` → local receiver) so `escape_promote` can arena-promote the owned children — see [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
-| 6 | `escape_promote` | `escape/` | Marks non-escaping allocations as stack, arena-promotes scope-only ones (incl. the inlined owned graph) — see [`escape-promote.md`](escape-promote.md) |
+| 5 | `factory_inline` | `factory_inline/` | Splices a factory's returned allocation into its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through — see [`factory-inline.md`](factory-inline.md). **Skipped by LSP** |
+| 6 | `ctor_inline` | `ctor_inline/` | Splices a synth-only-dtor owned container's ctor in at its `let p = new C(...)` site (`self` → local receiver) so `escape_promote` can arena-promote the owned children — see [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
+| 7 | `escape_promote` | `escape/` | Marks non-escaping allocations as stack, arena-promotes scope-only ones (incl. the inlined owned graph) — see [`escape-promote.md`](escape-promote.md) |
 
 See [`arithmetic-folds.md`](arithmetic-folds.md) for const_fold + peephole + abs_idiom grouped.
 See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
@@ -56,7 +57,7 @@ See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc gro
 
 Passes that rewrite or remove user expressions desync the LSP span index, so `PipelineConfig::for_lsp()` disables them:
 
-- Pre-check: `ctor_inline`, `peephole`
+- Pre-check: `factory_inline`, `ctor_inline`, `peephole`
 - Post-check: `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `gather_prefetch`, `strength_reduce`
 - Also: `safe_field_narrow` (flips `SafeField` to `Field`; LSP wants the source-shaped `?.`)
 

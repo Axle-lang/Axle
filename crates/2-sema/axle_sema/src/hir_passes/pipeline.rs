@@ -31,6 +31,12 @@ pub struct TransformsToggle {
     // Runs in `run_pre_check` before `escape_promote`.
     pub ctor_inline: bool,
 
+    // Factory inlining at the binding site (`transforms::factory_inline`).
+    // Splices a factory's returned allocation into its `let x = f(args)` site
+    // so `escape_promote` sees an allocation it can promote instead of a call
+    // it cannot look through. Runs in `run_pre_check` before `ctor_inline`.
+    pub factory_inline: bool,
+
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
@@ -142,6 +148,7 @@ impl TransformsToggle {
             Transform::EscapePromote => &mut self.escape_promote,
             Transform::InlineTrivial => &mut self.inline_trivial,
             Transform::CtorInline => &mut self.ctor_inline,
+            Transform::FactoryInline => &mut self.factory_inline,
             Transform::Dce => &mut self.dce,
             Transform::StrengthReduce => &mut self.strength_reduce,
             Transform::Cse => &mut self.cse,
@@ -167,6 +174,7 @@ impl TransformsToggle {
             escape_promote: true,
             inline_trivial: true,
             ctor_inline: true,
+            factory_inline: true,
             slot_class: true,
             peephole: true,
             strength_reduce: true,
@@ -272,6 +280,10 @@ impl PipelineConfig {
         // `new C(...)` site; the LSP span index would lose the original
         // allocation shape hover / go-to-def rely on.
         cfg.transforms.ctor_inline = false;
+        // Factory inlining replaces `f(args)` with the allocation `f` returns;
+        // hover on the call would then find a `new T(...)` the user never
+        // wrote at that position.
+        cfg.transforms.factory_inline = false;
         // DCE / peephole / strength-reduce rewrite or remove user
         // expressions; the span index would lose them and IDE
         // queries (hover, go-to-def on `let x = 42` when `x` is

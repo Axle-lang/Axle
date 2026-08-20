@@ -18,10 +18,21 @@
 // speculated read is genuinely reading storage the allocator has
 // recycled if the size is wrong.
 //
+// **Where the call survives, and why the sample needs one.** `make` is a
+// factory — one statement, a returned allocation — so `factory_inline`
+// splices it into every `let x = make(...)` binding, and the escape pass then
+// promotes what it finds. That is the right outcome and it is measured
+// elsewhere; here it would leave the sample with no call, hence no return
+// slot to annotate and no allocation to size. The `kept` block below is
+// therefore an **assignment**, not a binding: the splice gate admits only a
+// `let` initialiser, so this call reaches codegen intact and carries the
+// return-position `dereferenceable` this sample exists to check.
+//
 // exit codes:
 //  1 — the alternating field sum changed (a speculated read returned
 //      the wrong field, or the object did not survive the call)
 //  2 — the last object's own fields disagree with what it was built from
+//  3 — the surviving call's object disagrees with what it was built from
 
 class Point {
     x : i32;
@@ -55,6 +66,15 @@ fn main() : i32 {
 
     let last = make(41);
     if (last.x != 41 || last.y != 42) { return 2; }
+
+    // An assignment rather than a binding, so the call is not spliced: this
+    // is the site whose return slot must carry `dereferenceable(8)`, and
+    // whose allocation must ask for a literal 8 bytes.
+    let kept : Point[] = malloc<Point>(1);
+    kept[0] = make(9);
+    if (kept[0].x != 9 || kept[0].y != 10) { return 3; }
+    free(kept[0]);
+    free(kept);
 
     return 0;
 }

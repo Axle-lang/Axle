@@ -64,6 +64,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    (hir_passes::transforms_schedule::run_pre_check)        │
 │    const_fold                                              │
 │    → peephole + abs_idiom + array_idioms                   │
+│    → factory_inline                                        │
 │    → ctor_inline                                           │
 │    → escape::promote_stack_allocations                     │
 │      (which chains escape::promote_arena_allocations)      │
