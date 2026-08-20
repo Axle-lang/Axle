@@ -272,16 +272,10 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::Fun
     let mut cur = Some(ty);
     loop {
         let t = cur?;
-        if let Some(&fid) = cg.indices.constructors.get(&t) {
+        if let Some(fid) = read::class::constructor(cg, t) {
             return Some(fid);
         }
-        cur = match cg.type_def(t) {
-            Some(
-                axle_hir::HirTypeDef::Class { base, .. }
-                | axle_hir::HirTypeDef::Exception { base, .. },
-            ) => *base,
-            _ => None,
-        };
+        cur = read::class::base(cg, t);
     }
 }
 

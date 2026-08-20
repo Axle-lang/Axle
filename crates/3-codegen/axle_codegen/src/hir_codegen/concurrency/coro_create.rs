@@ -171,12 +171,12 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 /// (`ASYNC_RESULT_DROP_*`), plus the class destructor's `FunctionValue`
 /// pointer for the `SHARED` / `OWNED` kinds — `ptr_ty.const_null()` when the
 /// class has none (or the kind doesn't use one). Reads the class id straight
-/// off the type (`peel_class_id`) and the destructor off
-/// `cg.indices.destructors` — the same registry `stmt/cleanup.rs`'s
+/// off the type (`peel_class_id`) and the destructor through
+/// `alloc::dtor::fn_ptr_or_null` — the same emitter `stmt/cleanup.rs`'s
 /// `lower_stack_dtor` and `alloc/refcount`'s `emit_refcount_dec_with_drop`
-/// already consult for the identical "does this class have a dtor" question,
-/// so this classification cannot disagree with the normal scope-exit
-/// teardown of the same shape.
+/// go through for the identical "does this class have a dtor" question, so
+/// this classification cannot disagree with the normal scope-exit teardown
+/// of the same shape.
 ///
 /// Only `String` / `Shared<T>` / `HeapOwned<T>` are covered — an array or
 /// other composite `Future<T>` result classifies as `ASYNC_RESULT_DROP_NONE`
@@ -193,13 +193,7 @@ fn result_drop_descriptor<'ctx, 'hir>(
         HirType::HeapOwned(_) => (ASYNC_RESULT_DROP_OWNED, peeled.peel_class_id()),
         _ => (ASYNC_RESULT_DROP_NONE, None),
     };
-    let dtor_ptr = match class_id.and_then(|cid| cg.indices.destructors.get(&cid).copied()) {
-        Some(dtor_fid) => cg
-            .resolve_function(dtor_fid)?
-            .as_global_value()
-            .as_pointer_value(),
-        None => ptr_ty.const_null(),
-    };
+    let dtor_ptr = crate::hir_codegen::alloc::dtor::fn_ptr_or_null(cg, class_id, ptr_ty)?;
     Ok((kind, dtor_ptr))
 }
 

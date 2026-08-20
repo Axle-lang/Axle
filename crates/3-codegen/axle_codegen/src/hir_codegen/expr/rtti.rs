@@ -113,11 +113,11 @@ fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
 
 /// Static descendant set: every class whose `base` chain reaches
 /// `target` (inclusive of `target` itself). Walked from
-/// `cg.indices.class_bases`. Linear in the total number of classes
+/// `read::class::base`. Linear in the total number of classes
 /// times the average inheritance depth — fine at codegen time.
 fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
     let mut out = vec![target];
-    for &id in cg.indices.class_bases.keys() {
+    for id in read::class::all_classes(cg) {
         if id == target {
             continue;
         }
@@ -140,10 +140,10 @@ fn reaches(cg: &ProgramCodegen, start: TypeId, target: TypeId) -> bool {
     let mut depth = 0;
     while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
-        match cg.indices.class_bases.get(&cur) {
-            Some(Some(base)) if *base == target => return true,
-            Some(Some(base)) => cur = *base,
-            _ => return false,
+        match read::class::base(cg, cur) {
+            Some(base) if base == target => return true,
+            Some(base) => cur = base,
+            None => return false,
         }
     }
     false

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Confine every read of the HIR to `hir_codegen/read/`.
+# Confine every read of the HIR — and of the tables derived from it — to
+# `hir_codegen/read/`.
 #
 # The founding contract (CONV-001) says sema decides and codegen transcribes.
 # A gate on the *shape* of a helper — say, rejecting `fn(&HirType) -> bool` —
@@ -18,6 +19,24 @@
 #   * `hir_codegen/ctx/resolve.rs` — the addressing layer `read/` is built on.
 #     `current_fn` / `type_def` answer *which node*; `read/` answers *what it
 #     says*. Addressing is bounds-checked lookup, not a decision.
+#   * `self.indices = ` — the line that *builds* the table, in the carrier's
+#     own module. Populating is not reading, and it is exempted as that one
+#     statement rather than as a whole file, so a lookup added beside it is
+#     still caught.
+#
+# `cg.indices` IS THE HIR, PRE-INDEXED.
+# `TypeIndices` is computed from the same `HirProgram` and holds the class
+# member registry — `destructors`, `constructors`, `class_bases`. A lowerer
+# that opens one of those maps and branches inline is doing exactly what the
+# paragraph above forbids, and the maps were the half this gate did not cover.
+# The bill: "what is this class's base" was asked two ways — `expr/rtti.rs`
+# walked `class_bases`, `alloc/heap.rs` walked the `HirTypeDef` — and those are
+# not the same map, since `class_bases` holds an entry only for a def that
+# reached `TypeIndices::compute` as a `Class` / `Exception`. "Does this class
+# have a destructor" was asked at five sites in three spellings, each carrying
+# its own policy on an absent entry, on a question where a wrong answer frees a
+# block the allocation took from a different allocator. Both are now one
+# function in `read/class.rs`, and this rule is what keeps them that way.
 #
 # THE PATTERN COVERS THE FORMATTED SHAPE, NOT JUST THE WRITTEN ONE.
 # `check_no_burst_builder.sh` reported OK over 68 real violations because it
@@ -53,13 +72,21 @@ TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 # character after `hir` is what keeps `hir_codegen` / `hir_builder` out.
 ACCESS='\.hir([^_[:alnum:]]|$)'
 
-hits=$(scan_production_hits "${ACCESS}" "${TARGET_DIR}" |
+# The derived-table half. Same three shapes, same reasoning: `.indices`
+# followed by a non-word character or by end of line catches the inline
+# `cg.indices.destructors`, a chain rustfmt broke after `cg.indices`, and an
+# alias bound with `let ix = cg.indices;`.
+INDICES='\.indices([^_[:alnum:]]|$)'
+
+hits=$( { scan_production_hits "${ACCESS}" "${TARGET_DIR}"
+    scan_production_hits "${INDICES}" "${TARGET_DIR}"; } |
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*self\.indices = ' |
     grep -vE '^[^:]+/hir_codegen/read/' |
     grep -vE '^[^:]+/hir_codegen/ctx/resolve\.rs:' || true)
 
 if [[ -n "$hits" ]]; then
-    echo "HIR read outside hir_codegen/read/ in axle_codegen production code:"
+    echo "HIR (or a table derived from it) read outside hir_codegen/read/:"
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Every fact codegen consumes was stamped by an axle_sema pass"
@@ -70,4 +97,4 @@ if [[ -n "$hits" ]]; then
     exit 1
 fi
 
-echo "OK: the HIR is read only through hir_codegen/read/."
+echo "OK: the HIR and its derived tables are read only through hir_codegen/read/."

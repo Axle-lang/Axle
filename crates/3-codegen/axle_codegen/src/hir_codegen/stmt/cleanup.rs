@@ -8,7 +8,7 @@
 //! `DropOwnedObject`). Each `lower_*` handler returns `Result<(), …>`
 //! (the dispatcher-handler exception to the `lower_`/`emit_` naming rule).
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
@@ -94,16 +94,7 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr)?;
     let ptr_val = v.expect_pointer("stack_dtor")?;
-    let Some(&dtor_fid) = cg.indices.destructors.get(&class) else {
-        return Err(internal_err(msg::stack_dtor_no_destructor(class)));
-    };
-    let dtor_fn = cg.resolve_function(dtor_fid)?;
-    cg.ir().call(
-        dtor_fn,
-        &[ptr_val.into()],
-        crate::labels::LL_REFCOUNT_DTOR_CALL,
-    )?;
-    Ok(())
+    crate::hir_codegen::alloc::dtor::emit_required(cg, class, ptr_val)
 }
 
 #[cfg(test)]

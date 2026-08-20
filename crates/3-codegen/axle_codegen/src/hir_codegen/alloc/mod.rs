@@ -9,6 +9,7 @@ pub mod arena_alloc;
 pub mod arena_finalizer;
 pub mod arena_inline;
 pub mod array_free;
+pub mod dtor;
 pub mod free;
 pub mod heap;
 pub mod refcount;

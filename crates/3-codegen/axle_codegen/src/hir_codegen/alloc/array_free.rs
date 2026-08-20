@@ -231,11 +231,7 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(class) = class {
-        if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
-            let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.ir()
-                .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
-        }
+        super::dtor::emit_if_any(cg, class, ptr)?;
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)

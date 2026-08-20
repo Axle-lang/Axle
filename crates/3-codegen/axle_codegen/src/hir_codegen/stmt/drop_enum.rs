@@ -143,7 +143,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                     // `refcount_atomicity` exactly like the array-slot walk.
                     let class = field_ty.peel_class_id();
                     let atomicity = cg.refcount_atomicity(class);
-                    let dtor_class = class.filter(|c| cg.indices.destructors.contains_key(c));
+                    let dtor_class = class.filter(|c| read::class::destructor(cg, *c).is_some());
                     emit_refcount_dec_with_drop(
                         cg,
                         sv,
@@ -167,7 +167,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                     let element_cleanup = if let HirType::Array { elem, .. } = field_ty {
                         ArrayElementCleanup::classify(
                             elem,
-                            |c| cg.indices.destructors.contains_key(&c),
+                            |c| read::class::destructor(cg, c).is_some(),
                             StringElemOwnership::Borrowed,
                         )
                     } else {

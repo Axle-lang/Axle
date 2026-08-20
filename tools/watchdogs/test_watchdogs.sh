@@ -109,6 +109,12 @@ expect_gate pass check_hash_seed_before_use.sh \
 # fixture per formatted shape. The good fixture pins what must stay accepted:
 # the `read/` surface (where opening the HIR is the point), the allowlisted
 # addressing layer, and a doc comment that names the access it replaced.
+#
+# The `bad_indices` pair extends the same rule to `cg.indices` - the tables
+# derived from that same HIR. One violation in a lowerer, and one sitting
+# directly beside the exempt `self.indices = ` write, because an exemption
+# written per-file rather than per-statement turns the carrier's own module
+# into the address any lowerer can be moved to in order to escape the gate.
 expect_gate fail check_hir_read_is_confined.sh \
     "${FIXTURES}/hir_read_is_confined/bad_inline" \
     "inline cg.hir.uses_simd is rejected"
@@ -118,9 +124,12 @@ expect_gate fail check_hir_read_is_confined.sh \
 expect_gate fail check_hir_read_is_confined.sh \
     "${FIXTURES}/hir_read_is_confined/bad_chain_head" \
     "chain broken after cg.hir is rejected (this shape hid a real read)"
+expect_gate fail check_hir_read_is_confined.sh \
+    "${FIXTURES}/hir_read_is_confined/bad_indices" \
+    "cg.indices opened in a lowerer, and a read beside the exempt write"
 expect_gate pass check_hir_read_is_confined.sh \
     "${FIXTURES}/hir_read_is_confined/good" \
-    "read/, the addressing layer, and doc comments naming .hir are accepted"
+    "read/, the addressing layer, doc comments naming .hir, and the table's write"
 
 # check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
 # pass is rejected while the ten that predate the tables are not. Both fixtures
