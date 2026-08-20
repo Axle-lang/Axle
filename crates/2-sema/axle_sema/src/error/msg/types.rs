@@ -232,22 +232,18 @@ impl SemanticError {
     /// the user sees a span'd diagnostic instead of a silent
     /// codegen-time truncation.
     pub fn int_literal_out_of_range(
-        value: i64,
+        value: i128,
         ty: &HirType,
-        range: (i64, i64),
+        range: (i128, i128),
         span: Span,
     ) -> Self {
-        // Render the primitive int type by name; sized ints have
-        // no field that would need recursion, so a small match
-        // suffices and keeps the message free of `{:?}` debug
-        // output.
-        let ty_name = match ty {
-            HirType::I8 => "i8",
-            HirType::I16 => "i16",
-            HirType::I32 => "i32",
-            HirType::I64 => "i64",
-            _ => "<sized int>",
-        };
+        // Rendered by `pretty_type`, the one place a type is spelled for a
+        // user (CONV-009). An enumeration here would be a second list, and a
+        // second list is one that can fall behind: this site answered
+        // `<sized int>` for every type it had not been taught, which names
+        // neither the type the user wrote nor why the range is what it is.
+        // No type table is needed — a primitive int consults none.
+        let ty_name = crate::pretty::pretty_type(&[], ty);
         Self::with_hint(
             crate::error::ErrorCode::E0001,
             format!(

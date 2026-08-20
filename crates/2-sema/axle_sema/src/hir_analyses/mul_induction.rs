@@ -200,7 +200,7 @@ fn is_local(e: &HirExpr, var: LocalId) -> bool {
 ///   proof, which is why the `else`-less shape is required — an `else` arm
 ///   could assign anything.
 /// - `let var : T = K;` with `K >= 1` — a positive literal binding.
-fn positive_entry_value(preceding: Option<&HirStmt>, var: LocalId) -> Option<i64> {
+fn positive_entry_value(preceding: Option<&HirStmt>, var: LocalId) -> Option<i128> {
     match &preceding?.kind {
         HirStmtKind::If(i) => floor_value(i, var),
         HirStmtKind::VariableDecl(d) if d.local == var => {
@@ -213,7 +213,7 @@ fn positive_entry_value(preceding: Option<&HirStmt>, var: LocalId) -> Option<i64
 /// The floor `K` of an `if (var < K) { var = K; }` — `None` for any other
 /// `if`, including one carrying an `else` arm, one whose body is not that
 /// single assignment, and one whose floor is not positive.
-fn floor_value(i: &HirIfStmt, var: LocalId) -> Option<i64> {
+fn floor_value(i: &HirIfStmt, var: LocalId) -> Option<i128> {
     if i.else_arm.is_some() {
         return None;
     }
@@ -235,10 +235,10 @@ fn floor_value(i: &HirIfStmt, var: LocalId) -> Option<i64> {
 /// within `ty_max` — the iteration count a terminating execution cannot
 /// exceed. Repeated multiplication rather than a logarithm, so there is no
 /// rounding direction to get wrong.
-fn multiplications_within(entry: i64, factor: u32, ty_max: i64) -> u32 {
+fn multiplications_within(entry: i128, factor: u32, ty_max: i128) -> u32 {
     let mut value = entry;
     let mut steps = 0u32;
-    while let Some(next) = value.checked_mul(i64::from(factor)) {
+    while let Some(next) = value.checked_mul(i128::from(factor)) {
         if next > ty_max {
             break;
         }
@@ -252,14 +252,13 @@ fn multiplications_within(entry: i64, factor: u32, ty_max: i64) -> u32 {
 
 /// The largest value an integer type holds — the ceiling the induction
 /// variable cannot pass without leaving its own type.
-fn int_type_max(ty: Option<&HirType>) -> Option<i64> {
-    match ty? {
-        HirType::I8 => Some(i64::from(i8::MAX)),
-        HirType::I16 => Some(i64::from(i16::MAX)),
-        HirType::I32 => Some(i64::from(i32::MAX)),
-        HirType::I64 => Some(i64::MAX),
-        _ => None,
-    }
+/// The largest value an integer type can hold.
+///
+/// One line over [`axle_common::IntKind`] — the window this asks for is the
+/// same one the interval domain and the literal-range check read, and a second
+/// table would be a second answer to it.
+fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
+    ty?.int_kind().map(|k| k.max())
 }
 
 #[cfg(test)]
@@ -278,7 +277,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
-    fn lit(n: i64) -> HirExpr {
+    fn lit(n: i128) -> HirExpr {
         expr(HirExprKind::IntLiteral(n))
     }
 
@@ -319,8 +318,9 @@ mod tests {
         }))
     }
 
-    fn shl(lhs: HirExpr, shift: i64) -> HirExpr {
+    fn shl(lhs: HirExpr, shift: i128) -> HirExpr {
         expr(HirExprKind::BitBinary(HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::Shl,
             lhs: Box::new(lhs),
             rhs: Box::new(lit(shift)),
@@ -338,7 +338,7 @@ mod tests {
     }
 
     /// `if (x < floor) { x = floor; }` — the positivity proof.
-    fn floor_stmt(floor: i64) -> HirStmt {
+    fn floor_stmt(floor: i128) -> HirStmt {
         HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: cmp(CmpOp::Less, local(VAR), lit(floor)),

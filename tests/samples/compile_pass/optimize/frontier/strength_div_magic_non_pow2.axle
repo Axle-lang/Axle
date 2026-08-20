@@ -11,10 +11,10 @@
 // All the dividends are opaque heap loads (or built from one), so the sequence
 // is emitted rather than const-folded. Every expected value is traced by hand:
 //
-//   100 = 7*14 + 2         -100 = 7*(-14) + (-2)
+//   100 = 7*14 + 2 -100 = 7*(-14) + (-2)
 //   INT_MIN = 7*(-306783378) + (-2)
 fn main() : i32 {
-    let xs : i32[] = [100, 0 - 100, 0, 1];
+    let xs : i32[] = [100, -100, 0, 1];
     let p : i32 = xs[0];
     let n : i32 = xs[1];
     let z : i32 = xs[2];
@@ -22,14 +22,14 @@ fn main() : i32 {
 
     if (p / 7 != 14) { return 1; }
     if (p % 7 != 2) { return 2; }
-    if (n / 7 != 0 - 14) { return 3; }
-    if (n % 7 != 0 - 2) { return 4; }
+    if (n / 7 != -14) { return 3; }
+    if (n % 7 != -2) { return 4; }
     if (z / 7 != 0) { return 5; }
 
-    let lo : i32 = (0 - 2147483647 - 1) * one;
+    let lo : i32 = (-2147483647 - 1) * one;
     // 2147483648 / 7 = 306783378.28… → truncates to 306783378.
-    if (lo / 7 != 0 - 306783378) { return 6; }
+    if (lo / 7 != -306783378) { return 6; }
     // INT_MIN - 7*(-306783378) = -2147483648 + 2147483646 = -2.
-    if (lo % 7 != 0 - 2) { return 7; }
+    if (lo % 7 != -2) { return 7; }
     return 0;
 }

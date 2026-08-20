@@ -16,7 +16,7 @@ fn main() : i32 {
     if (Math::tanh(0.0) != 0.0) { return 7; }
 
     // Sign / classification.
-    if (Math::sign(0.0 - 4.0) != (0.0 - 1.0)) {
+    if (Math::sign(-4.0) != -1.0) {
         return 8;
     }
     if (Math::sign(4.0) != 1.0) { return 9; }
@@ -37,6 +37,6 @@ fn main() : i32 {
     if (Math::hypot(6.0, 8.0) != 10.0) { return 22; }
     if (Math::trunc(5.9) != 5.0) { return 23; }
     if (Math::maxF64(1.0, 2.0) != 2.0) { return 24; }
-    if (Math::absI64(0 - 5) != 5) { return 25; }
+    if (Math::absI64(-5) != 5) { return 25; }
     return 0;
 }

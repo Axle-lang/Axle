@@ -174,10 +174,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
         use HirType::*;
         let out: BasicTypeEnum<'ctx> = match ty {
             Bool => self.context.bool_type().as_basic_type_enum(),
-            I8 => self.context.i8_type().as_basic_type_enum(),
-            I16 => self.context.i16_type().as_basic_type_enum(),
-            I32 => self.context.i32_type().as_basic_type_enum(),
-            I64 => self.context.i64_type().as_basic_type_enum(),
+            // An LLVM integer type has no signedness — `u32` and `i32` are
+            // both `i32`, and the two differ only in the instructions their
+            // operations select (`udiv`/`sdiv`, `zext`/`sext`, `ult`/`slt`).
+            I8 | U8 => self.context.i8_type().as_basic_type_enum(),
+            I16 | U16 => self.context.i16_type().as_basic_type_enum(),
+            I32 | U32 => self.context.i32_type().as_basic_type_enum(),
+            I64 | U64 => self.context.i64_type().as_basic_type_enum(),
             F32 => self.context.f32_type().as_basic_type_enum(),
             F64 => self.context.f64_type().as_basic_type_enum(),
             Char => self.context.i32_type().as_basic_type_enum(),
@@ -472,7 +475,6 @@ mod tests {
         let v8f32 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
-            signed: true,
         };
         let lowered = m.map(&v8f32).unwrap();
         let vt = lowered.into_vector_type();
@@ -489,7 +491,6 @@ mod tests {
         let v4i32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         };
         let lowered = m.map(&v4i32).unwrap();
         let vt = lowered.into_vector_type();
@@ -505,7 +506,6 @@ mod tests {
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
             lanes: 4,
-            signed: true,
         };
         assert!(m.map(&bad).is_err());
     }

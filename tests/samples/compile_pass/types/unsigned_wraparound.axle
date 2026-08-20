@@ -1,0 +1,38 @@
+// Unsigned arithmetic wraps, and the wrap is where the two readings of the
+// same bits stop agreeing. Each check below is a value in that region.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn main() : i32 {
+    let bump : u32 = (argc() as u32) - 1;
+
+    // Subtraction below zero wraps to the top of the range, as it does in any
+    // two's-complement machine — `0 - 5` on a `u32` is 2^32 - 5.
+    let z : u32 = 0 + bump;
+    if (z - 5 != 4294967291) { return 1; }
+
+    // Addition past the top wraps to the bottom.
+    let hi : u32 = 4294967295 - bump;
+    if (hi + 1 != 0) { return 2; }
+
+    // `u64` at its own edge.
+    let top : u64 = 18446744073709551615 - (bump as u64);
+    if (top + 1 != 0) { return 3; }
+
+    // A comparison across the signed/unsigned boundary: 2^31 is positive as a
+    // `u32` and negative as an `i32`, so an `slt` answers this one backwards.
+    let half : u32 = 2147483648 + bump;
+    if (half < 1) { return 4; }
+    if (half / 2 != 1073741824) { return 5; }
+    if (half % 3 != 2) { return 6; }
+
+    // The interval analysis must not claim a bound a wrap can escape: `a - b`
+    // where `b` may exceed `a` is unknown, not `[-10, 10]`. If it kept the
+    // arithmetic interval, an elided bounds check would follow.
+    let a : u32 = 3 + bump;
+    let b : u32 = 10 - bump;
+    if (a - b != 4294967289) { return 7; }
+
+    return 42;
+}

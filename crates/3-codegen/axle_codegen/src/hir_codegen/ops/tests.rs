@@ -11,7 +11,7 @@ use axle_hir::{
 };
 use inkwell::context::Context;
 
-fn int_lit(v: i64) -> HirExpr {
+fn int_lit(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -73,6 +73,7 @@ fn bit_xor_compiles() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: Default::default(),
             op: axle_hir::BitOp::Xor,
             lhs: Box::new(int_lit(0xff)),
             rhs: Box::new(int_lit(0x0f)),
@@ -312,6 +313,7 @@ fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
         Span::dummy(),
         HirType::I64,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: Default::default(),
             op,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -509,10 +511,11 @@ fn arith_div_const_divisor_elides_guard() {
 fn arith_vector_unsigned_div_guards_zero_only() {
     use axle_hir::{HirParameter, ParamId};
     let ctx = Context::create();
+    // The lane type is what makes the vector unsigned — there is no separate
+    // flag to set, and `U32` is the whole of the claim.
     let vec_ty = HirType::Vec {
-        elem: Box::new(HirType::I32),
+        elem: Box::new(HirType::U32),
         lanes: 4,
-        signed: false,
     };
     let mk_param = |i: u32| {
         HirExpr::new(
@@ -723,5 +726,201 @@ fn arith_char_add_compiles_as_i32() {
         ir.contains("add i32"),
         "char arith must reconcile to a well-typed `add i32` — IR was:\n{}",
         ir,
+    );
+}
+
+/// Build `param >> 1` on `ty`, with `signedness` as the stamp, and return the
+/// emitted IR. A parameter rather than a literal on the shifted side so LLVM's
+/// constant folder cannot collapse the shift and hide which one was emitted.
+fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let lhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let rhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty.clone(),
+        HirExprKind::IntLiteral(1),
+    );
+    let shr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty.clone(),
+        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness,
+            op: axle_hir::BitOp::Shr,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(shr)), Span::dummy());
+    let mut f = fn_with("shr", ty.clone(), vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "a".into(),
+        ty,
+        ownership: axle_common::OwnershipKind::Borrowed,
+        span: Span::dummy(),
+        slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        container_move: Default::default(),
+        rc_convention: Default::default(),
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    m.print_to_string().to_string()
+}
+
+/// Regression: `>>` picked its instruction from the **operator** — `Shr` meant
+/// `ashr` unconditionally — so `u32(4000000000) >> 1` answered 4147483648
+/// instead of 2000000000. Well-formed IR computing the wrong number, with
+/// nothing downstream to report it.
+///
+/// The instruction is the *type's* to choose: keep the sign on a signed value,
+/// shift in zeros on an unsigned one. Revert the stamp read in `ops::bit` and
+/// this goes red.
+#[test]
+fn test_shift_right_unsigned_emits_lshr_not_ashr() {
+    let ir = shift_right_ir(HirType::U32, axle_hir::ScalarSignedness::Unsigned);
+    assert!(
+        ir.contains("lshr"),
+        "an unsigned `>>` must shift in zeros; IR was:\n{ir}"
+    );
+    assert!(
+        !ir.contains("ashr"),
+        "an unsigned `>>` must not preserve a sign bit it does not have; IR was:\n{ir}"
+    );
+}
+
+/// The other half of the same claim: a signed `>>` must stay arithmetic.
+/// Without it, a fix for the unsigned case that simply swapped the opcode
+/// would pass the test above and silently break every signed shift.
+#[test]
+fn test_shift_right_signed_stays_ashr() {
+    let ir = shift_right_ir(HirType::I32, axle_hir::ScalarSignedness::Signed);
+    assert!(
+        ir.contains("ashr"),
+        "a signed `>>` must preserve the sign; IR was:\n{ir}"
+    );
+    assert!(
+        !ir.contains("lshr"),
+        "a signed `>>` must not shift in zeros; IR was:\n{ir}"
+    );
+}
+
+/// `>>>` asks for the logical shift outright, so it is logical on both
+/// signednesses — that is the whole point of having a second spelling. A stamp
+/// read that routed `Ushr` through the signedness would make `i32 >>> 1`
+/// arithmetic and erase the only way to write a logical shift on a signed
+/// value.
+#[test]
+fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let lhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let ushr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: axle_hir::ScalarSignedness::Signed,
+            op: axle_hir::BitOp::Ushr,
+            lhs: Box::new(lhs),
+            rhs: Box::new(int_lit(1)),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(ushr)), Span::dummy());
+    let mut f = fn_with("ushr", HirType::I32, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "a".into(),
+        ty: HirType::I32,
+        ownership: axle_common::OwnershipKind::Borrowed,
+        span: Span::dummy(),
+        slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        container_move: Default::default(),
+        rc_convention: Default::default(),
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("lshr") && !ir.contains("ashr"),
+        "`>>>` is logical whatever the operand's signedness; IR was:\n{ir}"
+    );
+}
+
+/// Width reconciliation on `& | ^` is not cosmetic: it decides the high bits
+/// the result carries. A `u32` with its top bit set, sign-extended into an
+/// `i64`, sets all 32 high bits — and `&` keeps them.
+///
+/// The narrow operand is a parameter so the extension survives folding.
+#[test]
+fn test_bitand_widening_zero_extends_an_unsigned_operand() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let narrow = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::U32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let wide = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::U64,
+        HirExprKind::IntLiteral(0xffff_ffff_ffff),
+    );
+    let and = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::U64,
+        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: axle_hir::ScalarSignedness::Unsigned,
+            op: axle_hir::BitOp::And,
+            lhs: Box::new(narrow),
+            rhs: Box::new(wide),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
+    let mut f = fn_with("mask", HirType::U64, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "a".into(),
+        ty: HirType::U32,
+        ownership: axle_common::OwnershipKind::Borrowed,
+        span: Span::dummy(),
+        slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        container_move: Default::default(),
+        rc_convention: Default::default(),
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("zext"),
+        "an unsigned operand widens with zext; IR was:\n{ir}"
+    );
+    assert!(
+        !ir.contains("sext"),
+        "sign-extending an unsigned operand invents high bits `&` then keeps; IR was:\n{ir}"
     );
 }

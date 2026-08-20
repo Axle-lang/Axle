@@ -399,7 +399,7 @@ mod tests {
         )
     }
 
-    fn int(n: i64) -> HirExpr {
+    fn int(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -833,7 +833,7 @@ mod tests {
 
     // ── width tag: different-width literal trees never merge ─────────
 
-    fn int_ty(ty: HirType, n: i64) -> HirExpr {
+    fn int_ty(ty: HirType, n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),

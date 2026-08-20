@@ -172,7 +172,7 @@ mod tests {
             HirNodeId::new(id),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IntLiteral(id as i64),
+            HirExprKind::IntLiteral(i128::from(id)),
         )
     }
 

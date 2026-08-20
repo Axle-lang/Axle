@@ -115,7 +115,7 @@ mod tests {
     };
     use inkwell::context::Context;
 
-    fn i32_expr(n: i64) -> HirExpr {
+    fn i32_expr(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -57,7 +57,7 @@ pub(super) struct Pending {
     /// The affine index's variable, or `None` for a constant index.
     pub(super) var: Option<LocalId>,
     /// The affine index's constant offset.
-    pub(super) off: i64,
+    pub(super) off: i128,
     /// Whether the access still carries a runtime guard.
     pub(super) checked: bool,
 }

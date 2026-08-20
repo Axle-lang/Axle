@@ -10,7 +10,10 @@
 //! — verified via `int_eval::try_eval`; a non-const or out-of-range
 //! index emits an `E0716` (index family) and recovers.
 
-use super::{make_vec_call, shape::type_matches_scalar};
+use super::{
+    make_vec_call,
+    shape::{adopt_lane_literal, type_matches_scalar},
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval;
@@ -51,7 +54,7 @@ fn validate_lane_index(
             ));
             false
         }
-        Some(k) if k < 0 || k >= shape.lanes as i64 => {
+        Some(k) if k < 0 || k >= shape.lanes as i128 => {
             ctx.err(SemanticError::vector_lane_index_out_of_range(
                 &shape.name(),
                 k,
@@ -95,6 +98,8 @@ pub(crate) fn build_lane_insert(
     val: HirExpr,
     span: Span,
 ) -> HirExpr {
+    let mut val = val;
+    adopt_lane_literal(&mut val, shape.elem);
     let idx_ok = validate_lane_index(ctx, shape, VectorOp::Insert, &idx, span);
     let val_ok = type_matches_scalar(&val.ty, shape.elem);
     if !val_ok {

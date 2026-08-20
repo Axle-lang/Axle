@@ -346,7 +346,7 @@ fn arg_nonneg_interval(program: &HirProgram, arg: &HirExpr) -> Option<Interval> 
     }
     if let HirExprKind::IntLiteral(n) = &arg.kind {
         if *n >= 0 {
-            return Some(Interval::constant(*n as i128));
+            return Some(Interval::constant(*n));
         }
     }
     None
@@ -411,7 +411,7 @@ mod tests {
         }
     }
 
-    fn int_lit(id: u32, n: i64) -> HirExpr {
+    fn int_lit(id: u32, n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(id),
             sp(),

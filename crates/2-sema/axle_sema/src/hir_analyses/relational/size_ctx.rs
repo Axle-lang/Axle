@@ -201,8 +201,8 @@ impl<'a> SizeCtx<'a> {
         let eff_op = if mirrored { mirror(op) } else { op };
         // `idx + off <(=) size` ⟹ `idx − size ≤ (−1 − off) / (−off)`.
         let c: i128 = match (eff_op, truth) {
-            (CmpOp::Less, true) | (CmpOp::GreaterEq, false) => -1 - off as i128,
-            (CmpOp::LessEq, true) | (CmpOp::Greater, false) => -(off as i128),
+            (CmpOp::Less, true) | (CmpOp::GreaterEq, false) => -1 - off,
+            (CmpOp::LessEq, true) | (CmpOp::Greater, false) => -off,
             _ => return None,
         };
         let idx_key = keys.intern(idx_term)?;
@@ -322,7 +322,7 @@ impl<'a> SizeCtx<'a> {
                 continue;
             };
             let eff = match self.effects.effect(fid, i) {
-                SizeEffect::AtLeast(k) if k > 0 => CsEffect::Shift(k as i128),
+                SizeEffect::AtLeast(k) if k > 0 => CsEffect::Shift(k),
                 SizeEffect::AtLeast(_) => CsEffect::KeepLo,
                 SizeEffect::Unknown => continue,
             };

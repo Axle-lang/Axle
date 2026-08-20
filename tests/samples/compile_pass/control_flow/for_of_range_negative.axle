@@ -8,7 +8,7 @@
 // the loop and checks the visited values, so a miscompiled increment
 // shows up as a wrong sum / count (or a crash).
 //
-// -3..3 (exclusive) visits {-3,-2,-1,0,1,2}:
+// -3..3 (exclusive) visits {-3, -2, -1,0,1,2}:
 //   count = 6
 //   sum   = -3 + -2 + -1 + 0 + 1 + 2 = -3
 //

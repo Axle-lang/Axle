@@ -215,15 +215,63 @@ where
 /// synchronised. `None` on non-numeric types so `rank_a <= rank_b`
 /// short-circuits to false when either side isn't numeric.
 pub fn numeric_rank(ty: &HirType) -> Option<u8> {
-    Some(match ty {
-        HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 => 3,
-        HirType::I64 => 4,
-        HirType::F32 => 5,
-        HirType::F64 => 6,
-        _ => return None,
-    })
+    // Integers rank by width, off the one mapping that knows what an integer
+    // type is. A second table here is a second answer to that question, and the
+    // `_ => None` that closed it would quietly rank a new integer as
+    // non-numeric — which reads as "not assignable" and loses a widening rather
+    // than reporting anything.
+    if let Some(kind) = ty.int_kind() {
+        return Some(match kind.width() {
+            axle_common::IntBits::B8 => 1,
+            axle_common::IntBits::B16 => 2,
+            axle_common::IntBits::B32 => 3,
+            axle_common::IntBits::B64 => 4,
+        });
+    }
+    match ty {
+        HirType::F32 => Some(5),
+        HirType::F64 => Some(6),
+        _ => None,
+    }
+}
+
+/// The verdict on joining two numeric operands into one result type.
+///
+/// Three answers, not two, because "there is no join" hides two situations a
+/// caller must report differently. A `string * 2` is a type error about what
+/// the operands *are*; a `u32 + i32` is two perfectly good integers whose join
+/// would have to invent a reading of the bits. Collapsing them onto `None`
+/// forces the caller to guess which happened, and the guess it made before
+/// there was anything to guess about was "fall back to `lhs.ty`" — which
+/// answers a signedness mix by silently taking the left operand's.
+pub enum NumericJoin {
+    /// The promoted type both operands coerce to.
+    Ok(HirType),
+    /// Both are integers, and one is signed while the other is not.
+    SignednessMismatch,
+    /// At least one side is not numeric, or two vector shapes disagree.
+    NotNumeric,
+}
+
+/// Join two numeric types, naming a signedness mix as its own verdict.
+///
+/// The refusal is the point: `i32` and `u32` have the same rank, so a join by
+/// width has no reason to prefer either, and whichever it picked would decide
+/// whether `-1 < 1` is true. Rust refuses this pair for that reason and Axle
+/// follows — the cast the user then writes says which reading they meant.
+///
+/// Mixing an integer with a float is untouched: `u32 + f64` is `f64`, exactly
+/// as `i32 + f64` is. The rule is about two integers.
+pub fn join_numeric(a: &HirType, b: &HirType) -> NumericJoin {
+    if let (Some(ka), Some(kb)) = (a.int_kind(), b.int_kind()) {
+        if ka.is_signed() != kb.is_signed() {
+            return NumericJoin::SignednessMismatch;
+        }
+    }
+    match promote_numeric(a, b) {
+        Some(t) => NumericJoin::Ok(t),
+        None => NumericJoin::NotNumeric,
+    }
 }
 
 /// Pick the wider of two numeric HIR types, returning it as the
@@ -233,6 +281,11 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
 /// either operand is non-numeric — callers handle that case
 /// explicitly (usually by emitting a diagnostic or falling back to
 /// `lhs.ty`).
+///
+/// Blind to signedness by construction: `i32` and `u32` share a rank, so this
+/// returns one of them arbitrarily. Every caller that types a *user*
+/// expression must go through [`join_numeric`] instead and report the mix;
+/// this remains for the callers asking only "how wide does this get".
 pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
     // SIMD vectors keep their shape — no widening between lane shapes
     // and no scalar broadcasting. `a` and `b` must agree on element
@@ -241,16 +294,17 @@ pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
         HirType::Vec {
             elem: ea,
             lanes: la,
-            signed: sa,
         },
         HirType::Vec {
             elem: eb,
             lanes: lb,
-            signed: sb,
         },
     ) = (a, b)
     {
-        if la == lb && ea == eb && sa == sb {
+        // The lane type carries signedness, so equality on it is the whole
+        // shape test — `u32x4` and `i32x4` differ here because `U32` and `I32`
+        // do, with no second field to compare and forget.
+        if la == lb && ea == eb {
             return Some(a.clone());
         }
         return None;

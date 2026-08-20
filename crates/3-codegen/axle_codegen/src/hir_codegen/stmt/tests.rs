@@ -17,7 +17,7 @@ fn bool_lit(b: bool) -> HirExpr {
         HirExprKind::BoolLiteral(b),
     )
 }
-fn int_lit(v: i64) -> HirExpr {
+fn int_lit(v: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -133,7 +133,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
 fn sparse_local_ids_resolve_to_correct_binding() {
     use axle_hir::{HirLocal, HirVariableDecl, LocalId};
 
-    let decl = |id: u32, init: i64| {
+    let decl = |id: u32, init: i128| {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(id),
@@ -226,7 +226,7 @@ fn test_defer_runs_at_function_exit_lifo() {
                     local: LocalId::new(id),
                     name: format!("d{id}"),
                     ty: HirType::I32,
-                    init: Some(int_lit(id as i64)),
+                    init: Some(int_lit(i128::from(id))),
                     mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),

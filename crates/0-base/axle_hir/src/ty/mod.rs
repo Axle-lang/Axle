@@ -73,6 +73,19 @@ pub enum HirType {
     I16,
     I32,
     I64,
+    /// The four unsigned widths. Their whole difference from the signed four
+    /// is the *instruction* an operation on them selects — `udiv` over `sdiv`,
+    /// `lshr` over `ashr`, `ult` over `slt`, `zext` over `sext` — and that
+    /// choice is derived from one place, [`HirType::int_kind`], never from a
+    /// variant name spelled out at the use site.
+    ///
+    /// They do **not** get their own alias class: `u32` and `i32` name the same
+    /// four bytes, so a distinct class would let TBAA reorder a store to one
+    /// past a load of the other. See [`super::alias`].
+    U8,
+    U16,
+    U32,
+    U64,
     F32,
     F64,
     Bool,
@@ -134,17 +147,23 @@ pub enum HirType {
     Range(Box<HirType>),
 
     // === SIMD vector types ===
-    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to
-    /// LLVM `<lanes x elem>`. `elem` must be a numeric scalar primitive
-    /// and carries only the *bit* type (Axle has no unsigned scalar, so
-    /// `u8x16` and `i8x16` both carry `elem = I8`). `signed` distinguishes
-    /// them: it selects the signed vs unsigned LLVM op where the two
-    /// differ (`smax`/`umax`, `sdiv`/`udiv`, …). Float lanes are always
-    /// `signed = true` (the flag is meaningless for them).
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to LLVM
+    /// `<lanes x elem>`. `elem` is a numeric scalar primitive and carries the
+    /// whole of the lane's identity, signedness included: `u8x16` holds
+    /// `elem = U8` and `i8x16` holds `elem = I8`, and the operations that
+    /// differ between them (`sdiv`/`udiv`, `smax`/`umax`, `ashr`/`lshr`) are
+    /// selected from it through [`HirType::scalar_signedness`] — the same
+    /// producer every scalar op reads.
+    ///
+    /// A separate `signed` flag would put one fact in two places inside one
+    /// type, free to contradict each other. It did: `u8x16` resolved through
+    /// the parser as `elem: U8, signed: true` and through the type-name path
+    /// as `elem: I8, signed: false` — two values comparing unequal while
+    /// rendering identically, and the diagnostic that fell out of it read
+    /// `declared u8x16, initializer is u8x16`.
     Vec {
         elem: Box<HirType>,
         lanes: u32,
-        signed: bool,
     },
 
     // === User-defined types ===
@@ -382,7 +401,6 @@ mod tests {
         let v = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
-            signed: true,
         };
         assert_eq!(v.clone(), v);
         assert!(!v.is_pointer_like());

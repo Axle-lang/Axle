@@ -7,7 +7,7 @@ use axle_ast::Span;
 
 impl SemanticError {
     def_error!(
-        index_out_of_bounds(lo: i64, hi: i64, len: u64) = E0293,
+        index_out_of_bounds(lo: i128, hi: i128, len: u64) = E0293,
         "Index out of bounds: range [{lo}..{hi}[ exceeds array length {len}"
     );
 
@@ -17,7 +17,7 @@ impl SemanticError {
     }
 
     def_error!(
-        const_int_overflow(value: i64, ty_pretty: &str) = E0001,
+        const_int_overflow(value: i128, ty_pretty: &str) = E0001,
         "Constant expression evaluates to {value} which overflows type {ty_pretty}",
         hint = "Widen the declared type, or split the expression so each \
                 intermediate value fits."

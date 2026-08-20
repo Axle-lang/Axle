@@ -30,7 +30,7 @@ pub enum HirPattern {
     Binding(LocalId),
     /// An integer / bool / char literal scrutinee. Lowered to an
     /// `icmp eq` against the scrutinee value.
-    IntLiteral(i64),
+    IntLiteral(i128),
     BoolLiteral(bool),
     CharLiteral(char),
     /// `null` — matches a null pointer scrutinee. Lowered as

@@ -58,8 +58,8 @@ class Player {
         if (dir != 0) {
             self.vx = self.vx + moveAccel * dir;
             if (self.vx > maxRun) { self.vx = maxRun; }
-            if (self.vx < 0 - maxRun) {
-                self.vx = 0 - maxRun;
+            if (self.vx < -maxRun) {
+                self.vx = -maxRun;
             }
         } else if (self.vx > 0) {
             self.vx = self.vx - friction;
@@ -72,7 +72,7 @@ class Player {
 
     /** Launch into a jump. The world gates this on coyote time. */
     fn forceJump(mut self) : void {
-        self.vy = 0 - jumpVel;
+        self.vy = -jumpVel;
         self.onGround = false;
     }
 
@@ -85,7 +85,7 @@ class Player {
 
     /** Bounce upward after stomping an enemy. */
     fn bounce(mut self) : void {
-        self.vy = 0 - stompBounce;
+        self.vy = -stompBounce;
     }
 
     /** Apply `vx`, then snap the box out of any wall entered. */

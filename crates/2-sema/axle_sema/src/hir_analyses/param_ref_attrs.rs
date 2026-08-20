@@ -539,7 +539,7 @@ mod tests {
         ex(HirExprKind::SelfExpr)
     }
 
-    fn int(n: i64) -> HirExpr {
+    fn int(n: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),

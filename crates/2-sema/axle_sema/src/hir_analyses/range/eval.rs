@@ -54,7 +54,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
     // read it without a borrow conflict.
     let self_ty_range = int_type_range(&expr.ty);
     match &mut expr.kind {
-        HirExprKind::IntLiteral(n) => Interval::constant(*n as i128),
+        HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         // A parameter read carries its `nonneg_params` seed (see `param_range`).
         HirExprKind::Param(id) => ctx.param_range(*id),
@@ -533,7 +533,7 @@ mod tests {
         );
     }
 
-    fn int_lit(n: i64) -> HirExpr {
+    fn int_lit(n: i128) -> HirExpr {
         node(HirExprKind::IntLiteral(n))
     }
 
@@ -591,6 +591,7 @@ mod tests {
         let mut env = Env::new();
         env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
         let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::And,
             lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
             rhs: Box::new(int_lit(1023)),

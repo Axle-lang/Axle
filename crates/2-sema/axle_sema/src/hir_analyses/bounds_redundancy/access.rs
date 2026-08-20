@@ -31,7 +31,7 @@ pub(super) struct Access {
     /// `None` for a purely constant index.
     pub(super) var: Option<LocalId>,
     /// The constant offset of the affine index `var + off`.
-    pub(super) off: i64,
+    pub(super) off: i128,
     /// Whether this access still carries a runtime guard (a covered access is
     /// only ever flipped from `Checked`).
     pub(super) checked: bool,
@@ -62,7 +62,7 @@ pub(super) fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>)
 /// them makes `kD >= kA` say nothing. `a[v + 2]; v = 100000; a[v];` is the
 /// shape it rejects — see the module doc's rule 6 for why this is checked here
 /// rather than left to fall out of `nonneg_locals`.
-pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<LocalId>, i64)> {
+pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<LocalId>, i128)> {
     let (var, off) = match &e.kind {
         HirExprKind::IntLiteral(n) => (None, *n),
         HirExprKind::Local(v) => (Some(*v), 0),
@@ -85,7 +85,7 @@ pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<Lo
 }
 
 /// `local + literal` or `literal + local` → `(Some(local), literal)`.
-fn add_affine(lhs: &HirExpr, rhs: &HirExpr) -> Option<(Option<LocalId>, i64)> {
+fn add_affine(lhs: &HirExpr, rhs: &HirExpr) -> Option<(Option<LocalId>, i128)> {
     if let (Some(v), Some(n)) = (as_local(lhs), rhs.as_int_literal()) {
         return Some((Some(v), n));
     }
@@ -118,12 +118,12 @@ mod tests {
         expr(HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn lit(n: i64) -> HirExpr {
+    fn lit(n: i128) -> HirExpr {
         expr(HirExprKind::IntLiteral(n))
     }
 
     /// `local + literal`.
-    fn plus(v: u32, n: i64) -> HirExpr {
+    fn plus(v: u32, n: i128) -> HirExpr {
         expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
             op: ArithOp::Add,

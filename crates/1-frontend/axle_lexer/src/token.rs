@@ -164,6 +164,14 @@ pub enum Token {
     TypeI32,
     #[token("i64")]
     TypeI64,
+    #[token("u8")]
+    TypeU8,
+    #[token("u16")]
+    TypeU16,
+    #[token("u32")]
+    TypeU32,
+    #[token("u64")]
+    TypeU64,
     #[token("f32")]
     TypeF32,
     #[token("f64")]
@@ -314,7 +322,7 @@ pub enum Token {
     #[regex(r"0[bB][01][01_]*", crate::literals::parse_int_bin)]
     #[regex(r"0[oO][0-7][0-7_]*", crate::literals::parse_int_oct)]
     #[regex(r"[0-9][0-9_]*", crate::literals::parse_int_dec)]
-    IntLiteral(i64),
+    IntLiteral(i128),
 
     #[regex(
         r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?",
@@ -357,6 +365,10 @@ pub mod primitive_ty {
     pub const I16: &str = "i16";
     pub const I32: &str = "i32";
     pub const I64: &str = "i64";
+    pub const U8: &str = "u8";
+    pub const U16: &str = "u16";
+    pub const U32: &str = "u32";
+    pub const U64: &str = "u64";
     pub const F32: &str = "f32";
     pub const F64: &str = "f64";
     pub const BOOLEAN: &str = "bool";
@@ -367,7 +379,9 @@ pub mod primitive_ty {
     /// (e.g. the LSP's type-name completion) that enumerate the set rather
     /// than match one name. `void` is a separate keyword ([`super::kw::VOID`])
     /// and is added by callers that accept it in type position.
-    pub const ALL: &[&str] = &[I8, I16, I32, I64, F32, F64, BOOLEAN, CHAR, STRING];
+    pub const ALL: &[&str] = &[
+        I8, I16, I32, I64, U8, U16, U32, U64, F32, F64, BOOLEAN, CHAR, STRING,
+    ];
 }
 
 /// Canonical Axle keyword spellings.

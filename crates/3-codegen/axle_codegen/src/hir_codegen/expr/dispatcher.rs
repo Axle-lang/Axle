@@ -62,7 +62,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::CmpBinary(b) => {
             ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
         }
-        HirExprKind::BitBinary(b) => ops::bit(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::BitBinary(b) => ops::bit(cg, b.op, &b.lhs, &b.rhs, b.signedness),
         HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 

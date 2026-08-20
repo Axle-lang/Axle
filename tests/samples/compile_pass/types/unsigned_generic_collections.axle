@@ -1,0 +1,57 @@
+// Stdlib generics instantiate over the unsigned types, and over their **own**
+// ABI dimension rather than the signed one of the same width.
+//
+// A generic body is monomorphised per dimension, so collapsing `u32` onto
+// `"i32"` would hand `ArrayList<u32>` the body already compiled to read its
+// elements as signed. `sort` is what makes that visible: over `[4000000000, 1]`
+// an unsigned comparison answers `[1, 4000000000]`, and a signed one reads the
+// first element as -294967296 and answers `[4000000000, 1]`. The two orders are
+// the two instantiations, and this sample fails on the wrong one.
+// EXPECTED_EXIT: 42
+
+use std::collections::{ArrayList, HashMap, HashSet};
+
+fn main() : i32 {
+    // ── the discriminating check ────────────────────────────────────────────
+    let us : ArrayList<u32> = new ArrayList<u32>();
+    us.add(4000000000);
+    us.add(1);
+    us.sort();
+    if (us.get(0) != 1) { return 1; }
+    if (us.get(1) != 4000000000) { return 2; }
+
+    // The same bits in the signed instantiation sort the other way, which is
+    // what proves the two bodies are not shared.
+    let signed : ArrayList<i32> = new ArrayList<i32>();
+    signed.add(-294967296);
+    signed.add(1);
+    signed.sort();
+    if (signed.get(0) != -294967296) { return 3; }
+    if (signed.get(1) != 1) { return 4; }
+
+    // ── the four widths reach their dimensions ──────────────────────────────
+    let bytes : ArrayList<u8> = new ArrayList<u8>();
+    bytes.add(255);
+    if (bytes.get(0) != 255) { return 5; }
+
+    let ws : ArrayList<u64> = new ArrayList<u64>();
+    ws.add(18446744073709551615);
+    ws.add(1);
+    ws.sort();
+    if (ws.get(1) != 18446744073709551615) { return 6; }
+
+    // ── hashed containers key on the unsigned value ─────────────────────────
+    let m : HashMap<u32, i64> = new HashMap<u32, i64>();
+    m.put(4000000000, 7);
+    m.put(1, 8);
+    if (m.size() != 2) { return 7; }
+    if (!m.containsKey(4000000000)) { return 8; }
+
+    let s : HashSet<u64> = new HashSet<u64>();
+    s.add(18446744073709551615);
+    s.add(1);
+    if (s.size() != 2) { return 9; }
+    if (!s.contains(18446744073709551615)) { return 10; }
+
+    return 42;
+}

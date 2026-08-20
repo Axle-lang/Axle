@@ -90,6 +90,10 @@ pub const KEYWORDS: &[&str] = &[
     "i16",
     "i32",
     "i64",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
     "f32",
     "f64",
     "bool",
@@ -172,6 +176,9 @@ mod tests {
             "string",
             "i32",
             "i64",
+            "u8",
+            "u32",
+            "u64",
             "f64",
         ];
         for word in MUST_BE_RESERVED {

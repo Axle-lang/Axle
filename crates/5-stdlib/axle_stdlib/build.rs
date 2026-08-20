@@ -739,14 +739,20 @@ fn prediscover_stdlib_classes(
                         .map(ast_type_to_shallow_ref)
                         .unwrap_or(HirTypeRef::I32);
                     let mut variants: Vec<(String, i64)> = Vec::with_capacity(e.variants.len());
-                    let mut next: i64 = 0;
+                    let mut next: i128 = 0;
                     for v in &e.variants {
                         let disc = match &v.discriminant {
                             Some(expr) => eval_enum_discriminant(expr).unwrap_or(next),
                             None => next,
                         };
                         next = disc.wrapping_add(1);
-                        variants.push((v.name.clone(), disc));
+                        // The fold runs at the literal's width to stay in
+                        // lock-step with sema's, and the export carries the
+                        // backing type's. A discriminant no `i64` can name fits
+                        // no backing type either; sema reports it on the owning
+                        // module, and `0` here keeps the two tables the same
+                        // shape rather than dropping a variant.
+                        variants.push((v.name.clone(), i64::try_from(disc).unwrap_or(0)));
                     }
                     enums.push(HirTypeExport {
                         name: e.name.clone(),
@@ -967,12 +973,12 @@ fn function_export(
     }
 }
 
-/// Const-fold an enum discriminant initializer to `i64` at prediscovery
+/// Const-fold an enum discriminant initializer at prediscovery
 /// time. Mirrors `axle_sema`'s enum-lowering `eval_const_int` (AST-level,
 /// no context) so a cross-module enum synthesised from this metadata
 /// carries the same tags as the owning module's sema lowering. Returns
 /// `None` for a non-constant initializer (the caller auto-increments).
-fn eval_enum_discriminant(expr: &axle_ast::expression::Expression) -> Option<i64> {
+fn eval_enum_discriminant(expr: &axle_ast::expression::Expression) -> Option<i128> {
     use axle_ast::expression::{BinaryOp, ExpressionKind, UnaryOp};
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(*v),

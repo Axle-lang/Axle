@@ -1,0 +1,17 @@
+# Fixture: an L1 crate depending downward only. The forbidden name appears in a
+# `[dev-dependencies]` block and in a `[build-dependencies]` block, neither of
+# which is a layering edge — a gate scanning the whole manifest rather than the
+# `[dependencies]` block rejects this. Must stay accepted.
+[package]
+name = "axle_hir"
+version = "0.0.0"
+
+[dependencies]
+serde = "1"
+axle_common = { path = "../axle_common" }
+
+[build-dependencies]
+axle_codegen = "0.1"
+
+[dev-dependencies]
+axle_sema = { path = "../../2-sema/axle_sema" }

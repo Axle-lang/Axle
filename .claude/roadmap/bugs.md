@@ -181,20 +181,6 @@ En attendant, `EscapePromote` et `CtorInline` restent `Lower` avec ce raisonneme
 compilés et exécutés aux deux niveaux. Reclasser sans scinder rougit ce test dans
 les deux sens : treize samples si le chemin tas fuit, onze s'il double-free.
 
-### 0.0.5. `println` d'un `string | null` imprime le pointeur 🟡
-
-`Console::println(l.get(0))` sur un `ArrayList<string>` — donc sur un
-`string | null` — affiche une adresse (`60412680`) au lieu de la chaîne ou de
-`null`. Reproduit sans aucun tri ni conteneur exotique : deux `add`, un `get`,
-un `println`. Le nullable n'est pas déballé avant l'impression, et rien ne le
-signale — ni erreur, ni warning.
-
-Trouvé en vérifiant à la main que le tri d'une `ArrayList<string>` ne
-double-free pas (il ne le fait pas : somme de contrôle 3600 exacte). Deux
-issues plausibles : imprimer `null` / la chaîne selon l'état, ou refuser
-`println(T | null)` avec un E0xxx et exiger un `?? ""` ou un guard. La
-seconde est cohérente avec la non-silence du modèle d'erreur.
-
 ### 0.0. Kernel L0 / `hir_shared` — résidus ouverts
 
 Ce qui survit de la refonte « mécanique générique en couche L0 » :

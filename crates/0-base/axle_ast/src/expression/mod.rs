@@ -71,7 +71,7 @@ impl Expression {
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
     // === Literals ===
-    IntLiteral(i64),
+    IntLiteral(i128),
     FloatLiteral(f64),
     StringLiteral(String),
     CharLiteral(char),

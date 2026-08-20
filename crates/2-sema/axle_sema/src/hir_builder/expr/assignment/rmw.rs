@@ -218,7 +218,7 @@ mod tests {
         node(ty, HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn int(v: i64) -> HirExpr {
+    fn int(v: i128) -> HirExpr {
         node(HirType::I32, HirExprKind::IntLiteral(v))
     }
 
@@ -381,6 +381,7 @@ mod tests {
         let mut rhs = node(
             HirType::I32,
             HirExprKind::BitBinary(HirBitBinary {
+                signedness: Default::default(),
                 op: BitOp::Or,
                 lhs: Box::new(index_read(arr(1), local(2, HirType::I32))),
                 rhs: Box::new(local(4, HirType::I32)),

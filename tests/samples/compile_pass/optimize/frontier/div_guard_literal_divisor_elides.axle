@@ -13,7 +13,7 @@
 // guard did not change the answer — including for a negative dividend, where
 // truncation runs toward zero.
 fn main() : i32 {
-    let xs : i32[] = [100, 0 - 100];
+    let xs : i32[] = [100, -100];
     let pos : i32 = xs[0];
     let neg : i32 = xs[1];
 
@@ -22,8 +22,8 @@ fn main() : i32 {
     if (pos % 3 != 1) { return 2; }
     // -100 = 3*(-33) + (-1) — truncation toward zero, remainder follows the
     // dividend's sign.
-    if (neg / 3 != 0 - 33) { return 3; }
-    if (neg % 3 != 0 - 1) { return 4; }
+    if (neg / 3 != -33) { return 3; }
+    if (neg % 3 != -1) { return 4; }
     // Divisor 1 is the smallest literal the proof accepts.
     if (pos / 1 != 100) { return 5; }
     if (pos % 1 != 0) { return 6; }

@@ -122,5 +122,5 @@ fn SEEK_END() : i32 {
  * `fgetc` / EOF sentinel.
  */
 fn EOF() : i32 {
-    return 0 - 1;
+    return -1;
 }

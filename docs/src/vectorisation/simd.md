@@ -94,9 +94,24 @@ i8x32   i16x16  i32x8   i64x4   f32x8   f64x4
 i8x64   i16x32  i32x16  i64x8   f32x16  f64x8
 ```
 
-The lane scalar follows the usual `iN` / `fN` naming. Total bit-width
-must be 64, 128, 256, or 512 — anything else is rejected at compile
-time.
+The lane scalar follows the usual `iN` / `uN` / `fN` naming — every signed
+shape above has its unsigned twin (`u8x16`, `u32x4`, `u64x2`, …), at the same
+widths. Total bit-width must be 64, 128, 256, or 512 — anything else is
+rejected at compile time.
+
+An unsigned vector is a **distinct type** from its signed twin, and selects the
+unsigned operation wherever the two differ — `umax`/`umin` on a reduction,
+`udiv`/`urem` on a division, a logical shift on `>>`. Its lanes are unsigned
+scalars, so building one takes `u32`s :
+
+```axle
+let all_ones : u32 = -1 as u32;
+let v : u32x4 = u32x4(all_ones, 1, 1, 1);
+v.max()                  // 4294967295 — a signed vector answers 1
+
+let s : i32x4 = i32x4(-1, 1, 1, 1);
+s.max()                  // 1
+```
 
 #### Unsigned lanes
 

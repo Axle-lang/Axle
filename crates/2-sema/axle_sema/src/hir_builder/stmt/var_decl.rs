@@ -53,6 +53,30 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             AstExprKind::FloatLiteral(v) => {
                 expr::literals::float_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
             }
+            // `let x : i8 = -85;` — the sign is a prefix operator in the AST,
+            // so without this the declared type reaches `85` and not `-85`,
+            // and the literal takes its own default width. The negation is
+            // folded into the literal by `unary::negated_literal`, which is
+            // where the two forms are reconciled.
+            AstExprKind::Unary { op, operand } => {
+                match expr::coerce::unary::negated_literal(op, operand) {
+                    Some(v) => expr::literals::int_literal_with_target(
+                        ctx,
+                        v,
+                        declared_ty.as_ref(),
+                        e.span,
+                    ),
+                    None => match expr::coerce::unary::negated_float_literal(op, operand) {
+                        Some(v) => expr::literals::float_literal_with_target(
+                            ctx,
+                            v,
+                            declared_ty.as_ref(),
+                            e.span,
+                        ),
+                        None => expr::convert_expression(ctx, e),
+                    },
+                }
+            }
             AstExprKind::ArrayRepeat { value, count } => {
                 let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
                 expr::collections::array_repeat_with_target(ctx, value, count, target_elem, e.span)

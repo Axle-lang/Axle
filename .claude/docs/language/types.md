@@ -6,8 +6,41 @@ Every type the user surface offers, how each is spelled, and which are value typ
 
 ### Primitives
 - `i8`, `i16`, `i32`, `i64`
+- `u8`, `u16`, `u32`, `u64`
 - `f32`, `f64`
 - `bool`, `char`, `string`
+
+The unsigned four are the same widths read without a sign bit, and the whole of
+their difference is which instruction an operation on them selects: `udiv` over
+`sdiv`, `lshr` over `ashr`, an unsigned comparison over a signed one, `zext`
+over `sext`. Array lengths and indices remain `i64`; there is no `usize`.
+
+**Signed and unsigned do not mix implicitly.** `a + b`, `a < b`, `a & b` with
+one of each is [E0037](../errors/codes/types-and-members.md), and a cast on one
+side says which reading was meant. The same is true of assignment, arguments,
+and returns: implicit numeric widening never crosses signedness, not even
+`u32 → i64`. Shift counts are exempt (`x << n` types as `x`), and mixing an
+integer with a float is unchanged (`u32 + f64` is `f64`).
+
+`>>` follows the type: it keeps the sign on a signed value and shifts in zeros
+on an unsigned one. `>>>` is the logical shift whatever the operand, which is
+what the second spelling is for. `-x` on an unsigned type is
+[E0038](../errors/codes/types-and-members.md) — use `~x`, or `0 - x`.
+
+There is no literal suffix. A literal takes the type of the slot it flows into
+— a declared type, a call argument, a vector lane, an operand written against a
+typed value — so `n != 4000000000` compares two `u32`s, `xs.add(1)` on an
+`ArrayList<u32>` passes a `u32`, and `let x : u8 = 300;` is rejected for being
+outside `[0, 255]`. `-85` is one such literal and not a negation applied to
+`85`, which is what makes `let x : i8 = -85;` and `i64`'s own minimum
+writable.
+
+The stdlib generics instantiate over them: `ArrayList<u32>`, `HashMap<u64, V>`,
+`HashSet<u8>`. Each unsigned width has its own ABI dimension rather than
+sharing the signed one it has the same size as, so a body compiled for `u32`
+compares, divides and prints its elements as unsigned. With no context at all, a literal picks
+the narrowest of `i32`, `i64`, `u64` that holds it — `u64` is on that ladder
+because it is the only type that holds `[i64::MAX + 1, u64::MAX]`.
 
 A primitive is non-null *by itself*; nullability is opt-in through the
 distinct union type `T | null` (see below), which works over every

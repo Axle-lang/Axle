@@ -1,0 +1,45 @@
+// Printing a `T | null` prints the value, or `null`.
+//
+// `T | null` has two representations and `print` treated both as a pointer: a
+// nullable over a *value* primitive is a tagged `{ i1, T }` pair, not a pointer
+// with `null` for a sentinel. So `println(xs.get(0))` on an `ArrayList<i32>` —
+// the most direct thing anyone does with a container — was an internal codegen
+// error, and there was no way to print an out-of-bounds read at all.
+//
+// The format string is *selected* rather than branched on: a format with no
+// directive renders its literal and ignores its argument, so `null` and `%ld`
+// are the same one call. The absent payload is zeroed rather than passed as
+// whatever the slot held.
+// EXPECTED_EXIT: 42
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    // The tagged shape: a nullable over a value primitive.
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(5);
+    Console::println(xs.get(0));   // 5
+    Console::println(xs.get(9));   // null — out of bounds
+
+    // The unsigned half reads through the same path, and must not print the
+    // signed rendering of the same bits.
+    let us : ArrayList<u32> = new ArrayList<u32>();
+    us.add(4000000000);
+    Console::println(us.get(0));   // 4000000000
+    Console::println(us.get(3));   // null
+
+    // The pointer-shaped half: `null` is the null pointer itself.
+    let s : string | null = null;
+    Console::println(s);           // null
+
+    let present : string | null = "here";
+    Console::println(present);     // here
+
+    // A float nullable takes the tagged shape too, with its own format.
+    let ds : ArrayList<f64> = new ArrayList<f64>();
+    ds.add(1.5);
+    Console::println(ds.get(0));   // 1.5
+    Console::println(ds.get(4));   // null
+
+    return 42;
+}

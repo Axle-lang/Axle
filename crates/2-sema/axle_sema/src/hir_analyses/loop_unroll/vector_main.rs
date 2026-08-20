@@ -122,7 +122,6 @@ mod tests {
         let vec_ty = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 8,
-            signed: true,
         };
         let acc = HirExpr::new(
             HirNodeId::new(0),

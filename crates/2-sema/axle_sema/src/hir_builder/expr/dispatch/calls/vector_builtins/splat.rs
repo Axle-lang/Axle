@@ -1,6 +1,6 @@
 //! Lane-broadcast factories: `Splat` and `LiteralConstruct`.
 
-use super::shape::type_matches_scalar;
+use super::shape::{adopt_lane_literal, type_matches_scalar};
 use super::{make_vec_call, LowerCtx, SemanticError};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -25,7 +25,8 @@ pub(super) fn build_splat(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, shape.vec());
     }
-    let arg = crate::hir_builder::expr::convert_expression(ctx, &args[0]);
+    let mut arg = crate::hir_builder::expr::convert_expression(ctx, &args[0]);
+    adopt_lane_literal(&mut arg, shape.elem);
     if !type_matches_scalar(&arg.ty, shape.elem) {
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),
@@ -58,10 +59,13 @@ pub(super) fn build_literal_construct(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, shape.vec());
     }
-    let hir_args: Vec<HirExpr> = args
+    let mut hir_args: Vec<HirExpr> = args
         .iter()
         .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
         .collect();
+    for a in &mut hir_args {
+        adopt_lane_literal(a, shape.elem);
+    }
     let mut all_ok = true;
     for a in &hir_args {
         if !type_matches_scalar(&a.ty, shape.elem) {

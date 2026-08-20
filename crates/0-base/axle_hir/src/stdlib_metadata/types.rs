@@ -46,160 +46,11 @@ where
 /// serialized HIR payload (e.g. the loop payloads carrying their
 /// optimisation fields grouped in `HirLoopMeta`).
 ///
-/// v15: the `Shared<T>` closure-capture co-ownership work grew the
-/// serialized HIR — `HirStmtKind::DropClosureEnv` gained `field_tys` /
-/// `owned_fields` and the new `OwnedEnvField` type — a bincode
-/// (non-self-describing) layout change no `#[serde(default)]` can rescue,
-/// so a pre-existing v14 blob must be rejected, not silently mis-decoded.
-///
-/// v16 added serialized HIR fields —
-/// `HirFunction::returns_fresh_alloc`, `LoadAbiAttrs::dereferenceable`, and
-/// `ParamAbiAttrs::{readonly, nocapture}`. Even though the `size_of`
-/// snapshot is unchanged (they pack into padding), bincode reads fields
-/// positionally, so the extra bytes shift the wire format — a stale v15
-/// blob must be rejected, not read short.
-///
-/// v17: the `writeonly` out-param analysis added `ParamAbiAttrs::writeonly`.
-/// Same story as v16 — one more positional bool on the serialized parameter
-/// shifts the bincode wire format, so a stale v16 blob must be rejected.
-///
-/// v18: loop bounds-check hoisting added `HirForOfStmt::bounds_prechecks` and
-/// `HirWhileStmt::bounds_prechecks` (`Vec<HirBoundsPrecheck { receiver, bound }>`).
-/// Extra positional fields on the serialized loop statements shift the bincode
-/// wire format, so a stale v17 blob must be rejected — never read short (which
-/// would mis-decode a loop body and, via a dropped precheck, un-guard an
-/// index).
-///
-/// v19: the `Shared<T>` borrows/consumes calling convention added
-/// `HirParameter::rc_convention` (`ParamRcConvention`). One more positional
-/// field on the serialized parameter shape (reached through a class's
-/// `default_body` / `generic_body` `HirFunction`) shifts the bincode wire
-/// format, so a stale v18 blob must be rejected — never read short.
-///
-/// v20: method privacy became a stamped HIR field — `HirFunction::visibility`
-/// (`Visibility`), materialised from the `__`-name convention at build time so
-/// analyses read it instead of re-parsing the name. One more positional field
-/// on the serialized `HirFunction` (a carried `default_body` / `generic_body`)
-/// shifts the bincode wire format, so a stale v19 blob must be rejected — never
-/// read short (which would mis-decode a carried body and, via a dropped
-/// `visibility`, silently flip a private stdlib method to public).
-///
-/// v22: `HirFunction::nonneg_locals` — the proven-non-negative local set,
-/// stamped by `index_signedness` and read by the three passes that used to
-/// rebuild it. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
-/// format is unchanged; the bump follows v21's precedent because the canary in
-/// `axle_stdlib`'s `ffi_symbols` suite watches `size_of` — a deliberately
-/// conservative proxy that cannot tell a skipped field from a carried one, and
-/// a version bump costs a rebuild where a missed one costs a mis-decode.
-///
-/// v23: the length-source stamp added four serialized HIR fields —
-/// `HirIndexExpr::len_source`, `HirLValue::Index`'s `len_source`,
-/// `HirArrayLen::len_source` and `HirBoundsPrecheck::len_source`. Each carries
-/// `#[serde(default)]`, which is **not** a wire-compatibility mechanism here:
-/// bincode is positional and not self-describing, so it never learns a field
-/// was absent — it reads the next bytes as the new field and every field after
-/// it shifts. `serde(default)` only supplies a value when the *format* reports
-/// the field missing, which a self-describing format does and bincode cannot.
-/// A stale v22 blob must therefore be rejected outright rather than
-/// mis-decoded, and mis-decoding here is the expensive kind: `len_source` is
-/// what tells codegen whether an access has a length at all, so a shifted read
-/// turns a guarded index into an unguarded one.
-///
-/// v24 covers **two** changes to the serialized shape, and both have to be
-/// named or the next reader concludes the untouched one is wire-compatible:
-///
-///   * the loop trip-count stamp added `HirLoopMeta::trip_count`
-///     (`HirTripCount`), reached through every serialized `While` / `DoWhile` /
-///     `ForLoop` / `ForOf` payload. It carries `#[serde(default)]` for spelling
-///     consistency with its siblings, which — exactly as v23 spells out — is
-///     not a wire-compatibility mechanism under bincode: the extra positional
-///     field shifts every byte after it;
-///   * `VectorOp` gained `EqMovemask`, and it was inserted *between*
-///     `Movemask` and `Extract` rather than appended. bincode writes an enum's
-///     variant **index**, so `Extract` and `Insert` are renumbered: a stale
-///     blob's `Extract` reads back as `Insert`, silently, on a node whose
-///     lowering is a different LLVM instruction. Placement inside the enum is
-///     therefore as much a schema change as a new field is.
-///
-/// Either one alone makes a v23 blob something to reject rather than read
-/// short.
-///
-/// v25: `HirFunction::returns_fresh_alloc` became a
-/// [`crate::Stamped<bool>`](crate::Stamped) — the value plus the pass and rule
-/// that concluded it. Where a bare `bool` was one byte, the stamp writes three,
-/// so every field after it on a serialized `HirFunction` (reached through a
-/// carried `default_body` / `generic_body`) shifts. The mis-decode this rejects
-/// is the expensive kind: the flag is what stamps return-position `noalias`, and
-/// a byte read out of position can assert uniqueness of a pointer that aliases
-/// the caller's own storage.
-///
-/// The same change added several HIR fields that are **not** part of the wire
-/// format and so do not, by themselves, motivate this bump —
-/// `HirArithBinary::div`, `HirAllocation::ctor` and the three per-call-site
-/// facts on `CallEffect` all carry `#[serde(skip)]`, because each is a
-/// conclusion drawn against one compilation's node numbering and a serialized
-/// template body is monomorphised into a numbering that conclusion was never
-/// made against.
-/// v26: `HirFunction::self_abi` — how the receiver crosses the ABI, written by
-/// the pass that gives a function a receiver instead of recovered downstream
-/// from the spelling of its name. One byte inserted between `params` and
-/// `return_type`, so every field after it on a serialized `HirFunction` shifts
-/// and a v25 blob must be rejected rather than read one position out. The
-/// mis-decode this closes is an ABI one: a receiver shape read out of position
-/// decides whether a function's LLVM signature carries the `self` pointer at
-/// all, and a declaration whose parameter count disagrees with its call sites
-/// does not survive verification.
-///
-/// The same change added carriers that are **not** part of the wire format and
-/// so do not, by themselves, motivate this bump — the `unwind` edge on
-/// `HirAllocation` / `HirArenaAllocation` / `HirAwait` / `HirAwaitTimeout`
-/// carries `#[serde(skip)]` (a cleanup list names one frame's owned locals in
-/// one build), and `HirTypeDef` is not serialized at all, so the `ClassFacts`
-/// group on its `Class` variant reaches no blob.
-///
-/// v27: `HirClassExport::is_exception` — which of the two type circuits the
-/// declaration belongs to, `Class` or `Exception`. `HirTypeDef` itself is not
-/// serialized, so the variant chosen at the declaration could not cross the
-/// crate boundary and the user-compilation side re-derived it from a hardcoded
-/// list of class *names*. The flag carries the fact instead, and the lists are
-/// gone. One byte appended to a class entry, so every export after it in a
-/// module shifts and a v26 blob must be rejected rather than read one position
-/// out. The mis-decode this closes is a layout one: throwability decides
-/// whether the RTTI tag sits in the leading or the trailing slot, i.e. whether
-/// `message` is physical field 0 — and the throw path loads it with a bare load
-/// that would otherwise read the type tag as a string pointer.
-/// v28: `HirFunctionExport::returns_borrowed_field` — whether the method's body
-/// returns a field of its own receiver. The consumer sees stdlib and runtime
-/// methods bodiless, so it classified a `string` result by signature
-/// (`is_native` + returns `String` ⇒ a shim's fresh buffer). That reading frees
-/// `Exception::getMessage`'s result, which is the exception's own `message`
-/// field: a glibc abort, previously reachable only when the caller *bound* the
-/// result. One byte appended per function entry, so every export after it shifts
-/// and a v27 blob must be rejected rather than read one position out.
-/// v29 adds `HirCastExpr::narrowing_fit`, the witness that a narrowing cast
-/// keeps its operand's value. It is `#[serde(default)]`, so a v28 blob decodes
-/// into the `Unknown` default and would merely lose the `nsw` on the stdlib's own
-/// truncations — but the field sits inside `HirExprKind`, whose bincode layout is
-/// positional, so a stale blob is read one position out. Rejecting it is the
-/// cheaper failure: a version bump costs a rebuild where a missed one costs a
-/// mis-decode.
-/// v30 widens that same `narrowing_fit` from a bare enum to a
-/// [`Stamped`](crate::stamp::Stamped), so the witness carries which pass proved
-/// it and under which premise — the two writers prove it from different
-/// premises and must not clear each other. Two bytes appended inside a
-/// positionally-encoded `HirExprKind`, so a v29 blob is read one position out
-/// from that point on and is rejected for the same reason v29 rejected v28.
-/// v31 adds [`crate::HirFunction::upsert_role`], the part a method declared it
-/// plays in its container's lookup-then-update. It rides inside the
-/// `generic_body` a generic stdlib class carries, and `HirFunction` is encoded
-/// positionally like everything else here — so a v30 blob is read one position
-/// out from that field on, and is rejected rather than mis-decoded.
-/// v32 adds [`HirClassExport::is_checked`], the `@checked` marker that replaced
-/// the compiler's built-in list of checked-exception names. One byte appended
-/// inside a positionally-encoded class entry, so every export after it in a
-/// module shifts and a v31 blob must be rejected rather than read one position
-/// out.
-pub const CURRENT_SCHEMA_VERSION: u32 = 32;
+/// The per-version log — what changed, why the bytes move, and what the
+/// mis-decode would have cost — lives beside this file in
+/// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
+/// do**: the number alone says a blob is stale, not which shape moved under it.
+pub const CURRENT_SCHEMA_VERSION: u32 = 34;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -646,6 +497,10 @@ pub enum HirTypeRef {
     I16,
     I32,
     I64,
+    U8,
+    U16,
+    U32,
+    U64,
     F32,
     F64,
     Char,

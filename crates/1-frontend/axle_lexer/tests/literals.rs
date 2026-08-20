@@ -166,3 +166,50 @@ fn test_negative_numbers_are_tokens() {
     assert_eq!(tokens[0].token, Token::Minus);
     assert_eq!(tokens[1].token, Token::IntLiteral(42));
 }
+
+/// The widest literal any Axle integer type can hold lexes, and one more does
+/// not.
+///
+/// A literal has no type of its own, so the lexer's bound is the widest window
+/// the language offers rather than the one an `i64` happens to have. Both ends
+/// are asserted: without the first, `u64` has values no source can name; without
+/// the second, the payload silently absorbs digits no type could accept.
+#[test]
+fn test_decimal_literal_spans_the_widest_integer_window() {
+    let tokens = tokenize("18446744073709551615").unwrap();
+    assert_eq!(tokens[0].token, Token::IntLiteral(u64::MAX as i128));
+    assert!(
+        tokenize("18446744073709551616").is_err(),
+        "a literal past every integer window must be a lex error, never a \
+         truncation and never a silent zero"
+    );
+}
+
+/// Every radix carries the same width — the bound is the language's, not the
+/// spelling's.
+#[test]
+fn test_every_radix_reaches_the_widest_integer_window() {
+    for src in [
+        "0xFFFFFFFFFFFFFFFF",
+        "0o1777777777777777777777",
+        "0b1111111111111111111111111111111111111111111111111111111111111111",
+    ] {
+        let tokens = tokenize(src).unwrap();
+        assert_eq!(
+            tokens[0].token,
+            Token::IntLiteral(u64::MAX as i128),
+            "{src} did not reach the widest window"
+        );
+    }
+    assert!(tokenize("0x10000000000000000").is_err());
+}
+
+/// The bit patterns that used to be the boundary. `i64::MAX` still lexes as
+/// itself, and the value one past it is no longer an error — it is a `u64`.
+#[test]
+fn test_a_literal_past_the_signed_window_is_no_longer_an_error() {
+    let tokens = tokenize("9223372036854775807").unwrap();
+    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as i128));
+    let tokens = tokenize("9223372036854775808").unwrap();
+    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as i128 + 1));
+}

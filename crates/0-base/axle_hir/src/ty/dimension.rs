@@ -16,6 +16,15 @@ use super::HirType;
 /// `stdlib_class::instantiate::mono_dimension_in` (class → `i64`) emit,
 /// so the two paths can never disagree on the spelling of a dimension.
 pub const MONO_DIM_I32: &str = "i32";
+/// The unsigned width classes. Separate from the signed ones by necessity, not
+/// by symmetry: a generic body is instantiated per dimension, and every method
+/// whose meaning depends on signedness — `compare`, `sortKey`, `toString`,
+/// `indexOf`'s ordering — would otherwise get the body compiled to read its
+/// elements as signed. Collapsing `u32` onto `"i32"` would make
+/// `ArrayList<u32>` sort four billion below one.
+pub const MONO_DIM_U32: &str = "u32";
+/// See [`MONO_DIM_U32`].
+pub const MONO_DIM_U64: &str = "u64";
 /// Mono-dimension tag for 64-bit-wide values (`i64`, and every class
 /// id — handle or heap pointer — via `mono_dimension_in`).
 pub const MONO_DIM_I64: &str = "i64";
@@ -40,6 +49,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -82,6 +95,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -111,6 +128,8 @@ impl HirType {
     ///
     /// - `"i32"` — `i8` / `i16` / `i32` / `Bool` / `Char`.
     /// - `"i64"` — `i64`.
+    /// - `"u32"` — `u8` / `u16` / `u32`.
+    /// - `"u64"` — `u64`.
     /// - `"f64"` — `f32` / `f64`.
     /// - `"string"` — `String` (crosses as `AxleString`).
     /// - `None` — everything else, **including class / pointer-wrapped
@@ -162,6 +181,14 @@ impl HirType {
             // dimension set today — collections / hashmaps do not
             // instantiate over `ptr<T>`.
             HirType::Ptr(_) => None,
+            // The unsigned widths get their **own** dimensions rather than
+            // sharing the signed slot of the same width. The dimension keys
+            // the mangled symbol, so sharing would give `ArrayList<u32>` the
+            // body compiled to read its elements as signed — and every method
+            // that compares, divides or prints them would answer for the wrong
+            // type. See [`MONO_DIM_U32`].
+            HirType::U8 | HirType::U16 | HirType::U32 => Some(MONO_DIM_U32),
+            HirType::U64 => Some(MONO_DIM_U64),
             HirType::TypeParam(_) => None,
         }
     }
@@ -172,10 +199,10 @@ impl HirType {
     /// or user types whose size needs the LLVM data layout.
     pub fn storage_size_bytes(&self) -> Option<u64> {
         match self {
-            HirType::I8 | HirType::Bool => Some(1),
-            HirType::I16 => Some(2),
-            HirType::I32 | HirType::F32 | HirType::Char => Some(4),
-            HirType::I64 | HirType::F64 | HirType::Ptr(_) => Some(8),
+            HirType::I8 | HirType::U8 | HirType::Bool => Some(1),
+            HirType::I16 | HirType::U16 => Some(2),
+            HirType::I32 | HirType::U32 | HirType::F32 | HirType::Char => Some(4),
+            HirType::I64 | HirType::U64 | HirType::F64 | HirType::Ptr(_) => Some(8),
             // Composite / user / deferred types need the LLVM data
             // layout — the constant-folded size paths skip them.
             HirType::String
@@ -204,41 +231,15 @@ impl HirType {
         self.storage_size_bytes().map(|b| b as u32 * 8)
     }
 
-    /// Bit width of a signed-integer primitive (`i8`..`i64`), or `None`
-    /// for any other type. Unlike [`storage_bit_width`](Self::storage_bit_width)
-    /// this rejects `Bool` / `Char` / pointers — callers that need a
-    /// genuine integer width (shift-count range, widening direction)
-    /// use this.
+    /// Bit width of a machine-integer primitive, or `None` for any other type.
+    ///
+    /// Unlike [`storage_bit_width`](Self::storage_bit_width) this rejects
+    /// `Bool` / `Char` / pointers — callers that need a genuine integer width
+    /// (shift-count range, widening direction) use this. One line over
+    /// [`int_kind`](Self::int_kind), so the width and the signedness are read
+    /// off the same answer and cannot drift apart.
     pub fn int_bit_width(&self) -> Option<u32> {
-        match self {
-            HirType::I8 => Some(8),
-            HirType::I16 => Some(16),
-            HirType::I32 => Some(32),
-            HirType::I64 => Some(64),
-            HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::String
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(..)
-            | HirType::User(_)
-            | HirType::Unit
-            | HirType::Error
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::Ptr(_)
-            | HirType::TypeParam(_) => None,
-        }
+        self.int_kind().map(|k| k.bits())
     }
 
     /// The two's-complement `INT_MIN` for a signed integer of `width`

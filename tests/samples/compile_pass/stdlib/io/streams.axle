@@ -38,7 +38,7 @@ fn main() : i32 ! IOException, FileNotFoundException {
     if (bais.read() != 98) { return 4; } // 'b'
     if (bais.available() != 1) { return 5; }
     if (bais.read() != 99) { return 6; }      // 'c'
-    if (bais.read() != (0 - 1)) { return 7; } // EOF
+    if (bais.read() != -1) { return 7; } // EOF
     bais.reset();
     if (bais.available() != 3) { return 8; }
     bais.close();
@@ -55,7 +55,7 @@ fn main() : i32 ! IOException, FileNotFoundException {
     if (fis.read() != 65) { return 9; }
     if (fis.read() != 66) { return 10; }
     if (fis.read() != 67) { return 11; }
-    if (fis.read() != (0 - 1)) { return 12; } // EOF
+    if (fis.read() != -1) { return 12; } // EOF
     fis.close();
 
     // The same trait counts a file stream too.

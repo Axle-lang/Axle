@@ -48,8 +48,11 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     // `<lanes x elem>` shape per sema's `promote_numeric` rule. inkwell
     // routes vector add/sub/mul/div through the same scalar builders
     // as long as both operands carry the matching `VectorType`.
-    if let HirType::Vec { signed, .. } = result_ty {
-        return arith_vector(cg, op, l, r, *signed);
+    // The lane type carries the signedness, so it is read the same way a
+    // scalar's is — one producer for both, rather than a flag on the vector
+    // that a lane type could contradict.
+    if let HirType::Vec { elem, .. } = result_ty {
+        return arith_vector(cg, op, l, r, elem.scalar_signedness().is_signed());
     }
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;

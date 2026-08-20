@@ -8,38 +8,74 @@ const DOC_COMMENT_PREFIX_LEN: usize = 3; // Length of ///
 
 // === Decimal/Radix Integer Parsing ===
 
+/// The widest magnitude a source integer literal may denote.
+///
+/// A literal has no type of its own — the annotation it is assigned to decides
+/// that, and sema range-checks it there. So the lexer's only job is to carry the
+/// digits without losing them, and its only bound is the widest window any Axle
+/// integer type has: `u64::MAX`.
+///
+/// Carried as `i128` rather than `u64` because the same payload has to hold
+/// `i64::MIN` once the parser folds a leading `-`, and no 64-bit integer holds
+/// both ends. Narrowing to the annotated type is sema's decision, made against
+/// [`axle_common::IntKind`], and this must not pre-empt it: an `i64` payload
+/// would turn `18446744073709551615` into a lex error, and a `u64` one would
+/// turn `-9223372036854775808` into a wrong value.
+const LITERAL_MAX: i128 = u64::MAX as i128;
+
+/// `v` when a source literal may denote it, `Err` otherwise.
+///
+/// The upper bound is [`LITERAL_MAX`]; there is no lower bound to check because
+/// the grammar has no negative literal — a leading `-` is a unary operator the
+/// parser applies to a non-negative literal.
+fn in_literal_range(v: i128) -> Result<i128, ()> {
+    if v <= LITERAL_MAX {
+        Ok(v)
+    } else {
+        Err(())
+    }
+}
+
 /// Parse decimal integer: `42`, `1_000_000`
 ///
-/// Returns `Err(())` when the digits don't fit in `i64`; logos turns that
-/// into a lex error rather than silently substituting `0` (a miscompile).
-pub fn parse_int_dec(lex: &mut Lexer<Token>) -> Result<i64, ()> {
+/// Returns `Err(())` when the digits denote more than any Axle integer type can
+/// hold; logos turns that into a lex error rather than silently substituting `0`
+/// (a miscompile) or truncating (worse).
+pub fn parse_int_dec(lex: &mut Lexer<Token>) -> Result<i128, ()> {
     clean_numeric_string(lex.slice())
-        .parse::<i64>()
+        .parse::<i128>()
         .map_err(|_| ())
+        .and_then(in_literal_range)
 }
 
 /// Parse hexadecimal integer: `0xFF`, `0xFF_FF`
 ///
 /// Returns `Err(())` on overflow (surfaced as a lex error).
-pub fn parse_int_hex(lex: &mut Lexer<Token>) -> Result<i64, ()> {
+pub fn parse_int_hex(lex: &mut Lexer<Token>) -> Result<i128, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 16).map_err(|_| ())
+    i128::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 16)
+        .map_err(|_| ())
+        .and_then(in_literal_range)
 }
 
 /// Parse binary integer: `0b1010`, `0b1010_1010`
 ///
 /// Returns `Err(())` on overflow (surfaced as a lex error).
-pub fn parse_int_bin(lex: &mut Lexer<Token>) -> Result<i64, ()> {
+pub fn parse_int_bin(lex: &mut Lexer<Token>) -> Result<i128, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 2).map_err(|_| ())
+    i128::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 2)
+        .map_err(|_| ())
+        .and_then(in_literal_range)
 }
 
 /// Parse octal integer: `0o77`, `0o123_456`
 ///
 /// Returns `Err(())` on overflow (surfaced as a lex error).
-pub fn parse_int_oct(lex: &mut Lexer<Token>) -> Result<i64, ()> {
+pub fn parse_int_oct(lex: &mut Lexer<Token>) -> Result<i128, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 8).map_err(|_| ())
+    i128::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 8)
+        .map_err(|_| ())
+        .and_then(in_literal_range)
 }
 
 // === String/Char Literal Parsing ===

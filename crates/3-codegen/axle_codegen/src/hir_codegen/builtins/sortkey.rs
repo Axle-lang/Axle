@@ -48,7 +48,7 @@ use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::FloatPredicate;
 
@@ -68,8 +68,17 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
     let arg_ty = args[0].ty.peel_hash_key().clone();
     let v = cg.lower_expr(&args[0])?;
     match arg_ty {
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => signed_int_key(cg, v),
-        HirType::Bool | HirType::Char => unsigned_int_key(cg, v),
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64 => int_key(cg, v, arg_ty.scalar_signedness()),
+        // Neither is an integer by `int_kind`, so each names its own
+        // witness: both are non-negative by construction.
+        HirType::Bool | HirType::Char => int_key(cg, v, ScalarSignedness::Unsigned),
         HirType::F64 => float64_key(cg, v),
         HirType::F32 => float32_key(cg, v),
         // Non-radix operand: dead code (the radix body is never called for
@@ -79,31 +88,30 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
     }
 }
 
-/// Signed integer → sign-extend to `i64`, then flip bit 63.
-fn signed_int_key<'ctx, 'hir>(
+/// Integer → the order-preserving `i64` key radix sort compares by unsigned
+/// magnitude.
+///
+/// One operation with two steps, each read off the same witness: widen to
+/// `i64` the way `signedness` says (`sext` keeps a signed value's meaning,
+/// `zext` keeps an unsigned one's), then map the result's ordering onto
+/// unsigned ordering. A signed value needs its sign bit flipped for that —
+/// it moves `i64::MIN..-1` below `0..i64::MAX` instead of above. An unsigned
+/// value is already ordered by its bits, and flipping would sort the top
+/// half of `u64` below the bottom half, which is the very bug the flip fixes
+/// for signed values.
+fn int_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let a = expect_int(v, "sortKey integer operand lowers to an int")?;
-    let wide = cg
-        .ir()
-        .int_s_extend_or_bit_cast(a, i64_ty, labels::LL_NOOP)?;
+    let wide = cg.match_int_width(a, i64_ty, signedness)?;
+    if !signedness.is_signed() {
+        return Ok(wide.into());
+    }
     let sign_bit = cg.ir().const_u64(1u64 << 63);
     Ok(cg.ir().xor(wide, sign_bit, labels::LL_NOOP)?.into())
-}
-
-/// `bool` / `char` — already unsigned; zero-extend to `i64`.
-fn unsigned_int_key<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let a = expect_int(v, "sortKey bool/char operand lowers to an int")?;
-    Ok(cg
-        .ir()
-        .int_z_extend_or_bit_cast(a, i64_ty, labels::LL_NOOP)?
-        .into())
 }
 
 /// `f64` → order-preserving `i64` key, NaN last.
@@ -225,7 +233,7 @@ mod tests {
         module.print_to_string().to_string()
     }
 
-    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+    fn int_lit(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
     }
 

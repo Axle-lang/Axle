@@ -13,8 +13,8 @@ Class-method calls resolve statically on the receiver's declared type; a
 runtime type tag (see below). The canonical form `class Foo : Base, Trait`
 places the base class and any number of traits in one `:` list; the `:`
 list is the only supertype syntax. Generics are monomorphised
-at compile time over four representations — `i32`, `i64`, `f64`, `string`
-— but feel like generic types in source.
+at compile time over six representations — `i32`, `i64`, `u32`, `u64`,
+`f64`, `string` — but feel like generic types in source.
 
 ## A class
 
@@ -621,9 +621,14 @@ fn main() : i32 {
 ```
 
 The compiler instantiates one specialised version per
-representation : `i32`, `i64`, `f64`, `string`. User-class type
-arguments (`Box<Point>`, `ArrayList<Task>`) all share the `i32`
-representation at run time — they reuse the same compiled methods,
+representation : `i32`, `i64`, `u32`, `u64`, `f64`, `string`. The unsigned
+two are their own rather than sharing the signed slot of the same width,
+because the body is compiled for what the elements are — an `ArrayList<u32>`
+sorts `[4000000000, 1]` to `[1, 4000000000]`, and an `ArrayList<i32>` over the
+same bits sorts them the other way. User-class type
+arguments (`Box<Point>`, `ArrayList<Task>`) all share the `i64`
+representation at run time — every class instance is a 64-bit value at the ABI,
+handle or heap pointer alike — so they reuse the same compiled methods,
 while the compiler still enforces the source-level types so a
 `Box<Point>` and a `Box<Task>` never mix. Storing a class-typed `T` in a
 field takes an `own` constructor parameter to move ownership into the

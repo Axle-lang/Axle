@@ -10,10 +10,10 @@ fn main() : i32 {
     if (Math::tau() < 6.28) { return 3; }
     if (Math::tau() > 6.29) { return 4; }
 
-    if (Math::absI64(0 - 99999999999) != 99999999999) {
+    if (Math::absI64(-99999999999) != 99999999999) {
         return 5;
     }
-    if (Math::absF64(0.0 - 3.5) != 3.5) { return 6; }
+    if (Math::absF64(-3.5) != 3.5) { return 6; }
 
     if (Math::maxI32(3, 8) != 8) { return 7; }
     if (Math::maxI64(1, 99999999999) != 99999999999) {

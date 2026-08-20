@@ -44,8 +44,8 @@ pub(in crate::hir_builder) fn enum_def(
     // enum — two variants with the same tag are indistinguishable at run
     // time, which would break `match` dispatch.
     let mut variants = Vec::with_capacity(decl.variants.len());
-    let mut next: i64 = 0;
-    let mut seen_disc: HashMap<i64, String> = HashMap::new();
+    let mut next: i128 = 0;
+    let mut seen_disc: HashMap<i128, String> = HashMap::new();
     for v in &decl.variants {
         let fields: Vec<HirType> = v
             .fields
@@ -98,7 +98,12 @@ pub(in crate::hir_builder) fn enum_def(
         variants.push(HirEnumVariant {
             name: v.name.clone(),
             fields,
-            discriminant,
+            // Narrowed, not widened: the field is stamped at the backing type's
+            // width, and `limits::fits` above proved the value fits a backing
+            // type no wider than `i64`. A value that still does not convert has
+            // already been reported, so `0` stands in for a variant the program
+            // will not compile with.
+            discriminant: i64::try_from(discriminant).unwrap_or(0),
             span: v.span,
         });
     }
@@ -179,6 +184,10 @@ fn is_supported_payload(ty: &HirType) -> bool {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -212,8 +221,8 @@ fn resolve_discriminant(
     ctx: &mut LowerCtx,
     decl: &EnumDecl,
     variant: &axle_ast::declaration::EnumVariant,
-    auto: i64,
-) -> i64 {
+    auto: i128,
+) -> i128 {
     match &variant.discriminant {
         None => auto,
         Some(expr) => match eval_const_int(expr) {
@@ -245,7 +254,7 @@ fn resolve_discriminant(
 /// expression that could diverge, so a narrow-backing enum whose sub-terms
 /// overflow the backing (but whose final value fits) is accepted with its
 /// i64-computed value by design.
-fn eval_const_int(expr: &Expression) -> Option<i64> {
+fn eval_const_int(expr: &Expression) -> Option<i128> {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(*v),
         ExpressionKind::Unary { op, operand } => {
@@ -268,7 +277,7 @@ fn eval_const_int(expr: &Expression) -> Option<i64> {
 /// Constant-fold one binary op over two evaluated integers, with the same
 /// checked discipline as `int_eval` (overflow / div-by-zero / out-of-range
 /// shift → `None`). Non-integer ops (comparison, logical, range) → `None`.
-fn apply_bin(op: &BinaryOp, l: i64, r: i64) -> Option<i64> {
+fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
     match op {
         BinaryOp::Add => l.checked_add(r),
         BinaryOp::Sub => l.checked_sub(r),

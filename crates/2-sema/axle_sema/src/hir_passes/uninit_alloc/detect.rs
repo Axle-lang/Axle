@@ -19,7 +19,7 @@ use super::local_uses::{
 /// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
 /// Returns the local id and `N` so the caller can match it against
 /// the upcoming for-loop's range.
-pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i64)> {
+pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i128)> {
     let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
         return None;
     };
@@ -63,7 +63,7 @@ pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i64)> {
 /// `true` when `stmt` is `for (idx of 0..count) { … }` whose body
 /// covers every index of `local` exactly once and never reads
 /// `local`.
-pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i64) -> bool {
+pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i128) -> bool {
     let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return false;
     };
@@ -192,6 +192,6 @@ fn is_zero_byte_literal(expr: &HirExpr) -> bool {
     }
 }
 
-fn int_literal_eq(expr: &HirExpr, value: i64) -> bool {
+fn int_literal_eq(expr: &HirExpr, value: i128) -> bool {
     expr.as_int_literal() == Some(value)
 }

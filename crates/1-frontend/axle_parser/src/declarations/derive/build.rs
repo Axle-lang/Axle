@@ -96,7 +96,7 @@ impl Parser {
         )
     }
 
-    pub(super) fn synth_int(&mut self, v: i64, span: Span) -> Expression {
+    pub(super) fn synth_int(&mut self, v: i128, span: Span) -> Expression {
         self.make_expr(ExpressionKind::IntLiteral(v), span)
     }
 

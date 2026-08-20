@@ -681,7 +681,7 @@ mod tests {
 
     /// Build `local <op> literal` as a comparison `HirExpr`, using the
     /// carrier's own node-id allocator so the node is well-formed.
-    fn cmp(ctx: &mut LowerCtx, id: axle_hir::LocalId, op: axle_hir::CmpOp, n: i64) -> HirExpr {
+    fn cmp(ctx: &mut LowerCtx, id: axle_hir::LocalId, op: axle_hir::CmpOp, n: i128) -> HirExpr {
         let lhs = ctx.make_expr(
             axle_diagnostics::Span::dummy(),
             HirType::I64,

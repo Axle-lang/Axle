@@ -36,7 +36,7 @@ pub(super) struct Rec {
     /// Constant offset of the affine index `base + off` (`a[i + 2]` → `2`,
     /// `a[i - 1]` → `-1`, bare `a[i]` → `0`). The bounds become
     /// `base + off < len` (upper) and `base + off ≥ 0` (lower).
-    pub(super) off: i64,
+    pub(super) off: i128,
     /// Key of a **variable** shift the index also carries (`meta[slot + cap]` →
     /// `cap`), when the index is `base + shift + off` rather than affine.
     ///
@@ -58,7 +58,7 @@ pub(super) struct PendingRec {
     hir_node: HirNodeId,
     idx_key: u32,
     len_key: u32,
-    off: i64,
+    off: i128,
     shift_key: Option<u32>,
 }
 

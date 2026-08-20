@@ -317,7 +317,7 @@ mod tests {
         )
     }
 
-    fn int(v: i64) -> HirExpr {
+    fn int(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),

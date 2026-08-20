@@ -1,0 +1,41 @@
+// An unsigned loop is auto-vectorisable, and its lanes stay unsigned.
+//
+// `auto_vectorize` builds its shape through `VectorElem::from_hir_type`, which
+// now answers `U32` for a `u32` element instead of `None`. The vector ops are
+// selected from the lane type, so the widened form computes what the scalar
+// form computed — including on the half of the range where `udiv` and `sdiv`
+// disagree, which is what the divisor below is for.
+// EXPECTED_EXIT: 42
+
+use std::system::process::argc;
+
+fn main() : i32 {
+    let n : i64 = 256 + (argc() as i64) - 1;
+    let src : u32[] = malloc<u32>(n);
+    let dst : u32[] = malloc<u32>(n);
+
+    let i : i64 = 0;
+    while (i < n) {
+        // Every element is above `i32::MAX`, so a signed lane reads it as
+        // negative and the division below answers differently.
+        src[i] = 4000000000 + (i as u32);
+        i = i + 1;
+    }
+
+    for (k of 0..n) {
+        dst[k] = src[k] / 2;
+    }
+
+    let bad : i64 = 0;
+    for (k of 0..n) {
+        let want : u32 = (4000000000 + (k as u32)) / 2;
+        if (dst[k] != want) {
+            bad = bad + 1;
+        }
+    }
+
+    free(dst);
+    free(src);
+    if (bad != 0) { return 1; }
+    return 42;
+}

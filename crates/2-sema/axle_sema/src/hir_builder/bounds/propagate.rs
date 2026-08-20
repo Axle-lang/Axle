@@ -71,7 +71,7 @@ fn local_literal_pair(
     lhs: &HirExpr,
     rhs: &HirExpr,
     op: CmpOp,
-) -> Option<(axle_hir::LocalId, CmpOp, i64)> {
+) -> Option<(axle_hir::LocalId, CmpOp, i128)> {
     match (&lhs.kind, &rhs.kind) {
         (HirExprKind::Local(id), HirExprKind::IntLiteral(n)) => Some((*id, op, *n)),
         (HirExprKind::IntLiteral(n), HirExprKind::Local(id)) => Some((*id, mirror_cmp(op), *n)),
@@ -134,8 +134,8 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 /// over `checked_add` puts an over-narrowed bound one edit away, and an
 /// over-narrowed bound elides a check the value needs. `i != n` is not a no-op
 /// either — the kernel peels the point when it sits on an endpoint.
-fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i64, scope: &mut BoundsScope) {
-    let bound = Interval::constant(i128::from(n));
+fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i128, scope: &mut BoundsScope) {
+    let bound = Interval::constant(n);
     match op {
         CmpOp::Less => scope.narrow_local(id, |iv| iv.narrow_lt(bound)),
         CmpOp::LessEq => scope.narrow_local(id, |iv| iv.narrow_le(bound)),
@@ -174,7 +174,7 @@ mod tests {
         )
     }
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -224,26 +224,36 @@ mod tests {
         assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(0));
     }
 
+    /// `i <= i64::MAX` records the exclusive `hi = MAX + 1` exactly.
+    ///
+    /// The half-open upper bound of the widest signed type is one past its
+    /// maximum, and the range now carries values at the width a literal is
+    /// carried at, which holds it. This used to degrade to "no constraint" —
+    /// sound, but it forfeited every elision on a loop bounded by `i64::MAX`
+    /// because the bound could not be written down.
     #[test]
-    fn test_apply_cmp_le_at_i64_max_leaves_hi_unconstrained() {
-        // `i <= i64::MAX` would compute an exclusive `hi = MAX + 1`,
-        // which overflows. The constraint is skipped (the bound stays
-        // unknown) rather than over-narrowed or wrapped.
+    fn test_apply_cmp_le_at_i64_max_records_the_exclusive_bound() {
         let mut s = BoundsScope::new();
-        propagate_from_condition(&cmp(CmpOp::LessEq, local(0), lit(i64::MAX)), &mut s);
-        // No constraint was recorded, so the local has no range entry.
-        assert!(s.range_of(LocalId::new(0)).is_none());
+        propagate_from_condition(
+            &cmp(CmpOp::LessEq, local(0), lit(i128::from(i64::MAX))),
+            &mut s,
+        );
+        let r = s
+            .range_of(LocalId::new(0))
+            .expect("the bound is representable");
+        assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
     }
 
+    /// `i == i64::MAX` pins both ends: the singleton `[MAX, MAX + 1)`.
     #[test]
-    fn test_apply_cmp_eq_at_i64_max_pins_lo_only() {
-        // `i == i64::MAX` pins the lower bound but cannot represent the
-        // exclusive upper (`MAX + 1`); `hi` stays unknown.
+    fn test_apply_cmp_eq_at_i64_max_pins_both_ends() {
         let mut s = BoundsScope::new();
-        propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(i64::MAX)), &mut s);
-        let r = s.range_of(LocalId::new(0)).unwrap();
-        assert_eq!(r.lo, Some(i64::MAX));
-        assert_eq!(r.hi, None);
+        propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(i128::from(i64::MAX))), &mut s);
+        let r = s
+            .range_of(LocalId::new(0))
+            .expect("an equality pins a range");
+        assert_eq!(r.lo, Some(i128::from(i64::MAX)));
+        assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
     }
 
     #[test]

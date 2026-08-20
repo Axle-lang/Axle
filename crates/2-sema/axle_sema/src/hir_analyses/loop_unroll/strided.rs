@@ -161,7 +161,7 @@ mod tests {
         expr(HirExprKind::Local(LocalId(id)))
     }
 
-    fn int(n: i64) -> HirExpr {
+    fn int(n: i128) -> HirExpr {
         expr(HirExprKind::IntLiteral(n))
     }
 

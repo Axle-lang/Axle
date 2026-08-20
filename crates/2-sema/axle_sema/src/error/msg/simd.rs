@@ -43,7 +43,7 @@ impl SemanticError {
     );
 
     def_error!(
-        vector_lane_index_out_of_range(vec_type: &str, idx: i64, lanes: u32) = E0716,
+        vector_lane_index_out_of_range(vec_type: &str, idx: i128, lanes: u32) = E0716,
         "Lane index {idx} is out of range for `{vec_type}` (valid lanes: 0..{lanes})",
         hint = "Lane indices are 0-based; use a literal in `[0, lanes)`.",
     );
@@ -63,7 +63,7 @@ impl SemanticError {
     /// E0716 — A shuffle index array contains a value outside `[0, lanes)`.
     pub fn vector_shuffle_index_out_of_range(
         vec_type: &str,
-        idx: i64,
+        idx: i128,
         lanes: u32,
         span: Span,
     ) -> Self {

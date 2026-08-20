@@ -83,7 +83,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirProgram, HirType};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

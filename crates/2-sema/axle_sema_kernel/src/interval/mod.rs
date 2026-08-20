@@ -9,12 +9,20 @@
 //! expressions onto these and drives them to a fixpoint with [`crate::dataflow`];
 //! the kernel owns the algebra and the convergence, never an Axle type.
 //!
-//! Endpoints are `i128`, wide enough to hold every `i64` (and narrower) Axle
-//! value with headroom, so [`i128::MIN`] / [`i128::MAX`] serve as the `∓∞`
-//! sentinels no real value collides with. All arithmetic **saturates** to those
-//! sentinels rather than wrapping — an abstract bound that overflows i128 is
-//! simply "unbounded on that side", which is sound (a superset of the concrete
-//! set).
+//! Endpoints are `i128`, wide enough to hold every machine-integer window this
+//! compiler has — `u64::MAX` does not fit in an `i64`, and `i64::MIN` does not
+//! fit in a `u64`, so nothing narrower would hold both. [`i128::MIN`] /
+//! [`i128::MAX`] serve as the `∓∞` sentinels no real value collides with. All
+//! arithmetic **saturates** to those sentinels rather than wrapping — an
+//! abstract bound that overflows i128 is simply "unbounded on that side", which
+//! is sound (a superset of the concrete set).
+//!
+//! The one place the domain meets a *type* is [`Interval::of_kind`] and
+//! [`Interval::fit_in`], which take an [`IntKind`] — width and signedness, no
+//! Axle type — so the discipline "a bound that could wrap is not a bound" is
+//! stated once here rather than re-derived by each caller.
+
+use axle_common::IntKind;
 
 /// The `−∞` endpoint sentinel.
 pub const NEG_INF: i128 = i128::MIN;
@@ -50,6 +58,35 @@ impl Interval {
     /// The singleton `[c, c]`.
     pub const fn constant(c: i128) -> Self {
         Interval::Range { lo: c, hi: c }
+    }
+
+    /// Every value a `kind` can hold — the window a result of that type wraps
+    /// into.
+    pub const fn of_kind(kind: IntKind) -> Self {
+        Interval::Range {
+            lo: kind.min(),
+            hi: kind.max(),
+        }
+    }
+
+    /// `self` if it wholly fits `kind`'s window, ⊤ otherwise.
+    ///
+    /// The discipline `+ − × <<` and every narrowing conversion share: an
+    /// interval is an exact bound only when no wrap is possible. A computed
+    /// bound that leaves the window says nothing about the value the hardware
+    /// produces — the wrapped result can land anywhere in the window — so the
+    /// honest answer is ⊤ rather than the unwrapped arithmetic.
+    ///
+    /// **Not** `wrap`ping the endpoints: wrapping `[0, 300]` into `u8` would
+    /// give `[0, 44]`, which excludes the perfectly reachable `100`. Only a
+    /// singleton could be wrapped soundly, and the caller that wants that
+    /// asks [`IntKind::wrap`] directly.
+    pub fn fit_in(self, kind: IntKind) -> Self {
+        if self.le(Interval::of_kind(kind)) {
+            self
+        } else {
+            Interval::top()
+        }
     }
 
     /// The range `[lo, hi]`, normalised: `lo > hi` collapses to [`Interval::Empty`].
@@ -316,6 +353,53 @@ mod tests {
         assert_eq!(
             Interval::range(0, POS_INF).rem_const(20000),
             Interval::range(0, 19999)
+        );
+    }
+
+    /// The window is exactly what the kind says, in both signednesses — the
+    /// bound every wrap-sensitive transfer is checked against.
+    #[test]
+    fn test_of_kind_is_the_type_window() {
+        assert_eq!(Interval::of_kind(IntKind::I8), Interval::range(-128, 127));
+        assert_eq!(Interval::of_kind(IntKind::U8), Interval::range(0, 255));
+        assert_eq!(
+            Interval::of_kind(IntKind::U64),
+            Interval::range(0, u64::MAX as i128)
+        );
+    }
+
+    /// A bound that fits survives; one that could wrap becomes ⊤. Both
+    /// directions, because keeping only the first would let an overflowing
+    /// bound through as if it were proven.
+    #[test]
+    fn test_fit_in_keeps_a_representable_bound_and_drops_a_wrapping_one() {
+        let small = Interval::range(0, 100);
+        assert_eq!(small.fit_in(IntKind::U8), small);
+        assert_eq!(small.fit_in(IntKind::I32), small);
+        assert_eq!(Interval::range(0, 300).fit_in(IntKind::U8), Interval::top());
+        assert_eq!(Interval::range(-1, 10).fit_in(IntKind::U8), Interval::top());
+        assert_eq!(
+            Interval::range(0, u32::MAX as i128).fit_in(IntKind::I32),
+            Interval::top()
+        );
+        // The pair that motivates an unsigned window at all: representable as
+        // `u32`, not as `i32`.
+        assert_eq!(
+            Interval::range(0, u32::MAX as i128).fit_in(IntKind::U32),
+            Interval::range(0, u32::MAX as i128)
+        );
+    }
+
+    /// `fit_in` must not wrap the endpoints. Wrapping `[0, 300]` into `u8`
+    /// would read as `[0, 44]`, which excludes a reachable `100` — a bound
+    /// tighter than the truth is the one direction an interval may never take.
+    #[test]
+    fn test_fit_in_never_narrows_to_a_wrapped_window() {
+        let over = Interval::range(0, 300).fit_in(IntKind::U8);
+        assert_eq!(over, Interval::top());
+        assert!(
+            over.le(Interval::top()),
+            "an over-wide bound must widen, never tighten"
         );
     }
 

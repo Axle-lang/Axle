@@ -11,6 +11,7 @@ pub const PRINTF_0: &str = "axle_printf_0"; // format only
 pub const PRINTF_S: &str = "axle_printf_s"; // format + string
 pub const PRINTF_D: &str = "axle_printf_d"; // format + i32
 pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
+pub const PRINTF_LU: &str = "axle_printf_lu"; // format + u64
 pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 
 // `__`-prefixed so `id_for("println")` returns `None` — user code

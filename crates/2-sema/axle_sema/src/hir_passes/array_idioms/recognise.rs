@@ -363,7 +363,7 @@ fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
     }
 }
 
-fn const_int(lit: LiteralRef) -> Option<i64> {
+fn const_int(lit: LiteralRef) -> Option<i128> {
     match lit {
         LiteralRef::Int(n) => Some(n),
         _ => None,

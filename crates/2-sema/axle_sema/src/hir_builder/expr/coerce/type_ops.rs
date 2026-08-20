@@ -69,7 +69,17 @@ pub(crate) fn cast(
     // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
-            && matches!(to, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+            && matches!(
+                to,
+                HirType::I8
+                    | HirType::I16
+                    | HirType::I32
+                    | HirType::I64
+                    | HirType::U8
+                    | HirType::U16
+                    | HirType::U32
+                    | HirType::U64
+            )
         {
             return ctx.make_expr(
                 span,
@@ -330,35 +340,33 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     if from == to {
         return Some(CastKind::Reinterpret);
     }
+    // Integer → integer, derived from the two widths rather than enumerated.
+    // Eight integer types make fifty-six ordered pairs, and a table of that
+    // size is not read, it is trusted — a missing pair reads to the user as
+    // "cannot cast u32 to u64", which is not a rule anyone could have meant.
+    //
+    // Equal widths differing only in signedness are a `Reinterpret`: the bits
+    // do not move, only the reading of them does, which is precisely what the
+    // user wrote the cast to say.
+    if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
+        return Some(match f.bits().cmp(&t.bits()) {
+            std::cmp::Ordering::Less => CastKind::IntWidening,
+            std::cmp::Ordering::Greater => CastKind::IntTruncation,
+            std::cmp::Ordering::Equal => CastKind::Reinterpret,
+        });
+    }
     let kind = match (from, to) {
-        (I8, I16) | (I8, I32) | (I8, I64) | (I16, I32) | (I16, I64) | (I32, I64) => {
-            CastKind::IntWidening
-        }
-        (I64, I32) | (I64, I16) | (I64, I8) | (I32, I16) | (I32, I8) | (I16, I8) => {
-            CastKind::IntTruncation
-        }
         // int→float is accepted for every pair, including the lossy ones
         // (`i64 → f32` / `i64 → f64` / `i32 → f32` lose precision past the
         // mantissa). This is tolerated by design — the conversion is total
         // and never traps (unlike float→int, whose out-of-range / rounding
         // is undefined and so must be named by the user). C accepts the
         // same implicit widening; naming it would be noise.
-        (I8, F32)
-        | (I8, F64)
-        | (I16, F32)
-        | (I16, F64)
-        | (I32, F32)
-        | (I32, F64)
-        | (I64, F32)
-        | (I64, F64) => CastKind::IntToFloat,
-        (F32, I8)
-        | (F32, I16)
-        | (F32, I32)
-        | (F32, I64)
-        | (F64, I8)
-        | (F64, I16)
-        | (F64, I32)
-        | (F64, I64) => CastKind::FloatToInt,
+        // Every integer to every float, and back — the instruction each
+        // direction needs (`sitofp`/`uitofp`, `fptosi`/`fptoui`) is chosen
+        // from the `signedness` stamp, not from the pair named here.
+        _ if from.is_integer() && to.is_float() => CastKind::IntToFloat,
+        _ if from.is_float() && to.is_integer() => CastKind::FloatToInt,
         (F32, F64) => CastKind::FloatWidening,
         (F64, F32) => CastKind::FloatTruncation,
         // A dynamic array decays to the raw user-data pointer of its
@@ -414,7 +422,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int(v: i64) -> Expression {
+    fn int(v: i128) -> Expression {
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }
 

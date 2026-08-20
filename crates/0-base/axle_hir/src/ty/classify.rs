@@ -10,6 +10,8 @@
 //! shape decision. Sibling of [`super::dimension`] (ABI / size / layout
 //! classification).
 
+use axle_common::IntKind;
+
 use super::HirType;
 use crate::expr::ScalarSignedness;
 use crate::ids::TypeId;
@@ -43,28 +45,36 @@ pub enum EnumPayloadDrop {
 }
 
 impl HirType {
-    /// The scalar-integer signedness the instruction selection must use
-    /// for an operation whose operands have this type — the single
-    /// producer of the [`ScalarSignedness`] stamp, called by sema's
-    /// `hir_analyses::scalar_signedness` and never by codegen (codegen
-    /// reads the stamped field, CONV-001).
+    /// The machine integer this type *is*, or `None` when it is not one.
     ///
-    /// Every current scalar integer is signed (`i8`..`i64`); `Bool` (`i1`)
-    /// and `Char` (a non-negative codepoint) reconcile through the signed
-    /// path today, and floats / non-scalars carry [`ScalarSignedness::Signed`]
-    /// as an inert default (the witness is meaningless for them, mirroring
-    /// the `Vec` float-lane convention). Enumerated with no wildcard — the
-    /// same discipline as [`is_integer`](Self::is_integer) — so the day an
-    /// unsigned scalar variant is added it fails to compile here until it
-    /// is classified [`ScalarSignedness::Unsigned`], and the arithmetic /
-    /// comparison / cast lowerers switch instruction automatically.
-    pub fn scalar_signedness(&self) -> ScalarSignedness {
+    /// **The single mapping from the language's type enum onto the value
+    /// algebra.** Six phases need an integer type's width and signedness — the
+    /// literal-range check, the interval domain, the alias classifier, the CSE
+    /// fingerprint, instruction selection, and the diagnostics that print a
+    /// range back — and each one that answers from its own `match` is a chance
+    /// to disagree. Two of those disagreements are silent: a fingerprint that
+    /// merges two trees which are not the same value, and an alias class that
+    /// lets TBAA reorder a store past a load of the same bytes.
+    ///
+    /// So they all route through here, and [`axle_common::IntKind`] carries the
+    /// answer. `Bool` and `Char` are deliberately **not** integers by this
+    /// question: they lower to `i1` and a codepoint, they are not arithmetic
+    /// types, and admitting them would hand the callers above a width to do
+    /// arithmetic on that the language does not offer.
+    ///
+    /// Enumerated with no wildcard, so a new scalar variant fails to compile
+    /// here until someone says what machine integer it is — or that it is none.
+    pub fn int_kind(&self) -> Option<IntKind> {
         match self {
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::Bool
+            HirType::I8 => Some(IntKind::I8),
+            HirType::I16 => Some(IntKind::I16),
+            HirType::I32 => Some(IntKind::I32),
+            HirType::I64 => Some(IntKind::I64),
+            HirType::U8 => Some(IntKind::U8),
+            HirType::U16 => Some(IntKind::U16),
+            HirType::U32 => Some(IntKind::U32),
+            HirType::U64 => Some(IntKind::U64),
+            HirType::Bool
             | HirType::Char
             | HirType::F32
             | HirType::F64
@@ -77,54 +87,55 @@ impl HirType {
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::Array { .. }
+            | HirType::Nullable(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
             | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::TypeParam(_)
-            | HirType::Error => ScalarSignedness::Signed,
+            | HirType::Error => None,
         }
     }
 
-    /// `true` for any signed integer primitive.
+    /// The scalar-integer signedness the instruction selection must use
+    /// for an operation whose operands have this type — the single
+    /// producer of the [`ScalarSignedness`] stamp, called by sema's
+    /// `hir_analyses::scalar_signedness` and never by codegen (codegen
+    /// reads the stamped field, CONV-001).
     ///
-    /// Enumerated (no `matches!` whitelist) so adding an `HirType`
-    /// variant breaks compilation here and forces an explicit verdict:
-    /// this is the load-bearing "signed integers only" invariant that
-    /// `const_fold` and `assignability` widening rely on, and a silent
-    /// `false` for a new integer-shaped variant would corrupt both with
-    /// no diagnostic.
-    pub fn is_integer(&self) -> bool {
-        match self {
-            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => true,
-            HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::ArenaRef(..)
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::Ptr(_)
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TypeParam(_)
-            | HirType::Error => false,
+    /// Derived from [`int_kind`](Self::int_kind) rather than enumerated a
+    /// second time: the signedness of a type and the width of a type are one
+    /// fact, and two lists answering it are two chances to disagree — here the
+    /// disagreement is a `udiv` where the program meant `sdiv`, which is a
+    /// wrong answer with no diagnostic. A new variant still has to be
+    /// classified, because `int_kind` is the exhaustive match.
+    ///
+    /// Everything that is not a machine integer answers
+    /// [`ScalarSignedness::Signed`] as an inert default: `Bool` (`i1`) and
+    /// `Char` (a non-negative codepoint) reconcile through the signed path,
+    /// and for floats / non-scalars the witness is meaningless (mirroring the
+    /// `Vec` float-lane convention).
+    pub fn scalar_signedness(&self) -> ScalarSignedness {
+        match self.int_kind() {
+            Some(kind) if !kind.is_signed() => ScalarSignedness::Unsigned,
+            Some(_) | None => ScalarSignedness::Signed,
         }
+    }
+
+    /// `true` for any machine-integer primitive.
+    ///
+    /// Derived from [`int_kind`](Self::int_kind) rather than enumerated a
+    /// second time, and the exhaustiveness that used to live here lives there:
+    /// a new `HirType` variant still breaks compilation until someone says
+    /// which machine integer it is, or that it is none. What this buys over
+    /// keeping both lists is that they cannot answer differently — a silent
+    /// `false` for an integer-shaped variant would corrupt `const_fold` and
+    /// `assignability` widening with no diagnostic.
+    pub fn is_integer(&self) -> bool {
+        self.int_kind().is_some()
     }
 
     /// `true` for `f32` or `f64`.
@@ -138,6 +149,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::Bool
             | HirType::Char
             | HirType::Unit
@@ -178,6 +193,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Char
@@ -214,6 +233,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -318,6 +341,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -355,6 +382,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -386,6 +417,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -432,6 +467,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -479,6 +518,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -552,6 +595,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -585,6 +632,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -645,6 +696,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -705,6 +760,10 @@ impl HirType {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -734,6 +793,79 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_scalar_signedness_unsigned_types_are_unsigned() {
+        for ty in [HirType::U8, HirType::U16, HirType::U32, HirType::U64] {
+            assert_eq!(ty.scalar_signedness(), ScalarSignedness::Unsigned);
+            assert!(ty.is_integer());
+        }
+        for ty in [HirType::I8, HirType::I16, HirType::I32, HirType::I64] {
+            assert_eq!(ty.scalar_signedness(), ScalarSignedness::Signed);
+        }
+    }
+
+    #[test]
+    fn test_scalar_signedness_non_integers_default_to_signed() {
+        // The inert default. `Bool` in particular must stay `Signed` here
+        // even though `i1` zero-extends — the extension is decided by the
+        // width, and claiming `Unsigned` would say something false about a
+        // type that has no arithmetic signedness at all.
+        for ty in [
+            HirType::Bool,
+            HirType::Char,
+            HirType::F32,
+            HirType::F64,
+            HirType::String,
+            HirType::Unit,
+        ] {
+            assert_eq!(ty.scalar_signedness(), ScalarSignedness::Signed);
+            assert!(!ty.is_integer());
+        }
+    }
+
+    #[test]
+    fn test_int_kind_pairs_each_unsigned_width_with_its_signed_twin() {
+        // Width and signedness come off one answer, so they cannot drift:
+        // flipping the sign of `uN`'s kind must land exactly on `iN`'s.
+        for (signed, unsigned) in [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ] {
+            let (s, u) = (signed.int_kind(), unsigned.int_kind());
+            assert_eq!(s.map(|k| k.bits()), u.map(|k| k.bits()));
+            assert_eq!(s.map(IntKind::flip_sign), u);
+            assert_eq!(signed.int_bit_width(), unsigned.int_bit_width());
+            assert_eq!(signed.storage_size_bytes(), unsigned.storage_size_bytes());
+        }
+    }
+
+    #[test]
+    fn test_mono_dimension_unsigned_has_its_own_slot_not_the_signed_one() {
+        // The dimension keys which instantiated body a generic call reaches,
+        // so `u32` sharing `"i32"` would hand `ArrayList<u32>` the body
+        // compiled to compare, divide and print its elements as signed —
+        // sorting four billion below one.
+        for ty in [HirType::U8, HirType::U16, HirType::U32] {
+            assert_eq!(ty.mono_dimension(), Some("u32"));
+        }
+        assert_eq!(HirType::U64.mono_dimension(), Some("u64"));
+
+        for (signed, unsigned) in [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ] {
+            assert_ne!(
+                signed.mono_dimension(),
+                unsigned.mono_dimension(),
+                "{signed:?} and {unsigned:?} must not share an instantiation"
+            );
+        }
+    }
+
     use super::*;
     use crate::ids::ArenaId;
     use crate::ty::ArraySize;
@@ -755,7 +887,6 @@ mod tests {
         assert!(!HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
-            signed: true,
         }
         .is_integer());
     }

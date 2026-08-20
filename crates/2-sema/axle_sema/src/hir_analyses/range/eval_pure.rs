@@ -27,7 +27,7 @@ use axle_sema_kernel::interval::Interval;
 /// write. Unmodelled shapes and a non-widening cast fall to ⊤.
 pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
     match &expr.kind {
-        HirExprKind::IntLiteral(n) => Interval::constant(*n as i128),
+        HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
@@ -61,7 +61,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
-    fn int_lit(n: i64) -> HirExpr {
+    fn int_lit(n: i128) -> HirExpr {
         node(HirExprKind::IntLiteral(n))
     }
 

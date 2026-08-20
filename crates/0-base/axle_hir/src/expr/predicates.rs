@@ -13,7 +13,7 @@ impl HirExpr {
     ///
     /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
     /// keeping the single `IntLiteral` match in [`super::project`].
-    pub fn as_int_literal(&self) -> Option<i64> {
+    pub fn as_int_literal(&self) -> Option<i128> {
         self.as_literal().and_then(super::LiteralRef::as_int)
     }
 

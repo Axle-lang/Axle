@@ -288,7 +288,7 @@ mod tests {
             HirNodeId::new(id),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IntLiteral(id as i64),
+            HirExprKind::IntLiteral(i128::from(id)),
         );
         HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
     }
@@ -312,7 +312,7 @@ mod tests {
         }
     }
 
-    fn lit_values(b: &HirBlock) -> Vec<i64> {
+    fn lit_values(b: &HirBlock) -> Vec<i128> {
         b.stmts
             .iter()
             .filter_map(|s| {

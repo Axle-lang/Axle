@@ -24,7 +24,8 @@
 //!
 //! Integers use two comparisons (`a>b`, `a<b`) each zero-extended to
 //! `i32` and subtracted, yielding exactly `{-1, 0, +1}` with no branch.
-//! Signedness follows the type: `i8..i64` are signed, `bool` / `char`
+//! Signedness follows the type — `HirType::scalar_signedness`, the same
+//! answer every other lowerer reads. `bool` / `char`
 //! are unsigned (a signed `i1` would read `true` as `-1`).
 //!
 //! Floats impose a **NaN-last total order**: a `NaN` sorts after every
@@ -45,18 +46,10 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
-
-/// Comparison signedness for the integer three-way path. A dedicated
-/// enum rather than a bare `bool` so the call site reads (CONV-015).
-#[derive(Clone, Copy)]
-enum Signedness {
-    Signed,
-    Unsigned,
-}
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.
 ///
@@ -78,10 +71,20 @@ pub(super) fn lower_compare<'ctx, 'hir>(
     let a = cg.lower_expr(&args[0])?;
     let b = cg.lower_expr(&args[1])?;
     match arg_ty {
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
-            three_way_int(cg, a, b, Signedness::Signed)
-        }
-        HirType::Bool | HirType::Char => three_way_int(cg, a, b, Signedness::Unsigned),
+        // `u32(4000000000) < u32(1)` is false and `i32(-294967296) < i32(1)`
+        // is true over the very same 32 bits, so the predicate is the *type's*
+        // to give and the width cannot give it.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64 => three_way_int(cg, a, b, arg_ty.scalar_signedness()),
+        // `bool` and `char` are not integers by `int_kind`, so they name their
+        // predicate here: both are non-negative by construction.
+        HirType::Bool | HirType::Char => three_way_int(cg, a, b, ScalarSignedness::Unsigned),
         HirType::F32 | HirType::F64 => three_way_float(cg, a, b),
         HirType::String => call_string_compare(cg, a, b),
         // A user-class handle compares by pointer identity — see
@@ -125,13 +128,14 @@ fn three_way_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
-    signedness: Signedness,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let a = expect_int(a, "compare integer operand lowers to an int")?;
     let b = expect_int(b, "compare integer operand lowers to an int")?;
-    let (gt, lt) = match signedness {
-        Signedness::Signed => (IntPredicate::SGT, IntPredicate::SLT),
-        Signedness::Unsigned => (IntPredicate::UGT, IntPredicate::ULT),
+    let (gt, lt) = if signedness.is_signed() {
+        (IntPredicate::SGT, IntPredicate::SLT)
+    } else {
+        (IntPredicate::UGT, IntPredicate::ULT)
     };
     let a_gt_b = cg.ir().int_compare(gt, a, b, labels::LL_NOOP)?;
     let a_lt_b = cg.ir().int_compare(lt, a, b, labels::LL_NOOP)?;

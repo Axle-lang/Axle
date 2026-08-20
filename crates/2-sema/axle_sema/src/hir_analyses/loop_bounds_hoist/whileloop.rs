@@ -232,7 +232,7 @@ mod tests {
     fn local(id: u32) -> HirExpr {
         i32expr(HirExprKind::Local(LocalId::new(id)))
     }
-    fn int(v: i64) -> HirExpr {
+    fn int(v: i128) -> HirExpr {
         i32expr(HirExprKind::IntLiteral(v))
     }
     fn assign_e(target: u32, value: HirExpr) -> HirExpr {

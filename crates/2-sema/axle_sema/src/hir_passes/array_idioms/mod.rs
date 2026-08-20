@@ -280,7 +280,7 @@ mod tests {
             .collect()
     }
 
-    fn int_lit(v: i64) -> HirExpr {
+    fn int_lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -298,7 +298,7 @@ mod tests {
         )
     }
 
-    fn arr_repeat(value: HirExpr, count: i64, uninit_ok: bool) -> HirExpr {
+    fn arr_repeat(value: HirExpr, count: i128, uninit_ok: bool) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -418,14 +418,14 @@ mod tests {
         )
     }
 
-    fn fill_loop(idx_id: u32, count: i64, body_stmt: HirStmt) -> HirStmt {
+    fn fill_loop(idx_id: u32, count: i128, body_stmt: HirStmt) -> HirStmt {
         fill_loop_block(idx_id, count, HirBlock::new(vec![body_stmt], sp()))
     }
 
     /// Like [`fill_loop`] but wraps a full multi-statement body block,
     /// so the fission tests can exercise a loop body carrying the idiom
     /// statement alongside other independent statements.
-    fn fill_loop_block(idx_id: u32, count: i64, body: HirBlock) -> HirStmt {
+    fn fill_loop_block(idx_id: u32, count: i128, body: HirBlock) -> HirStmt {
         HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
                 pattern: HirForPattern::Identifier(LocalId::new(idx_id)),

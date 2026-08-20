@@ -103,7 +103,7 @@ impl RefRewriter<'_> {
             if let Some(v) = value.as_mut() {
                 self.visit_expr(v);
             }
-            let done = self.state_store(ASYNC_STATE_DONE, span);
+            let done = self.state_store(i128::from(ASYNC_STATE_DONE), span);
             let ret = HirStmt::new(HirStmtKind::Return(value), span);
             stmt.kind = HirStmtKind::Block(HirBlock::new(vec![done, ret], span));
             return;
@@ -113,7 +113,7 @@ impl RefRewriter<'_> {
 
     /// `frame.__state = <state>;` — the `ASYNC_STATE_FIELD_INDEX` store,
     /// the word the runtime pump reads.
-    pub(super) fn state_store(&mut self, state: i64, span: Span) -> HirStmt {
+    pub(super) fn state_store(&mut self, state: i128, span: Span) -> HirStmt {
         let value = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(state));
         self.field_store(ASYNC_STATE_FIELD_INDEX, value, span)
     }
@@ -374,7 +374,7 @@ mod tests {
             ids: &mut ids,
             current_span: sp(),
         };
-        let store = rw.state_store(ASYNC_STATE_DONE, sp());
+        let store = rw.state_store(i128::from(ASYNC_STATE_DONE), sp());
         let HirStmtKind::Expression(e) = &store.kind else {
             panic!("state_store must build an expression statement");
         };
@@ -391,7 +391,11 @@ mod tests {
         let HirExprKind::IntLiteral(v) = a.value.kind else {
             panic!("the stored value must be the state literal");
         };
-        assert_eq!(v, ASYNC_STATE_DONE, "the DONE state is written verbatim");
+        assert_eq!(
+            v,
+            i128::from(ASYNC_STATE_DONE),
+            "the DONE state is written verbatim"
+        );
     }
 
     /// A minimal async fn with one local (`LocalId(0)`), plus its

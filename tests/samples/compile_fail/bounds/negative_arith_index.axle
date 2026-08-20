@@ -2,5 +2,5 @@
 // Arithmetic that produces a provably-negative index is rejected.
 fn main() : void {
     let arr : i32[5] = [1, 2, 3, 4, 5];
-    let i : i32 = arr[0 - 1];
+    let i : i32 = arr[-1];
 }

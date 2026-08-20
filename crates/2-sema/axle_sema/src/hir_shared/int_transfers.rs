@@ -102,3 +102,66 @@ pub(crate) fn bit_binary(
         BitOp::Ushr => l.ushr_by(r),
     }
 }
+
+#[cfg(test)]
+mod unsigned_tests {
+    use super::*;
+    use crate::hir_analyses::range::tyrange::int_type_range;
+    use axle_hir::HirType;
+
+    /// **The unsigned transfers need no unsigned functions, and this is why.**
+    ///
+    /// `Interval::div` / `rem_by` / `shr_by` are the *signed* operations. They
+    /// are nonetheless correct for unsigned operands, because an unsigned
+    /// value's interval is confined to `[0, type_max]` by `fit_or_top`, and
+    /// over non-negative inputs signed and unsigned division, remainder and
+    /// right shift compute the same thing.
+    ///
+    /// The premise is what matters: it is the *confinement*, not the type
+    /// name. Widen an unsigned interval to ⊤ (which reaches below zero) and
+    /// the agreement stops — which is fine, because ⊤ is what a transfer
+    /// returns when it cannot say anything.
+    #[test]
+    fn test_unsigned_operands_are_confined_so_the_signed_transfers_agree() {
+        let u32_window = int_type_range(&HirType::U32).expect("u32 has a window");
+        assert_eq!(u32_window, Interval::range(0, 4_294_967_295));
+
+        // Division over the whole unsigned range by a positive divisor.
+        let big = Interval::range(4_000_000_000, 4_000_000_000);
+        let two = Interval::range(2, 2);
+        assert_eq!(
+            arith_binary(ArithOp::Div, big, two, Some(u32_window)),
+            Interval::range(2_000_000_000, 2_000_000_000),
+            "an unsigned quotient is the signed one over a non-negative dividend"
+        );
+
+        // And the remainder, which the signed `rem_by` bounds by the divisor.
+        let seven = Interval::range(7, 7);
+        let r = arith_binary(ArithOp::Mod, big, seven, Some(u32_window));
+        assert!(
+            r.le(Interval::range(0, 6)),
+            "an unsigned remainder is in [0, d-1]; got {r:?}"
+        );
+    }
+
+    /// The other half: a subtraction that could wrap says nothing.
+    ///
+    /// `[0,10] - [0,10]` is `[-10,10]` in arithmetic and `{0..10} ∪ {2^32-10 ..
+    /// 2^32-1}` in a `u32` register. The interval that describes both is ⊤, and
+    /// `fit_or_top` produces it because `[-10,10]` does not fit `[0, 2^32-1]`.
+    #[test]
+    fn test_unsigned_subtraction_that_could_wrap_reports_nothing() {
+        let u32_window = int_type_range(&HirType::U32);
+        let small = Interval::range(0, 10);
+        assert_eq!(
+            arith_binary(ArithOp::Sub, small, small, u32_window),
+            Interval::top()
+        );
+        // The same subtraction that cannot go below zero keeps its bound.
+        let bigger = Interval::range(20, 30);
+        assert_eq!(
+            arith_binary(ArithOp::Sub, bigger, small, u32_window),
+            Interval::range(10, 30)
+        );
+    }
+}

@@ -12,7 +12,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // Out-of-range reads return null, no throw.
     if (l.get(5) != null) { return 1; }
-    if (l.get(0 - 1) != null) { return 2; }
+    if (l.get(-1) != null) { return 2; }
 
     let caughtRemove : bool = false;
     try {

@@ -264,7 +264,7 @@ pub struct HirEnumVariant {
 /// `Str` carries the interned [`StringId`] the codegen string path emits.
 #[derive(Debug, Clone)]
 pub enum HirConstValue {
-    Int(i64),
+    Int(i128),
     Float(f64),
     Bool(bool),
     Char(char),

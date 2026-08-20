@@ -20,7 +20,7 @@
 //! Float overflow follows IEEE 754 (saturates to
 //! `±Inf`, never traps).
 
-use crate::assignability::promote_numeric;
+use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval::limits;
@@ -30,10 +30,11 @@ use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 pub(crate) fn check(
     ctx: &mut LowerCtx,
     op: ArithOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
+    mut lhs: HirExpr,
+    mut rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
+    super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
     // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`,
     // `f() + 1` where `f` returns `void`). String+anything goes through
     // StringConcat, not ArithBinary, so a non-numeric landing here is a
@@ -60,7 +61,18 @@ pub(crate) fn check(
     // the LHS type when either side is non-numeric (already
     // diagnosed) so an `Error`-tainted subtree doesn't spawn follow-on
     // cascades.
-    let ty = promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    //
+    // A signed/unsigned pair is neither of those: both operands are fine and
+    // the join is what has no answer, so it is reported here rather than
+    // resolved by taking the left side's reading.
+    let ty = match join_numeric(&lhs.ty, &rhs.ty) {
+        NumericJoin::Ok(t) => t,
+        NumericJoin::SignednessMismatch => {
+            super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
+            HirType::Error
+        }
+        NumericJoin::NotNumeric => lhs.ty.clone(),
+    };
     // Reject `_ / 0` and `_ % 0` for a literal-zero divisor — integer
     // *and* float. Integer `/ 0` traps (SIGFPE); float `/ 0.0` is trapped
     // at runtime too by the codegen `FLOAT_DIV` guard, so a provably-zero
@@ -140,12 +152,12 @@ pub(crate) fn check(
 
 /// Outcome of constant-folding `lhs op rhs` on `i64`.
 enum ConstArith {
-    /// The fold produced a representable `i64` value.
-    Value(i64),
+    /// The fold produced a representable value.
+    Value(i128),
     /// The operation overflowed `i64` itself (e.g. `i64::MAX * 2`). The
     /// payload is the saturated bound (`i64::MAX` / `i64::MIN`) in the
     /// overflow direction — a stand-in for a value the target can't hold.
-    Overflow(i64),
+    Overflow(i128),
     /// The fold isn't analysable here — a `Div`/`Mod` by zero (diagnosed
     /// separately by the literal-zero guard) or a non-arithmetic op.
     NotFoldable,
@@ -154,7 +166,7 @@ enum ConstArith {
 /// Evaluate `lhs op rhs` on `i64` with checked arithmetic, classifying
 /// the result so the caller can route a true `i64` overflow to a range
 /// diagnostic instead of conflating it with "not foldable".
-fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> ConstArith {
+fn eval_const_arith(op: ArithOp, lhs: i128, rhs: i128) -> ConstArith {
     let (checked, saturated) = match op {
         ArithOp::Add => (lhs.checked_add(rhs), lhs.saturating_add(rhs)),
         ArithOp::Sub => (lhs.checked_sub(rhs), lhs.saturating_sub(rhs)),
@@ -175,7 +187,7 @@ fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> ConstArith {
 /// Classify a `checked_div` / `checked_rem` result: `None` means the
 /// `INT_MIN / -1` overflow already covered by the dedicated guard, so it
 /// is treated as not-foldable rather than a second overflow report.
-fn classify_checked(result: Option<i64>) -> ConstArith {
+fn classify_checked(result: Option<i128>) -> ConstArith {
     match result {
         Some(v) => ConstArith::Value(v),
         None => ConstArith::NotFoldable,
@@ -313,7 +325,7 @@ mod tests {
             axle_hir::HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::IntLiteral(i32::MIN as i64),
+            HirExprKind::IntLiteral(i32::MIN as i128),
         );
         let rhs = HirExpr::new(
             axle_hir::HirNodeId::new(0),
@@ -338,7 +350,7 @@ mod tests {
             axle_hir::HirNodeId::new(0),
             sp(),
             HirType::I64,
-            HirExprKind::IntLiteral(i64::MAX),
+            HirExprKind::IntLiteral(i128::from(i64::MAX)),
         );
         let rhs = HirExpr::new(
             axle_hir::HirNodeId::new(0),
@@ -365,7 +377,7 @@ mod tests {
             axle_hir::HirNodeId::new(0),
             sp(),
             HirType::I64,
-            HirExprKind::IntLiteral(i64::MAX / 2),
+            HirExprKind::IntLiteral(i128::from(i64::MAX) / 2),
         );
         let rhs = HirExpr::new(
             axle_hir::HirNodeId::new(0),

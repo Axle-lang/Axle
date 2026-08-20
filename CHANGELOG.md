@@ -10,6 +10,106 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.7] - 2026-08-20
+
+Axle gets unsigned integers — `u8`, `u16`, `u32`, `u64` — and refuses the one
+thing that makes them dangerous in C: mixing them with signed integers without
+saying so. They reach as far as the stdlib containers, so `ArrayList<u32>` and
+`HashMap<u64, V>` sort and compare their elements as what they are.
+
+Two things that had nothing to do with unsigned integers came out with them,
+because writing programs in the new types is what exposed them: `-85` is now a
+negative literal rather than a negation applied to `85` (which is what made
+`i64`'s own minimum unwritable), and printing a `T | null` works at all —
+`println(xs.get(0))` on a container was a compiler error.
+
+### Breaking
+- **`u8`, `u16`, `u32` and `u64` are now reserved words.** A variable,
+  parameter, field, or function named `u8` / `u16` / `u32` / `u64` no longer
+  compiles; rename it. Identifiers that merely *start* with one of them
+  (`u32_count`, `u8buf`) are unaffected, and so is the SIMD spelling `u8x16`.
+
+### Added
+- **The stdlib generics instantiate over the unsigned types.**
+  `ArrayList<u32>`, `HashMap<u64, V>`, `HashSet<u8>` and the rest. Each unsigned
+  width has its own ABI dimension rather than sharing the signed slot of the
+  same size, so a container's `sort`, `compare` and `toString` read its elements
+  as what they are: `[4000000000, 1]` sorts to `[1, 4000000000]` in an
+  `ArrayList<u32>`, and the same bits sort the other way in an `ArrayList<i32>`.
+
+- **The four unsigned integer types.** `let n : u32 = 4000000000;` holds a value
+  no `i32` can, and every operation on it selects the unsigned instruction —
+  division, remainder, comparison, right shift, widening, and conversion to
+  float. `u64` prints its full range, so `18446744073709551615` reads as itself
+  rather than as `-1`.
+
+  There is no literal suffix. A literal takes the type of what it is written
+  against: `n != 4000000000` compares two `u32`s, and `let x : u8 = 300;` is
+  rejected because 300 is not a `u8` — with the type named in the message.
+
+- **Casts between any two integer types.** `x as u32`, `x as i64`, `x as u8` and
+  every other pair, including same-width pairs that change only the reading of
+  the bits (`-1 as u32` is `4294967295`). Unsigned values convert to float
+  correctly too: `u64::MAX as f64` is about `1.8e19`, not `-1.0`.
+
+### Fixed
+- **Printing a `T | null` works, and prints `null` when there is nothing.**
+  `println(xs.get(0))` on an `ArrayList<i32>` — the most direct use a container
+  has — was an internal compiler error, and an out-of-bounds read could not be
+  printed at all. A `T | null` has two representations and both were read as a
+  pointer: over a value primitive it is a tagged pair, not a pointer with `null`
+  for a sentinel. A `string | null` also printed its address rather than its
+  text. Both now render through the inner type's own rule.
+
+- **`>>` on an unsigned value shifted in the sign bit.** The instruction was
+  picked from the *operator* rather than the operand's type, so `>>` always
+  meant an arithmetic shift: `u32(4000000000) >> 1` answered 4147483648 instead
+  of 2000000000. The same held for `>>=`, and for the width reconciliation of
+  `& | ^`, which sign-extended a narrow unsigned operand and let the invented
+  high bits through the mask.
+
+- **`u8x16` was two different types depending on how it was written.** The SIMD
+  vector carried its lane signedness in a flag beside the element type, and the
+  two spellings of the same vector filled them differently — comparing unequal
+  while rendering identically, so a mismatch read `declared u8x16, initializer
+  is u8x16`. Signedness now lives in the lane type, and there is no flag.
+
+### Changed
+- **`-85` is a negative literal, not a negation applied to `85`.** It always
+  parsed, but the sign was a separate operator, so a declared type reached the
+  magnitude and not the value: `let x : i8 = -85;` was rejected, and `i64`'s own
+  minimum had no spelling at all (its magnitude is not an `i64`). An
+  out-of-range negative literal now also names the value and the window it
+  missed.
+
+- **A bare integer literal takes the type of the slot it flows into**, wherever
+  that slot is known — a declared type, a call argument, a SIMD lane. `xs.add(1)`
+  on an `ArrayList<u32>` passes a `u32` rather than reporting "expected u32,
+  found i32".
+
+- **SIMD lane arguments are checked against the lane's exact type.**
+  `u32x4(…)` takes `u32`s; building one from an `i32` needs a cast. Bare
+  integer literals adopt the lane type, so `u32x4(1, 2, 3, 4)` is unchanged.
+  Unsigned loops also auto-vectorise now, which they never did.
+
+- **Mixing signed and unsigned in one operation is an error (E0037), not a
+  silent conversion.** `a + b`, `a < b`, `a & b` where one side is signed and
+  the other is not must say which reading is meant, with a cast on one side.
+
+  This is the one rule that keeps the types worth having. The same 32 bits are
+  `-1` read signed and `4294967295` read unsigned, and the two disagree about
+  whether `-1 < 1u` — C answers *false* there. Rather than pick a side, Axle
+  asks. Shifts are exempt (`x << n` does not join its operands), and mixing an
+  integer with a float is unchanged (`u32 + f64` is `f64`).
+
+- **Unary `-` on an unsigned type is an error (E0038).** It is well-defined —
+  Axle's integer operations wrap, so `-a` on a `u32` holding 5 is 4294967291 —
+  and that is the reason: the expression reads as "minus five". Use `~x` for
+  the bitwise complement, or `0 - x` for a subtraction from zero.
+
+- Out-of-range integer literals now name the type they overflow. The message
+  said `<sized int>` for any type it had not been taught by name.
+
 ## [0.8.6] - 2026-08-19
 
 `-O` becomes a ladder you can actually stand on: its lowest rung now runs none

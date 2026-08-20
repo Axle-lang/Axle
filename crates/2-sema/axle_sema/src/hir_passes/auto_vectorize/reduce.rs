@@ -190,7 +190,7 @@ impl Vectorizer<'_> {
     /// rolls back any minted local rather than panicking.
     pub(super) fn emit_reduction(&mut self, plan: ReducePlan) -> Option<HirStmt> {
         let span = plan.span;
-        let width = plan.shape.lanes as i64;
+        let width = plan.shape.lanes as i128;
         let vec_ty = plan.shape.vec();
 
         // The vector loop's own scalar induction.
@@ -263,7 +263,7 @@ impl Vectorizer<'_> {
         vacc: LocalId,
         iv: LocalId,
         vec_addend: HirExpr,
-        width: i64,
+        width: i128,
     ) -> HirStmt {
         let span = plan.span;
         let ty = plan.iv_ty.clone();
@@ -331,7 +331,7 @@ impl Vectorizer<'_> {
     /// [`super::emit::Vectorizer::emit_scalar_tail`]. Dropping it here is
     /// sound for the *seeded* tail too: `fold` has already added the vector
     /// partials into `acc`, and an empty residual adds nothing more.
-    fn reduce_tail(&mut self, plan: &ReducePlan, width: i64) -> Option<HirStmt> {
+    fn reduce_tail(&mut self, plan: &ReducePlan, width: i128) -> Option<HirStmt> {
         if legality::tail_is_statically_empty(&plan.lo, &plan.hi, plan.inclusive, plan.shape.lanes)
         {
             return None;
@@ -492,7 +492,7 @@ mod tests {
     /// `for i of 0..hi { acc = acc <op> arr[i] }` — `hi` chosen by the
     /// caller so a test can pick a span the vector width covers exactly
     /// (no residual) or one that leaves a remainder.
-    fn reduction_loop_to(op: ArithOp, elem: HirType, hi: i64) -> HirStmt {
+    fn reduction_loop_to(op: ArithOp, elem: HirType, hi: i128) -> HirStmt {
         let acc = 5;
         let value = arith(
             op,

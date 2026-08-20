@@ -17,6 +17,17 @@ impl SemanticError {
     );
 
     def_error!(
+        signed_unsigned_mix(signed_ty: &str, unsigned_ty: &str) = E0037,
+        "cannot mix `{signed_ty}` and `{unsigned_ty}` in one operation: \
+         one is signed, the other is not",
+        hint = "Convert one side explicitly — `… as {unsigned_ty}` or \
+                `… as {signed_ty}`. Axle will not convert for you here: the \
+                same bits read as `-1` when signed and as the largest \
+                possible value when unsigned, so an implicit conversion \
+                would silently change what this operation means."
+    );
+
+    def_error!(
         comparison_unordered(lhs: &str, rhs: &str) = E0001,
         "Comparison operator requires ordered operands, got {lhs} and {rhs}"
     );
@@ -40,6 +51,15 @@ impl SemanticError {
     );
 
     def_error!(
+        negate_unsigned(ty: &str) = E0038,
+        "`-` has no meaning on `{ty}`: an unsigned integer has no negative values",
+        hint = "Declare the value with a signed type (`i32`, `i64`, …) if it \
+                can be negative; write `~x` for the bitwise complement; write \
+                `0 - x` for a subtraction from zero, which wraps like every \
+                other Axle integer operation."
+    );
+
+    def_error!(
         unary_invalid_operand(op: &str, found: &str) = E0001,
         "Unary `{op}` cannot be applied to operand of type {found}"
     );
@@ -50,7 +70,7 @@ impl SemanticError {
     );
 
     def_error!(
-        shift_count_too_wide(count: i64, width: u32, ty: &str) = E0001,
+        shift_count_too_wide(count: i128, width: u32, ty: &str) = E0001,
         "Shift count {count} is out of range for type {ty} (must be 0..{width})"
     );
 

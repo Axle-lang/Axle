@@ -443,7 +443,7 @@ mod tests {
         }))
     }
 
-    fn int(n: i64) -> HirExpr {
+    fn int(n: i128) -> HirExpr {
         ex(HirExprKind::IntLiteral(n))
     }
 

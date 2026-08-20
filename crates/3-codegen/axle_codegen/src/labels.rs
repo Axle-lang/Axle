@@ -342,6 +342,13 @@ pub const LL_LOGIC_PHI: &str = "logic.phi";
 
 // ── I/O ──────────────────────────────────────────────────────────────────────
 pub const LL_PRINT_SEXT: &str = "print.sext";
+/// The format string a nullable argument selects: its type's, or `null`.
+pub const LL_PRINT_NULL_FMT: &str = "print.null.fmt";
+/// The payload a nullable argument passes — zeroed when absent, so no undef
+/// crosses the call boundary.
+pub const LL_PRINT_NULL_VALUE: &str = "print.null.value";
+/// The `i1` that is true when a nullable print argument holds no value.
+pub const LL_PRINT_IS_NULL: &str = "print.is.null";
 pub const LL_PRINT_ZEXT: &str = "print.zext";
 pub const LL_PRINT_FPEXT: &str = "print.fpext";
 pub const LL_PTR_INT: &str = "ptr.int";
@@ -752,6 +759,16 @@ pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
     format!("llvm.fptosi.sat.i{}.f{}", int_bits, float_bits)
 }
 
+/// LLVM saturating float→**unsigned**-int intrinsic name — e.g.
+/// `llvm.fptoui.sat.i32.f64`. The unsigned twin of
+/// [`ll_fptosi_sat_intrinsic`]: same saturating contract (out of range clamps,
+/// NaN maps to `0`), and it clamps to `[0, 2^N - 1]` where the signed one
+/// clamps to `[-2^(N-1), 2^(N-1) - 1]`. A negative float reaching the unsigned
+/// form saturates to `0` rather than wrapping to a huge value.
+pub fn ll_fptoui_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptoui.sat.i{}.f{}", int_bits, float_bits)
+}
+
 /// LLVM intrinsic name for the horizontal bool-OR reduction over a
 /// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
 /// The vector div/mod guard folds its per-lane "bad divisor" mask to
@@ -869,8 +886,11 @@ pub const LL_ASHR: &str = "ashr";
 pub const LL_LSHR: &str = "lshr";
 pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
 pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
-pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";
-pub const LL_BITOP_RHS_SEXT: &str = "bitop.rhs.sext";
+/// The widening of a `& | ^` operand to the other's width. Named for what it
+/// does and not for the opcode, because the opcode is the operand type's to
+/// choose: `sext` on a signed operand, `zext` on an unsigned one.
+pub const LL_BITOP_LHS_WIDEN: &str = "bitop.lhs.widen";
+pub const LL_BITOP_RHS_WIDEN: &str = "bitop.rhs.widen";
 
 // ── Unary ────────────────────────────────────────────────────────────────────
 pub const LL_NEG: &str = "neg";
@@ -883,6 +903,7 @@ pub const LL_SEXT: &str = "sext";
 pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
+pub const LL_UITOFP: &str = "uitofp";
 pub const LL_FPTOSI: &str = "fptosi";
 pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";

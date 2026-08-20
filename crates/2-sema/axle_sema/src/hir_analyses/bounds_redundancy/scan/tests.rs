@@ -18,7 +18,7 @@ fn sp() -> Span {
     Span::new(0, 1)
 }
 
-fn lit(n: i64) -> HirExpr {
+fn lit(n: i128) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         sp(),

@@ -130,6 +130,10 @@ impl Parser {
             | Token::TypeI16
             | Token::TypeI32
             | Token::TypeI64
+            | Token::TypeU8
+            | Token::TypeU16
+            | Token::TypeU32
+            | Token::TypeU64
             | Token::TypeF32
             | Token::TypeF64
             | Token::TypeBoolean
@@ -353,9 +357,14 @@ impl Parser {
     /// "uninitialised" sentinel required.
     fn synth_type_default(&mut self, ty_token: &Token, span: Span) -> Expression {
         let kind = match ty_token {
-            Token::TypeI8 | Token::TypeI16 | Token::TypeI32 | Token::TypeI64 => {
-                ExpressionKind::IntLiteral(0)
-            }
+            Token::TypeI8
+            | Token::TypeI16
+            | Token::TypeI32
+            | Token::TypeI64
+            | Token::TypeU8
+            | Token::TypeU16
+            | Token::TypeU32
+            | Token::TypeU64 => ExpressionKind::IntLiteral(0),
             Token::TypeF32 | Token::TypeF64 => ExpressionKind::FloatLiteral(0.0),
             Token::TypeBoolean => ExpressionKind::BoolLiteral(false),
             Token::TypeChar => ExpressionKind::CharLiteral('\0'),

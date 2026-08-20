@@ -52,8 +52,8 @@ pub(crate) fn len_key_of(expr: &HirExpr) -> Option<LenKey> {
 /// helps narrow some checks but cannot prove `is_valid_index`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IntRange {
-    pub lo: Option<i64>,
-    pub hi: Option<i64>,
+    pub lo: Option<i128>,
+    pub hi: Option<i128>,
 }
 
 impl IntRange {
@@ -61,7 +61,7 @@ impl IntRange {
     /// singletons in the kernel domain (`Interval::constant`); it stays because it
     /// is the readable spelling of an exact expectation.
     #[cfg(test)]
-    pub(crate) fn exact(v: i64) -> Self {
+    pub(crate) fn exact(v: i128) -> Self {
         Self {
             lo: Some(v),
             // `None` upper is read as "unknown upper" by every
@@ -71,7 +71,7 @@ impl IntRange {
         }
     }
 
-    pub(crate) fn from_range(lo: i64, hi: i64) -> Self {
+    pub(crate) fn from_range(lo: i128, hi: i128) -> Self {
         Self {
             lo: Some(lo),
             hi: Some(hi),
@@ -91,8 +91,8 @@ impl IntRange {
     /// cannot be represented saturates to an infinity instead of wrapping into a
     /// tighter bound than the truth.
     pub(crate) fn to_interval(&self) -> Interval {
-        let lo = self.lo.map_or(NEG_INF, i128::from);
-        let hi = self.hi.map_or(POS_INF, |h| i128::from(h) - 1);
+        let lo = self.lo.unwrap_or(NEG_INF);
+        let hi = self.hi.map_or(POS_INF, |h| h - 1);
         // `Interval::range` normalises: `lo > hi` after the decrement means an
         // empty half-open range, which is ⊥.
         Interval::range(lo, hi)
@@ -115,10 +115,8 @@ impl IntRange {
         // endpoint arithmetic lives inside the kernel; a conversion at its edge
         // has to name the sentinels itself.
         Self {
-            lo: (lo != NEG_INF).then(|| i64::try_from(lo).ok()).flatten(),
-            hi: (hi != POS_INF)
-                .then(|| i64::try_from(hi + 1).ok())
-                .flatten(),
+            lo: (lo != NEG_INF).then_some(lo),
+            hi: (hi != POS_INF).then(|| hi.checked_add(1)).flatten(),
         }
     }
 }
@@ -278,13 +276,16 @@ mod tests {
         assert_eq!(r.hi, Some(8));
     }
 
+    /// The singleton at `i64::MAX` is a real singleton.
+    ///
+    /// `hi = v + 1` is one past the widest signed maximum, which the range now
+    /// carries exactly; it used to overflow and degrade to a one-sided range,
+    /// losing the upper half of a bound the program had proven.
     #[test]
-    fn test_exact_i64_max_yields_unknown_hi() {
-        // `hi = v + 1` overflows at `i64::MAX`; the singleton degrades
-        // to a one-sided range (`hi == None`) rather than panicking.
-        let r = IntRange::exact(i64::MAX);
-        assert_eq!(r.lo, Some(i64::MAX));
-        assert_eq!(r.hi, None);
+    fn test_exact_i64_max_is_a_closed_singleton() {
+        let r = IntRange::exact(i128::from(i64::MAX));
+        assert_eq!(r.lo, Some(i128::from(i64::MAX)));
+        assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
     }
 
     /// A narrowing tightens the recorded range in place and leaves the other

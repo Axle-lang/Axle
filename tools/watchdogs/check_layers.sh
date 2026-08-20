@@ -67,14 +67,24 @@ RULES=(
 # downgrades one rule hit to a warning and must carry a justification.
 KNOWN_VIOLATIONS=()
 
-# Extract the [dependencies] block of a Cargo.toml — strips
-# [dev-dependencies], [build-dependencies], etc.
-deps_block() {
-    awk '
-        /^\[dependencies\]/        { p=1; next }
-        /^\[/                       { p=0 }
-        p                            { print }
-    ' "$1"
+# Read the `[dependencies]` block of a Cargo.toml into the `DEPS` cache, keyed
+# by crate. Pure bash, and cached: the manifests are a few hundred bytes each
+# and the rules share crates heavily, so each one is read at most once.
+declare -A DEPS=()
+declare -A DEPS_LOADED=()
+
+load_deps() {
+    local crate="$1" manifest="$2" line in_block=0 acc=""
+    [[ -n "${DEPS_LOADED[$crate]+x}" ]] && return 0
+    DEPS_LOADED[$crate]=1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in
+            '[dependencies]'*) in_block=1; continue ;;
+            '['*) in_block=0; continue ;;
+        esac
+        ((in_block)) && acc+="${line}"$'\n'
+    done <"$manifest"
+    DEPS[$crate]=$acc
 }
 
 is_known() {
@@ -85,29 +95,47 @@ is_known() {
     return 1
 }
 
+# `true` when the dependency block declares <forbidden>, either as a bare key
+# or through a path pointing at it. Tested line by line: bash's `=~` anchors on
+# the whole string, so `^…` against a multi-line block would only ever see the
+# first line — a gate that silently checked one dependency per crate.
+declares_dep() {
+    local block="$1" forbidden="$2" line
+    while IFS= read -r line; do
+        [[ "$line" =~ ^[[:space:]]*${forbidden}[[:space:]]*= ]] && return 0
+        [[ "$line" =~ path[[:space:]]*=[[:space:]]*\"[^\"]*${forbidden}\" ]] && return 0
+    done <<<"$block"
+    return 1
+}
+
 EXIT=0
 WARN_COUNT=0
 NEW_COUNT=0
 MATCHED_CRATES=0
 
-for rule in "${RULES[@]}"; do
-    crate=$(echo "$rule" | awk '{print $1}')
-    forbidden=$(echo "$rule" | awk '{print $2}')
-    reason=$(echo "$rule" | awk '{$1=""; $2=""; print}' | sed 's/^[[:space:]]*//')
+# One tree walk for every manifest, indexed by crate name. Resolving by search
+# rather than by fixed depth is deliberate — crates live under a subsystem dir
+# (`crates/<N-layer>/<crate>/Cargo.toml`), so a flat `crates/<crate>/Cargo.toml`
+# path silently misses every crate and the gate no-ops to green, the drift the
+# `MATCHED_CRATES` tripwire below exists to catch.
+declare -A MANIFEST=()
+while IFS= read -r toml; do
+    dir=${toml%/Cargo.toml}
+    MANIFEST[${dir##*/}]=$toml
+done < <(find "$CRATES_DIR" -maxdepth 3 -type f -name Cargo.toml 2>/dev/null)
 
-    # Resolve the manifest by search, not by fixed depth: crates live under a
-    # subsystem dir (`crates/<N-layer>/<crate>/Cargo.toml`), so a flat
-    # `crates/<crate>/Cargo.toml` path silently misses every crate and the gate
-    # no-ops to green (the reorg drift this tripwire guards against).
-    cargo_toml=$(find "$CRATES_DIR" -maxdepth 3 -type f -path "*/${crate}/Cargo.toml" | head -n1)
+for rule in "${RULES[@]}"; do
+    read -r crate forbidden reason <<<"$rule"
+
+    cargo_toml=${MANIFEST[$crate]-}
     if [[ -z "$cargo_toml" || ! -f "$cargo_toml" ]]; then continue; fi
     MATCHED_CRATES=$((MATCHED_CRATES + 1))
 
-    block=$(deps_block "$cargo_toml")
+    load_deps "$crate" "$cargo_toml"
+    block=${DEPS[$crate]}
     if [[ -z "$block" ]]; then continue; fi
 
-    if echo "$block" | grep -qE "^[[:space:]]*${forbidden}[[:space:]]*=" \
-       || echo "$block" | grep -qE "path[[:space:]]*=[[:space:]]*\"[^\"]*${forbidden}\""; then
+    if declares_dep "$block" "$forbidden"; then
         key="${crate}:${forbidden}"
         if is_known "$key"; then
             echo "[WARN — allowlisted violation] ${crate} -> ${forbidden}"

@@ -7,23 +7,23 @@
 // power-of-two reduction must emit the sign-bias form
 // `q = (l + ((l >>ₛ W-1) >>ᵤ W-k)) >>ₛ k` rather than a bare shift.
 //
-//   -7 >> 3 == -1  but  -7 / 8 == 0
-//   -9 >> 3 == -2  but  -9 / 8 == -1
+// -7 >> 3 == -1  but -7 / 8 == 0
+// -9 >> 3 == -2  but -9 / 8 == -1
 //
 // The dividends are opaque heap loads, so the divides are emitted and the bias
 // sequence is actually exercised. `-8` is included because it is the one
 // negative input where shift and divide happen to agree — a sample built only
 // from exact multiples would not discriminate.
 fn main() : i32 {
-    let xs : i32[] = [0 - 7, 0 - 8, 0 - 9, 7];
+    let xs : i32[] = [-7, -8, -9, 7];
     let a : i32 = xs[0];
     let b : i32 = xs[1];
     let c : i32 = xs[2];
     let d : i32 = xs[3];
 
     if (a / 8 != 0) { return 1; }
-    if (b / 8 != 0 - 1) { return 2; }
-    if (c / 8 != 0 - 1) { return 3; }
+    if (b / 8 != -1) { return 2; }
+    if (c / 8 != -1) { return 3; }
     if (d / 8 != 0) { return 4; }
     return 0;
 }

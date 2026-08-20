@@ -6,7 +6,7 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
-use crate::assignability::promote_numeric;
+use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
@@ -15,10 +15,15 @@ use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 pub(crate) fn check(
     ctx: &mut LowerCtx,
     op: BitOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
+    mut lhs: HirExpr,
+    mut rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
+    // The shift count keeps its own type — `x << n` does not join, so a
+    // literal count has no counterpart to adopt from.
+    if matches!(op, BitOp::And | BitOp::Or | BitOp::Xor) {
+        super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    }
     if !is_integer_or_deferred(&lhs.ty) || !is_integer_or_deferred(&rhs.ty) {
         let lhs_p = ctx.pretty_type(&lhs.ty);
         let rhs_p = ctx.pretty_type(&rhs.ty);
@@ -47,16 +52,28 @@ pub(crate) fn check(
     // width (CONV-001 drift). Shifts (`<< >>`) do NOT promote on
     // the count operand: `i32 << i64_count` stays `i32`, so the
     // result keeps `lhs.ty`.
+    //
+    // The shift count is exempt from the signedness rule for the same reason:
+    // `x << n` does not join its operands, so `u32 << i32` invents no reading
+    // of anything — exactly as `i32 << i64` is legal today.
     let ty = match op {
-        BitOp::And | BitOp::Or | BitOp::Xor => {
-            promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone())
-        }
+        BitOp::And | BitOp::Or | BitOp::Xor => match join_numeric(&lhs.ty, &rhs.ty) {
+            NumericJoin::Ok(t) => t,
+            NumericJoin::SignednessMismatch => {
+                super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
+                HirType::Error
+            }
+            NumericJoin::NotNumeric => lhs.ty.clone(),
+        },
         BitOp::Shl | BitOp::Shr | BitOp::Ushr => lhs.ty.clone(),
     };
     ctx.make_expr(
         span,
         ty,
         HirExprKind::BitBinary(HirBitBinary {
+            // Refreshed by `hir_analyses::scalar_signedness` after every
+            // transform; the default here is what an un-analysed tree means.
+            signedness: axle_hir::ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -78,7 +95,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn typed_int(ty: HirType, v: i64) -> HirExpr {
+    fn typed_int(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(
             axle_hir::HirNodeId::new(0),
             sp(),

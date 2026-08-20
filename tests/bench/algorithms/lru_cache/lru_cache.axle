@@ -34,8 +34,8 @@ fn main() : i32 {
 
     let index : HashMap<i64, i64> = new HashMap<i64, i64>();
 
-    let head : i64 = 0 - 1;
-    let tail : i64 = 0 - 1;
+    let head : i64 = -1;
+    let tail : i64 = -1;
     let used : i64 = 0;
 
     let hits : i64 = 0;
@@ -49,7 +49,7 @@ fn main() : i32 {
         let u : i64 = seed % KS;
         let k : i64 = (u * u) / KS;
 
-        let s : i64 = index.getOrDefault(k, 0 - 1);
+        let s : i64 = index.getOrDefault(k, -1);
         let relink : bool = false;
 
         if (s >= 0) {
@@ -88,7 +88,7 @@ fn main() : i32 {
         }
 
         // Relink s at the head — the most-recently-used end.
-        prev[s] = 0 - 1;
+        prev[s] = -1;
         next[s] = head as i32;
         if (head >= 0) {
             prev[head] = s as i32;

@@ -175,6 +175,10 @@ pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
             | HirType::I16
             | HirType::I32
             | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
             | HirType::F32
             | HirType::F64
             | HirType::Bool
@@ -482,7 +486,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int_ast(v: i64) -> AstExpression {
+    fn int_ast(v: i128) -> AstExpression {
         use axle_ast::{Expression, ExpressionKind, NodeId};
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }

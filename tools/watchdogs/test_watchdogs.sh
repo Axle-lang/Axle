@@ -234,6 +234,26 @@ expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_la
 expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_mid_file_helper"     "a mid-file #[cfg(test)] helper module is rejected (thread.rs: 400 lines uncounted)"
 expect_gate pass check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/good"     "a trailing test module embedding Axle source in string literals is accepted"
 
+# check_layers — R-01…R-08. The `bad_path_dep` fixture is the one that matters:
+# every in-workspace edge is a `path = "…"`, so a gate matching only the bare
+# dependency key would check nothing at all in this repo while reporting OK on
+# every crate. The `good` fixture plants the forbidden name in
+# `[build-dependencies]` and `[dev-dependencies]`, neither of which is a
+# layering edge, so a whole-manifest grep fails it.
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an upward dependency named as a bare key is rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
+expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
+
+# check_no_manual_full_hir_walk — the stricter sibling of the wildcard gate, and
+# the one whose must-reject case is easy to get wrong: the bad fixture
+# enumerates EVERY arm, so nothing about it is non-exhaustive. What is wrong is
+# that it re-rolls the descent skeleton `axle_hir::visitor` owns, and the only
+# difference between the two fixtures is whether the uninteresting arms delegate
+# to `walk_hir_stmt_mut`. A gate that keyed on the wildcard, or on the arm count,
+# would pass both.
+expect_gate fail check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/bad_rerolled_skeleton"     "a fully-enumerated walk that descends itself is rejected"
+expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_delegates"     "the same coverage delegating descent to walk_hir_stmt_mut is accepted"
+
 expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
 expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
 

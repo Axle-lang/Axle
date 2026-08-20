@@ -54,6 +54,22 @@ pub enum AliasClass {
     Unknown,
 }
 
+/// The alias class of a machine integer: its **width**, never its signedness.
+///
+/// `u32` and `i32` describe the same four bytes, so a store through one and a
+/// load through the other may alias. Handing them disjoint classes would let
+/// TBAA hoist the load above the store — a miscompile with nothing to report
+/// it. Width is therefore the whole of the question, which is also why a new
+/// signedness needs no edit here.
+fn int_width_class(kind: axle_common::IntKind) -> AliasClass {
+    match kind.width() {
+        axle_common::IntBits::B8 => AliasClass::I8,
+        axle_common::IntBits::B16 => AliasClass::I16,
+        axle_common::IntBits::B32 => AliasClass::I32,
+        axle_common::IntBits::B64 => AliasClass::I64,
+    }
+}
+
 impl HirType {
     /// The alias class of a *value* of this type.
     ///
@@ -71,10 +87,16 @@ impl HirType {
     /// primitives, so the recursion terminates on a concrete class.
     pub fn alias_class(&self) -> AliasClass {
         match self {
-            HirType::I8 => AliasClass::I8,
-            HirType::I16 => AliasClass::I16,
-            HirType::I32 => AliasClass::I32,
-            HirType::I64 => AliasClass::I64,
+            // Every machine integer answers through its **width**, and
+            // deliberately not its signedness — see [`int_width_class`].
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64 => self.int_kind().map_or(AliasClass::Unknown, int_width_class),
             HirType::F32 => AliasClass::F32,
             HirType::F64 => AliasClass::F64,
             HirType::Bool => AliasClass::Bool,
@@ -125,10 +147,16 @@ impl HirType {
     /// `{ i1, T }` pair and is therefore an aggregate.
     pub fn single_slot_alias_class(&self) -> Option<AliasClass> {
         match self {
-            HirType::I8 => Some(AliasClass::I8),
-            HirType::I16 => Some(AliasClass::I16),
-            HirType::I32 => Some(AliasClass::I32),
-            HirType::I64 => Some(AliasClass::I64),
+            // Same width rule as [`alias_class`]: a `u32` field and an `i32`
+            // field at the same offset are the same four bytes.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64 => self.int_kind().map(int_width_class),
             HirType::F32 => Some(AliasClass::F32),
             HirType::F64 => Some(AliasClass::F64),
             HirType::Bool => Some(AliasClass::Bool),
@@ -163,6 +191,35 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+
+    /// The alias class of an integer is its width, and a signedness flip must
+    /// not move it. Two kinds of one width describe the same bytes, so
+    /// disjoint classes would let TBAA reorder a store past a load of the same
+    /// address — silently.
+    #[test]
+    fn test_alias_class_of_an_integer_ignores_signedness() {
+        for kind in axle_common::IntKind::ALL {
+            assert_eq!(
+                super::int_width_class(kind),
+                super::int_width_class(kind.flip_sign()),
+                "{kind:?} and its signed sibling took different alias classes"
+            );
+        }
+    }
+
+    /// And two *different* widths must not share one, or the classes stop
+    /// buying any disjointness at all.
+    #[test]
+    fn test_alias_class_separates_the_integer_widths() {
+        let classes: Vec<_> = axle_common::IntBits::ALL
+            .into_iter()
+            .map(|b| super::int_width_class(axle_common::IntKind::of(b, true)))
+            .collect();
+        let mut seen = classes.clone();
+        seen.sort_by_key(|c| format!("{c:?}"));
+        seen.dedup_by_key(|c| format!("{c:?}"));
+        assert_eq!(seen.len(), classes.len(), "two widths share a class");
+    }
     use super::*;
     use crate::ty::ArraySize;
 
@@ -178,12 +235,10 @@ mod tests {
         let f32x4 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 4,
-            signed: true,
         };
         let i32x8 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 8,
-            signed: true,
         };
         assert_eq!(
             f32x4.alias_class(),
@@ -250,7 +305,6 @@ mod tests {
             HirType::Vec {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
-                signed: true,
             }
             .single_slot_alias_class(),
             None
@@ -267,6 +321,47 @@ mod tests {
             HirType::Tuple(vec![HirType::I32, HirType::I32]).single_slot_alias_class(),
             None
         );
+    }
+
+    #[test]
+    fn test_alias_class_unsigned_shares_the_signed_width_class() {
+        // The verdict that keeps TBAA sound: `u32` and `i32` name the same
+        // four bytes, so a store through one and a load through the other
+        // must be allowed to alias. Give the unsigned widths a class of their
+        // own and this goes red — and the miscompile it would let through
+        // (a hoisted load past a store to the same address) reports nothing.
+        for (signed, unsigned) in [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ] {
+            assert_eq!(
+                signed.alias_class(),
+                unsigned.alias_class(),
+                "{signed:?} and {unsigned:?} occupy the same bytes"
+            );
+            assert_eq!(
+                signed.single_slot_alias_class(),
+                unsigned.single_slot_alias_class(),
+                "{signed:?} and {unsigned:?} as one struct field"
+            );
+        }
+    }
+
+    #[test]
+    fn test_alias_class_widths_stay_disjoint_from_each_other() {
+        // The other half: collapsing signedness must not collapse width. Four
+        // distinct classes across the eight integers, not one.
+        let classes: Vec<_> = [HirType::U8, HirType::U16, HirType::U32, HirType::U64]
+            .iter()
+            .map(HirType::alias_class)
+            .collect();
+        for (i, a) in classes.iter().enumerate() {
+            for b in &classes[i + 1..] {
+                assert_ne!(a, b, "two widths must not share an alias class");
+            }
+        }
     }
 
     #[test]

@@ -144,7 +144,7 @@ mod tests {
         expr(HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn lit(n: i64) -> HirExpr {
+    fn lit(n: i128) -> HirExpr {
         expr(HirExprKind::IntLiteral(n))
     }
 
@@ -161,6 +161,7 @@ mod tests {
 
     fn bit_and(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         expr(HirExprKind::BitBinary(HirBitBinary {
+            signedness: Default::default(),
             op: BitOp::And,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

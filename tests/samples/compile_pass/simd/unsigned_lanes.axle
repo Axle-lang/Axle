@@ -1,29 +1,40 @@
 // EXPECTED_EXIT: 0
-// Unsigned SIMD lanes (u8x16 / u32x4 …): a distinct type from the
-// signed shape, selecting the unsigned LLVM op where it differs —
-// `umax`/`umin` for reductions, `udiv`/`urem` for division. The lane
-// scalar surfaces as the signed bit type (`i32`), since Axle has no
-// unsigned scalar.
+// Unsigned SIMD lanes (`u8x16` / `u32x4` …): a distinct type from the signed
+// shape, selecting the unsigned LLVM op where the two differ — `umax`/`umin`
+// for reductions, `udiv`/`urem` for division.
+//
+// The lane scalar is now the unsigned scalar type: a `u32x4` lane is a `u32`,
+// and building one from an `i32` needs a cast. That is the same refusal
+// E0037 makes on scalars, applied where it was previously waved through — the
+// lane type used to be the *bit* type (`i32` for a `u32x4`) with signedness
+// held in a separate flag, so a signed value could enter an unsigned vector
+// with nothing said.
+//
+// `(-1) as u32` is therefore the spelling for "the all-ones lane": the cast
+// is the reinterpretation, written down.
 
 fn main() : i32 {
     // lane0 bit pattern 0xFFFFFFFF: unsigned-huge, signed -1.
-    let u : u32x4 = u32x4(0 - 1, 1, 1, 1);
-    if (u.max() != (0 - 1)) { return 1; } // umax picks 0xFFFFFFFF
-    if (u.min() != 1) { return 2; }       // umin picks 1
+    let ones : u32 = -1 as u32;
+    let u : u32x4 = u32x4(ones, 1, 1, 1);
+    if (u.max() != ones) { return 1; } // umax picks 0xFFFFFFFF
+    if (u.min() != 1) { return 2; }    // umin picks 1
 
-    let s : i32x4 = i32x4(0 - 1, 1, 1, 1);
+    let s : i32x4 = i32x4(-1, 1, 1, 1);
     if (s.max() != 1) { return 3; }       // smax picks 1
-    if (s.min() != (0 - 1)) { return 4; } // smin picks -1
+    if (s.min() != -1) { return 4; } // smin picks -1
 
     // Unsigned div: 0xFFFFFFFE / 2 = 0x7FFFFFFF (signed would be -1).
-    let a : u32x4 = u32x4(0 - 2, 8, 8, 8);
+    let minus2 : u32 = -2 as u32;
+    let a : u32x4 = u32x4(minus2, 8, 8, 8);
     let b : u32x4 = u32x4(2, 2, 2, 2);
     let q : u32x4 = a / b;
     if (q.min() != 4) { return 5; }          // [0x7FFFFFFF, 4, 4, 4]
     if (q.max() != 2147483647) { return 6; } // 0x7FFFFFFF
 
-    // Narrow unsigned lanes still splat + movemask (integer-lane op).
-    let v : u8x16 = u8x16.splat(0 as i8);
+    // Narrow unsigned lanes still splat + movemask (integer-lane op). The
+    // splat argument is a `u8` now, for the same reason.
+    let v : u8x16 = u8x16.splat(0 as u8);
     if (v.movemask() != 0) { return 7; }
     return 0;
 }

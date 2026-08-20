@@ -364,6 +364,10 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool

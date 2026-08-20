@@ -112,7 +112,7 @@ struct ConstFolder {
     /// substituted with the recorded literal so consumers see the
     /// constant directly. The map is reset per function so an id
     /// from a previous body can't bleed across.
-    constants: HashMap<u32, i64>,
+    constants: HashMap<u32, i128>,
 }
 
 impl HirVisitMut for ConstFolder {
@@ -195,7 +195,7 @@ impl HirVisitMut for ConstFolder {
 fn record_const_local_binding(
     stmt: &HirStmt,
     never_written: Option<&HashSet<u32>>,
-    out: &mut HashMap<u32, i64>,
+    out: &mut HashMap<u32, i128>,
 ) {
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return;
@@ -226,7 +226,7 @@ fn record_const_local_binding(
 
 /// Replace a `Local(id)` reference with its recorded literal when
 /// the binding was a `const`-folded constant. No-op otherwise.
-fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i64>) {
+fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i128>) {
     let HirExprKind::Local(id) = expr.kind else {
         return;
     };
@@ -271,7 +271,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType};
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn record_const_binding_rejects_out_of_range_init() {
         use axle_hir::{HirVariableDecl, LocalId};
-        let i8_lit = |v: i64| {
+        let i8_lit = |v: i128| {
             HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),

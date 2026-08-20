@@ -11,7 +11,7 @@
 //! Notable design choices:
 //!
 //! - Literals carry their classified type implicitly via `ty`, but the
-//!   variant name still names the primitive kind (`IntLiteral(i64)`,
+//!   variant name still names the primitive kind (`IntLiteral(i128)`,
 //!   `FloatLiteral(f64)`, …).
 //! - Binary operators are split per family (`ArithBinary`, `CmpBinary`,
 //!   `LogicBinary`, `BitBinary`, `RangeBinary`). String concatenation
@@ -101,7 +101,7 @@ impl HirExpr {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirExprKind {
     // === Literals (type lives on HirExpr.ty) ===
-    IntLiteral(i64),
+    IntLiteral(i128),
     FloatLiteral(f64),
     BoolLiteral(bool),
     CharLiteral(char),

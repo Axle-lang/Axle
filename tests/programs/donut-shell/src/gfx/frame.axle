@@ -47,7 +47,7 @@ class Frame {
         let i : i32 = 0;
         while (i < self.n) {
             self.zbuf[i] = 0.0;
-            self.lum[i] = 0 - 1;
+            self.lum[i] = -1;
             i = i + 1;
         }
     }

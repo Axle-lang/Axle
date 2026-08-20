@@ -268,7 +268,7 @@ impl<'a> Cfg<'a> {
             // proves `base + off >= 0` there — the sift-parent `parent = (i-1)/2 < i`.
             if let Some((base, off)) = quotient_operand(rhs) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
-                    self.cur.quotients.push((tk, bk, off as i128));
+                    self.cur.quotients.push((tk, bk, off));
                 }
             }
             // A product `target = base * k + c` (`k >= 1`, `c >= 0`): record it so
@@ -297,7 +297,7 @@ impl<'a> Cfg<'a> {
                         self.keys.intern(at),
                         self.keys.intern(bt),
                     ) {
-                        let (ao, bo) = (ao as i128, bo as i128);
+                        let (ao, bo) = (ao, bo);
                         match kind {
                             Selection::Min => {
                                 self.cur.assume.push((DiffKey::new(tk, ak), MaxBound(ao)));
@@ -346,7 +346,7 @@ impl<'a> Cfg<'a> {
             if let Some((t, off)) = operand_affine(rhs) {
                 if t == target && off != 0 {
                     if let Some(k) = self.keys.intern(target) {
-                        self.cur.shifts.push((k, off as i128));
+                        self.cur.shifts.push((k, off));
                     }
                 }
             }

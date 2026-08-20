@@ -102,7 +102,7 @@ mod tests {
     /// survives to carry metadata, and its node id is fixed at [`COND_ID`]
     /// so a test can stamp its arm.
     fn if_function() -> HirFunction {
-        let ret = |v: i64| {
+        let ret = |v: i128| {
             HirStmt::new(
                 HirStmtKind::Return(Some(expr(0, HirType::I32, HirExprKind::IntLiteral(v)))),
                 Span::dummy(),

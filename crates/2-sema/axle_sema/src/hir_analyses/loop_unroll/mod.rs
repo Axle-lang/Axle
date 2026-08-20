@@ -268,7 +268,7 @@ mod tests {
         )
     }
 
-    fn range_0_to(n: i64) -> HirExpr {
+    fn range_0_to(n: i128) -> HirExpr {
         expr(axle_hir::HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
             lo: Box::new(expr(axle_hir::HirExprKind::IntLiteral(0))),

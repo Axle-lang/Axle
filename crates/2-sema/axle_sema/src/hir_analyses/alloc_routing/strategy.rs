@@ -363,7 +363,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
     }
 
-    fn int_lit(n: i64) -> HirExpr {
+    fn int_lit(n: i128) -> HirExpr {
         expr(HirType::I64, HirExprKind::IntLiteral(n))
     }
 
@@ -434,14 +434,14 @@ mod tests {
     fn test_decide_array_repeat_zero_fill_above_stack_cap_is_libc_calloc() {
         // One element past the stack cap → the calloc tier (still below
         // the huge-page floor by the limits ordering invariant).
-        let count = (STACK_ALLOC_BYTES_MAX / 8 + 1) as i64;
+        let count = (STACK_ALLOC_BYTES_MAX / 8 + 1) as i128;
         let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
         assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     #[test]
     fn test_decide_array_repeat_huge_zero_fill_is_huge_calloc() {
-        let count = (HUGE_PAGE_MIN_BYTES / 8) as i64;
+        let count = (HUGE_PAGE_MIN_BYTES / 8) as i128;
         let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
         assert_eq!(strat, HirAllocStrategy::HugeCalloc);
     }

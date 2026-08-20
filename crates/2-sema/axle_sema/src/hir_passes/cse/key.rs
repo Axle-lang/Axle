@@ -44,7 +44,7 @@ pub(super) enum Key {
     Local(u32),
     Param(u32),
     SelfExpr,
-    Int(i64, u8),
+    Int(i128, u8),
     Bool(bool),
     Char(char),
     FloatBits(u64, u8),
@@ -60,16 +60,33 @@ pub(super) enum Key {
     Unary(UnaryOp, Box<Key>),
 }
 
-/// A compact scalar-width discriminant for a numeric literal leaf's type,
-/// so two structurally-identical all-literal trees of different widths
-/// never share a fingerprint. Non-scalar / unresolved types map to `0`;
-/// they never reach a keyed literal leaf.
+/// A compact scalar discriminant for a numeric literal leaf's type, so two
+/// structurally-identical all-literal trees never share a fingerprint unless
+/// they are the same value.
+///
+/// **Derived from [`axle_common::IntKind`], not enumerated**, and that is the
+/// point: a hand-written table over the type variants answers this question a
+/// second time, and the day it falls behind the enum the new kind silently
+/// joins whatever bucket the wildcard arm names. Two literal trees sharing a
+/// fingerprint are merged by CSE, so the fallout is a value of one type
+/// standing in for a value of another — a miscompile with nothing to report it.
+///
+/// Width and signedness both discriminate: `100 : i32` and `100 : u32` hold the
+/// same bits and are not the same value under `/`, `>>` or `<`, so they must
+/// not merge. Non-scalar / unresolved types map to `0`; they never reach a
+/// keyed literal leaf.
 fn width_tag(ty: &HirType) -> u8 {
+    if let Some(kind) = ty.int_kind() {
+        // Width in the low bits, signedness in the top one — so a new width or
+        // a new signedness is a new tag without anyone editing this.
+        let width = (kind.bits() / 8) as u8;
+        return if kind.is_signed() {
+            width
+        } else {
+            width | 0x80
+        };
+    }
     match ty {
-        HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 => 3,
-        HirType::I64 => 4,
         HirType::F32 => 5,
         HirType::F64 => 6,
         _ => 0,

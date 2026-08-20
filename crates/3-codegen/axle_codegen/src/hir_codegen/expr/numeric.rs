@@ -7,7 +7,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::{expect_float_type, expect_int_type};
-use axle_hir::HirType;
+use axle_hir::{HirType, ScalarSignedness};
 use inkwell::values::BasicValueEnum;
 
 /// Widen / narrow a numeric operand so its LLVM type matches the
@@ -39,10 +39,19 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         // would feed `build_int_*` two different widths — valid IR text
         // but a bitcode-reader reject (same failure the bitwise note in
         // `ops::bit` documents).
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Char => coerce_to_int(
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::Char => coerce_to_int(
             cg,
             v,
             expect_int_type(target_ll, "numeric coercion int target is an integer type")?,
+            target.scalar_signedness(),
         ),
         // Non-numeric target — leave untouched; the later `into_*_value`
         // dispatch will surface the mismatch.
@@ -75,24 +84,31 @@ fn coerce_to_float<'ctx, 'hir>(
     }
 }
 
-/// Coerce a numeric value to integer `i_target`, matching width via
-/// the single [`ProgramCodegen::match_int_width`] reconciliation point
-/// (`zext` for `i1`, `sext` wider, `trunc` narrower, identity equal).
-/// The same rule lowers the `IntWidening` / `IntTruncation` / `EnumToInt`
-/// casts, so the "i1 zext, else sext" decision has one home and cannot
-/// drift between the arithmetic-operand and cast paths. A non-integer
-/// source (e.g. a `null` pointer flowing into a numeric slot on a
-/// tolerant sema path) passes through so the later `into_*_value`
+/// Coerce a numeric value to integer `i_target`, matching width via the
+/// single [`ProgramCodegen::match_int_width`] reconciliation point. The
+/// same rule lowers the `IntWidening` / `IntTruncation` / `EnumToInt`
+/// casts, so the extension decision has one home and cannot drift between
+/// the arithmetic-operand and cast paths.
+///
+/// `signedness` is the *unified type's*, and it is the operand's too: a
+/// binary operation mixing a signed and an unsigned operand is refused in
+/// sema rather than reconciled, so the two never disagree by the time the
+/// widening is emitted. That is what makes reading it off the target sound
+/// here, where the operand's own type is no longer in hand.
+///
+/// A non-integer source (e.g. a `null` pointer flowing into a numeric slot
+/// on a tolerant sema path) passes through so the later `into_*_value`
 /// dispatch surfaces the mismatch.
 fn coerce_to_int<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     i_target: inkwell::types::IntType<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let BasicValueEnum::IntValue(i) = v else {
         return Ok(v);
     };
-    cg.match_int_width(i, i_target).map(Into::into)
+    cg.match_int_width(i, i_target, signedness).map(Into::into)
 }
 
 /// Bit-width of a float type. inkwell lacks a direct getter, so

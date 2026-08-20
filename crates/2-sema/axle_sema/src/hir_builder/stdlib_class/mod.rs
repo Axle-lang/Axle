@@ -182,7 +182,7 @@ fn collect_user_class_refs(r: &axle_hir::stdlib_metadata::HirTypeRef, out: &mut 
         // Ground / sentinel refs carry no nested named reference. Enumerated
         // (no bare `_`) so a future type-bearing `HirTypeRef` variant breaks
         // compilation here instead of silently escaping the class-set scan.
-        Ptr(None) | TypeParam(_) | Void | Bool | I8 | I16 | I32 | I64 | F32 | F64 | Char
-        | String => {}
+        Ptr(None) | TypeParam(_) | Void | Bool | I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+        | F32 | F64 | Char | String => {}
     }
 }

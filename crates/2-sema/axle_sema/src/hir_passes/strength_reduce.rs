@@ -3,8 +3,9 @@
 //! Rewrites a small set of arithmetic shapes whose canonical
 //! bit-level equivalent costs strictly less:
 //!
-//! * `Mul(x, 2^n)` → `Shl(x, n)` (signed widths only — Axle has no
-//!   unsigned integers).
+//! * `Mul(x, 2^n)` → `Shl(x, n)`. `shl` is the same instruction for both
+//!   signednesses — the product mod 2^width does not depend on how the
+//!   bits are read.
 //! * `Mul(x, -(2^n))` → `Neg(Shl(x, n))`, and `Mul(x, -1)` → `Neg(x)`.
 //!   Exact because Axle's `*` wraps in two's complement: `Shl` already
 //!   computes the product mod 2^n, and negation is exact mod 2^n.
@@ -42,7 +43,7 @@ use axle_hir::visitor::{
 use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, HirType, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
+    HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
 use std::collections::HashSet;
 
@@ -119,10 +120,7 @@ impl StrengthReducer<'_> {
             // A non-identity cast is never an arith rewrite target.
             return;
         }
-        if !matches!(
-            expr.ty,
-            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-        ) {
+        if !expr.ty.is_integer() {
             return;
         }
         // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
@@ -165,14 +163,14 @@ impl StrengthReducer<'_> {
         // `i64::MIN` included, where both spellings wrap to the same value.
         // Widening to `i128` keeps `-(i64::MIN)` representable.
         let negate = lit_value < 0;
-        let magnitude = i128::from(lit_value).unsigned_abs();
+        let magnitude = lit_value.unsigned_abs();
         let Ok(magnitude) = u64::try_from(magnitude) else {
             return;
         };
         if !magnitude.is_power_of_two() {
             return;
         }
-        let shift = magnitude.trailing_zeros() as i64;
+        let shift = magnitude.trailing_zeros() as i128;
         let ty = expr.ty.clone();
         let span = Span::Inherited {
             from: expr.span.primary(),
@@ -184,6 +182,7 @@ impl StrengthReducer<'_> {
         } else {
             let shift_lit = self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(shift));
             let bit = HirBitBinary {
+                signedness: ty.scalar_signedness(),
                 op: BitOp::Shl,
                 lhs: var_side,
                 rhs: Box::new(shift_lit),
@@ -233,6 +232,7 @@ impl StrengthReducer<'_> {
         }
         let var_side = ab.lhs.clone();
         let ty = expr.ty.clone();
+        let signedness = ty.scalar_signedness();
         let span = Span::Inherited {
             from: expr.span.primary(),
             reason: SyntheticReason::StrengthReduce,
@@ -240,9 +240,10 @@ impl StrengthReducer<'_> {
         let bit = match op {
             ArithOp::Div => {
                 // `x >>> n` (logical shift): exact `x / 2^n` for `x ≥ 0`.
-                let shift = value.trailing_zeros() as i64;
+                let shift = value.trailing_zeros() as i128;
                 let shift_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(shift));
                 HirBitBinary {
+                    signedness,
                     op: BitOp::Ushr,
                     lhs: var_side,
                     rhs: Box::new(shift_lit),
@@ -250,9 +251,10 @@ impl StrengthReducer<'_> {
             }
             ArithOp::Mod => {
                 // `x & (2^n − 1)`: exact `x % 2^n` for `x ≥ 0`.
-                let mask = (value - 1) as i64;
+                let mask = (value - 1) as i128;
                 let mask_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(mask));
                 HirBitBinary {
+                    signedness,
                     op: BitOp::And,
                     lhs: var_side,
                     rhs: Box::new(mask_lit),
@@ -264,11 +266,20 @@ impl StrengthReducer<'_> {
         expr.kind = HirExprKind::BitBinary(bit);
     }
 
-    /// `true` when `x` is provably ≥ 0 — a non-negative integer literal or
-    /// a local in the per-body non-negativity set (the same proof
+    /// `true` when `x` is provably ≥ 0 — an unsigned type (where the
+    /// question has one answer), a non-negative integer literal, or a local
+    /// in the per-body non-negativity set (the same proof
     /// `hir_analyses::index_signedness` consumes for index widening). Every
     /// other shape stays unproven, so its `Div`/`Mod` is preserved.
+    ///
+    /// The type is asked first because it answers for *every* shape, not
+    /// just the two the flow proof covers: an unsigned dividend needs no
+    /// dataflow to be non-negative, so `u32 / 8` reduces to a shift even
+    /// when it is a field read, a call result, or an arithmetic tree.
     fn dividend_is_nonneg(&self, x: &HirExpr) -> bool {
+        if !x.ty.scalar_signedness().is_signed() {
+            return true;
+        }
         match &x.kind {
             HirExprKind::IntLiteral(n) => *n >= 0,
             HirExprKind::Local(id) => self.nonneg.contains(id),
@@ -303,7 +314,7 @@ impl StrengthReducer<'_> {
             // shape: (x, Mul(x, c))
             let folded = match outer_op {
                 ArithOp::Add => c.checked_add(1),
-                ArithOp::Sub => 1i64.checked_sub(c),
+                ArithOp::Sub => 1i128.checked_sub(c),
                 _ => None,
             };
             (v, folded)
@@ -345,7 +356,7 @@ impl StrengthReducer<'_> {
 
 /// If `left` is a pure leaf `x` and `right` is `Mul(x, IntLit(c))` (or
 /// the commuted `Mul(IntLit(c), x)`), return `(x, c)`.
-fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i64)> {
+fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i128)> {
     if !left.is_pure_leaf() {
         return None;
     }
@@ -373,7 +384,7 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::{HirArithBinary, HirNodeId, LocalId, NodeIdAllocator};
+    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, NodeIdAllocator};
 
     /// Run the in-place rewrite with a throwaway allocator and no
     /// proven-non-negative local (the tests only assert node *shape*, not
@@ -393,7 +404,7 @@ mod tests {
         .try_rewrite_in_place(e);
     }
 
-    fn lit(v: i64) -> HirExpr {
+    fn lit(v: i128) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -474,7 +485,7 @@ mod tests {
     /// rewrite is still exact because both spellings wrap identically.
     #[test]
     fn mul_by_i64_min_reduces_to_neg_shl_63() {
-        let mut e = arith(ArithOp::Mul, var(), lit(i64::MIN), HirType::I64);
+        let mut e = arith(ArithOp::Mul, var(), lit(i128::from(i64::MIN)), HirType::I64);
         reduce(&mut e);
         match &e.kind {
             HirExprKind::Unary(u) => {

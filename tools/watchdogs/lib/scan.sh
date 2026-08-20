@@ -35,23 +35,45 @@
 # "everything after the first test module" misses that production code and no
 # amount of reading the marker more carefully recovers it.
 filter_production_hits() {
-    local last_file="" regions="" file after line content
+    local hits file after line content
+    hits=$(cat)
+    [[ -z "$hits" ]] && return 0
+
+    # Every distinct flagged file, then ONE regions pass over the lot. Probing
+    # per file would be the right count of *answers* and the wrong count of
+    # *processes*: a pattern that flags three hundred files (`Span::dummy`, the
+    # panic family) would fork three hundred times to read what one pass reads.
+    local -A wanted=()
+    local -a files=()
+    while IFS= read -r hit; do
+        file=${hit%%:*}
+        case "$file" in
+            */tests.rs | *_tests.rs | */src/tests/*) continue ;;
+        esac
+        if [[ -z "${wanted[$file]+x}" ]]; then
+            wanted[$file]=1
+            files+=("$file")
+        fi
+    done <<<"$hits"
+
+    ((${#files[@]} == 0)) && return 0
+
+    local -A regions=()
+    local rf rs re
+    while IFS=$'\t' read -r rf rs re; do
+        regions[$rf]+="${rs} ${re}"$'\n'
+    done < <(test_regions_bulk "${files[@]}")
+
     while IFS= read -r hit; do
         file=${hit%%:*}
         after=${hit#*:}
         line=${after%%:*}
         content=${after#*:}
-        case "$file" in
-            */tests.rs | *_tests.rs | */src/tests/*) continue ;;
-        esac
-        if [[ "$file" != "$last_file" ]]; then
-            regions=$(test_region_lines "$file")
-            last_file=$file
-        fi
-        if ! line_in_regions "$line" "$regions"; then
+        [[ -z "${wanted[$file]+x}" ]] && continue
+        if ! line_in_regions "$line" "${regions[$file]-}"; then
             printf '%s:%s:%s\n' "$file" "$line" "$content"
         fi
-    done
+    done <<<"$hits"
 }
 
 # `line_in_regions <line> <regions>` — true when <line> falls inside one of the

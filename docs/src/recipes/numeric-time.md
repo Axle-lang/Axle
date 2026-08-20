@@ -335,6 +335,8 @@ let q : i64 = Math::round(2.5);                   // 3 — halves round away fro
 | Type | Behaviour |
 |---|---|
 | `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) ; a constant-foldable overflow is rejected at compile time |
+| `u32`, `u64` arithmetic | **wraps** the same way — `0 - 5` on a `u32` is `4294967291`, and `u32::MAX + 1` is `0` |
+| mixing a signed and an unsigned operand | rejected at compile time (E0037) — write the cast that says which reading you meant |
 | division by a **literal** zero | rejected at compile time |
 | division by a runtime zero | aborts with a runtime error — guard the divisor yourself |
 | `f64` arithmetic | follows IEEE-754 (`Infinity`, `NaN`) |

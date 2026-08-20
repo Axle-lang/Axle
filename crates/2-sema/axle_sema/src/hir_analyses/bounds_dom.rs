@@ -397,7 +397,7 @@ mod tests {
         node(ty, HirExprKind::Local(LocalId::new(id)))
     }
 
-    fn int(n: i64) -> HirExpr {
+    fn int(n: i128) -> HirExpr {
         node(HirType::I32, HirExprKind::IntLiteral(n))
     }
 

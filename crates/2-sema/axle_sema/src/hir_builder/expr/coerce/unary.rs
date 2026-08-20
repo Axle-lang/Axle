@@ -15,8 +15,35 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
+use axle_ast::ExpressionKind as AstExprKind;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
+
+/// The value of `-<int literal>` when `op` is a negation over a bare integer
+/// literal, or `None` for every other shape.
+///
+/// Only a *bare* literal: `-(x)` and `-f()` are genuine negations, and folding
+/// them would be wrong for an unsigned operand, which E0038 refuses.
+pub(crate) fn negated_literal(op: &AstUnaryOp, operand: &AstExpression) -> Option<i128> {
+    if !matches!(op, AstUnaryOp::Negate) {
+        return None;
+    }
+    match operand.kind {
+        AstExprKind::IntLiteral(v) => Some(-v),
+        _ => None,
+    }
+}
+
+/// The value of `-<float literal>`, on the same rule.
+pub(crate) fn negated_float_literal(op: &AstUnaryOp, operand: &AstExpression) -> Option<f64> {
+    if !matches!(op, AstUnaryOp::Negate) {
+        return None;
+    }
+    match operand.kind {
+        AstExprKind::FloatLiteral(v) => Some(-v),
+        _ => None,
+    }
+}
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -24,6 +51,24 @@ pub(crate) fn check(
     operand: &AstExpression,
     span: Span,
 ) -> HirExpr {
+    // `-85` is a negative literal, not a negation applied to `85`. The parser
+    // has no negative-literal token — every `-` is a prefix operator — so the
+    // sign is reattached here, before the operand is lowered.
+    //
+    // It has to happen before, because the two forms are not equivalent for a
+    // literal. `85` on its own picks its type from its own magnitude and gets
+    // range-checked against it, so `-9223372036854775808` first lowers
+    // `9223372036854775808`, which is not an `i64` — leaving `i64::MIN`
+    // unwritable. And a declared type reaches a literal but not a negation,
+    // so `let x : i8 = -85;` typed `85` as `i32` and then failed to narrow.
+    if let Some(negated) = negated_literal(op, operand) {
+        return crate::hir_builder::expr::leaves::literals::int_literal(ctx, negated, span);
+    }
+    if let Some(negated) = negated_float_literal(op, operand) {
+        return crate::hir_builder::expr::leaves::literals::float_literal_with_target(
+            ctx, negated, None, span,
+        );
+    }
     let hir_operand = crate::hir_builder::expr::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
@@ -48,6 +93,17 @@ pub(crate) fn check(
 fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
     if matches!(ty, HirType::Unit | HirType::Error) {
         // Already-errored upstream; don't cascade.
+        return;
+    }
+    // `-x` on an unsigned type reads as "minus five" and computes four
+    // billion. It is well-defined — Axle's integer ops wrap — and that is
+    // exactly why it is refused rather than left alone: the answer is not
+    // wrong, the spelling is, and no diagnostic downstream would ever mention
+    // it. `~x` stays legal on unsigned, and is the useful one (`~(0 as u64)`
+    // is `u64::MAX`).
+    if matches!(op, UnaryOp::Neg) && ty.int_kind().is_some_and(|k| !k.is_signed()) {
+        let ty_p = ctx.pretty_type(ty);
+        ctx.err(SemanticError::negate_unsigned(&ty_p, span));
         return;
     }
     let ok = match op {
@@ -91,18 +147,126 @@ mod tests {
         Span::new(0, 1)
     }
 
+    fn int(v: i128) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    /// `-5` is the literal -5, not a negation applied to 5.
+    ///
+    /// The parser has no negative-literal token, so the sign arrives as a
+    /// prefix operator and is reattached here. Leaving it as a negation makes
+    /// the two forms differ where it matters: a literal picks its type and is
+    /// range-checked against it, and both happen to the operand rather than to
+    /// the value the program wrote.
     #[test]
-    fn negate_int_preserves_i32() {
+    fn test_negate_int_literal_folds_into_the_literal() {
         let mut ctx = LowerCtx::new();
-        let operand = Expression::new(ExpressionKind::IntLiteral(5), sp(), NodeId::new(0));
-        let hir = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
+        let hir = check(&mut ctx, &AstUnaryOp::Negate, &int(5), sp());
         assert_eq!(hir.ty, HirType::I32);
-        match hir.kind {
-            HirExprKind::Unary(u) if u.op == UnaryOp::Neg => {
-                assert!(matches!(u.operand.kind, HirExprKind::IntLiteral(5)))
+        assert!(
+            matches!(hir.kind, HirExprKind::IntLiteral(-5)),
+            "expected the literal -5, got {:?}",
+            hir.kind
+        );
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// `i64::MIN` is only writable because of the fold.
+    ///
+    /// Its magnitude, `9223372036854775808`, is not an `i64`. Lowering the
+    /// operand first range-checks *that* value and reports it out of range, so
+    /// the smallest `i64` had no spelling at all.
+    #[test]
+    fn test_negate_folds_before_the_operand_is_range_checked() {
+        let mut ctx = LowerCtx::new();
+        let hir = check(
+            &mut ctx,
+            &AstUnaryOp::Negate,
+            &int(9_223_372_036_854_775_808),
+            sp(),
+        );
+        assert!(
+            matches!(hir.kind, HirExprKind::IntLiteral(v) if v == i128::from(i64::MIN)),
+            "expected i64::MIN, got {:?}",
+            hir.kind
+        );
+        assert_eq!(hir.ty, HirType::I64);
+        assert!(
+            ctx.errors.is_empty(),
+            "i64::MIN is representable; the operand's magnitude is not, and is \
+             never the value being typed: {:?}",
+            ctx.errors
+        );
+    }
+
+    /// Only a **bare** literal folds. `-x` stays a negation, which is what
+    /// E0038 refuses on an unsigned operand — folding it would erase the
+    /// operator the refusal is about.
+    #[test]
+    fn test_negate_non_literal_stays_a_negation() {
+        let mut ctx = LowerCtx::new();
+        let operand = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
+        let hir = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
+        assert!(
+            matches!(&hir.kind, HirExprKind::Unary(u) if u.op == UnaryOp::Neg),
+            "got {:?}",
+            hir.kind
+        );
+    }
+
+    /// `~5` is not a negation and must not fold — the fold keys on the
+    /// operator, and a bit-complement over a literal is a real operation.
+    #[test]
+    fn test_bitnot_over_a_literal_does_not_fold() {
+        let mut ctx = LowerCtx::new();
+        let hir = check(&mut ctx, &AstUnaryOp::BitNot, &int(5), sp());
+        assert!(
+            matches!(&hir.kind, HirExprKind::Unary(u) if u.op == UnaryOp::BitNot),
+            "got {:?}",
+            hir.kind
+        );
+    }
+
+    /// A doubled sign is a negation over a folded literal, not a literal.
+    /// `--5` is unusual source, and it must still mean 5 rather than parse
+    /// into something the fold quietly reinterprets.
+    #[test]
+    fn test_double_negation_leaves_one_operator_over_a_folded_literal() {
+        let mut ctx = LowerCtx::new();
+        let inner = Expression::new(
+            ExpressionKind::Unary {
+                op: AstUnaryOp::Negate,
+                operand: Box::new(int(5)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = check(&mut ctx, &AstUnaryOp::Negate, &inner, sp());
+        match &hir.kind {
+            HirExprKind::Unary(u) => {
+                assert_eq!(u.op, UnaryOp::Neg);
+                assert!(
+                    matches!(u.operand.kind, HirExprKind::IntLiteral(-5)),
+                    "the inner `-5` folds, the outer `-` stays: {:?}",
+                    u.operand.kind
+                );
             }
-            other => panic!("unexpected: {:?}", other),
+            other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    /// The float half of the same rule.
+    #[test]
+    fn test_negate_float_literal_folds_into_the_literal() {
+        let mut ctx = LowerCtx::new();
+        let operand = Expression::new(ExpressionKind::FloatLiteral(1.5), sp(), NodeId::new(0));
+        let hir = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
+        assert_eq!(hir.ty, HirType::F64);
+        assert!(
+            matches!(hir.kind, HirExprKind::FloatLiteral(v) if v == -1.5),
+            "got {:?}",
+            hir.kind
+        );
     }
 
     #[test]

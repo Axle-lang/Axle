@@ -43,7 +43,7 @@ fn main() : void {
         while (act != Action::None) {
             match act {
                 Action::Quit => { running = false; }
-                Action::Left => { world.inputDir(0 - 1); }
+                Action::Left => { world.inputDir(-1); }
                 Action::Right => { world.inputDir(1); }
                 Action::Jump => { world.inputJump(); }
                 Action::None => {}

@@ -14,7 +14,7 @@ fn main() : i32 {
 
     // 2^30 * 2 = 2^31 → wraps to INT_MIN.
     let d : i32 = x * 2;
-    if (d != 0 - 2147483647 - 1) { return 1; }
+    if (d != -2147483647 - 1) { return 1; }
     if (d >= 0) { return 2; }
 
     // 2^30 * 4 = 2^32 → wraps to 0: a product of non-zero factors that is zero.

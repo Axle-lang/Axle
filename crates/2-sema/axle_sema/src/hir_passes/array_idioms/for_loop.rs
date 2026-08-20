@@ -179,7 +179,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
     }
 
-    fn int_lit(v: i64) -> HirExpr {
+    fn int_lit(v: i128) -> HirExpr {
         e(HirExprKind::IntLiteral(v), HirType::I64)
     }
 
@@ -202,7 +202,7 @@ mod tests {
     }
 
     /// `i < hi` condition (exclusive) with `hi` an `i64` literal.
-    fn cond_lt(i: u32, hi: i64) -> HirExpr {
+    fn cond_lt(i: u32, hi: i128) -> HirExpr {
         e(
             HirExprKind::CmpBinary(HirCmpBinary {
                 op: CmpOp::Less,

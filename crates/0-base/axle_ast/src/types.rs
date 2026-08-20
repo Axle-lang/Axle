@@ -9,6 +9,10 @@ pub enum AxleType {
     I16,
     I32,
     I64,
+    U8,
+    U16,
+    U32,
+    U64,
     F32,
     F64,
     Boolean,
@@ -94,6 +98,10 @@ impl AxleType {
                 | AxleType::I16
                 | AxleType::I32
                 | AxleType::I64
+                | AxleType::U8
+                | AxleType::U16
+                | AxleType::U32
+                | AxleType::U64
                 | AxleType::F32
                 | AxleType::F64
                 | AxleType::Boolean
@@ -109,6 +117,10 @@ impl AxleType {
                 | AxleType::I16
                 | AxleType::I32
                 | AxleType::I64
+                | AxleType::U8
+                | AxleType::U16
+                | AxleType::U32
+                | AxleType::U64
                 | AxleType::F32
                 | AxleType::F64
                 | AxleType::Boolean
@@ -127,6 +139,10 @@ impl AxleType {
                 | AxleType::I16
                 | AxleType::I32
                 | AxleType::I64
+                | AxleType::U8
+                | AxleType::U16
+                | AxleType::U32
+                | AxleType::U64
                 | AxleType::F32
                 | AxleType::F64
         )
@@ -135,7 +151,14 @@ impl AxleType {
     pub fn is_integer(&self) -> bool {
         matches!(
             self,
-            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
+            AxleType::I8
+                | AxleType::I16
+                | AxleType::I32
+                | AxleType::I64
+                | AxleType::U8
+                | AxleType::U16
+                | AxleType::U32
+                | AxleType::U64
         )
     }
 
@@ -151,6 +174,10 @@ impl fmt::Display for AxleType {
             AxleType::I16 => write!(f, "i16"),
             AxleType::I32 => write!(f, "i32"),
             AxleType::I64 => write!(f, "i64"),
+            AxleType::U8 => write!(f, "u8"),
+            AxleType::U16 => write!(f, "u16"),
+            AxleType::U32 => write!(f, "u32"),
+            AxleType::U64 => write!(f, "u64"),
             AxleType::F32 => write!(f, "f32"),
             AxleType::F64 => write!(f, "f64"),
             AxleType::Boolean => write!(f, "bool"),

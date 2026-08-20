@@ -31,7 +31,7 @@ fn classify(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    if (classify(0 - 5) != 1) { exit(101); }
+    if (classify(-5) != 1) { exit(101); }
     if (classify(0) != 2) { exit(102); }
     if (classify(100) != 2) { exit(103); }
     if (classify(5) != 3) { exit(104); }

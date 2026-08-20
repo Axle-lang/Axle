@@ -54,6 +54,10 @@ pub(crate) fn handle_type_is_portable(ty: &HirType) -> bool {
         | HirType::I16
         | HirType::I32
         | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
         | HirType::F32
         | HirType::F64
         | HirType::Bool
@@ -714,7 +718,6 @@ mod tests {
             HirType::Vec {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
-                signed: true,
             },
             HirType::Range(Box::new(HirType::I32)),
             HirType::Nullable(Box::new(HirType::I32)),

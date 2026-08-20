@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `let v = e % c; if (v < 0) v = 0 - v;` collapses to a single
+// `let v = e % c; if (v < 0) v = -v;` collapses to a single
 // @llvm.abs.i32 call. The runtime value must equal `abs(e % c)`
 // for every e in a sweep covering negative, zero, and positive
 // remainders. Axle uses C/Rust signed-rem semantics (sign of
@@ -11,7 +11,7 @@ fn main() : i32 {
     for (i of 0..6) {
         let e : i32 = inputs[i];
         let v : i32 = e % 101;
-        if (v < 0) { v = 0 - v; }
+        if (v < 0) { v = -v; }
         if (v != expected[i]) { return i + 1; }
     }
     return 0;

@@ -231,7 +231,7 @@ mod tests {
         )
     }
 
-    fn scalar_lit(elem: VectorElem, v: i64) -> HirExpr {
+    fn scalar_lit(elem: VectorElem, v: i128) -> HirExpr {
         if elem.is_float() {
             HirExpr::new(
                 HirNodeId::new(0),

@@ -38,7 +38,7 @@ pub(super) enum SizeEffect {
     /// On every path, `size_post ≥ size_pre + k`, with `k ≥ 0`. `AtLeast(0)` is
     /// pure non-shrinking (`size` unchanged or grown); `AtLeast(k>0)` is a
     /// guaranteed append of at least `k`.
-    AtLeast(i64),
+    AtLeast(i128),
     /// Could shrink, reset, or is unanalysable — no size relation survives.
     Unknown,
 }

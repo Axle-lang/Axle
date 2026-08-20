@@ -58,7 +58,7 @@ pub(super) fn build_machine(
     let last = b.lower_stmts(stmts, 0, Exit::FunctionEnd);
     // A void body may fall off its end — stamp DONE so the pump
     // terminates. Dead after a guaranteed return; DCE trims it.
-    let done = b.rewriter().state_store(ASYNC_STATE_DONE, span);
+    let done = b.rewriter().state_store(i128::from(ASYNC_STATE_DONE), span);
     b.arms[last].push(done);
     b.arms[last].push(return_none(span));
 
@@ -187,7 +187,7 @@ impl<'a> Segmenter<'a> {
         }
         if let Exit::Transition(join) = exit {
             let span = self.span;
-            let store = self.rewriter().state_store(join as i64, span);
+            let store = self.rewriter().state_store(join as i128, span);
             self.arms[cur].push(store);
             self.record_edge(cur, join);
         }
@@ -233,7 +233,7 @@ impl<'a> Segmenter<'a> {
         // frame.__pend_j = <fut>;
         let pend_store = self.rewriter().field_store(pend_idx, fut, span);
         self.arms[cur].push(pend_store);
-        let state_store = self.rewriter().state_store(next as i64, span);
+        let state_store = self.rewriter().state_store(next as i128, span);
         self.arms[cur].push(state_store);
         self.arms[cur].push(return_none(span));
         // Record `next` as a real transition target so `into_dispatch`'s
@@ -414,7 +414,7 @@ impl<'a> Segmenter<'a> {
                     continue;
                 }
             }
-            let cond = self.state_eq(k as i64, span);
+            let cond = self.state_eq(k as i128, span);
             let else_arm = match chain.take() {
                 Some(s) => Some(axle_hir::HirElse::ElseIf(Box::new(s))),
                 // Innermost arm: `__state` is always one of the enumerated
@@ -443,7 +443,7 @@ impl<'a> Segmenter<'a> {
     }
 
     /// `frame.__state == k`
-    fn state_eq(&mut self, k: i64, span: Span) -> HirExpr {
+    fn state_eq(&mut self, k: i128, span: Span) -> HirExpr {
         let state = self
             .rewriter()
             .field_read(ASYNC_STATE_FIELD_INDEX, HirType::I64, span);

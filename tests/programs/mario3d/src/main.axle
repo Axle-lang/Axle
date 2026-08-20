@@ -63,7 +63,7 @@ fn main() : void {
         SDL_Quit();
         return;
     }
-    let ren : ptr = SDL_CreateRenderer(win, 0 - 1, SDL_RENDERER_ACCEL_VSYNC);
+    let ren : ptr = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCEL_VSYNC);
     if (isNull(ren)) {
         Console::println("SDL_CreateRenderer failed");
         SDL_DestroyWindow(win);

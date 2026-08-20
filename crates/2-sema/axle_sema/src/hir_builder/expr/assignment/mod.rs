@@ -29,8 +29,8 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
-    HirType, IncDecOp, LogicOp, PlaceRef,
+    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr,
+    HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
 };
 
 mod classify;
@@ -214,7 +214,16 @@ pub(crate) fn compound(
             let rhs_p = ctx.pretty_type(&rhs.ty);
             ctx.err(SemanticError::bitwise_non_integer(&lv_p, &rhs_p, span));
         }
-        check_assignable(ctx, &rhs.ty, &ty, span);
+        // A shift count is not assigned into the slot — `x >>= n` shifts by
+        // `n`, it does not store it — so it is exempt from the assignability
+        // gate exactly as `x >> n` is exempt from the join. Without the
+        // exemption `c >>= 1` on a `u32` reports "cannot assign i32 to a slot
+        // of type u32", about a value that never reaches the slot.
+        //
+        // `& | ^` do combine with the slot's value, so they keep the gate.
+        if !matches!(bit, BitOp::Shl | BitOp::Shr | BitOp::Ushr) {
+            check_assignable(ctx, &rhs.ty, &ty, span);
+        }
         invalidate_narrowing(ctx, &lv, Some(&rhs));
         return ctx.make_expr(
             span,
@@ -419,7 +428,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn int(v: i64) -> Expression {
+    fn int(v: i128) -> Expression {
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }
 

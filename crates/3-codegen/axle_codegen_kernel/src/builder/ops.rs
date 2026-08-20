@@ -6,6 +6,7 @@
 //! to keep each file focused. Being a descendant module of the struct's,
 //! it reaches the private `ctx` / `builder` fields directly.
 
+use axle_common::{IntBits, IntKind};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::BuilderError;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType};
@@ -552,6 +553,39 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// the LLVM constant, so a negative `v` yields the two's-complement `i8`).
     pub fn const_i8(&self, v: i64) -> IntValue<'ctx> {
         self.const_int_of(self.ctx.i8_type(), v as u64, true)
+    }
+
+    /// The constant of `kind` denoting `value` — the one place a source
+    /// literal stops being a mathematical integer and becomes machine bits.
+    ///
+    /// A literal is carried at the width it may *denote* (no 64-bit integer
+    /// holds both `i64::MIN` and `u64::MAX`), and LLVM wants a constant of the
+    /// operand's own width. [`IntKind::wrap`] is what bridges them, and it is
+    /// the honest bridge: it is two's-complement reduction, which is exactly
+    /// what the hardware does to a value that leaves the window, so a literal
+    /// that fits produces itself and one that does not produces the value the
+    /// program would compute. Sema range-checks before this point; nothing here
+    /// silently accepts what it rejected.
+    ///
+    /// The `as u64` is safe by construction rather than by hope: `wrap` has
+    /// already reduced the value into a window at most 64 bits wide, so the
+    /// low 64 bits are the whole of it.
+    pub fn const_of_kind(&self, kind: IntKind, value: i128) -> IntValue<'ctx> {
+        let ty = self.int_type_of(kind);
+        self.const_int_of(ty, kind.wrap(value) as u64, kind.is_signed())
+    }
+
+    /// The LLVM integer type `kind` lowers to.
+    ///
+    /// Width only: LLVM integers carry no signedness, which lives on the
+    /// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
+    pub fn int_type_of(&self, kind: IntKind) -> inkwell::types::IntType<'ctx> {
+        match kind.width() {
+            IntBits::B8 => self.ctx.i8_type(),
+            IntBits::B16 => self.ctx.i16_type(),
+            IntBits::B32 => self.ctx.i32_type(),
+            IntBits::B64 => self.ctx.i64_type(),
+        }
     }
 
     /// An `i16` constant carrying the low 16 bits of `v` (sign-extended).

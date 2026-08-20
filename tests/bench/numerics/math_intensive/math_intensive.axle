@@ -40,7 +40,7 @@ fn main() : void {
         trig_sum = trig_sum + s * c + t * 0.001;
 
         let lg : f64 = Math::ln(x + 1.0);
-        let ex : f64 = Math::exp(0.0 - x * 0.001); // 1.0 .. ~0.67
+        let ex : f64 = Math::exp(-x * 0.001); // 1.0 .. ~0.67
         exp_sum = exp_sum + lg + ex;
 
         let sq : f64 = Math::sqrt(x + 1.0);

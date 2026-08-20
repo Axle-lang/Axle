@@ -8,12 +8,12 @@ fn main() : i32 {
     if (Math::pow(2.0, 10.0) != 1024.0) { return 2; }
     if (Math::pi() < 3.14) { return 3; }
     if (Math::pi() > 3.15) { return 4; }
-    if (Math::absI32(0 - 7) != 7) { return 5; }
+    if (Math::absI32(-7) != 7) { return 5; }
     if (Math::minI32(3, 8) != 3) { return 6; }
 
     if (Math::sqrt(81.0) != 9.0) { return 7; }
     if (Math::pow(3.0, 3.0) != 27.0) { return 8; }
-    if (Math::absI32(0 - 17) != 17) { return 9; }
+    if (Math::absI32(-17) != 17) { return 9; }
     if (Math::minI32(7, 12) != 7) { return 10; }
     if (Math::maxI32(7, 12) != 12) { return 11; }
     if (Math::minI64(99999999999, 1) != 1) {

@@ -60,7 +60,22 @@ pub(super) fn try_rewrite_array_move(
     // per-iteration bounds guard, so only rewrite when that whole span is
     // proven within the buffer. Both indices root at the same buffer
     // (checked above), so one count bounds both sides.
-    if !shifted_span_within_buffer(dst_receiver, range, dst_offset, src_offset, buf_counts) {
+    // The offsets are computed at the literal's width and stamped at the
+    // buffer's. An offset no `i64` can name is not an offset into any buffer
+    // this compiler can allocate, so the idiom is refused rather than narrowed:
+    // a wrapped offset would name the wrong elements, and a memmove is the one
+    // rewrite where that is silent.
+    let (Ok(dst_offset), Ok(src_offset)) = (i64::try_from(dst_offset), i64::try_from(src_offset))
+    else {
+        return None;
+    };
+    if !shifted_span_within_buffer(
+        dst_receiver,
+        range,
+        i128::from(dst_offset),
+        i128::from(src_offset),
+        buf_counts,
+    ) {
         return None;
     }
     let elem_ty = dst_receiver.ty.peel_indexable()?.clone();
@@ -95,8 +110,8 @@ pub(super) fn try_rewrite_array_move(
 fn shifted_span_within_buffer(
     receiver: &HirExpr,
     range: &HirRangeBinary,
-    dst_offset: i64,
-    src_offset: i64,
+    dst_offset: i128,
+    src_offset: i128,
     buf_counts: &HashMap<LocalId, u64>,
 ) -> bool {
     let count = match proven_buffer_count(receiver, buf_counts) {
@@ -132,7 +147,7 @@ fn shifted_span_within_buffer(
 /// induction`, or `induction - k` for an integer-literal `k` — an
 /// affine index of unit coefficient. `None` for any other shape (a
 /// non-affine index, a different local, or a non-unit coefficient).
-fn affine_offset(expr: &HirExpr, induction: LocalId) -> Option<i64> {
+fn affine_offset(expr: &HirExpr, induction: LocalId) -> Option<i128> {
     if is_local_with_id(expr, induction) {
         return Some(0);
     }
@@ -143,14 +158,14 @@ fn affine_offset(expr: &HirExpr, induction: LocalId) -> Option<i64> {
         ArithOp::Add if is_local_with_id(&b.lhs, induction) => const_int_leaf(&b.rhs),
         ArithOp::Add if is_local_with_id(&b.rhs, induction) => const_int_leaf(&b.lhs),
         ArithOp::Sub if is_local_with_id(&b.lhs, induction) => {
-            const_int_leaf(&b.rhs).and_then(i64::checked_neg)
+            const_int_leaf(&b.rhs).and_then(i128::checked_neg)
         }
         _ => None,
     }
 }
 
 /// An `IntLiteral` leaf value, or `None` for any other expression shape.
-fn const_int_leaf(expr: &HirExpr) -> Option<i64> {
+fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
@@ -186,7 +201,7 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
     }
 
-    fn int_lit(v: i64) -> HirExpr {
+    fn int_lit(v: i128) -> HirExpr {
         e(HirExprKind::IntLiteral(v), HirType::I64)
     }
 
@@ -195,7 +210,7 @@ mod tests {
     }
 
     /// `induction + k` (or `induction` when `k == 0`).
-    fn induction_plus(induction: u32, k: i64) -> HirExpr {
+    fn induction_plus(induction: u32, k: i128) -> HirExpr {
         if k == 0 {
             return local(induction, HirType::I64);
         }
@@ -226,7 +241,7 @@ mod tests {
         )
     }
 
-    fn range0(hi: i64) -> HirRangeBinary {
+    fn range0(hi: i128) -> HirRangeBinary {
         HirRangeBinary {
             inclusive: false,
             lo: Box::new(int_lit(0)),

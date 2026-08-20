@@ -74,13 +74,7 @@ fn is_numeric_or_deferred(ty: &HirType) -> bool {
 /// side may be the literal; two literals of different explicit types, or a
 /// literal-vs-non-integer pairing, are left for the mismatch check.
 fn widen_literal_bound(lo: &mut HirExpr, hi: &mut HirExpr) {
-    let both_int = matches!(
-        lo.ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-    ) && matches!(
-        hi.ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-    );
+    let both_int = lo.ty.is_integer() && hi.ty.is_integer();
     if !both_int || lo.ty == hi.ty {
         return;
     }

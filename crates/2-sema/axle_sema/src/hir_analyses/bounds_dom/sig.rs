@@ -222,7 +222,7 @@ impl Base {
 /// two accesses that share it (barring a reassignment, which clears the set).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Idx {
-    Lit(i64),
+    Lit(i128),
     Local(u32),
     Param(u32),
     Neg(Box<Idx>),

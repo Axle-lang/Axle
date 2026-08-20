@@ -20,7 +20,7 @@ fn local(id: u32) -> HirExpr {
     node(HirExprKind::Local(LocalId::new(id)))
 }
 
-fn int_lit(v: i64) -> HirExpr {
+fn int_lit(v: i128) -> HirExpr {
     node(HirExprKind::IntLiteral(v))
 }
 

@@ -1,0 +1,49 @@
+// The four unsigned widths, each carrying a value its signed twin cannot.
+//
+// Every line here is a value that would be wrong — not rejected, wrong — if
+// the operation had picked the signed instruction:
+//
+//   * `u32 = 4000000000` prints as `-294967296` through a `sext` + `%ld`;
+//   * `u64::MAX` prints as `-1` through the `i64` printf entry point;
+//   * `u32 / 2` on a value above `i32::MAX` gives a negative quotient
+//     through `sdiv`;
+//   * `u64::MAX as f64` is `-1.0` through `sitofp`.
+//
+// So this sample is not "unsigned types exist". It is one assertion per
+// instruction the signedness selects, on the half of each range where the two
+// readings disagree.
+// EXPECTED_EXIT: 42
+
+fn main() : i32 {
+    let a : u8 = 255;
+    let b : u16 = 65535;
+    let c : u32 = 4000000000;
+    let d : u64 = 18446744073709551615;
+
+    if (a != 255) { return 1; }
+    if (b != 65535) { return 2; }
+    if (c != 4000000000) { return 3; }
+
+    // `udiv`, on a dividend past `i32::MAX`. A `sdiv` answers -147483648.
+    if (c / 2 != 2000000000) { return 4; }
+    // `ult`, on the same. A signed compare reads `c` as negative and says yes.
+    if (c < 1) { return 5; }
+
+    // The widening carries no sign bit to extend: `zext`, not `sext`.
+    let wide : u64 = c as u64;
+    if (wide != 4000000000) { return 6; }
+
+    // The reinterpretation the cast exists to name: same bits, other reading.
+    let asSigned : i32 = c as i32;
+    if (asSigned != -294967296) { return 7; }
+
+    // `uitofp`. `sitofp` would produce -1.0 and this would hold by accident,
+    // so the comparison is against the value only the unsigned reading gives.
+    if (d as f64 < 1.0e19) { return 8; }
+
+    Console::println(a);
+    Console::println(b);
+    Console::println(c);
+    Console::println(d);
+    return 42;
+}
