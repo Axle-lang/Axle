@@ -105,22 +105,23 @@ impl<'hir> TypeIndices<'hir> {
                 | HirFunctionKind::StaticMethod { .. } => {}
             }
         }
+        // The by-kind pass above misses a ctor / dtor registered as a plain
+        // `Free` function, so each class's name is resolved as a fallback.
+        // Through the shared name index, not a scan per class: the same
+        // fallback written as `functions.iter().find(…)` inside this loop is
+        // O(T·F), and it is the one place in the build that would grow
+        // quadratically with the program.
+        let by_name = program.fn_id_by_name();
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
                 if !indices.constructors.contains_key(class_id) {
-                    let qualified_ctor = ctor_of(name);
-                    if let Some(ctor_fn) =
-                        program.functions.iter().find(|f| f.name == qualified_ctor)
-                    {
-                        indices.constructors.insert(*class_id, ctor_fn.id);
+                    if let Some(fid) = by_name.get(ctor_of(name).as_str()) {
+                        indices.constructors.insert(*class_id, *fid);
                     }
                 }
                 if !indices.destructors.contains_key(class_id) {
-                    let qualified_dtor = dtor_of(name);
-                    if let Some(dtor_fn) =
-                        program.functions.iter().find(|f| f.name == qualified_dtor)
-                    {
-                        indices.destructors.insert(*class_id, dtor_fn.id);
+                    if let Some(fid) = by_name.get(dtor_of(name).as_str()) {
+                        indices.destructors.insert(*class_id, *fid);
                     }
                 }
             }

@@ -45,11 +45,9 @@
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
 use crate::hir_analyses::trait_dispatch_rows::build_table;
-use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -62,28 +60,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // needed here — avoid the full `TypeIndices::compute` (codegen
     // recomputes it later anyway and we don't need `class_defs` /
     // `class_bases` / `class_by_name`).
-    // Index `name → FunctionId` in one pass over `functions` so the
-    // ctor resolution below is O(1) per class instead of re-scanning
-    // every function for each class — keeping the whole build at
-    // O(F + T) as the module docstring claims.
-    let fn_by_name: HashMap<&str, FunctionId> = program
-        .functions
-        .iter()
-        .map(|f| (f.name.as_str(), f.id))
-        .collect();
-    let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = program
-        .types
-        .iter()
-        .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => fn_by_name
-                .get(ctor_of(name).as_str())
-                .map(|ctor_fid| (*class_id, *ctor_fid)),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        })
-        .collect();
+    let ctor_lookup = program.ctor_fid_by_class();
 
     // Resolve every `(class, method)` pair to its `FunctionId`,
     // mirroring codegen's `resolve_method_with_id`: a class' method
@@ -347,9 +324,10 @@ impl<'a> HirVisit for BodyScanner<'a> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::naming::ctor_of;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
