@@ -127,6 +127,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
 | `§22.1` | Un local `T[]` perd son type tableau ; `.length` accepte alors un pointeur d'objet | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
+| `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 

@@ -15,12 +15,14 @@ build:linux-x64:
   rules:
     - !reference [.rules-tag, rules]
   cache:
-    # Stable key — one reused volume, not one per Cargo.lock (which minted
-    # a fresh multi-GB volume every release, never evicted). cargo
-    # reconciles the restored `target/` against the current Cargo.lock.
-    # Dependency sources only — `target/` is not cached (it grows unbounded
-    # under a static key; the sccache below is the bounded compile cache).
-    - key: linux-x64
+    # The canonical `cargo-workspace` key, not a job-local one. The paths are
+    # identical to `.cargo-cache` in `.gitlab-ci.yml`, so a separate key was
+    # simply a second full copy of the cargo registry sitting on the runner —
+    # and it arrived warm only on the second tag pipeline, where sharing the
+    # key means it arrives warm from the test stage that just ran.
+    # Dependency sources only; `target/` is not cached (it grows unbounded
+    # under a static key — the sccache below is the bounded compile cache).
+    - key: cargo-workspace
       paths:
         - .cargo/registry/index
         - .cargo/registry/cache
@@ -71,11 +73,22 @@ build:windows-x64-cross:
   stage: build
   rules:
     - !reference [.rules-tag, rules]
-  # No cache on this job. cargo:rerun-if-changed=/opt/llvm-windows
-  # watches the directory mtime, not recursive contents, so a shim
-  # rebuild inside the image isn't seen by a restored cache and
-  # llvm-sys's build script gets reused with stale output. Building
-  # from scratch every time is ~5-10 min slower but reliable.
+  # No CARGO cache on this job, and the reason is specific:
+  # `cargo:rerun-if-changed=/opt/llvm-windows` watches the directory mtime,
+  # not recursive contents, so a shim rebuild inside the image isn't seen by a
+  # restored `target/` and llvm-sys's build script gets reused with stale
+  # output.
+  #
+  # That argument does not reach sccache, which is content-addressed: its key
+  # is a hash of the source text and the compiler flags, never a timestamp. A
+  # stale entry cannot be served for changed input — the worst case is a miss.
+  # So this job takes the shared object cache while still building its
+  # dependency graph from scratch, which is what the paragraph above asks for.
+  cache:
+    - key: sccache-v1
+      paths:
+        - .sccache/
+      policy: pull-push
   variables:
     LLVM_SYS_211_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
