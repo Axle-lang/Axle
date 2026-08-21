@@ -10,10 +10,19 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.8.10] - 2026-08-21
 
-Four things that misbehaved quietly, and two the surface promised without
-delivering.
+`defer` kept its promise on one exit path per function, and a value type was
+turned away from three of the places a type is normally allowed to appear.
+
+The first is a correctness fix worth re-reading your own code against, because
+the path it skipped is the one most sources take. The second runs through
+everything under **Added** and through the last of the fixes: a `struct` or an
+`enum` is a *value* — copied into whatever slot it lands in, owning nothing
+unless one of its fields does — and three separate rules were treating it as if
+it were a reference. Storing one demanded `own`, carrying one in an `enum`
+payload was refused, and making one nullable produced a program that passed
+`axle check` and then failed to build.
 
 ### Fixed
 - **`defer` now runs on every exit path.** A function with a `defer` and more
@@ -81,10 +90,15 @@ delivering.
   }
   ```
 
-  Previously this passed `axle check` and then failed LLVM verification at
-  `axle build`. A value type that owns a resource is refused with a message
-  naming the reason: its release would have to be gated on the present flag,
-  and no teardown emits that shape yet.
+  Comparison follows: `colour == Colour::Green` reads the payload through the
+  same tag unwrap the bare comparison uses, and `== null` still asks the
+  present flag, so an absent value is unequal to every concrete one.
+
+  Previously the type passed `axle check` and then failed LLVM verification at
+  `axle build`. A value type that *owns* a resource is refused instead, with a
+  message naming the reason: its release would have to be gated on the present
+  flag, and no teardown emits that shape yet — so the answer is a diagnostic,
+  not a leak.
 
 ## [0.8.9] - 2026-08-21
 
