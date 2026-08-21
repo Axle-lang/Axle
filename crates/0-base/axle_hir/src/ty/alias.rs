@@ -169,8 +169,16 @@ impl HirType {
             | HirType::String
             | HirType::Ptr(_)
             | HirType::Function(_) => Some(AliasClass::Ptr),
+            // A nullable is one slot exactly when its payload is a pointer,
+            // so ask the payload rather than testing for a scalar: the
+            // tagged `{ i1, T }` form covers every non-pointer inner —
+            // the value primitives and, since a `struct` has no null to
+            // reserve either, the value types. Asking `is this a scalar`
+            // answered `Ptr` for a `Nullable<struct>`, describing an
+            // inline aggregate as a pointer field.
             HirType::Nullable(inner) => {
-                (!inner.is_tagged_nullable_inner()).then_some(AliasClass::Ptr)
+                matches!(inner.single_slot_alias_class(), Some(AliasClass::Ptr))
+                    .then_some(AliasClass::Ptr)
             }
             HirType::Array { size, .. } => match size {
                 super::ArraySize::Dynamic => Some(AliasClass::Ptr),

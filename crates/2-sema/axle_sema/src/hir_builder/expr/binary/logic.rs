@@ -20,11 +20,11 @@ pub(crate) fn check(
     // (`Unit` / `Error`) is treated as "already diagnosed" so a single
     // upstream fault doesn't spawn a parasitic `logic_non_bool` on
     // `<error>` — same discipline as `arith` / `bit`.
-    if !is_bool_or_deferred(&lhs.ty) {
+    if !(lhs.ty.is_bool() || lhs.ty.is_deferred()) {
         let found = ctx.pretty_type(&lhs.ty);
         ctx.err(SemanticError::logic_non_bool("left", &found, lhs.span));
     }
-    if !is_bool_or_deferred(&rhs.ty) {
+    if !(rhs.ty.is_bool() || rhs.ty.is_deferred()) {
         let found = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::logic_non_bool("right", &found, rhs.span));
     }
@@ -37,13 +37,6 @@ pub(crate) fn check(
             rhs: Box::new(rhs),
         }),
     )
-}
-
-/// Accept `Bool` and the already-diagnosed placeholders (`Unit` /
-/// `Error`) so a failed subtree doesn't trigger a second, parasitic
-/// `logic_non_bool` diagnostic.
-fn is_bool_or_deferred(ty: &HirType) -> bool {
-    matches!(ty, HirType::Bool | HirType::Unit | HirType::Error)
 }
 
 #[cfg(test)]

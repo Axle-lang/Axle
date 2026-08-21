@@ -70,7 +70,7 @@
 //! Entry: the built HIR after drop-insertion / async lowering. Exit:
 //! every `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
-use super::param_abi_attrs::{param_lowers_to_pointer, pointer_class_ids};
+use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
 use crate::hir_shared::param_capture::{captured_params, place_root};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -80,8 +80,7 @@ use std::collections::HashSet;
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
-    let handle_ids = program.stdlib_handle_classes.clone();
-    let class_ptr_ids = pointer_class_ids(program, &handle_ids);
+    let abi_ids = AbiTypeIds::of(program);
     for f in program.functions.iter_mut() {
         // A foreign body (native FFI) could write through or capture any
         // argument; an async body is a coroutine machine after lowering.
@@ -101,7 +100,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         walk.visit_block(&f.body);
         for p in f.params.iter_mut() {
-            let is_ptr = param_lowers_to_pointer(&p.ty, &class_ptr_ids, &handle_ids);
+            let is_ptr = param_lowers_to_pointer(&p.ty, &abi_ids);
             let captured = captured_set.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);

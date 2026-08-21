@@ -85,6 +85,24 @@ fn check_function(
 ) {
     let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
     for l in &f.locals {
+        // A binding the compiler wrote is not a binding the user can
+        // close. `expr catch e { … }` in value position desugars to
+        // `{ let __catch_tmp : T; try { __catch_tmp = … } catch { … };
+        // __catch_tmp }`, and the temp is neither closed nor returned —
+        // it hands its value to the `let` the user *did* write, which is
+        // tracked here and carries the obligation. Tracking the temp as
+        // well reported the same resource twice, the second time under a
+        // name that exists nowhere in the source and in a diagnostic
+        // whose "call `__catch_tmp.close()`" hint cannot be followed.
+        //
+        // The cost is named: a fallible resource whose value is
+        // *discarded* (`open() catch e { … };` as a statement) is no
+        // longer reported, because the only binding holding it is the
+        // temp. That is this check's standing trade — it under-reports
+        // rather than name something the author cannot act on.
+        if axle_hir::naming::is_internal(&l.name) {
+            continue;
+        }
         if let Some(class) = l.ty.peel_class_id() {
             if program.class_implements(class, closeable_id) {
                 tracked.insert(

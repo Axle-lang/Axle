@@ -142,7 +142,7 @@ impl Walker<'_> {
                 let read = collect_locals(r);
                 self.scopes.last().is_some_and(|s| {
                     s.iter().any(|id| read.contains(id))
-                        || (!s.is_empty() && !read.is_empty() && super::is_returnable_pod(&r.ty))
+                        || (!s.is_empty() && !read.is_empty() && r.ty.is_value_primitive())
                 })
             });
 
@@ -202,7 +202,7 @@ impl Walker<'_> {
             return;
         };
         let ty = result.ty.clone();
-        let skip = if super::is_returnable_pod(&ty) {
+        let skip = if ty.is_value_primitive() {
             HashSet::new()
         } else {
             collect_exit_escaping_locals(&result, self.facts)

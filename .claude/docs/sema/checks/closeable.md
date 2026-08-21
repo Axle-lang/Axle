@@ -20,9 +20,31 @@ The walker scans every `let` whose static type implements `Closeable`
 (`class_implements` against the trait's own `TypeId`, so both routes to the
 contract are covered — a class synthesised from stdlib metadata and one declared
 in user code) and clears the binding when it sees either a visible
-`local.close()` call OR a `return local` (ownership transfer to the caller).
-Parameters are never tracked — the caller passed the handle in and stays
-responsible for closing it (the borrowed-handle convention).
+`local.close()` call OR a `return local` (ownership transfer to the caller —
+including the implicit tail `f.body.result`). Parameters are never tracked — the
+caller passed the handle in and stays responsible for closing it (the
+borrowed-handle convention).
+
+## Only bindings the author wrote
+
+A local whose name is internal (`naming::is_internal` — the reserved `__`
+prefix) is skipped. The shape that forces it is `expr catch e { … }` in value
+position, which desugars to
+
+```text
+{ let __catch_tmp : T; try { __catch_tmp = <body> } catch { __catch_tmp = … }; __catch_tmp }
+```
+
+The temp is neither closed nor returned: it hands its value to the `let` the
+user *did* write, which is tracked and carries the obligation. Tracking it as
+well reported the same resource a second time, under a name that appears
+nowhere in the source, with a hint — "call `__catch_tmp.close()`" — that cannot
+be followed. A diagnostic naming a binding the author cannot write is worse
+than no diagnostic: it sends them looking for something that does not exist.
+
+The price is stated rather than hidden: a fallible resource whose value is
+**discarded** (`open() catch e { … };` as a statement) is no longer reported,
+because the only binding holding it is the temp.
 
 ## `Closeable` and `close` are reserved names
 

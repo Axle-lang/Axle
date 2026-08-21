@@ -29,6 +29,12 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// by value. Records (`HirTypeDef::Struct`) are absent from this
     /// set and keep their by-value ABI.
     class_value_type_ids: HashSet<u32>,
+    /// `User` ids a `T | null` must carry as the tagged
+    /// `{ present, value }` pair — the value types, minus the handle
+    /// classes. Seeded from `HirProgram::tagged_nullable_user_ids`: the
+    /// rule is `axle_hir::nullable::is_tagged`, and what lives here is
+    /// only its answer, since `map` runs with no program in reach.
+    tagged_nullable_user_ids: HashSet<u32>,
     /// TypeIds whose `HirTypeDef` is a `Trait`. A trait is a
     /// reference type with no layout of its own: a value typed as the
     /// trait is a plain pointer to the concrete object (RTTI-backed
@@ -45,6 +51,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
             class_value_type_ids: HashSet::new(),
+            tagged_nullable_user_ids: HashSet::new(),
             trait_type_ids: HashSet::new(),
         }
     }
@@ -98,6 +105,21 @@ impl<'ctx> HirTypeMapper<'ctx> {
         ids: &HashSet<axle_hir::TypeId>,
     ) {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
+    }
+
+    /// Seed the tagged-nullable answer set. Called from
+    /// `ProgramCodegen::new`, beside the other id sets, before any type
+    /// lowering runs.
+    pub(in crate::hir_codegen) fn set_tagged_nullable_user_ids(&mut self, ids: HashSet<u32>) {
+        self.tagged_nullable_user_ids = ids;
+    }
+
+    /// `true` when `T | null` over `inner` takes the tagged
+    /// `{ i1 present, T value }` form. Defers to
+    /// [`axle_hir::nullable::is_tagged`] — the rule is stated once, in the
+    /// crate that owns the type.
+    pub(in crate::hir_codegen) fn nullable_is_tagged(&self, inner: &HirType) -> bool {
+        axle_hir::nullable::is_tagged(inner, &self.tagged_nullable_user_ids)
     }
 
     /// Opaque LLVM pointer in the default address space — mirrors
@@ -214,14 +236,19 @@ impl<'ctx> HirTypeMapper<'ctx> {
             ArenaRef(inner, _) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
                 self.context.i64_type().as_basic_type_enum()
             }
-            // `T | null` over a non-pointer scalar primitive carries no
-            // spare null sentinel in the value space (`0` is a valid
-            // `i32`), so it lowers to a tagged `{ i1 present, T value }`
-            // struct rather than a pointer. Pointer-shaped inners fall
-            // through to the opaque-pointer arm below, where the null
-            // pointer is the sentinel. The present-flag / payload split
-            // is materialised at flow boundaries by `nullable::*`.
-            Nullable(inner) if inner.is_tagged_nullable_inner() => {
+            // `T | null` over a **non-pointer** inner carries no spare
+            // null sentinel in its value space (`0` is a valid `i32`, and
+            // a `struct` is laid out inline with nothing to reserve), so
+            // it lowers to a tagged `{ i1 present, T value }` struct
+            // rather than a pointer. That covers the value primitives and
+            // the value types — a `struct` or an `enum`. Pointer-shaped
+            // inners (a class, an exception, a trait, `string`, the heap
+            // wrappers) fall through to the opaque-pointer arm below,
+            // where the null pointer is the sentinel; a stdlib handle
+            // class was already taken by the `i64` arm above. The
+            // present-flag / payload split is materialised at flow
+            // boundaries by `nullable::*`.
+            Nullable(inner) if self.nullable_is_tagged(inner) => {
                 let payload = self.map(inner)?;
                 self.context
                     .struct_type(&[self.context.bool_type().into(), payload], false)

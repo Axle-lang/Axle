@@ -30,11 +30,11 @@ pub(crate) fn check(
     // "already diagnosed" so a single upstream fault doesn't spawn a
     // parasitic `range_bound_not_numeric` — same discipline as
     // `arith` / `bit` / `logic`.
-    if !is_numeric_or_deferred(&lo.ty) {
+    if !(lo.ty.is_numeric() || lo.ty.is_deferred()) {
         let found = ctx.pretty_type(&lo.ty);
         ctx.err(SemanticError::range_bound_not_numeric_lo(&found, lo.span));
     }
-    if !is_numeric_or_deferred(&hi.ty) {
+    if !(hi.ty.is_numeric() || hi.ty.is_deferred()) {
         let found = ctx.pretty_type(&hi.ty);
         ctx.err(SemanticError::range_bound_not_numeric_hi(&found, hi.span));
     }
@@ -59,13 +59,6 @@ pub(crate) fn check(
             signedness: axle_hir::RangeSignedness::default(),
         }),
     )
-}
-
-/// Accept numeric bounds and the already-diagnosed placeholders
-/// (`Unit` / `Error`) so a failed subtree doesn't trigger a second,
-/// parasitic `range_bound_not_numeric` diagnostic.
-fn is_numeric_or_deferred(ty: &HirType) -> bool {
-    ty.is_numeric() || matches!(ty, HirType::Unit | HirType::Error)
 }
 
 /// Retype a bare integer-literal bound to the *other* bound's integer type

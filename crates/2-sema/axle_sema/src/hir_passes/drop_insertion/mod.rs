@@ -115,7 +115,7 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator,
     TypeId, TypeIndices,
 };
@@ -238,21 +238,6 @@ pub(super) fn closure_env_drop(c: &axle_hir::HirClosure) -> ClosureEnvDrop {
         field_tys,
         owned_fields,
     }
-}
-
-/// `true` for heap-allocated array types — `T[]` with
-/// `ArraySize::Dynamic`. Static-size arrays (`i32[5]`, …) come
-/// from inline literals laid out on the stack ; calling `free`
-/// on them would mistake a stack pointer for a libc heap slot
-/// and crash.
-fn is_heap_array(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            ..
-        }
-    )
 }
 
 /// `true` for a single heap object that scope-exit cleanup must
@@ -552,30 +537,6 @@ fn rewrite_function(
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
     walker.minter.commit_to(f);
-}
-
-/// `true` for a return-value type that is a self-contained scalar copy:
-/// it carries no heap storage, so materialising it into a temp and then
-/// freeing every owning binding in scope cannot leave the temp aliasing
-/// freed memory. Anything else (`String`, arrays, pointers, shared /
-/// owned heap, composites, user classes) may alias an owned binding, so
-/// the conservative read-skip path is kept for it.
-fn is_returnable_pod(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
 }
 
 pub(super) struct Walker<'a> {

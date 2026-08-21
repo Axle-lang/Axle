@@ -17,47 +17,13 @@ use axle_hir::{HirType, TypeId};
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
 ///
-/// The single exhaustive (`no _` arm) `TypeParam`-detection predicate,
-/// shared by generic-class instantiation here and by the `match type`
-/// folder (`expr::ctrl::match_type`), which asks the same question to
-/// decide whether a type-switch scrutinee is abstract.
+/// `true` when a type parameter appears anywhere in `ty`.
+///
+/// Kept as a free function because it is imported by name across the
+/// instantiation modules; the walk itself is
+/// [`HirType::contains_type_param`], so there is one answer.
 pub(crate) fn contains_type_param(ty: &HirType) -> bool {
-    match ty {
-        HirType::TypeParam(_) => true,
-        HirType::HeapOwned(i)
-        | HirType::HeapShared(i)
-        | HirType::HeapWeak(i)
-        | HirType::Borrow(i)
-        | HirType::Nullable(i)
-        | HirType::Range(i)
-        | HirType::Task(i)
-        | HirType::Future(i)
-        | HirType::Vec { elem: i, .. } => contains_type_param(i),
-        HirType::ArenaRef(i, _) => contains_type_param(i),
-        HirType::Array { elem, .. } => contains_type_param(elem),
-        HirType::Tuple(parts) => parts.iter().any(contains_type_param),
-        HirType::Function(sig) => {
-            sig.params.iter().any(contains_type_param) || contains_type_param(&sig.return_type)
-        }
-        HirType::Ptr(Some(i)) => contains_type_param(i),
-        HirType::Ptr(None) => false,
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::User(_)
-        | HirType::Error => false,
-    }
+    ty.contains_type_param()
 }
 
 /// Walk a `HirType` rewriting every `User(id)` reference through `f`.

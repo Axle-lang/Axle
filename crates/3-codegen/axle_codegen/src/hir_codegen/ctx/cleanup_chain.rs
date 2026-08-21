@@ -8,6 +8,7 @@
 use super::cleanup;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::runtime_call::RuntimeReturn;
 
@@ -113,43 +114,59 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.emit_owned_ffi_string_frees_above_depth(0)
     }
 
-    /// Emit any deferred statements registered in the current function
-    /// frame in LIFO order, without popping the frame itself (`return`
-    /// may be the first of several terminators in a body). Returns
-    /// early on the first error so partial emission stays consistent.
+    /// Emit every deferred statement registered in the current function
+    /// frame, in LIFO order, at one function-exit site.
+    ///
+    /// **The frame survives the emission**, because a body has one frame
+    /// and as many exits as it has `return`s, `throw`s and a
+    /// fall-through, and `defer` means *every* exit runs it. Draining
+    /// here would let the first exit emitted claim the frame and leave
+    /// every later one with nothing — the release silently skipped on
+    /// the path the source most often takes, since a guard clause is
+    /// usually written before the main return.
+    ///
+    /// It is held aside rather than iterated in place for two reasons at
+    /// once. A deferred body may re-enter this function — `defer
+    /// return;` lowers through `lower_return` → `emit_function_exit` →
+    /// here — and an empty frame is what stops that recursion. And
+    /// lowering needs `&mut self`, which a live borrow of the frame
+    /// would forbid. Anything a deferred body registers on the way
+    /// through is kept and stacked on top, so it fires first at the next
+    /// exit, as LIFO says it should.
+    ///
+    /// This is the same non-draining contract as
+    /// [`Self::emit_pending_cleanups`] and
+    /// [`Self::emit_owned_ffi_string_frees`]: every exit path reads the
+    /// stack, and the frame itself is popped by `functions::emit_body`
+    /// when the function is done.
     pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
-        loop {
+        let Some(mut frame) = self.state.scopes.defer_stack.last_mut().map(std::mem::take) else {
+            return Ok(());
+        };
+        let mut result = Ok(());
+        for stmt in frame.iter().rev() {
             // A deferred body that terminates the block (`defer return;`,
             // `defer { …; return; }`, `defer break;` inside a loop)
             // supersedes the source-earlier defers: nothing more may be
             // emitted into a sealed block. Symmetric with the
             // terminate-guard in `emit_finallies_above_depth` and the
             // documented "an abrupt finally supersedes the in-flight
-            // transfer" semantics. Without it the next iteration would
-            // emit instructions after a terminator → malformed IR.
+            // transfer" semantics. Without it the next step would emit
+            // instructions after a terminator → malformed IR.
             if self.current_block_is_terminated() {
-                return Ok(());
+                break;
             }
-            let Some(stmt) = self
-                .state
-                .scopes
-                .defer_stack
-                .last_mut()
-                .and_then(|frame| frame.pop())
-            else {
-                return Ok(());
-            };
-            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower(self, &stmt) {
-                // Restore the popped statement on the failure path so
-                // the defer stack stays coherent — a later retry can
-                // resume from the same point instead of silently
-                // dropping the deferred body.
-                if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
-                    frame.push(stmt);
-                }
-                return Err(e);
+            if let Err(e) = dispatch_stmt::lower(self, stmt) {
+                result = Err(e);
+                break;
             }
         }
+        if let Some(slot) = self.state.scopes.defer_stack.last_mut() {
+            let registered_during_flush = std::mem::take(slot);
+            frame.extend(registered_during_flush);
+            *slot = frame;
+        }
+        result
     }
 
     /// Total number of deferred statements pending across every
@@ -163,6 +180,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Pop and emit every deferred statement registered strictly
     /// above `floor`. Restores popped statements on error so the
     /// stack stays coherent.
+    ///
+    /// This one **does** drain, and the asymmetry with
+    /// [`Self::flush_pending_defers`] is the point: `break` / `continue`
+    /// leave the loop body for good, so the statements registered inside
+    /// it run here — and must not run a second time at the function exit
+    /// that follows. The exit flush answers "every exit runs every
+    /// pending defer"; this one answers "this scope is over, its defers
+    /// are spent".
     pub(in crate::hir_codegen) fn flush_pending_defers_above_depth(
         &mut self,
         floor: usize,
@@ -187,7 +212,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             else {
                 return Ok(());
             };
-            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower(self, &stmt) {
+            if let Err(e) = dispatch_stmt::lower(self, &stmt) {
                 if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
                     frame.push(stmt);
                 }
@@ -293,7 +318,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             if self.current_block_is_terminated() {
                 break;
             }
-            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower_block(self, body) {
+            if let Err(e) = dispatch_stmt::lower_block(self, body) {
                 result = Err(e);
                 break;
             }

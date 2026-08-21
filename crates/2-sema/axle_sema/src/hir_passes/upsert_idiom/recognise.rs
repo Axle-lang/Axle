@@ -71,7 +71,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
     // for an owning value it would be one binding consumed on two exclusive
     // paths, which is a question about ownership this pass has no reason to
     // open. Restricted to scalars, and the counting idiom it targets is one.
-    if !is_scalar(&decl.ty) {
+    if !decl.ty.is_value_primitive() {
         return None;
     }
 
@@ -166,25 +166,6 @@ fn method_of(target: &HirCallTarget) -> Option<(TypeId, MethodId)> {
 /// Whether `expr` is exactly a read of `local`.
 fn names_local(expr: &HirExpr, local: LocalId) -> bool {
     matches!(expr.kind, HirExprKind::Local(id) if id == local)
-}
-
-/// Whether a value of this type is a plain copy — no owner, nothing to release.
-fn is_scalar(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
 }
 
 /// Whether re-ordering `expr` past a probe can be noticed: a literal or a bare

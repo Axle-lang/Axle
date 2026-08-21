@@ -154,6 +154,34 @@ detail; the changelog carries what a user needs to know.
 
 ---
 
+## The ledger is a TODO list — fixing something REMOVES an entry
+
+`.claude/roadmap/` is **open work**, not history. The two are opposite
+directions and the mistake is always the same one:
+
+| You did this | Then |
+|---|---|
+| Fixed something the ledger lists | **Delete the entry.** Not "mark it done", not "add a *Corrigé* paragraph" — delete it. |
+| Fixed something the ledger never listed | **Touch nothing.** There is no entry to remove, and adding one describes work that no longer needs doing. |
+| Found something you are not fixing now | Add an entry. That is the only thing that grows the ledger. |
+
+What a fix produces goes elsewhere: the **CHANGELOG** carries what a *user*
+needs to know (above), the **commit message** carries the mechanism and the
+guard, and the **area doc** under `.claude/docs/` carries the design as it now
+stands (CONV-035). None of those is the ledger.
+
+A resolved fact left in the ledger costs the next reader the whole file: if
+"done" and "to do" sit side by side, the only way to know what remains is to
+read everything — which is the failure the seven-file split exists to prevent.
+`.claude/roadmap/README.md` states the same rule for specs; this is the
+general case, stated where an agent reads it rather than one level down.
+
+The `§N.M` ids are **stable and global**: before writing one, check
+`.claude/roadmap/README.md`'s table. Reusing a live id silently merges two
+unrelated subjects under one number.
+
+---
+
 ## The doctrine: a green check is a claim, not a fact
 
 Each rule below was paid for by a real bug that a green gate, a green test, or a

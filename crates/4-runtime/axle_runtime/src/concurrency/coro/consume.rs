@@ -244,11 +244,17 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         _ => table.remove(&handle),
     });
     // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
-    // releases its resources through its own `Drop`, a detached offload runs
-    // on with nobody to consume it — all handled by `removed` going out of
-    // scope. A `Done` result is the one payload with no `Drop`: `await`
-    // would have consumed it, but `cancel` discards it instead, so its
-    // `ResultDrop` releases it here or it leaks.
+    // releases its resources through its own `Drop` — both handled by `removed`
+    // going out of scope. A `Done` result is a payload with no `Drop` of its
+    // own: `await` would have consumed it, but `cancel` discards it instead, so
+    // its `ResultDrop` releases it here or it leaks.
+    //
+    // **Every variant is named**, with no wildcard, and that is the point. This
+    // match is where a cancelled future's payload is either released or lost,
+    // so a variant nobody wrote an arm for is a leak nobody wrote — which is
+    // exactly how `Offload` arrived: it carries the same widened `i64` as
+    // `Done`, and fell into a `_ => {}` that read as "nothing to do here".
+    // Naming them makes the compiler ask the question of the next one.
     match removed {
         Some(TaskEntry::Coro(c)) => crate::thread::teardown_coro_frame(
             c.frame,
@@ -284,7 +290,22 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
             // `Drop` then releases the op's resources.
             crate::io_poller::disarm(io.interest().socket);
         }
-        _ => {}
+        // The job runs on with nobody to consume it, and its outcome is
+        // released by `OffloadSlot`'s `Drop` — by whichever side holds the last
+        // `Arc`, which is the worker as often as it is this one. See that impl
+        // for why the release cannot live in this arm.
+        Some(TaskEntry::Offload(_)) => {}
+        // Nothing was removed: a coroutine mid-resume owns its frame for that
+        // resume, and a thread is not cancellable. Both were left in the table
+        // by the selection above.
+        None => {}
+        // Nothing but an `Instant`: the entry *is* the timer, so removing it
+        // from the table above is the whole cancellation.
+        Some(TaskEntry::Timer { .. }) => {}
+        // Unreachable by the selection above, which leaves a thread in place —
+        // named rather than folded into a wildcard so that if a thread ever
+        // does become cancellable, this is a site the change has to visit.
+        Some(TaskEntry::Thread(_)) => {}
     }
 }
 
@@ -363,6 +384,70 @@ mod tests {
         }
         // SAFETY: read-only poll of this thread's exception slot.
         assert!(!unsafe { crate::exception::axle_has_exception() });
+    }
+
+    /// Cancelling an offload releases the owned pointer its outcome carries.
+    ///
+    /// This is the `.timeout(ms)` path: the expiry edge calls
+    /// `axle_future_cancel` instead of awaiting, so nothing takes the outcome
+    /// and nothing transfers ownership to the program. `dnsResolveAsync` and
+    /// the async HTTP fetches all resolve to an owned `AxleString`, so without
+    /// a release here every timed-out lookup leaks its buffer.
+    ///
+    /// A real `libc::malloc` block with a destructor that counts, rather than a
+    /// string: `ResultDrop::Owned` calls the destructor and then frees, which
+    /// makes the release *observable* — a leak is `0`, a double free is `2`.
+    /// Both are assertions, and without `OffloadSlot::drop` this reads `0`.
+    ///
+    /// The wait is what makes it hold for both orderings of the race. The last
+    /// `Arc` is dropped by whichever side finishes second — the cancel when the
+    /// worker already published, the worker when it publishes into a slot only
+    /// it still holds — so the count is polled to a deadline rather than read
+    /// once. A leak still fails: the count never moves.
+    #[test]
+    fn test_cancelling_an_offload_releases_its_owned_result() {
+        use crate::coro::types::ResultDrop;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static RELEASED: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn count_release(_ptr: *mut u8) {
+            RELEASED.fetch_add(1, Ordering::SeqCst);
+        }
+
+        // SAFETY: a plain 8-byte allocation, handed to the outcome as its
+        // widened result. `ResultDrop::Owned` frees it with `libc::free`, which
+        // is the allocator it came from.
+        let block = unsafe { libc::malloc(8) } as i64;
+        assert_ne!(block, 0, "the test needs a real allocation to observe");
+
+        let handle = register_offload(move || OffloadOutcome {
+            result: block,
+            error: None,
+            result_drop: ResultDrop::Owned(Some(count_release)),
+        });
+
+        // Let the worker publish, so the outcome exists to be discarded. A
+        // cancel before publication is the other ordering, covered by the same
+        // `Drop` and by the deadline below.
+        while !with_tasks(
+            |t| matches!(t.get(&handle), Some(TaskEntry::Offload(s)) if s.is_finished()),
+        ) {
+            std::thread::yield_now();
+        }
+
+        // SAFETY: `handle` names an offload, never a coroutine being resumed.
+        unsafe { axle_future_cancel(handle) };
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while RELEASED.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            RELEASED.load(Ordering::SeqCst),
+            1,
+            "a cancelled offload's owned result must be released exactly once: \
+             0 is the leak this test exists for, 2 is a double free"
+        );
     }
 
     #[test]

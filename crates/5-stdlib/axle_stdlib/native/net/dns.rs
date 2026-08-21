@@ -40,10 +40,16 @@ fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException)
         use std::net::ToSocketAddrs;
         match format!("{}:0", host).to_socket_addrs() {
             Ok(mut addrs) => match addrs.next() {
-                Some(a) => {
-                    OffloadOutcome::ok(AxleString::from_rust(a.ip().to_string()).into_raw_i64())
+                // `ok_string`, not `ok`: the buffer is owned, and a
+                // `.timeout(ms)` that expires cancels this future rather than
+                // awaiting it — nothing transfers then, so the outcome carries
+                // how to free what it holds.
+                Some(a) => OffloadOutcome::ok_string(
+                    AxleString::from_rust(a.ip().to_string()).into_raw_i64(),
+                ),
+                None => {
+                    OffloadOutcome::ok_string(AxleString::from_rust(String::new()).into_raw_i64())
                 }
-                None => OffloadOutcome::ok(AxleString::from_rust(String::new()).into_raw_i64()),
             },
             Err(e) => OffloadOutcome::err(
                 axle_common::lang::exception_name::IO_EXCEPTION,

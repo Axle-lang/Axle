@@ -15,8 +15,13 @@ use axle_stdlib_macros::axle_native;
 
 /// Wrap a `String` result as an `i64` offload outcome (the string pointer
 /// rides the future payload; ownership transfers to the awaiting thread).
+///
+/// `ok_string`, not `ok`: the buffer is owned, and an `await` is only one of
+/// the two ways this future ends. A `.timeout(ms)` that expires cancels it
+/// instead, and then nothing transfers — the outcome has to say how to free
+/// what it is carrying.
 fn string_outcome(s: String) -> OffloadOutcome {
-    OffloadOutcome::ok(AxleString::from_rust(s).into_raw_i64())
+    OffloadOutcome::ok_string(AxleString::from_rust(s).into_raw_i64())
 }
 
 /// `HttpClient.getAsync(url) : Future<string>` — full GET round-trip on a

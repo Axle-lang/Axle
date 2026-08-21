@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0001
+// `T | null` over a value type stops where ownership starts.
+//
+// The tagged `{ i1 present, T value }` representation carries no
+// teardown. For a payload that owns nothing that is the whole story, and
+// `Entry | null` works (`compile_pass/types/nullable_struct_return.axle`).
+// `Slot` is the other kind: releasing its `string` would have to be
+// *conditioned on the present flag*, and no drop path emits that shape,
+// so the buffer would simply never be freed.
+//
+// Refused with a message that names the property rather than the
+// spelling — it is the resource in the struct that has no representation,
+// not the `| null`.
+
+struct Slot {
+    pub name : string;
+    pub index : i32;
+}
+
+fn lookup(i : i32) : Slot | null {
+    if (i < 0) {
+        return null;
+    }
+    return Slot { name: "slot", index: i };
+}
+
+fn main() : i32 {
+    let s : Slot | null = lookup(1);
+    return 0;
+}

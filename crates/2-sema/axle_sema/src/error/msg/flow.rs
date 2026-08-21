@@ -141,12 +141,13 @@ impl SemanticError {
 
     def_error!(
         enum_payload_unsupported(enum_name: &str, variant: &str, ty: &str) = E0001,
-        "`{enum_name}::{variant}` carries a `{ty}` payload; a scalar, \
-         `string`, owning object, `Shared`/`Weak` reference, or dynamic array \
-         payload is supported",
-        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`), a `string`, an \
-                owning object, a `Shared<T>` / `Weak<T>`, or a dynamic `T[]`; a \
-                static `T[N]`, tuple, or vector payload is not."
+        "`{enum_name}::{variant}` carries a `{ty}` payload; a scalar, a \
+         payload-free `enum`, `string`, owning object, `Shared`/`Weak` \
+         reference, or dynamic array payload is supported",
+        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`), an `enum` whose \
+                variants carry no fields, a `string`, an owning object, a \
+                `Shared<T>` / `Weak<T>`, or a dynamic `T[]`; a static `T[N]`, \
+                tuple, vector, or payload-bearing `enum` is not."
     );
 
     def_error!(

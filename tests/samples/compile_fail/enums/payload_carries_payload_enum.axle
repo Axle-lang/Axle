@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0001
+// An `enum` payload may carry a payload-free enum, not a payload-bearing one.
+//
+// The admitted case is admitted because it costs the teardown nothing: a
+// tag-only enum is an integer at its backing width and owns nothing, so
+// the tag-keyed `DropEnumPayload` emits nothing for it. `Inner` here is
+// the other kind — releasing it would mean a second, nested tag dispatch
+// inside the outer one, and no lowering emits that.
+//
+// This is where the rule stops, and it is the half worth pinning: the
+// accepted case is a scalar in disguise, and only the definition of the
+// payload type says which of the two a given enum is.
+
+enum Inner {
+    Empty,
+    Boxed(string),
+}
+
+enum Outer {
+    Wrapped(Inner),
+}
+
+fn main() : i32 {
+    let o : Outer = Outer::Wrapped(Inner::Empty);
+    return 0;
+}

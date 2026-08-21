@@ -95,7 +95,10 @@ carry no raw `ptr` and need no `unsafe`. See "C interop" below and
 confined".
 
 ### Opt-in nullable
-- `T | null` (with flow-sensitive narrowing — see [`../sema/typing/nullable-narrowing.md`](../sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Works over any `T` — pointer-shaped inners (`string`, classes) lower to an opaque pointer (`null` = the null pointer); value primitives lower to a tagged `{ present, value }` so the value space keeps its full range.
+- `T | null` (with flow-sensitive narrowing — see [`../sema/typing/nullable-narrowing.md`](../sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Which representation a `T` gets follows one question — **is it pointer-shaped**:
+  - **pointer-shaped** (`string`, a class, an exception, a trait, the heap wrappers) → an opaque pointer, with the null pointer as the sentinel;
+  - **anything else** (the value primitives, and the value types — a `struct` or an `enum`) → a tagged `{ present, value }` pair, because an inline value has no bit pattern to spare, so the value space keeps its full range.
+- A value type that **owns a resource** — a `struct` holding a `string`, an object, a `Shared` / `Weak` handle or an array — is refused (**E0001**): the tagged form carries no teardown, and releasing the payload would have to be conditioned on the present flag. Make it a `class` when it must be nullable; a class reference is nullable through the null pointer.
 - **Comparison is direct.** `x == v` / `x != v` / `x < v` … on a `T | null` need no `??`: `null` is never equal to a concrete value (`null != v` is `true`) and satisfies no ordering (`null > v` is `false`). String `| null` compares by content, like bare `string`.
 - **`x ?? fallback`** yields `fallback` when `x` is `null`, else the unwrapped value.
 - **`x?.field` / `x?.method(args)`** short-circuit to `null` when `x` is `null`, else read the field / call the method; the result is `R | null`.

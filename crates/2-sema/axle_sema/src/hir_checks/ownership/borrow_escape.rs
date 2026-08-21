@@ -79,7 +79,11 @@ use axle_hir::{
 use std::collections::HashMap;
 
 /// Run the borrow-escape check on one user function.
-pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(crate) fn check_function(
+    program: &axle_hir::HirProgram,
+    f: &HirFunction,
+    errors: &mut Vec<SemanticError>,
+) {
     // Reference-typed `borrowed`/`mut` params (the receiver `self`
     // exempted). Empty → no borrow can escape, nothing to walk.
     let mut borrow_params: HashMap<u32, String> = HashMap::new();
@@ -89,7 +93,16 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
             p.ownership,
             OwnershipKind::Borrowed | OwnershipKind::Mutable
         );
-        if is_borrow && Some(p.id) != receiver && is_escapable_ref(&p.ty) {
+        if is_borrow
+            && Some(p.id) != receiver
+            // A value type that owns nothing is not a reference: it is
+            // copied into the slot it is stored in, so no borrow is left
+            // addressing the caller's. The exemption stops where
+            // ownership starts — a struct holding a `string` still needs
+            // `own`, because its copy duplicates the handle.
+            && is_escapable_ref(&p.ty)
+            && !program.is_inert_value_ty(&p.ty)
+        {
             borrow_params.insert(p.id.0, p.name.clone());
         }
     }
@@ -370,13 +383,35 @@ mod tests {
         errors.iter().any(|e| e.code == ErrorCode::E0513)
     }
 
+    /// A program in which `BOX_TY` is a **class** — a reference type, so
+    /// the gate applies to it. The value-type exemption is keyed on the
+    /// definition, so these hand-built functions need one to read.
+    fn program_with_box_class() -> axle_hir::HirProgram {
+        let mut program = axle_hir::HirProgram::default();
+        while program.types.len() <= BOX_TY.0 as usize {
+            program.push_type(axle_hir::HirTypeDef::Class {
+                name: format!("T{}", program.types.len()),
+                base: None,
+                traits: vec![],
+                fields: vec![],
+                methods: vec![],
+                type_params: vec![],
+                type_args: vec![],
+                template_id: None,
+                span: sp(),
+                facts: Default::default(),
+            });
+        }
+        program
+    }
+
     /// `fn f(b: Box) : Box { b }` — the borrow escapes through the implicit
     /// tail-expression return (Finding 1). Must surface E0513.
     #[test]
     fn test_return_borrow_tail_expr_emits_e0513() {
         let f = borrow_fn(vec![], Some(read_borrow_param()));
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             has_e0513(&errors),
             "tail-expression return of a borrow must emit E0513; got {errors:?}"
@@ -390,7 +425,7 @@ mod tests {
         let ret = HirStmt::new(HirStmtKind::Return(Some(read_borrow_param())), sp());
         let f = borrow_fn(vec![ret], None);
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             has_e0513(&errors),
             "explicit return of a borrow must emit E0513; got {errors:?}"
@@ -413,7 +448,7 @@ mod tests {
         );
         let f = borrow_fn(vec![], Some(ternary));
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             has_e0513(&errors),
             "borrow laundered through a ternary tail must emit E0513; got {errors:?}"
@@ -448,7 +483,7 @@ mod tests {
             ..Default::default()
         };
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             !has_e0513(&errors),
             "returning a value out of a primitive borrow must stay clean; got {errors:?}"
@@ -500,7 +535,7 @@ mod tests {
         };
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             has_e0513(&errors),
             "store of a borrow into an array element must emit E0513; got {errors:?}"
@@ -514,7 +549,7 @@ mod tests {
         let target = HirLValue::Deref(Box::new(placeholder_recv()));
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             has_e0513(&errors),
             "store of a borrow through a pointer must emit E0513; got {errors:?}"
@@ -529,7 +564,7 @@ mod tests {
         let target = HirLValue::Local(axle_hir::LocalId::new(7));
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();
-        check_function(&f, &mut errors);
+        check_function(&program_with_box_class(), &f, &mut errors);
         assert!(
             !has_e0513(&errors),
             "storing a borrow into a bare local stays in-frame; got {errors:?}"

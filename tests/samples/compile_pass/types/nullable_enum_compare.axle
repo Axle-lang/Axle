@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A `T | null` over an `enum` compares against a concrete variant.
+//
+// An enum value materialises in two shapes — a variant literal is the
+// bare tag, a load from an enum slot is the single-field wrapper struct —
+// so the comparison has to unwrap the tag first. The `cmp` dispatcher
+// does that; the nullable path used to go straight to the numeric core
+// with the payload in hand, which reached it holding a struct.
+//
+// `null` participates as a value that equals only itself: an absent
+// nullable is unequal to every concrete variant, `!= null` is "present",
+// and an ordering against `null` is vacuously false.
+//
+// exit codes:
+//  101 — a present nullable did not compare by its payload
+//  102 — an absent nullable did not behave as unequal to a variant
+//  103 — the null test itself is wrong
+
+enum Colour : i32 {
+    Red = 1,
+    Green = 2,
+    Blue = 3,
+}
+
+fn pick(n : i32) : Colour | null {
+    if (n < 0) {
+        return null;
+    }
+    if (n == 0) {
+        return Colour::Red;
+    }
+    return Colour::Green;
+}
+
+fn main() : i32 {
+    let green : Colour | null = pick(1);
+    if (!(green == Colour::Green)) { exit(101); }
+    if (green == Colour::Red) { exit(101); }
+    if (!(green != Colour::Blue)) { exit(101); }
+
+    let absent : Colour | null = pick(-1);
+    if (absent == Colour::Green) { exit(102); }
+    if (!(absent != Colour::Green)) { exit(102); }
+
+    if (!(absent == null)) { exit(103); }
+    if (green == null) { exit(103); }
+    if (!(green != null)) { exit(103); }
+    return 0;
+}

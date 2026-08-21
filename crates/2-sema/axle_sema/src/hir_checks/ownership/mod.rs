@@ -37,7 +37,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
         mutate::check_function(f, errors);
         flow::check_function(program, f, errors);
-        borrow_escape::check_function(f, errors);
+        borrow_escape::check_function(program, f, errors);
         receiver_mut::check_function(program, f, errors);
     });
 }

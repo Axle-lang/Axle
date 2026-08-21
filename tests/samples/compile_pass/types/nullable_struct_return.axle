@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// `T | null` works over a value type, not only over a pointer.
+//
+// Which representation a nullable gets is decided by whether its payload
+// is pointer-shaped: a class or a `string` has a null pointer to spend on
+// the sentinel, everything else does not and lowers to the tagged
+// `{ i1 present, T value }` pair. A `struct` is in the second group — it
+// is laid out inline, with no spare bit pattern — and it had no case at
+// all: sema accepted the type and codegen returned the struct from a
+// slot typed as a pointer, which the LLVM verifier rejected. `axle check`
+// passed; only `axle build` failed, and only at the very end.
+//
+// The shape below is the one that found it: a queue whose `next()` says
+// "nothing left" by answering `null`, drained until it does, with no
+// empty-value sentinel invented for the purpose.
+//
+// exit codes:
+//  101 — a drained value came back wrong
+//  102 — the queue did not report exhaustion
+//  103 — narrowing did not see through the present flag
+
+struct Entry {
+    pub id : i32;
+    pub weight : i32;
+}
+
+class Queue {
+    items : Entry[];
+    head : i32;
+    count : i32;
+
+    constructor() {
+        self.items = malloc<Entry>(8);
+        self.head = 0;
+        self.count = 0;
+    }
+
+    fn push(mut self, own e : Entry) : void {
+        self.items[((self.head + self.count) % 8) as i64] = e;
+        self.count = self.count + 1;
+    }
+
+    /// The oldest entry, or `null` when there is none.
+    fn next(mut self) : Entry | null {
+        if (self.count == 0) {
+            return null;
+        }
+        let e : Entry = self.items[self.head as i64];
+        self.head = (self.head + 1) % 8;
+        self.count = self.count - 1;
+        return e;
+    }
+}
+
+fn main() : i32 {
+    let q : Queue = new Queue();
+    q.push(Entry { id: 1, weight: 10 });
+    q.push(Entry { id: 2, weight: 20 });
+    q.push(Entry { id: 3, weight: 30 });
+
+    let drained : i32 = 0;
+    let weight : i32 = 0;
+
+    // The drain loop: narrowing makes `e` an `Entry` inside the body.
+    let e : Entry | null = q.next();
+    while (e != null) {
+        drained = drained + 1;
+        weight = weight + e.weight;
+        if (e.id != drained) { exit(101); }
+        e = q.next();
+    }
+
+    if (drained != 3) { exit(102); }
+    if (weight != 60) { exit(101); }
+
+    // An exhausted queue keeps answering `null`.
+    if (q.next() != null) { exit(102); }
+
+    // A present nullable narrows inside the `!=` branch.
+    q.push(Entry { id: 9, weight: 90 });
+    let one : Entry | null = q.next();
+    if (one != null) {
+        if (one.weight != 90) { exit(103); }
+    } else {
+        exit(103);
+    }
+    return 0;
+}

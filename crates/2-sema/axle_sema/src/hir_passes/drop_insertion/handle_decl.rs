@@ -9,7 +9,7 @@
 //! because this per-binding reasoning is the densest part of the walker.
 
 use super::collectors::{init_reads_projection, peel_to_local, projection_field_key};
-use super::{classify_array_buffer_init, is_drop_owned_object, is_heap_array, Walker};
+use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::hir_shared::rc_coownership::scope_exit_dec_due;
 use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
 
@@ -176,7 +176,7 @@ impl Walker<'_> {
         // buffer — handled separately just below.
         let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
-        if is_heap_array(&decl.ty) {
+        if decl.ty.is_dynamic_array() {
             // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner
             // libc backing: freed once no matter how many local names reach it.
             // Skip a binding that does not own the backing — a second

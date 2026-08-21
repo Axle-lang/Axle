@@ -28,6 +28,7 @@
 mod alias;
 mod classify;
 mod dimension;
+pub mod nullable;
 mod peel;
 mod tier;
 

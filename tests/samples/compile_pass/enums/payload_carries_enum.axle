@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A variant payload may carry an `enum` that carries no payload itself.
+//
+// Such a value is a scalar in every sense the teardown cares about: its
+// representation is its tag, at the width of its backing type, and it
+// owns nothing, so the tag-keyed `DropEnumPayload` has nothing to emit
+// for it. Refusing it forced the shape a tagged union exists for — an
+// event carrying a `Scancode`, a click carrying a `Button` — to erase
+// its enums to `i32` and cast them back at every read.
+//
+// `Button` is declared **after** `Event` on purpose: whether a payload
+// is admissible is a fact about the type, not about where the author put
+// it, so both orders must give the same answer. (It is read back by
+// equality rather than by an `as` cast, because the cast classifier
+// still asks its question during lowering — `.claude/roadmap/bugs.md`
+// §21.7.)
+//
+// exit codes:
+//  101 — a payload enum did not survive construction + match
+//  102 — the payload of a forward-declared enum did not compare equal
+
+enum Scancode : i32 {
+    Unknown = 0,
+    A = 4,
+    Escape = 41,
+}
+
+enum Event {
+    Quit,
+    KeyDown(i64, Scancode, bool),
+    Click(i64, Button, i32, i32),
+
+    fn code(self) : i32 {
+        return match self {
+            Event::Quit => 0,
+            Event::KeyDown(stamp, sc, repeat) => sc as i32,
+            Event::Click(stamp, b, x, y) => x + y,
+        };
+    }
+
+    fn rightClick(self) : bool {
+        return match self {
+            Event::Click(stamp, b, x, y) => b == Button::Right,
+            _ => false,
+        };
+    }
+}
+
+enum Button : i8 {
+    Left = 1,
+    Right = 2,
+}
+
+fn main() : i32 {
+    let key : Event = Event::KeyDown(11, Scancode::Escape, false);
+    let click : Event = Event::Click(12, Button::Right, 10, 20);
+    let quit : Event = Event::Quit;
+
+    if (key.code() != 41) { exit(101); }
+    if (click.code() != 30) { exit(101); }
+    if (quit.code() != 0) { exit(101); }
+
+    if (!click.rightClick()) { exit(102); }
+    if (key.rightClick()) { exit(102); }
+    return 0;
+}

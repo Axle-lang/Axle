@@ -7,6 +7,7 @@ use super::diamond::{lower_branch_expr, seal_branches_with_phi};
 use super::dispatch_stmt;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 use axle_codegen_kernel::Diamond;
@@ -48,19 +49,7 @@ fn null_coalesce_select<'ctx, 'hir>(
     // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
     let rhs_val = cg.lower_expr(rhs)?;
     let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
-    let (present, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
-        let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
-            .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-        let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
-        (present, value)
-    } else {
-        let lhs_ptr = match lhs_val {
-            BasicValueEnum::PointerValue(p) => p,
-            _ => return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR)),
-        };
-        let present = cg.ir().is_not_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
-        (present, lhs_val)
-    };
+    let (present, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Present)?;
     Ok(cg
         .ir()
         .select(present, live_lhs, rhs_val, labels::LL_COALESCE_SELECT)?)
@@ -82,29 +71,10 @@ fn null_coalesce_branch<'ctx, 'hir>(
         .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    // Evaluate the (possibly nullable) lhs once, then reduce it to a
-    // null test plus the value that flows on the non-null edge. Two
-    // representations: a tagged `Nullable<value-primitive>` is a
-    // `{ i1, T }` struct whose present flag drives the test and whose
-    // payload is the live value; every other nullable / pointer-like
-    // lhs is an opaque pointer (null = null pointer), the value itself.
+    // Evaluate the (possibly nullable) lhs once, then reduce it to the
+    // test and the value that flows on the non-null edge.
     let lhs_val = cg.lower_expr(lhs)?;
-    let (is_null, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
-        let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
-            .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-        let is_null = cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?;
-        let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
-        (is_null, value)
-    } else {
-        let lhs_ptr = match lhs_val {
-            BasicValueEnum::PointerValue(p) => p,
-            _ => {
-                return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
-            }
-        };
-        let is_null = cg.ir().is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
-        (is_null, lhs_val)
-    };
+    let (is_null, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Absent)?;
     let lhs_block = cg
         .ir()
         .insert_block()

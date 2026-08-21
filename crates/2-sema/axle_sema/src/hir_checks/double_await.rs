@@ -35,9 +35,7 @@
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, PlaceRef,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, PlaceRef};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,13 +54,13 @@ fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     // have to re-classify on every read.
     let mut future_locals: HashMap<u32, String> = HashMap::new();
     for l in &f.locals {
-        if is_future_ty(&l.ty) {
+        if l.ty.is_concurrency_handle() {
             future_locals.insert(l.id.0, l.name.clone());
         }
     }
     let mut future_params: HashMap<u32, String> = HashMap::new();
     for p in &f.params {
-        if is_future_ty(&p.ty) {
+        if p.ty.is_concurrency_handle() {
             future_params.insert(p.id.0, p.name.clone());
         }
     }
@@ -77,10 +75,6 @@ fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
         errors,
     };
     walk_hir_block(&mut visitor, &f.body);
-}
-
-fn is_future_ty(ty: &HirType) -> bool {
-    matches!(ty, HirType::Task(_) | HirType::Future(_))
 }
 
 struct DoubleAwait<'a> {

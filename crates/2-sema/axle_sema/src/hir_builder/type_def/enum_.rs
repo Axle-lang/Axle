@@ -52,22 +52,13 @@ pub(in crate::hir_builder) fn enum_def(
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
-        // Scalar payloads (no drop glue) plus every resource-owning field a
-        // tag-keyed `DropEnumPayload` releases at scope exit are lowered:
-        // `string` → `axle_string_free`, an owning object `HeapOwned<User>` →
-        // dtor-then-free, a `Shared<T>` → a strong `RefcountDec` (balanced by
-        // the `refcount_balance` inc at the `EnumCtor`), a `Weak<T>` →
-        // `axle_weak_decrement`, and a dynamic `T[]` → the per-element walk +
-        // tier-correct buffer free. An unsupported shape (a static `T[N]`, a
-        // tuple / vector / nested aggregate) is rejected with E0001.
-        for ft in &fields {
-            if !is_supported_payload(ft) {
-                let pretty = ctx.pretty_type(ft);
-                ctx.err(SemanticError::enum_payload_unsupported(
-                    &decl.name, &v.name, &pretty, v.span,
-                ));
-            }
-        }
+        // Which payload shapes the tag-keyed `DropEnumPayload` can release
+        // is settled by `hir_checks::enum_payload`, on the finished
+        // program: the verdict depends on *another* type's definition (is
+        // this `User(id)` a payload-free enum?), and here that definition
+        // is still a placeholder whenever it was declared further down the
+        // file. Asking now would make the answer depend on declaration
+        // order.
         let discriminant = resolve_discriminant(ctx, decl, v, next);
         if !limits::fits(discriminant, &backing) {
             let backing_name = ctx.pretty_type(&backing);
@@ -168,32 +159,6 @@ fn build_enum_method_table(
             });
     }
     (method_ids, method_table)
-}
-
-/// A payload field type the enum lowering supports: scalars (no drop glue),
-/// plus the resource-owning fields the tag-keyed `DropEnumPayload` can
-/// release — `string`, an owning object pointer (`HeapOwned<User>`), a
-/// `Shared<T>` / `Weak<T>` reference, and a dynamic `T[]` buffer — recognised
-/// by the single [`HirType::enum_payload_owns_resource`] predicate the drop
-/// path also keys off. A static `T[N]` and aggregate shapes (tuple / vector /
-/// nested enum) are not accepted (no drop lowering emits their teardown).
-fn is_supported_payload(ty: &HirType) -> bool {
-    let is_scalar = matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    );
-    is_scalar || ty.enum_payload_owns_resource()
 }
 
 /// Resolve the backing integer type, defaulting to `i32`. A non-integer
@@ -450,7 +415,8 @@ enum Color { Red = compute(), Green }\n\
     }
 
     /// A scalar-payload variant is accepted (no diagnostic) — the
-    /// baseline `is_supported_payload` must not reject the common case.
+    /// baseline payload shape must not be rejected by
+    /// `hir_checks::enum_payload`.
     #[test]
     fn test_enum_scalar_payload_variant_is_silent() {
         let src = "enum Shape { Circle(i32), Square(i32) }\n";

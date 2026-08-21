@@ -554,9 +554,67 @@ impl HirType {
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
     ///
+    /// **This is not the whole representation question.** A value *type* —
+    /// a `struct` or an `enum` — is equally unable to spare a null and is
+    /// equally tagged, but it is spelled `User(id)` exactly like a class,
+    /// and telling the two apart needs the type *definition*, which a
+    /// `HirType` cannot reach. The full verdict therefore lives on the
+    /// program-aware sibling `HirTypeMapper::is_tagged_nullable_inner`
+    /// (codegen) and its sema mirror in `param_abi_attrs`; this predicate
+    /// answers the primitive half they both start from.
+    ///
     /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
     /// scalar is classified at that single enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
+        self.is_value_primitive()
+    }
+
+    /// `true` for an array of either kind — inline `T[N]` or heap `T[]`.
+    ///
+    /// The two halves are [`is_static_array`](Self::is_static_array) and
+    /// [`is_dynamic_array`](Self::is_dynamic_array); ask this one where
+    /// the storage does not matter, such as recognising an indexable
+    /// operand.
+    pub fn is_array(&self) -> bool {
+        matches!(self, HirType::Array { .. })
+    }
+
+    /// `true` for a concurrency handle — a `Task<T>` or a `Future<T>`.
+    ///
+    /// Both are an `i64` in the handle space: copied like a scalar,
+    /// consumed once (`join` / `await`), and owning nothing the type
+    /// itself has to release.
+    pub fn is_concurrency_handle(&self) -> bool {
+        matches!(self, HirType::Task(_) | HirType::Future(_))
+    }
+
+    /// `true` while the front end has not settled what this type is:
+    /// the `Unit` a literal carries before its slot is known, and the
+    /// `Error` a failed resolution leaves behind.
+    ///
+    /// The typing rules read it as an *allowance*: a binary operator
+    /// checks its operands are integers **or** deferred, so an operand
+    /// whose type is still open is not reported a second time for the
+    /// shape it does not have yet. The first diagnostic is the one that
+    /// says something.
+    pub fn is_deferred(&self) -> bool {
+        matches!(self, HirType::Unit | HirType::Error)
+    }
+
+    /// `true` for the scalar value primitives — every numeric width, plus
+    /// `bool` and `char`.
+    ///
+    /// The set that is *its own* value: one register wide, copied by
+    /// assignment, owning nothing and so needing no teardown. `Unit` is
+    /// out (it carries no value to speak of) and so is `Error` (a
+    /// placeholder sema must have replaced), which is what separates this
+    /// from [`is_by_value_scalar`](Self::is_by_value_scalar) — that one
+    /// answers "does this cross an ABI boundary by value", a question
+    /// both of those do have an answer to.
+    ///
+    /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
+    /// scalar is classified at that single enumerated site.
+    pub fn is_value_primitive(&self) -> bool {
         self.is_numeric() || matches!(self, HirType::Bool | HirType::Char)
     }
 
@@ -787,6 +845,81 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::TypeParam(_) => false,
+        }
+    }
+}
+
+/// Recursive questions about what a type *contains* — the ones a walk
+/// over the type tree answers, rather than a look at its outermost
+/// constructor.
+impl HirType {
+    /// `true` when a `Weak<T>` appears anywhere in this type.
+    ///
+    /// A weak reference is a non-owning view, so a pass that has to know
+    /// whether a value participates in the weak/strong protocol has to
+    /// look through every wrapper, element and field type to find one.
+    pub fn mentions_weak(&self) -> bool {
+        if matches!(self, HirType::HeapWeak(_)) {
+            return true;
+        }
+        self.contained_types().iter().any(|t| t.mentions_weak())
+    }
+
+    /// `true` when a type parameter appears anywhere in this type — the
+    /// question that separates a generic template from an instantiation.
+    pub fn contains_type_param(&self) -> bool {
+        if matches!(self, HirType::TypeParam(_)) {
+            return true;
+        }
+        self.contained_types()
+            .iter()
+            .any(|t| t.contains_type_param())
+    }
+
+    /// The types this one is built out of, one level down.
+    ///
+    /// A `User(id)` is **not** expanded: its fields live in the program,
+    /// not in the type, and a walker that needs them says so by asking
+    /// the program. Enumerated with no wildcard, so a new variant has to
+    /// declare what it contains before a recursive question can silently
+    /// stop descending into it.
+    pub fn contained_types(&self) -> Vec<&HirType> {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _)
+            | HirType::Nullable(inner)
+            | HirType::Array { elem: inner, .. }
+            | HirType::Range(inner)
+            | HirType::Task(inner)
+            | HirType::Future(inner)
+            | HirType::Vec { elem: inner, .. } => vec![inner],
+            HirType::Ptr(inner) => inner.iter().map(|b| b.as_ref()).collect(),
+            HirType::Tuple(parts) => parts.iter().collect(),
+            HirType::Function(sig) => sig
+                .params
+                .iter()
+                .chain(std::iter::once(sig.return_type.as_ref()))
+                .collect(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::String
+            | HirType::Unit
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => Vec::new(),
         }
     }
 }

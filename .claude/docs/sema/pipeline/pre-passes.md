@@ -7,10 +7,30 @@ Five sequential walkers over the AST, before any body is fully lowered. Avoids d
 | Pass | Role |
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/trait/enum/alias and `FunctionId` for each fn (incl. mangled class, **struct, and enum** body methods — each reserved slot is recorded per declaration position in `class_method_decl_fids`). Bodies untouched. |
-| `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits. |
+| `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits. It also records the **`HirFunctionKind`** — see below. |
 | `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B : A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
 | `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
+
+## What pass 2 records, and why the kind is part of it
+
+A call site asks the placeholder two questions, not one: *how many
+arguments does this take* and *does it take a receiver*. The second is
+`HirFunctionKind` — `finish_method_call`
+(`expr/dispatch/calls/method.rs`) reads `kind.is_static_method()` to
+decide whether to synthesise one — so leaving it at the `Free` default
+until pass 3 makes every `static fn` read as an instance method for as
+long as it is undeclared. A call written above the declaration is then
+lowered with a receiver in front of the user arguments, and the mismatch
+surfaces as `E0006 Wrong number of arguments: expected N, found N+1`
+against the callee, whose count is the one correct number in sight.
+
+So pass 2 stamps the kind from the same descriptor the arity comes from
+(`SignatureDesc::kind`, via `member_kind`), mirroring what
+`function::builder` will settle in pass 3: `Method` / `StaticMethod` /
+`Constructor` / `Destructor`, with the receiver at `ParamId(0)` — the
+position `record_with_self` pushes it into. The two cannot disagree
+because a single descriptor produces both.
 
 `use` classification (`classify_use_bindings` in `passes/mod.rs`) resolves
 short stdlib spellings through `stdlib_metadata::canonical_module_path`

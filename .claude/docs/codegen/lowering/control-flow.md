@@ -116,6 +116,28 @@ rest:
 5. Per-function arena rewind (`emit_arena_rewind_if_used`)
 6. Close alloca lifetimes, then the terminator (`ret value` / `ret void` / `unreachable`)
 
+**Every exit site reads the stacks; none of them drains.** A body has one
+defer frame and as many exits as it has `return`s, `throw`s and a
+fall-through, so a site flush that consumed what it emitted would let the
+first exit lowered claim the frame and leave the others with nothing —
+the release skipped on whichever path the source happens to write second,
+which is the main return whenever a guard clause comes first. `defer`
+(`flush_pending_defers`), `synchronized` unlocks
+(`emit_cleanups_above_depth`) and owned-FFI-string frees all hold the same
+non-draining contract; the frames themselves are popped by the owner that
+pushed them (`functions::emit_body` for defers, `lower_synchronized` for
+cleanups). The exception is deliberate and lives one function away:
+`flush_pending_defers_above_depth` — the `break` / `continue` path — does
+drain, because leaving the loop body for good spends the defers registered
+inside it, and the function exit that follows must not run them twice.
+
+The defer flush holds its frame aside (`mem::take`) for the duration of
+the emission rather than iterating it in place. That is what keeps
+`defer return;` finite: the recursive `lower_return` → `emit_function_exit`
+→ flush sees an empty frame and stops. Anything a deferred body registers
+on the way through is stacked back on top, so it fires first at the next
+exit.
+
 ## `termination` / `exit`
 
 - `termination.rs` — the block-termination probes (`branch_if_live` —

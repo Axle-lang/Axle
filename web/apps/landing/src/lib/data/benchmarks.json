@@ -1211,6 +1211,96 @@
           ]
         },
         {
+          "name": "hashmap_string_owned",
+          "blurb": "HashMap with string keys, all distinct — every put takes the insert branch and acquires its own copy of the key.",
+          "sources": {
+            "Axle": "// EXPECTED_EXIT: 0\n// The all-distinct half of the string-keyed HashMap comparison.\n//\n// **What this measures: the insert path, every key new.** `keyspace ==\n// inserts`, so all 500,000 puts take the insert branch and every one of them\n// allocates: the map acquires a copy of the key it stores. The companion\n// `hashmap_string` draws 500,000 puts from a 200,000-key pool, so only the\n// first 200,000 allocate and the rest are overwrites — the table and hasher\n// question. Neither number answers the other's, which is why both are\n// published.\n//\n// **Both languages copy at the same place, which is what makes the comparison\n// fair here.** Rust's `HashMap<String, i64>` requires an owned `String`, so the\n// copy is the `clone()` written at the call site. Axle reaches the same shape\n// without the caller writing anything: the key comes from a surviving pool\n// entry, so `hir_passes::container_acquire` rewrites the put into\n// `put(__string_clone(k), v)` — a copy at the call site too. Same allocation,\n// same byte copy, and on *this* bench the same count, because `keyspace ==\n// inserts` makes every call a store.\n//\n// That last equality is why this bench and not `hashmap_string` is the one to\n// read for the copy's cost: there, 500,000 calls produce only 200,000 stores, so\n// ~300,000 payloads are copied and freed at once. Both languages pay that —\n// Rust's `insert` drops the key it was handed on an overwrite, Axle's reclaim\n// frees the displaced one — so it cancels in the comparison and only muddies the\n// per-stored-key number this bench reports.\n//\n// No `concat(\"\")` in front of the pool entry: forcing a second copy would\n// double-count the exact cost this bench exists to report.\n\nuse std::collections::HashMap;\n\nfn main() : i32 {\n    let inserts : i64 = 500000;\n    let lookups : i64 = 500000;\n    let keyspace : i64 = 500000;\n\n    // Pre-allocate the key pool — one string per (0..keyspace).\n    let keys : string[] = malloc<string>(keyspace);\n    let p : i64 = 0;\n    while (p < keyspace) {\n        keys[p] = I64::toString(p);\n        p = p + 1;\n    }\n\n    let m : HashMap<string, i64> = new HashMap<string, i64>();\n\n    let i : i64 = 0;\n    while (i < inserts) {\n        // The pool entry is handed over borrowed; `put` acquires the copy it\n        // keeps. The pool stays valid and owns its own strings throughout.\n        m.put(keys[i], i % 100000);\n        i = i + 1;\n    }\n\n    let sum : i64 = 0;\n    let j : i64 = 0;\n    while (j < lookups) {\n        let k : string = keys[j % keyspace];\n        let v : i64 | null = m.get(k);\n        if (v != null) { sum = sum + v; }\n        j = j + 1;\n    }\n\n    Console::println(m.size());\n    Console::println(sum);\n    return 0;\n}",
+            "Rust": "// `HashMap<String, i64>`: `insert` requires an owned `String`, so each\n// iteration clones the pool entry — 500 000 heap allocations plus the byte\n// copy. The Axle side pays exactly one copy per stored key too, but *inside*\n// `put`: its containers acquire their own reference to every element they\n// store, so the caller hands the pool entry over borrowed. Same allocation\n// count, same bytes moved, a different side of the call boundary — see the\n// Axle header.\n//\n// `keyspace == inserts`, so all 500 000 puts take the insert branch and every\n// one of them allocates. The overwrite-heavy draw (only the first 200 000\n// allocate) is the sibling measurement in `hashmap_string`.\nuse std::collections::HashMap;\n\nfn main() {\n    let inserts: i64 = 500_000;\n    let lookups: i64 = 500_000;\n    let keyspace: i64 = 500_000;\n\n    // Pre-allocate the key pool to match the Axle bench shape.\n    let keys: Vec<String> = (0..keyspace).map(|p| p.to_string()).collect();\n\n    let mut m: HashMap<String, i64> = HashMap::new();\n\n    for i in 0..inserts {\n        let key = keys[i as usize].clone();\n        m.insert(key, i % 100000);\n    }\n\n    let mut sum: i64 = 0;\n    for j in 0..lookups {\n        let k = &keys[(j % keyspace) as usize];\n        if let Some(v) = m.get(k) {\n            sum += v;\n        }\n    }\n\n    println!(\"{}\", m.len() as i64);\n    println!(\"{}\", sum);\n}"
+          },
+          "results": [
+            {
+              "lang": "Axle",
+              "opt": "-O0",
+              "runMs": 333,
+              "cpuMs": 333,
+              "runRssKb": 61396,
+              "compileMs": 139,
+              "compileRssKb": 117928,
+              "binaryBytes": 372800
+            },
+            {
+              "lang": "Axle",
+              "opt": "-O1",
+              "runMs": 343,
+              "cpuMs": 343,
+              "runRssKb": 61396,
+              "compileMs": 248,
+              "compileRssKb": 117740,
+              "binaryBytes": 372296
+            },
+            {
+              "lang": "Axle",
+              "opt": "-O2",
+              "runMs": 332,
+              "cpuMs": 331,
+              "runRssKb": 61384,
+              "compileMs": 301,
+              "compileRssKb": 118208,
+              "binaryBytes": 372072
+            },
+            {
+              "lang": "Axle",
+              "opt": "-O3",
+              "runMs": 316,
+              "cpuMs": 316,
+              "runRssKb": 61396,
+              "compileMs": 321,
+              "compileRssKb": 117924,
+              "binaryBytes": 372264
+            },
+            {
+              "lang": "Rust",
+              "opt": "-O0",
+              "runMs": 674,
+              "cpuMs": 674,
+              "runRssKb": 94268,
+              "compileMs": 137,
+              "compileRssKb": 128956,
+              "binaryBytes": 3958160
+            },
+            {
+              "lang": "Rust",
+              "opt": "-O1",
+              "runMs": 318,
+              "cpuMs": 317,
+              "runRssKb": 94248,
+              "compileMs": 203,
+              "compileRssKb": 131932,
+              "binaryBytes": 3905208
+            },
+            {
+              "lang": "Rust",
+              "opt": "-O2",
+              "runMs": 331,
+              "cpuMs": 331,
+              "runRssKb": 94200,
+              "compileMs": 204,
+              "compileRssKb": 134860,
+              "binaryBytes": 3906520
+            },
+            {
+              "lang": "Rust",
+              "opt": "-O3",
+              "runMs": 300,
+              "cpuMs": 299,
+              "runRssKb": 94168,
+              "compileMs": 219,
+              "compileRssKb": 134752,
+              "binaryBytes": 3906400
+            }
+          ]
+        },
+        {
           "name": "hashset_intensive",
           "blurb": "HashSet membership tests and insertion churn.",
           "sources": {
@@ -4194,101 +4284,6 @@
               "compileMs": 103,
               "compileRssKb": 100600,
               "binaryBytes": 3878816
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Benchmarks",
-      "programs": [
-        {
-          "name": "hashmap_string_owned",
-          "blurb": "",
-          "sources": {
-            "Axle": "// EXPECTED_EXIT: 0\n// The all-distinct half of the string-keyed HashMap comparison.\n//\n// **What this measures: the insert path, every key new.** `keyspace ==\n// inserts`, so all 500,000 puts take the insert branch and every one of them\n// allocates: the map acquires a copy of the key it stores. The companion\n// `hashmap_string` draws 500,000 puts from a 200,000-key pool, so only the\n// first 200,000 allocate and the rest are overwrites — the table and hasher\n// question. Neither number answers the other's, which is why both are\n// published.\n//\n// **Both languages copy at the same place, which is what makes the comparison\n// fair here.** Rust's `HashMap<String, i64>` requires an owned `String`, so the\n// copy is the `clone()` written at the call site. Axle reaches the same shape\n// without the caller writing anything: the key comes from a surviving pool\n// entry, so `hir_passes::container_acquire` rewrites the put into\n// `put(__string_clone(k), v)` — a copy at the call site too. Same allocation,\n// same byte copy, and on *this* bench the same count, because `keyspace ==\n// inserts` makes every call a store.\n//\n// That last equality is why this bench and not `hashmap_string` is the one to\n// read for the copy's cost: there, 500,000 calls produce only 200,000 stores, so\n// ~300,000 payloads are copied and freed at once. Both languages pay that —\n// Rust's `insert` drops the key it was handed on an overwrite, Axle's reclaim\n// frees the displaced one — so it cancels in the comparison and only muddies the\n// per-stored-key number this bench reports.\n//\n// No `concat(\"\")` in front of the pool entry: forcing a second copy would\n// double-count the exact cost this bench exists to report.\n\nuse std::collections::HashMap;\n\nfn main() : i32 {\n    let inserts : i64 = 500000;\n    let lookups : i64 = 500000;\n    let keyspace : i64 = 500000;\n\n    // Pre-allocate the key pool — one string per (0..keyspace).\n    let keys : string[] = malloc<string>(keyspace);\n    let p : i64 = 0;\n    while (p < keyspace) {\n        keys[p] = I64::toString(p);\n        p = p + 1;\n    }\n\n    let m : HashMap<string, i64> = new HashMap<string, i64>();\n\n    let i : i64 = 0;\n    while (i < inserts) {\n        // The pool entry is handed over borrowed; `put` acquires the copy it\n        // keeps. The pool stays valid and owns its own strings throughout.\n        m.put(keys[i], i % 100000);\n        i = i + 1;\n    }\n\n    let sum : i64 = 0;\n    let j : i64 = 0;\n    while (j < lookups) {\n        let k : string = keys[j % keyspace];\n        let v : i64 | null = m.get(k);\n        if (v != null) { sum = sum + v; }\n        j = j + 1;\n    }\n\n    Console::println(m.size());\n    Console::println(sum);\n    return 0;\n}",
-            "Rust": "// `HashMap<String, i64>`: `insert` requires an owned `String`, so each\n// iteration clones the pool entry — 500 000 heap allocations plus the byte\n// copy. The Axle side pays exactly one copy per stored key too, but *inside*\n// `put`: its containers acquire their own reference to every element they\n// store, so the caller hands the pool entry over borrowed. Same allocation\n// count, same bytes moved, a different side of the call boundary — see the\n// Axle header.\n//\n// `keyspace == inserts`, so all 500 000 puts take the insert branch and every\n// one of them allocates. The overwrite-heavy draw (only the first 200 000\n// allocate) is the sibling measurement in `hashmap_string`.\nuse std::collections::HashMap;\n\nfn main() {\n    let inserts: i64 = 500_000;\n    let lookups: i64 = 500_000;\n    let keyspace: i64 = 500_000;\n\n    // Pre-allocate the key pool to match the Axle bench shape.\n    let keys: Vec<String> = (0..keyspace).map(|p| p.to_string()).collect();\n\n    let mut m: HashMap<String, i64> = HashMap::new();\n\n    for i in 0..inserts {\n        let key = keys[i as usize].clone();\n        m.insert(key, i % 100000);\n    }\n\n    let mut sum: i64 = 0;\n    for j in 0..lookups {\n        let k = &keys[(j % keyspace) as usize];\n        if let Some(v) = m.get(k) {\n            sum += v;\n        }\n    }\n\n    println!(\"{}\", m.len() as i64);\n    println!(\"{}\", sum);\n}"
-          },
-          "results": [
-            {
-              "lang": "Axle",
-              "opt": "-O0",
-              "runMs": 333,
-              "cpuMs": 333,
-              "runRssKb": 61396,
-              "compileMs": 139,
-              "compileRssKb": 117928,
-              "binaryBytes": 372800
-            },
-            {
-              "lang": "Axle",
-              "opt": "-O1",
-              "runMs": 343,
-              "cpuMs": 343,
-              "runRssKb": 61396,
-              "compileMs": 248,
-              "compileRssKb": 117740,
-              "binaryBytes": 372296
-            },
-            {
-              "lang": "Axle",
-              "opt": "-O2",
-              "runMs": 332,
-              "cpuMs": 331,
-              "runRssKb": 61384,
-              "compileMs": 301,
-              "compileRssKb": 118208,
-              "binaryBytes": 372072
-            },
-            {
-              "lang": "Axle",
-              "opt": "-O3",
-              "runMs": 316,
-              "cpuMs": 316,
-              "runRssKb": 61396,
-              "compileMs": 321,
-              "compileRssKb": 117924,
-              "binaryBytes": 372264
-            },
-            {
-              "lang": "Rust",
-              "opt": "-O0",
-              "runMs": 674,
-              "cpuMs": 674,
-              "runRssKb": 94268,
-              "compileMs": 137,
-              "compileRssKb": 128956,
-              "binaryBytes": 3958160
-            },
-            {
-              "lang": "Rust",
-              "opt": "-O1",
-              "runMs": 318,
-              "cpuMs": 317,
-              "runRssKb": 94248,
-              "compileMs": 203,
-              "compileRssKb": 131932,
-              "binaryBytes": 3905208
-            },
-            {
-              "lang": "Rust",
-              "opt": "-O2",
-              "runMs": 331,
-              "cpuMs": 331,
-              "runRssKb": 94200,
-              "compileMs": 204,
-              "compileRssKb": 134860,
-              "binaryBytes": 3906520
-            },
-            {
-              "lang": "Rust",
-              "opt": "-O3",
-              "runMs": 300,
-              "cpuMs": 299,
-              "runRssKb": 94168,
-              "compileMs": 219,
-              "compileRssKb": 134752,
-              "binaryBytes": 3906400
             }
           ]
         }

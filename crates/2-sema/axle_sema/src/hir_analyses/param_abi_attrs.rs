@@ -71,13 +71,12 @@ use std::collections::HashSet;
 /// combines the source `@noalias` annotation with the structural
 /// lone-pointer rule (see the module doc).
 pub(crate) fn run(program: &mut HirProgram) {
-    let handle_ids = program.stdlib_handle_classes.clone();
-    let class_ptr_ids = pointer_class_ids(program, &handle_ids);
+    let ids = AbiTypeIds::of(program);
     for f in program.functions.iter_mut() {
         let pointer_params = f
             .params
             .iter()
-            .filter(|p| param_carries_pointer(&p.ty, &class_ptr_ids, &handle_ids))
+            .filter(|p| param_carries_pointer(&p.ty, &ids))
             .count();
         let fid = f.id;
         let fname = f.name.clone();
@@ -90,16 +89,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // is still reachable through a global / another live reference, so
             // "lone parameter" alone does not make it non-aliasing.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
-            noalias_verdict(
-                &fname,
-                fid,
-                p,
-                annotated,
-                structural,
-                pointer_params,
-                &class_ptr_ids,
-                &handle_ids,
-            );
+            noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
             p.abi_attrs = derive(&p.ty, annotated || structural);
         }
     }
@@ -110,7 +100,6 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// Only **pointer** parameters are filed: a by-value scalar has no pointee for
 /// the attribute to be about, so posing the question of it would bury the
 /// answer for the parameters that did ask.
-#[allow(clippy::too_many_arguments)]
 fn noalias_verdict(
     fname: &str,
     fid: axle_hir::FunctionId,
@@ -118,10 +107,9 @@ fn noalias_verdict(
     annotated: bool,
     structural: bool,
     pointer_params: usize,
-    class_ptr_ids: &std::collections::HashSet<TypeId>,
-    handle_ids: &std::collections::HashSet<TypeId>,
+    ids: &AbiTypeIds,
 ) {
-    if !recording() || !param_carries_pointer(&p.ty, class_ptr_ids, handle_ids) {
+    if !recording() || !param_carries_pointer(&p.ty, ids) {
         return;
     }
     // The premises in the order they are *needed*, so the answer names the
@@ -171,10 +159,39 @@ fn noalias_verdict(
 /// the ABI boundary: declared classes that are not stdlib handle
 /// classes (handles lower to `i64`). Mirrors codegen's
 /// `is_pointer_class_param`.
-pub(crate) fn pointer_class_ids(
-    program: &HirProgram,
-    handle_ids: &HashSet<TypeId>,
-) -> HashSet<TypeId> {
+/// The id sets the ABI classification reads, resolved once per program.
+///
+/// They travel together through every predicate below — a type's ABI
+/// shape is not decided by the type alone, and each set answers one part
+/// of that: which `User` ids are reference types, which are stdlib
+/// handles (an `i64`, not a pointer), and which a `T | null` has to carry
+/// as the tagged pair. Grouped so a fourth question does not become a
+/// fourth positional argument, and so no caller can pass them in the
+/// wrong order.
+pub(crate) struct AbiTypeIds {
+    /// `User` ids that are reference types — a class or an exception,
+    /// minus the handle classes.
+    pub(crate) class_ptr: HashSet<TypeId>,
+    /// `User` ids whose runtime value is an opaque `i64` handle.
+    pub(crate) handle: HashSet<TypeId>,
+    /// `User` ids a `T | null` carries as `{ present, value }` — see
+    /// [`axle_hir::nullable::is_tagged`].
+    pub(crate) tagged_nullable: HashSet<u32>,
+}
+
+impl AbiTypeIds {
+    /// Resolve every set from `program`.
+    pub(crate) fn of(program: &HirProgram) -> Self {
+        let handle = program.stdlib_handle_classes.clone();
+        Self {
+            class_ptr: pointer_class_ids(program, &handle),
+            handle,
+            tagged_nullable: program.tagged_nullable_user_ids(),
+        }
+    }
+}
+
+fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> HashSet<TypeId> {
     program
         .types
         .iter()
@@ -199,11 +216,7 @@ pub(crate) fn pointer_class_ids(
 /// Enumerated (no `_`) because the two callers pull in opposite directions:
 /// a new `HirType` silently classified either way is a wrong LLVM attribute
 /// on one side or a lost `noalias` guard on the other.
-pub(crate) fn param_lowers_to_pointer(
-    ty: &HirType,
-    class_ptr_ids: &HashSet<TypeId>,
-    handle_ids: &HashSet<TypeId>,
-) -> bool {
+pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
     match ty {
         HirType::String | HirType::Ptr(_) | HirType::Array { .. } => true,
         // `HeapWeak` is absent from codegen's handle-folding arm: a weak view
@@ -211,16 +224,19 @@ pub(crate) fn param_lowers_to_pointer(
         // wrappers fold to `i64`.
         HirType::HeapWeak(_) => true,
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            !wraps_handle_class(inner, handle_ids)
+            !wraps_handle_class(inner, &ids.handle)
         }
-        // `T | null` over a value primitive has no spare null bit pattern, so
-        // it lowers to the tagged `{ i1 present, T value }` struct rather than
-        // a pointer.
+        // A `T | null` carried as the tagged `{ i1 present, T value }`
+        // struct is not a pointer, whatever its payload is. The rule is
+        // `axle_hir::nullable::is_tagged` — the same one codegen picks the
+        // LLVM type with, because an attribute describing a slot the
+        // emitter did not emit is a wrong attribute, not a missing one.
         HirType::Nullable(inner) => {
-            !inner.is_tagged_nullable_inner() && !wraps_handle_class(inner, handle_ids)
+            !axle_hir::nullable::is_tagged(inner, &ids.tagged_nullable)
+                && !wraps_handle_class(inner, &ids.handle)
         }
-        HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, handle_ids),
-        HirType::User(id) => class_ptr_ids.contains(id),
+        HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, &ids.handle),
+        HirType::User(id) => ids.class_ptr.contains(id),
         // Passed by value. A function value is the fat `{ ptr code, ptr env }`
         // struct — it *carries* pointers without being one, which is what
         // [`param_carries_pointer`] exists to say.
@@ -263,16 +279,10 @@ pub(crate) fn param_lowers_to_pointer(
 /// A `TypeParam` (a template body's parameter, standing for whatever an
 /// instantiation substitutes) and an `Error` type are counted: neither is
 /// known not to be a pointer.
-pub(crate) fn param_carries_pointer(
-    ty: &HirType,
-    class_ptr_ids: &HashSet<TypeId>,
-    handle_ids: &HashSet<TypeId>,
-) -> bool {
+pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
     match ty {
-        HirType::Tuple(fields) => fields
-            .iter()
-            .any(|f| param_carries_pointer(f, class_ptr_ids, handle_ids)),
-        HirType::Range(elem) => param_carries_pointer(elem, class_ptr_ids, handle_ids),
+        HirType::Tuple(fields) => fields.iter().any(|f| param_carries_pointer(f, ids)),
+        HirType::Range(elem) => param_carries_pointer(elem, ids),
         // The fat function value's `env` pointer reaches the captured memory.
         HirType::Function(_) | HirType::TypeParam(_) | HirType::Error => true,
         HirType::String
@@ -284,7 +294,7 @@ pub(crate) fn param_carries_pointer(
         | HirType::Borrow(_)
         | HirType::Nullable(_)
         | HirType::ArenaRef(..)
-        | HirType::User(_) => param_lowers_to_pointer(ty, class_ptr_ids, handle_ids),
+        | HirType::User(_) => param_lowers_to_pointer(ty, ids),
         // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }
@@ -410,10 +420,20 @@ mod tests {
         ids.iter().map(|&i| TypeId::new(i)).collect()
     }
 
+    /// Class 7 is a reference type, class 9 a stdlib handle, and no value
+    /// type needs the tagged nullable form — the shape the pointer
+    /// predicate is exercised against below.
+    fn abi_ids(classes: &[u32], handles: &[u32]) -> AbiTypeIds {
+        AbiTypeIds {
+            class_ptr: class_set(classes),
+            handle: class_set(handles),
+            tagged_nullable: std::collections::HashSet::new(),
+        }
+    }
+
     #[test]
     fn pointer_predicate_covers_abi_pointer_shapes() {
-        let classes = class_set(&[7]);
-        let handles = class_set(&[9]);
+        let ids = abi_ids(&[7], &[9]);
         for ty in [
             HirType::String,
             HirType::Ptr(None),
@@ -422,14 +442,14 @@ mod tests {
             HirType::User(TypeId::new(7)),
         ] {
             assert!(
-                param_lowers_to_pointer(&ty, &classes, &handles),
+                param_lowers_to_pointer(&ty, &ids),
                 "{:?} must be a pointer slot",
                 ty
             );
         }
         for ty in [HirType::I32, HirType::Bool, HirType::F64] {
             assert!(
-                !param_lowers_to_pointer(&ty, &classes, &handles),
+                !param_lowers_to_pointer(&ty, &ids),
                 "{:?} must not be a pointer slot",
                 ty
             );
@@ -438,13 +458,11 @@ mod tests {
         // pointer slot; the same wrapper around a heap struct stays one.
         assert!(!param_lowers_to_pointer(
             &HirType::HeapOwned(Box::new(HirType::User(TypeId::new(9)))),
-            &classes,
-            &handles,
+            &ids,
         ));
         assert!(param_lowers_to_pointer(
             &HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7)))),
-            &classes,
-            &handles,
+            &ids,
         ));
     }
 
@@ -543,17 +561,16 @@ mod tests {
     /// is what keeps the `own` sibling from being told it is alone.
     #[test]
     fn test_param_carries_pointer_tuple_of_pointers_counts() {
-        let classes = class_set(&[]);
-        let handles = class_set(&[]);
+        let ids = abi_ids(&[], &[]);
         let tuple = HirType::Tuple(vec![
             HirType::I32,
             HirType::HeapOwned(Box::new(HirType::I32)),
         ]);
-        assert!(!param_lowers_to_pointer(&tuple, &classes, &handles));
-        assert!(param_carries_pointer(&tuple, &classes, &handles));
+        assert!(!param_lowers_to_pointer(&tuple, &ids));
+        assert!(param_carries_pointer(&tuple, &ids));
         // A tuple of scalars carries nothing.
         let scalars = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
-        assert!(!param_carries_pointer(&scalars, &classes, &handles));
+        assert!(!param_carries_pointer(&scalars, &ids));
     }
 
     /// A function value is the fat `{ ptr code, ptr env }` struct: not a
@@ -561,38 +578,35 @@ mod tests {
     /// blocks the lone-pointer rule).
     #[test]
     fn test_param_function_value_carries_but_is_not_a_pointer() {
-        let classes = class_set(&[]);
-        let handles = class_set(&[]);
+        let ids = abi_ids(&[], &[]);
         let f = HirType::Function(axle_hir::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
         });
-        assert!(!param_lowers_to_pointer(&f, &classes, &handles));
-        assert!(param_carries_pointer(&f, &classes, &handles));
+        assert!(!param_lowers_to_pointer(&f, &ids));
+        assert!(param_carries_pointer(&f, &ids));
     }
 
     /// `T | null` over a value primitive is the tagged `{ i1, T }` struct —
     /// no pointee, so no pointee-relative attribute and nothing to alias.
     #[test]
     fn test_param_lowers_to_pointer_tagged_nullable_is_not_a_pointer_slot() {
-        let classes = class_set(&[]);
-        let handles = class_set(&[]);
+        let ids = abi_ids(&[], &[]);
         for inner in [HirType::I32, HirType::Bool, HirType::Char, HirType::F64] {
             let ty = HirType::Nullable(Box::new(inner.clone()));
             assert!(
-                !param_lowers_to_pointer(&ty, &classes, &handles),
+                !param_lowers_to_pointer(&ty, &ids),
                 "{:?} is a tagged nullable, not a pointer",
                 ty
             );
-            assert!(!param_carries_pointer(&ty, &classes, &handles));
+            assert!(!param_carries_pointer(&ty, &ids));
         }
         // A nullable pointer keeps the null pointer as its sentinel.
         assert!(param_lowers_to_pointer(
             &HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32)))),
-            &classes,
-            &handles,
+            &ids,
         ));
     }
 
@@ -600,12 +614,10 @@ mod tests {
     /// owning wrappers fold to `i64` — the asymmetry codegen's type mapper has.
     #[test]
     fn test_param_lowers_to_pointer_weak_of_handle_class_is_a_pointer_slot() {
-        let classes = class_set(&[7]);
-        let handles = class_set(&[9]);
+        let ids = abi_ids(&[7], &[9]);
         assert!(param_lowers_to_pointer(
             &HirType::HeapWeak(Box::new(HirType::User(TypeId::new(9)))),
-            &classes,
-            &handles,
+            &ids,
         ));
     }
 

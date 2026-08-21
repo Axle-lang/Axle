@@ -13,7 +13,7 @@ use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::types;
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
-use axle_hir::naming;
+use axle_hir::{naming, HirFunctionKind, ParamId};
 
 pub(super) struct SignatureVisitor;
 
@@ -47,6 +47,7 @@ impl SignatureVisitor {
                 ast_params,
                 span,
                 self_class: None,
+                kind: HirFunctionKind::Free,
                 is_async,
             },
         )
@@ -77,7 +78,7 @@ impl SignatureVisitor {
             // Source `@noalias` annotation; preserved by `param_abi_attrs::run`.
             hir_params.push(
                 axle_hir::HirParameter::new(
-                    axle_hir::ParamId::new(hir_params.len() as u32),
+                    ParamId::new(hir_params.len() as u32),
                     p.name.clone(),
                     ty,
                     p.ownership,
@@ -100,6 +101,16 @@ impl SignatureVisitor {
         slot.return_type = desc.return_ty;
         slot.params = hir_params;
         slot.span = desc.span;
+        // The kind is as load-bearing as the arity, and for the same
+        // reader: `finish_method_call` asks `kind.is_static_method()`
+        // whether to synthesise a receiver. A placeholder left at the
+        // `Free` default answers "instance" for a `static fn`, so a call
+        // placed above the declaration is lowered with one argument more
+        // than the signature has — surfacing as `E0006 expected N, found
+        // N+1` against the callee, which is the one thing in the program
+        // that is right. It is recorded from the same descriptor the
+        // arity comes from so the two cannot disagree.
+        slot.kind = desc.kind;
         // Recorded here so a recursive / forward call to an
         // `async fn` already types as `Future<T>` — the
         // call-site wrap reads `is_async` off this placeholder.
@@ -117,6 +128,12 @@ struct SignatureDesc<'a> {
     ast_params: &'a [axle_ast::declaration::Parameter],
     span: Span,
     self_class: Option<axle_hir::TypeId>,
+    /// What pass 3 will settle this function as. Recorded here because
+    /// the call-site dispatch reads it before pass 3 runs; it mirrors
+    /// `function::builder`'s `KindTemplate` → `HirFunctionKind`
+    /// translation, with `self_param` at 0 — the position
+    /// [`SignatureVisitor::record_with_self`] pushes the receiver into.
+    kind: HirFunctionKind,
     is_async: bool,
 }
 
@@ -142,6 +159,7 @@ fn record_member(
                 ast_params: &ctor.params,
                 span,
                 self_class,
+                kind: member_kind(self_class, MemberShape::Constructor),
                 is_async: false,
             },
         ),
@@ -153,6 +171,7 @@ fn record_member(
                 ast_params: &[],
                 span,
                 self_class,
+                kind: member_kind(self_class, MemberShape::Destructor),
                 is_async: false,
             },
         ),
@@ -167,6 +186,34 @@ fn record_member(
 /// must be STRIPPED from the user params — else the recorded arity is
 /// `2 + n` against the real `1 + n`, a spurious `E0006` at a forward
 /// call. An associated function (no `self`) records no receiver.
+/// Which of the four in-class shapes a member is. Paired with the
+/// owning class id by [`member_kind`] to produce the same
+/// [`HirFunctionKind`] pass 3 will settle on.
+enum MemberShape {
+    Instance,
+    Static,
+    Constructor,
+    Destructor,
+}
+
+/// The provisional kind for a class member. `self_param` is
+/// [`ParamId::new(0)`] because that is where
+/// [`SignatureVisitor::record_with_self`] pushes the synthetic receiver;
+/// a member whose class id did not resolve degrades to `Free`, the same
+/// fallback `function::builder` takes when a receiver is missing.
+fn member_kind(self_class: Option<axle_hir::TypeId>, shape: MemberShape) -> HirFunctionKind {
+    let Some(class) = self_class else {
+        return HirFunctionKind::Free;
+    };
+    let self_param = ParamId::new(0);
+    match shape {
+        MemberShape::Instance => HirFunctionKind::Method { class, self_param },
+        MemberShape::Static => HirFunctionKind::StaticMethod { class },
+        MemberShape::Constructor => HirFunctionKind::Constructor { class, self_param },
+        MemberShape::Destructor => HirFunctionKind::Destructor { class, self_param },
+    }
+}
+
 fn record_method(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -186,6 +233,11 @@ fn record_method(
     } else {
         &meth.params
     };
+    let shape = if is_instance {
+        MemberShape::Instance
+    } else {
+        MemberShape::Static
+    };
     SignatureVisitor::record_with_self(
         ctx,
         SignatureDesc {
@@ -194,6 +246,7 @@ fn record_method(
             ast_params: user_params,
             span,
             self_class: member_self,
+            kind: member_kind(self_class, shape),
             is_async: meth.is_async,
         },
     );
