@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A `Closeable` produced by a fallible constructor and bound through an
+// inline `catch` is closed by the binding the user wrote.
+//
+// `expr catch e { … }` in value position desugars to a block holding a
+// compiler-written temp: `{ let __catch_tmp : T; try { __catch_tmp = … }
+// catch { __catch_tmp = … }; __catch_tmp }`. The temp is never closed
+// and never returned — it hands its value to `port` below — so a
+// resource check that tracks it reports a leak against a name that
+// appears nowhere in this file, with a hint (`call __catch_tmp.close()`)
+// that cannot be written. Only bindings the author can act on are
+// tracked; `port` is one, and closing it is what clears the obligation.
+//
+// The sibling `compile_fail/ownership/resource_local_not_released.axle`
+// holds the other half: a user binding that is *not* closed still fails.
+//
+// exit codes:
+//  101 — the fallible path did not produce the fallback
+
+class Port : Closeable {
+    id : i32;
+    open : bool;
+
+    constructor(id : i32) ! IllegalStateException {
+        if (id < 0) {
+            throw IllegalStateException("port id must not be negative");
+        }
+        self.id = id;
+        self.open = true;
+    }
+
+    fn id(self) : i32 {
+        return self.id;
+    }
+
+    fn close(self) : void {
+    }
+
+    static fn fallback() : Port {
+        return new Port(0) catch e {
+            exit(101);
+        };
+    }
+}
+
+fn main() : i32 {
+    let port : Port = new Port(7) catch e {
+        Port::fallback();
+    };
+    let refused : Port = new Port(-1) catch e {
+        Port::fallback();
+    };
+
+    if (port.id() != 7) { exit(101); }
+    if (refused.id() != 0) { exit(101); }
+
+    port.close();
+    refused.close();
+    return 0;
+}
