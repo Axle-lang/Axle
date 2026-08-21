@@ -7,8 +7,8 @@
 // `let a = make(i)` — inside `make` the allocation *is* returned, so it
 // escapes there and stays on the heap. `factory_inline` splices the returned
 // allocation into the binding, which is the shape the escape pass already
-// solves. Twenty million iterations of this loop cost 362 ms at -O1 before
-// and 3 ms after.
+// solves. On a loop of twenty million such calls that is an order of magnitude
+// at -O0 and -O1, and nothing at -O2, where LLVM inlines the factory itself.
 //
 // This sample is the correctness half of that, and it is deliberately built so
 // a wrong splice does not merely run slower:

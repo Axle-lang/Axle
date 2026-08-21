@@ -10,10 +10,11 @@
 //! a `free` per iteration.
 //!
 //! Measured on twenty million iterations of `let a = make(i)` against the same
-//! loop written inline: **362 ms against 3 ms at `-O1`, 370 ms against 5 ms at
-//! `-O0`**. LLVM closes the gap at `-O2` by inlining `make` itself and then
-//! removing the pair — which is exactly why the gap is invisible unless it is
-//! measured at the levels people build at.
+//! loop written inline: at `-O0` and `-O1` the call form costs an order of
+//! magnitude more, and the spliced one lands on the inline form's time. LLVM
+//! closes the gap at `-O2` by inlining `make` itself and then removing the
+//! pair — which is exactly why the gap is invisible unless it is measured at
+//! the levels people build at.
 //!
 //! Splicing the factory's allocation into the binding rewrites
 //! `let a = make(i)` into `let a = new Node(i)` — the intra-procedural shape

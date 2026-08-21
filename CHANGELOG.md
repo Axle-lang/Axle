@@ -54,21 +54,15 @@ destructor gets the cheap tier and its `drop()` still runs.
   `axle_why` rather than deducible from the source.
 
 ### Fixed
-- **`System::now()` could report no time passing at all.** The clock was
-  described to the optimiser as reading memory and nothing else, which also
-  says that two calls taking no arguments return the same value — so
-  `let started = System::now(); … System::now() - started` was free to collapse
-  into one read and yield zero. Any program timing itself could report a
-  duration of zero, at any optimisation level, with nothing else out of place.
-
-- **A destructor could run over an object the binding no longer held.** When a
-  local was declared with an object the compiler placed on the stack and then
+- **A destructor ran over an object the binding no longer held.** When a local
+  was declared with an object the compiler had placed off the heap and was then
   reassigned — `let t = new Tracker(0); while (…) { t = new Tracker(i); }` —
-  the teardown was registered against the *binding*, so at scope exit it ran
-  over whatever the binding last held: never the object the declaration
-  allocated, and never at all for the ones reassigned away. The teardown is now
-  withheld for a reassigned binding, so those objects leak rather than having
-  another object's `drop()` run over them.
+  the teardown was registered against the *binding*, so at scope exit it fired
+  exactly once, over whatever the binding last held: never the object the
+  declaration allocated, and never at all for the ones reassigned away. Each
+  object now runs its own `drop()`, at the scope that owns it, in reverse order
+  of creation. The teardown of the object the declaration itself allocated is
+  withheld rather than run over another object's storage, so that one leaks.
 
 ## [0.8.8] - 2026-08-20
 
