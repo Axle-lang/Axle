@@ -44,10 +44,9 @@ pub(crate) fn owned_field_cleanup(
         // field is filled only by an `own` / `new` value (a borrow would be
         // E0513), so the parent dtor is the sole releaser.
         //
-        // The payload is the pointee's class, `None` only when the pointee is
-        // not a class at all — it names the allocator that owns the block,
-        // and a POD class's block comes from the instance recycler exactly
-        // like any other class's.
+        // The payload is the pointee's class, and `None` only when the pointee
+        // is not a class at all — never a way of saying "no destructor", which
+        // is a different question asked of the member registry.
         HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(inner.peel_class_id())),
         // A `Weak<T>` field releases one weak reference at the parent's
         // destruction (`axle_weak_decrement`) — NOT a strong dec. Without
@@ -74,8 +73,14 @@ pub(crate) enum FieldCleanup {
     FreeArray(ArrayElementCleanup),
     RefcountDec,
     /// Single-object `HeapOwned<T>` field. The `TypeId` is the pointee's
-    /// class — which decides the allocator the release must match — and is
-    /// `None` only for a non-class pointee, whose block came from libc.
+    /// class, `None` only for a non-class pointee.
+    ///
+    /// A class pointee takes the `DropOwnedObject` path whether or not it has
+    /// a destructor, which costs one null compare on a teardown that runs once
+    /// per object and buys a single release path for a single question.
+    /// Choosing the statement from "does it have a destructor" instead would
+    /// key the release on the other question — the conflation this payload
+    /// refuses.
     DropObject(Option<TypeId>),
     /// `HeapWeak<T>` field — release one weak reference (`WeakDec`).
     WeakDec,

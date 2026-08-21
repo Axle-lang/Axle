@@ -23,9 +23,13 @@ plain null-safe `Free` is reached only when the pointee is **not a class** (a
 
 The payload is the class of the *object*, not the presence of a destructor: it
 is `Some` whenever the pointee is a class, POD or not. Those are two questions,
-and a release site that wants to know which allocator owns a block gets the
-wrong answer from the second — which is why the field carries the first and the
-destructor is looked up separately. The `nullable: true` guard runs
+and the field answers the first — a release site that needs a size, a layout or
+a tier reads it from the class, while whether a destructor runs is asked of the
+member registry. Both answers reach the same emitted release for a class with
+no destructor, so nothing observable rests on the distinction; it is stated
+because a field carrying the *second* question under the name of the first
+hands a release site the wrong fact on the axis where wrong is a mismatched
+free. The `nullable: true` guard runs
 the dtor+free behind `ptr != null`: a `HeapOwned<T>` field whose
 constructor left it unset is zero-initialised to null by `zero_init` when
 `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would

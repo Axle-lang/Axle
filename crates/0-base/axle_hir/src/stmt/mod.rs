@@ -386,13 +386,17 @@ pub enum HirStmtKind {
     /// **`class_id` is the class of the object, not the presence of a
     /// destructor.** It is `Some` whenever the pointee is a class, POD or
     /// not, and `None` only for a non-class pointee such as
-    /// `HeapOwned<i32>`. The distinction is the whole contract: the class
-    /// answers *which allocator owns this block* — a class instance comes
-    /// from the instance recycler, an `i64` from libc — while *whether a
-    /// destructor runs* is a separate question with its own answer. Filing
-    /// the two on one field made every POD class allocate from the recycler
-    /// and release to `libc::free`, which is a mismatched pair and so a heap
-    /// corruption, not a missed optimisation.
+    /// `HeapOwned<i32>`.
+    ///
+    /// The two are different questions, and the field answers the first. A
+    /// release site that needs a size, a layout or a tier gets it from the
+    /// class; whether a destructor runs is asked of the member registry,
+    /// which is the thing that knows. Both answers reach the same emitted
+    /// release for a class with no destructor, so nothing observable rests on
+    /// the distinction — it is stated because a field carrying the *second*
+    /// question under the name of the first hands a release site the wrong
+    /// fact on the one axis where wrong is a mismatched free rather than a
+    /// slower program.
     DropOwnedObject {
         class_id: Option<TypeId>,
         ptr: HirExpr,
