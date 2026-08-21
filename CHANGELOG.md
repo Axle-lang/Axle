@@ -10,6 +10,82 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+Four things that misbehaved quietly, and two the surface promised without
+delivering.
+
+### Fixed
+- **`defer` now runs on every exit path.** A function with a `defer` and more
+  than one `return` ran its deferred statements on the *first* return the
+  compiler lowered and on none of the others. A guard clause is usually written
+  before the main return, so the path that skipped its release was the ordinary
+  one:
+
+  ```axle
+  fn read(path : string) : string {
+      let f = open(path);
+      defer f.close();
+      if (path == "") { return ""; }   // f.close() ran here…
+      return f.readAll();              // …and nowhere else
+  }
+  ```
+
+  The same held for an `if`/`else` whose arms both return: the second arm got
+  nothing. A single-exit function was always correct, which is why this
+  survived. Anything that releases through `defer` — a file, a lock, a buffer —
+  should be re-read with this in mind.
+
+- **A `static fn` can be called from above its declaration.** The call was
+  lowered as if it took a receiver, so it arrived with one argument too many
+  and reported `E0006 Wrong number of arguments: expected N, found N+1` against
+  the callee — a count that had nothing to do with the cause. Member order in a
+  class is now free, as it already was for free functions.
+
+- **An inline `catch` no longer reports a leak against a name you cannot
+  write.** `let x = mayFail() catch e { … };` where the result implements
+  `Closeable` was rejected with `E0511 Resource '__catch_tmp' … no close() call
+  is visible`, naming the compiler's own temporary and suggesting a call on it.
+  The obligation belongs to `x`, and is still enforced there.
+
+- **Storing a `struct` parameter into a field no longer demands `own`.** A
+  value type is copied into the slot, so nothing can outlive its owner and
+  `E0513` had nothing to protect: `fn set(mut self, p : Point)` is now written
+  without the keyword. It still applies — deliberately — to a `struct` that
+  *owns* a resource (one holding a `string`, an object, a `Shared` handle or an
+  array), where the copy does duplicate a handle.
+
+### Added
+- **An `enum` payload may carry another `enum`**, as long as that one carries
+  no payload of its own. A tag-only enum is an integer at its backing width and
+  owns nothing, so it costs the teardown nothing — which makes the shape a
+  tagged union exists for finally writable:
+
+  ```axle
+  enum Event {
+      Quit,
+      KeyDown(i64, Scancode, bool),
+      Resized(i64, i32, i32),
+  }
+  ```
+
+- **`T | null` works over a value type** — a `struct` or an `enum`, not only a
+  class or a `string`. It lowers to the same tagged `{ present, value }` pair
+  the numeric nullables use, so a queue can answer `null` when it is empty
+  instead of inventing an empty value:
+
+  ```axle
+  fn next(mut self) : Entry | null {
+      if (self.count == 0) { return null; }
+      …
+  }
+  ```
+
+  Previously this passed `axle check` and then failed LLVM verification at
+  `axle build`. A value type that owns a resource is refused with a message
+  naming the reason: its release would have to be gated on the present flag,
+  and no teardown emits that shape yet.
+
 ## [0.8.9] - 2026-08-21
 
 The arena stops refusing objects that have something to do when they die.

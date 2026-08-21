@@ -666,3 +666,85 @@ reproduced with a minimal program through `axle build` + run):
   - Or a process-wide `HashSet<i64>` of live handles checked in
     `with` / `with_mut` until codegen scope-end emission lands.
   Pick one before exposing handles in user-defined classes.
+
+---
+
+### 21.7. Un cast d'`enum` vers un entier dépend de l'ordre de déclaration 🟠
+
+`b as i32` sur une valeur d'`enum` est rejeté — *invalid cast: cannot cast
+Button to i32* — quand l'enum est déclaré **après** la fonction qui fait le
+cast, et accepté quand il est déclaré avant.
+
+```axle
+enum Ev {
+    Click(Btn),
+    fn tag(self) : i32 {
+        return match self { Ev::Click(b) => b as i32 };   // E0001 ici
+    }
+}
+enum Btn : i8 { Left = 1, Right = 2 }                     // déclaré après
+```
+
+Déplacer `Btn` au-dessus d'`Ev` suffit. La classification du cast
+(`hir_builder::expr::coerce::type_ops::classify_cast`) demande « ce
+`User(id)` est-il un enum ? » **pendant** le lowering, et la passe 1 réserve
+chaque id avec un placeholder `HirTypeDef::Struct` vide que la passe 3
+remplace en ordre de déclaration : un type déclaré plus bas répond donc
+« pas un enum ».
+
+C'est la même famille que le `E0006` de l'appel statique et que la règle de
+payload d'enum, tous deux corrigés : une règle qui lit la **définition** d'un
+autre type ne peut pas s'exécuter pendant le lowering. Le correctif est du
+même ordre — déplacer la classification du cast enum→entier vers un point où
+le programme est complet, ou faire porter le verdict par le type lui-même.
+
+Repro : `tests/samples/compile_pass/enums/payload_carries_enum.axle` lit son
+payload avant-déclaré par égalité (`b == Button::Right`) précisément pour
+contourner ça ; le cast y est écrit sur l'enum déclaré au-dessus.
+
+### 21.8. `T | null` sur un type valeur **possédant une ressource** 🟢
+
+La représentation taguée `{ i1 present, T value }` couvre maintenant les
+types valeur, mais seulement ceux qui ne possèdent rien
+(`HirProgram::is_inert_value_type`). Un `struct` portant une `string`, un
+objet, un handle `Shared`/`Weak` ou un tableau est refusé par
+`hir_checks::nullable_value` avec un message qui nomme la raison.
+
+Ce qui bloque : la libération devrait être **conditionnée au drapeau
+`present`**, et `drop_insertion` n'a pas de forme pour un teardown
+conditionnel — il émet la libération d'un local possédant, pas « libère si
+le flag est vrai ». Tant que cette forme n'existe pas, accepter le type
+échangerait un diagnostic clair contre une fuite silencieuse.
+
+Le jour où elle existe : le refus est une seule fonction
+(`hir_checks/nullable_value.rs`), et la représentation est déjà là.
+
+### 21.9. `==` entre deux `struct` est accepté par sema et n'a pas de lowering 🟠
+
+```axle
+struct Point { pub x : i32; pub y : i32; }
+let a = Point { x: 1, y: 2 };
+let b = Point { x: 1, y: 2 };
+let same = a == b;
+```
+
+```
+error[CODEGEN]: Internal codegen error: IR-assembly invariant violated:
+cmp lhs coerces to int — sema↔codegen contract breach
+```
+
+Sema laisse passer la comparaison de deux valeurs `struct` ; `ops::cmp`
+n'a de chemin que pour les scalaires, les pointeurs, les chaînes et les
+enums, donc le cœur numérique reçoit un agrégat et l'invariant du kernel
+tombe. L'utilisateur voit une erreur interne là où il devrait lire un
+diagnostic.
+
+Antérieur au tagged `T | null` sur les types valeur : la même source sans
+`| null` échoue identiquement. Ce que ce chantier a changé, c'est
+seulement que `Point | null == Point` y arrive maintenant par le chemin
+nullable au lieu de mourir plus tôt.
+
+Deux directions, à trancher : refuser en sema (E0xxx « pas d'égalité
+structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
+qui existe déjà et produit `equals` ; ou lower une comparaison
+champ-à-champ. La première est la petite, et elle rend le message vrai.
