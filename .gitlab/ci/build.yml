@@ -45,12 +45,17 @@ build:linux-x64:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo build --profile release-lsp --target x86_64-unknown-linux-gnu -p axle_lsp
+    # The staticlibs ship under `release-libs` (lto = "thin"). They are linked
+    # into every compiled Axle program, so LTO on them is user-facing runtime,
+    # not build time — worth ~10% on the staticlib-heavy benchmarks. `release`
+    # itself has no LTO, which is what makes the compiler's own link cheap.
+    - cargo build --profile release-libs --target x86_64-unknown-linux-gnu -p axle_runtime -p axle_stdlib
     - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-lsp/axle-lsp      artifacts/linux-x64/
-    - cp target/x86_64-unknown-linux-gnu/release/libaxle_stdlib.a  artifacts/linux-x64/
-    - cp target/x86_64-unknown-linux-gnu/release/libaxle_runtime.a artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_stdlib.a  artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_runtime.a artifacts/linux-x64/
     # Belt-and-braces: even with `strip = "symbols"` in the release
     # profile, `strip` here trims any leftover debug info that snuck in
     # via build-deps — saves a couple of MB on the staticlibs.
@@ -106,11 +111,13 @@ build:windows-x64-cross:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo xwin build --profile release-lsp --target x86_64-pc-windows-msvc -p axle_lsp
+    # See the Linux job: the staticlibs ship with LTO, the compiler without.
+    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/
-    - cp target/x86_64-pc-windows-msvc/release/axle_stdlib.lib   artifacts/windows-x64/
-    - cp target/x86_64-pc-windows-msvc/release/axle_runtime.lib  artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib   artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib  artifacts/windows-x64/
     - ls -lh artifacts/windows-x64/
   artifacts:
     name: "axle-windows-x64-$CI_COMMIT_TAG"

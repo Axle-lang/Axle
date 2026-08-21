@@ -136,17 +136,26 @@ blondie = { path = "vendor/blondie" }
 # competitive. A single profile for the whole workspace avoids the
 # trap of a future crate silently inheriting a size-tuned profile.
 opt-level = 3
-# Thin LTO, not fat. The two things this profile must keep fast are the
-# compiler's own throughput and the codegen quality of the user-linked
-# staticlibs, and fat LTO measurably buys neither: `axle.exe` spends its
-# time inside the LLVM C++ libraries, which no Rust-side LTO can inline
-# across, and the staticlibs' hot paths are reached by thin LTO's
-# cross-module summaries just as well. Fat LTO plus a single codegen unit
-# does, however, serialise the whole backend onto one core — the
-# `axle.exe` link alone runs ~4x longer, and `axle_sema`'s codegen ~3x.
-# Thin LTO keeps the cross-crate inlining that matters and lets codegen
-# fan out across cores.
-lto = "thin"
+# No LTO here — see `release-libs` below, which is where the staticlibs get
+# it. The split follows from the two artefacts this profile produces having
+# opposite needs, measured:
+#
+#   * `axle.exe` spends its time inside LLVM's C++ libraries, which no
+#     Rust-side LTO can inline across. Dropping LTO takes its bin unit from
+#     21-23s to 3.2s — the single largest item in a release build — and a
+#     full 332-unit rebuild from ~100s to 62s.
+#   * `libaxle_runtime.a` / `libaxle_stdlib.a` are linked into every program
+#     the compiler produces, so LTO on them is not a build-time question at
+#     all: it is user-facing runtime. Over 21 benchmarks, keeping only the 9
+#     whose run-to-run deviation was under 5%, dropping LTO cost a median
+#     0.7% — and 10.4% on `hashmap_string_owned`, which is exactly the shape
+#     that leans hardest on them (owned strings in a HashMap: refcounting,
+#     string ops and hashing, all inside the staticlib).
+#
+# Fat LTO was measured too and buys neither: it serialises the backend onto
+# one core, running the `axle.exe` link ~4x longer and `axle_sema`'s codegen
+# ~3x, for no benchmark gain.
+lto = false
 codegen-units = 16
 # `strip = "symbols"` removes the PE export symbol table on top of the
 # debuginfo strip — backtraces still resolve from the side-car PDB.
@@ -165,6 +174,23 @@ panic = "abort"
 # `.gitlab/ci/build.yml`); it inherits every `release` optimisation and
 # only flips the panic strategy, so the compiler and the user-linked
 # staticlibs keep `abort` and their lean unwind-table-free size.
+# The two staticlibs that ship inside every compiled Axle program. This is
+# the only place LTO earns its cost: the numbers are in `[profile.release]`
+# above. Built as their own invocation
+# (`cargo build --profile release-libs -p axle_runtime -p axle_stdlib`, see
+# `.gitlab/ci/build.yml`) because `lto` is a link-unit setting that cargo
+# refuses in a package override — "`lto` may not be specified in a `package`
+# profile" — so a profile is the only lever that can separate them from the
+# compiler binary.
+#
+# A locally built compiler links the `release` copies instead, which have no
+# LTO. That is a deliberate, bounded discrepancy: `axle bench` run against a
+# local build reads up to ~10% slow on the staticlib-heavy programs relative
+# to what ships. Build with this profile before quoting a number.
+[profile.release-libs]
+inherits = "release"
+lto = "thin"
+
 [profile.release-lsp]
 inherits = "release"
 panic = "unwind"
