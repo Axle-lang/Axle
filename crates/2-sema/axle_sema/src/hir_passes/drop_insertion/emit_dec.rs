@@ -5,7 +5,7 @@
 //! (with a per-element cleanup discriminator), `RefcountDec` for
 //! `Shared<T>` bindings.
 
-use super::{is_heap_array, Walker};
+use super::Walker;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
@@ -142,7 +142,7 @@ impl Walker<'_> {
             // would call the dtor on the array head pointer and
             // skip the per-slot walk).
             debug_assert!(
-                !is_heap_array(&local_ty),
+                !local_ty.is_dynamic_array(),
                 "stack_dtor binding {local:?} is a dynamic array — \
                  stack_alloc_class_with_dtor should never register \
                  array bindings"

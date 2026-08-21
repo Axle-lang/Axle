@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, HirType, TypeId,
+    HirStmtKind, TypeId,
 };
 
 use crate::hir_analyses::relational::ty_facts::int_bits;
@@ -71,7 +71,7 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
                 class,
                 param,
                 bound_field: *bound_field,
-                elem_scalar: is_scalar(&happy_path.ty),
+                elem_scalar: happy_path.ty.is_value_primitive(),
                 happy_path: (**happy_path).clone(),
                 index_bits,
             },
@@ -257,28 +257,11 @@ pub(super) fn peel_cast(e: &HirExpr) -> &HirExpr {
     }
 }
 
-pub(super) fn is_scalar(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::HirType;
     use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, LocalId};
 
     fn node(kind: HirExprKind) -> HirExpr {

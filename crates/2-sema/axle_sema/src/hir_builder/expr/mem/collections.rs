@@ -162,30 +162,15 @@ fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
     is_scalar_elem(elem) || is_trait_object(ctx, elem)
 }
 
-/// The scalar (POD) element types — no drop glue, no per-slot cleanup.
-/// `Task<T>` / `Future<T>` ride here too: a handle is a plain `i64` in the
-/// shared handle space, consumed by its own `join`/`await`, not a memory
-/// resource the array buffer owns — bulk-copying handles (spread / concat,
-/// `Async::all`'s materialised `Future<T>[]`) is a bare value copy, exactly
-/// like a scalar.
+/// `true` when `elem` is an element a collection stores **by value**:
+/// a value primitive, or a concurrency handle (`Task` / `Future`), which
+/// is an `i64` in the handle space and copies the same way.
+///
+/// Deliberately wider than [`HirType::is_value_primitive`] by exactly
+/// those two — an element that owns something needs the refcount and
+/// teardown bookkeeping this answer says is unnecessary.
 pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
-    matches!(
-        elem,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Task(_)
-            | HirType::Future(_)
-    )
+    elem.is_value_primitive() || elem.is_concurrency_handle()
 }
 
 /// `true` when `ty` is a bare trait reference — the element type of a

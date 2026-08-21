@@ -24,7 +24,9 @@ pub(crate) fn check(
     if matches!(op, BitOp::And | BitOp::Or | BitOp::Xor) {
         super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
     }
-    if !is_integer_or_deferred(&lhs.ty) || !is_integer_or_deferred(&rhs.ty) {
+    if !(lhs.ty.is_integer() || lhs.ty.is_deferred())
+        || !(rhs.ty.is_integer() || rhs.ty.is_deferred())
+    {
         let lhs_p = ctx.pretty_type(&lhs.ty);
         let rhs_p = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::bitwise_non_integer(&lhs_p, &rhs_p, span));
@@ -79,10 +81,6 @@ pub(crate) fn check(
             rhs: Box::new(rhs),
         }),
     )
-}
-
-fn is_integer_or_deferred(ty: &HirType) -> bool {
-    ty.is_integer() || matches!(ty, HirType::Unit | HirType::Error)
 }
 
 #[cfg(test)]

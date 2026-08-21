@@ -227,7 +227,7 @@ fn qualify(
         .ty
         .peel_indexable()
         .ok_or(Blocker::ElementTypeNotScalar)?;
-    if !is_scalar(elem) {
+    if !elem.is_value_primitive() {
         return Err(Blocker::ElementTypeNotScalar);
     }
     let index_elem = inner
@@ -235,7 +235,7 @@ fn qualify(
         .ty
         .peel_indexable()
         .ok_or(Blocker::IndexElementNotInteger)?;
-    if !is_integer(index_elem) {
+    if !index_elem.is_integer() {
         return Err(Blocker::IndexElementNotInteger);
     }
 
@@ -316,38 +316,4 @@ fn rematerialisable(e: &HirExpr) -> bool {
         // second time costs — up to a second allocation or a second store.
         _ => false,
     }
-}
-
-/// A plain copy with no owner — nothing a prefetch could disturb.
-fn is_scalar(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
-}
-
-/// The index array holds indices, so its elements are integers.
-fn is_integer(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-    )
 }

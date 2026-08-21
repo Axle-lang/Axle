@@ -60,33 +60,6 @@ use axle_hir::{FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
 
 use verify::uses_are_rewritable;
 
-/// A type that fits in a scalar slot and needs no per-element release — the only
-/// element pair this fusion handles.
-///
-/// A `string`, a class handle or a `Shared<U>` is deliberately excluded even
-/// though it is also 8 bytes: its array carries a per-element cleanup
-/// disposition, and a struct element would need one **per field inside** the
-/// element, which the array walker does not model. Fusing those is a separate
-/// piece of work; excluding them is not a compromise, because struct-of-arrays
-/// is the measured-better layout for a pointer key anyway.
-fn is_plain_scalar(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
-}
-
 /// The element type of a template field declared `T[]` over a type parameter,
 /// or `None` for any other field shape.
 ///
@@ -130,7 +103,7 @@ pub(super) fn args_qualify(substituted: &[HirField], key_idx: u32, val_idx: u32)
         _ => None,
     };
     match (elem(key_idx), elem(val_idx)) {
-        (Some(k), Some(v)) => is_plain_scalar(&k) && is_plain_scalar(&v),
+        (Some(k), Some(v)) => k.is_value_primitive() && v.is_value_primitive(),
         _ => false,
     }
 }

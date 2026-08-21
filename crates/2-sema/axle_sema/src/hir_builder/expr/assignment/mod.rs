@@ -36,9 +36,7 @@ use axle_hir::{
 mod classify;
 mod narrowing;
 mod rmw;
-use classify::{
-    classify_arith, classify_bit, classify_logical, is_integer_or_deferred, LogicalCompound,
-};
+use classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
 use narrowing::{invalidate_narrowing, invalidate_null_narrowing, invalidate_type_narrowing};
 
 pub(crate) fn assign(
@@ -209,7 +207,8 @@ pub(crate) fn compound(
         // (which assumes `into_int_value()`) is never reached on a
         // non-integer operand. Already-errored subtrees (`Unit` /
         // `Error`) pass through without a duplicate diagnostic.
-        if !is_integer_or_deferred(&ty) || !is_integer_or_deferred(&rhs.ty) {
+        if !(ty.is_integer() || ty.is_deferred()) || !(rhs.ty.is_integer() || rhs.ty.is_deferred())
+        {
             let lv_p = ctx.pretty_type(&ty);
             let rhs_p = ctx.pretty_type(&rhs.ty);
             ctx.err(SemanticError::bitwise_non_integer(&lv_p, &rhs_p, span));

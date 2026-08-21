@@ -33,7 +33,7 @@ pub(super) enum FieldBase {
 
 /// The [`ArrayKey`] of an **array-typed** place expression, or `None`.
 pub(super) fn array_key(expr: &HirExpr) -> Option<ArrayKey> {
-    if !is_array(&expr.ty) {
+    if !expr.ty.is_array() {
         return None;
     }
     place_key(expr)
@@ -73,12 +73,6 @@ pub(super) fn field_base(receiver: &HirExpr) -> Option<FieldBase> {
         HirExprKind::Param(id) => Some(FieldBase::Param(id.0)),
         _ => None,
     }
-}
-
-/// A bare (non-shared) dynamic or static array type. A `HeapShared<T[]>`
-/// is NOT `Array` — so a shared array is never a candidate.
-pub(super) fn is_array(ty: &HirType) -> bool {
-    matches!(ty, HirType::Array { .. })
 }
 
 /// The non-negative literal an expression evaluates to, seeing through a

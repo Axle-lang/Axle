@@ -100,7 +100,7 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
 /// path and is never boxed here.
 fn classify(ctx: &LowerCtx, trait_id: TypeId, arg_ty: &HirType) -> Option<Boxable> {
     // Primitive path: a trivially-copyable scalar with an `impl Self` body.
-    if is_boxable_primitive(arg_ty) && has_impl_self(ctx, trait_id, arg_ty) {
+    if arg_ty.is_value_primitive() && has_impl_self(ctx, trait_id, arg_ty) {
         return Some(Boxable {
             field_ty: arg_ty.clone(),
             kind: BoxKind::Primitive,
@@ -121,29 +121,6 @@ fn classify(ctx: &LowerCtx, trait_id: TypeId, arg_ty: &HirType) -> Option<Boxabl
     None
 }
 
-/// `true` for a **trivially-copyable** scalar that can be wrapped in a box.
-/// The box ctor does a plain field store, so only a value type the box can
-/// own by copy is safe to box: `String` is excluded because the box copies
-/// just the pointer and carries no destructor. A `User` / pointer / array /
-/// tuple type is excluded here (the value-type path handles struct/enum).
-fn is_boxable_primitive(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-    )
-}
-
 /// `true` when struct / enum `vid` implements `trait_id` (directly or through
 /// a supertrait) and copies safely into a box — every field / payload is a
 /// trivially-copyable scalar, so the box's plain field copy owns no resource
@@ -162,10 +139,10 @@ fn value_type_boxable(ctx: &LowerCtx, vid: TypeId, trait_id: TypeId) -> bool {
 /// heap resource.
 fn is_copy_safe_value(ctx: &LowerCtx, vid: TypeId) -> bool {
     match ctx.program.type_def(vid) {
-        HirTypeDef::Struct { fields, .. } => fields.iter().all(|f| is_boxable_primitive(&f.ty)),
+        HirTypeDef::Struct { fields, .. } => fields.iter().all(|f| f.ty.is_value_primitive()),
         HirTypeDef::Enum { variants, .. } => variants
             .iter()
-            .all(|v| v.fields.iter().all(is_boxable_primitive)),
+            .all(|v| v.fields.iter().all(HirType::is_value_primitive)),
         HirTypeDef::Class { .. }
         | HirTypeDef::Exception { .. }
         | HirTypeDef::Trait { .. }
@@ -238,7 +215,7 @@ mod tests {
             HirType::Bool,
             HirType::Char,
         ] {
-            assert!(is_boxable_primitive(&ty), "{ty:?} should be boxable");
+            assert!(ty.is_value_primitive(), "{ty:?} should be boxable");
         }
     }
 
@@ -253,7 +230,7 @@ mod tests {
             HirType::Unit,
             HirType::HeapOwned(Box::new(HirType::I32)),
         ] {
-            assert!(!is_boxable_primitive(&ty), "{ty:?} must not be boxable");
+            assert!(!ty.is_value_primitive(), "{ty:?} must not be boxable");
         }
     }
 

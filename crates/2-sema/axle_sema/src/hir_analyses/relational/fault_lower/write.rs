@@ -17,9 +17,7 @@ use axle_hir::{
     HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 
-use crate::hir_analyses::relational::fault_lower::recognise::{
-    is_scalar, mentions_local, self_field,
-};
+use crate::hir_analyses::relational::fault_lower::recognise::{mentions_local, self_field};
 use crate::hir_analyses::relational::fault_lower::splice::{call_fid, substitute};
 use crate::hir_analyses::relational::fault_lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::ty_facts::int_bits;
@@ -76,7 +74,10 @@ pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, Bounde
                 bound_field: *bound_field,
                 index_bits,
                 store: (**store).clone(),
-                elem_scalar: f.params.get(value_param).is_some_and(|p| is_scalar(&p.ty)),
+                elem_scalar: f
+                    .params
+                    .get(value_param)
+                    .is_some_and(|p| p.ty.is_value_primitive()),
             },
         );
     }

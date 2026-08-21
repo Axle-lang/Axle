@@ -28,7 +28,7 @@
 //! `Weak` (use-after-free), so every rule errs toward `false`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 
 /// Set [`HirProgram::program_weak_free`] — `true` iff no `Weak<T>` can exist.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -47,7 +47,7 @@ fn uses_weak(program: &HirProgram) -> bool {
             | HirTypeDef::Exception { fields, .. } => fields,
             _ => continue,
         };
-        if fields.iter().any(|f| ty_mentions_weak(&f.ty)) {
+        if fields.iter().any(|f| f.ty.mentions_weak()) {
             return true;
         }
     }
@@ -55,9 +55,9 @@ fn uses_weak(program: &HirProgram) -> bool {
     // Weak in a signature / local, or a `Downgrade` node in a body.
     let mut scanner = WeakScanner { found: false };
     for f in &program.functions {
-        if ty_mentions_weak(&f.return_type)
-            || f.params.iter().any(|p| ty_mentions_weak(&p.ty))
-            || f.locals.iter().any(|l| ty_mentions_weak(&l.ty))
+        if f.return_type.mentions_weak()
+            || f.params.iter().any(|p| p.ty.mentions_weak())
+            || f.locals.iter().any(|l| l.ty.mentions_weak())
         {
             return true;
         }
@@ -67,31 +67,6 @@ fn uses_weak(program: &HirProgram) -> bool {
         }
     }
     false
-}
-
-/// `true` if `ty` contains a `HeapWeak` anywhere in its tree. Recurses
-/// through every wrapper so a `Weak<T>` nested in an array / nullable /
-/// tuple / task / owning wrapper is still found.
-fn ty_mentions_weak(ty: &HirType) -> bool {
-    match ty {
-        HirType::HeapWeak(_) => true,
-        HirType::ArenaRef(inner, _)
-        | HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Array { elem: inner, .. }
-        | HirType::Task(inner)
-        | HirType::Future(inner)
-        | HirType::Nullable(inner)
-        | HirType::Range(inner)
-        | HirType::Vec { elem: inner, .. } => ty_mentions_weak(inner),
-        HirType::Ptr(inner) => inner.as_deref().is_some_and(ty_mentions_weak),
-        HirType::Tuple(elems) => elems.iter().any(ty_mentions_weak),
-        HirType::Function(sig) => {
-            sig.params.iter().any(ty_mentions_weak) || ty_mentions_weak(&sig.return_type)
-        }
-        _ => false,
-    }
 }
 
 /// Flags the first `Downgrade` node or `HeapWeak`-typed expression. Only
@@ -106,7 +81,7 @@ impl HirVisit for WeakScanner {
         if self.found {
             return;
         }
-        if matches!(expr.kind, HirExprKind::Downgrade(_)) || ty_mentions_weak(&expr.ty) {
+        if matches!(expr.kind, HirExprKind::Downgrade(_)) || expr.ty.mentions_weak() {
             self.found = true;
             return;
         }
@@ -118,6 +93,7 @@ impl HirVisit for WeakScanner {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::HirType;
     use axle_hir::Visibility;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirField, HirFunction, HirNodeId, HirStmt, HirStmtKind,

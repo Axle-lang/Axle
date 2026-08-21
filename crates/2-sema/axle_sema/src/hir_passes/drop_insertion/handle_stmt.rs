@@ -8,7 +8,7 @@
 //! per-binding ownership reasoning is the densest part of the walker.
 
 use super::collectors::{lvalue_field_key, AssignPairs};
-use super::{collect_exit_escaping_locals, collect_locals, is_returnable_pod, Walker};
+use super::{collect_exit_escaping_locals, collect_locals, Walker};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
@@ -152,12 +152,7 @@ impl Walker<'_> {
     /// `collect_exit_escaping_locals` set alive), but applied to the single
     /// block frame rather than the whole scope stack — a `return` flushes
     /// every frame, a fall-through tail flushes only its own.
-    fn handle_return(
-        &mut self,
-        expr: Option<HirExpr>,
-        span: axle_diagnostics::Span,
-        out: &mut Vec<HirStmt>,
-    ) {
+    fn handle_return(&mut self, expr: Option<HirExpr>, span: Span, out: &mut Vec<HirStmt>) {
         // A throwing call in the returned expression (`return g();`)
         // unwinds the still-live owned locals.
         if let Some(e) = &expr {
@@ -173,7 +168,7 @@ impl Walker<'_> {
             // field) — a relation this conservative pass does not track, so
             // hoisting the scalar before the frees is the sound default.
             Some(e)
-                if is_returnable_pod(&e.ty)
+                if e.ty.is_value_primitive()
                     && self.has_owning_binding_in_scope()
                     && !collect_locals(&e).is_empty() =>
             {
