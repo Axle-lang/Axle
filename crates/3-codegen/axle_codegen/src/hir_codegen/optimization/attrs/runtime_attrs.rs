@@ -670,10 +670,16 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            // Receives no pointer and reports on the monotonic clock — it observes
-            // state outside the caller's reach and touches nothing the caller can
-            // name, so a load of a module global survives the call.
-            memory: MemoryEffect::InaccessibleMemRead,
+            // Reads the monotonic clock: no pointer in, nothing the caller can
+            // name touched — so a load of a module global survives the call.
+            //
+            // **Read-WRITE, deliberately, on a function that only reads.** What
+            // makes a clock a clock is that two calls differ, and a summary of
+            // `read` alone invites folding them into one: the reported duration
+            // becomes zero and every benchmark in the tree lies without a single
+            // test going red. Claiming the write is an over-claim, which costs a
+            // fold nobody wanted; the other direction costs the measurement.
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -1559,6 +1565,11 @@ mod tests {
         // the pointer arguments a release or an out-parameter writer touches.
         let alloc = MemoryEffect::InaccessibleMem;
         let argpriv = MemoryEffect::ArgAndInaccessibleMem;
+        // The same LLVM summary read as a claim about state rather than about
+        // storage: runtime-private memory, written as well as read, and no
+        // block handed out. `__axle_now` carries it so two clock reads cannot
+        // fold into one.
+        let inacc_rw = MemoryEffect::InaccessibleMem;
         let unbounded = MemoryEffect::Unknown;
 
         let golden: &[(&str, RuntimeAttrSet)] = &[
@@ -1935,7 +1946,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
-                    memory: inacc,
+                    memory: inacc_rw,
                     ..STUB
                 },
             ),
@@ -2194,7 +2205,7 @@ mod tests {
         assert_eq!(
             e.memory,
             MemoryEffect::InaccessibleMem,
-            "the offset return bars the allocator MODEL, not the memory summary: \n             the block is storage no caller could name before the call"
+            "the offset return bars the allocator MODEL, not the memory summary: the block is storage no caller could name before the call"
         );
     }
 
@@ -2495,12 +2506,12 @@ mod tests {
             if set.memory == MemoryEffect::Unknown {
                 assert!(
                     unbounded.contains(name),
-                    "{name} leaves its memory effect unbounded without saying why.                      Either bound it, or add it to `unbounded` above with the                      argument that makes the refusal necessary — an absent                      summary is a full read-write clobber of every location,                      which is a wrong claim rather than a missing one."
+                    "{name} leaves its memory effect unbounded without saying why. Either bound it, or list it in `unbounded` above with the argument that makes the refusal necessary — an absent summary is a full read-write clobber of every location, which is a wrong claim rather than a missing one."
                 );
             } else {
                 assert!(
                     !unbounded.contains(name),
-                    "{name} is listed as deliberately unbounded but now carries                      a summary; drop it from the list"
+                    "{name} is listed as deliberately unbounded but now carries a summary; drop it from the list"
                 );
             }
         }
@@ -2524,7 +2535,6 @@ mod tests {
             sym::ARENA_FINALIZERS_LEN,
             sym::FUTURE_IS_DONE,
             sym::TASK_IS_ALIVE,
-            sym::NOW,
         ];
         // Hands out (or takes back) storage the caller could not name before
         // the call — LLVM's own summary for a malloc-shaped callee.
@@ -2539,6 +2549,10 @@ mod tests {
             sym::ARENA_PUSH_FINALIZER,
             sym::TAKE_EXCEPTION,
         ];
+        // Same summary, different claim: runtime-private state read AND
+        // written, with no storage handed out. The write is what stops two
+        // reads of the monotonic clock folding into one.
+        let inaccessible_readwrite = [sym::NOW];
         // Reaches its pointer arguments and private bookkeeping, and no
         // caller global: releases, the arena's out-parameter writers, the
         // registrar, and the string producers.
@@ -2565,7 +2579,7 @@ mod tests {
                 MemoryEffect::ReadOnly
             } else if inaccessible_read.contains(name) {
                 MemoryEffect::InaccessibleMemRead
-            } else if allocator.contains(name) {
+            } else if allocator.contains(name) || inaccessible_readwrite.contains(name) {
                 MemoryEffect::InaccessibleMem
             } else if arg_and_private.contains(name) {
                 MemoryEffect::ArgAndInaccessibleMem
