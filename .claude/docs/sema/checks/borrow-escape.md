@@ -51,7 +51,7 @@ fn bad(b : Box) : Box {
 }
 ```
 
-## Two deliberate exemptions (keep it non-breaking)
+## Three deliberate exemptions (keep it non-breaking)
 
 1. **The receiver `self` is never a borrow binding here.** `self` is
    `OwnershipKind::Borrowed`, but returning `self` for method chaining
@@ -65,6 +65,27 @@ fn bad(b : Box) : Box {
    never a dangling pointer. (Excluding `TypeParam` is what keeps generic
    constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`
    legal — the template body's `k` is a `TypeParam`, not a reference.)
+3. **An inert value type is not a reference.** `User(id)` spells a class
+   and a `struct` the same way, so a struct parameter lands in the gate
+   above as if it were a pointer — and it is not one: storing it *copies*
+   it into the slot, so the field holds a new object and no borrow is
+   left addressing the caller's. `check_function` therefore drops a
+   parameter whose type is a value type owning **nothing**, transitively
+   (`HirProgram::is_inert_value_type`, `axle_hir/src/program/value_type.rs`).
+
+   The exemption stops where ownership starts. A `struct Label { text :
+   string }` is still gated: its copy duplicates a heap handle, and `own`
+   is how the source says which of the two is responsible for it. So the
+   caution runs in the safe direction on both sides — a `false` verdict
+   costs a keyword, a wrong `true` would cost a double free, and anything
+   the predicate cannot see through (an unresolved id, a type parameter,
+   a cycle) answers `false`.
+
+   The exemption is applied at the tracking site rather than inside
+   `is_escapable_ref`, because that predicate has a second reader:
+   `hir_analyses::param_ref_attrs` uses it to stamp `nocapture`, which
+   asks a different question (is this parameter a pointer nobody keeps)
+   and must keep its own answer.
 
 ## Limit (honest)
 
@@ -79,9 +100,12 @@ The reachable, common dangling shapes (return / field-store / array-store
 ## Tripwires
 
 `tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned}.axle`
-→ E0513. `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining}.axle`
-lock the two exemptions (value-copy-out stays legal; `return self` stays
-legal). The stdlib's 26 `return self` sites are the end-to-end guard.
+→ E0513, plus `store_owning_struct_in_field.axle` for the boundary of the
+value-type exemption (a `struct` carrying a `string` is still gated).
+`tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle`
+lock the three exemptions (value-copy-out stays legal; `return self` stays
+legal; an inert `struct` stores into a field and an array element with no
+`own`). The stdlib's 26 `return self` sites are the end-to-end guard.
 
 ## See also
 

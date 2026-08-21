@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// A `struct` parameter is a value: storing it needs no `own`.
+//
+// E0513 exists to stop a second-class borrow outliving the frame that
+// lent it — a *reference* stored into a field or an array element would
+// dangle once the caller's object went away. A struct is copied into the
+// slot instead, so what the field holds is a new object, and there is no
+// borrow left pointing anywhere. The keyword the gate asks for would
+// name a transfer that does not happen.
+//
+// The line is ownership, not syntax: `store_owning_struct_in_field.axle`
+// next door holds a struct with a `string` in it and is still rejected,
+// because *that* copy duplicates a resource handle.
+//
+// exit codes:
+//  101 — the field copy did not see the parameter's values
+//  102 — mutating the source after the store changed the stored copy
+
+struct Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+struct Pair {
+    pub a : Point;
+    pub b : Point;
+}
+
+class Board {
+    origin : Point;
+    slots : Point[];
+    nested : Pair;
+
+    constructor() {
+        self.origin = Point { x: 0, y: 0 };
+        self.slots = malloc<Point>(4);
+        self.nested = Pair {
+            a: Point { x: 0, y: 0 },
+            b: Point { x: 0, y: 0 },
+        };
+    }
+
+    /// Stored into a field — no `own` on `p`.
+    fn place(mut self, p : Point) : void {
+        self.origin = p;
+    }
+
+    /// Stored into an array element — no `own` on `p`.
+    fn record(mut self, i : i64, p : Point) : void {
+        self.slots[i] = p;
+    }
+
+    /// A struct of structs travels the same way.
+    fn pairUp(mut self, p : Pair) : void {
+        self.nested = p;
+    }
+
+    fn originX(self) : i32 {
+        return self.origin.x;
+    }
+
+    fn slotY(self, i : i64) : i32 {
+        return self.slots[i].y;
+    }
+
+    fn nestedB(self) : i32 {
+        return self.nested.b.x;
+    }
+}
+
+fn main() : i32 {
+    let b : Board = new Board();
+    let p : Point = Point { x: 3, y: 4 };
+
+    b.place(p);
+    b.record(2, p);
+    b.pairUp(Pair { a: p, b: Point { x: 9, y: 9 } });
+
+    if (b.originX() != 3) { exit(101); }
+    if (b.slotY(2) != 4) { exit(101); }
+    if (b.nestedB() != 9) { exit(101); }
+
+    // The store copied: writing through the source must not reach the field.
+    p.x = 77;
+    if (b.originX() != 3) { exit(102); }
+    return 0;
+}

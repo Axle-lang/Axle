@@ -1,0 +1,36 @@
+// EXPECT_ERROR: E0513
+// A `struct` that owns a resource is still gated.
+//
+// The value-type exemption (`compile_pass/ownership/store_value_struct_in_field.axle`)
+// rests on a copy owning nothing: two `Point`s that hold the same four
+// bytes are two independent objects, and releasing either releases
+// nothing. `Label` is not that — it carries a `string`, so the copy
+// stored in the field and the caller's original name the same heap
+// buffer, and `own` is how the source says which of them is responsible
+// for it.
+//
+// This is the boundary of the exemption, and it is where the check has
+// to hold: relaxing it here would trade a keyword for a double free.
+
+struct Label {
+    pub text : string;
+    pub weight : i32;
+}
+
+class Tag {
+    label : Label;
+
+    constructor() {
+        self.label = Label { text: "", weight: 0 };
+    }
+
+    fn adopt(mut self, l : Label) : void {
+        self.label = l;   // E0513: `l` owns a `string`; take it as `own`
+    }
+}
+
+fn main() : i32 {
+    let t : Tag = new Tag();
+    t.adopt(Label { text: "hello", weight: 1 });
+    return 0;
+}
