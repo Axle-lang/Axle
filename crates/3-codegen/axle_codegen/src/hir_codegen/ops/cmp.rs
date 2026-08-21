@@ -16,6 +16,22 @@ use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 use inkwell::values::BasicValueEnum;
 use inkwell::{FloatPredicate, IntPredicate};
 
+/// One side of a comparison: the sema-stamped type of the operand, and
+/// the value it lowered to.
+///
+/// The two travel together everywhere below, and separating them is how
+/// a lowering reads one operand's type against the other's value — a
+/// mistake nothing would catch, since both sides have the same Rust
+/// types. Pairing them also stops the shape of the *value* from being
+/// asked what the *type* knows: `{ i1, T }` and a two-field struct are
+/// the same `StructValue`, so "is this a nullable" is a question only
+/// the type can answer.
+#[derive(Clone, Copy)]
+pub(super) struct CmpOperand<'ctx, 'a> {
+    pub(super) ty: &'a HirType,
+    pub(super) value: BasicValueEnum<'ctx>,
+}
+
 /// Lower a comparison. Always yields an `i1` (bool).
 ///
 /// `unified_ty` is the sema-stamped common operand type — codegen
@@ -38,7 +54,15 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     // `null` is unequal to every concrete value. Must precede every path
     // below, which all assume scalar / pointer operands and would
     // mis-handle the struct.
-    if let Some(res) = nullable::cmp_nullable(cg, op, lhs, rhs, l_raw, r_raw, signedness)? {
+    let l = CmpOperand {
+        ty: &lhs.ty,
+        value: l_raw,
+    };
+    let r = CmpOperand {
+        ty: &rhs.ty,
+        value: r_raw,
+    };
+    if let Some(res) = nullable::cmp_nullable(cg, op, l, r, signedness)? {
         return Ok(res);
     }
     // `string | null` against a concrete `string`: content compare with a
@@ -67,13 +91,31 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
-    // An enum value materialises in two shapes: a variant literal is
-    // the bare `i32` tag, while a load from an enum-typed slot yields
-    // the single-field `%T.<Enum>` wrapper struct. The comparison
-    // consumes the tag, so when sema stamped the operands as an enum
-    // (`unified_ty` — read, not re-derived), unwrap any struct-shaped
-    // operand to its tag before the integer compare.
-    let (l_raw, r_raw) = if crate::hir_codegen::aggregates::is_user_enum(cg, unified_ty) {
+    value_cmp(cg, op, l_raw, r_raw, unified_ty, signedness)
+}
+
+/// Compare two plain operands at `common_ty`.
+///
+/// An enum value materialises in two shapes: a variant literal is the
+/// bare tag, while a load from an enum-typed slot yields the
+/// single-field `%T.<Enum>` wrapper struct. The comparison consumes the
+/// tag, so an enum operand is unwrapped to it first — read off the
+/// sema-stamped type, never re-derived from the value's shape.
+///
+/// The nullable path calls this on its unwrapped payloads rather than
+/// [`scalar_cmp`] directly: a `Color | null` compared against a
+/// `Color::Green` has to reach the same tag unwrap the bare comparison
+/// does, and routing it around this function is what left it landing in
+/// the numeric core with a struct in hand.
+pub(super) fn value_cmp<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: CmpOp,
+    l_raw: BasicValueEnum<'ctx>,
+    r_raw: BasicValueEnum<'ctx>,
+    common_ty: &HirType,
+    signedness: ScalarSignedness,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let (l_raw, r_raw) = if crate::hir_codegen::aggregates::is_user_enum(cg, common_ty) {
         (
             crate::hir_codegen::aggregates::unwrap_enum_tag(cg, l_raw)?,
             crate::hir_codegen::aggregates::unwrap_enum_tag(cg, r_raw)?,
@@ -81,7 +123,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     } else {
         (l_raw, r_raw)
     };
-    scalar_cmp(cg, op, l_raw, r_raw, unified_ty, signedness)
+    scalar_cmp(cg, op, l_raw, r_raw, common_ty, signedness)
 }
 
 /// Numeric / char comparison once both operands are known scalars.

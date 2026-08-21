@@ -8,6 +8,7 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::nullable;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
@@ -201,13 +202,13 @@ fn coerce_print_arg<'ctx, 'hir>(
         //
         // Treating both as a pointer is what made `println(xs.get(0))` on an
         // `ArrayList<i32>` an internal error, and printed a `string | null` as
-        // its address. `is_tagged_nullable_inner` is the single decider of
-        // which shape a nullable has.
+        // its address. `nullable::is_tagged_nullable_inner` is the single
+        // decider of which shape a nullable has.
         HirType::Nullable(inner) => {
-            let (absent, payload) = if inner.is_tagged_nullable_inner() {
-                let present = crate::hir_codegen::nullable::present_flag(cg, value)?
+            let (absent, payload) = if nullable::is_tagged_nullable_inner(cg, inner) {
+                let present = nullable::present_flag(cg, value)?
                     .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-                let payload = crate::hir_codegen::nullable::extract_value(cg, value)?;
+                let payload = nullable::extract_value(cg, value)?;
                 (cg.ir().not(present, labels::LL_PRINT_IS_NULL)?, payload)
             } else {
                 // Compared as an integer rather than against a null pointer:

@@ -137,6 +137,7 @@ pub use stmt::{
     HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
     LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
+pub use ty::nullable;
 pub use ty::{AliasClass, ArraySize, EnumPayloadDrop, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;

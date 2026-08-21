@@ -191,6 +191,7 @@ fn blocking_checks(
         check("trait_conformance", &[], checks::trait_conformance::check),
         check("type_circuit", &[], checks::type_circuit::check),
         check("enum_payload", &[], checks::enum_payload::check),
+        check("nullable_repr", &[], checks::nullable_repr::check),
         check(
             "unsupported_features",
             &[],
@@ -256,6 +257,7 @@ mod tests {
         "trait_conformance",
         "type_circuit",
         "enum_payload",
+        "nullable_repr",
         "unsupported_features",
         "main_present",
     ];

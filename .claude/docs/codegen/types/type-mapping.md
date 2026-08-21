@@ -13,7 +13,7 @@
 | `String` | opaque `PointerType` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
-| `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is a non-pointer scalar primitive (`inner.is_tagged_nullable_inner()`) |
+| `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is not — every value primitive, and every value type (`struct` / `enum`). The rule is `axle_hir::nullable::is_tagged`, answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerType` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |

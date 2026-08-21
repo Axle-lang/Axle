@@ -39,6 +39,15 @@ impl SemanticError {
         var_decl_type_mismatch(declared: &str, initializer: &str) = E0001,
         "Type mismatch: declared {declared}, initializer is {initializer}"
     );
+
+    def_error!(
+        nullable_owning_value_type(ty: &str) = E0001,
+        "`{ty} | null` has no representation: `{ty}` is a value type that owns a \
+         resource, and its release would have to be gated on the present flag",
+        hint = "A value type holding a `string`, an object, a `Shared` / `Weak` \
+                handle or an array cannot be made nullable yet. Make it a class \
+                — a class reference is nullable through the null pointer."
+    );
     def_error!(
         return_expr_type_mismatch(expected: &str, found: &str) = E0001,
         "Return type mismatch: expected {expected}, found {found}"

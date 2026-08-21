@@ -35,6 +35,7 @@ pub mod exception_check;
 pub mod flow;
 mod harness;
 pub mod main_present;
+pub mod nullable_repr;
 pub mod ownership;
 pub mod range_check;
 pub mod return_type;
