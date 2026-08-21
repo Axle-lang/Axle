@@ -137,27 +137,17 @@ fn factory_table(program: &HirProgram) -> HashMap<FunctionId, FactoryBody> {
 }
 
 /// The allocation `f` returns, when `f` is a factory this pass may splice.
+///
+/// **The shape is checked first, and in silence.** A function that is not
+/// remotely a factory — anything whose body is not a single returned
+/// allocation — is not a refused opportunity, and filing a verdict for each
+/// would bury the refusals someone actually asked about under every function
+/// in the program. Past that point the function *is* a returned allocation,
+/// so each remaining refusal names a premise a reader can supply, and each is
+/// filed against the function: that is what they would have to change, and
+/// `axle_why fn:<name>` matches on either anchor.
 fn returned_allocation(f: &HirFunction) -> Option<&HirExpr> {
     if f.is_native || f.is_async || f.carried_body {
-        return None;
-    }
-    // An `own` parameter is the one refusal the admissibility argument rests
-    // on — see the module doc. Filed against the *function*, since that is
-    // what the reader would have to change, and `axle_why fn:<name>` matches
-    // on either anchor.
-    if f.params.iter().any(|p| p.ownership == OwnershipKind::Owned) {
-        let fid = f.id;
-        record(move || {
-            Decision {
-            pass: "factory_inline",
-            function: Some(fid),
-            node: None,
-            subject: Subject::Inline,
-            outcome: Outcome::Declined(Blocker::ParameterOwnsItsArgument),
-            detail: "splicing the body would move the consumption into the                      caller's scope, where the user never wrote it"
-                .into(),
-        }
-        });
         return None;
     }
     // Exactly `return <expr>`, and nothing else: no `let` to renumber, no
@@ -168,17 +158,46 @@ fn returned_allocation(f: &HirFunction) -> Option<&HirExpr> {
     let HirStmtKind::Return(Some(expr)) = &f.body.stmts[0].kind else {
         return None;
     };
+    let HirExprKind::HeapAlloc(alloc) = &expr.kind else {
+        return None;
+    };
+
+    let fid = f.id;
+    let decline = |blocker: Blocker, detail: &'static str| {
+        record(move || Decision {
+            pass: "factory_inline",
+            function: Some(fid),
+            node: None,
+            subject: Subject::Inline,
+            outcome: Outcome::Declined(blocker),
+            detail: detail.into(),
+        });
+    };
+
     // The value must be owned by the caller after the call. A borrow would
     // mean the caller does *not* become the owner, and splicing the allocation
     // into its frame would invent exactly the ownership edge this pass claims
     // not to invent.
     if !matches!(expr.ty, HirType::HeapOwned(_)) {
+        decline(
+            Blocker::CalleeIsNotAFactory,
+            "the returned allocation is not owned by the caller",
+        );
         return None;
     }
-    let HirExprKind::HeapAlloc(alloc) = &expr.kind else {
+    // The refusal the admissibility argument rests on — see the module doc.
+    if f.params.iter().any(|p| p.ownership == OwnershipKind::Owned) {
+        decline(
+            Blocker::ParameterOwnsItsArgument,
+            "an `own` parameter moves its argument, and the move would land in the caller's scope",
+        );
         return None;
-    };
+    }
     if !alloc.args.iter().all(HirExpr::is_pure_arith_leaf) {
+        decline(
+            Blocker::ArgumentNotDuplicable,
+            "the allocation reads an argument that is not a pure leaf",
+        );
         return None;
     }
     Some(expr)
@@ -210,12 +229,9 @@ impl HirVisitMut for Splicer<'_> {
 /// If `expr` is a call to an eligible factory with enough pure arguments,
 /// replace it with the allocation that factory returns.
 ///
-/// One hook, filed where the verdict lands rather than at each early return:
-/// a reader asking `axle_why` why their factory call is still a call gets the
-/// premise that was missing, and a site this pass never had an opinion about
-/// (a call to something that is not a function, or not a factory at all) files
-/// nothing — reporting the absence of an opportunity as a refusal would bury
-/// the refusals someone asked for.
+/// Only a site whose callee **is** a factory files anything. A `let` bound
+/// from any other call is not an opportunity this pass refused; it is one it
+/// never had, and the difference is what keeps the journal answerable.
 fn splice_call(
     expr: &mut HirExpr,
     factories: &HashMap<FunctionId, FactoryBody>,
@@ -227,59 +243,41 @@ fn splice_call(
     let HirCallTarget::Function(fid) = call.target else {
         return false;
     };
-    let node = expr.id;
     let Some(factory) = factories.get(&fid) else {
-        // The callee is a function this pass looked at and did not admit —
-        // a real refusal, and the one a reader is most likely asking about.
-        record(move || Decision {
-            pass: "factory_inline",
-            function: None,
-            node: Some(node),
-            subject: Subject::Inline,
-            outcome: Outcome::Declined(Blocker::CalleeIsNotAFactory),
-            detail: format!("callee #{} is not a single returned allocation", fid.0),
-        });
         return false;
     };
-    if call.args.len() < factory.arity {
+    let node = expr.id;
+    let file = |outcome: Outcome, detail: &'static str| {
         record(move || Decision {
             pass: "factory_inline",
             function: None,
             node: Some(node),
             subject: Subject::Inline,
-            outcome: Outcome::Declined(Blocker::CalleeIsNotAFactory),
-            detail: "the call supplies fewer arguments than the callee takes".into(),
+            outcome,
+            detail: detail.into(),
         });
+    };
+    if call.args.len() < factory.arity {
+        file(
+            Outcome::Declined(Blocker::CalleeIsNotAFactory),
+            "the call supplies fewer arguments than the callee takes",
+        );
         return false;
     }
     // The caller's arguments are duplicated once per parameter read, so they
     // must be safe to duplicate — and safe to drop, for a parameter the
     // allocation never reads.
     if !call.args.iter().all(HirExpr::is_pure_arith_leaf) {
-        record(move || {
-            Decision {
-            pass: "factory_inline",
-            function: None,
-            node: Some(node),
-            subject: Subject::Inline,
-            outcome: Outcome::Declined(Blocker::ArgumentNotDuplicable),
-            detail: "an argument is not a pure leaf, so substituting it into                      every parameter read would evaluate it more than once"
-                .into(),
-        }
-        });
+        file(
+            Outcome::Declined(Blocker::ArgumentNotDuplicable),
+            "an argument is not a pure leaf, so a parameter read twice would evaluate it twice",
+        );
         return false;
     }
-    record(move || {
-        Decision {
-        pass: "factory_inline",
-        function: None,
-        node: Some(node),
-        subject: Subject::Inline,
-        outcome: Outcome::Applied(Reason::NonRetainingAndCallerDominated),
-        detail: "the returned allocation now belongs to the caller's frame,                  where the escape pass decides its tier"
-            .into(),
-    }
-    });
+    file(
+        Outcome::Applied(Reason::NonRetainingAndCallerDominated),
+        "the allocation is now the caller's, where the escape pass decides its tier",
+    );
     let spliced = splice_expr(&factory.alloc, &mut PositionalArgs::new(&call.args), ids);
     // `splice_expr` minted a fresh id for the root; adopt it rather than
     // leaving the call's own id on an allocation node.
