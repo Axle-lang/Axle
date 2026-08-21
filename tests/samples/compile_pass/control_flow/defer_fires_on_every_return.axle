@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// A function has one defer frame and as many exits as it has `return`s.
+// `defer` means *every* one of them runs it — the guard clause and the
+// main return alike.
+//
+// `edge_defer_lifo_field_trace` next door proves the LIFO order, but each
+// of its functions has a single reachable exit, so it stays green even if
+// the first exit emitted claims the frame and the others get nothing.
+// That is what this sample adds: two exits in one body, both taken.
+//
+// `guard` is called twice — once down the early `return`, once down the
+// fall-through — and `pick` has no fall-through at all, only the two arms
+// of an `if/else`. Four exits, four increments; a frame drained by the
+// first exit emitted scores 2 (the early return of `guard`, the then-arm
+// of `pick`) and the sample fails on the count rather than on a crash.
+//
+// exit codes:
+//  101 — an exit path skipped its defer (count below 4)
+//  102 — a defer ran more than once (count above 4)
+
+class Tally {
+    count : i32;
+
+    constructor() {
+        self.count = 0;
+    }
+
+    fn bump(mut self) : void {
+        self.count = self.count + 1;
+    }
+}
+
+/// Two exits: the guard clause and the fall-through return.
+fn guard(t : Tally, n : i32) : i32 {
+    defer t.bump();
+    if (n < 0) {
+        return 0;
+    }
+    return n;
+}
+
+/// Two exits, no fall-through: one per `if` arm.
+fn pick(t : Tally, n : i32) : i32 {
+    defer t.bump();
+    if (n < 0) {
+        return 0 - n;
+    } else {
+        return n;
+    }
+}
+
+fn main() : i32 {
+    let t : Tally = new Tally();
+
+    guard(t, -1);   // early return
+    guard(t, 7);    // fall-through return
+    pick(t, -3);    // then-arm return
+    pick(t, 5);     // else-arm return
+
+    if (t.count < 4) { exit(101); }
+    if (t.count > 4) { exit(102); }
+    return 0;
+}
