@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0745
+// A label that names no parameter of the callee is rejected. This is the
+// mistake writing the label was meant to catch: without the check the value
+// would still land in slot 2 and the program would run, with a call site that
+// reads as if it said something the compiler never verified.
+//
+// The diagnostic names the callee, so the fix is a comparison against one
+// declaration rather than a hunt.
+
+fn checker(size : i32, cells : i32) : i32 {
+    return size + cells;
+}
+
+fn main() : i32 {
+    return checker(size: 1, celles: 2);
+}

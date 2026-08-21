@@ -394,6 +394,13 @@ pub enum ErrorCode {
     /// which one depends on emission order rather than on anything the
     /// source says. Hint: keep the intended value and delete the other.
     E0744,
+    /// An argument name (`f(width: 3)`) written at a call whose declared
+    /// parameters are not reachable from that site, so the name has nothing
+    /// to be checked against. Reaching the general expression lowering means
+    /// exactly that — a name is never silently dropped, because dropping it
+    /// would leave a wrong label reading as correct. Hint: pass the value
+    /// positionally.
+    E0745,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -432,7 +439,7 @@ error_code_wire!(
     E0519, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705,
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
-    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744,
+    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
 );
 
 impl fmt::Display for ErrorCode {

@@ -22,6 +22,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, object);
             walk_expression(visitor, index);
         }
+        // The label is not a child; only the value it labels is walked, so a
+        // named argument is visited exactly as the same argument written
+        // positionally.
+        ExpressionKind::NamedArg { value, .. } => walk_expression(visitor, value),
         ExpressionKind::FunctionCall { callee, args, .. } => {
             walk_expression(visitor, callee);
             for arg in args {

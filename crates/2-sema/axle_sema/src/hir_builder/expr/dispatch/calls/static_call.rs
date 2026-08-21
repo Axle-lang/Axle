@@ -10,7 +10,9 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::method::{finish_method_call, ReceiverSource};
+use crate::hir_builder::expr::dispatch::calls::method::{
+    finish_method_call, MethodCallSite, ReceiverSource,
+};
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
 use crate::hir_builder::expr::dispatch::calls::{
@@ -137,6 +139,13 @@ fn static_method_call(
     // static and the instance dispatch shapes. Receiver synthesis
     // only happens once we know the resolved method is an instance
     // method (`StaticMethod` kinds skip it entirely).
+    // Labels come off before lowering and are checked in `finish_method_call`,
+    // once overload resolution has named the callee.
+    let named = super::named_args::split(args);
+    let (args, labels) = match &named {
+        Some((values, labels)) => (values.as_slice(), labels.as_slice()),
+        None => (args, &[][..]),
+    };
     let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
 
     let resolution = resolve_overload(ctx, class_id, method, class_id, &user_hir_args)
@@ -150,12 +159,15 @@ fn static_method_call(
             super::method::check_private_method_access(ctx, method, resolved.0, method_span);
             finish_method_call(
                 ctx,
-                resolved,
-                ReceiverSource::SynthAlloc(class_id),
-                Some(class_id),
-                user_hir_args,
-                span,
-                method_span,
+                MethodCallSite {
+                    resolved,
+                    receiver: ReceiverSource::SynthAlloc(class_id),
+                    receiver_class_id: Some(class_id),
+                    user_hir_args,
+                    labels,
+                    span,
+                    method_span,
+                },
             )
         }
         None => {

@@ -80,6 +80,11 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             sub(cx, namespace, 29, false),
             text(format!("::{}", name)),
         ]),
+        // `name: value` — the label prints with the value it labels, so a
+        // named argument round-trips through the formatter unchanged.
+        ExpressionKind::NamedArg { name, value, .. } => {
+            concat(vec![text(format!("{name}: ")), sub(cx, value, 29, false)])
+        }
         ExpressionKind::FunctionCall { callee, args, .. } => {
             let head = sub(cx, callee, 29, false);
             let list = lower_args(cx, args);

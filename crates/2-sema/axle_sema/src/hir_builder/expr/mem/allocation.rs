@@ -16,6 +16,7 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check;
 use crate::hir_builder::stdlib_class;
 use crate::hir_builder::tables::FieldLayoutEntry;
@@ -99,6 +100,18 @@ fn lower_named_alloc(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+    // An argument label on `new Foo(x: 1)` is checked against the constructor
+    // that will actually run, then removed. `skip: 1` because a ctor's
+    // `params[0]` is the implicit `self`, which no written argument
+    // corresponds to.
+    let stripped = ctor_check::ctor_function_id(ctx, class_name, ty_id)
+        .map(|fid| calls::named_args::param_names_of(ctx, fid))
+        .and_then(|params| {
+            let (values, labels) = calls::named_args::split(args)?;
+            calls::named_args::check(ctx, class_name, &params, 1, &labels);
+            Some(values)
+        });
+    let args = stripped.as_deref().unwrap_or(args);
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {

@@ -31,6 +31,29 @@ under **Breaking**.
   rather than by the source.
 
 ### Added
+- **Named arguments.** An argument may carry the name of the parameter it is
+  written in front of, so a call site of same-typed values says what each one
+  is:
+
+  ```axle
+  Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+  ```
+
+  It works on free functions, constructors, instance methods, and static
+  methods, and mixes with positional arguments. The label is checked against
+  the declaration and then removed, so the lowered call is exactly the one the
+  positional form produces.
+
+  A label **annotates a position; it does not move the value.** `checker(cells:
+  1, size: 2)` is **E0745**, not a reorder — a swapped pair becomes a compile
+  error instead of a runtime bug, which is the point. Reordering is a separate
+  question, because arguments evaluate left to right as written and permuting
+  the list would change that order observably. A name the callee has no
+  parameter for is E0745 too, and so is a label written at a call whose
+  parameters are not reachable — a variadic builtin such as
+  `Console::println` names none. A label is never silently ignored: dropping
+  one would leave a wrong label reading as correct.
+
 - **Struct field shorthand.** A field whose value comes from a binding of the
   same name may be written without the colon:
 

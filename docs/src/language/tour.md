@@ -465,6 +465,26 @@ See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
 for the refcount lifecycle in detail.
 
+## Naming arguments at the call site
+
+Six positional arguments of the same type is how a light and an eye end up
+swapped. An argument may carry the name of the parameter it is written in
+front of, so the call site says what each value is:
+
+```axle
+Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+```
+
+The label is checked against the declaration and then removed — the call is
+exactly the one the positional form produces. It works on free functions,
+constructors, instance methods, and static methods, and mixes with positional
+arguments.
+
+A label **annotates a position; it does not move the value**. `checker(cells:
+1, size: 2)` is an error (E0745), not a reorder — so a swapped pair is caught
+at compile time instead of running. A name the callee has no parameter for is
+an error too.
+
 ## Exceptions
 
 Axle's error handling is **checked, but without Java's ceremony**. A

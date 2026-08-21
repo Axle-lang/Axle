@@ -34,6 +34,7 @@ pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
 use super::ctx::LowerCtx;
+use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
@@ -58,6 +59,20 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::CharLiteral(c) => literals::char_literal(ctx, *c, expr.span),
         ExpressionKind::StringLiteral(s) => literals::string_literal(ctx, s, expr.span),
         ExpressionKind::NullLiteral => literals::null_literal(ctx, expr.span),
+
+        // A name that reaches the general lowering was written where no
+        // signature could check it. Refusing is the point: dropping it
+        // silently would leave a wrong label reading as a correct one, which
+        // is the failure argument names exist to prevent. The value is still
+        // lowered so the rest of the expression keeps its diagnostics.
+        ExpressionKind::NamedArg {
+            name,
+            name_span,
+            value,
+        } => {
+            ctx.err(SemanticError::argument_name_not_accepted(name, *name_span));
+            convert_expression(ctx, value)
+        }
 
         ExpressionKind::Identifier(name) => identifier::check(ctx, name, expr.span),
         ExpressionKind::SelfExpr => self_expr::check(ctx, expr.span),

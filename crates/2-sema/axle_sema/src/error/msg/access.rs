@@ -138,6 +138,30 @@ impl SemanticError {
     );
 
     def_error!(
+        argument_name_mismatch(position: usize, written: &str, declared: &str) = E0745,
+        "argument {position} is named `{written}`, but parameter {position} is \
+         `{declared}`",
+        hint = "An argument name labels the parameter it is written in front \
+                of; it does not move the value to a different one. Reorder the \
+                arguments so each sits at its parameter's position, or drop \
+                the name."
+    );
+
+    def_error!(
+        argument_name_unknown(written: &str, callee: &str) = E0745,
+        "`{callee}` has no parameter named `{written}`",
+        hint = "Check the name against the declaration; a label that matches \
+                nothing is the mistake the name was written to catch."
+    );
+
+    def_error!(
+        argument_name_not_accepted(written: &str) = E0745,
+        "`{written}:` — this call form does not take argument names",
+        hint = "A name is checked against the callee's declared parameters, \
+                and they are not reachable here. Pass the value positionally."
+    );
+
+    def_error!(
         shared_try_unwrap_arity(found: usize) = E0006,
         "`Shared::try_unwrap` takes exactly one `Shared<T>` argument, found {found}"
     );

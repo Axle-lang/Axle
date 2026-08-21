@@ -108,6 +108,36 @@ fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
 - `inline fn name() : T { … }` requests inlining — a hint codegen honours for small hot functions
 
+### Argument names at the call site
+
+An argument may carry the name of the parameter it is written in front of:
+
+```axle
+Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+```
+
+The label is checked against the callee's declaration and then removed, so the
+lowered call is exactly the one the positional form produces. It works on a
+free function, a constructor, an instance method, and a static method, and it
+mixes freely with positional arguments.
+
+**A label annotates a position; it does not move the value.** `checker(cells:
+1, size: 2)` is **E0745**, not a reorder. Naming without reordering already
+buys both things the label is for — the call site says what each value is, and
+a swapped pair becomes a compile error instead of a runtime bug. Reordering
+would additionally raise the evaluation-order question: arguments evaluate left
+to right as written, so permuting the lowered list changes that order,
+observably as soon as an argument calls something. Answering it means binding
+each argument to a temporary in source order and calling with the temporaries —
+a separate change, pinned by
+`tests/samples/compile_fail/functions/named_argument_out_of_order.axle`.
+
+A label whose name matches no parameter of the callee is E0745 too. So is one
+written at a call whose declared parameters are not reachable — a builtin such
+as `Console::println`, whose variadic signature names nothing. A label is never
+silently ignored: dropping one would leave a wrong label reading as a correct
+one, which is the failure the feature exists to prevent.
+
 ## See also
 
 - [`../language.md`](../language.md) — the language spec index

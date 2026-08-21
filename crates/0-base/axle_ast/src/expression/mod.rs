@@ -135,6 +135,25 @@ pub enum ExpressionKind {
     },
 
     // === Calls ===
+    /// `name: value` in an argument list — `Texture::checker(size: 128, …)`.
+    ///
+    /// A wrapper the parser puts around a written argument, never a value in
+    /// its own right: the name is checked against the parameter it sits in
+    /// front of and then dropped, so the HIR sees only `value`. It exists
+    /// because the name has to survive from the parser to the point where the
+    /// callee's signature is known, and that point is in sema.
+    ///
+    /// Reaching [`crate::ExpressionKind`]'s ordinary lowering means it was
+    /// written somewhere no signature could check it; that is a diagnostic,
+    /// not a silent unwrap, so a name is never quietly ignored.
+    NamedArg {
+        name: String,
+        /// Span of the name alone, so the diagnostic underlines the label
+        /// rather than the whole argument.
+        name_span: Span,
+        value: Box<Expression>,
+    },
+
     /// func(args)
     FunctionCall {
         callee: Box<Expression>,
