@@ -30,6 +30,7 @@ pub mod closeable_check;
 pub mod closure_capture;
 pub mod ctor_field_init;
 pub mod double_await;
+pub mod enum_payload;
 pub mod exception_check;
 pub mod flow;
 mod harness;

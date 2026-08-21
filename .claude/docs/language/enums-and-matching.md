@@ -51,13 +51,15 @@ match s {
 
 A payload enum is still a **value type** — an inline tagged union
 (`{ tag, storage }`) sized to the largest variant, never heap-allocated.
-Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), `string`, or an
-owning object (a class type). A resource-owning field is owned by the enum
-value: it is freed exactly once by a tag-keyed teardown at scope exit — a
-`string` via the string free, an object via its destructor then free — and a
-`let`-alias, a by-value pass, or a move of a local into the payload never
-double-frees. Shared/weak references and dynamic arrays are not yet accepted
-as payloads.
+Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), a **payload-free
+`enum`** (a named integer at its own backing width — `KeyDown(Scancode)` is
+the shape a tagged union exists for), `string`, or an owning object (a class
+type). A resource-owning field is owned by the enum value: it is freed exactly
+once by a tag-keyed teardown at scope exit — a `string` via the string free, an
+object via its destructor then free — and a `let`-alias, a by-value pass, or a
+move of a local into the payload never double-frees. A **payload-bearing** enum
+is not accepted as a payload (releasing it would need a nested tag dispatch),
+nor is a static `T[N]`, a tuple or a vector.
 
 An enum may declare **inherent methods** and associated functions in its
 body, mirroring the struct-body method path; dispatch is always static (a

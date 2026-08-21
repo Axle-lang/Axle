@@ -15,7 +15,7 @@
 
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirField, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
 use std::collections::HashSet;
 
@@ -93,9 +93,29 @@ fn visit_body<'hir>(
             }
         }
     }
+    let def = hir.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d);
+    // An enum's payload storage is *measured*, not referenced: `enum_body`
+    // maps each variant's field types, builds the widest of them, and asks
+    // the target for its size and alignment. A field naming another user
+    // type therefore needs that type's body already set — an opaque struct
+    // measures zero, so the union comes out too small and every field past
+    // the first is addressed outside it. That is a wrong layout, not a
+    // build error: the program links and reads garbage. The inline-children
+    // walk above does not cover it, because a payload is not an inlined
+    // child; it is the same "LLVM cannot size an opaque struct" constraint
+    // reached by a second road.
+    if let Some(HirTypeDef::Enum { variants, .. }) = def {
+        for v in variants {
+            for field in &v.fields {
+                if let HirType::User(child) = field {
+                    visit_body(cg, hir, *child, done, visiting, order);
+                }
+            }
+        }
+    }
     visiting.remove(&id);
     if done.insert(id) {
-        if let Some(def) = hir.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d) {
+        if let Some(def) = def {
             order.push((id, def));
         }
     }

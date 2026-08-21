@@ -190,6 +190,7 @@ fn blocking_checks(
         check("closure_capture", &[], checks::closure_capture::check),
         check("trait_conformance", &[], checks::trait_conformance::check),
         check("type_circuit", &[], checks::type_circuit::check),
+        check("enum_payload", &[], checks::enum_payload::check),
         check(
             "unsupported_features",
             &[],
@@ -254,6 +255,7 @@ mod tests {
         "closure_capture",
         "trait_conformance",
         "type_circuit",
+        "enum_payload",
         "unsupported_features",
         "main_present",
     ];
