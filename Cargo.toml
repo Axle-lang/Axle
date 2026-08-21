@@ -168,6 +168,22 @@ panic = "abort"
 [profile.release-lsp]
 inherits = "release"
 panic = "unwind"
+# No LTO. `lto` is the only lever here, because it cannot be overridden per
+# package — `[profile.release.package.axle_lsp]` can set `opt-level` and
+# `codegen-units` and change nothing, since what the binary's time goes into is
+# the ThinLTO + link pass, not its own codegen. Measured on the `axle-lsp` bin
+# unit: 18.4s with the inherited thin LTO, 6.7s without — and the binary comes
+# out 249 KB *smaller*, because thin LTO's cross-crate inlining was duplicating
+# more code than it removed.
+#
+# What that costs is inlining across the crate boundary into the binary. The
+# analysis the LSP runs is `axle_sema`, a separate rlib still built at
+# `opt-level = 3`; what stops being inlined is the transcoder calling into it,
+# per request, against work measured in milliseconds. The compiler and the
+# user-linked staticlibs keep thin LTO — they are `release`, and this profile
+# is only ever used for `-p axle_lsp` (see `.gitlab/ci/build.yml`, which builds
+# the workspace with `--exclude axle_lsp` and the LSP with this profile).
+lto = false
 
 # `[profile.dev]` is the workhorse. `debug = "line-tables-only"` keeps
 # file/line for stack traces but drops the type / variable info that no
