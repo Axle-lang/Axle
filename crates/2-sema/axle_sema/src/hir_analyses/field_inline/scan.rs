@@ -288,7 +288,19 @@ impl HirVisit for UseScan<'_> {
         // targets — a container owning children is exactly what earns a
         // destructor. The release is not an observation: it is the operation
         // inlining deletes, since a sub-object is freed with its parent.
-        if let axle_hir::HirStmtKind::Free(expr) = &stmt.kind {
+        //
+        // Both shapes of that release are the same operation: a field whose
+        // pointee is not a class is released by `Free`, one whose pointee is a
+        // class by `DropOwnedObject` — the difference names the allocator, not
+        // whether the statement is a release. Matching only the first refused
+        // every class-typed child, which is the majority of what a container
+        // owns.
+        let released = match &stmt.kind {
+            axle_hir::HirStmtKind::Free(expr) => Some(expr),
+            axle_hir::HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
+            _ => None,
+        };
+        if let Some(expr) = released {
             if self.is_own_field_release(expr) {
                 self.reach_through(expr);
                 return;

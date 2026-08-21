@@ -395,6 +395,24 @@ pub struct HirFunction {
     /// that depend on this must run the analysis first (the
     /// hir-builder pipeline does so by default).
     pub uses_arena: bool,
+
+    /// Whether this body arena-allocates an object whose teardown the rewind
+    /// must run — an `ArenaAlloc` carrying a stamped
+    /// [`finalizer`](crate::HirArenaAllocation::finalizer).
+    ///
+    /// A **narrower** question than [`Self::uses_arena`], and narrower on
+    /// purpose. Codegen brackets a scope that answers `true` with two calls:
+    /// one to capture the registration watermark at the mark, one to run what
+    /// the scope registered before the rewind. Nearly every arena scope holds
+    /// plain data and registers nothing, so gating those calls on
+    /// "uses the arena" would put both in every arena function in the program
+    /// to serve the few that need them — and the arena's whole claim is that
+    /// reclaiming costs O(chunks), not O(objects).
+    ///
+    /// Defaults to `false`, which emits neither call. Wrong that way a
+    /// registered teardown never runs; the flag is written by the same pass
+    /// that writes `uses_arena`, over the same body, so the two cannot drift.
+    pub uses_arena_finalizers: bool,
     /// `true` when every field of the owning class is unconditionally
     /// initialised at the top level of this constructor body. Only
     /// meaningful for `HirFunctionKind::Constructor`; left `false`

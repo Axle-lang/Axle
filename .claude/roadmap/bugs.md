@@ -365,6 +365,16 @@ ctor-throw cases are landed — see
 
 ### 2. Open runtime bugs
 
+- 🟡 **Un diagnostic multi-fichiers nomme le bon crate et la bonne ligne de
+  code, mais son *numéro* de ligne compte depuis le texte mergé.**
+  `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne,
+  donc un `SourceId` couvre un crate entier et la numérotation part du haut du
+  merge (marqueur `// ==== module: … ====` par fichier). Le rendu par
+  `SourceId` est en place (`axle_cli::errors::SourceIndex`) ; ce qui manque est
+  la numérotation par fichier, qui exige le modèle par-fichier que
+  `axle_project::unit` construit déjà pour la LSP. Vivait dans
+  [`optimisations.md`](optimisations.md), où ce n'est pas une optimisation.
+
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" is stale — it
   describes a gap that measurement no longer finds.** It claims Axle is
   "~2–3× slower at `ITERS=200k`" (the regime where the fixed per-request async

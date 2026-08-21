@@ -52,6 +52,22 @@ pub(super) fn pre_check_schedule(
             |t, _| t.peephole,
             array_idioms::run,
         ),
+        // Factory inlining runs before ctor inlining, which runs before
+        // `escape_promote`. The order is the pipeline it builds: splicing
+        // `let a = make(i)` into `let a = new Node(i)` produces exactly the
+        // site `ctor_inline` then opens in turn, and what both leave behind is
+        // the intra-function allocation the escape pass promotes.
+        //
+        // No `requires`: nothing here reads what an earlier row produced. The
+        // position is stated by the authored order, and spelling a position as
+        // a dependency is what the tier rules reject.
+        xform(
+            "factory_inline",
+            PassTier::Lower,
+            drops_plan(),
+            |t, _| t.factory_inline,
+            factory_inline::run,
+        ),
         // Ctor inlining runs before `escape_promote`: the spliced
         // `p.field = new Child(...)` stores (local receiver) are what the
         // stack / arena promotion must see, turning an owned-object graph

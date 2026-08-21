@@ -170,6 +170,33 @@ pub const ARENA_CHUNKS_LEN: &str = "axle_arena_chunks_len";
 /// `@axle_arena_bigs_len : i64` — live big-allocation count, the
 /// `state.big_allocs.len()` twin of [`ARENA_CHUNKS_LEN`].
 pub const ARENA_BIGS_LEN: &str = "axle_arena_bigs_len";
+/// `void axle_arena_push_finalizer(ptr obj, ptr dtor)` — register one object's
+/// destructor to run before the arena recycles the chunk it lives in.
+///
+/// What makes a resource-owning class arena-resident at all: a rewind is a bulk
+/// free with no record of what lived in the chunks, so without this the
+/// teardown is skipped. The list is not a record of every arena object — only a
+/// class whose `Finalization` is not `Trivial` registers, so the rewind stays
+/// O(chunks) for the plain-data case the arena exists for.
+pub const ARENA_PUSH_FINALIZER: &str = "axle_arena_push_finalizer";
+
+/// `i64 axle_arena_finalizers_len()` — the registration count, captured at a
+/// scope's mark as the watermark its rewind hands back.
+///
+/// The finalizer half of the nesting contract: a frame runs what it registered
+/// and none of its caller's. Not packed into the `mark` word, whose 16+16+32
+/// bits are full — see [`ARENA_RUN_FINALIZERS_TO`].
+pub const ARENA_FINALIZERS_LEN: &str = "axle_arena_finalizers_len";
+
+/// `void axle_arena_run_finalizers_to(i64 watermark)` — run every registration
+/// above `watermark`, most recent first, **before** the rewind that recycles
+/// their storage.
+///
+/// Emitted only in a scope that allocated a finalizing object, so a program of
+/// plain data pays no call and no comparison. Draining makes it idempotent, so
+/// a normal exit and an unwind edge over the same watermark cannot double-run.
+pub const ARENA_RUN_FINALIZERS_TO: &str = "axle_arena_run_finalizers_to";
+
 /// Arena allocation alignment (in bytes). Matches the runtime's
 /// internal `ALIGN`. Inlined into the fast-path mask.
 pub const ARENA_ALIGN: u64 = 16;

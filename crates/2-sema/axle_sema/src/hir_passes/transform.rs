@@ -23,6 +23,8 @@ pub enum Transform {
     EscapePromote,
     InlineTrivial,
     CtorInline,
+    /// Splices a factory's returned allocation into its `let` binding.
+    FactoryInline,
     Dce,
     StrengthReduce,
     Cse,
@@ -38,12 +40,13 @@ pub enum Transform {
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 16] = [
+    pub const ALL: [Transform; 17] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapePromote,
         Transform::InlineTrivial,
         Transform::CtorInline,
+        Transform::FactoryInline,
         Transform::Dce,
         Transform::StrengthReduce,
         Transform::Cse,
@@ -102,6 +105,14 @@ impl Transform {
             // Feeds `escape_promote` the intra-function pattern it promotes, so
             // it is mandatory for exactly as long as that one is.
             Transform::CtorInline => PassTier::Lower,
+            // Same verdict as `CtorInline`, and for the same reason: it feeds
+            // `escape_promote` the intra-function shape that pass promotes,
+            // so it is mandatory for exactly as long as that one is. Without
+            // it the allocation stays behind the call and the program is still
+            // correct — but `escape_promote` would then be promoting a
+            // different set of sites at `-O0` than at `-O1`, and no report can
+            // say that happened.
+            Transform::FactoryInline => PassTier::Lower,
             // Everything else refines: its absence leaves the conservative
             // default that the field carried before the pass existed.
             Transform::ConstFold
@@ -137,6 +148,7 @@ impl Transform {
             Transform::EscapePromote => "escape_promote",
             Transform::InlineTrivial => "inline_trivial",
             Transform::CtorInline => "ctor_inline",
+            Transform::FactoryInline => "factory_inline",
             Transform::Dce => "dce",
             Transform::StrengthReduce => "strength_reduce",
             Transform::Cse => "cse",

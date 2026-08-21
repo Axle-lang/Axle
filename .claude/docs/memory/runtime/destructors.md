@@ -17,8 +17,19 @@ scope-exit cleanup), then chains to the base dtor.
 shape: a dynamic `T[]` → `FreeArray`, a `Shared<U>` → `RefcountDec`, a
 `Weak<U>` → `WeakDec`, and a single-object `HeapOwned<class>` →
 `FieldCleanup::DropObject` — a `DropOwnedObject { nullable: true }` that
-invokes the field class's own `__dtor` when it has one (then `free`), or a
-plain null-safe `Free` when it does not. The `nullable: true` guard runs
+invokes the field class's own `__dtor` when it has one, then frees the block. A
+plain null-safe `Free` is reached only when the pointee is **not a class** (a
+`HeapOwned<i64>` field).
+
+The payload is the class of the *object*, not the presence of a destructor: it
+is `Some` whenever the pointee is a class, POD or not. Those are two questions,
+and the field answers the first — a release site that needs a size, a layout or
+a tier reads it from the class, while whether a destructor runs is asked of the
+member registry. Both answers reach the same emitted release for a class with
+no destructor, so nothing observable rests on the distinction; it is stated
+because a field carrying the *second* question under the name of the first
+hands a release site the wrong fact on the axis where wrong is a mismatched
+free. The `nullable: true` guard runs
 the dtor+free behind `ptr != null`: a `HeapOwned<T>` field whose
 constructor left it unset is zero-initialised to null by `zero_init` when
 `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would
@@ -123,7 +134,23 @@ fields are not yet stamped.
 
 ### Arena objects
 
-Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. `hir_passes::escape::arena` refuses to promote classes that carry a user destructor for this reason ; they stay on the heap and follow the normal `dtor + free` path. A class owning an external resource (file handle, socket, mutex guard, …) is therefore allocated on the heap or behind `Shared<T>`, never in an arena.
+A rewind is a bulk free and the arena keeps no record of what lived in the
+chunks, so nothing about the *memory* can run a destructor. What runs instead is
+a **registration**: when `hir_passes::escape::arena` promotes a class whose
+finalization is not `Trivial`, the allocation site pushes `(ptr, dtor)` onto the
+arena's finalizer list, and the rewind drains the list LIFO down to the frame's
+mark before reclaiming the chunks. The cost is one push per object that
+*carries* a destructor and nothing at all for the POD case, so the bulk-reclaim
+model is intact — the list holds only what needs it.
+
+The taxonomy is what makes the promotion decidable: `ClassFacts::finalization`
+is `Trivial` / `FieldRelease` / `UserEffecting`, folded along the inheritance
+chain, so a synthesised field-release destructor whose fields are themselves
+arena co-residents is distinguishable from a `drop()` that closes a socket. A
+class with no registered destructor function is not promoted even when its
+verdict would allow it — there would be nothing to register.
+
+See [`../tiers/arena.md`](../tiers/arena.md) §"Destructors on rewind".
 
 ## `defer`
 
@@ -220,5 +247,5 @@ against a stale `LocalId` (a UAF) once the machine resumes.
 ## See also
 
 - [`allocator-routing.md`](allocator-routing.md) — `lower_alloc` + invoke_ctor
-- [`../tiers/arena.md`](../tiers/arena.md) — why no dtor on arena
+- [`../tiers/arena.md`](../tiers/arena.md) — the finalizer list and the rewind
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — dtor invoked at strong=0

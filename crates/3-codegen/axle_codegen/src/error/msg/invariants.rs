@@ -111,6 +111,14 @@ pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
     format!("IntLiteral with non-integer HirType: {:?}", ty)
 }
 
+/// The arena finalizer-count query answered no value.
+///
+/// `axle_arena_finalizers_len` is declared `i64()`, and `declare_runtime_fn`
+/// refuses a divergent signature for a symbol already declared — so a void
+/// answer here means the declaration and the call disagree about the ABI.
+pub const ARENA_FINALIZERS_LEN_NO_VALUE: &str =
+    "internal: the arena finalizer-count query must answer an i64";
+
 /// A `Prefetch` node whose child is not an indexed access.
 ///
 /// `hir_passes::gather_prefetch` is the only minter, and it builds the child

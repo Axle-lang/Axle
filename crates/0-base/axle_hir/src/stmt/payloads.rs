@@ -137,6 +137,28 @@ pub struct HirLoopMeta {
     /// confined to one iteration. Codegen wraps the body between
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`.
     pub arena_per_iteration: bool,
+
+    /// `true` when that per-iteration scope also holds an arena allocation
+    /// whose teardown has to run — an `ArenaAlloc` carrying a stamped
+    /// [`finalizer`](crate::HirArenaAllocation::finalizer).
+    ///
+    /// A per-iteration rewind recycles the body's chunks every time round, so a
+    /// registration made inside it names storage the *next* iteration hands
+    /// out again. The scope therefore owes the same watermark pair a function
+    /// scope owes — capture at the mark, run before the rewind — and this flag
+    /// is what makes it emit them.
+    ///
+    /// Gated separately from [`Self::arena_per_iteration`] rather than folded
+    /// into it, because the two calls land in the **hot loop**: a body of plain
+    /// data is exactly what the per-iteration arena exists for, and it must
+    /// keep paying nothing. Implies `arena_per_iteration` — a body that is not
+    /// per-iteration scoped rewinds with its function, which runs its own.
+    ///
+    /// Defaults to `false`, which emits neither call. Wrong that way a
+    /// registered teardown runs late (at the function's rewind) over storage
+    /// the loop already recycled — which is why the flag is written by the same
+    /// pass, over the same body, as the one it implies.
+    pub arena_finalizers_per_iteration: bool,
     /// Final unroll / vectorise directive, decided by sema's
     /// `loop_unroll` analysis.
     pub unroll_directive: LoopUnrollDirective,

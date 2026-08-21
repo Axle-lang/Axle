@@ -7,7 +7,7 @@
 use super::call_target::HirLValue;
 use super::HirExpr;
 use super::{call_target, signedness};
-use crate::ids::{ArenaId, TypeId};
+use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::ty::HirType;
@@ -111,6 +111,23 @@ pub struct HirArenaAllocation {
     /// Not persisted, for the same reason.
     #[serde(skip)]
     pub unwind: super::UnwindEdge,
+
+    /// The destructor this object registers with the arena, when tearing it
+    /// down does anything.
+    ///
+    /// `None` is the common case and the arena's reason to exist: a plain-data
+    /// object is reclaimed by the rewind and registers nothing, so the reclaim
+    /// stays O(chunks). `Some(f)` makes codegen emit one
+    /// `axle_arena_push_finalizer(obj, f)` after the constructor, and the
+    /// scope's rewind runs it before recycling the chunk.
+    ///
+    /// Stamped by `hir_passes::escape::arena` at the moment it decides the
+    /// tier, because that is where both halves of the question are in hand:
+    /// whether this allocation may live in the arena, and whether its class's
+    /// [`Finalization`](crate::Finalization) leaves anything to run. Codegen
+    /// reads the field and resolves no registry of its own (CONV-001).
+    #[serde(skip)]
+    pub finalizer: Option<FunctionId>,
 }
 
 /// Eager arithmetic binary operator payload.
@@ -709,6 +726,7 @@ mod unwind_carrier_tests {
             arena: ArenaId::new(0),
             strategy: HirAllocStrategy::ArenaBump,
             unwind: Default::default(),
+            finalizer: None,
         };
         let await_expr = HirAwait {
             future: Box::new(an_expr()),

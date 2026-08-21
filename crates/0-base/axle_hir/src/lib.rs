@@ -84,7 +84,8 @@ pub use tables::{builtin_properties, builtins, primitive_methods};
 // === Re-exports: new HIR ===
 pub use build::{
     refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
-    refresh_subtree_ids_mapped, HirTypeIdRewrite, NodeBuilder, NodeIdRemap,
+    refresh_subtree_ids_mapped, splice_expr, splice_stmts, HirTypeIdRewrite, LeafAction,
+    NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
@@ -102,8 +103,8 @@ pub use expr::{
 };
 pub use facts::{
     ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
-    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, PointerNullability, ProvenRange,
-    RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
+    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, Finalization, PointerNullability,
+    ProvenRange, RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -120,7 +121,7 @@ pub use program::{
     TraitDefaultImpl, UpsertRole, WhenMethod,
 };
 pub use query::indices::TypeIndices;
-pub use query::probes::block_contains_arena_alloc;
+pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
 pub use query::trip_count::const_trip_count;
 pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,

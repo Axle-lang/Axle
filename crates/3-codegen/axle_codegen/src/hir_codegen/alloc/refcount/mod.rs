@@ -429,11 +429,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // so without this an owning element's RAII resources leak on the last
     // drop.
     if let Some(class_id) = class_id {
-        if let Some(&dtor_fid) = cg.indices.destructors.get(&class_id) {
-            let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.ir()
-                .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
-        }
+        super::dtor::emit_if_any(cg, class_id, ptr)?;
     }
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)

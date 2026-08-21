@@ -176,15 +176,44 @@ Emit order at return:
 
 Unwind exits run the same chain (`ctx::cleanup::unwind_chain::run`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
 
-## ⚠ No destructors on rewind — by design
+## Destructors on rewind — a registration, not a walk
 
-A rewind is a **bulk free**: chunks return to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reclaim cost — but it means:
+A rewind is a **bulk free**: chunks return to the freelist as raw bytes, and the
+runtime has no record of what objects lived in them. So nothing about the
+*memory* can find a destructor to run, and a rewind that walked its objects
+would defeat the O(chunks) reclaim cost the tier exists for.
 
-- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. The arena-promotion pass (`hir_passes::escape::arena`) never promotes a class that carries a user destructor — such allocations stay on the heap and follow the normal `dtor + free` path, so the destructor still runs.
-- For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)).
-- Long-lived collections, anything threaded, anything with a non-trivial dtor → use `Shared<T>`, not the arena.
+What runs instead is a **list the allocation sites build**. When
+`hir_passes::escape::arena` promotes a class whose finalization is not
+`Trivial`, the site emits `axle_arena_push_finalizer(ptr, dtor)`; the rewind
+drains the list LIFO down to the frame's mark before reclaiming the chunks. One
+push per object that *carries* a destructor, nothing for the POD case — so the
+bulk-reclaim model holds, because the list holds only what needs it. The frame's
+finalizer count is a separate thread-local (`@axle_arena_final_len`) rather than
+another field of the saturated mark word, so a frame with no finalizer keeps its
+rewind-by-`store` and pays one `icmp`.
 
-This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reclaim performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
+The drain collects into a local vector *before* running anything, outside the
+thread-local borrow: a destructor may itself allocate in the arena, and running
+it while the list is borrowed would re-enter.
+
+What decides promotion is the taxonomy, not a single `has_dtor` bit:
+
+| `ClassFacts::finalization` | Meaning | Arena |
+|---|---|---|
+| `Trivial` | no destructor anywhere in the chain | promoted, no registration |
+| `FieldRelease` | synthesised: releases owned fields, runs no user code | promoted, registered |
+| `UserEffecting` | a `drop()` is reached through the chain — arbitrary effects | promoted, registered |
+
+The verdict is folded along the inheritance chain, so `class B : A` where `A`
+has a user `drop()` is `UserEffecting` even when `B`'s own destructor is
+synthesised. A class whose verdict allows promotion but which registers no
+destructor **function** is not promoted — there would be nothing to push, and
+refusing the tier is the direction that cannot skip an effect.
+
+`defer obj.close()` remains available and still flushes LIFO **before** the
+rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)); it is now
+a choice rather than the only way to get cleanup out of an arena.
 
 ## Scoping
 

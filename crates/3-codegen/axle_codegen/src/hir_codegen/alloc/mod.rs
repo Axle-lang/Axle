@@ -6,11 +6,14 @@
 //! (alloca), `heap` (allocation), `free`.
 
 pub mod arena_alloc;
+pub mod arena_finalizer;
 pub mod arena_inline;
 pub mod array_free;
+pub mod dtor;
 pub mod free;
 pub mod heap;
 pub mod refcount;
+pub mod site;
 pub mod stack;
 pub mod tier_resolver;
 pub mod transitions;

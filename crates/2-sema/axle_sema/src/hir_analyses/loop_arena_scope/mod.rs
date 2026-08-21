@@ -78,11 +78,11 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             visible.insert(decl.local);
         }
         HirStmtKind::While(w) => {
-            w.meta.arena_per_iteration = body_qualifies(&w.body, visible);
+            stamp_scope(&mut w.meta, &w.body, visible);
             annotate_block(&mut w.body, visible);
         }
         HirStmtKind::DoWhile(dw) => {
-            dw.meta.arena_per_iteration = body_qualifies(&dw.body, visible);
+            stamp_scope(&mut dw.meta, &dw.body, visible);
             annotate_block(&mut dw.body, visible);
         }
         HirStmtKind::ForLoop(fl) => {
@@ -94,7 +94,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             if let Some(init) = &fl.init {
                 collect_decl_locals_in_stmt(init, &mut body_outer);
             }
-            fl.meta.arena_per_iteration = body_qualifies(&fl.body, &body_outer);
+            stamp_scope(&mut fl.meta, &fl.body, &body_outer);
             annotate_block(&mut fl.body, &body_outer);
         }
         HirStmtKind::ForOf(fo) => {
@@ -103,7 +103,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             // `for` loop's init declarations.
             let mut body_outer = visible.clone();
             collect_for_pattern_locals(&fo.pattern, &mut body_outer);
-            fo.meta.arena_per_iteration = body_qualifies(&fo.body, &body_outer);
+            stamp_scope(&mut fo.meta, &fo.body, &body_outer);
             annotate_block(&mut fo.body, &body_outer);
         }
         HirStmtKind::If(i) => {
@@ -170,6 +170,22 @@ fn collect_for_pattern_locals(pattern: &HirForPattern, out: &mut HashSet<LocalId
         }
         HirForPattern::Destructure(ids) => out.extend(ids.iter().copied()),
     }
+}
+
+/// Stamp both halves of a loop's arena scope, from one look at one body.
+///
+/// `arena_per_iteration` says the body's arena allocations are confined to the
+/// iteration, so codegen may rewind at every exit edge.
+/// `arena_finalizers_per_iteration` says that rewind has teardowns to run
+/// first — and it is **implied by** the other, never independent: a body that
+/// is not per-iteration scoped rewinds with its function, whose own watermark
+/// pair covers it. Stamping the pair here, rather than letting two passes each
+/// answer half, is what keeps a rewind from recycling storage whose destructor
+/// has not run.
+fn stamp_scope(meta: &mut axle_hir::HirLoopMeta, body: &HirBlock, outer: &HashSet<LocalId>) {
+    meta.arena_per_iteration = body_qualifies(body, outer);
+    meta.arena_finalizers_per_iteration =
+        meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body);
 }
 
 fn body_qualifies(body: &HirBlock, outer_locals: &HashSet<LocalId>) -> bool {
@@ -452,6 +468,7 @@ mod tests {
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
             HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
         )
@@ -881,6 +898,7 @@ mod tests {
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
             heap_ty.clone(),
         );

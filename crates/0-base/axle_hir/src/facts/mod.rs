@@ -50,7 +50,7 @@ pub use abi::{PointerNullability, SelfAbiKind};
 pub use array::{ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan};
 pub use async_result::AsyncResultDrop;
 pub use call::CallFaultDisposition;
-pub use class::{ClassOrigin, DtorOrigin, RttiLayout, ZeroInitPolicy};
+pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
 pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
 pub use range::{ProvenRange, RangeEnd};

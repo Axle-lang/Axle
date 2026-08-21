@@ -6,6 +6,7 @@ use super::args;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_hir::{HirSuperCall, ParamId};
 
@@ -13,8 +14,8 @@ use axle_hir::{HirSuperCall, ParamId};
 ///
 /// Reads the pre-resolved `base_ctor` field off the HIR (sema
 /// populates it in `stmt::misc::super_call`).
-/// The fall-back lookup against `cg.indices.class_bases` /
-/// `cg.indices.constructors` covers the diagnostic-only path
+/// The fall-back lookup against `read::class::base` /
+/// `read::class::constructor` covers the diagnostic-only path
 /// where sema couldn't resolve (e.g. `super(...)` outside a
 /// derived class — already E0001'd).
 pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
@@ -31,10 +32,10 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
                 return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
             };
             let class_id = axle_hir::TypeId::new(class_id_raw);
-            let Some(&Some(base_id)) = cg.indices.class_bases.get(&class_id) else {
+            let Some(base_id) = read::class::base(cg, class_id) else {
                 return Err(unsupported(msg::SUPER_BASE_MISSING));
             };
-            let Some(&fid) = cg.indices.constructors.get(&base_id) else {
+            let Some(fid) = read::class::constructor(cg, base_id) else {
                 return Err(unsupported(msg::super_base_no_ctor(base_id)));
             };
             fid

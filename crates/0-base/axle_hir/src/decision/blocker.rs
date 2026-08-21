@@ -80,6 +80,12 @@ pub enum Blocker {
     /// The body is opaque to this analysis — a native shim has none, and an
     /// async body is a coroutine machine after lowering.
     BodyNotAnalysable,
+    /// The callee's body is not a single returned owned allocation, which is
+    /// the only shape whose splice invents no ownership edge at the caller.
+    CalleeIsNotAFactory,
+    /// An argument would be duplicated once per parameter read, so it has to
+    /// be safe both to evaluate twice and to drop — and this one is not.
+    ArgumentNotDuplicable,
 
     // ── the allocation family ─────────────────────────────────────────────
     /// The value outlives the frame, so no stack or arena tier can hold it.
@@ -96,9 +102,15 @@ pub enum Blocker {
     /// still has work to do when the callee returns, so the call cannot become
     /// a jump back to the top.
     RecursionNotInTailPosition,
-    /// A parameter takes ownership of its argument, so the loop cannot
-    /// overwrite its shadow with the next iteration's value — the referent the
-    /// callee was responsible for would be dropped on the floor.
+    /// A parameter takes ownership of its argument (`own`), so the call moves
+    /// the argument rather than borrowing it.
+    ///
+    /// What that costs differs by who is asking, and each producer says so in
+    /// its `detail`: tail-recursion elimination cannot overwrite the
+    /// parameter's shadow with the next iteration's value (the referent the
+    /// callee was responsible for would be dropped on the floor), and factory
+    /// inlining cannot splice the body (the move would land in the caller's
+    /// scope, where the user never wrote it).
     ParameterOwnsItsArgument,
     /// Some path out of the body falls through rather than returning. The
     /// rewrite turns the body into a `while(true)`, which can only be left by a
@@ -229,6 +241,12 @@ impl Blocker {
             Blocker::CandidateOverBudget => "reduce the candidate count, or raise the budget",
             Blocker::OpenWorld => "resolve the callee, or accept the conservative join",
             Blocker::BodyTooLarge => "shrink the body, or mark the function `inline` to ask anyway",
+            Blocker::CalleeIsNotAFactory => {
+                "reduce the body to a single `return new T(...)` over pure arguments"
+            }
+            Blocker::ArgumentNotDuplicable => {
+                "bind the argument to a local first, and pass the local"
+            }
             Blocker::BodyNotAnalysable => {
                 "nothing — a native or async body has no shape to measure"
             }

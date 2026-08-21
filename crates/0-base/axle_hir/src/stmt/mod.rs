@@ -372,17 +372,31 @@ pub enum HirStmtKind {
     StackDtor { class: TypeId, ptr: HirExpr },
 
     /// Compiler-inserted teardown of a heap `HeapOwned<T>` object at
-    /// scope exit: emits `<class>::__dtor(ptr)` (when `class_id` is
-    /// `Some` — the class has a registered destructor) followed by
-    /// `libc::free(ptr)`. Distinct from [`Self::StackDtor`] (dtor only,
-    /// no free) and [`Self::FreeArray`] (array layout, header offset).
-    /// `ptr` is the single libc allocation — no `[capacity|length]`
+    /// scope exit: the class destructor when there is one, then the
+    /// release of the allocation. Distinct from [`Self::StackDtor`] (dtor
+    /// only, no free) and [`Self::FreeArray`] (array layout, header
+    /// offset). `ptr` is the single allocation — no `[capacity|length]`
     /// header. When `nullable` is `true` the operand is
     /// `Nullable<HeapOwned<T>>` (e.g. the value `Shared::try_unwrap`
-    /// recovers) and codegen guards the dtor+free behind a null check.
+    /// recovers) and codegen guards the teardown behind a null check.
     /// Inserted only for bindings whose init is a real heap allocation
     /// (never a stack/arena-promoted one — freeing those corrupts the
-    /// frame), so this `free` is always the sole release.
+    /// frame), so this release is always the sole one.
+    ///
+    /// **`class_id` is the class of the object, not the presence of a
+    /// destructor.** It is `Some` whenever the pointee is a class, POD or
+    /// not, and `None` only for a non-class pointee such as
+    /// `HeapOwned<i32>`.
+    ///
+    /// The two are different questions, and the field answers the first. A
+    /// release site that needs a size, a layout or a tier gets it from the
+    /// class; whether a destructor runs is asked of the member registry,
+    /// which is the thing that knows. Both answers reach the same emitted
+    /// release for a class with no destructor, so nothing observable rests on
+    /// the distinction — it is stated because a field carrying the *second*
+    /// question under the name of the first hands a release site the wrong
+    /// fact on the one axis where wrong is a mismatched free rather than a
+    /// slower program.
     DropOwnedObject {
         class_id: Option<TypeId>,
         ptr: HirExpr,

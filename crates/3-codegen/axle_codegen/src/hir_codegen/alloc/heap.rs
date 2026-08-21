@@ -22,6 +22,7 @@
 //! `<Class>_new` FFI, not a struct address — see
 //! [`stdlib_handle_new`].
 
+pub(in crate::hir_codegen) use super::site::AllocSite;
 use super::ProgramCodegen;
 use super::{arena_alloc, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
@@ -29,63 +30,13 @@ use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
-use axle_hir::{CtorDisposition, HirAllocation, HirExpr, HirNodeId, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // ─────────────────────────────────────────────────────────────────
 // Public entry points
 // ─────────────────────────────────────────────────────────────────
-
-/// One `new T(args)` site: the class, its constructor arguments, whether
-/// the constructor call is still owed here, and the node id the post-ctor
-/// unwind edge is keyed on.
-///
-/// The four fields travel together through the whole allocation pipeline
-/// (CONV-014), and grouping them keeps `ctor` next to the `args` it governs
-/// instead of trailing as a fifth positional.
-#[derive(Clone, Copy)]
-pub(in crate::hir_codegen) struct AllocSite<'a> {
-    /// The class being constructed.
-    pub ty: TypeId,
-    /// The constructor arguments, in source order.
-    pub args: &'a [HirExpr],
-    /// Whether the constructor still has to be invoked here. Read off
-    /// [`HirAllocation::ctor`] — never re-derived from the shape of the
-    /// statements that follow the allocation.
-    pub ctor: CtorDisposition,
-    /// The node id the post-ctor unwind edge reads its cleanups under.
-    pub unwind_id: HirNodeId,
-}
-
-impl<'a> AllocSite<'a> {
-    /// The site described by an allocation payload, carrying its stamped
-    /// constructor disposition.
-    pub(in crate::hir_codegen) fn new(a: &'a HirAllocation, unwind_id: HirNodeId) -> Self {
-        Self {
-            ty: a.ty,
-            args: &a.args,
-            ctor: a.ctor,
-            unwind_id,
-        }
-    }
-
-    /// A site whose HIR node carries no splice disposition — an arena
-    /// allocation, or a bare `Foo(args)` call expression. Neither is ever
-    /// spliced, so the constructor is invoked.
-    pub(in crate::hir_codegen) fn invoked(
-        ty: TypeId,
-        args: &'a [HirExpr],
-        unwind_id: HirNodeId,
-    ) -> Self {
-        Self {
-            ty,
-            args,
-            ctor: CtorDisposition::Invoked,
-            unwind_id,
-        }
-    }
-}
 
 /// `new Foo(args)` — heap allocation via `@llvm.malloc`.
 ///
@@ -166,7 +117,16 @@ fn lower_alloc<'ctx, 'hir>(
     // big-alloc path), so the allocation can no longer throw — which also
     // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
     // still polled, inside `construct_into`.
+    let finalizer = site.finalizer;
     construct_into(cg, ptr, st, site)?;
+    // Registered **after** the constructor, not before: the list is walked at
+    // the rewind and each entry's destructor runs over the object, so an entry
+    // filed ahead of construction names storage a throw could leave half-built.
+    // The unwind edge inside `construct_into` propagates before reaching here,
+    // so a throwing constructor registers nothing.
+    if let Some(dtor) = finalizer {
+        super::arena_finalizer::emit_push(cg, ptr, dtor)?;
+    }
     Ok(ptr.into())
 }
 
@@ -312,16 +272,10 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::Fun
     let mut cur = Some(ty);
     loop {
         let t = cur?;
-        if let Some(&fid) = cg.indices.constructors.get(&t) {
+        if let Some(fid) = read::class::constructor(cg, t) {
             return Some(fid);
         }
-        cur = match cg.type_def(t) {
-            Some(
-                axle_hir::HirTypeDef::Class { base, .. }
-                | axle_hir::HirTypeDef::Exception { base, .. },
-            ) => *base,
-            _ => None,
-        };
+        cur = read::class::base(cg, t);
     }
 }
 

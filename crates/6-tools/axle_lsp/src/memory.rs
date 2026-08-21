@@ -76,12 +76,22 @@ fn ownership_label(o: OwnershipKind) -> &'static str {
     }
 }
 
-/// How the compiler stores the value, from the type's pinned tier.
+/// What the **declared type** says about storage.
+///
+/// Deliberately not "where the value lives": the escape passes rewrite the
+/// allocation node and leave the annotation alone, so a value promoted to the
+/// stack or the arena still types as `HeapOwned<T>` — see
+/// [`HirType::type_tier`]. The `own` label therefore reads as the ownership the
+/// source declared, which is true of a promoted value too, rather than
+/// promising a heap allocation that may not happen.
 fn storage_label(ty: &HirType) -> &'static str {
     match ty.type_tier() {
         Some(Tier::Stack) => "stack",
         Some(Tier::Arena) => "arena — bump-allocated, freed at scope exit",
-        Some(Tier::Heap) => "owned heap (`own`) — freed when it leaves scope",
+        Some(Tier::Heap) => {
+            "owned (`own`) — freed when it leaves scope; the \
+                            compiler may place it on the stack or in the arena"
+        }
         Some(Tier::Shared) => "shared, reference-counted (`shared`)",
         None => match ty {
             HirType::Borrow(_) => "borrow (`&`) — non-owning view",

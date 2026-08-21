@@ -114,6 +114,7 @@ mod tests {
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
         );
         let body = HirBlock::new(

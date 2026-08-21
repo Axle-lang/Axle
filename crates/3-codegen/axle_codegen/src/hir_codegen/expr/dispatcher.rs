@@ -145,9 +145,10 @@ fn lower_kind<'ctx, 'hir>(
         }
         // `HirArenaAllocation` carries no splice disposition: `ctor_inline`
         // never rewrites an arena site, so its constructor is always invoked.
-        HirExprKind::ArenaAlloc(a) => {
-            allocation::arena_alloc(cg, allocation::AllocSite::invoked(a.ty, &a.args, expr.id))
-        }
+        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(
+            cg,
+            allocation::AllocSite::invoked(a.ty, &a.args, expr.id).with_finalizer(a.finalizer),
+        ),
         HirExprKind::SharedAlloc(a) => {
             allocation::shared_alloc(cg, allocation::AllocSite::new(a, expr.id))
         }

@@ -66,6 +66,15 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     ptr_expr: &HirExpr,
     nullable: bool,
 ) -> Result<(), CodegenError> {
+    // A child folded into its parent has no allocation of its own — the same
+    // deletion `lower_free` performs, on the other shape the synthesised
+    // destructor's field release takes. It is not an optimisation here: the
+    // operand is an interior pointer into the parent's block, and handing it
+    // to an allocator is a corruption, so the release must be skipped on both
+    // paths or on neither.
+    if read::place::inlined_field(cg, ptr_expr).is_some() {
+        return Ok(());
+    }
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_owned_object")?;
     if !nullable {

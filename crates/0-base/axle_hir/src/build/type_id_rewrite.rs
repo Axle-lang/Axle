@@ -1094,6 +1094,7 @@ mod tests {
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

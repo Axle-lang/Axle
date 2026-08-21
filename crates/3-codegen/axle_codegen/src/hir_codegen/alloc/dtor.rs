@@ -1,0 +1,95 @@
+//! The one emitter of a class destructor call.
+//!
+//! Four unrelated sites tear a class instance down — a scope exit
+//! (`stmt/cleanup.rs`), an array-slot or displaced-container walk
+//! (`alloc/array_free.rs`), the last strong drop of a `Shared<T>`
+//! (`alloc/refcount/`), and the runtime's cancel descriptor for an async
+//! result (`concurrency/coro_create.rs`). Each emits `<class>::__dtor(ptr)`
+//! with the same operand and the same label, and each used to carry its own
+//! two-step: read the registry, resolve the id, decide what an absent entry
+//! means.
+//!
+//! What differs between them is only that last part, and it is the part that
+//! must not be improvised: for three of them a class without a destructor is
+//! the ordinary POD case and the call is simply not emitted; for the scope
+//! exit it is a sema/codegen drift, because sema stamped a `StackDtor` naming
+//! a class it believed had one. So the policy on absence is the *name* of the
+//! function you call, not an `if` written at the site — [`emit_if_any`] and
+//! [`emit_required`] read as what they mean, and neither can be reached by
+//! accident from the other's context.
+//!
+//! Entry: a class `TypeId` and a live instance pointer. Exit: at most one
+//! call, emitted at the builder's current position, never a terminator.
+
+use inkwell::types::PointerType;
+use inkwell::values::PointerValue;
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::{read, ProgramCodegen};
+use crate::labels;
+use axle_hir::{FunctionId, TypeId};
+
+/// Emit `<class>::__dtor(ptr)` when `class` registers a destructor, and
+/// nothing when it does not.
+///
+/// The absence is the POD class — the dominant case, and not a diagnostic.
+pub(in crate::hir_codegen) fn emit_if_any<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    class: TypeId,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    match read::class::destructor(cg, class) {
+        Some(fid) => emit(cg, fid, ptr),
+        None => Ok(()),
+    }
+}
+
+/// Emit `<class>::__dtor(ptr)`, raising a typed internal error when `class`
+/// registers none.
+///
+/// For a caller reached *because* sema stamped a teardown naming this class,
+/// an absent entry is not the POD case — it is the two phases disagreeing
+/// about the same class, and the diagnostic says so rather than silently
+/// skipping a destructor the program was compiled expecting to run.
+pub(in crate::hir_codegen) fn emit_required<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    class: TypeId,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let fid = read::class::destructor(cg, class)
+        .ok_or_else(|| internal_err(msg::stack_dtor_no_destructor(class)))?;
+    emit(cg, fid, ptr)
+}
+
+/// The call itself, once. Both entry points above differ only in what they do
+/// when there is no destructor to name.
+fn emit<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    dtor: FunctionId,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let dtor_fn = cg.resolve_function(dtor)?;
+    cg.ir()
+        .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+    Ok(())
+}
+
+/// The destructor of `class` as a raw function pointer for a runtime
+/// descriptor, or a null pointer when there is none (or no class at all).
+///
+/// The runtime branches on the null itself — `axle_future_cancel` skips the
+/// call — so an absent destructor and an absent class are one answer here, in
+/// the shape the ABI already expects.
+pub(in crate::hir_codegen) fn fn_ptr_or_null<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    class: Option<TypeId>,
+    ptr_ty: PointerType<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    match class.and_then(|c| read::class::destructor(cg, c)) {
+        Some(fid) => Ok(cg
+            .resolve_function(fid)?
+            .as_global_value()
+            .as_pointer_value()),
+        None => Ok(ptr_ty.const_null()),
+    }
+}

@@ -18,6 +18,7 @@
 //! caller left it in. Nesting is what makes the tier composable.
 
 use crate::error::CodegenError;
+use crate::hir_codegen::alloc::arena_finalizer;
 use crate::hir_codegen::alloc::arena_inline::{emit_arena_mark, emit_arena_reset_to_mark};
 use crate::hir_codegen::ProgramCodegen;
 
@@ -37,6 +38,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
         let mark = emit_arena_mark(self)?;
         self.state.bindings.current_fn_arena_mark = Some(mark);
+        // The finalizer watermark, captured beside the bump position and gated
+        // separately: nearly every arena frame registers nothing, and asking
+        // the runtime for a count it will compare against itself is a call
+        // those frames must not pay.
+        if self.state.bindings.current_fn_uses_arena_finalizers {
+            let at = arena_finalizer::emit_mark(self)?;
+            self.state.bindings.current_fn_arena_finalizer_mark = Some(at);
+        }
         Ok(())
     }
 
@@ -62,6 +71,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// # Errors
     /// Propagates the `axle_arena_reset_to_mark` emission failure.
     pub(in crate::hir_codegen) fn emit_arena_rewind_if_used(&mut self) -> Result<(), CodegenError> {
+        // Registered teardowns run **before** the rewind: their objects live
+        // in the chunks it is about to recycle, so afterwards each destructor
+        // would be handed storage already back on the freelist.
+        if let Some(at) = self.state.bindings.current_fn_arena_finalizer_mark {
+            arena_finalizer::emit_run_to(self, at)?;
+        }
         let Some(mark) = self.state.bindings.current_fn_arena_mark else {
             return Ok(());
         };

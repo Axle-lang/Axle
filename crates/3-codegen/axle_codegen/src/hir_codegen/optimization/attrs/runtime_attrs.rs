@@ -88,20 +88,31 @@ struct RuntimeAttrSet {
     /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
     /// etc.
     alloc_family: Option<&'static str>,
-    /// Typed `memory(...)` summary stamped via the kernel
-    /// `apply_fn_memory_effect` (mapped from this Axle `MemoryEffect` by
-    /// `attr::api::memory_effect_spec`) —
-    /// LLVM's structured replacement for the `readonly` / `argmemonly`
-    /// / `inaccessiblememonly` enums removed in LLVM 16. `None` leaves
-    /// LLVM's conservative default (full r/w everywhere).
+    /// The typed `memory(...)` summary — **a required verdict**, not an
+    /// option.
     ///
-    /// The location axis is load-bearing, not decoration:
-    /// `MemoryEffect::ReadOnly` still lets a call clobber nothing but
-    /// still *read* caller-visible memory, whereas
-    /// `MemoryEffect::InaccessibleMemRead` states the call touches no
-    /// caller-nameable memory at all — which is what keeps a load of a
-    /// module global live across it.
-    memory: Option<MemoryEffect>,
+    /// It is required because the alternative is indistinguishable from a
+    /// choice: an absent summary and a deliberate refusal to bound the
+    /// callee emit the same IR, so a row nobody classified reads exactly
+    /// like one somebody thought about. Thirty-eight of these fifty rows
+    /// were in the first state.
+    ///
+    /// What an absent summary costs is not a missing hint but a wrong one.
+    /// LLVM's default for a declaration is read-write on **every** location,
+    /// so an un-summarised call kills every hoisted load, every load of a
+    /// module global, and any vectorisation across it. For `malloc` /
+    /// `calloc` / `free` `TargetLibraryInfo` supplies the summary at
+    /// `-O >= 1`; for a name LLVM has never heard of — every `axle_*` symbol
+    /// here — this table is the only description there is, and at `-O0` no
+    /// inference pass runs for anyone.
+    ///
+    /// [`MemoryEffect::Unknown`] is therefore the *written* refusal: it
+    /// emits nothing, exactly as before, but it has to be typed out and it
+    /// has to be justified above the row. The direction each verdict runs is
+    /// asymmetric and every comment must say which way: **an under-claim is
+    /// a silent miscompile** (LLVM forwards a load across a call that did
+    /// write it), **an over-claim is only a lost optimisation**.
+    memory: MemoryEffect,
     /// This row is a stdlib **native** (`@link_name`) string producer —
     /// declared via the bodyless native path, not `declare_runtime_fn`.
     /// Its purity is not analysed (no Axle body), so [`apply`] never runs;
@@ -115,6 +126,34 @@ struct RuntimeAttrSet {
 /// Per-symbol catalogue. Entries are matched by `==` against the
 /// runtime symbol name passed to [`apply`]. Symbols absent from the
 /// catalogue keep the LLVM default (pessimistic).
+/// The `memory(...)` verdicts, stated once for the whole table.
+///
+/// **Bounded — four shapes.** `ReadOnly`: a pure reader of memory the caller
+/// can name. `InaccessibleMemRead`: takes no pointer, reports on runtime- or
+/// allocator-private state. `InaccessibleMem`: the malloc shape — the storage
+/// it hands out (or takes back into its own pool) is memory no caller could
+/// name before the call, which is LLVM's own summary for `malloc`.
+/// `ArgAndInaccessibleMem`: that, plus the pointer arguments a release or an
+/// out-parameter writer touches — and still no caller global, so a load of one
+/// stays live across the call.
+///
+/// **Unbounded — three arguments, and each row that claims one is listed in
+/// `every_row_states_a_memory_verdict_and_every_refusal_is_named`.**
+///
+/// 1. *Synchronisation edges* (refcount, mutex). Bounding the locations would
+///    let LLVM sink a plain store to a global past a `Release` the program
+///    relies on publishing; the acquiring thread would not see it, and nothing
+///    on the failing path would name this table. The hot refcount path is
+///    emitted inline as IR (`alloc/refcount.rs`), so the refusal costs the
+///    cold fallback and nothing else.
+/// 2. *Drives user code* (await, join, the finalizer drain). It reaches
+///    whatever that code reaches; a summary would let LLVM forward a load
+///    across a suspension — a miscompile, not a lost fold.
+/// 3. *Cold* (throw, panic, exit). Ends the program or leaves the frame, with
+///    no hot code around it for a summary to buy anything.
+///
+/// A row deviating from its family says so above itself; a row that follows it
+/// says nothing, because saying it fifty times is how a table stops being read.
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // Loop-invariant division magic prep: a pure integer transform —
     // `memory(none)` (reads/writes nothing) plus nounwind/nofree/nosync/
@@ -135,7 +174,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // would sink that loop inside — unhoistable. Out-of-line, the whole
             // call hoists as one unit.
             noinline: true,
-            memory: Some(MemoryEffect::None),
+            memory: MemoryEffect::None,
             ..STUB
         },
     ),
@@ -160,7 +199,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             speculatable: true,
             // The load-bearing one. Without it the call stays in the block that
             // branches on it, and the guard costs a call per iteration.
-            memory: Some(MemoryEffect::None),
+            memory: MemoryEffect::None,
             ..STUB
         },
     ),
@@ -174,7 +213,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nosync: true,
             willreturn: true,
             // Pure read of the thread-local exception slot.
-            memory: Some(MemoryEffect::ReadOnly),
+            memory: MemoryEffect::ReadOnly,
             ..STUB
         },
     ),
@@ -185,7 +224,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ReadOnly),
+            memory: MemoryEffect::ReadOnly,
             ..STUB
         },
     ),
@@ -195,6 +234,9 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
+            // Reads the pending exception out of a thread-local and clears it,
+            // returning the pointer. Takes no pointer and writes no caller memory.
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -210,7 +252,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ReadOnly),
+            memory: MemoryEffect::ReadOnly,
             ..STUB
         },
     ),
@@ -224,7 +266,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ReadOnly),
+            memory: MemoryEffect::ReadOnly,
             ..STUB
         },
     ),
@@ -239,7 +281,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ReadOnly),
+            memory: MemoryEffect::ReadOnly,
             ..STUB
         },
     ),
@@ -252,6 +294,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             noreturn: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -260,6 +303,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -268,6 +312,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -282,6 +327,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             willreturn: true,
             cold: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -291,6 +337,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             noreturn: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -300,6 +347,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             noreturn: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -316,6 +364,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((0, None)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -331,6 +380,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((1, Some(0))),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -340,6 +390,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -357,7 +408,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -377,6 +428,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((0, None)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -391,6 +443,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((1, Some(0))),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -417,6 +470,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -432,6 +486,11 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((0, None)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_ARENA),
+            // `argmem` because the out-parameters are real: the signature writes the
+            // cursor / base / end / counts back through pointers the caller owns. A
+            // summary of `inaccessiblemem` alone would be an under-claim, and an
+            // under-claim is the direction that miscompiles.
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -445,6 +504,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -457,6 +517,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -471,9 +532,16 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
+    // Both resets write the caller's cursor / base / end back through their
+    // out-parameters and recycle chunks in allocator-private state. Neither
+    // runs user code: the registered teardowns are drained by a separate call
+    // (`axle_arena_run_finalizers_to`) emitted before the rewind, which is why
+    // the rewind can be bounded and that one cannot.
+    //
     // Arena reset recycles the chunk freelist — it DOES free, so
     // `nofree` stays off; it never unwinds and always returns.
     (
@@ -481,6 +549,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -503,7 +572,58 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::InaccessibleMemRead),
+            memory: MemoryEffect::InaccessibleMemRead,
+            ..STUB
+        },
+    ),
+    // ── Arena finalizers ──────────────────────────────────────────────
+    // The three symbols the finalizing-object path uses. They shipped with no
+    // catalogue row at all, which is not the same as a conservative one: an
+    // absent row leaves them without even `nounwind`, so every registration in
+    // a loop reads as a call that may unwind and clobber everything.
+    //
+    // `axle_arena_push_finalizer(ptr, dtor)` appends to an allocator-private
+    // vector. It stores the pointer it is given without reading through it —
+    // `inaccessiblemem` alone is therefore exact rather than merely safe.
+    (
+        sym::ARENA_PUSH_FINALIZER,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
+            ..STUB
+        },
+    ),
+    // `axle_arena_finalizers_len() -> i64` — the registration count, read at a
+    // scope's mark. Takes no pointer, reports on allocator-private state, and
+    // writes nothing: the same shape as `ARENA_MARK`, and the same summary, so
+    // the mark's other loads survive it.
+    (
+        sym::ARENA_FINALIZERS_LEN,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::InaccessibleMemRead,
+            ..STUB
+        },
+    ),
+    // `axle_arena_run_finalizers_to(watermark)` — **deliberately unbounded**,
+    // and the one row in the arena family that must be.
+    //
+    // It runs user destructors, so it reaches whatever they reach: a `drop()`
+    // may write a global, free a heap object, close a handle. `nofree` is off
+    // for the same reason. The rewind that follows it *is* bounded, and the
+    // split between the two calls is what makes that bound honest — the
+    // teardown that reaches user code and the reclaim that does not are
+    // separate symbols precisely so each can state what it touches.
+    (
+        sym::ARENA_RUN_FINALIZERS_TO,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -515,6 +635,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -525,6 +646,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::MUTEX_LOCK,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -536,6 +658,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -547,6 +670,16 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
+            // Reads the monotonic clock: no pointer in, nothing the caller can
+            // name touched — so a load of a module global survives the call.
+            //
+            // **Read-WRITE, deliberately, on a function that only reads.** What
+            // makes a clock a clock is that two calls differ, and a summary of
+            // `read` alone invites folding them into one: the reported duration
+            // becomes zero and every benchmark in the tree lies without a single
+            // test going red. Claiming the write is an over-claim, which costs a
+            // fold nobody wanted; the other direction costs the measurement.
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -557,6 +690,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             noreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -580,6 +714,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             allocsize_args: Some((0, None)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_FRAME),
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -589,6 +724,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -604,7 +740,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
-            memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -618,7 +754,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::InaccessibleMemRead),
+            memory: MemoryEffect::InaccessibleMemRead,
             ..STUB
         },
     ),
@@ -628,7 +764,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: Some(MemoryEffect::InaccessibleMemRead),
+            memory: MemoryEffect::InaccessibleMemRead,
             ..STUB
         },
     ),
@@ -639,6 +775,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::CORO_AWAIT,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -646,6 +783,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::THREAD_AWAIT,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -653,6 +791,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::FUTURE_WAIT_FOR,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -662,6 +801,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -670,6 +810,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::JOIN_BEGIN,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -677,6 +818,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::JOIN_STEP,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -684,6 +826,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::JOIN_TAKE_RAW,
         RuntimeAttrSet {
             nounwind: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -692,6 +835,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
@@ -708,6 +852,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -732,6 +877,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -750,6 +896,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -769,6 +916,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             native_producer: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -780,6 +928,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             native_producer: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -801,7 +950,10 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     allocsize_args: None,
     allockind: None,
     alloc_family: None,
-    memory: None,
+    // The conservative floor a row inherits until it states otherwise. It is
+    // the safe direction — LLVM assumes the callee touches everything — and
+    // the table's own test refuses to let a row keep it silently.
+    memory: MemoryEffect::Unknown,
     native_producer: false,
 };
 
@@ -847,7 +999,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return;
     };
-    if set.memory != Some(MemoryEffect::ReadOnly) {
+    if set.memory != MemoryEffect::ReadOnly {
         return;
     }
     apply_set(context, fn_val, set);
@@ -920,10 +1072,8 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     // The map onto the kernel spec owns the skip-the-default policy: an
     // effect that equals LLVM's implicit full read-write returns `None`,
     // so no redundant `memory(…)` is stamped.
-    if let Some(effect) = set.memory {
-        if let Some(spec) = attr::api::memory_effect_spec(effect) {
-            apply_fn_memory_effect(context, fn_val, spec);
-        }
+    if let Some(spec) = attr::api::memory_effect_spec(set.memory) {
+        apply_fn_memory_effect(context, fn_val, spec);
     }
 }
 
@@ -1067,7 +1217,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
             assert_eq!(
                 entry.memory,
-                Some(MemoryEffect::ReadOnly),
+                MemoryEffect::ReadOnly,
                 "{} must carry memory(read)",
                 s
             );
@@ -1081,11 +1231,7 @@ mod tests {
     #[test]
     fn string_byte_len_is_a_readonly_query() {
         let e = entry(sym::STRING_BYTE_LEN);
-        assert_eq!(
-            e.memory,
-            Some(MemoryEffect::ReadOnly),
-            "byte_len is a pure read"
-        );
+        assert_eq!(e.memory, MemoryEffect::ReadOnly, "byte_len is a pure read");
         assert!(e.willreturn, "byte_len is straight-line, always returns");
         assert!(e.nofree, "byte_len frees nothing");
         assert!(e.nounwind, "byte_len never unwinds");
@@ -1104,7 +1250,7 @@ mod tests {
     fn string_byte_at_and_char_count_prefix_are_readonly_queries() {
         for s in &[sym::STRING_BYTE_AT, sym::STRING_CHAR_COUNT_PREFIX] {
             let e = entry(s);
-            assert_eq!(e.memory, Some(MemoryEffect::ReadOnly), "{s} is a pure read");
+            assert_eq!(e.memory, MemoryEffect::ReadOnly, "{s} is a pure read");
             assert!(e.willreturn, "{s} is straight-line, always returns");
             assert!(e.nofree, "{s} frees nothing");
             assert!(e.nounwind, "{s} never unwinds");
@@ -1124,7 +1270,7 @@ mod tests {
     #[test]
     fn arena_mark_reads_only_inaccessible_memory() {
         let e = entry(sym::ARENA_MARK);
-        assert_eq!(e.memory, Some(MemoryEffect::InaccessibleMemRead));
+        assert_eq!(e.memory, MemoryEffect::InaccessibleMemRead);
         assert!(e.nofree, "the mark only reads counters");
         assert!(e.willreturn, "the mark is straight-line");
         assert!(e.allocsize_args.is_none(), "the mark is not an allocator");
@@ -1141,8 +1287,8 @@ mod tests {
             sym::ARENA_ALLOC_SLOW,
         ] {
             let e = entry(s);
-            assert_ne!(e.memory, Some(MemoryEffect::InaccessibleMemRead), "{s}");
-            assert_ne!(e.memory, Some(MemoryEffect::ReadOnly), "{s}");
+            assert_ne!(e.memory, MemoryEffect::InaccessibleMemRead, "{s}");
+            assert_ne!(e.memory, MemoryEffect::ReadOnly, "{s}");
         }
     }
 
@@ -1155,7 +1301,7 @@ mod tests {
             let e = entry(s);
             assert_ne!(
                 e.memory,
-                Some(MemoryEffect::ReadOnly),
+                MemoryEffect::ReadOnly,
                 "{s} is not a readonly query — the native gate must skip it"
             );
         }
@@ -1252,7 +1398,7 @@ mod tests {
         assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
         for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
             let e = entry(s);
-            assert_eq!(e.memory, Some(MemoryEffect::InaccessibleMemRead), "{s}");
+            assert_eq!(e.memory, MemoryEffect::InaccessibleMemRead, "{s}");
             assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
         }
     }
@@ -1266,12 +1412,12 @@ mod tests {
     fn coro_create_bounds_memory_await_does_not() {
         assert_eq!(
             entry(sym::CORO_CREATE).memory,
-            Some(MemoryEffect::ArgAndInaccessibleMem),
+            MemoryEffect::ArgAndInaccessibleMem,
             "create registers a frame and reaches no other memory"
         );
         assert_eq!(
             entry(sym::CORO_AWAIT).memory,
-            None,
+            MemoryEffect::Unknown,
             "await drives resumed user code — its memory effect is unbounded"
         );
     }
@@ -1294,7 +1440,11 @@ mod tests {
                 e.willreturn && e.nounwind,
                 "{s} always returns, never unwinds"
             );
-            assert_eq!(e.memory, None, "{s} is not a readonly query");
+            assert_eq!(
+                e.memory,
+                MemoryEffect::ArgAndInaccessibleMem,
+                "{s} reads its sources and allocates, reaching no caller global"
+            );
         }
         assert!(
             !entry(stdlib_text::STRING_CONCAT_MANGLED).native_producer,
@@ -1406,9 +1556,21 @@ mod tests {
         let fam_huge = attr::names::ALLOC_FAMILY_AXLE_HUGE;
         let fam_arena = attr::names::ALLOC_FAMILY_AXLE_ARENA;
         let fam_frame = attr::names::ALLOC_FAMILY_AXLE_FRAME;
-        let ro = Some(MemoryEffect::ReadOnly);
-        let inacc = Some(MemoryEffect::InaccessibleMemRead);
-        let readnone = Some(MemoryEffect::None);
+        let ro = MemoryEffect::ReadOnly;
+        let inacc = MemoryEffect::InaccessibleMemRead;
+        let readnone = MemoryEffect::None;
+        // The two summaries the allocator / release families carry. `alloc`
+        // is LLVM's own shape for a malloc-like callee: the storage it hands
+        // out is memory no caller could name before the call. `argpriv` adds
+        // the pointer arguments a release or an out-parameter writer touches.
+        let alloc = MemoryEffect::InaccessibleMem;
+        let argpriv = MemoryEffect::ArgAndInaccessibleMem;
+        // The same LLVM summary read as a claim about state rather than about
+        // storage: runtime-private memory, written as well as read, and no
+        // block handed out. `__axle_now` carries it so two clock reads cannot
+        // fold into one.
+        let inacc_rw = MemoryEffect::InaccessibleMem;
+        let unbounded = MemoryEffect::Unknown;
 
         let golden: &[(&str, RuntimeAttrSet)] = &[
             // Loop-invariant division magic prep — a pure integer transform
@@ -1469,6 +1631,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1510,6 +1673,7 @@ mod tests {
                     nounwind: true,
                     noreturn: true,
                     cold: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1518,6 +1682,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     cold: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1526,6 +1691,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     cold: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1535,6 +1701,7 @@ mod tests {
                     nounwind: true,
                     willreturn: true,
                     cold: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1544,6 +1711,7 @@ mod tests {
                     nounwind: true,
                     noreturn: true,
                     cold: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1553,6 +1721,7 @@ mod tests {
                     nounwind: true,
                     noreturn: true,
                     cold: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1567,6 +1736,7 @@ mod tests {
                     allocsize_args: Some((0, None)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_malloc),
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1580,6 +1750,7 @@ mod tests {
                     allocsize_args: Some((1, Some(0))),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_malloc),
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1588,6 +1759,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1599,7 +1771,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
-                    memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+                    memory: MemoryEffect::ArgAndInaccessibleMem,
                     ..STUB
                 },
             ),
@@ -1614,6 +1786,7 @@ mod tests {
                     allocsize_args: Some((0, None)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_huge),
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1627,6 +1800,7 @@ mod tests {
                     allocsize_args: Some((1, Some(0))),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_huge),
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1638,6 +1812,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1651,6 +1826,7 @@ mod tests {
                     allocsize_args: Some((0, None)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_arena),
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1661,6 +1837,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1669,6 +1846,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1679,6 +1857,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1687,6 +1866,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1705,6 +1885,39 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: argpriv,
+                    ..STUB
+                },
+            ),
+            // Arena finalizers: the registration, the watermark read, and the
+            // drain. Only the drain runs user code, and it is the only one of
+            // the three that cannot be bounded.
+            (
+                sym::ARENA_PUSH_FINALIZER,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    nofree: true,
+                    willreturn: true,
+                    memory: alloc,
+                    ..STUB
+                },
+            ),
+            (
+                sym::ARENA_FINALIZERS_LEN,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    nofree: true,
+                    willreturn: true,
+                    memory: inacc,
+                    ..STUB
+                },
+            ),
+            (
+                sym::ARENA_RUN_FINALIZERS_TO,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1713,6 +1926,7 @@ mod tests {
                 sym::MUTEX_LOCK,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1722,6 +1936,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1731,6 +1946,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
+                    memory: inacc_rw,
                     ..STUB
                 },
             ),
@@ -1739,6 +1955,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     noreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1753,6 +1970,7 @@ mod tests {
                     allocsize_args: Some((0, None)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_frame),
+                    memory: alloc,
                     ..STUB
                 },
             ),
@@ -1761,6 +1979,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1769,7 +1988,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
-                    memory: Some(MemoryEffect::ArgAndInaccessibleMem),
+                    memory: MemoryEffect::ArgAndInaccessibleMem,
                     ..STUB
                 },
             ),
@@ -1797,6 +2016,7 @@ mod tests {
                 sym::CORO_AWAIT,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1804,6 +2024,7 @@ mod tests {
                 sym::THREAD_AWAIT,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1811,6 +2032,7 @@ mod tests {
                 sym::FUTURE_WAIT_FOR,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1819,6 +2041,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1826,6 +2049,7 @@ mod tests {
                 sym::JOIN_BEGIN,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1833,6 +2057,7 @@ mod tests {
                 sym::JOIN_STEP,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1840,6 +2065,7 @@ mod tests {
                 sym::JOIN_TAKE_RAW,
                 RuntimeAttrSet {
                     nounwind: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1848,6 +2074,7 @@ mod tests {
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
+                    memory: unbounded,
                     ..STUB
                 },
             ),
@@ -1860,6 +2087,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1870,6 +2098,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1880,6 +2109,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1891,6 +2121,7 @@ mod tests {
                     nofree: true,
                     willreturn: true,
                     native_producer: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1902,6 +2133,7 @@ mod tests {
                     nofree: true,
                     willreturn: true,
                     native_producer: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1970,7 +2202,11 @@ mod tests {
             e.alloc_family.is_none(),
             "NO alloc-family — an offset return joins no free-pairing family"
         );
-        assert_eq!(e.memory, None, "no memory summary");
+        assert_eq!(
+            e.memory,
+            MemoryEffect::InaccessibleMem,
+            "the offset return bars the allocator MODEL, not the memory summary: the block is storage no caller could name before the call"
+        );
     }
 
     /// The malloc-shape base allocators return uninitialised memory sized by a
@@ -2125,7 +2361,7 @@ mod tests {
             if set.speculatable {
                 assert_eq!(
                     set.memory,
-                    Some(MemoryEffect::None),
+                    MemoryEffect::None,
                     "{name}: a speculatable helper must also read and write nothing"
                 );
                 assert!(
@@ -2219,11 +2455,73 @@ mod tests {
         }
     }
 
-    /// The exact `memory(…)` summary partition: the read-only pollers, the
-    /// inaccessible-only peeks, the `axle_coro_create` registrar, and — for
-    /// every other row — no summary at all (LLVM's conservative default).
+    /// Every row states a `memory(…)` verdict, and every **refusal** to bound
+    /// one is named here with its reason.
+    ///
+    /// The type already forces a verdict to be typed out — `memory` is not an
+    /// `Option`. What the type cannot force is that the verdict was *thought
+    /// about*: `MemoryEffect::Unknown` emits exactly what an unclassified row
+    /// used to, so a row that keeps it out of inertia is indistinguishable
+    /// from one that keeps it out of necessity. Thirty-eight of these rows
+    /// were in the first state, and each one made LLVM treat the call as a
+    /// read-write clobber of every location.
+    ///
+    /// So the refusals are enumerated. A row that wants `Unknown` joins this
+    /// list and says why above its entry in the catalogue; a row that drops
+    /// off the list has to bound itself. The direction is the reason the list
+    /// is worth its maintenance: **an under-claim is a silent miscompile**
+    /// (LLVM forwards a load across a call that wrote it), an over-claim only
+    /// loses a fold.
     #[test]
-    fn memory_summaries_partition_exactly() {
+    fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
+        // Deliberately unbounded, grouped by the argument that makes it so.
+        let unbounded = [
+            // Synchronisation edges: bounding the locations would let a plain
+            // store sink past a release the program relies on publishing.
+            sym::REFCOUNT_INCREMENT,
+            sym::REFCOUNT_DECREMENT,
+            sym::MUTEX_LOCK,
+            sym::MUTEX_UNLOCK,
+            // Drives user code — a resumed coroutine, a joined thread, a
+            // registered destructor — so it reaches whatever that code reaches.
+            sym::CORO_AWAIT,
+            sym::THREAD_AWAIT,
+            sym::FUTURE_WAIT_FOR,
+            sym::FUTURE_CANCEL,
+            sym::JOIN_BEGIN,
+            sym::JOIN_STEP,
+            sym::JOIN_TAKE_RAW,
+            sym::JOIN_FINISH,
+            sym::ARENA_RUN_FINALIZERS_TO,
+            // Cold: ends the program or leaves the frame, with no hot code
+            // around it for a summary to buy anything.
+            sym::THROW,
+            sym::NATIVE_THROW,
+            sym::PANIC_MSG,
+            sym::PANIC_OOB,
+            sym::UNHANDLED_EXCEPTION,
+            sym::EXIT,
+        ];
+        for (name, set) in CATALOG {
+            if set.memory == MemoryEffect::Unknown {
+                assert!(
+                    unbounded.contains(name),
+                    "{name} leaves its memory effect unbounded without saying why. Either bound it, or list it in `unbounded` above with the argument that makes the refusal necessary — an absent summary is a full read-write clobber of every location, which is a wrong claim rather than a missing one."
+                );
+            } else {
+                assert!(
+                    !unbounded.contains(name),
+                    "{name} is listed as deliberately unbounded but now carries a summary; drop it from the list"
+                );
+            }
+        }
+    }
+
+    /// The bounded half, spelled out: which rows claim what, and why that is
+    /// the shape of each family.
+    #[test]
+    fn bounded_summaries_partition_exactly() {
+        // Pure reads of memory the caller can name.
         let read_only = [
             sym::HAS_EXCEPTION,
             sym::CURRENT_EXCEPTION_CLASS_ID,
@@ -2231,23 +2529,64 @@ mod tests {
             sym::STRING_BYTE_AT,
             sym::STRING_CHAR_COUNT_PREFIX,
         ];
-        let inaccessible = [sym::ARENA_MARK, sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE];
+        // Takes no pointer, reports on allocator- or runtime-private state.
+        let inaccessible_read = [
+            sym::ARENA_MARK,
+            sym::ARENA_FINALIZERS_LEN,
+            sym::FUTURE_IS_DONE,
+            sym::TASK_IS_ALIVE,
+        ];
+        // Hands out (or takes back) storage the caller could not name before
+        // the call — LLVM's own summary for a malloc-shaped callee.
+        let allocator = [
+            sym::MALLOC,
+            sym::CALLOC,
+            sym::HUGE_ALLOC,
+            sym::HUGE_CALLOC,
+            sym::SHARED_ALLOC,
+            sym::ARENA_ALLOCATE,
+            sym::SPAWN_ARGS_ALLOC,
+            sym::ARENA_PUSH_FINALIZER,
+            sym::TAKE_EXCEPTION,
+        ];
+        // Same summary, different claim: runtime-private state read AND
+        // written, with no storage handed out. The write is what stops two
+        // reads of the monotonic clock folding into one.
+        let inaccessible_readwrite = [sym::NOW];
+        // Reaches its pointer arguments and private bookkeeping, and no
+        // caller global: releases, the arena's out-parameter writers, the
+        // registrar, and the string producers.
+        let arg_and_private = [
+            sym::FREE,
+            sym::HUGE_FREE,
+            sym::SPAWN_ARGS_FREE,
+            sym::EXCEPTION_FREE,
+            sym::ARENA_ALLOC_SLOW,
+            sym::ARENA_RESET,
+            sym::ARENA_RESET_TO_MARK,
+            sym::CORO_CREATE,
+            sym::STRING_CONCAT_N,
+            sym::STRING_CLONE,
+            stdlib_text::STRING_CONCAT_MANGLED,
+            stdlib_text::STRING_REPEAT_MANGLED,
+            stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
+        ];
+        // Reads and writes nothing at all.
+        let none = [sym::SDIV_MAGIC, host_sym::LLC_BYTES];
+
         for (name, set) in CATALOG {
             let expected = if read_only.contains(name) {
-                Some(MemoryEffect::ReadOnly)
-            } else if inaccessible.contains(name) {
-                Some(MemoryEffect::InaccessibleMemRead)
-            } else if *name == sym::CORO_CREATE || *name == sym::HUGE_FREE {
-                // A registrar reading its frame argument and writing the private
-                // task table; a release touching the argument's own mapping and
-                // the allocator's bookkeeping. Neither reaches a caller global.
-                Some(MemoryEffect::ArgAndInaccessibleMem)
-            } else if *name == sym::SDIV_MAGIC || *name == host_sym::LLC_BYTES {
-                // A pure integer transform, and a host constant probed once —
-                // neither reads nor writes anything a caller can reach.
-                Some(MemoryEffect::None)
+                MemoryEffect::ReadOnly
+            } else if inaccessible_read.contains(name) {
+                MemoryEffect::InaccessibleMemRead
+            } else if allocator.contains(name) || inaccessible_readwrite.contains(name) {
+                MemoryEffect::InaccessibleMem
+            } else if arg_and_private.contains(name) {
+                MemoryEffect::ArgAndInaccessibleMem
+            } else if none.contains(name) {
+                MemoryEffect::None
             } else {
-                None
+                MemoryEffect::Unknown
             };
             assert_eq!(set.memory, expected, "{name}: memory summary");
         }

@@ -23,6 +23,7 @@
 //! `use` lists.
 
 pub(crate) mod attr;
+mod block_cache_state;
 mod block_caches;
 mod cache_api;
 mod cache_api_array_spill;
@@ -37,7 +38,6 @@ mod module_target;
 mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;
-mod runtime_attrs;
 
 pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 pub(crate) use emit_fn_ctx::EmitFnCtx;

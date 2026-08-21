@@ -30,7 +30,7 @@ struct RuntimeAttrSet {
     allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
     alloc_family: Option<&'static str>,
                                     // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"
-    memory: Option<MemoryEffect>,   // typed memory(...) summary; None = LLVM default (full r/w)
+    memory: MemoryEffect,           // typed memory(...) summary — a REQUIRED verdict
     native_producer: bool,          // gates `apply_if_native_producer` (allocating-side rows)
 }
 
@@ -45,37 +45,86 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 
 Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at the call site.
 
+## The `memory` verdict is required
+
+`memory` is not an `Option`, and that is the point. An absent summary and a
+deliberate refusal to bound a callee emit **the same IR**, so a row nobody
+classified reads exactly like one somebody thought about. Thirty-eight of the
+fifty rows were in the first state, and each one made LLVM treat the call as a
+read-write clobber of every location: every hoisted load dead at the call, no
+vectorisation across it, no CSE.
+
+For `malloc` / `calloc` / `free` `TargetLibraryInfo` supplies the summary at
+`-O >= 1`. For a name LLVM has never heard of — every `axle_*` symbol here —
+this table is the only description there is, and at `-O0` no inference pass runs
+for anyone.
+
+`MemoryEffect::Unknown` is therefore the **written** refusal: it emits nothing,
+exactly as an absent summary did, but it must be typed out, justified above its
+row, **and named in `every_row_states_a_memory_verdict_and_every_refusal_is_named`**.
+A row that keeps `Unknown` without joining that list fails the build. The same
+discipline as `Transform::tier`, whose exhaustive match forbids adding a
+transform without classifying it.
+
+Which way each verdict runs must be stated, because the two directions are not
+symmetric: **an under-claim is a silent miscompile** — LLVM forwards a load
+across a call that wrote it — while an over-claim only loses a fold.
+
+The three refusal families, and the argument for each:
+
+| family | why it cannot be bounded |
+|---|---|
+| `REFCOUNT_INCREMENT` / `_DECREMENT`, `MUTEX_LOCK` / `_UNLOCK` | synchronisation edges. Bounding the locations would let LLVM sink a plain store to a global *past* a release the program relies on publishing — the store would then not be visible to the acquiring thread, and nothing on the failing path would name the row |
+| `CORO_AWAIT`, `THREAD_AWAIT`, `FUTURE_*`, `JOIN_*`, `ARENA_RUN_FINALIZERS_TO` | they drive user code — a resumed coroutine, a joined thread, a registered destructor — which reaches whatever the program can name |
+| `THROW`, `NATIVE_THROW`, `PANIC_*`, `UNHANDLED_EXCEPTION`, `EXIT` | cold: ends the program or leaves the frame, with no hot code around it for a summary to buy anything |
+
+Everything else is bounded, and the bounded half partitions into four shapes:
+`ReadOnly` (pure readers of caller-nameable memory), `InaccessibleMemRead`
+(takes no pointer, reports on runtime-private state), `InaccessibleMem` (a
+malloc-shaped callee — LLVM's own summary for one: the storage it hands out is
+memory no caller could name before the call), and `ArgAndInaccessibleMem` (its
+pointer arguments plus private bookkeeping, and no caller global — releases, the
+arena's out-parameter writers, the registrar, the string producers).
+
 ## What lands per symbol
+
+The table below is the full row set. `memory` reads `—` for none of them:
+every row states a verdict, and `unbounded` is the written refusal.
 
 | Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | memory |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | `read` |
-| `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
 | `axle_string_byte_len` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
 | `axle_string_byte_at` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
 | `axle_string_char_count_prefix` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
-| `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
-| `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
-| `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
-| `axle_panic_msg` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
-| `axle_panic_oob` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
-| `malloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `malloc` | — |
-| `calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `malloc` | — |
-| `free` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
-| `__axle_runtime_huge_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_huge` | — |
-| `__axle_runtime_huge_calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `axle_huge` | — |
-| `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | — |
-| `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | — |
-| `axle_refcount_increment` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
-| `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
-| `axle_arena_allocate` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
-| `axle_arena_reset` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
+| `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `axle_panic_msg` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `axle_panic_oob` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `malloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `malloc` | `inaccessiblemem: rw` |
+| `calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `malloc` | `inaccessiblemem: rw` |
+| `free` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
+| `__axle_runtime_huge_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_huge` | `inaccessiblemem: rw` |
+| `__axle_runtime_huge_calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `axle_huge` | `inaccessiblemem: rw` |
+| `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | `inaccessiblemem: rw` |
+| `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | `argmem+inaccessiblemem: rw` |
+| `axle_refcount_increment` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | **unbounded** |
+| `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
+| `axle_arena_allocate` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_arena_reset` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
 | `axle_arena_mark` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: read` |
-| `axle_arena_reset_to_mark` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
-| `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | — |
-| `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
-| `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
-| `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | — |
+| `axle_arena_reset_to_mark` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
+| `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | **unbounded** |
+| `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: read` |
+| `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | **unbounded** |
+
+The row set here is a reading aid and has drifted before (`HUGE_FREE` was
+absent from it while carrying a summary in the code). The authority is
+`catalog_matches_golden_attribute_matrix_exactly`, which mirrors every row
+once and fails when the two disagree.
 
 **Conservative rows — rationale:**
 

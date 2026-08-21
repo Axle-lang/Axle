@@ -48,6 +48,10 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`, bounding peak
     /// arena footprint by one iteration instead of the whole loop.
     pub(in crate::hir_codegen) arena_per_iteration: bool,
+    /// `HirLoopMeta::arena_finalizers_per_iteration` — implied by the flag
+    /// above, and carried apart from it because the pair of calls it emits
+    /// lands in the hot loop.
+    pub(in crate::hir_codegen) arena_finalizers_per_iteration: bool,
     /// `HirForOfStmt::bounds_prechecks` — arrays whose `.length` is
     /// asserted `>= hi` once in the preheader so their `arr[i]` guards are
     /// elided in the body (`hir_analyses::loop_bounds_hoist`).
@@ -109,6 +113,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         vectorize_hint,
         body_has_outer_continue,
         arena_per_iteration,
+        arena_finalizers_per_iteration,
         bounds_prechecks,
         trip_count,
     } = *plan;
@@ -219,6 +224,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         },
         body,
         arena_per_iteration,
+        arena_finalizers_per_iteration,
     )?;
 
     // Two predecessors of the header phi: the preheader (lo seed)
@@ -281,6 +287,7 @@ fn emit_range_body<'ctx, 'hir>(
     sites: RangeBodySites<'ctx>,
     body: &HirBlock,
     arena_per_iteration: bool,
+    arena_finalizers_per_iteration: bool,
 ) -> Result<(), CodegenError> {
     cg.ir().position(sites.body_bb);
     // Snapshot the bump position at the top of the iteration so the
@@ -294,9 +301,22 @@ fn emit_range_body<'ctx, 'hir>(
     } else {
         None
     };
-    // The mark rides the loop context so `break` / `continue` rewind on
-    // their own edges too (`stmt::break_continue`).
-    let ffi_string_depth = cg.push_loop_context(sites.continue_target, sites.exit_bb, arena_mark);
+    // Captured beside the bump position, and gated apart from it: the two
+    // calls land in the hot loop, and a body of plain data — what the
+    // per-iteration arena exists for — must keep paying nothing.
+    let arena_finalizer_mark = if arena_finalizers_per_iteration {
+        Some(crate::hir_codegen::alloc::arena_finalizer::emit_mark(cg)?)
+    } else {
+        None
+    };
+    // Both marks ride the loop context so `break` / `continue` run and rewind
+    // on their own edges too (`stmt::break_continue`).
+    let ffi_string_depth = cg.push_loop_context(
+        sites.continue_target,
+        sites.exit_bb,
+        arena_mark,
+        arena_finalizer_mark,
+    );
     lower_block(cg, body)?;
     // Free this iteration's owned FFI strings before the back-edge, as
     // break / continue do — else the slot is overwritten next iteration
@@ -311,6 +331,12 @@ fn emit_range_body<'ctx, 'hir>(
         // Before the increment and the back-edge, mirroring
         // `HirLoopBuilder::build`. The increment helpers run after this
         // and close the fall-through.
+        // Registered teardowns first: their objects live in the chunks the
+        // rewind is about to hand back, and the next iteration bumps into
+        // those same chunks.
+        if let Some(at) = arena_finalizer_mark {
+            crate::hir_codegen::alloc::arena_finalizer::emit_run_to(cg, at)?;
+        }
         if let Some(mark) = arena_mark {
             crate::hir_codegen::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
         }

@@ -309,6 +309,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         returns_owned_string,
         returns_fresh_alloc,
         uses_arena,
+        uses_arena_finalizers,
         ctor_inits_all,
         effective_return_type,
         tail_expr_returns,
@@ -349,6 +350,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(returns_owned_string, h);
     debug_hash(returns_fresh_alloc, h);
     debug_hash(uses_arena, h);
+    debug_hash(uses_arena_finalizers, h);
     debug_hash(ctor_inits_all, h);
     debug_hash(effective_return_type, h);
     debug_hash(tail_expr_returns, h);

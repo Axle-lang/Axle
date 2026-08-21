@@ -17,8 +17,9 @@ lignes pour savoir ce qui reste sur les exceptions.
 | [`reference.md`](reference.md) | pas du travail : invariants, tripwires, conventions, checklists |
 
 À côté, deux catalogues qui ne sont pas des listes de tâches :
-[`optimisations.md`](optimisations.md) (le détail par levier de perf, avec le
-prérequis qui bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
+[`optimisations.md`](optimisations.md) (le catalogue par **fait manquant** : ce
+que le compilateur pourrait établir et n'établit pas, avec le prérequis qui
+bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
 Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
 en survit est ce qui reste ouvert, replié dans le fichier thématique qui le

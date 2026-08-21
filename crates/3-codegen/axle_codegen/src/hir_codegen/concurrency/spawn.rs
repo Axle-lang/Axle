@@ -190,10 +190,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
             let struct_ty = cg.resolve_struct_type(alloc.ty)?;
-            let &ctor_fid = cg
-                .indices
-                .constructors
-                .get(&alloc.ty)
+            let ctor_fid = read::class::constructor(cg, alloc.ty)
                 .ok_or_else(|| unsupported(msg::SPAWN_CLASS_NO_CTOR))?;
             let ctor = cg.resolve_function(ctor_fid)?;
             let arg_llvm_tys = lower_arg_types(cg, &alloc.args)?;

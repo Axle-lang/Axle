@@ -113,11 +113,11 @@ fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
 
 /// Static descendant set: every class whose `base` chain reaches
 /// `target` (inclusive of `target` itself). Walked from
-/// `cg.indices.class_bases`. Linear in the total number of classes
+/// `read::class::base`. Linear in the total number of classes
 /// times the average inheritance depth — fine at codegen time.
 fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
     let mut out = vec![target];
-    for &id in cg.indices.class_bases.keys() {
+    for id in read::class::all_classes(cg) {
         if id == target {
             continue;
         }
@@ -125,12 +125,13 @@ fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
             out.push(id);
         }
     }
-    // `class_bases` is a `HashMap`, so its key iteration order varies
-    // run-to-run. Sort by `TypeId.0` so the emitted `(tag == c1) || …`
-    // chain is deterministic and the build is bit-reproducible —
-    // mirroring `trait_dispatch::implementor_rows`, which sorts its
-    // switch order for the same reason. The boolean result is
-    // order-independent (`||` is commutative).
+    // `all_classes` sorts what it collects, because the `class_bases` map it
+    // reads is a `HashMap` whose key order varies run-to-run, and an emitted
+    // `(tag == c1) || …` chain inheriting that order would make the build
+    // differ from itself. So this sort has one job left: place `target` —
+    // pushed first whatever its id — among the descendants collected after
+    // it. The boolean the chain computes is order-independent (`||` is
+    // commutative); the IR is not.
     out.sort_unstable();
     out
 }
@@ -140,10 +141,10 @@ fn reaches(cg: &ProgramCodegen, start: TypeId, target: TypeId) -> bool {
     let mut depth = 0;
     while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
-        match cg.indices.class_bases.get(&cur) {
-            Some(Some(base)) if *base == target => return true,
-            Some(Some(base)) => cur = *base,
-            _ => return false,
+        match read::class::base(cg, cur) {
+            Some(base) if base == target => return true,
+            Some(base) => cur = base,
+            None => return false,
         }
     }
     false

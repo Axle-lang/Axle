@@ -241,6 +241,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         continue_block: inkwell::basic_block::BasicBlock<'ctx>,
         break_block: inkwell::basic_block::BasicBlock<'ctx>,
         arena_mark: Option<inkwell::values::IntValue<'ctx>>,
+        arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
     ) -> usize {
         let cleanup_depth = self.current_cleanup_depth();
         let defer_depth = self.current_defer_depth();
@@ -257,6 +258,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 ffi_string_depth,
                 finally_depth,
                 arena_mark,
+                arena_finalizer_mark,
             });
         ffi_string_depth
     }

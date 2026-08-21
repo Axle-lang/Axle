@@ -52,7 +52,7 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 
-use super::owned_util::collect_destructor_classes;
+use super::owned_util::collect_teardown;
 use escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
@@ -64,7 +64,7 @@ use promote::ArenaPromoter;
 /// that escape their block but not their frame (borrowed ctor args, loop-body
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
-    let classes_with_dtor = collect_destructor_classes(program);
+    let teardown = collect_teardown(program);
     let HirProgram {
         functions,
         lambdas,
@@ -85,8 +85,7 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
             continue;
         }
         let frame = collect_frame_escape(&f.body, facts);
-        ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
-            .visit_block(&mut f.body);
+        ArenaPromoter::new(frame, &teardown, stdlib_handle_classes).visit_block(&mut f.body);
     }
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
@@ -151,8 +150,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -177,8 +175,12 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        // The allocated class has to exist: a `TypeId` with no entry in
+        // `program.types` carries no facts, and a class whose facts nobody
+        // wrote reads as `UserEffecting` — which is the right answer to
+        // "should the arena take a class I know nothing about".
+        push_empty_class(&mut prog, 0, "T");
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -216,8 +218,7 @@ mod tests {
             carried_body: true,
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -228,10 +229,19 @@ mod tests {
         );
     }
 
-    /// Class with a user destructor must NOT be arena-promoted — the
-    /// reset would silently skip the dtor.
+    /// A class with a user destructor **is** arena-promoted, carrying the
+    /// destructor the rewind will run.
+    ///
+    /// This asserted the opposite for as long as a rewind could only reclaim
+    /// chunks as raw bytes. The refusal was never about the class — it was that
+    /// nothing would run the `drop()`. Every scope that rewinds now runs what it
+    /// registered first, so the answer is to register rather than to refuse.
+    ///
+    /// Both halves are asserted together on purpose: promoting *without* a
+    /// stamped finalizer is the silent skip the old refusal existed to prevent,
+    /// and it would pass a test that only checked the tier.
     #[test]
-    fn class_with_destructor_stays_heap() {
+    fn class_with_destructor_is_arena_promoted_carrying_its_finalizer() {
         use axle_hir::{HirParameter, ParamId};
         let ty = TypeId::new(0);
         let body = HirBlock::new(
@@ -242,6 +252,12 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
+        // The class has to exist: `ClassFacts` is where both the verdict and
+        // the destructor id live, and a `TypeId` with no entry in
+        // `program.types` carries neither — which the lookup answers
+        // `UserEffecting` with no destructor, i.e. keeps the heap. Correct, and
+        // not what this test is about.
+        push_empty_class(&mut prog, 0, "Foo");
         // Register a destructor for the class.
         prog.push_function(HirFunction {
             kind: axle_hir::HirFunctionKind::Destructor {
@@ -262,15 +278,20 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
-        assert!(
-            matches!(e.kind, HirExprKind::HeapAlloc(_)),
-            "alloc of class with dtor must stay HeapAlloc; got {:?}",
-            e.kind
+        let HirExprKind::ArenaAlloc(a) = &e.kind else {
+            panic!(
+                "a destructor costs a registration, not the tier; got {:?}",
+                e.kind
+            )
+        };
+        assert_eq!(
+            a.finalizer,
+            Some(FunctionId::new(1)),
+            "the promoted object must carry the destructor the rewind runs"
         );
     }
 
@@ -299,8 +320,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -359,8 +379,7 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -392,6 +411,20 @@ mod tests {
                 facts: Default::default(),
             },
         ));
+    }
+
+    /// Stamp the class facts, then promote — the order the real pipeline runs.
+    ///
+    /// `hir_builder::synth_dtor` writes `ClassFacts::finalization`, and its
+    /// module doc pins it **before** any escape pass for exactly this reason.
+    /// A fixture that skips it hands every class the conservative default
+    /// (`UserEffecting`), the arena refuses the whole program, and the tests
+    /// below would be asserting against a model of sema rather than against
+    /// sema — the failure mode the repo's doctrine names for hand-built HIR.
+    fn promote_like_the_pipeline(prog: &mut HirProgram) {
+        crate::hir_builder::synth_dtor::run(prog);
+        let facts = OwnershipFacts::build(prog);
+        promote_arena_allocations(prog, &facts);
     }
 
     /// Push a constructor for `class` with a single value parameter of the
@@ -474,14 +507,29 @@ mod tests {
                 ..Default::default()
             });
         }
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
-        let HirExprKind::HeapAlloc(a) = &e.kind else {
-            unreachable!("a class with a destructor is never arena-promoted");
+        // The container reaches the arena and registers its teardown.
+        let HirExprKind::ArenaAlloc(a) = &e.kind else {
+            panic!(
+                "a destructor costs a registration, not the tier; got {:?}",
+                e.kind
+            )
         };
+        assert!(
+            a.finalizer.is_some(),
+            "a promoted non-trivial class must carry the destructor the rewind runs; without one the `drop()` is skipped exactly the way the old blanket refusal existed to prevent"
+        );
+        // And the invariant that registration rests on: the child the container
+        // **owns** stays on the heap. The container's destructor releases it
+        // with `libc::free`, so a child co-resident in the arena would hand an
+        // arena pointer to the libc deallocator — a heap corruption, not a
+        // missed optimisation. `escape::place_ctor_arg` frame-escapes an `own`
+        // argument for exactly this reason, and the finalizer now depends on
+        // it: promoting the container is sound only while every pointer its
+        // destructor frees came from the allocator that destructor names.
         assert!(
             matches!(a.args[0].kind, HirExprKind::HeapAlloc(_)),
             "own ctor-arg child must stay HeapAlloc; got {:?}",
@@ -516,8 +564,7 @@ mod tests {
         push_empty_class(&mut prog, 0, "Box");
         push_empty_class(&mut prog, 1, "Inner");
         push_ctor(&mut prog, 1, box_ty, OwnershipKind::Borrowed);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -562,8 +609,8 @@ mod tests {
         );
         let body = HirBlock::new(vec![decl], sp());
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        push_empty_class(&mut prog, 0, "T");
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a VariableDecl");
         };
@@ -593,8 +640,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a Return(Some(_))");
         };
@@ -638,8 +684,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted a Return(Some(_))");
         };
@@ -673,8 +718,7 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted an Expression");
         };
@@ -732,8 +776,7 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let facts = OwnershipFacts::build(&prog);
-        promote_arena_allocations(&mut prog, &facts);
+        promote_like_the_pipeline(&mut prog);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted an Expression");
         };

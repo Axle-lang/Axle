@@ -589,6 +589,7 @@ mod tests {
                 arena: axle_hir::ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
+                finalizer: None,
             }),
         );
         // Keep a real suspension so E0726 (no-await) does not also fire.
