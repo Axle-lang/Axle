@@ -10,6 +10,66 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.9] - 2026-08-21
+
+The arena stops refusing objects that have something to do when they die.
+
+Axle's cheapest memory tier allocates by advancing a cursor and frees by
+rewinding it — the chunks come back as raw bytes, with no record of what lived
+in them. That is the whole performance claim, and it is why an object with a
+`drop()` was kept out: the rewind would skip the teardown. The compiler now
+keeps a list of the objects that *asked* for one, so the class with a
+destructor gets the cheap tier and its `drop()` still runs.
+
+### Changed
+- **A class with a `drop()` can live in the arena.** An object whose teardown
+  does something registers it with the allocator when it is created, and every
+  scope that rewinds runs what it registered — in reverse order of creation,
+  before the storage goes back — the function scope and the per-iteration loop
+  scope alike. The allocation itself becomes a cursor bump instead of a
+  `malloc`, and its release a rewind instead of a `free`.
+
+  A program of plain data pays nothing for this: only a non-trivial class ever
+  registers, and a scope that registers nothing emits neither the call nor the
+  comparison it would be measured against. What decides is what the teardown
+  *does*, folded along the inheritance chain — a class whose destructor only
+  releases its own fields counts as much as one that closes a handle, and a
+  class the compiler knows nothing about keeps the heap.
+
+- **An allocation behind a factory call is promoted at the call site.** The
+  escape analysis works one function at a time, so `let a = new Node(i)` could
+  be promoted out of the heap while `let a = make(i)` could not — inside `make`
+  the object is returned, which is an escape there, and it stayed a `malloc`
+  and a `free` per call. A factory whose body is exactly one returned
+  allocation now has that allocation spliced into the binding, and the *caller*
+  gets its own verdict: a binding that stays local is promoted, one whose value
+  is stored somewhere that outlives the frame is not.
+
+  A loop calling such a factory once per iteration now runs at the speed of the
+  same loop with the allocation written inline — which at `-O0` and `-O1` is a
+  large difference, and at `-O2` none, because LLVM already inlined the factory
+  and removed the pair itself. The gate is deliberately narrow: no `let` in the
+  factory body, the result owned by the caller, no `own` parameter, and
+  arguments simple enough to duplicate. Every refusal is queryable through
+  `axle_why` rather than deducible from the source.
+
+### Fixed
+- **`System::now()` could report no time passing at all.** The clock was
+  described to the optimiser as reading memory and nothing else, which also
+  says that two calls taking no arguments return the same value — so
+  `let started = System::now(); … System::now() - started` was free to collapse
+  into one read and yield zero. Any program timing itself could report a
+  duration of zero, at any optimisation level, with nothing else out of place.
+
+- **A destructor could run over an object the binding no longer held.** When a
+  local was declared with an object the compiler placed on the stack and then
+  reassigned — `let t = new Tracker(0); while (…) { t = new Tracker(i); }` —
+  the teardown was registered against the *binding*, so at scope exit it ran
+  over whatever the binding last held: never the object the declaration
+  allocated, and never at all for the ones reassigned away. The teardown is now
+  withheld for a reassigned binding, so those objects leak rather than having
+  another object's `drop()` run over them.
+
 ## [0.8.8] - 2026-08-20
 
 A loop that reads `table[index[i]]` — a *gather* — now issues a cache hint a
