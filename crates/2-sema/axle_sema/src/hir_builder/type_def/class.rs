@@ -207,41 +207,41 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
     // Method overload disambiguation : the IdTable maps
     // `class::method` to one fid (last write wins), so two
     // overloads of `hash` both look up to the same id. Sema's
-    // `preregister_ids::on_class` records the per-declaration-
-    // position fid in `class_method_decl_fids`, surfaced here through
-    // the shared `class_methods_with_fids` iterator — the single source
-    // of truth for the positional `(method, fid)` matching, also consumed
-    // by `passes::lower_decls::lower_class_members`. Ctor / dtor stay on
-    // the IdTable lookup path — they're unique per class so the IdTable
-    // holds the correct id by construction.
+    // `preregister_ids::on_class` records the per-declaration-position fid;
+    // `naming.class_method_fids` joins the class's `TypeId` to that list —
+    // the single source of truth for the positional `(method, fid)` matching,
+    // also consumed by `passes::lower_decls::lower_class_members`. Ctor / dtor
+    // stay on the IdTable lookup path: they are unique per class, so the
+    // IdTable holds the correct id by construction.
     //
-    // The method→fid pairing is collected up front (releasing the shared
-    // borrow of `ctx.naming.sigs`) and consumed in source-member order
-    // via a method counter, so the interleaved `method_ids` ordering
-    // (ctor / dtor positions included) is preserved exactly.
-    let method_fids: Vec<Option<FunctionId>> = ctx
-        .naming
-        .ids
-        .lookup_type(&decl.name)
-        .map(|id| {
-            ctx.naming
-                .sigs
-                .class_methods_with_fids(id, decl)
-                .map(|(_, fid)| fid)
-                .collect()
-        })
-        .unwrap_or_default();
+    // Collected up front, releasing the shared borrow of `ctx.naming`, then
+    // consumed in source-member order via a method counter — so the
+    // interleaved member ordering (ctor / dtor positions included) is
+    // preserved exactly.
+    let method_fids = ctx.naming.class_method_fids(decl);
     let mut method_pos: usize = 0;
 
     for member in &decl.members {
         match member {
             ClassMember::Field(f) => {
+                // A class field's `= expr` has nothing to run it: a class is
+                // built by its constructor, and the field-layout pass carries
+                // no default for that reason. Refused rather than dropped —
+                // dropping it leaves a declaration that reads as an
+                // initialisation and initialises nothing.
+                if f.default.is_some() {
+                    ctx.err(SemanticError::class_field_default(
+                        &decl.name, &f.name, f.span,
+                    ));
+                }
                 let hir_field = lower_field(ctx, f, span);
                 layout.push(FieldLayoutEntry {
                     name: hir_field.name.clone(),
                     ty: hir_field.ty.clone(),
                     visibility: f.visibility,
                     is_readonly: f.is_readonly,
+                    // See `passes::field_layouts`: a class field has no default.
+                    default: None,
                 });
                 fields.push(hir_field);
             }
@@ -272,7 +272,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                     ctx,
                     &key,
                     &display_key,
-                    axle_hir::naming::CTOR_NAME,
+                    naming::CTOR_NAME,
                     span,
                     &mut method_ids,
                     &mut method_table,

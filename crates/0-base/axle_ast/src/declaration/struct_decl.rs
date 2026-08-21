@@ -33,5 +33,19 @@ pub struct StructField {
     /// `readonly` field — assignable only inside the owning class's
     /// constructor (on `self`); any other write is rejected by sema.
     pub is_readonly: bool,
+    /// `kind : EventKind = EventKind::None;` — the value a **struct** literal
+    /// uses for this field when it does not supply one.
+    ///
+    /// The expression is evaluated at each construction site, not once at
+    /// declaration: it is the source the literal would otherwise have to
+    /// repeat, so it means there what it would mean written there. A class
+    /// field cannot carry one — a class is built by its constructor, which is
+    /// the thing that would have to run it — and sema rejects that shape.
+    ///
+    /// Boxed because a default is the rare case: stored inline, one
+    /// `Expression` on every field widens `StructField` — and through it
+    /// `ClassMember` — for all the fields that declare none, which is nearly
+    /// all of them.
+    pub default: Option<Box<crate::Expression>>,
     pub span: Span,
 }

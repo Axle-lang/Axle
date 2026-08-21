@@ -107,6 +107,7 @@ fn test_create_class_with_members() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(0, 1),
     };
 
@@ -137,6 +138,7 @@ fn test_create_struct() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(0, 1),
     };
 
@@ -149,6 +151,7 @@ fn test_create_struct() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(3, 4),
     };
 

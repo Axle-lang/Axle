@@ -121,6 +121,7 @@ fn test_decl_struct_with_fields() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(18, 19),
     };
     let field2 = StructField {
@@ -132,6 +133,7 @@ fn test_decl_struct_with_fields() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(24, 25),
     };
     let struct_decl = StructDecl {

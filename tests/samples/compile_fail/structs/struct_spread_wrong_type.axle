@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0747
+// `..base` reads each unsupplied field out of the base **by slot**, so a base
+// of a different struct reads whatever sits at that offset — and past the end
+// of a smaller one, which is an out-of-bounds field read with no diagnostic
+// and no crash to notice it by.
+//
+// There is no correspondence between two structs' slots to coerce across, so
+// the spread is refused. `b` then reports as omitted (E0743), which is true of
+// the program as written: nothing supplied it.
+
+struct P {
+    a : i32;
+    b : i32;
+}
+
+struct Q {
+    z : i64;
+}
+
+fn main() : i32 {
+    let q = Q { z: 1 };
+    let p = P { a: 1, ..q };
+    return p.b;
+}

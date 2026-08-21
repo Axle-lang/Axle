@@ -427,8 +427,10 @@ fn lower_fields(
             name: f.name.clone(),
             ty,
             visibility: stdlib_visibility_to_ast(f.visibility),
-            // Stdlib-synthesised fields are never user-`readonly`.
+            // Stdlib-synthesised fields are never user-`readonly`, and
+            // carry no declaration default.
             is_readonly: false,
+            default: None,
         });
     }
     (fields, layout)

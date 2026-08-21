@@ -19,15 +19,13 @@ use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check;
 use crate::hir_builder::stdlib_class;
-use crate::hir_builder::tables::FieldLayoutEntry;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirFieldInit, HirStructInit, HirType, TypeId,
+    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirType,
+    TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -282,138 +280,6 @@ pub(crate) fn malloc(
             // known and the dtor set is built.
             zero_data: false,
             supersedes: None,
-        }),
-    )
-}
-
-/// **E0743** when the literal left a field unwritten.
-///
-/// A brace literal is the whole value: codegen stores the slots the literal
-/// names and no others, so an omitted field keeps its zero-initialised bytes.
-/// For a number that reads as `0`, which is merely surprising; for a `string`,
-/// an array, or an object reference it is **null** held by a non-nullable
-/// type, and the first read of it faults. That is the same hazard E0740 names
-/// for a constructor that misses a field on one path — this is the literal's
-/// half of it.
-///
-/// A layout the naming tables could not resolve yields an empty `written`, so
-/// nothing is reported: the missing-field question has no answer there, and a
-/// diagnostic naming zero fields would be noise on top of the error that
-/// already explains why the type is unknown.
-fn report_omitted_fields(
-    ctx: &mut LowerCtx,
-    name: &str,
-    layout: Option<&[FieldLayoutEntry]>,
-    written: &[bool],
-    span: Span,
-) {
-    let Some(layout) = layout else {
-        return;
-    };
-    let omitted: Vec<&str> = layout
-        .iter()
-        .zip(written)
-        .filter(|(_, w)| !**w)
-        .map(|(entry, _)| entry.name.as_str())
-        .collect();
-    if omitted.is_empty() {
-        return;
-    }
-    ctx.err(SemanticError::struct_literal_missing_fields(
-        name,
-        &render_field_list(&omitted),
-        span,
-    ));
-}
-
-/// The omitted names as the message reads them — `field `x``, `fields `x` and
-/// `y``, `fields `x`, `y`, and `z``. Written out rather than debug-printed so
-/// the diagnostic is a sentence; a bare `["x", "y"]` makes the reader parse
-/// the compiler's data structure instead of their own mistake.
-pub(super) fn render_field_list(names: &[&str]) -> String {
-    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-    match quoted.split_last() {
-        None => String::new(),
-        Some((last, [])) => format!("field {last}"),
-        Some((last, [only])) => format!("fields {only} and {last}"),
-        Some((last, rest)) => format!("fields {}, and {last}", rest.join(", ")),
-    }
-}
-
-/// `StructName { field: value, ... }` — struct literal.
-pub(crate) fn struct_init(
-    ctx: &mut LowerCtx,
-    name: &str,
-    fields: &[FieldInit],
-    span: Span,
-    name_span: Span,
-) -> HirExpr {
-    let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
-        for f in fields {
-            let _ = convert_expression(ctx, &f.value);
-        }
-        return ctx.make_error(span, HirType::Unit);
-    };
-    // Brace-init is struct-only syntax. A class (constructor-bearing,
-    // RTTI-tagged) reaching here would lower to a tag-less by-value aggregate:
-    // its `__type_id` header stays 0 (so `is` / trait dispatch misreads it) and
-    // any omitted non-nullable pointer field stays null. A class is built with
-    // `new Foo(...)` so its constructor runs and its tag is stamped.
-    if matches!(
-        ctx.program.types.get(ty_id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. })
-    ) {
-        ctx.err(SemanticError::brace_init_on_class(name, span));
-        for f in fields {
-            let _ = convert_expression(ctx, &f.value);
-        }
-        return ctx.make_error(span, HirType::Unit);
-    }
-    // Look each written name up in the recorded field layout so the
-    // emitted HIR index always matches the struct's declaration
-    // order (not the write order). Unknown field names emit E0016;
-    // the field is then dropped from the HIR so codegen never sees
-    // an out-of-bounds index — the diagnostic is sufficient.
-    let layout = ctx.naming.sigs.field_layouts.get(&ty_id).cloned();
-    let mut written: Vec<bool> = vec![false; layout.as_ref().map_or(0, |l| l.len())];
-    let hir_fields: Vec<HirFieldInit> = fields
-        .iter()
-        .filter_map(|f| {
-            let value = convert_expression(ctx, &f.value);
-            let index = layout
-                .as_ref()
-                .and_then(|l| l.iter().position(|entry| entry.name == f.name));
-            match index {
-                Some(idx) => {
-                    // Written-once is tracked per slot rather than by counting:
-                    // a repeated name would otherwise make the literal look
-                    // complete while a different field is still missing.
-                    if std::mem::replace(&mut written[idx], true) {
-                        ctx.err(SemanticError::struct_literal_duplicate_field(
-                            name, &f.name, f.span,
-                        ));
-                    }
-                    Some(HirFieldInit {
-                        index: idx as u32,
-                        value,
-                        span: f.span,
-                    })
-                }
-                None => {
-                    ctx.err(SemanticError::field_not_found(name, &f.name, f.span));
-                    None
-                }
-            }
-        })
-        .collect();
-    report_omitted_fields(ctx, name, layout.as_deref(), &written, span);
-    ctx.make_expr(
-        span,
-        HirType::User(ty_id),
-        HirExprKind::StructInit(HirStructInit {
-            ty: ty_id,
-            fields: hir_fields,
-            name_span,
         }),
     )
 }

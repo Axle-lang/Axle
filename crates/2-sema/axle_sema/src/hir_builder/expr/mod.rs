@@ -223,7 +223,17 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             name,
             name_span,
             fields,
-        } => allocation::struct_init(ctx, name, fields, expr.span, *name_span),
+            spread,
+        } => mem::struct_literal::struct_init(
+            ctx,
+            mem::struct_literal::StructLiteral {
+                name,
+                fields,
+                spread: spread.as_deref(),
+                span: expr.span,
+                name_span: *name_span,
+            },
+        ),
 
         ExpressionKind::Match { value, arms } => match_expr::check(ctx, value, arms, expr.span),
 

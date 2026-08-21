@@ -386,6 +386,26 @@ let y = 2;
 let p = Point { x, y };              // = Point { x: x, y: y }
 ```
 
+A field can carry a **default**, and a literal can fill the rest from a base
+with `..`:
+
+```axle
+struct Material {
+    r : f64 = 0.5;
+    g : f64 = 0.5;
+    b : f64 = 0.5;
+    shine : f64;
+}
+
+let dull   = Material { shine: 1.0 };              // r/g/b default to 0.5
+let bright = Material { shine: 64.0, ..dull };     // the rest from `dull`
+```
+
+The value comes from the first source that supplies it — the literal, then
+`..base`, then the default. The base is evaluated once, however many fields
+come out of it. Class fields take no default: a class is built by its
+constructor, so assign it there.
+
 The choice between the two is **value semantics vs identity**. A
 `struct` *is its fields* — copying it copies the data, and two copies
 with equal fields are interchangeable (think a 2-D point, an RGB colour,

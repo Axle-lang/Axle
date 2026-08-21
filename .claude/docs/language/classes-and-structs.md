@@ -125,6 +125,21 @@ p.shift(10);                            // `mut self` — the write is visible o
   unwritten field. Naming the same field twice is **E0744**: both writes reach
   one slot, so one value is discarded by emission order rather than by the
   source.
+- **Field defaults and `..base`.** A **struct** field may declare a default —
+  `shine : f64 = 1.0;` — which the literal uses when it does not supply the
+  field; a field with a default stops being required by E0743. `..base` fills
+  every field the literal did not, reading them out of a value of the same
+  struct. A field's value comes from the first source that supplies it: the
+  literal, then `..base`, then the default; what remains is E0743. The base is
+  evaluated **once** — bound to a compiler-written temporary when it is a
+  computed expression, re-read in place when it is already a binding, which is
+  also what keeps the author's binding from being moved out of.
+
+  A **class** field may not declare a default (**E0746**): a class is built by
+  its constructor, nothing else would run the initialiser, and the value would
+  be written nowhere. A `..base` whose type is not the literal's struct is
+  **E0747** — the spread reads by slot, and two different structs have no
+  correspondence to read across.
 - **Field shorthand.** `Vec3 { x, y, z }` takes each field's value from the
   binding of the same name — it is `Vec3 { x: x, y: y, z: z }`, expanded in the
   parser into the same field-init the long form builds, and mixable with it

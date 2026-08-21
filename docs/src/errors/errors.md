@@ -95,6 +95,7 @@ The catalogue is organised by concern, not by phase:
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
 | `E0745`         | An argument label that does not match the parameter it is written in front of     |
+| `E0746`–`E0747` | A default on a **class** field, or a `..base` spread of the wrong struct type    |
 | `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |

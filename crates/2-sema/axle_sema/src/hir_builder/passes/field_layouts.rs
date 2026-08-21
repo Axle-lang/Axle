@@ -98,6 +98,9 @@ fn ensure_layout(
                 name: f.name.clone(),
                 ty: resolve_type_silent(ctx, &f.field_type, f.span),
                 visibility: f.visibility,
+                // A class is built by its constructor, so a class field
+                // carries no default; the declaration form is refused in sema.
+                default: None,
                 is_readonly: f.is_readonly,
             }),
             _ => None,
@@ -148,6 +151,7 @@ mod tests {
             mutability: Default::default(),
             is_volatile: false,
             is_readonly: false,
+            default: None,
             span: sp(),
         })
     }

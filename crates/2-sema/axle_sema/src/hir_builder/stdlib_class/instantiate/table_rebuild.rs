@@ -28,6 +28,7 @@ pub(super) fn clone_field_layout(
             ty: substitute(&entry.ty, resolved_args),
             visibility: entry.visibility,
             is_readonly: entry.is_readonly,
+            default: entry.default,
         })
         .collect();
     ctx.naming

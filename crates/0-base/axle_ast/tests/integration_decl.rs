@@ -38,6 +38,7 @@ fn test_declaration_struct() {
         mutability: Mutability::Mutable,
         is_volatile: false,
         is_readonly: false,
+        default: None,
         span: Span::new(0, 1),
     };
 

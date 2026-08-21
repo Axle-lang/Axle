@@ -51,9 +51,14 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Spawn(expr) => {
             walk_expression(visitor, expr);
         }
-        ExpressionKind::StructInit { fields, .. } => {
+        ExpressionKind::StructInit { fields, spread, .. } => {
             for field in fields {
                 walk_expression(visitor, &field.value);
+            }
+            // Walked last, matching the order the desugar evaluates in: the
+            // written fields, then the base the rest are read from.
+            if let Some(base) = spread {
+                walk_expression(visitor, base);
             }
         }
         ExpressionKind::ArrayInit(exprs) => {
@@ -609,6 +614,7 @@ mod tests {
             ExpressionKind::StructInit {
                 name: "Point".to_string(),
                 name_span: Span::new(0, 1),
+                spread: None,
                 fields: vec![
                     crate::expression::FieldInit {
                         name: "x".to_string(),

@@ -31,6 +31,34 @@ under **Breaking**.
   rather than by the source.
 
 ### Added
+- **Struct field defaults and `..base`.** A struct field may declare the value
+  a literal uses when it does not supply one, and a literal may fill the rest
+  from a base:
+
+  ```axle
+  struct Material {
+      r : f64 = 0.5;
+      g : f64 = 0.5;
+      b : f64 = 0.5;
+      shine : f64;
+  }
+
+  let dull   = Material { shine: 1.0 };            // r/g/b default to 0.5
+  let bright = Material { shine: 64.0, ..dull };   // the rest from `dull`
+  ```
+
+  Together these are what make "every field must be supplied" livable: the
+  fields with an obvious value say so once, at the declaration, instead of at
+  every construction site.
+
+  A field's value comes from the first source that supplies it — the literal,
+  then `..base`, then the default — and what remains is E0743. The base is
+  evaluated **once**, however many fields come out of it. A **class** field may
+  not declare a default (**E0746**): a class is built by its constructor, and
+  nothing else would run the initialiser, so the value would be written
+  nowhere. A `..base` of a different struct is **E0747** — the spread reads by
+  slot, and two structs have no correspondence to read across.
+
 - **Named arguments.** An argument may carry the name of the parameter it is
   written in front of, so a call site of same-typed values says what each one
   is:

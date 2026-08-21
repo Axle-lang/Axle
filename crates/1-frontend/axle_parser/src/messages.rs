@@ -60,8 +60,6 @@ pub const PARSE_NESTING_TOO_DEEP: &str =
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";
-pub const ERR_FIELD_INITIALIZERS_NOT_SUPPORTED: &str =
-    "Field initializers are not yet supported. Use constructor instead.";
 
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";

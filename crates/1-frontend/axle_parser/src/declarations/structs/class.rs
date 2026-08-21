@@ -1,10 +1,7 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
 use crate::error::ParseError;
-use crate::messages::{
-    ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
-    ERR_FIELD_INITIALIZERS_NOT_SUPPORTED,
-};
+use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
 use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
@@ -184,9 +181,15 @@ impl Parser {
 
         field_type = self.parse_array_suffix(field_type)?;
 
-        if self.check(&Token::Assign) {
-            return Err(self.error(ERR_FIELD_INITIALIZERS_NOT_SUPPORTED));
-        }
+        // `name : T = expr` — a default a struct literal uses when it does not
+        // supply the field. Parsed for every field shape; whether the
+        // *declaration* may carry one is a struct-vs-class question, and sema
+        // is where that is known.
+        let default = if self.match_token(&Token::Assign) {
+            Some(Box::new(self.parse_expression()?))
+        } else {
+            None
+        };
 
         self.parse_field_separator()?;
 
@@ -199,6 +202,7 @@ impl Parser {
             mutability: mods.mutability,
             is_volatile: mods.is_volatile,
             is_readonly: mods.is_readonly,
+            default,
             span: field_start,
         })
     }

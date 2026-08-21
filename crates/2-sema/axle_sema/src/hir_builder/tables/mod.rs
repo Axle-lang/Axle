@@ -34,6 +34,16 @@ pub(crate) struct FieldLayoutEntry {
     /// `readonly` field — `lvalue::convert` rejects writes outside the
     /// owning class's constructor.
     pub is_readonly: bool,
+    /// The declaration's `= expr`, kept as source so a struct literal that
+    /// omits this field can lower it **at the literal's site**.
+    ///
+    /// It is source, not a lowered `HirExpr`, because that is what it means: a
+    /// default stands in for what the author would otherwise have written in
+    /// the literal, so it is evaluated where the literal is — once per
+    /// construction, in that scope, with that scope's diagnostics. Lowering it
+    /// once at the declaration would share one node across every site, and a
+    /// shared `HirNodeId` collides in any pass that memoises on one.
+    pub default: Option<axle_ast::Expression>,
 }
 
 /// One record in a class's method table.

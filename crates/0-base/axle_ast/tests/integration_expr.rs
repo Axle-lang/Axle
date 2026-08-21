@@ -166,6 +166,7 @@ fn test_expression_struct_init() {
 
     let struct_init = Expression::new(
         ExpressionKind::StructInit {
+            spread: None,
             name: "Point".to_string(),
             name_span: Span::new(0, 5),
             fields: vec![field_init],

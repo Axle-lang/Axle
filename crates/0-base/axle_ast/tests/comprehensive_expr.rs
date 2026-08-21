@@ -298,6 +298,7 @@ fn test_expr_struct_init() {
     };
     let expr = Expression::new(
         ExpressionKind::StructInit {
+            spread: None,
             name: "Point".to_string(),
             name_span: Span::new(0, 5),
             fields: vec![field],

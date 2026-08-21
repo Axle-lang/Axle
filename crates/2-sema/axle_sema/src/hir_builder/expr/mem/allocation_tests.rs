@@ -2,7 +2,7 @@
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::allocation::*;
-use axle_ast::expression::FieldInit;
+
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
@@ -84,119 +84,6 @@ fn test_malloc_unit_element_emits_error() {
     );
 }
 
-fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {
-    let id = TypeId::new(0);
-    ctx.naming.ids.insert_type("Point".into(), id);
-    ctx.naming.sigs.field_layouts.insert(
-        id,
-        vec![
-            crate::hir_builder::ctx::FieldLayoutEntry {
-                name: "x".into(),
-                ty: HirType::I32,
-                visibility: axle_ast::Visibility::Public,
-                is_readonly: false,
-            },
-            crate::hir_builder::ctx::FieldLayoutEntry {
-                name: "y".into(),
-                ty: HirType::I32,
-                visibility: axle_ast::Visibility::Public,
-                is_readonly: false,
-            },
-        ],
-    );
-    id
-}
-
-#[test]
-fn struct_init_indexes_fields_in_order() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![
-        FieldInit {
-            name: "x".into(),
-            value: int(1),
-            span: sp(),
-        },
-        FieldInit {
-            name: "y".into(),
-            value: int(2),
-            span: sp(),
-        },
-    ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    let HirExprKind::StructInit(s) = e.kind else {
-        panic!("expected StructInit node");
-    };
-    assert_eq!(s.fields[0].index, 0);
-    assert_eq!(s.fields[1].index, 1);
-    assert!(ctx.errors.is_empty());
-}
-
-// Regression: writing fields out of declaration order must map
-// each name back to its real layout index.
-#[test]
-fn struct_init_respects_field_names_not_write_order() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![
-        FieldInit {
-            name: "y".into(),
-            value: int(2),
-            span: sp(),
-        },
-        FieldInit {
-            name: "x".into(),
-            value: int(1),
-            span: sp(),
-        },
-    ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    let HirExprKind::StructInit(s) = e.kind else {
-        panic!("expected StructInit node");
-    };
-    // First init writes field `y`, which the layout says is index 1.
-    assert_eq!(s.fields[0].index, 1);
-    assert_eq!(s.fields[1].index, 0);
-    assert!(ctx.errors.is_empty());
-}
-
-#[test]
-fn struct_init_rejects_unknown_field_name() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![FieldInit {
-        name: "z".into(),
-        value: int(99),
-        span: sp(),
-    }];
-    let _ = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    // Two independent facts, each worth its own message: `z` is not a field
-    // of `Point`, and the literal supplied neither of the two that are. A
-    // name that missed the layout writes no slot, so it cannot stand in for
-    // one — reporting only the unknown name would leave the reader thinking
-    // a rename is the whole fix.
-    assert_eq!(ctx.errors.len(), 2);
-    assert!(ctx.errors[0].message.contains("`z`"));
-    assert!(
-        ctx.errors[1].message.contains("`x`") && ctx.errors[1].message.contains("`y`"),
-        "the omission must name both unwritten fields, got {:?}",
-        ctx.errors[1].message
-    );
-}
-
-#[test]
-fn struct_init_emits_error_for_unknown_type() {
-    let mut ctx = LowerCtx::new();
-    let fields = vec![FieldInit {
-        name: "x".into(),
-        value: int(1),
-        span: sp(),
-    }];
-    let e = struct_init(&mut ctx, "Ghost", &fields, sp(), sp());
-    assert!(matches!(e.kind, HirExprKind::Error));
-    assert_eq!(ctx.errors.len(), 1);
-}
-
 #[test]
 fn arena_allocate_carries_arena_id() {
     let mut ctx = LowerCtx::new();
@@ -212,19 +99,4 @@ fn arena_allocate_emits_error_for_unknown_type() {
     let e = arena_allocate(&mut ctx, "Ghost", &[], &[], sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
-}
-
-/// The omitted-field list is prose, not a debug dump: singular for one,
-/// `and` for two, and an Oxford comma from three on. Rendering is exercised
-/// directly because the shapes past two never appear in a hand-built
-/// `LowerCtx` test and would otherwise be unchecked until a user hit one.
-#[test]
-fn test_render_field_list_reads_as_a_sentence_at_every_arity() {
-    assert_eq!(render_field_list(&[]), "");
-    assert_eq!(render_field_list(&["x"]), "field `x`");
-    assert_eq!(render_field_list(&["x", "y"]), "fields `x` and `y`");
-    assert_eq!(
-        render_field_list(&["x", "y", "z"]),
-        "fields `x`, `y`, and `z`"
-    );
 }

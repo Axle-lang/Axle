@@ -487,6 +487,7 @@ mod tests {
             mutability: Mutability::Mutable,
             is_volatile: false,
             is_readonly: false,
+            default: None,
             span: Span::new(0, 1),
         };
         let method = empty_function("area");
@@ -612,6 +613,7 @@ mod tests {
                 mutability: Mutability::Mutable,
                 is_volatile: false,
                 is_readonly: false,
+                default: None,
                 span: Span::new(0, 1),
             })],
             generic_params: vec![],
@@ -666,6 +668,7 @@ mod tests {
                     mutability: Mutability::Mutable,
                     is_volatile: false,
                     is_readonly: false,
+                    default: None,
                     span: Span::new(0, 1),
                 },
                 StructField {
@@ -677,6 +680,7 @@ mod tests {
                     mutability: Mutability::Mutable,
                     is_volatile: false,
                     is_readonly: false,
+                    default: None,
                     span: Span::new(0, 1),
                 },
             ],

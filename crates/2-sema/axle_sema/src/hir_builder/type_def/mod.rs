@@ -139,6 +139,7 @@ mod tests {
             mutability: Mutability::Mutable,
             is_volatile: false,
             is_readonly: false,
+            default: None,
             span: sp(),
         }
     }

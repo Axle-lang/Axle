@@ -401,6 +401,20 @@ pub enum ErrorCode {
     /// would leave a wrong label reading as correct. Hint: pass the value
     /// positionally.
     E0745,
+    /// A **class** field declaring a default (`n : i32 = 5;`). A class is
+    /// built by its constructor, which is the thing that would have to run the
+    /// initialiser; nothing else does, so the value would be written nowhere
+    /// and the field would silently start at zero. A `struct` field may carry
+    /// one, because a struct is built by a literal and the default is what the
+    /// literal uses when it omits the field. Hint: assign it in the
+    /// constructor.
+    E0746,
+    /// `Name { … , ..base }` where `base` is not a `Name`. The spread reads
+    /// each unsupplied field out of the base **by index**, so a base of another
+    /// type reads whatever sits at that offset — or past the end of a smaller
+    /// one. Refused rather than coerced: there is no meaningful correspondence
+    /// between two structs' slots. Hint: spread a value of the same struct.
+    E0747,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -440,6 +454,7 @@ error_code_wire!(
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
+    E0746, E0747,
 );
 
 impl fmt::Display for ErrorCode {

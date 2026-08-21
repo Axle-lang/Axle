@@ -421,12 +421,14 @@ mod tests {
                     ty: HirType::I32,
                     visibility: axle_ast::Visibility::Public,
                     is_readonly: false,
+                    default: None,
                 },
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I64,
                     visibility: axle_ast::Visibility::Public,
                     is_readonly: false,
+                    default: None,
                 },
             ],
         );

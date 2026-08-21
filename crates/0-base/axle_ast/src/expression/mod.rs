@@ -242,6 +242,9 @@ pub enum ExpressionKind {
         /// name rather than the whole literal expression.
         name_span: Span,
         fields: Vec<FieldInit>,
+        /// `..base` — the value every field the literal does not supply is
+        /// read from. Evaluated **once**, before any field is read out of it.
+        spread: Option<Box<Expression>>,
     },
 
     /// [expr1, expr2, ...]
