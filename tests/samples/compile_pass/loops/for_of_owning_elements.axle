@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// ANTI-DOUBLE-FREE / ANTI-LEAK TRIPWIRE for the array `for-of` desugar.
+//
+// The desugar's whole ownership argument is that it emits nothing a user could
+// not have written: the element read is an ordinary `let v = arr[i];`, so
+// `refcount_balance` and `drop_insertion` treat it exactly as they treat that
+// line and need no case of their own. That is a claim about elements that OWN
+// something, and this sample is what holds it — a `string[]` (each slot an
+// owned string) and a `Shared<Cell>[]` (each slot a refcounted referent),
+// iterated and then torn down.
+//
+// A missing `RefcountInc` on the element binding makes the loop's scope-exit
+// decrement drop the referent to zero while the array still holds it, and the
+// array's own `FreeArray` walk then decrements past zero — the runtime aborts,
+// so this exits non-zero rather than 0. A spurious one leaks instead, which
+// the destruction counter below observes directly: `Cell::drop` bumps a shared
+// counter, and every distinct cell must be destructed exactly once.
+//
+// Run over several iterations so an imbalance compounds instead of hiding in
+// a single pass.
+
+class Counter {
+    hits : i32;
+    constructor() { self.hits = 0; }
+}
+
+class Cell {
+    n : i32;
+    c : Shared<Counter>;
+    constructor(v : i32, ctr : Shared<Counter>) { self.n = v; self.c = ctr; }
+    drop() { self.c.hits = self.c.hits + 1; }
+}
+
+fn main() : i32 {
+    // Owned strings: each element is a heap string the array owns.
+    let names : string[3] = ["alpha", "beta", "gamma"];
+    let chars = 0;
+    for (round of 0..8) {
+        for (n of names) {
+            chars = chars + n.length;
+        }
+    }
+    if (chars != 112) { return 1; }
+
+    // Refcounted elements: 4 cells per round, destructed at the end of the
+    // round's scope, so the counter must land on exactly 4 * 8.
+    let ctr : Shared<Counter> = new shared Counter();
+    let sum = 0;
+    for (round of 0..8) {
+        let cells : Shared<Cell>[] = [
+            new shared Cell(1, ctr),
+            new shared Cell(2, ctr),
+            new shared Cell(3, ctr),
+            new shared Cell(4, ctr),
+        ];
+        for (c of cells) {
+            sum = sum + c.n;
+        }
+    }
+    if (sum != 80) { return 2; }
+    if (ctr.hits != 32) { return 3; }
+
+    return 0;
+}

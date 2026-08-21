@@ -1,5 +1,6 @@
 // EXPECT_ERROR: E0517
-// for-of requires a Range / Array / collection iterable.
+// The same refusal reached through a `void` function: an integer is neither
+// a range nor an array, whatever the enclosing signature is.
 fn main() : void {
     for (i of 42) {
         Console::println(i);

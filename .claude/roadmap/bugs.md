@@ -748,3 +748,43 @@ Deux directions, à trancher : refuser en sema (E0xxx « pas d'égalité
 structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
 qui existe déjà et produit `equals` ; ou lower une comparaison
 champ-à-champ. La première est la petite, et elle rend le message vrai.
+
+### 22.1. Un local déclaré `T[]` perd son type tableau, et `.length` accepte alors n'importe quel pointeur d'objet 🟠
+
+```axle
+let xs : i32[] = malloc<i32>(3);   // le local est typé `i32*`, pas `i32[]`
+fn take(xs : i32[]) { … }          // le paramètre, lui, garde `i32[]`
+```
+
+Un **paramètre** `T[]` garde son type ; un **local** annoté `T[]` et
+initialisé par `malloc<T>(n)` (ou par un littéral qui se désucre en
+`malloc`) prend le type de son initialiseur, `T*`. L'annotation est
+perdue, et avec elle le seul endroit où le programme disait « ceci est
+une suite d'éléments ».
+
+Ça a une conséquence directe. `builtin_properties::length_property`
+répond `ArrayLen` pour tout ce qui est indexable et n'est pas un
+`ptr<T>` — donc aussi pour `Shared<Cell>` et pour un handle de
+collection, qui sont des pointeurs vers **un** objet. `list.length`
+compile, et charge huit octets sous l'objet comme s'il y avait un
+en-tête `[capacity|length]`. Le prédicat ne peut pas faire mieux : après
+la perte de l'annotation, `malloc<Cell>(3)` et `new Cell()` ont
+exactement le même type.
+
+C'est ce qui interdit au désucrage `for-of` d'accepter la forme
+`malloc` : il se restreint à ce que le type **dit** être un tableau
+(`HirType::peel_array`), donc `for (v of xs)` sur le local ci-dessus
+reste un E0517 alors que le même tableau passé en paramètre s'itère.
+L'incohérence est visible depuis le siège de l'auteur.
+
+Le fix est en amont des deux symptômes : garder le type déclaré du slot
+quand il est `Array { size: Dynamic, .. }` au lieu de le remplacer par
+celui de l'initialiseur — ce que fait déjà le chemin paramètre.
+`length_property` peut alors refuser un pointeur vers `User(_)` sans rien
+perdre, et le gate `for-of` s'élargit gratuitement.
+
+**Rayon de souffle** : tout ce qui lit le type d'un tel local — le stamp
+`len_source` (qui reconstruit aujourd'hui la longueur depuis
+`HirLocal::static_buf_count`, précisément parce que le type ne la porte
+plus), `alloc_routing`, `drop_insertion`. À faire avec le corpus
+compile-et-exécute en garde, pas à la volée.

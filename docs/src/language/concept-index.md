@@ -137,7 +137,7 @@ section covers it.
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, double join / await) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0517` | `for … of` iterable that is neither a range nor an array | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds----t--a--b) |

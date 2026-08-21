@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// `for (v of arr)` over a DYNAMIC `T[]`, whose length is not a compile-time
+// constant but a header load — the three shapes a `T[]` reaches the loop in.
+//
+//   * a PARAMETER (`fn sumParam(xs : i32[])`), where the callee knows nothing
+//     about the buffer beyond its type;
+//   * the result of a CALL (`for (v of build(log))`), an rvalue with no
+//     binding, which the desugar has to evaluate exactly once — a second
+//     evaluation would allocate a second buffer and leak the first;
+//   * a LOCAL holding an array literal.
+//
+// The call case is the one that distinguishes an iterable that is re-read from
+// one that is bound: the desugar re-reads a pure leaf (a local, a parameter,
+// `self`) as written, and binds anything else to a compiler-written temporary
+// first. `log.calls` counts how many times `build` actually ran, so a re-read
+// of the call — the loop needs the array twice, once for the bound and once
+// per element — shows up as a count of 2 rather than 1.
+
+class Log {
+    calls : i32;
+    constructor() { self.calls = 0; }
+}
+
+fn build(log : Shared<Log>) : i32[] {
+    log.calls = log.calls + 1;
+    return [5, 6, 7];
+}
+
+fn sumParam(xs : i32[]) : i32 {
+    let s = 0;
+    for (v of xs) {
+        s = s + v;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = new shared Log();
+
+    // Parameter.
+    if (sumParam(build(log)) != 18) { return 1; }
+    if (log.calls != 1) { return 2; }
+
+    // Call result — evaluated once, then iterated.
+    let fromCall = 0;
+    for (v of build(log)) {
+        fromCall = fromCall + v;
+    }
+    if (fromCall != 18) { return 3; }
+    if (log.calls != 2) { return 4; }
+
+    // Local holding a literal.
+    let local : i32[] = [1, 2, 3, 4];
+    let fromLocal = 0;
+    for (v of local) {
+        fromLocal = fromLocal + v;
+    }
+    if (fromLocal != 10) { return 5; }
+
+    return 0;
+}

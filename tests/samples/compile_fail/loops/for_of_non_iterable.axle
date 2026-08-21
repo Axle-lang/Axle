@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0517
-// for-of requires a Range<T> iterable; integer literals are not
-// iterable. Until iterator-protocol lowering ships, the only
-// supported `for-of` shape is `for (x of lo..hi)` — sema rejects
-// everything else with a pointed diagnostic on the iterable.
+// `for … of` iterates a range or an array; an integer literal is neither.
+// The iterable's shape is checked in sema so the author gets a pointed
+// diagnostic on the iterable's own span rather than a spanless
+// `CodegenError::Unsupported` from a backend that has nothing to emit.
 fn main() : i32 {
     for (x of 42) {
         // never reached — sema rejects the loop.

@@ -90,7 +90,7 @@ The catalogue is organised by concern, not by phase:
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference escapes its owner — returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
-| `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
+| `E0517`         | `for … of` iterable that is neither a `Range<T>` nor an array                     |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
 | `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |

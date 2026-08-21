@@ -434,10 +434,24 @@ pub(crate) fn index_access(
     // The index must be an integer — shared with the write path
     // (`arr[i] = …`) so both stamp the same invariant for codegen.
     crate::hir_builder::expr::access_grp::access::require_integer_index(ctx, &idx, span);
-    // Compile-time bounds check. The actual rule lives in
-    // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
-    // uses the same logic. Its return value is the bounds-guard policy
-    // codegen reads (Elided when provably in-bounds, else Checked).
+    index_of_lowered(ctx, receiver, idx, span)
+}
+
+/// Build `receiver[idx]` from two **already-lowered** operands.
+///
+/// The tail of [`index_access`], reachable on its own because the array
+/// `for-of` desugar (`stmt::loops::for_of_array`) has to build the same read from
+/// synthesised locals rather than from source expressions. Sharing it is
+/// what keeps one bounds verdict: the rule lives in
+/// `bounds::check_index_access` (also the lvalue path's), and its answer
+/// is the guard policy codegen reads — `Elided` when the index is
+/// provably in range, `Checked` otherwise.
+pub(crate) fn index_of_lowered(
+    ctx: &mut LowerCtx,
+    receiver: HirExpr,
+    idx: HirExpr,
+    span: Span,
+) -> HirExpr {
     let bounds = crate::hir_builder::bounds::check_index_access(
         &receiver,
         &idx,

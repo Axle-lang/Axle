@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0517
+// `for … of` iterates a range or an array. It does NOT iterate a collection:
+// there is no iterator protocol yet, and an `ArrayList<T>` is a class handle,
+// not a run of elements.
+//
+// This is the boundary the array desugar must not cross. A collection handle
+// types as a pointer to its class — the same shape a heap buffer of that class
+// has — so a gate that asked "is this indexable?" instead of "does the type
+// say array?" would accept it and walk off the end of one object. The gate
+// asks the narrow question, and this sample is what pins it: E0517, not a
+// silently-compiled loop.
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let list : ArrayList<i32> = new ArrayList<i32>();
+    list.add(1);
+    list.add(2);
+
+    let seen = 0;
+    for (v of list) {
+        seen = seen + 1;
+    }
+    return seen;
+}

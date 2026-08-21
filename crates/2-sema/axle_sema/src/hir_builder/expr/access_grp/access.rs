@@ -69,6 +69,26 @@ pub(crate) fn field_access(
     )
 }
 
+/// `<receiver>.length` — the element count of an indexable, as `i64`.
+///
+/// The length source is read through the same classifier the indexed
+/// access uses, so `arr.length` and the guard on `arr[i]` can never mean
+/// different lengths. Shared with the array `for-of` desugar
+/// (`stmt::loops::for_of_array`), which builds the same read for its loop bound: one
+/// producer, so the bound the loop counts to is the bound the guard is
+/// proven against.
+pub(crate) fn array_len_of(ctx: &mut LowerCtx, receiver: HirExpr, span: Span) -> HirExpr {
+    let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
+    ctx.make_expr(
+        span,
+        HirType::I64,
+        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            receiver: Box::new(receiver),
+            len_source,
+        }),
+    )
+}
+
 /// Lower a resolved built-in property to its HIR form: the `ArrayLen`
 /// intrinsic (`i64`) for an indexable's element count, or a stdlib call on the
 /// receiver for a `StdlibCall` property (`string.length` → the codepoint-count
@@ -81,19 +101,7 @@ fn lower_builtin_property(
     span: Span,
 ) -> HirExpr {
     match lowering {
-        PropertyLowering::ArrayLen => {
-            // Same classifier the indexed access uses, so `arr.length` and the
-            // guard on `arr[i]` can never mean different lengths.
-            let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
-            ctx.make_expr(
-                span,
-                HirType::I64,
-                HirExprKind::ArrayLen(axle_hir::HirArrayLen {
-                    receiver: Box::new(receiver),
-                    len_source,
-                }),
-            )
-        }
+        PropertyLowering::ArrayLen => array_len_of(ctx, receiver, span),
         PropertyLowering::StdlibCall { symbol, ret } => {
             lower_property_call(ctx, receiver, symbol, ret.clone(), span)
                 .unwrap_or_else(|| ctx.make_error(span, ret))

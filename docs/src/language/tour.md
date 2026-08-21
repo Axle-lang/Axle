@@ -261,9 +261,11 @@ or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
 plus the exhaustiveness rule. This section shows the common shapes; the
 complete reference is [Pattern matching](./pattern-matching.md).
 
-The `for … of` head iterates a **range** (`0..n`, `0..=n`).
-Iterating a collection or string directly is not supported —
-index over a range instead: `for (i of 0..items.size()) { … }`.
+The `for … of` head iterates a **range** (`0..n`, `0..=n`) or an
+**array** (`T[N]`, `T[]`) — `for (v of xs)` binds `v` to each element in
+turn, and is exactly `for (i of 0..xs.length) { let v = xs[i]; … }`.
+Iterating a collection or a string directly is not supported — index
+over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
 passed directly. The arm arrow is `=>`:

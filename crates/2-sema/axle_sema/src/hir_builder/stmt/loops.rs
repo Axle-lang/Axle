@@ -6,6 +6,12 @@
 //! registered in `ctx.fn_ctx.scope` **inside** the body's pushed
 //! frame so it's visible to the body statements and then cleaned up
 //! on block exit.
+//!
+//! `for-of` over an **array** is not a loop shape of its own: it is
+//! desugared into the counted `Range` loop by [`for_of_array`], so this
+//! module routes it there and codegen keeps one loop lowering.
+
+mod for_of_array;
 
 use super::{block, convert_statement};
 use crate::hir_builder::bounds::IntRange;
@@ -18,8 +24,8 @@ use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
-    HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind,
+    HirType, HirWhileStmt,
 };
 
 /// Reject `@vectorize(width: N)` requests the compilation target
@@ -150,10 +156,19 @@ pub(crate) fn for_of(
     span: Span,
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
+    // Lowered once, here, because the shape of what comes back decides
+    // which loop this is. Lowering it a second time inside the range path
+    // would double every diagnostic its subexpressions produce.
+    let iter_hir = expr::convert_expression(ctx, iterable);
+    if let ForPattern::Identifier(name) = pattern {
+        if for_of_array::is_countable(&iter_hir.ty) {
+            return for_of_array::desugar(ctx, name, iter_hir, body, vectorize_hint, span);
+        }
+    }
     for_iterator(
         ctx,
         pattern,
-        iterable,
+        iter_hir,
         body,
         span,
         bind_induction_range,
@@ -240,13 +255,12 @@ fn bind_induction_range(
 fn for_iterator(
     ctx: &mut LowerCtx,
     pattern: &ForPattern,
-    iterable: &AstExpression,
+    iter_hir: HirExpr,
     body: &AstBlock,
     span: Span,
     extra_bind: impl FnOnce(&mut LowerCtx, &axle_hir::HirForPattern, &axle_hir::HirExpr),
     mk_kind: impl FnOnce(axle_hir::HirForPattern, axle_hir::HirExpr, HirBlock) -> HirStmtKind,
 ) -> HirStmt {
-    let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
     let (hir_pat, body_hir) = ctx.with_scope(|ctx| {
         let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
@@ -257,19 +271,23 @@ fn for_iterator(
     HirStmt::new(mk_kind(hir_pat, iter_hir, body_hir), span)
 }
 
-/// Peel an iterable type (`Range<T>`, `Array<T>`, `HeapOwned<T>`,
-/// `Borrow<T>`) to its element type. An unknown iterable shape falls
-/// back to `Unit` until the iterator protocol lands; the loop body's
-/// index checks then take the silent-accept path rather than binding a
-/// wrong element type.
+/// Peel an iterable type to the type its iteration variable binds at.
+///
+/// A `Range<T>` yields its bound type; everything else answers through
+/// [`HirType::peel_indexable`], the same projection that types `arr[i]`.
+/// Delegating rather than re-deriving is what keeps the two in step:
+/// `for (v of arr)` binds `v` to exactly what `arr[i]` reads, and a
+/// second peel written here would have to re-decide, for every pointer
+/// shape, how far to descend — a `malloc`-backed buffer types as `T*`,
+/// so one level too far bottoms out on the element's own element.
+///
+/// An iterable with no element (`Unit`) is left to the loop's own
+/// check — the body's index accesses then take the silent-accept path
+/// rather than binding a wrong element type.
 fn element_type_of(ty: &HirType) -> HirType {
     match ty {
         HirType::Range(inner) => (**inner).clone(),
-        HirType::Array { elem, .. } => (**elem).clone(),
-        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            element_type_of(inner)
-        }
-        _ => HirType::Unit,
+        other => other.peel_indexable().cloned().unwrap_or(HirType::Unit),
     }
 }
 

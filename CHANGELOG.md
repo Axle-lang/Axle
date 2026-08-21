@@ -10,6 +10,37 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Added
+- **`for … of` iterates arrays.** `for (v of xs)` now walks an array's elements
+  directly, wherever the type says array — an array literal, a static `T[N]`, a
+  `T[]` parameter, an array-returning call:
+
+  ```axle
+  fn sum(xs : i32[]) : i32 {
+      let total = 0;
+      for (v of xs) { total = total + v; }
+      return total;
+  }
+  ```
+
+  It is defined as, and lowered to, the loop you would otherwise write:
+  `for (i of 0..xs.length) { let v = xs[i]; … }`. So `v` binds exactly what
+  `xs[i]` reads, an element that owns something behaves as it does on that line,
+  and the iterable is evaluated once — a call is bound to a temporary first, a
+  binding is re-read as written. The counted form is also the one the
+  bounds-hoisting pass recognises, so the shorter source keeps the per-element
+  guard elision instead of paying for it.
+
+  Still **E0517**: a collection (`ArrayList<T>`, `HashMap<K, V>`) — there is no
+  iterator protocol yet — a `string`, and a buffer held through a plain pointer.
+  A local declared `T[]` and initialised with `malloc<T>(n)` falls in that last
+  group: it types as `T*`, which is also what a single heap object types as, so
+  the compiler cannot tell the buffer from the object. Index those over
+  `0..items.length`. The E0517 message now says which iterables it accepts
+  rather than naming only ranges.
+
 ## [0.8.10] - 2026-08-21
 
 `defer` kept its promise on one exit path per function, and a value type was

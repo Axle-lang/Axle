@@ -9,7 +9,11 @@
   `a..b` / `a..=b` expressions DO lower (to a
   `{ T start, T end, i1 inclusive }` struct value via
   `axle_codegen::hir_codegen::expr::range_value::range_binary`), so the only remaining
-  sema-time gate is the iterable shape.
+  sema-time gate is the iterable shape. An **array** never reaches this
+  check: `hir_builder::stmt::loops::for_of_array` desugars
+  `for (v of arr)` into `for (__for_index of 0..arr.length) { let v =
+  arr[__for_index]; … }` during lowering, so what the checker sees is
+  already a `Range`.
 - **E0518** — the iterable *is* a `Range<T>` but the element `T` is not an
   integer (e.g. a floating-point range `0.0..2.0`). The induction steps by
   1 and is carried in an integer register, so a non-integer range element
@@ -18,15 +22,24 @@
 
 ```axle
 for (i of 0..10) { ... }         // OK: iterable is Range<i32>
-for (x of items) { ... }         // E0517: iterable is not a Range<T>
+for (v of arr) { ... }           // OK: desugared to the counted loop above
+for (x of list) { ... }          // E0517: neither a Range<T> nor an array
 for (f of 0.0..2.0) { ... }      // E0518: Range element is not an integer
 ```
 
 The iterator protocol for arbitrary iterables (collections, strings, …)
-is not implemented yet, so until it ships only `for x of (lo..hi)` and
-`for x of <range-typed binding>` are accepted. Rejecting at sema time
+is not implemented, so what reaches codegen is a range — either written as
+one, or desugared into one from an array. Rejecting the rest at sema time
 gives the user a pointed diagnostic with the iterable's span instead of a
 spanless `CodegenError::Unsupported`.
+
+The array desugar is gated on the type *saying* array
+([`HirType::peel_array`]), which is narrower than "indexable" and
+deliberately so: a local declared `T[]` and initialised from
+`malloc<T>(n)` types as `T*`, the same type a single heap `T` has, so
+accepting it would also accept `for (x of obj)` over one object. That
+ambiguity is ledger `§22.1`; until it is closed, the `malloc` form keeps
+its E0517.
 
 ## `double_await.rs` — E0510
 
