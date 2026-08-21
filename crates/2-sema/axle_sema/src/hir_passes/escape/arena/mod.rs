@@ -520,7 +520,7 @@ mod tests {
         };
         assert!(
             a.finalizer.is_some(),
-            "a promoted non-trivial class must carry the destructor the rewind              runs; without one the `drop()` is skipped exactly the way the old              blanket refusal existed to prevent"
+            "a promoted non-trivial class must carry the destructor the rewind runs; without one the `drop()` is skipped exactly the way the old blanket refusal existed to prevent"
         );
         // And the invariant that registration rests on: the child the container
         // **owns** stays on the heap. The container's destructor releases it

@@ -27,7 +27,7 @@ use inkwell::values::PointerValue;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_hir::TypeId;
+use axle_hir::{FunctionId, TypeId};
 
 /// Emit `<class>::__dtor(ptr)` when `class` registers a destructor, and
 /// nothing when it does not.
@@ -38,13 +38,10 @@ pub(in crate::hir_codegen) fn emit_if_any<'ctx>(
     class: TypeId,
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(fid) = read::class::destructor(cg, class) else {
-        return Ok(());
-    };
-    let dtor_fn = cg.resolve_function(fid)?;
-    cg.ir()
-        .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
-    Ok(())
+    match read::class::destructor(cg, class) {
+        Some(fid) => emit(cg, fid, ptr),
+        None => Ok(()),
+    }
 }
 
 /// Emit `<class>::__dtor(ptr)`, raising a typed internal error when `class`
@@ -59,10 +56,22 @@ pub(in crate::hir_codegen) fn emit_required<'ctx>(
     class: TypeId,
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    if read::class::destructor(cg, class).is_none() {
-        return Err(internal_err(msg::stack_dtor_no_destructor(class)));
-    }
-    emit_if_any(cg, class, ptr)
+    let fid = read::class::destructor(cg, class)
+        .ok_or_else(|| internal_err(msg::stack_dtor_no_destructor(class)))?;
+    emit(cg, fid, ptr)
+}
+
+/// The call itself, once. Both entry points above differ only in what they do
+/// when there is no destructor to name.
+fn emit<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    dtor: FunctionId,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let dtor_fn = cg.resolve_function(dtor)?;
+    cg.ir()
+        .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+    Ok(())
 }
 
 /// The destructor of `class` as a raw function pointer for a runtime

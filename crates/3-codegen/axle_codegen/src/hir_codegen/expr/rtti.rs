@@ -125,12 +125,13 @@ fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
             out.push(id);
         }
     }
-    // `class_bases` is a `HashMap`, so its key iteration order varies
-    // run-to-run. Sort by `TypeId.0` so the emitted `(tag == c1) || …`
-    // chain is deterministic and the build is bit-reproducible —
-    // mirroring `trait_dispatch::implementor_rows`, which sorts its
-    // switch order for the same reason. The boolean result is
-    // order-independent (`||` is commutative).
+    // `all_classes` sorts what it collects, because the `class_bases` map it
+    // reads is a `HashMap` whose key order varies run-to-run, and an emitted
+    // `(tag == c1) || …` chain inheriting that order would make the build
+    // differ from itself. So this sort has one job left: place `target` —
+    // pushed first whatever its id — among the descendants collected after
+    // it. The boolean the chain computes is order-independent (`||` is
+    // commutative); the IR is not.
     out.sort_unstable();
     out
 }

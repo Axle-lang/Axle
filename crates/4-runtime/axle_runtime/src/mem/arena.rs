@@ -1632,7 +1632,7 @@ mod tests {
             assert_eq!(
                 *FINAL_ORDER.lock().unwrap(),
                 vec![3u8, 2u8],
-                "LIFO, and the caller's object is untouched — a later object may                  reference an earlier one, so it is torn down first"
+                "LIFO, and the caller's object is untouched — a later object may reference an earlier one, so it is torn down first"
             );
 
             // Idempotent: the entries are drained, so a second exit edge over
