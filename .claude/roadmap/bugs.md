@@ -788,3 +788,31 @@ perdre, et le gate `for-of` s'élargit gratuitement.
 `HirLocal::static_buf_count`, précisément parce que le type ne la porte
 plus), `alloc_routing`, `drop_insertion`. À faire avec le corpus
 compile-et-exécute en garde, pas à la volée.
+
+### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
+
+`bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate
+publie un `lib.rs` qui ne contient qu'une erreur de compilation volontaire et
+un README annonçant l'arrêt du développement. `2.0.1` reste fonctionnel — nous
+y sommes — mais plus rien n'arrivera derrière.
+
+Ce qui en dépend chez nous : la sérialisation de `stdlib_meta.bin`
+(`axle_hir::stdlib_metadata`, encodé par `axle_stdlib/build.rs`, décodé au
+démarrage du CLI) et les round-trips de `axle_hir::facts::*`. Le blob est
+régénéré à chaque build, donc un changement de format n'est pas un problème de
+compatibilité ascendante — c'est un remplacement mécanique, pas une migration
+de données.
+
+Trois successeurs proposés en amont, à trancher :
+
+- **`wincode`** — compatible bincode, donc le moins de friction : le format et
+  l'API se transposent presque littéralement.
+- **`postcard`** — même esprit, choix de format différents (pensé embarqué).
+- **`rkyv`** — désérialisation zero-copy. C'est celui qui changerait quelque
+  chose pour nous : `stdlib_metadata()` est sur le chemin de démarrage de
+  *chaque* invocation du compilateur, et le décodage y est du travail pur.
+
+Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable,
+`wincode` est la réponse et le chantier tient dans un commit ; si c'est
+visible, `rkyv` justifie le sien.
+

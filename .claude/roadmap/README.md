@@ -126,6 +126,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
 | `§22.1` | Un local `T[]` perd son type tableau ; `.length` accepte alors un pointeur d'objet | [`bugs.md`](bugs.md) |
+| `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

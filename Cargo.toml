@@ -64,7 +64,7 @@ axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.
 # variants), so we drop inkwell's default `target-all` and link just those
 # two LLVM backends. This matches the reduced target set the official LLVM
 # release ships on Windows and keeps the compiler binary/link lean.
-inkwell = { version = "0.9", default-features = false, features = ["llvm21-1", "target-x86", "target-aarch64"] }
+inkwell = { version = "0.10", default-features = false, features = ["llvm21-1", "target-x86", "target-aarch64"] }
 logos = "0.16"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -92,7 +92,7 @@ regex = "1"
 # seed feeds the HashMap/HashSet hash keying, so its quality is the
 # root lock on HashDoS resistance — it must come from the OS entropy
 # pool, not the wall clock.
-getrandom = "0.2"
+getrandom = "0.4"
 # `default-features = false` strips reqwest's default-tls (native-tls):
 # we don't ship HTTPS in the stdlib MVP, only HTTP. If TLS support
 # lands later, add `rustls-tls` here.
@@ -100,7 +100,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "blo
 
 # ── proc-macro build dependencies ───────────────────────────────────
 quote = "1"
-syn = { version = "2", features = ["full", "extra-traits"] }
+syn = { version = "3", features = ["full", "extra-traits"] }
 proc-macro2 = "1"
 
 # ── LSP / async stack (axle_lsp only) ───────────────────────────────

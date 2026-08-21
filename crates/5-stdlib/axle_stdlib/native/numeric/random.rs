@@ -43,7 +43,7 @@ impl Xoshiro256 {
     /// is non-zero by construction.
     fn from_os_entropy() -> Self {
         let mut bytes = [0u8; 32];
-        if getrandom::getrandom(&mut bytes).is_ok() {
+        if getrandom::fill(&mut bytes).is_ok() {
             let mut s = [0u64; 4];
             for (slot, chunk) in s.iter_mut().zip(bytes.chunks_exact(8)) {
                 let mut word = [0u8; 8];
