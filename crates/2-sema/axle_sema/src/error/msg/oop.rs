@@ -170,6 +170,25 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_literal_missing_fields(name: &str, missing: &str) = E0743,
+        "`{name} {{ ... }}` does not supply {missing} — a brace literal is the \
+         whole value, and a field it leaves out is not defaulted but left as \
+         the slot was zero-initialised: `0` for a number, and null for a \
+         `string`, an array, or an object reference",
+        hint = "Supply every field of `{name}`, or declare the ones that are \
+                genuinely optional as `T | null` so null is a value they can \
+                legally hold."
+    );
+
+    def_error!(
+        struct_literal_duplicate_field(name: &str, field: &str) = E0744,
+        "`{name} {{ ... }}` sets `{field}` twice — both writes reach the same \
+         slot, so one value is discarded and which one survives is decided by \
+         emission order, not by the source",
+        hint = "Keep the value you meant and delete the other."
+    );
+
+    def_error!(
         trait_extends_non_trait(name: &str) = E0001,
         "trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",

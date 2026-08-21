@@ -117,8 +117,21 @@ p.shift(10);                            // `mut self` — the write is visible o
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.
-- **Partial literals** are rejected — every field must be supplied in the
-  `Struct { … }` literal.
+- **Partial literals** are rejected (**E0743**) — every field must be supplied
+  in the `Struct { … }` literal. A brace literal is the whole value: codegen
+  stores the slots the literal names and no others, so an omitted field would
+  keep its zero-initialised bytes — `0` for a number, and null held by a
+  non-nullable `string`, array, or object reference. The diagnostic names every
+  unwritten field. Naming the same field twice is **E0744**: both writes reach
+  one slot, so one value is discarded by emission order rather than by the
+  source.
+- **Field shorthand.** `Vec3 { x, y, z }` takes each field's value from the
+  binding of the same name — it is `Vec3 { x: x, y: y, z: z }`, expanded in the
+  parser into the same field-init the long form builds, and mixable with it
+  (`Mix { a, b: 20 }`). An all-shorthand literal carries no colon, so the
+  parser's struct-literal lookahead accepts a brace whose every token is an
+  identifier or a comma; a `;`, a `=>`, or a parenthesis inside means it is a
+  block, and the head stays a bare identifier.
 - A struct is laid out inline (no heap allocation, no refcount); it is the
   right shape for small POD bundles. Reach for a `class` when you need a
   constructor, identity, or inheritance.

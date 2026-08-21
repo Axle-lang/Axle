@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0743
+// A brace literal is the WHOLE value: codegen stores the slots the literal
+// names and no others, so a field left out keeps whatever the slot was
+// zero-initialised to. For `y : i32` that reads `0`; for `tag : string` it is
+// a **null** held by a non-nullable type, and the first read of it faults.
+//
+// This compiled silently, contradicting what `classes-and-structs.md` says,
+// and it is the literal's half of the hazard E0740 names for a constructor
+// that misses a field on one path. The diagnostic names every unwritten
+// field, so the fix is the message rather than a hunt through the
+// declaration.
+//
+// The slot itself is genuinely zero-initialised rather than holding
+// indeterminate stack memory — that much is true of the alloca. It is simply
+// not reachable this way: the sanctioned route to a field that starts empty is
+// to declare it `T | null`, where null is a value the type admits and every
+// read has to narrow before it dereferences.
+
+struct P {
+    x : i32;
+    y : i32;
+    tag : string;
+}
+
+fn main() : i32 {
+    let p = P { x: 7 };
+    return p.y;
+}

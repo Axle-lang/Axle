@@ -261,4 +261,68 @@ mod tests {
             err.span
         );
     }
+
+    /// Field shorthand expands in the parser: `Vec3 { x, y, z }` produces the
+    /// same three `FieldInit`s the long form does, each valued by an
+    /// identifier of the field's own name. Nothing downstream sees a
+    /// difference, which is why the expansion belongs here and not in sema.
+    #[test]
+    fn test_struct_init_field_shorthand_expands_to_same_named_identifiers() {
+        let expr = parse_expr_ok("Vec3 { x, y, z }");
+        let ExpressionKind::StructInit { fields, .. } = expr.kind else {
+            panic!("expected a StructInit, got {:?}", expr.kind);
+        };
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["x", "y", "z"]);
+        for f in &fields {
+            match &f.value.kind {
+                ExpressionKind::Identifier(id) => assert_eq!(id, &f.name),
+                other => panic!("shorthand value must be its own name, got {other:?}"),
+            }
+        }
+    }
+
+    /// Shorthand and long form mix inside one literal, and a trailing comma
+    /// closes an all-shorthand list.
+    #[test]
+    fn test_struct_init_mixes_shorthand_with_explicit_values() {
+        let ExpressionKind::StructInit { fields, .. } = parse_expr_ok("Mix { a, b: 20 }").kind
+        else {
+            panic!("expected a StructInit");
+        };
+        assert!(matches!(
+            fields[0].value.kind,
+            ExpressionKind::Identifier(_)
+        ));
+        assert!(matches!(
+            fields[1].value.kind,
+            ExpressionKind::IntLiteral(20)
+        ));
+
+        let ExpressionKind::StructInit { fields, .. } = parse_expr_ok("Vec3 { x, y, }").kind else {
+            panic!("a trailing comma must still close a shorthand literal");
+        };
+        assert_eq!(fields.len(), 2);
+    }
+
+    /// The shorthand lookahead must not swallow a brace that opens a BLOCK.
+    /// An all-shorthand literal carries no colon, so the only thing keeping
+    /// `match c { … }` and a paren-less `if ready { … }` out of it is the
+    /// shape of the tokens inside: a `=>`, a `;`, or a parenthesis is refused.
+    /// Each of these keeps the head a bare identifier.
+    #[test]
+    fn test_identifier_before_a_block_is_not_read_as_a_shorthand_literal() {
+        for source in [
+            "c { Red => 1, Green => 2 }",
+            "ready { k = 1; }",
+            "flag { run() }",
+        ] {
+            let expr = parse_expr_ok(source);
+            assert!(
+                matches!(expr.kind, ExpressionKind::Identifier(_)),
+                "`{source}` must parse as a bare identifier, got {:?}",
+                expr.kind
+            );
+        }
+    }
 }

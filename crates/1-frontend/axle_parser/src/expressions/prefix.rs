@@ -232,7 +232,10 @@ impl Parser {
                 Token::RBrace => {
                     depth -= 1;
                     if depth == 0 {
-                        return false;
+                        // No `field:` colon anywhere inside. The braces may
+                        // still be a literal written entirely in shorthand
+                        // (`Vec3 { x, y, z }`), which carries no colon at all.
+                        return self.is_field_shorthand_lookahead();
                     }
                 }
                 Token::Colon if depth == 1 => return true,
@@ -244,7 +247,49 @@ impl Parser {
         false
     }
 
-    /// Parse struct initialization
+    /// Lookahead for an **all-shorthand** literal — `Vec3 { x, y, z }`, where
+    /// every field takes its value from a binding of the same name and no
+    /// colon is written.
+    ///
+    /// The recognised shape is deliberately the narrowest one that can mean
+    /// nothing else: at least one field, and every token inside the braces is
+    /// an identifier or a comma. That is what keeps a paren-less block body
+    /// (`if ready { … }`, `while flag { … }`) out of it — a statement carries
+    /// a `;`, a call carries parentheses, a match arm carries `=>`, and each
+    /// of those is a token this scan refuses. A mixed literal
+    /// (`P { x, y: 2 }`) is not this shape; it is caught by the colon rule in
+    /// [`Self::is_struct_init_lookahead`] before the scan is reached.
+    fn is_field_shorthand_lookahead(&self) -> bool {
+        let mut i = self.pos() + 1; // past the `{`
+        let mut fields = 0;
+        // Alternating: an identifier is expected, then a comma, then again.
+        let mut expect_ident = true;
+        while i < self.token_count() {
+            match self.token_at(i) {
+                // A trailing comma leaves `expect_ident` set, and that is
+                // fine: the alternation already refuses `{ , x }` and
+                // `{ x,, y }`, so a non-zero count means a well-formed list.
+                Token::RBrace => return fields > 0,
+                Token::Identifier(_) if expect_ident => {
+                    fields += 1;
+                    expect_ident = false;
+                }
+                Token::Comma if !expect_ident => expect_ident = true,
+                _ => return false,
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Parse struct initialization — `Name { field: value, … }`, where a
+    /// field may be written in **shorthand**: `Name { x, y }` is `Name { x: x,
+    /// y: y }`, taking each value from the binding of the same name.
+    ///
+    /// The shorthand expands here, into the same [`FieldInit`] the long form
+    /// produces, so nothing downstream distinguishes the two: an unknown name
+    /// is the field-not-found diagnostic it already was, and an undefined
+    /// binding is the undefined-variable one.
     pub(super) fn parse_struct_init(
         &mut self,
         name: String,
@@ -254,9 +299,13 @@ impl Parser {
         let mut fields = vec![];
 
         while !self.check(&Token::RBrace) {
+            let field_span = self.current_span();
             let field_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let value = self.parse_expression()?;
+            let value = if self.match_token(&Token::Colon) {
+                self.parse_expression()?
+            } else {
+                self.make_expr(ExpressionKind::Identifier(field_name.clone()), field_span)
+            };
             let span = self.current_span();
             fields.push(FieldInit {
                 name: field_name,

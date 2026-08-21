@@ -381,6 +381,19 @@ pub enum ErrorCode {
     /// declare or import the base before the class that extends it, and keep
     /// the inheritance chain within the depth limit.
     E0742,
+    /// `Name { … }` omits one or more of the struct's fields. A brace literal
+    /// is the whole value, and codegen writes only the slots the literal
+    /// names: an omitted field keeps whatever the slot was zero-initialised
+    /// to, which reads as `0` for a scalar and as **null** for a `string`,
+    /// an array, or an object reference — a non-nullable type holding null,
+    /// which faults on the first read. Hint: supply every field, or declare
+    /// the optional ones `T | null`.
+    E0743,
+    /// `Name { f: a, f: b }` names the same field twice. Both writes reach
+    /// the same slot, so one of the two values is silently discarded and
+    /// which one depends on emission order rather than on anything the
+    /// source says. Hint: keep the intended value and delete the other.
+    E0744,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -419,7 +432,7 @@ error_code_wire!(
     E0519, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705,
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
-    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742,
+    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744,
 );
 
 impl fmt::Display for ErrorCode {

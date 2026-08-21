@@ -12,7 +12,38 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+- **A `struct` literal must supply every field (E0743).** `P { x: 7 }` with `y`
+  omitted compiled, and `p.y` read `0` — which the documentation had already
+  said was rejected. A brace literal is the whole value: codegen stores the
+  slots the literal names and no others, so an omitted field kept whatever the
+  slot was zero-initialised to. For a number that is `0`; for a `string`, an
+  array, or an object reference it is **null** held by a non-nullable type, and
+  the first read of it faults. That is the same hazard E0740 already names for
+  a constructor that misses a field on one path.
+
+  The diagnostic names every unwritten field. If a field is genuinely optional,
+  declare it `T | null` — null is then a value its type admits, and every read
+  has to narrow before it dereferences.
+
+  Naming the same field twice is now **E0744**: both writes reach one slot, so
+  one value was discarded and which one survived was decided by emission order
+  rather than by the source.
+
 ### Added
+- **Struct field shorthand.** A field whose value comes from a binding of the
+  same name may be written without the colon:
+
+  ```axle
+  let x = 1.0; let y = 2.0; let z = 3.0;
+  let v = Vec3 { x, y, z };        // = Vec3 { x: x, y: y, z: z }
+  ```
+
+  It mixes with the long form (`Mix { a, b: 20 }`) and accepts a trailing
+  comma. The expansion happens in the parser, into the field-init the long form
+  already builds, so an unknown field name and an undefined binding are the
+  same two diagnostics they always were.
+
 - **`for … of` iterates arrays.** `for (v of xs)` now walks an array's elements
   directly, wherever the type says array — an array literal, a static `T[N]`, a
   `T[]` parameter, an array-returning call:

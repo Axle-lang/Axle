@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// `Vec3 { x, y, z }` takes each field's value from the binding of the same
+// name — the long form `Vec3 { x: x, y: y, z: z }` with the repetition
+// removed. The shorthand expands in the parser into the same `FieldInit` the
+// long form produces, so nothing downstream can tell them apart.
+//
+// The half that needs guarding is not the expansion but the LOOKAHEAD. An
+// all-shorthand literal carries no colon, which is what used to distinguish
+// `Name { … }` from an identifier that merely precedes a block. The scan now
+// also accepts a brace whose every token is an identifier or a comma — and
+// that shape has to stay narrow enough to leave paren-less block heads alone.
+// So this sample puts each of them next to a shorthand literal: a `match`
+// whose arms carry `=>`, a paren-less `while` and `if` whose bodies carry
+// `;`, and a call whose parentheses are not identifiers. Each is a token the
+// shorthand scan refuses; if one ever stops being refused, this sample stops
+// parsing.
+
+struct Vec3 {
+    x : f64;
+    y : f64;
+    z : f64;
+}
+
+struct Mix {
+    a : i32;
+    b : i32;
+}
+
+enum Colour { Red, Green, Blue }
+
+fn dot(v : Vec3) : f64 {
+    return v.x * v.x + v.y * v.y + v.z * v.z;
+}
+
+fn main() : i32 {
+    let x = 1.0;
+    let y = 2.0;
+    let z = 3.0;
+
+    // All-shorthand, and the same with a trailing comma.
+    let v = Vec3 { x, y, z };
+    let w = Vec3 { x, y, z, };
+    if (dot(v) != 14.0) { return 1; }
+    if (dot(w) != 14.0) { return 2; }
+
+    // Mixed: shorthand and long form in one literal.
+    let a = 10;
+    let m = Mix { a, b: 20 };
+    if (m.a != 10 || m.b != 20) { return 3; }
+
+    // A `match` whose scrutinee is a bare identifier: the arms carry `=>`,
+    // never a bare identifier list.
+    let c = Colour::Green;
+    let n = match c {
+        Colour::Red => 1,
+        Colour::Green => 2,
+        Colour::Blue => 3,
+    };
+    if (n != 2) { return 4; }
+
+    // Paren-less `while` and `if`: the bodies carry `;`.
+    let flag = true;
+    let k = 0;
+    while flag {
+        k = k + 1;
+        if k > 2 { flag = false; }
+    }
+    if (k != 3) { return 5; }
+
+    // A paren-less head whose body is a single call — parentheses, not
+    // identifiers.
+    let ready = true;
+    if ready {
+        Console::println("ready");
+    }
+
+    return 0;
+}

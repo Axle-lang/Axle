@@ -376,6 +376,16 @@ fn main() : i32 {
 }
 ```
 
+A literal supplies **every** field — omitting one is E0743, because the slot
+would keep its zero bytes rather than a value you chose. A field whose value
+comes from a binding of the same name may be written in shorthand:
+
+```axle
+let x = 1;
+let y = 2;
+let p = Point { x, y };              // = Point { x: x, y: y }
+```
+
 The choice between the two is **value semantics vs identity**. A
 `struct` *is its fields* — copying it copies the data, and two copies
 with equal fields are interchangeable (think a 2-D point, an RGB colour,
