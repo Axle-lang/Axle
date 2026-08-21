@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A `static fn` may be called from above its declaration.
+//
+// Resolution is order-independent for the *signature* — pass 2 records
+// every member's params before any body is lowered — but the call site
+// also asks whether the callee takes an implicit receiver, and that
+// answer has to be recorded just as early. A placeholder left at the
+// `Free` default reads as "instance method", so the call is lowered with
+// a synthesised receiver in front of the user arguments and the arity no
+// longer matches: `E0006 Wrong number of arguments: expected 1, found 2`,
+// pointing at the call, blaming the count, and naming neither the
+// receiver nor the declaration order that produced it.
+//
+// `clamp` here is declared *after* both of its callers, one an instance
+// method and one another static, which is the shape that regressed.
+//
+// exit codes:
+//  101 — instance-method caller got the wrong value
+//  102 — static caller got the wrong value
+
+class Limiter {
+    ceiling : i32;
+
+    constructor(ceiling : i32) {
+        self.ceiling = ceiling;
+    }
+
+    /// Calls a static declared below it.
+    fn apply(self, v : i32) : i32 {
+        return Limiter::clamp(v, self.ceiling);
+    }
+
+    /// A static calling a static declared below it.
+    static fn applyDefault(v : i32) : i32 {
+        return Limiter::clamp(v, 10);
+    }
+
+    /// Declared last on purpose.
+    static fn clamp(v : i32, ceiling : i32) : i32 {
+        if (v > ceiling) {
+            return ceiling;
+        }
+        return v;
+    }
+}
+
+fn main() : i32 {
+    let l : Limiter = new Limiter(5);
+    if (l.apply(9) != 5) { exit(101); }
+    if (Limiter::applyDefault(42) != 10) { exit(102); }
+    return 0;
+}
