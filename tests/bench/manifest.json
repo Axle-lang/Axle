@@ -47,6 +47,10 @@
     "category": "Collections",
     "blurb": "HashMap with string keys — hashing + probing over text."
   },
+  "hashmap_string_owned": {
+    "category": "Collections",
+    "blurb": "HashMap with string keys, all distinct — every put takes the insert branch and acquires its own copy of the key."
+  },
   "hashmap_mixed": {
     "category": "Collections",
     "blurb": "Mixed HashMap workload — interleaved insert / erase / rehash stress."
