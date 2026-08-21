@@ -844,3 +844,79 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
         w.dup
     );
 }
+
+/// The two destructor facts agree on every class of a real program, not only
+/// on `ClassFacts::default()`.
+///
+/// `ClassFacts` carries both `dtor` (which function tears an instance down)
+/// and `finalization` (what running it *does*), and one pass writes both,
+/// deriving the second from the first. The pair's default agreement is pinned
+/// beside the type; what could not be pinned there is that the **stamp reaches
+/// every class**, which is the assumption the whole arena decision rests on.
+///
+/// The direction matters and only one way is dangerous. A class whose
+/// destructor exists but whose verdict stayed `Trivial` is promoted into the
+/// arena *without a finalizer registration* — the rewind reclaims its chunk and
+/// the `drop()` never runs, silently. The converse (a verdict claiming work for
+/// a class with no destructor) costs a refused promotion, which is a slower
+/// program and nothing else: `escape::arena` declines rather than promote an
+/// object whose teardown nothing would run.
+///
+/// So this asserts the biconditional over a program holding all three shapes —
+/// a POD class, a class with a user `drop()`, and a class whose destructor is
+/// synthesised from an owned field — and refuses to pass on a program that
+/// happened to contain none of them.
+#[test]
+fn every_class_agrees_on_whether_its_teardown_does_anything() {
+    let hir = analyze_hir(
+        r#"
+        class Pod { n : i64; constructor(v : i64) { self.n = v; } }
+        class Closes {
+            n : i64;
+            constructor(v : i64) { self.n = v; }
+            drop() { Console::println(self.n); }
+        }
+        class OwnsAField {
+            child : Pod;
+            constructor(v : i64) { self.child = new Pod(v); }
+        }
+        fn main() : i32 {
+            let a : Pod = new Pod(1);
+            let b : Closes = new Closes(2);
+            let c : OwnsAField = new OwnsAField(3);
+            if (a.n + b.n + c.child.n != 6) { return 1; }
+            return 0;
+        }
+        "#,
+    );
+
+    let mut trivial = 0;
+    let mut effecting = 0;
+    for (id, def) in &hir.types {
+        let Some(facts) = def.class_facts() else {
+            continue;
+        };
+        let has_dtor = facts.dtor.function().is_some();
+        let does_work = facts.finalization != axle_hir::Finalization::Trivial;
+        assert_eq!(
+            has_dtor, does_work,
+            "TypeId({}): `dtor` says {has_dtor} and `finalization` says \
+             {does_work}. A destructor with a `Trivial` verdict is the \
+             dangerous half: the arena promotes the object with no finalizer \
+             registered and its `drop()` never runs.",
+            id.0,
+        );
+        if does_work {
+            effecting += 1;
+        } else {
+            trivial += 1;
+        }
+    }
+    // Non-vacuity, both ways: a program with no destructor-bearing class would
+    // satisfy the loop above by having nothing to check.
+    assert!(
+        trivial > 0 && effecting > 0,
+        "the fixture must hold classes on both sides of the verdict — saw \
+         {trivial} trivial and {effecting} effecting"
+    );
+}
