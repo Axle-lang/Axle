@@ -29,6 +29,7 @@ mod node_id_alloc;
 mod node_id_uniqueness;
 mod queries;
 mod type_def;
+mod value_type;
 
 pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};

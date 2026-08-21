@@ -554,9 +554,35 @@ impl HirType {
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
     ///
+    /// **This is not the whole representation question.** A value *type* —
+    /// a `struct` or an `enum` — is equally unable to spare a null and is
+    /// equally tagged, but it is spelled `User(id)` exactly like a class,
+    /// and telling the two apart needs the type *definition*, which a
+    /// `HirType` cannot reach. The full verdict therefore lives on the
+    /// program-aware sibling `HirTypeMapper::is_tagged_nullable_inner`
+    /// (codegen) and its sema mirror in `param_abi_attrs`; this predicate
+    /// answers the primitive half they both start from.
+    ///
     /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
     /// scalar is classified at that single enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
+        self.is_value_primitive()
+    }
+
+    /// `true` for the scalar value primitives — every numeric width, plus
+    /// `bool` and `char`.
+    ///
+    /// The set that is *its own* value: one register wide, copied by
+    /// assignment, owning nothing and so needing no teardown. `Unit` is
+    /// out (it carries no value to speak of) and so is `Error` (a
+    /// placeholder sema must have replaced), which is what separates this
+    /// from [`is_by_value_scalar`](Self::is_by_value_scalar) — that one
+    /// answers "does this cross an ABI boundary by value", a question
+    /// both of those do have an answer to.
+    ///
+    /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
+    /// scalar is classified at that single enumerated site.
+    pub fn is_value_primitive(&self) -> bool {
         self.is_numeric() || matches!(self, HirType::Bool | HirType::Char)
     }
 
