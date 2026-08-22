@@ -21,7 +21,25 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
     // RTTI header trait dispatch needs. The declared return type is pinned by
     // `HirFunctionBuilder::build`; the late return-type check is box-aware.
     if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ret_ty) {
-        crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, ret_expr, &ret_ty);
+        // A named function returned into a thin `extern "C"` slot takes that
+        // shape, as it does at the other three boundaries — a declaration, a
+        // call argument, a store. The two types differ by exactly the ABI, so
+        // without this the late return check reports a mismatch rather than
+        // the reason a degradation was refused.
+        //
+        // A refusal has already pushed the reason, and the node keeps its fat
+        // type; marking it `Error` is what stops the late check from stacking
+        // a second, vaguer diagnostic on the same span. Nothing reads the
+        // marker but that check — the program is not emitted.
+        match crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
+            crate::hir_builder::expr::thin_fn::Adoption::Adopted => {}
+            crate::hir_builder::expr::thin_fn::Adoption::Refused => {
+                ret_expr.ty = HirType::Error;
+            }
+            crate::hir_builder::expr::thin_fn::Adoption::NotApplicable => {
+                crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, ret_expr, &ret_ty);
+            }
+        }
     }
     HirStmt::new(HirStmtKind::Return(hir), span)
 }

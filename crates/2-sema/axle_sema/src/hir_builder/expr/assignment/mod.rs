@@ -22,6 +22,7 @@
 use super::convert_expression;
 use super::logic_binary;
 use super::lvalue;
+use super::thin_fn;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -65,7 +66,21 @@ pub(crate) fn assign(
     // Route the constructor through the headered heap path so its layout
     // matches `malloc<T>(n)`.
     let mut rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
-    check_assignable(ctx, &rhs.ty, &lv_ty, span);
+    // A named function stored into a thin `extern "C"` slot takes that
+    // shape, for the reason the declaration path and the argument path take
+    // it: the two types differ by exactly the ABI, so the ordinary rule
+    // would report a mismatch instead of the reason a degradation was
+    // refused. This is the store half — `wc.lpfnWndProc = windowProc` — and
+    // it stands in for the check either way, `Adopted` because the types now
+    // agree and `Refused` because a diagnostic naming the real cause has
+    // already been pushed.
+    let thin = !matches!(
+        thin_fn::adopt_thin_fn_type(ctx, &mut rhs, &lv_ty),
+        thin_fn::Adoption::NotApplicable
+    );
+    if !thin {
+        check_assignable(ctx, &rhs.ty, &lv_ty, span);
+    }
     invalidate_narrowing(ctx, &lv, Some(&rhs));
     // `a[e] = a[e] OP v` is a read-modify-write the source spells with the
     // place written out twice. Rebuilding it as the `Compound` variant —

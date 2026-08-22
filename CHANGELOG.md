@@ -68,6 +68,14 @@ under **Breaking**.
   Both boundaries go through one function now, so a value cannot mean one
   thing in a `let` and another in a literal.
 
+- **A named function degrades to a thin `extern "C"` pointer at every
+  boundary.** It worked in a declaration and a call argument; a store
+  (`wc.lpfnWndProc = windowProc`), a struct-literal field, and a `return`
+  each reported an ABI mismatch instead. Worse, the literal field accepted
+  the value without consulting the refusals at all — a throwing or `async`
+  function reached a C caller with nothing said. All four positions now
+  behave alike, and E0748 names which of the three reasons applies.
+
 ### Added
 - **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
   names, evaluated once:
