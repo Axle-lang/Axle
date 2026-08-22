@@ -12,55 +12,12 @@ Objectif de la review : confort du dev, verbosité, cohérence. Pas la lib.
 | Casts `as` | **171** | 1 toutes les 20 lignes de code |
 | Lignes `use crate::` | **230** | **6,8 %** du code réel n'est que de l'import |
 | `static fn` | **133 / 360 fn** | 37 % des fonctions sont dans des classes-namespace vides |
-| Contournement du layout C (`blob` + `layout`) | **271 lignes** | pur coût d'absence de `repr(C)` |
 
 Autrement dit : environ **un quart du code de cette lib n'exprime rien du domaine**. C'est le chiffre à faire baisser.
 
 ---
 
 ## 1. Bloqueurs structurels (impossible à contourner proprement)
-
-### 1.1 Pas de pointeur de fonction compatible C — le plus gros manque
-`win_class.axle` documente le trou : une fonction Axle est un couple gras `{code, env}`, donc impossible de fournir un `WNDPROC`. Conséquences en cascade dans cette lib seule :
-
-- pas de window procedure → le jeu **freeze pendant le redimensionnement** (limitation assumée dans le README, mais c'est une régression fonctionnelle visible par l'utilisateur final) ;
-- `WM_SIZE`/`WM_SETFOCUS`/`WM_CLOSE` reconstruits par polling → tout `core/pump.axle` est un contournement ;
-- pas de threads (`CreateThread`) ;
-- pas de `EnumDisplayMonitors` → un seul écran ;
-- **pas de GPU du tout** : OpenGL > 1.1, D3D11/12 et Vulkan exigent tous d'appeler une adresse obtenue à l'exécution.
-
-Ce dernier point est le plus grave : ça veut dire qu'aucun jeu sérieux ne peut être écrit en Axle aujourd'hui. Il faut deux choses :
-
-```axle
-// 1. une fonction sans capture peut se dégrader en pointeur nu
-extern "C" fn wndProc(hwnd: ptr, msg: u32, wp: usize, lp: isize) : isize { ... }
-
-// 2. un type appelable, et l'appel d'une adresse runtime
-type WndProc = extern fn(ptr, u32, usize, isize) -> isize;
-unsafe {
-    let f : WndProc = GetProcAddress(m, "glDrawArrays") as WndProc;
-    f(...);
-}
-```
-
-C'est le déblocage n°1. Sans lui, Axle reste un langage avec lequel on ne peut pas parler au monde réel.
-
-### 1.2 Pas de `repr(C)` — 271 lignes de taxe
-> *"the compiler permutes struct fields to close padding holes and offers no `repr(C)`, so an Axle `struct` cannot describe a `MSG`"* — `kernel/raw.axle`
-
-Résultat : `MSG`, `WNDCLASSEXW`, `RECT`, `POINT`, `BITMAPINFO` sont des `Blob` + une table d'offsets numériques écrits à la main, avec ce commentaire terrifiant dans `layout.axle` : *"a wrong number is a silent memory corruption rather than a compile error"*.
-
-Le dev écrit :
-```axle
-wc.setDword(WC_CB_SIZE, WC_BYTES as i32);
-wc.setHandle(WC_WNDPROC, proc);
-```
-au lieu de :
-```axle
-let wc = WNDCLASSEXW { cbSize: sizeof<WNDCLASSEXW>(), lpfnWndProc: proc, ... };
-```
-
-Il faut : `@repr(C)`, `@packed`, `@align(n)`, `sizeof<T>()`, `offsetof(T, field)`. La permutation de champs est une bonne optimisation par défaut — il faut juste pouvoir la désactiver.
 
 ### 1.4 La division qui trap
 Documentée quatre fois dans la lib comme un piège (`vec`, `mat`, `quat`, `timer`, `raster`). Elle force des gardes epsilon partout :
@@ -232,16 +189,6 @@ std::ffi::libc::fs::fopen            — non préfixé
 ```
 Même stdlib, deux conventions. Le préfixe `libc_` est de toute façon redondant avec le chemin.
 
-### 3.13 Pas de bloc `extern` groupé
-Chaque déclaration porte sa propre ligne `extern "C" fn`, alors qu'un fichier `sys/` en aligne quarante venant toutes de la même DLL — et la bibliothèque d'origine n'est écrite nulle part :
-```axle
-extern "C" from "user32" {
-    fn RegisterClassExW(wc : ptr) : i32;
-    fn CreateWindowExW(...) : ptr;
-}
-```
-Le bloc dit en une ligne ce que le `[link]` de `axle.toml` répète à la main, et rapproche le nom de la bibliothèque des symboles qu'elle fournit.
-
 ### 3.14 `s.length` (propriété) vs `s.byteAt(i)` (méthode)
 Et `s.length` est un `i32` tandis que `byteAt` prend un `i64` — d'où `s.byteAt(i as i64)` avec `i : i32` issu de `s.length`. Deux incohérences empilées dans la même expression.
 
@@ -312,20 +259,23 @@ Sans ça, « optimisation totale » est une promesse invérifiable par le dev.
 
 ---
 
-## 8. Top 10 par ratio impact / effort
+## 8. Top 8 par ratio impact / effort
 
 | # | Changement | § | Effort | Gain sur cette lib |
 |---|---|---|---|---|
-| 1 | Pointeurs de fonction C-ABI + appel d'une adresse runtime | 1.1 | élevé | débloque GPU, threads, callbacks, redimensionnement |
-| 2 | `@repr(C)` + `sizeof<T>()` / `offsetof` | 1.2 | moyen | −271 lignes (`blob` + `layout`), fin de la corruption silencieuse |
-| 3 | Coercitions élargissantes + index entier libre + littéraux contextuels | 2.5 / 2.6 | moyen | −100 casts environ |
-| 4 | Division flottante IEEE (pas de trap) | 1.4 | faible | supprime les gardes epsilon de tout `math/` |
-| 5 | Fermer le modèle `unsafe` (`extern "C" fn` + `ptr` depuis un entier) | 3.10 | faible | le confinement redevient réel |
-| 6 | `pub const` traverse les crates (E0035) | 3.5 | faible | c'est un bug, pas une règle |
-| 7 | `use …::*`, `pub use`, import par module + découverte des modules | 2.7 / 2.8 | moyen | −150 lignes d'import, plus de `lib.axle` |
-| 8 | `Self::` dans son propre type + E0281 sur paramètre-classe | 3.3 / 3.7 | faible | deux frictions qui se lisent comme des bugs |
-| 9 | Corps-expression `fn f() => …` + propriétés / champs lisibles | 2.13 / 2.14 | moyen | plusieurs centaines de lignes de getters |
-| 10 | Canal d'échec : `Result` + `?`, ctor faillible, champ `@manual` diagnostiqué | 1.5 / 1.6 / 3.9 | élevé | tue les objets zombies restants et rend la libération apprenable |
+| 1 | Coercitions élargissantes + index entier libre + littéraux contextuels | 2.5 / 2.6 | moyen | −100 casts environ |
+| 2 | Division flottante IEEE (pas de trap) | 1.4 | faible | supprime les gardes epsilon de tout `math/` |
+| 3 | Fermer le modèle `unsafe` (`extern "C" fn` + `ptr` depuis un entier) | 3.10 | faible | le confinement redevient réel |
+| 4 | `pub const` traverse les crates (E0035) | 3.5 | faible | c'est un bug, pas une règle |
+| 5 | `use …::*`, `pub use`, import par module + découverte des modules | 2.7 / 2.8 | moyen | −150 lignes d'import, plus de `lib.axle` |
+| 6 | `Self::` dans son propre type + E0281 sur paramètre-classe | 3.3 / 3.7 | faible | deux frictions qui se lisent comme des bugs |
+| 7 | Destructuring de tuple, et des membres nommés | 2.12 | faible / moyen | `.0` / `.1` disparaissent des sites de lecture |
+| 8 | Corps-expression `fn f() => …` + propriétés / champs lisibles | 2.13 / 2.14 | moyen | plusieurs centaines de lignes de getters |
+
+Le canal d'échec (`Result` + `?`, constructeur faillible, champ `@manual`
+diagnostiqué — §1.5 / §1.6 / §3.9) reste le plus gros sujet restant, et le
+plus cher : il est sorti du tableau parce qu'un classement par ratio le
+place mal, pas parce qu'il a cessé de compter.
 
 ---
 
