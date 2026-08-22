@@ -53,6 +53,17 @@ impl SemanticError {
         "Return type mismatch: expected {expected}, found {found}"
     );
     def_error!(
+        struct_literal_field_type_mismatch(
+            type_name: &str,
+            field: &str,
+            expected: &str,
+            found: &str,
+        ) = E0001,
+        "field `{field}` of `{type_name}` holds `{expected}`, and this value is \
+         `{found}`"
+    );
+
+    def_error!(
         assignment_type_mismatch(rhs: &str, lv_ty: &str) = E0001,
         "Cannot assign {rhs} to a slot of type {lv_ty}"
     );

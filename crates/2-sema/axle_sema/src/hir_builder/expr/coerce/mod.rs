@@ -4,6 +4,7 @@
 //! (`unary`).
 
 pub mod fn_ptr_cast;
+pub mod into_slot;
 pub mod string_concat;
 pub mod type_ops;
 pub mod unary;

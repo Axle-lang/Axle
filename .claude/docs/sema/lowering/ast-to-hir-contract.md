@@ -73,6 +73,23 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     across — there is deliberately no `FromIterator`, since a `.collect()`
     would drop them silently at every such site.
 
+15. **A value that meets a declared type was lowered against it.** Every
+    boundary with a slot type — a `let` annotation, a store, a struct
+    literal's field — goes through
+    `hir_builder::expr::coerce::into_slot::lower_into_slot`, which is the
+    single producer of the shapes that have no type of their own until a
+    target gives them one: an integer literal's width (reaching through a
+    prefix `-`), a float literal's, an array literal's `[capacity|length]`
+    header, an untyped lambda parameter's signature. A boundary that lowered
+    its own way would make a value mean one thing in a `let` and another in a
+    literal, invisibly at both sites.
+
+    The gate that follows is the same three steps in the same order at each
+    boundary: thin `extern "C"` degradation, then trait boxing, then
+    assignability under `AssignContext::VariableInit`. The first two *stand in*
+    for the third — a degradation makes the types agree, and a refusal has
+    already reported the reason.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

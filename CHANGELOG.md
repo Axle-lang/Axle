@@ -51,6 +51,23 @@ under **Breaking**.
   one value was discarded and which one survived was decided by emission order
   rather than by the source.
 
+### Fixed
+- **A struct literal now type-checks its field values (E0001).** `Point { x: "hello" }`
+  where `x : i32` compiled, stored the string's pointer, and read it back as
+  an integer — a miscompile with no diagnostic. The value is also now lowered
+  against the field's declared type, as an annotated `let` always was, which
+  fixes three silent wrong answers in the same place:
+
+  ```axle
+  struct Wide { small : i8; ratio : f32; }
+  let w = Wide { small: -85, ratio: 1.5 };
+  //  before: w.small == 0, w.ratio == 0
+  //  now:    w.small == -85, w.ratio == 1.5
+  ```
+
+  Both boundaries go through one function now, so a value cannot mean one
+  thing in a `let` and another in a literal.
+
 ### Added
 - **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
   names, evaluated once:

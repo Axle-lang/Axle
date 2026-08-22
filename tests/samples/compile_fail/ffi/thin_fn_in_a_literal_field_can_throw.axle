@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0748
+// A thin `extern "C"` slot filled by a struct literal is a boundary like any
+// other, so the same three refusals apply. This one throws: the unwind would
+// cross a frame the foreign caller owns, which has no landing pad for it.
+//
+// The literal is the position where the refusal matters most — the value
+// reaches a C caller through a field nobody assigns to afterwards, so a
+// missed check here is never caught downstream.
+struct Handlers {
+    onEvent : extern "C" (i32) => i32;
+}
+
+fn risky(code : i32) : i32 ! Exception {
+    throw Exception("no");
+}
+
+fn main() : i32 {
+    let h = Handlers { onEvent: risky };
+    return h.onEvent(0);
+}

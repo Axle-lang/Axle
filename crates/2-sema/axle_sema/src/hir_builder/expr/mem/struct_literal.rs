@@ -19,8 +19,10 @@
 //! literal look complete while a different field was still missing. The same
 //! per-slot record is what makes the repeat visible (E0744) for free.
 
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::tables::FieldLayoutEntry;
 use axle_ast::expression::FieldInit;
@@ -168,10 +170,24 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
     let mut hir_fields: Vec<HirFieldInit> = fields
         .iter()
         .filter_map(|f| {
-            let value = convert_expression(ctx, &f.value);
             let index = layout
                 .as_ref()
                 .and_then(|l| l.iter().position(|entry| entry.name == f.name));
+            // The field's declared type is the slot the value is written
+            // into, so it reaches the value *before* it is lowered — the
+            // same rule an annotated `let` follows, through the same
+            // function. Without it a literal takes its own default width and
+            // an `i8` field is handed an `i32`, which is a store the author
+            // wrote as `-85` and the program reads as something else.
+            //
+            // A name that matches no field has no slot, so there is nothing
+            // to lower against; the value is still lowered so its own
+            // subexpressions keep their diagnostics.
+            let slot_ty = index.and_then(|idx| layout.as_ref().map(|l| l[idx].ty.clone()));
+            let mut value = coerce::into_slot::lower_into_slot(ctx, &f.value, slot_ty.as_ref());
+            if let Some(slot) = &slot_ty {
+                check_field_assignable(ctx, name, &f.name, &mut value, slot, f.span);
+            }
             match index {
                 Some(idx) => {
                     // Written-once is tracked per slot rather than by counting:
@@ -326,6 +342,46 @@ fn fill_from_spread(
         hir_fields.push(HirFieldInit { index, value, span });
     }
     decl
+}
+
+/// Gate a struct-literal field's value against the slot it is written into.
+///
+/// The same three-step rule every other declared slot follows, in the same
+/// order: a named function degrades to a thin `extern "C"` pointer, a
+/// primitive is boxed into a trait slot, and whatever is left must be
+/// assignable. Each of the first two *stands in* for the check — a
+/// degradation makes the types agree, and a refusal has already reported the
+/// reason, so running the generic rule after either one reports one cause
+/// twice.
+///
+/// `AssignContext::VariableInit` is the context because a field written in a
+/// literal is initialised, not reassigned: strict integer widening,
+/// `f32`→`f64`, the pointer-wrapper peel, static→dynamic array, nullable
+/// widening — the same set a `let x : T = v;` gets.
+fn check_field_assignable(
+    ctx: &mut LowerCtx,
+    type_name: &str,
+    field: &str,
+    value: &mut HirExpr,
+    slot: &HirType,
+    span: Span,
+) {
+    if !matches!(
+        crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, value, slot),
+        crate::hir_builder::expr::thin_fn::Adoption::NotApplicable
+    ) {
+        return;
+    }
+    if crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, value, slot) {
+        return;
+    }
+    if !ctx.is_assignable_in(&value.ty, slot, AssignContext::VariableInit) {
+        let found = ctx.pretty_type(&value.ty);
+        let expected = ctx.pretty_type(slot);
+        ctx.err(SemanticError::struct_literal_field_type_mismatch(
+            type_name, field, &expected, &found, span,
+        ));
+    }
 }
 
 #[cfg(test)]
