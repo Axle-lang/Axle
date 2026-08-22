@@ -44,6 +44,7 @@ pub fn compile_workspace_emit(
     let mut crate_ids = Vec::with_capacity(sources.len());
     let mut paths = Vec::with_capacity(sources.len());
     let mut root_index = 0usize;
+    let mut link_libs: Vec<String> = Vec::new();
     for (i, cs) in sources.iter().enumerate() {
         let pseudo = format!("{}/src", cs.name);
         let sid = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
@@ -66,6 +67,14 @@ pub fn compile_workspace_emit(
         }
         crate_ids.push(sid);
         paths.push(pseudo);
+        // A crate that says where its symbols come from — `extern "C" from
+        // "gdi32" { … }` — has answered the link line's question, and the
+        // answer is the *crate's*, not the root's. Collected here, from
+        // every member, because the artefact is one binary and the linker
+        // is asked once: a dependency's block would otherwise resolve at
+        // compile time and go missing at link time, which is the one place
+        // the author cannot see it was ever said.
+        link_libs.extend(program.link_libs.iter().cloned());
         crate_inputs.push(axle_sema::CrateInput {
             id: cs.id,
             name: cs.name.clone(),
@@ -97,6 +106,12 @@ pub fn compile_workspace_emit(
         }
     };
 
+    // Appended to whatever the manifests and `--link-lib` already asked
+    // for; `link_flags` de-duplicates, so a library named in both places
+    // reaches the linker once.
+    let mut opts = opts.clone();
+    opts.link_libs.extend(link_libs);
+
     let outcome = super::emit::emit_hir(
         &hir,
         &source_index,
@@ -104,7 +119,7 @@ pub fn compile_workspace_emit(
         root_path,
         output,
         emit,
-        opts,
+        &opts,
         &prof,
     );
     render(&prof);

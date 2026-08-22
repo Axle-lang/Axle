@@ -123,6 +123,13 @@ say: which library the symbols come from. That reaches the link line as
 `Program::link_libs`, beside whatever `axle.toml`'s `[link]` and
 `--link-lib` already asked for.
 
+The library is the **crate's**, and it travels with it: a dependency whose
+block names `gdi32` links `gdi32` into whatever binary uses that dependency,
+without the consumer's manifest repeating it. Both build paths collect it —
+the single-source one in `pipeline::emit`, the workspace one in
+`pipeline::workspace`, over every member — because the artefact is one binary
+and the linker is asked once.
+
 ### Callbacks
 
 An Axle function value is the fat `{ code, env }` pair, which is what lets a

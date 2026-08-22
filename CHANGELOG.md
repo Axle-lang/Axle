@@ -76,6 +76,12 @@ under **Breaking**.
   function reached a C caller with nothing said. All four positions now
   behave alike, and E0748 names which of the three reasons applies.
 
+- **`extern "C" from "<lib>" { … }` names its library across a crate
+  boundary.** The library was recorded and then dropped for any build with
+  more than one crate, so a dependency's block resolved at compile time and
+  went missing at link time. A `[link]` entry in the consumer's manifest is
+  no longer needed to make up for it.
+
 ### Added
 - **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
   names, evaluated once:
