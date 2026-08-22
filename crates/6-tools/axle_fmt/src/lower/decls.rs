@@ -83,7 +83,7 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
 }
 
 /// A `[modifiers] fn name<gens>(params) : Ret [! throws]` signature
-/// followed by its body (or a `;` for a no-body `native` / `abstract`
+/// followed by its body (or a `;` for a no-body `extern "C"` / `abstract`
 /// form).
 pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
     let head = concat(vec![

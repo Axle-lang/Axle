@@ -14,7 +14,7 @@
 //! check for such callees, eliminating the per-call overhead in the
 //! common case (arithmetic helpers, accessors, pure utilities).
 //!
-//! `native` functions are classified by their **declared `throws`
+//! `extern "C"` functions are classified by their **declared `throws`
 //! clause**, not assumed-worst. An extern "C" fn's body is opaque Rust,
 //! but the `.axle` `extern "C" fn` declaration's `throws` list is the
 //! FFI contract: the `#[axle_native]` impl is written against it and
@@ -107,7 +107,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         };
         walk_hir_block(&mut scanner, &f.body);
 
-        // Seed the set if any unconditional taint applies. `native`
+        // Seed the set if any unconditional taint applies. `extern "C"`
         // fns are NOT auto-seeded: their declared `throws` clause is
         // the FFI contract (see module docs), so `!f.throws.is_empty()`
         // classifies them just like Axle fns.

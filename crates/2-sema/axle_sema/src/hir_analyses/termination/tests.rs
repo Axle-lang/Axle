@@ -328,7 +328,7 @@ fn test_classify_caller_of_bounded_loop_callee_is_not_proven() {
     assert!(!info.must_progress);
 }
 
-/// A `native` declaration has no Axle body to walk, so the fixpoint
+/// A `extern "C"` declaration has no Axle body to walk, so the fixpoint
 /// seeds it as proven: its caller keeps both attributes. Denying it
 /// instead would forfeit `willreturn` on anything that transitively
 /// reaches `Console::println` — i.e. every real program.

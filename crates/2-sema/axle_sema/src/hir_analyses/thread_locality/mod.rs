@@ -32,7 +32,7 @@
 //!    class of the spawn's resolved target(s) — a direct call, a
 //!    virtual/trait dispatch (every concrete override in `trait_dispatch_rows`),
 //!    or a `new Class(args)` allocation (its constructor).
-//! 2. **Seed `escaping`** from every `native`-bodied function's params /
+//! 2. **Seed `escaping`** from every body-less `extern "C"` function's params /
 //!    return — the FFI boundary is a thread channel this analysis cannot
 //!    see through, so it is conservatively treated the same as a spawn
 //!    target.

@@ -3,7 +3,7 @@
 //! Two flavours, both reached through [`clone_method_for_instance`]:
 //!
 //! - **Stdlib generic methods** carry the FFI-mangled symbol
-//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `native`
+//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `extern "C"`
 //!   body. We re-mangle the symbol through
 //!   `mangle_generic_method(stem, Class, mono_dims, method)` so
 //!   codegen reaches the right Rust mono shim, and the substituted

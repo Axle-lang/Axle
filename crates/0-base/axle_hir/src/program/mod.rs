@@ -705,7 +705,7 @@ pub struct HirProgram {
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** to never
     /// cross a `spawn` boundary — the handle is never captured into a
     /// `spawn` argument or a `spawn` callee's retained parameter/return,
-    /// never handed to a `native`-bodied function (the FFI thread
+    /// never handed to a body-less `extern "C"` function (the FFI thread
     /// channel), and unreachable from any class a `spawn` DOES touch
     /// through the field graph. Per-**class**, not per-allocation: two
     /// aliases of the same class resolve the same fact, so aliasing /

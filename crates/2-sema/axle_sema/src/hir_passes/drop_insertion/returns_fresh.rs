@@ -34,7 +34,7 @@ pub(super) fn compute(program: &HirProgram) -> Vec<bool> {
 
 /// `true` when `f`'s declared return is an `own T` heap object and every
 /// `return` (plus the body tail) yields a fresh allocation. A function
-/// with no return at all (e.g. a `native` declaration) is **not** fresh.
+/// with no return at all (e.g. an `extern "C"` declaration) is **not** fresh.
 fn returns_only_fresh_owned(f: &HirFunction) -> bool {
     if !matches!(f.return_type, HirType::HeapOwned(_)) {
         return false;
@@ -235,7 +235,7 @@ mod tests {
         assert!(!returns_only_fresh_owned(&f));
     }
 
-    /// A function with no return at all (a `native`-style body) is NOT
+    /// A function with no return at all (a body-less `extern "C"` declaration) is NOT
     /// fresh — there is nothing proven freshly allocated.
     #[test]
     fn test_returns_fresh_no_return_is_not_fresh() {

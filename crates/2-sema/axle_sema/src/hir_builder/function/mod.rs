@@ -65,7 +65,7 @@ pub(crate) enum LinkName {
 /// so the caller can reject the latter instead of silently mangling.
 ///
 /// Used by `convert` to thread the override into `HirFunctionBuilder`
-/// so a `extern "C" fn` carrying `@link_name("malloc")` emits a direct
+/// so an `extern "C" fn` carrying `@link_name("malloc")` emits a direct
 /// `declare ptr @malloc(i64)` instead of the standard
 /// `__axle_stdlib_*` mangling.
 pub(crate) fn extract_link_name(annotations: &[Annotation]) -> LinkName {

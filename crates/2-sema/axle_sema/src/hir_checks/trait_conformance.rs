@@ -40,7 +40,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             continue;
         };
         // A synthesised stdlib class (e.g. `FileInputStream` materialised
-        // from `stdlib_meta.bin`) exposes body-less `native` methods whose
+        // from `stdlib_meta.bin`) exposes body-less `extern "C"` methods whose
         // names are the FFI link symbols, not the dotted `Class.method`
         // form `resolve_class_method` matches on — so the lookup below
         // would spuriously report every contract method missing. Its

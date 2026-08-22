@@ -7,16 +7,28 @@ tags: ["ffi", "interop", "c", "extern", "unsafe"]
 # FFI — calling C from Axle
 
 When the stdlib doesn't already wrap what you need, Axle can call
-libc, libm, or any other C-ABI symbol directly. Four ingredients :
+libc, libm, or any other C-ABI symbol directly.
 
-- **`extern "C" fn`** — declares an external symbol (no body).
-- **`extern "C" struct` / `extern "C" class`** — declares a *layout* that came
-  from the other side, so the compiler leaves its field order alone.
-- **`@link_name("...")`** — pins the C-side name when it differs
-  from the Axle binding identifier.
+**One marker, four positions.** `extern "C"` says *this belongs to the other
+side*, and where you write it says what it governs:
+
+- **`extern "C" fn f(…) : T;`** — a symbol the linker resolves. No body.
+- **`extern "C" struct` / `extern "C" class`** — a *layout* that came from
+  the other side, so the compiler leaves its field order alone.
+- **`extern "C" (A, B) => R`** in type position — a **thin** function
+  pointer, one machine word, for a callback.
+- **`extern "C" from "lib" { … }`** — a group of imports, and the library
+  they come from.
+
+Around it:
+
+- **`@link_name("...")`** — pins the C-side name, in the one case where it
+  differs from the Axle one.
 - **`ptr<T>` / `ptr`** — raw pointer types for C interop.
-- **`unsafe { }`** — block-level marker for pointer-dereferencing
-  code.
+- **`unsafe { }`** — block-level marker for pointer-dereferencing code.
+
+The same marker **with a body** goes the other way — see
+[Exporting to C](./exporting.md).
 
 ## What "the C ABI" means
 
@@ -44,34 +56,33 @@ import them from `std::ffi::libc::*` instead of re-declaring them.
 
 ## `extern "C" fn` + `@link_name`
 
+**The symbol is the name as written.** A declaration needs nothing else:
+
+```axle
+extern "C" fn getpid() : i32;          // resolves the symbol "getpid"
+extern "C" fn sqrt(x : f64) : f64;     // resolves the symbol "sqrt"
+```
+
+- `extern "C" fn` has **no body** — only a signature, terminated by `;`.
+  The linker resolves the symbol against libc / libm / whatever you link.
+- The Axle identifier is what your code calls, and by default it is also
+  what the linker looks for.
+
+`@link_name` is for the one case where the two should **differ** — a C name
+that is not a good Axle name, or two bindings to one symbol:
+
 ```axle
 @link_name("write")
 extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
-
-@link_name("getpid")
-extern "C" fn libc_getpid() : i32;
 ```
 
-- The Axle identifier (`libc_write`) is what your code calls.
-- The annotation argument (`"write"`) is the symbol the linker
-  resolves against — libc's POSIX `write(2)` in this case.
-- `extern "C" fn` has **no body** — only a signature, terminated by
-  `;`. The runtime resolver pulls the symbol from libc / libm at
-  link time.
+Here `libc_write` is what your code calls and `write` is what the linker
+resolves — the `libc_` prefix keeps POSIX's very short name from occupying
+the identifier. Writing `@link_name("getpid")` above `fn getpid` repeats the
+name for nothing.
 
-Without `@link_name`, the C-side symbol defaults to the Axle
-identifier verbatim — useful when you're calling into your own C
-code rather than libc.
-
-```axle
-@link_name("axle_app_compute_checksum")
-extern "C" fn computeChecksum(data : ptr<i8>, len : i64) : i32;
-```
-
-The annotation lives on every `extern "C" fn` in
-[`std::ffi::libm`](../stdlib/reference/ffi_libm.md) and
-[`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) — read
-them as worked examples of the pattern.
+The annotation works the same way on an **export** — see
+[Choosing the symbol name](./exporting.md#choosing-the-symbol-name).
 
 ## `ptr<T>` and `ptr`
 

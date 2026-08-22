@@ -74,7 +74,7 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
-    /// Classify a `extern "C" fn`'s `@link_name` symbol into a faithful
+    /// Classify an `extern "C" fn`'s `@link_name` symbol into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
     /// libm path). The single source of truth for the
@@ -474,7 +474,7 @@ pub struct HirFunction {
     /// Bypass FFI symbol mangling: when set, the function's LLVM
     /// symbol is exactly this string instead of the standard
     /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
-    /// the AST→HIR builder when a `extern "C" fn` carries an
+    /// the AST→HIR builder when an `extern "C" fn` carries an
     /// `@link_name("...")` annotation — the mechanism that lets
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.

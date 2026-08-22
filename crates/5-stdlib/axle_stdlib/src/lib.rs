@@ -16,7 +16,7 @@
 // …), which trips `module_inception`.
 #![allow(clippy::module_inception)]
 
-// Mounting `native/` under a `native` module lets both the canonical
+// Mounting `native/` under an `extern "C"` module lets both the canonical
 // `axle_stdlib::native::io::…` path and the shorter `axle_stdlib::io::…`
 // re-export resolve to the same code.
 #[path = "../native/mod.rs"]

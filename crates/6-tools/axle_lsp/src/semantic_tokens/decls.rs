@@ -221,7 +221,7 @@ fn name_token_kind(f: &HirFunction) -> Option<(Tok, u32)> {
         HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => return None,
     };
     let mut mods = Mod::Declaration.bit() | kind_mods;
-    // A body present (not `native`) is a definition.
+    // A body present (not `extern "C"`) is a definition.
     if !f.is_native {
         mods |= Mod::Definition.bit();
     }
@@ -235,7 +235,7 @@ fn name_token_kind(f: &HirFunction) -> Option<(Tok, u32)> {
 /// only the `fn` keyword, so the name is recovered by re-lexing the header
 /// window — from the `fn` keyword to the body's opening brace — and taking
 /// its first identifier. Every token that precedes the name in a header is
-/// a keyword (`static` / `async` / `inline` / `native` / `abstract` / `fn`)
+/// a keyword (`static` / `async` / `inline` / `extern "C"` / `abstract` / `fn`)
 /// and the parameters / return type follow it, so the first identifier in
 /// the window is unambiguously the name.
 fn name_span(c: &TokenCollector, f: &HirFunction) -> Option<Span> {
@@ -260,7 +260,7 @@ fn name_span(c: &TokenCollector, f: &HirFunction) -> Option<Span> {
 }
 
 /// Byte look-ahead from the `fn` keyword used to find a body-less function's
-/// name (a `native` / `abstract` signature). A signature header — modifier
+/// name (an `extern "C"` / `abstract` signature). A signature header — modifier
 /// keywords, the name, parameters, the return type — fits comfortably; the
 /// search stops at the first identifier regardless.
 const HEADER_LOOKAHEAD: usize = 512;

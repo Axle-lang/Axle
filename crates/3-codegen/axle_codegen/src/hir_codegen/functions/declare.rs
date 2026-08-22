@@ -49,7 +49,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // An `extern "C"` **export** is the whole point of being external: this
     // program defines the symbol so something outside it can call it, and a
     // symbol the linker cannot see is not one. `main` is the same case by a
-    // different name, and a `native` declaration has no definition here at
+    // different name, and an `extern "C"` declaration has no definition here at
     // all.
     let linkage =
         if cg.opts.internal_linkage_default && !f.is_native && !f.c_export && !f.is_program_entry()

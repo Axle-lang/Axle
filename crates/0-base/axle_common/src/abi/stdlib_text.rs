@@ -75,7 +75,7 @@ pub const STRING_HASH_CODE: &str = "__stringHashCode";
 // ── Numeric .toString() entries ─────────────────────────────
 //
 // Routed by `try_numeric_method` for `i32 / i64 / f64 / bool`
-// receivers. Each lowers to a `extern "C" fn __<ty>ToString` declared
+// receivers. Each lowers to an `extern "C" fn __<ty>ToString` declared
 // in `axle/text/text.axle`.
 pub const I32_TO_STRING: &str = "__i32ToString";
 pub const I64_TO_STRING: &str = "__i64ToString";

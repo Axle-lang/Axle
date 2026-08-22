@@ -284,7 +284,8 @@ itself — none reachable at the current language surface, each deferred with a
 fix sketch (🟡).
 
 - **`termination` assumes a body-less leaf returns.** The callee gate seeds
-  its fixpoint with every `native` declaration and treats `Builtin` /
+  its fixpoint with every body-less `extern "C"` declaration and treats
+  `Builtin` /
   `VectorBuiltin` intrinsics as returning. Load-bearing on an external
   invariant: no shipped `axle_runtime` / `axle_stdlib` native spins forever
   without carrying `noreturn`. Denying them instead is sound but forfeits

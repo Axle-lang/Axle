@@ -55,7 +55,7 @@
 //! - `spawn obj.method(args)` where `obj`'s class is a stdlib
 //!   handle class (`AtomicI32`, `UnboundedChannel`, …) —
 //!   their methods use a distinct i32-handle ABI.
-//! - `spawn` on a `native` function — Rust ABI doesn't match the
+//! - `spawn` on an `extern "C"` function — Rust ABI doesn't match the
 //!   thunk's GEP-based unpack convention.
 //! - `spawn` on a `Lambda` / `Import` call target — closure /
 //!   import lowering is the upstream gap.

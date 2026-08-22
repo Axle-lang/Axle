@@ -54,7 +54,7 @@
 //! for it, not merely by whether it resolves:
 //!
 //!   * a **user function** is proven only when the fixpoint proves it;
-//!   * a **leaf with no Axle body** — a `native` C-ABI declaration or a
+//!   * a **leaf with no Axle body** — an `extern "C"` C-ABI declaration or a
 //!     compiler intrinsic — is assumed to return. Both are leaves the
 //!     compiler ships and controls (`axle_runtime` / `axle_stdlib`
 //!     natives, `Builtin` / `VectorBuiltin` intrinsics); none loops
@@ -115,7 +115,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         .iter_user_functions()
         .map(|f| (f.id, classify_local(program, &ctor_lookup, &dtor_lookup, f)))
         .collect();
-    // A `native` declaration has no Axle body to walk. It is a C-ABI leaf
+    // A `extern "C"` declaration has no Axle body to walk. It is a C-ABI leaf
     // the compiler ships, so it is seeded as proven rather than denied —
     // see the module `//!` on why denying it would forfeit the attribute
     // program-wide without closing a reachable hazard.
@@ -356,7 +356,7 @@ impl TerminationWalker<'_> {
                 }
             }
             // A named function or a statically-resolved method: the
-            // callee id feeds the fixpoint (a `native` one is seeded
+            // callee id feeds the fixpoint (an `extern "C"` one is seeded
             // proven by `compute`).
             HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
                 self.record_edge(self.program.resolve_call_fid(target))

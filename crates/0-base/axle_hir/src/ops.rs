@@ -99,7 +99,7 @@ pub enum CastKind {
     Downcast,
     /// `enum → integer` — unwrap the enum to its discriminant tag, then
     /// match the target integer width. Lets a pure-Axle facade hand the
-    /// raw discriminant to a `extern "C" fn` that takes the backing int.
+    /// raw discriminant to an `extern "C" fn` that takes the backing int.
     EnumToInt,
     /// `T → T | null` — widen a non-null value (or the bare `null`
     /// literal) into a nullable slot at a call boundary, where the

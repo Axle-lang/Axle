@@ -212,7 +212,7 @@ impl OwnedStringFacts {
 /// because an empty row reads as "retaining" for every parameter.
 ///
 /// The genuinely unanalysable bodies keep the empty row rather than an optimistic
-/// one, for the same reasons `param_rc_convention` skips them: a `native` callee
+/// one, for the same reasons `param_rc_convention` skips them: an `extern "C"` callee
 /// has no body to walk, and an `async` one heap-frames every argument.
 fn non_retaining_params(
     program: &HirProgram,

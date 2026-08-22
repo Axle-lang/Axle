@@ -1,4 +1,4 @@
-//! Synthesise a `native` `HirFunction` mirroring a stdlib method.
+//! Synthesise an `extern "C"` `HirFunction` mirroring a stdlib method.
 //!
 //! Stdlib methods don't have an Axle-side body — at LLVM time they
 //! emit an extern declaration that the linker pairs with the Rust

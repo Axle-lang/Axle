@@ -49,7 +49,7 @@ impl<'a> SignatureParts<'a> {
         &self.name
     }
 
-    /// Whether the member is a `native` (FFI) declaration.
+    /// Whether the member is an `extern "C"` (FFI) declaration.
     pub(super) fn native(&self) -> bool {
         self.native
     }

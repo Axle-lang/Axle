@@ -1014,7 +1014,7 @@ fn eval_enum_discriminant(expr: &axle_ast::expression::Expression) -> Option<i12
 /// Extract a `@link_name("symbol")` annotation's literal (mirrors
 /// `axle_sema::hir_builder::function::extract_link_name`, which is
 /// crate-private). Used by the pre-discovery pass so a cross-module
-/// `use` of a `extern "C" fn` resolves to the right FFI symbol.
+/// `use` of an `extern "C" fn` resolves to the right FFI symbol.
 fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
     use axle_ast::{AnnotationArg, ExpressionKind};
     for a in annotations {

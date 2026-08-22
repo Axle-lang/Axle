@@ -65,7 +65,7 @@ pub(crate) fn cast(
     // `match_int_width` point (sext / trunc to `to`), so the stamped type
     // and the produced width always agree — a narrower target truncates
     // the tag exactly like `i32 as i8`. Lets a pure-Axle facade hand the
-    // raw tag to a `extern "C" fn` taking the backing int (an enum can't cross
+    // raw tag to an `extern "C" fn` taking the backing int (an enum can't cross
     // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
