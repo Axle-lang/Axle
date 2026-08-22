@@ -43,6 +43,12 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_type(visitor, target_type);
             walk_expression(visitor, count);
         }
+        // Both measurements name a type and hold no sub-expression. The
+        // field of an `offsetof` is a name resolved against that type, not
+        // a binding, so there is nothing under it for a walk to reach.
+        ExpressionKind::SizeOf(target_type) | ExpressionKind::OffsetOf { target_type, .. } => {
+            walk_type(visitor, target_type);
+        }
         ExpressionKind::New { args, .. } => {
             for arg in args {
                 walk_expression(visitor, arg);
@@ -233,6 +239,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
             return_type,
             is_async: _,
             is_variadic: _,
+            abi: _,
         } => {
             for param in params {
                 walk_type(visitor, param);
@@ -1249,6 +1256,7 @@ mod tests {
                 return_type: Box::new(AxleType::String),
                 is_async: false,
                 is_variadic: false,
+                abi: None,
             },
         );
         assert_eq!(

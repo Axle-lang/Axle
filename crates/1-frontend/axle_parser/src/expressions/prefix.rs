@@ -115,6 +115,9 @@ impl Parser {
             }
             // Malloc
             Token::Malloc => self.parse_malloc(),
+            // Layout measurements
+            Token::SizeOf => self.parse_sizeof(),
+            Token::OffsetOf => self.parse_offsetof(),
             // New
             Token::New => self.parse_new(),
             // Match expression

@@ -11,7 +11,7 @@
  * Free with `libc_free`. @param n  size in bytes.
  */
 @link_name("malloc")
-native fn libc_malloc(n : i64) : ptr;
+extern "C" fn libc_malloc(n : i64) : ptr;
 
 /**
  * Allocate `count * size` bytes, zero-initialised. Returns the block, or
@@ -19,7 +19,7 @@ native fn libc_malloc(n : i64) : ptr;
  * @param count  number of elements to allocate.
  */
 @link_name("calloc")
-native fn libc_calloc(count : i64, size : i64) : ptr;
+extern "C" fn libc_calloc(count : i64, size : i64) : ptr;
 
 /**
  * Resize the block `p` to `n` bytes, preserving existing contents. Returns
@@ -28,7 +28,7 @@ native fn libc_calloc(count : i64, size : i64) : ptr;
  * @param n  new size in bytes.
  */
 @link_name("realloc")
-native fn libc_realloc(p : ptr, n : i64) : ptr;
+extern "C" fn libc_realloc(p : ptr, n : i64) : ptr;
 
 /**
  * Release a block previously returned by `libc_malloc` / `libc_calloc` /
@@ -36,7 +36,7 @@ native fn libc_realloc(p : ptr, n : i64) : ptr;
  * @param p  block to release; ownership returns to the allocator.
  */
 @link_name("free")
-native fn libc_free(p : ptr) : void;
+extern "C" fn libc_free(p : ptr) : void;
 
 /**
  * Copy `n` bytes from `src` to `dst`; the regions must not overlap.
@@ -45,7 +45,7 @@ native fn libc_free(p : ptr) : void;
  * @param n  byte count. @return `dst`.
  */
 @link_name("memcpy")
-native fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
+extern "C" fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
 
 /**
  * Copy `n` bytes from `src` to `dst`, overlap-safe.
@@ -54,7 +54,7 @@ native fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
  * @param n  byte count. @return `dst`.
  */
 @link_name("memmove")
-native fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
+extern "C" fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
 
 /**
  * Fill `n` bytes of `dst` with the low byte of `c`.
@@ -63,7 +63,7 @@ native fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
  * @param n  byte count. @return `dst`.
  */
 @link_name("memset")
-native fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
+extern "C" fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
 
 /**
  * Compare `n` bytes of `a` and `b` lexicographically.
@@ -72,14 +72,14 @@ native fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
  * @param n  byte count. @return `<0`, `0`, or `>0`.
  */
 @link_name("memcmp")
-native fn libc_memcmp(a : ptr, b : ptr, n : i64) : i32;
+extern "C" fn libc_memcmp(a : ptr, b : ptr, n : i64) : i32;
 
 /**
  * Length in bytes of the NUL-terminated C string at `s` (excluding the NUL).
  * @param s  pointer to a NUL-terminated C string (caller-managed).
  */
 @link_name("strlen")
-native fn libc_strlen(s : ptr) : i64;
+extern "C" fn libc_strlen(s : ptr) : i64;
 
 /**
  * Compare two NUL-terminated C strings lexicographically.
@@ -88,7 +88,7 @@ native fn libc_strlen(s : ptr) : i64;
  * @return `<0`, `0`, or `>0`.
  */
 @link_name("strcmp")
-native fn libc_strcmp(a : ptr, b : ptr) : i32;
+extern "C" fn libc_strcmp(a : ptr, b : ptr) : i32;
 
 /**
  * Compare at most `n` bytes of two NUL-terminated C strings lexicographically.
@@ -97,4 +97,4 @@ native fn libc_strcmp(a : ptr, b : ptr) : i32;
  * @param n  maximum bytes to compare. @return `<0`, `0`, or `>0`.
  */
 @link_name("strncmp")
-native fn libc_strncmp(a : ptr, b : ptr, n : i64) : i32;
+extern "C" fn libc_strncmp(a : ptr, b : ptr, n : i64) : i32;

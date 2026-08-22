@@ -5,11 +5,12 @@
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
 //! [`trait_decl`], [`enum_decl`], [`type_alias`], [`use_decl`],
-//! [`annotation`].
+//! [`annotation`], [`extern_abi`].
 
 mod annotation;
 mod class;
 mod enum_decl;
+mod extern_abi;
 mod function;
 mod struct_decl;
 mod trait_decl;
@@ -20,9 +21,10 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
-pub use annotation::{has_marker, Annotation, AnnotationArg, CHECKED};
+pub use annotation::{has_marker, Annotation, AnnotationArg, CHECKED, PACKED};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
+pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME};
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};

@@ -47,7 +47,8 @@ pub fn type_str(ty: &AxleType) -> String {
             return_type,
             is_async,
             is_variadic,
-        } => function_type(params, return_type, *is_async, *is_variadic),
+            abi,
+        } => function_type(params, return_type, *is_async, *is_variadic, *abi),
         AxleType::Simd { lane, lanes } => format!("{}x{}", type_str(lane), lanes),
         // A slot the parser left to inference carries no surface text.
         AxleType::Inferred | AxleType::Error => String::new(),
@@ -70,13 +71,29 @@ fn list(types: &[AxleType]) -> String {
 
 /// Render a function type: `fn(A, B): R`, with an `async` prefix and a
 /// trailing `...` when variadic.
-fn function_type(params: &[AxleType], ret: &AxleType, is_async: bool, is_variadic: bool) -> String {
+fn function_type(
+    params: &[AxleType],
+    ret: &AxleType,
+    is_async: bool,
+    is_variadic: bool,
+    abi: Option<axle_ast::ExternAbi>,
+) -> String {
     let mut parts: Vec<String> = params.iter().map(type_str).collect();
     if is_variadic {
         parts.push("...".to_string());
     }
+    let marker = match abi {
+        Some(a) => format!("extern \"{}\" ", a.spelling()),
+        None => String::new(),
+    };
     let prefix = if is_async { "async " } else { "" };
-    format!("{}fn({}): {}", prefix, parts.join(", "), type_str(ret))
+    format!(
+        "{}{}fn({}): {}",
+        marker,
+        prefix,
+        parts.join(", "),
+        type_str(ret)
+    )
 }
 
 #[cfg(test)]

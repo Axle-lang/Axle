@@ -7,7 +7,7 @@
 //!   and emit valid bitcode.
 //! - Every `native/*.rs` file must parse as Rust (`syn`), and the
 //!   set of `#[axle_native]` functions it exports must match the
-//!   `native fn` declarations in its matching `.axle` sibling.
+//!   `extern "C" fn` declarations in its matching `.axle` sibling.
 //!
 //! Contract: if `cargo build -p axle_stdlib` succeeds, the stdlib
 //! is functional by construction. Any divergence (Axle parse error,
@@ -183,7 +183,7 @@ fn run_pipeline() -> Result<(), BuildError> {
             Ok((hir, throws)) => compiled.push((m.module_path.clone(), hir, throws)),
         }
         if let Some(native) = &m.native_file {
-            // A module's `native fn`s may be satisfied by symbols in
+            // A module's `extern "C" fn`s may be satisfied by symbols in
             // its direct `.rs` pair OR by any sibling `.rs` in the
             // same group dir — e.g. generic instantiations for
             // `axle/collections/collections.axle` live in
@@ -531,7 +531,7 @@ fn walk_axle_dir(
         // An umbrella module (`axle/net/net.axle`) often has no stem-named
         // pair — its shims live in dir-siblings (`native/net/{http,socket}.rs`).
         // Anchor the scan at the group's `mod.rs` so `native_files_for` still
-        // sweeps the whole group dir, keeping the umbrella module's `native fn`s
+        // sweeps the whole group dir, keeping the umbrella module's `extern "C" fn`s
         // (e.g. `Socket`, `HttpClient`) name- and arity-coherence-checked.
         let native_file = if stem_pair.exists() {
             stem_pair
@@ -954,7 +954,7 @@ fn function_export(
                 _ => None,
             })
             .collect(),
-        is_native: f.is_native,
+        is_native: matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))),
         is_static: f.is_static,
         ffi_symbol: None,
         link_name,
@@ -1014,7 +1014,7 @@ fn eval_enum_discriminant(expr: &axle_ast::expression::Expression) -> Option<i12
 /// Extract a `@link_name("symbol")` annotation's literal (mirrors
 /// `axle_sema::hir_builder::function::extract_link_name`, which is
 /// crate-private). Used by the pre-discovery pass so a cross-module
-/// `use` of a `native fn` resolves to the right FFI symbol.
+/// `use` of a `extern "C" fn` resolves to the right FFI symbol.
 fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
     use axle_ast::{AnnotationArg, ExpressionKind};
     for a in annotations {
@@ -1099,7 +1099,7 @@ fn runtime_metadata() -> Option<&'static axle_hir::stdlib_metadata::StdlibMetada
 }
 
 /// All `.rs` files whose `#[axle_native]` symbols may satisfy
-/// `native fn`s in the same module group. Always includes `path`
+/// `extern "C" fn`s in the same module group. Always includes `path`
 /// itself; for files inside a group dir (`native/<group>/foo.rs`),
 /// also returns every other `.rs` in that dir.
 fn native_files_for(path: &Path) -> Vec<PathBuf> {

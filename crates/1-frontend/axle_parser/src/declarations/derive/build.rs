@@ -172,7 +172,7 @@ impl Parser {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
-            is_native: false,
+            extern_link: None,
             is_inline: false,
             is_static: false,
             generic_params: vec![],

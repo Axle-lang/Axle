@@ -436,7 +436,7 @@ fn jsonI64ToString(v : i64) : string {
  *
  * @param v   floating-point value to render as a JSON number
  */
-native fn jsonF64ToString(v : f64) : string;
+extern "C" fn jsonF64ToString(v : f64) : string;
 
 /**
  * The JSON literal `true` or `false`.

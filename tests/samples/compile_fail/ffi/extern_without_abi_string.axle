@@ -1,0 +1,11 @@
+// EXPECT_ERROR: PARSE
+// The ABI string is part of the `extern` marker, not an optional
+// decoration. A bare `extern` would have to default to one convention,
+// and the boundary is exactly where a silently-defaulted guess cannot be
+// recovered from: the caller pushes arguments one way and the callee
+// reads them another, with no diagnostic anywhere.
+extern fn abs(v : i32) : i32;
+
+fn main() : i32 {
+    return 0;
+}

@@ -53,7 +53,9 @@ impl std::fmt::Display for Token {
             Token::Inline => "inline",
             Token::Mut => "mut",
             Token::Own => "own",
-            Token::Native => "native",
+            Token::Extern => "extern",
+            Token::SizeOf => "sizeof",
+            Token::OffsetOf => "offsetof",
             Token::Dyn => "dyn",
             Token::Pub => "pub",
             // OOP
@@ -207,7 +209,9 @@ mod tests {
         (Token::Inline, "`inline`"),
         (Token::Mut, "`mut`"),
         (Token::Own, "`own`"),
-        (Token::Native, "`native`"),
+        (Token::Extern, "`extern`"),
+        (Token::SizeOf, "`sizeof`"),
+        (Token::OffsetOf, "`offsetof`"),
         (Token::Dyn, "`dyn`"),
         (Token::Pub, "`pub`"),
         // OOP
@@ -337,7 +341,7 @@ mod tests {
         // StringLiteral, CharLiteral, DocComment) covered by the dedicated
         // tests below. A drift here (variant added/removed without
         // updating this table) means the count silently goes stale.
-        assert_eq!(UNIT_TOKENS.len(), 125);
+        assert_eq!(UNIT_TOKENS.len(), 127);
     }
 
     #[test]

@@ -28,12 +28,12 @@ use std::lang::ParseException;
  * form, e.g. `"f81d4fae-7dec-41d0-a765-00a0c91e6bf6"`. Not for security
  * tokens — see the module header.
  */
-native fn uuidV4() : string; // canonical 36-char form
+extern "C" fn uuidV4() : string; // canonical 36-char form
 
 /**
  * A fresh random v4 UUID as 32 hex digits with no dashes.
  */
-native fn uuidV4Hex() : string; // 32-char form, no dashes
+extern "C" fn uuidV4Hex() : string; // 32-char form, no dashes
 
 // ─── Validation / normalization ───────────────────────────────
 

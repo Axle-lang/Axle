@@ -50,7 +50,7 @@ isn't running.
   running / stopped). Click to open the log or restart the server.
 - **Snippets** for `fn main`, `class`, `try / catch`, `defer`,
   `spawn`/`await`, `synchronized`, `@vectorize` / `@unroll`,
-  `native fn`, generic class/fn, struct literal, lambda, multi-arm
+  `extern "C" fn`, generic class/fn, struct literal, lambda, multi-arm
   match, doc comments, and more.
 
 ## Requirements

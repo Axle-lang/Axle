@@ -1,6 +1,7 @@
 //! Struct declarations and their fields.
 
 use super::annotation::Annotation;
+use super::extern_abi::ExternAbi;
 use super::function::FunctionDecl;
 use super::variable::Mutability;
 use super::{GenericParam, Visibility};
@@ -14,11 +15,17 @@ pub struct StructDecl {
     pub methods: Vec<FunctionDecl>,
     pub generic_params: Vec<GenericParam>,
     pub implements: Vec<String>,
-    /// `native struct Name { … }` — the layout is the C one, so nothing may
-    /// reorder its fields or fold a child into it. What `native fn` is to a
-    /// call, this is to a layout: a declaration that the shape belongs to the
-    /// other side of the boundary and is not the compiler's to improve.
-    pub is_native: bool,
+    /// `extern "C" struct Name { … }` — the layout is that ABI's, so nothing
+    /// may reorder its fields or fold a child into it. What the marker is to a
+    /// call, it is here to a layout: a declaration that the shape belongs to
+    /// the other side of the boundary and is not the compiler's to improve.
+    pub extern_abi: Option<ExternAbi>,
+    /// Annotations written above this declaration.
+    ///
+    /// Also present on the enclosing [`crate::Declaration`]; kept here so a
+    /// consumer holding only the `StructDecl` — sema's type lowering — reads
+    /// them the same way it reads a class's.
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Debug, Clone)]

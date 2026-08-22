@@ -183,6 +183,35 @@ impl Parser {
                     Ok(AxleType::Pointer(None))
                 }
             }
+            // `extern "C" (T1, T2) => R` — a thin C function pointer. The
+            // marker is the same one a declaration carries, in front of the
+            // type form the language already has: one word, and the position
+            // says what it governs. Anything else after the marker in type
+            // position is a mistake worth naming rather than a tuple.
+            Token::Extern => {
+                let abi = self.parse_extern_marker()?;
+                let ty = self.parse_base_type()?;
+                let AxleType::Function {
+                    params,
+                    return_type,
+                    is_async,
+                    is_variadic,
+                    ..
+                } = ty
+                else {
+                    return Err(self.error_hint(
+                        crate::messages::ERR_EXTERN_TYPE_NOT_A_FUNCTION,
+                        crate::messages::HINT_EXTERN_TYPE_NOT_A_FUNCTION,
+                    ));
+                };
+                Ok(AxleType::Function {
+                    params,
+                    return_type,
+                    is_async,
+                    is_variadic,
+                    abi,
+                })
+            }
             Token::LParen => {
                 // A parenthesised type list is either a tuple `(i32, f64)`
                 // or the parameter list of a function type when a `=>`
@@ -203,6 +232,7 @@ impl Parser {
                         return_type: Box::new(return_type),
                         is_async: false,
                         is_variadic: false,
+                        abi: None,
                     });
                 }
                 Ok(AxleType::Tuple(types))

@@ -14,7 +14,7 @@ fn test_decl_function_simple() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-        is_native: false,
+        extern_link: None,
         annotations: Vec::new(),
         is_inline: false,
         is_static: false,
@@ -54,7 +54,7 @@ fn test_decl_function_with_params() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-        is_native: false,
+        extern_link: None,
         annotations: Vec::new(),
         is_inline: false,
         is_static: false,
@@ -100,7 +100,8 @@ fn test_decl_struct_simple() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
-        is_native: false,
+        extern_abi: None,
+        annotations: vec![],
     };
     let decl = Declaration::new(
         DeclarationKind::Struct(struct_decl),
@@ -142,7 +143,8 @@ fn test_decl_struct_with_fields() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
-        is_native: false,
+        extern_abi: None,
+        annotations: vec![],
     };
     let decl = Declaration::new(
         DeclarationKind::Struct(struct_decl),
@@ -162,7 +164,7 @@ fn test_decl_class_simple() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
-        is_native: false,
+        extern_abi: None,
         annotations: Vec::new(),
     };
     let decl = Declaration::new(
@@ -187,7 +189,7 @@ fn test_decl_class_with_base() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
-        is_native: false,
+        extern_abi: None,
         annotations: Vec::new(),
     };
     let decl = Declaration::new(

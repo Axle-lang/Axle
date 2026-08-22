@@ -168,6 +168,11 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             K::EnumCtor { enum_ty, .. } => self.note_tid(*enum_ty),
             K::ScopedPath { namespace, .. } => self.note_tid(*namespace),
             K::Cast(c) => self.note_type(&c.to),
+            // A measurement names the type it measures, and that name is a
+            // reference like any other: a generic body measuring `T` must
+            // carry `T` into the instantiation set, or the clone would be
+            // asked for a size nobody registered.
+            K::LayoutQuery(q) => self.note_type(&q.ty),
             K::TypeCheck(t) => self.note_tid(t.against),
             K::StringLiteral(sid) => self.note_string(*sid),
             K::MatchType(mt) => {

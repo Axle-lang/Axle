@@ -19,10 +19,10 @@ enum BodyItem {
 
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
-        // `native class Name { … }` — the modifier is consumed here rather
+        // `extern "C" class Name { … }` — the marker is consumed here rather
         // than at the dispatch so the two spellings share one parser and one
         // recovery path.
-        let is_native = self.match_token(&Token::Native);
+        let extern_abi = self.parse_extern_marker()?;
         self.expect(Token::Class)?;
         let name = self.expect_identifier()?;
 
@@ -43,7 +43,7 @@ impl Parser {
             generic_params,
             when_blocks,
             is_exception: false,
-            is_native,
+            extern_abi,
             annotations: Vec::new(),
         }))
     }

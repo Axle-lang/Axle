@@ -1,0 +1,7 @@
+// Must be REJECTED: the façade re-declares the boundary crossing its own
+// module already owns, so one FFI symbol grows two Axle-side contracts.
+extern "C" fn nowMillis() : i64;
+
+class Clock {
+    extern "C" fn nowMillis() : i64;
+}

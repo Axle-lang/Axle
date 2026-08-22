@@ -152,7 +152,7 @@
                 {
                     "comment": "Reserved modifiers — mirrors the lexer KEYWORDS SSOT (crates/1-frontend/axle_lexer/src/keywords.rs). Inheritance / trait conformance is expressed with `:` (supertype list), not `extends` / `implements`, and there is no `abstract` keyword — those are not reserved words and must not be coloured here.",
                     "name": "storage.modifier.axle",
-                    "match": "\\b(pub|static|inline|readonly|volatile|async|native|new|shared|own|mut|dyn|const|let)\\b"
+                    "match": "\\b(pub|static|inline|readonly|volatile|async|extern|new|shared|own|mut|dyn|const|let)\\b"
                 },
                 {
                     "name": "constant.language.axle",
@@ -198,8 +198,8 @@
                     }
                 },
                 {
-                    "comment": "Native function declaration: `native fn name(...)`.",
-                    "match": "\\b(native)\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+                    "comment": "Foreign function declaration: `extern \"C\" fn name(...)`.",
+                    "match": "\\b(extern)\\s+\"[^\"]*\"\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
                     "captures": {
                         "1": { "name": "storage.modifier.axle" },
                         "2": { "name": "storage.type.function.axle" },

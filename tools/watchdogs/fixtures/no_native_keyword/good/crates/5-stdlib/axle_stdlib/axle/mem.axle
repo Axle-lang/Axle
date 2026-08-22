@@ -1,0 +1,12 @@
+// Must be ACCEPTED: the one spelling, plus prose that merely contains the
+// word — the Rust shims still live in `native/`, and naming that directory
+// is not a declaration.
+//
+// The `native/` sibling of this module holds the Rust side; a native
+// implementation detail is free to be called native in a sentence.
+extern "C" fn libc_malloc(n : i64) : ptr;
+
+extern "C" struct Rect {
+    pub x : i32;
+    pub y : i32;
+}

@@ -29,9 +29,9 @@ impl<'a> Walker<'a> {
                     self.open_decl();
                     self.skip_annotation();
                 }
-                Token::Native => {
+                Token::Extern => {
                     self.open_decl();
-                    self.idx += 1;
+                    self.skip_extern_marker();
                     if let Some(fun) = self.parse_fn_decl(true) {
                         module.free_functions.push(fun);
                     }
@@ -150,6 +150,17 @@ impl<'a> Walker<'a> {
     /// Skip an `@Name` / `@Name(args, …)` annotation, leaving
     /// `pending_doc` untouched so it flows to the declaration the
     /// annotation decorates.
+    /// Step over an `extern "<abi>"` marker: the keyword and the ABI
+    /// string that is part of it. The string is skipped by shape rather
+    /// than validated — this walker extracts documentation, and the
+    /// parser is what refuses an ABI nobody implements.
+    fn skip_extern_marker(&mut self) {
+        self.idx += 1; // consume `extern`
+        if matches!(self.peek_token(), Some(Token::StringLiteral(_))) {
+            self.idx += 1;
+        }
+    }
+
     fn skip_annotation(&mut self) {
         self.idx += 1; // consume `@`
         if matches!(self.peek_token(), Some(Token::Identifier(_))) {
@@ -180,7 +191,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Caller has already consumed (or is sitting on) the `fn` /
-    /// `native fn` token. Reads the signature up to `:` returntype
+    /// `extern "C" fn` token. Reads the signature up to `:` returntype
     /// then to the `{ body }` or terminating `;`.
     pub(super) fn parse_fn_decl(&mut self, native: bool) -> Option<Function> {
         // Skip the `fn` keyword.
@@ -291,9 +302,9 @@ impl<'a> Walker<'a> {
                     self.seed_block_doc(self.cur_start());
                     self.skip_annotation();
                 }
-                Token::Native => {
+                Token::Extern => {
                     self.seed_block_doc(self.cur_start());
-                    self.idx += 1;
+                    self.skip_extern_marker();
                     if let Some(fun) = self.parse_fn_decl(true) {
                         class.methods.push(fun);
                     }

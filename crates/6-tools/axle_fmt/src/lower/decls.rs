@@ -94,7 +94,9 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(format!(" : {}", type_str(&f.return_type))),
         throws_doc(&f.throws),
     ]);
-    if f.is_native {
+    // Only an import has no body to render — an export has one, and it is
+    // an ordinary function body.
+    if matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))) {
         return concat(vec![head, text(";")]);
     }
     let body = lower_block(cx, &f.body);
@@ -106,8 +108,8 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
 }
 
 /// The space-terminated modifier prefix of a function, in the order the
-/// parser accepts (`static`/`abstract` then `async` then `inline`/
-/// `native`).
+/// parser accepts (`static`/`abstract` then `async` then `inline` then
+/// the `extern "<abi>"` marker).
 fn fn_modifiers(f: &FunctionDecl) -> String {
     let mut out = String::new();
     if f.is_static {
@@ -119,8 +121,8 @@ fn fn_modifiers(f: &FunctionDecl) -> String {
     if f.is_inline {
         out.push_str("inline ");
     }
-    if f.is_native {
-        out.push_str("native ");
+    if let Some(link) = f.extern_link {
+        out.push_str(&format!("extern \"{}\" ", link.abi().spelling()));
     }
     out
 }

@@ -36,7 +36,7 @@ use std::lang::IndexOutOfBoundsException;
  * @param buf    raw source buffer to copy from
  * @param len    number of bytes to copy out of `buf`
  */
-native fn stringFromBytes(buf : ptr, len : i64) : string;
+extern "C" fn stringFromBytes(buf : ptr, len : i64) : string;
 
 // ─── Safe bridges over the raw byte FFI ─────────────────────
 //
@@ -117,7 +117,7 @@ fn __stringByteAt(s : string, i : i64) : i32 {
  * @param a    left operand, placed first in the result
  * @param b    right operand, appended after `a`
  */
-native fn __string_concat(a : string, b : string) : string;
+extern "C" fn __string_concat(a : string, b : string) : string;
 
 /**
  * `s` repeated `n` times ("" when `n <= 0`). Builds the result in a
@@ -126,7 +126,7 @@ native fn __string_concat(a : string, b : string) : string;
  * @param s    string to repeat
  * @param n    number of repetitions
  */
-native fn __stringRepeat(s : string, n : i32) : string;
+extern "C" fn __stringRepeat(s : string, n : i32) : string;
 
 /**
  * Backs the `.concat(other)` method — distinct from the `+` operator, which
@@ -158,42 +158,42 @@ fn __stringConcat(a : string, b : string) : string {
  *
  * @param s    string to test for blankness
  */
-native fn __stringIsBlank(s : string) : bool; // Unicode whitespace
+extern "C" fn __stringIsBlank(s : string) : bool; // Unicode whitespace
 
 /**
  * Drop leading and trailing Unicode whitespace, returning an owned `string`.
  *
  * @param s    string to trim on both ends
  */
-native fn __stringTrim(s : string) : string; // Unicode whitespace
+extern "C" fn __stringTrim(s : string) : string; // Unicode whitespace
 
 /**
  * Drop leading Unicode whitespace, returning an owned `string`.
  *
  * @param s    string to trim on the leading end
  */
-native fn __stringTrimStart(s : string) : string;
+extern "C" fn __stringTrimStart(s : string) : string;
 
 /**
  * Drop trailing Unicode whitespace, returning an owned `string`.
  *
  * @param s    string to trim on the trailing end
  */
-native fn __stringTrimEnd(s : string) : string;
+extern "C" fn __stringTrimEnd(s : string) : string;
 
 /**
  * Full Unicode lowercase folding (locale-independent), as an owned `string`.
  *
  * @param s    string to lowercase
  */
-native fn __stringToLowerCase(s : string) : string; // Unicode case fold
+extern "C" fn __stringToLowerCase(s : string) : string; // Unicode case fold
 
 /**
  * Full Unicode uppercase folding (locale-independent), as an owned `string`.
  *
  * @param s    string to uppercase
  */
-native fn __stringToUpperCase(s : string) : string;
+extern "C" fn __stringToUpperCase(s : string) : string;
 
 // ─── Parsing / float formatting (native) ────────────────────
 
@@ -203,7 +203,7 @@ native fn __stringToUpperCase(s : string) : string;
  * @param s    decimal text to parse
  * @throws ParseException when the text is empty or not a valid 32-bit integer.
  */
-native fn parseI32(s : string) : i32 ! ParseException; // trims Unicode whitespace
+extern "C" fn parseI32(s : string) : i32 ! ParseException; // trims Unicode whitespace
 
 /**
  * Parse a base-10 `i64`, trimming surrounding Unicode whitespace first.
@@ -211,7 +211,7 @@ native fn parseI32(s : string) : i32 ! ParseException; // trims Unicode whitespa
  * @param s    decimal text to parse
  * @throws ParseException when the text is empty or not a valid 64-bit integer.
  */
-native fn parseI64(s : string) : i64 ! ParseException;
+extern "C" fn parseI64(s : string) : i64 ! ParseException;
 
 /**
  * Parse an IEEE-754 `f64`, trimming surrounding Unicode whitespace first.
@@ -219,7 +219,7 @@ native fn parseI64(s : string) : i64 ! ParseException;
  * @param s    floating-point text to parse
  * @throws ParseException when the text is not a valid float literal.
  */
-native fn parseF64(s : string) : f64 ! ParseException; // IEEE-754
+extern "C" fn parseF64(s : string) : f64 ! ParseException; // IEEE-754
 
 /**
  * Parse `"true"` / `"false"` (after trimming Unicode whitespace).
@@ -227,14 +227,14 @@ native fn parseF64(s : string) : f64 ! ParseException; // IEEE-754
  * @param s    bool text to parse
  * @throws ParseException for any other text.
  */
-native fn parseBool(s : string) : bool ! ParseException;
+extern "C" fn parseBool(s : string) : bool ! ParseException;
 
 /**
  * IEEE-754 shortest round-trip text of `v` (the value `parseF64` inverts).
  *
  * @param v    `f64` to render
  */
-native fn __f64ToString(v : f64) : string; // IEEE-754 round-trip
+extern "C" fn __f64ToString(v : f64) : string; // IEEE-754 round-trip
 
 // ─── Character-index helpers (pure Axle) ────────────────────
 
@@ -396,7 +396,7 @@ fn __byteIndexOf(s : string, sourceLen : i64, sub : string, subLen : i64, from :
  *
  * @param v    signed integer to render in base 10
  */
-native fn __txtFormatDecimal(v : i64) : string;
+extern "C" fn __txtFormatDecimal(v : i64) : string;
 
 // ─── Length / classification (pure Axle) ────────────────────
 

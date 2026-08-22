@@ -5,7 +5,7 @@
 //! expands to `#[no_mangle] pub extern "C" fn …` so the symbol
 //! ends up in the static archive with the name the function was
 //! declared under. Type-level coherence between the function's
-//! signature and the matching `native fn` in an `.axle` file is
+//! signature and the matching `extern "C" fn` in an `.axle` file is
 //! `axle_stdlib/build.rs`'s job — the macro itself stays dumb so
 //! it fails loud at cargo-check time when misused without
 //! duplicating the validator.

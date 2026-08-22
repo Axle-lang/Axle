@@ -296,7 +296,7 @@ mod tests {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
-            is_native: false,
+            extern_link: None,
             is_inline: false,
             is_static: false,
             generic_params: vec![],
@@ -517,7 +517,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
-            is_native: false,
+            extern_abi: None,
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
@@ -563,7 +563,7 @@ mod tests {
                 span: Span::new(0, 1),
             }],
             is_exception: false,
-            is_native: false,
+            extern_abi: None,
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
@@ -619,7 +619,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
-            is_native: false,
+            extern_abi: None,
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
@@ -646,7 +646,7 @@ mod tests {
             generic_params: vec![],
             when_blocks: vec![],
             is_exception: false,
-            is_native: false,
+            extern_abi: None,
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
@@ -687,7 +687,8 @@ mod tests {
             methods: vec![empty_function("norm")],
             generic_params: vec![],
             implements: vec![],
-            is_native: false,
+            extern_abi: None,
+            annotations: vec![],
         };
         let mut v = DeclRecorder::default();
         walk_struct(&mut v, &strct);

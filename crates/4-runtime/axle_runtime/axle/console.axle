@@ -44,7 +44,7 @@
  * @return non-negative on success, `EOF` on error.
  */
 @link_name("puts")
-native fn libc_puts(s : string) : i32;
+extern "C" fn libc_puts(s : string) : i32;
 
 /**
  * Write the `string` `s` (without its terminating NUL) to `stream`.
@@ -53,7 +53,7 @@ native fn libc_puts(s : string) : i32;
  * @return non-negative on success, `EOF` on error.
  */
 @link_name("fputs")
-native fn libc_fputs(s : string, stream : ptr) : i32;
+extern "C" fn libc_fputs(s : string, stream : ptr) : i32;
 
 /**
  * Flush buffered writes of `stream` to the OS.
@@ -61,17 +61,17 @@ native fn libc_fputs(s : string, stream : ptr) : i32;
  * @return `0` on success, `EOF` on error.
  */
 @link_name("fflush")
-native fn libc_fflush(stream : ptr) : i32;
+extern "C" fn libc_fflush(stream : ptr) : i32;
 
 // ─── Portable FILE* accessors (defined in axle_runtime::ffi) ──
 
 /** The process-wide stdout `FILE*` (portable POSIX / MSVC shim). */
 @link_name("axle_libc_stdout")
-native fn axle_libc_stdout() : ptr;
+extern "C" fn axle_libc_stdout() : ptr;
 
 /** The process-wide stderr `FILE*` (portable POSIX / MSVC shim). */
 @link_name("axle_libc_stderr")
-native fn axle_libc_stderr() : ptr;
+extern "C" fn axle_libc_stderr() : ptr;
 
 class Console {
     // ─── stdout ───────────────────────────────────────────────

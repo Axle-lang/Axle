@@ -1,0 +1,11 @@
+// EXPECT_ERROR: PARSE
+// `native` is an ordinary identifier, so this shape reaches the
+// declaration parsers as a name where a declaration was expected. Without
+// the targeted refusal the reader is told a statement cannot sit at the
+// top level — true about the token, silent about the cause, and pointing
+// at the wrong thing to change.
+native fn abs(v : i32) : i32;
+
+fn main() : i32 {
+    return 0;
+}

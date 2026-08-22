@@ -18,6 +18,7 @@
 
 pub(crate) mod annotations;
 pub(crate) mod derive;
+pub(crate) mod extern_marker;
 pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
@@ -51,25 +52,32 @@ impl Parser {
         let visibility = self.parse_item_visibility();
         let is_async = self.match_token(&Token::Async);
 
+        // The retired spelling reaches here as an identifier, which every
+        // arm below would misread as the start of something else.
+        if let Some(e) = self.retired_native_spelling() {
+            return Err(e);
+        }
+
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async)?,
-            // `native` qualifies three things, and the token after it says
-            // which: a *call* that crosses to the other side (`native fn`, used
-            // by stdlib modules like `std/system` to declare FFI-backed free
-            // functions), or a *layout* that came from there (`native struct` /
-            // `native class`, whose fields keep C order and offsets). Each
-            // parser consumes the keyword itself, so the dispatch only routes.
-            Token::Native => match self.peek_ahead(1) {
-                Token::Struct => {
-                    self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
-                    self.parse_struct_decl()?
-                }
-                Token::Class => {
-                    self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
-                    self.parse_class_decl()?
-                }
-                _ => self.parse_fn_function_decl(is_async)?,
-            },
+            // `extern "<abi>"` qualifies three things, and the keyword after
+            // the ABI string says which: a *call* that crosses to the other
+            // side (`extern "C" fn`, used by stdlib modules like `std/system`
+            // to declare FFI-backed free functions), or a *layout* that came
+            // from there (`extern "C" struct` / `extern "C" class`, whose
+            // fields keep C order and offsets). Each parser consumes the
+            // marker itself, so the dispatch only routes — including the
+            // malformed marker, which reaches the function parser and earns
+            // its diagnostic there rather than a second copy here.
+            Token::Extern if self.extern_marker_precedes(&Token::Struct) => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
+                self.parse_struct_decl()?
+            }
+            Token::Extern if self.extern_marker_precedes(&Token::Class) => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
+                self.parse_class_decl()?
+            }
+            Token::Extern => self.parse_fn_function_decl(is_async)?,
             // `inline fn …` — the `inline` keyword routes to the fn
             // parser, which consumes the hint before `fn`.
             Token::Inline => self.parse_fn_function_decl(is_async)?,
@@ -145,6 +153,7 @@ impl Parser {
         match &mut kind {
             DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
             DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),
+            DeclarationKind::Struct(s) => s.annotations.clone_from(&annotations),
             DeclarationKind::Trait(t) => t.annotations.clone_from(&annotations),
             _ => {}
         }

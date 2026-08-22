@@ -222,9 +222,9 @@ mod tests {
 
     #[test]
     fn test_markdown_for_crosses_annotation() {
-        let src = "/** Native alloc. */\n@link_name(\"x\")\nnative fn make() : i32;";
+        let src = "/** Native alloc. */\n@link_name(\"x\")\nextern \"C\" fn make() : i32;";
         let docs = DocComments::scan(src);
-        let decl_start = src.find("native fn").unwrap() as u32;
+        let decl_start = src.find("extern").unwrap() as u32;
         let md = docs.markdown_for(src, decl_start).expect("doc bound");
         assert!(md.contains("Native alloc."));
     }

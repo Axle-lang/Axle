@@ -30,9 +30,9 @@ enum LogLevel : i32 {
 // ─── Level control ─────────────────────────────────────────────
 
 /** Native: set the raw threshold; an enum can't cross FFI as a value. */
-native fn __setLevelRaw(level : i32) : void;
+extern "C" fn __setLevelRaw(level : i32) : void;
 /** Native: read the raw threshold. */
-native fn __getLevelRaw() : i32;
+extern "C" fn __getLevelRaw() : i32;
 
 /**
  * Set the process-wide minimum level; calls below it are dropped before
@@ -62,36 +62,36 @@ fn getLevel() : LogLevel {
  * Log `message` at `TRACE` (`0`) — finest detail; dropped unless level `<= 0`.
  * @param message  text to emit; not formatted at all when the level gates it out.
  */
-native fn trace(message : string) : void;
+extern "C" fn trace(message : string) : void;
 
 /**
  * Log `message` at `DEBUG` (`10`); dropped unless level `<= 10`.
  * @param message  diagnostic text; skipped unformatted below the threshold.
  */
-native fn debug(message : string) : void;
+extern "C" fn debug(message : string) : void;
 
 /**
  * Log `message` at `INFO` (`20`) — the default threshold.
  * @param message  informational text written to stderr with the level prefix.
  */
-native fn info(message : string) : void;
+extern "C" fn info(message : string) : void;
 
 /**
  * Log `message` at `WARN` (`30`).
  * @param message  warning text written to stderr with the level prefix.
  */
-native fn warn(message : string) : void;
+extern "C" fn warn(message : string) : void;
 
 /**
  * Log `message` at `ERROR` (`40`) — the highest level, always emitted.
  * @param message  error text written to stderr with the level prefix.
  */
-native fn error(message : string) : void;
+extern "C" fn error(message : string) : void;
 
 // ─── Enablement guard ──────────────────────────────────────────
 
 /** Native: test the raw level against the threshold. */
-native fn __isEnabledRaw(level : i32) : bool;
+extern "C" fn __isEnabledRaw(level : i32) : bool;
 
 /**
  * Returns true iff a call at `level` would emit. Wrap expensive

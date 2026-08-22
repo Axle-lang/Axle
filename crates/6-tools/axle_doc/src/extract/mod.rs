@@ -272,7 +272,7 @@ mod tests {
         let src = "/** Header. */\n\n\
                    /** Allocates a thing. */\n\
                    @link_name(\"__x\")\n\
-                   native fn make() : i32;";
+                   extern \"C\" fn make() : i32;";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.free_functions.len(), 1);
         assert!(
@@ -386,7 +386,7 @@ mod tests {
         // the parameter list must not be mistaken for the function's own
         // `<T>` closing, and the semicolon terminator must still end the
         // scan at depth 0.
-        let src = "native fn make<T>(x : Ptr<T>, y : i32) : T;";
+        let src = "extern \"C\" fn make<T>(x : Ptr<T>, y : i32) : T;";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.free_functions.len(), 1);
         let f = &module.free_functions[0];

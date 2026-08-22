@@ -80,7 +80,7 @@ impl Parser {
         Ok(())
     }
 
-    /// Try to parse a method-shaped member (`fn`, `native fn`, or
+    /// Try to parse a method-shaped member (`fn`, `extern "C" fn`, or
     /// `async fn`). Returns `None` when the next tokens look like a
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
@@ -90,7 +90,13 @@ impl Parser {
         // flag through every entry point.
         let is_static = self.match_token(&Token::Static);
 
-        if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
+        // Inside a type body the retired spelling would be read as a field
+        // named `native`, and the reader told the field is malformed.
+        if let Some(e) = self.retired_native_spelling() {
+            return Err(e);
+        }
+
+        if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
             return Ok(Some(self.parse_fn_function_decl_with_modifiers(
                 FnModifiers {
                     is_static,
@@ -99,7 +105,7 @@ impl Parser {
             )?));
         }
         let is_async = self.match_token(&Token::Async);
-        if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
+        if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
             return Ok(Some(self.parse_fn_function_decl_with_modifiers(
                 FnModifiers {
                     is_async,

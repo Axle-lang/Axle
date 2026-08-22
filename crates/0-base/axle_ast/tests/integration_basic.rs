@@ -10,7 +10,7 @@ fn test_create_simple_program() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-        is_native: false,
+        extern_link: None,
         annotations: Vec::new(),
         is_inline: false,
         is_static: false,
@@ -85,7 +85,7 @@ fn test_create_function_with_parameters() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-        is_native: false,
+        extern_link: None,
         annotations: Vec::new(),
         is_inline: false,
         is_static: false,
@@ -119,7 +119,7 @@ fn test_create_class_with_members() {
         generic_params: vec![],
         when_blocks: vec![],
         is_exception: false,
-        is_native: false,
+        extern_abi: None,
         annotations: Vec::new(),
     };
 
@@ -161,7 +161,8 @@ fn test_create_struct() {
         methods: vec![],
         generic_params: vec![],
         implements: vec![],
-        is_native: false,
+        extern_abi: None,
+        annotations: vec![],
     };
 
     assert_eq!(strct.fields.len(), 2);

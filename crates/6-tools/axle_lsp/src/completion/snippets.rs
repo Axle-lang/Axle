@@ -143,9 +143,14 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "Pin the unroll factor.",
     ),
     (
-        "native",
-        "@link_name(\"${1:c_symbol}\")\nnative fn ${2:axle_name}(${3:args}) : ${4:void};$0",
-        "Declare a C-ABI external function.",
+        "extern",
+        "extern \"C\" fn ${1:symbol}(${2:args}) : ${3:void};$0",
+        "Import a C-ABI function under its own symbol name.",
+    ),
+    (
+        "externas",
+        "@link_name(\"${1:c_symbol}\")\nextern \"C\" fn ${2:axle_name}(${3:args}) : ${4:void};$0",
+        "Import a C-ABI function under a different Axle name.",
     ),
     (
         "struct",

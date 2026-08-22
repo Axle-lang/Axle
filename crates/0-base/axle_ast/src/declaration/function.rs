@@ -1,6 +1,7 @@
 //! Function declarations and their parameter / generic shapes.
 
 use super::annotation::Annotation;
+use super::extern_abi::ExternLink;
 use super::variable::OwnershipKind;
 use crate::statement::Block;
 use crate::types::AxleType;
@@ -45,10 +46,18 @@ pub struct FunctionDecl {
     pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
     pub is_async: bool,
-    pub is_native: bool,
+    /// `extern "C" fn …` — the function sits on the C boundary, and which
+    /// way it crosses.
+    ///
+    /// The direction is decided by the presence of a body, at the one
+    /// place that can see it (the parser): `;` imports a foreign symbol,
+    /// `{ … }` exports one. It rides here with the ABI rather than in a
+    /// second field, so a declaration cannot be an import under one and an
+    /// export under the other.
+    pub extern_link: Option<ExternLink>,
     /// `inline fn` — user request to hint inlining. Sema's
     /// `inline_decision` escalates the LLVM inline hint to at least
-    /// `Hint` for such functions; ignored on `native`/`async`
+    /// `Hint` for such functions; ignored on `extern`/`async`
     /// (nothing to inline).
     pub is_inline: bool,
     /// Class-level `static fn` — no implicit `self` parameter, dispatched

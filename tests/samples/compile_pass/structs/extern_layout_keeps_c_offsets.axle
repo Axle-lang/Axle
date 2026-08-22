@@ -1,12 +1,12 @@
 // EXPECTED_EXIT: 0
-// `native class` / `native struct` — a layout that belongs to the other side
-// of the FFI boundary, and is not the compiler's to improve.
+// `extern "C" class` / `extern "C" struct` — a layout that belongs to the
+// other side of the FFI boundary, and is not the compiler's to improve.
 //
 // `hir_analyses::field_layout` packs a type by descending alignment, which is
 // invisible to Axle code by construction: every access is translated through
 // the same table. It is not invisible to C, which computes offsets from the
-// declaration. `native` is how an author says so — what `native fn` is to a
-// call, it is to a layout.
+// declaration. The `extern "C"` marker is how an author says so — what it is
+// to a call, it is here to a layout.
 //
 // The difference is observable, and this sample observes it rather than
 // asserting it. A class value *is* its address, so casting one to `ptr<i8>`
@@ -17,14 +17,14 @@
 // reads back the three values only if the fields stayed where they were
 // written. Packed, `w` would take offset 0 and byte 0 would read 9, not 7.
 //
-// `Native` must stay monomorphic: a class with a subclass earns a leading
+// `External` must stay monomorphic: a class with a subclass earns a leading
 // `__type_id` header, and every offset below would shift by four. That is a
-// property of RTTI, not of `native`, and mixing the two would make this sample
+// property of RTTI, not of the marker, and mixing the two would make this sample
 // prove the wrong thing.
 //
 // `Packed` beside it is the control. It is the same declaration without the
-// keyword, and its fields are read only through the ordinary path — the point
-// is that it still round-trips, so a `native` type is an exception to the
+// marker, and its fields are read only through the ordinary path — the point
+// is that it still round-trips, so an `extern "C"` type is an exception to the
 // packing and not a second layout rule.
 //
 // Nothing here frees anything: neither object escapes, so the escape pass keeps
@@ -32,7 +32,7 @@
 // and freeing a stack-promoted object would be the crash this sample would then
 // be reporting instead of a layout.
 
-native class Native {
+extern "C" class External {
     pub a : i8;
     pub w : i64;
     pub b : i8;
@@ -56,14 +56,14 @@ class Packed {
     }
 }
 
-native struct NativeRec {
+extern "C" struct ExternalRec {
     pub first : i8;
     pub wide : i64;
     pub last : i8;
 }
 
 fn main() : i32 {
-    let n : Native = new Native(7 as i8, 9, 5 as i8);
+    let n : External = new External(7 as i8, 9, 5 as i8);
 
     // Read the three fields at the offsets a C compiler would give them.
     let at0 : i64 = 0;
@@ -83,8 +83,8 @@ fn main() : i32 {
     if (at8 != 9) { return 2; }
     if (at16 != 5) { return 3; }
 
-    // The same values through the ordinary field path: a `native` type is
-    // still an ordinary type to read.
+    // The same values through the ordinary field path: an `extern "C"` type
+    // is still an ordinary type to read.
     if (n.a != 7 as i8) { return 4; }
     if (n.w != 9) { return 5; }
     if (n.b != 5 as i8) { return 6; }
@@ -98,8 +98,8 @@ fn main() : i32 {
     if (p.w != 99) { return 10; }
     if (p.a != 11 as i8) { return 11; }
 
-    // A `native struct` is a value type and round-trips the same way.
-    let r : NativeRec = NativeRec { first: 1 as i8, wide: 2, last: 3 as i8 };
+    // An `extern "C" struct` is a value type and round-trips the same way.
+    let r : ExternalRec = ExternalRec { first: 1 as i8, wide: 2, last: 3 as i8 };
     if (r.first != 1 as i8) { return 12; }
     if (r.wide != 2) { return 13; }
     if (r.last != 3 as i8) { return 14; }

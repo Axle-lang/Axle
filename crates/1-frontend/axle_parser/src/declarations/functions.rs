@@ -4,14 +4,15 @@ use crate::error::ParseError;
 use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
 use crate::messages::HINT_WHERE_CLAUSES;
 use crate::parser::Parser;
-use axle_ast::{AxleType, DeclarationKind, FunctionDecl, OwnershipKind, Parameter};
+use axle_ast::{AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter};
 use axle_lexer::Token;
 
 /// Leading method modifiers consumed by the caller (the top-level
 /// dispatcher for `async`, the class-member loop for `static`) and
 /// handed to `parse_fn_function_decl_with_modifiers` as one named group
-/// rather than a row of positional bools (CONV-015). `inline` / `native`
-/// are consumed inside the parse itself and are not part of this set.
+/// rather than a row of positional bools (CONV-015). `inline` and the
+/// `extern "<abi>"` marker are consumed inside the parse itself and are
+/// not part of this set.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FnModifiers {
     pub is_async: bool,
@@ -26,7 +27,7 @@ pub(crate) struct FunctionHeader {
     pub return_type: AxleType,
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
-    pub is_native: bool,
+    pub extern_abi: Option<ExternAbi>,
     pub is_inline: bool,
     pub is_static: bool,
 }
@@ -59,9 +60,21 @@ impl Parser {
             }
         }
 
-        let body = if header.is_native {
-            // The no-body form (`native fn …;`) is terminated with a
-            // semicolon and carries an empty block.
+        // What follows the signature decides the direction, and it is the
+        // only thing that can: `;` means the symbol lives elsewhere, `{ … }`
+        // means this program defines it. An empty `Block` cannot tell the
+        // two apart downstream, so the answer is recorded here, in the
+        // marker, rather than re-derived from a body that looks the same
+        // either way.
+        let importing = header.extern_abi.is_some() && self.check(&Token::Semicolon);
+        let extern_link = header.extern_abi.map(|abi| {
+            if importing {
+                axle_ast::ExternLink::Import(abi)
+            } else {
+                axle_ast::ExternLink::Export(abi)
+            }
+        });
+        let body = if importing {
             self.expect(Token::Semicolon)?;
             axle_ast::Block::empty(self.current_span())
         } else {
@@ -76,7 +89,7 @@ impl Parser {
             throws,
             is_synchronized: false,
             is_async: header.is_async,
-            is_native: header.is_native,
+            extern_link,
             is_inline: header.is_inline,
             is_static: header.is_static,
             generic_params: header.generic_params,
@@ -85,7 +98,7 @@ impl Parser {
     }
 
     /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
-    /// Or: native fn exists() : bool;
+    /// Or: extern "C" fn exists() : bool;
     pub(crate) fn parse_fn_function_decl(
         &mut self,
         is_async: bool,
@@ -102,10 +115,10 @@ impl Parser {
         &mut self,
         mods: FnModifiers,
     ) -> Result<DeclarationKind, ParseError> {
-        // Optional `inline` hint (consumed before `native`/`fn`); the
-        // dispatchers route a leading `inline` here.
+        // Optional `inline` hint (consumed before the `extern` marker and
+        // the `fn`); the dispatchers route a leading `inline` here.
         let is_inline = self.match_token(&Token::Inline);
-        let is_native = self.match_token(&Token::Native);
+        let extern_abi = self.parse_extern_marker()?;
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
@@ -128,7 +141,7 @@ impl Parser {
                 return_type,
                 generic_params,
                 is_async: mods.is_async,
-                is_native,
+                extern_abi,
                 is_inline,
                 is_static: mods.is_static,
             },

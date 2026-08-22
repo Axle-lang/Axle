@@ -73,8 +73,13 @@ pub enum Token {
     Mut,
     #[token("own")]
     Own,
-    #[token("native")]
-    Native,
+    /// `extern "C"` — the C-boundary marker. On a body-less `fn` it
+    /// imports a foreign symbol, on a `fn` with a body it exports one,
+    /// on a `struct` / `class` it freezes the layout to C's, and in type
+    /// position it spells a thin C function pointer. The ABI string that
+    /// follows is part of the grammar, not of this token.
+    #[token("extern")]
+    Extern,
     /// `dyn Trait` — the runtime (vtable + boxed) trait-object type
     /// modifier, as opposed to a static `<T: Trait>` bound.
     #[token("dyn")]
@@ -111,6 +116,16 @@ pub enum Token {
     Free,
     #[token("defer")]
     Defer,
+    /// `sizeof<T>()` — the byte size of a type, as a compile-time
+    /// constant. A keyword rather than a library function because it
+    /// takes a *type* where a function takes a value.
+    #[token("sizeof")]
+    SizeOf,
+    /// `offsetof(T, field)` — the byte offset of a field within a type
+    /// whose layout is promised. Same reason as [`Self::SizeOf`], plus a
+    /// field *name* in a position no expression could occupy.
+    #[token("offsetof")]
+    OffsetOf,
     #[token("ptr")]
     Ptr,
     #[token("unsafe")]

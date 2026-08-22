@@ -102,6 +102,10 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             args,
             ..
         } => method_call(cx, object, method, args, "?."),
+        ExpressionKind::SizeOf(target_type) => text(format!("sizeof<{}>()", type_str(target_type))),
+        ExpressionKind::OffsetOf { target_type, field } => {
+            text(format!("offsetof({}, {})", type_str(target_type), field))
+        }
         ExpressionKind::Malloc { target_type, count } => {
             let ty = type_str(target_type);
             let prefix = if ty.is_empty() {
