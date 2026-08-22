@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0751
+// Padding is only observable to something outside the program reading the
+// bytes. Without the marker there is no such reader, so `@packed` would give
+// up the density for no audience — refused rather than honoured, so the word
+// keeps one meaning.
+@packed
+struct Hdr {
+    magic : u16;
+    size  : u32;
+}
+
+fn main() : i32 {
+    return 0;
+}

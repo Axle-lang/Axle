@@ -584,6 +584,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         });
         assert!(!param_lowers_to_pointer(&f, &ids));
         assert!(param_carries_pointer(&f, &ids));

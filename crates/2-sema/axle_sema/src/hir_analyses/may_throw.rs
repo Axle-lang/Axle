@@ -15,11 +15,11 @@
 //! common case (arithmetic helpers, accessors, pure utilities).
 //!
 //! `native` functions are classified by their **declared `throws`
-//! clause**, not assumed-worst. A native fn's body is opaque Rust,
-//! but the `.axle` `native fn` declaration's `throws` list is the
+//! clause**, not assumed-worst. An extern "C" fn's body is opaque Rust,
+//! but the `.axle` `extern "C" fn` declaration's `throws` list is the
 //! FFI contract: the `#[axle_native]` impl is written against it and
 //! `axle_stdlib/build.rs` enforces the `.axle` ↔ native pairing. So
-//! a native fn with an empty `throws` is trusted exactly like an
+//! an extern "C" fn with an empty `throws` is trusted exactly like an
 //! Axle fn with an empty `throws` — it cannot propagate an Axle
 //! exception. Native fns that *do* throw are seeded via the same
 //! `!f.throws.is_empty()` predicate as everything else. This lets
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn native_function_with_empty_throws_is_not_in_set() {
-        // A native fn's declared `throws` clause is its FFI contract.
+        // An extern "C" fn's declared `throws` clause is its FFI contract.
         // Empty `throws` ⇒ trusted not to propagate an exception,
         // exactly like an Axle fn with empty `throws`.
         let mut p = HirProgram::new();

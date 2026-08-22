@@ -29,13 +29,17 @@ pub(in crate::hir_builder) fn class_def(
             _ => None,
         }),
     );
-    // `native class` — the C layout is the contract, so record the type as one
-    // no layout pass may touch. Recorded here, at the single point the
-    // declaration is read, rather than re-derived later from a shape that no
-    // longer carries the keyword.
-    if decl.is_native {
-        ctx.program.frozen_layout_types.insert(id);
-    }
+    // The layout the declaration promises, if it promises one — read here, at
+    // the single point the declaration is seen, rather than re-derived later
+    // from a shape that no longer carries the marker.
+    super::layout_decl::record_declared_layout(
+        ctx,
+        id,
+        &decl.name,
+        decl.extern_abi,
+        &decl.annotations,
+        span,
+    );
     let members = lower_class_members(ctx, decl, span);
 
     // Resolve inheritance *before* recording the field layout so we can

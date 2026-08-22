@@ -56,6 +56,7 @@ impl Escape {
                 BoundRead::Indexed(ix.idx.as_ref())
             }
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

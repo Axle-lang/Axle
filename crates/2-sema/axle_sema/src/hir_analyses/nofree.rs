@@ -260,6 +260,7 @@ impl<'a> HirVisit for FreeScanner<'a> {
             // kind would stamp a caller `nofree` and let LLVM hoist a load
             // across the free: a UAF `module.verify` cannot catch).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

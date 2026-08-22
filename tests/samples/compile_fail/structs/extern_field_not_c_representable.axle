@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0749
+// A `string` is the runtime's `{ ptr, len }` pair, so an offset into this
+// record would be honest about *where* the field sits and wrong about what
+// is found there. The marker promises a layout the other side reads, and a
+// field it cannot read makes that promise unkeepable.
+extern "C" struct Message {
+    id   : i32;
+    text : string;
+}
+
+fn main() : i32 {
+    return 0;
+}

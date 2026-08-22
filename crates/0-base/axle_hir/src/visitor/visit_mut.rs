@@ -226,6 +226,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         // reads or rewrites places must reach it.
         HirExprKind::Prefetch(inner) => v.visit_expr(inner),
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

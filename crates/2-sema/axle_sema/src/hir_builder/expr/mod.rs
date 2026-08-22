@@ -11,8 +11,10 @@ pub mod binary;
 pub mod coerce;
 pub mod ctrl;
 pub mod dispatch;
+pub mod layout_query;
 pub mod leaves;
 pub mod mem;
+pub mod thin_fn;
 
 // Flat re-exports of the grouped sub-modules. The canonical path
 // is the nested one (`binary::*`, `leaves::*`, `mem::*`, `ctrl::*`,
@@ -218,6 +220,10 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         } => allocation::arena_allocate(ctx, class_name, args, generic_args, expr.span),
         ExpressionKind::Malloc { target_type, count } => {
             allocation::malloc(ctx, target_type, count, expr.span)
+        }
+        ExpressionKind::SizeOf(target_type) => layout_query::size_of(ctx, target_type, expr.span),
+        ExpressionKind::OffsetOf { target_type, field } => {
+            layout_query::offset_of(ctx, target_type, field, expr.span)
         }
         ExpressionKind::StructInit {
             name,

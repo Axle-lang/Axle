@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn test_thread_locality_native_param_class_is_escaping() {
-        // A `native fn` parameter is the FFI thread channel this analysis
+        // A `extern "C" fn` parameter is the FFI thread channel this analysis
         // cannot see through — the class stays conservatively atomic.
         let mut p = HirProgram::new();
         let node = p.push_type(class_def("Node", vec![]));
@@ -597,6 +597,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert!(shared_ids(&ty).is_empty());

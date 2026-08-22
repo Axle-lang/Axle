@@ -415,6 +415,46 @@ pub enum ErrorCode {
     /// one. Refused rather than coerced: there is no meaningful correspondence
     /// between two structs' slots. Hint: spread a value of the same struct.
     E0747,
+    /// A function value cannot become a C function pointer. A thin pointer
+    /// is one word invoked with exactly the declared parameters, and three
+    /// unrelated properties make that impossible: the function captures
+    /// (there is an environment and nowhere to put it), it can throw (the
+    /// unwind would cross a frame the foreign caller owns), or it is
+    /// `async` (the body is a state machine, not something a caller can
+    /// invoke and wait on). One code, three messages — the fix differs.
+    E0748,
+    /// A field of an `extern "C"` record has a type the other side cannot
+    /// read. The marker promises a layout C computes offsets into, and a
+    /// `string` (a runtime-managed `{ ptr, len }` pair), a class reference,
+    /// a `Shared<T>` handle or a trait object is not a shape C has a
+    /// declaration for. Refused rather than laid out, because the offsets
+    /// would be honest and the *contents* at them would not.
+    E0749,
+    /// An `extern "C" class` that something inherits from. A class with a
+    /// subclass earns the leading `__type_id` RTTI word, which shifts every
+    /// field after it — so the promise the marker made would be broken by a
+    /// declaration written elsewhere in the program. Hint: make it a
+    /// `struct`, or drop the inheritance.
+    E0750,
+    /// `@packed` on a record carrying no `extern "<abi>"` marker. Padding is
+    /// only observable to something outside the program reading the bytes,
+    /// and without the marker nothing outside is promised anything — so the
+    /// annotation would cost density for no audience.
+    E0751,
+    /// An exported `extern "C" fn` names a type the other side has no
+    /// declaration for, in a parameter or in its return. The symbol is
+    /// meant to be called from outside this program, and a `string` (the
+    /// runtime's `{ ptr, len }` pair), a class reference, a `Shared<T>`
+    /// handle or a trait object is a value only the Axle runtime can
+    /// interpret. Refused at the declaration, which is the only place the
+    /// author can still change it.
+    E0753,
+    /// `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not
+    /// promised. An ordinary type is packed by a heuristic that is free to
+    /// improve, so its size and offsets are a decision, not a contract — and
+    /// a number a program can write down has to be one the compiler is bound
+    /// to keep. Hint: declare the type `extern "C"`.
+    E0752,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -454,7 +494,7 @@ error_code_wire!(
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
-    E0746, E0747,
+    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
 );
 
 impl fmt::Display for ErrorCode {

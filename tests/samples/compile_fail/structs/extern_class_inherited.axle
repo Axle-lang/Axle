@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0750
+// The declaration that breaks the promise is `Derived`'s, written after the
+// one that made it: a class with a subclass earns the leading type-id word,
+// and every field of `Base` shifts by it. Diagnosed on the marked class,
+// naming the subclass — the reader has to see both to know what to change.
+extern "C" class Base {
+    x : i32;
+
+    constructor(v : i32) { self.x = v; }
+}
+
+class Derived : Base {
+    y : i32;
+
+    constructor(a : i32, b : i32) { super(a); self.y = b; }
+}
+
+fn main() : i32 {
+    return 0;
+}

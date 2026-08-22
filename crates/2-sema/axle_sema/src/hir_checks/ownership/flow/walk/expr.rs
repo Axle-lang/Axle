@@ -274,6 +274,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 
         // ── Pure leaves ────────────────────────────────────────────
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

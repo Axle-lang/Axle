@@ -305,6 +305,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             // which would miscount the awaited set (a missed or spurious
             // E0510).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

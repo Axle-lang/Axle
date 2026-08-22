@@ -495,6 +495,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             // and forces a conscious safe/unsafe decision — the compile-time
             // guard against recurrence of the arena-promotion UAF class.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

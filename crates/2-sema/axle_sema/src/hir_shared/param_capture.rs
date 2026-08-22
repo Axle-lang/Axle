@@ -218,6 +218,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
             // an `EnvCapture` reads the closure environment inside the
             // hoisted body — never a parameter of the analysed function.
             K::IntLiteral(_)
+            | K::LayoutQuery(_)
             | K::FloatLiteral(_)
             | K::BoolLiteral(_)
             | K::CharLiteral(_)

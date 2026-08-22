@@ -222,6 +222,7 @@ impl HirVisit for AsyncRules<'_> {
                 // async body ungated — which would miscompile the flat
                 // state-machine coroutine.
                 HirExprKind::IntLiteral(_)
+                | HirExprKind::LayoutQuery(_)
                 | HirExprKind::FloatLiteral(_)
                 | HirExprKind::BoolLiteral(_)
                 | HirExprKind::CharLiteral(_)

@@ -191,6 +191,19 @@ pub enum ExpressionKind {
         count: Box<Expression>,
     },
 
+    /// `sizeof<T>()` — the byte size of a type, as a compile-time constant.
+    SizeOf(AxleType),
+
+    /// `offsetof(T, field)` — the byte offset of `field` within `T`.
+    ///
+    /// The field is a **name**, not an expression: there is no value to
+    /// evaluate, and a record's field is not in scope as a binding. Sema
+    /// resolves it against `T`'s declared layout.
+    OffsetOf {
+        target_type: AxleType,
+        field: String,
+    },
+
     /// new ClassName(args)  /  new shared ClassName(args)
     ///
     /// `shared = true` selects the refcounted tier and lowers to

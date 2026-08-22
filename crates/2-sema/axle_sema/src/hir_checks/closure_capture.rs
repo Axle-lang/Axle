@@ -97,6 +97,7 @@ mod tests {
                 return_type: Box::new(HirType::I32),
                 is_async: false,
                 is_variadic: false,
+                abi: axle_hir::FnAbi::Axle,
             }),
             HirExprKind::Closure(HirClosure {
                 fid: FunctionId::new(0),

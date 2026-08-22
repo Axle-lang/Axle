@@ -84,6 +84,7 @@ fn disqualifies(expr: &HirExpr) -> bool {
         // check covers, plus literals, operators and value construction — none
         // can change between two evaluations on its own.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

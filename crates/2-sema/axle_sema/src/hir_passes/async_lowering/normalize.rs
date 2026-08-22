@@ -225,6 +225,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
 
         // Leaves — no sub-expression to descend into.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

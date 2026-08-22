@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0752
+// EXPECT_ERROR: E0752
+// An ordinary record is arranged for density by a heuristic the compiler is
+// free to improve, so its size and its field offsets are a decision rather
+// than a contract. Measuring one would hand the program a number a later
+// release is entitled to move — and the program would have written it into
+// a file by then.
+struct Point {
+    x : i32;
+    y : i32;
+}
+
+fn main() : i32 {
+    let size : i64 = sizeof<Point>();
+    let off : i64 = offsetof(Point, y);
+    return (size + off) as i32;
+}

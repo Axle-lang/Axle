@@ -39,11 +39,18 @@ pub(super) fn declare_all<'ctx, 'hir>(
         let Some(body) = body_field_types(cg, id, def)? else {
             continue;
         };
-        cg.mcg
+        // `packed` is a property LLVM takes on the type rather than an
+        // arrangement it can be handed: the field order already says where
+        // everything goes, and this says whether it may insert bytes between
+        // them. Read off the stamped repr — a type that promised nothing pads
+        // as LLVM sees fit, which is what it has always done.
+        let packed = read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed());
+        let st = cg
+            .mcg
             .type_mapper
             .user_type(id.0)
-            .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), id)))?
-            .set_body(&body, false);
+            .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), id)))?;
+        st.set_body(&body, packed);
     }
     Ok(())
 }

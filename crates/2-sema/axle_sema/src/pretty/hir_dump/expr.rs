@@ -26,6 +26,20 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::IntLiteral(v) => {
             let _ = write!(out, "{}", v);
         }
+        // Rendered as it was written rather than as a number: the number is
+        // the target's and does not exist yet at this stage, and printing a
+        // placeholder would read as a value the dump had resolved.
+        HirExprKind::LayoutQuery(q) => {
+            let ty = pretty_type(&program.types, &q.ty);
+            match q.field {
+                None => {
+                    let _ = write!(out, "sizeof<{ty}>()");
+                }
+                Some(i) => {
+                    let _ = write!(out, "offsetof({ty}, #{i})");
+                }
+            }
+        }
         HirExprKind::FloatLiteral(v) => {
             let _ = write!(out, "{}", v);
         }

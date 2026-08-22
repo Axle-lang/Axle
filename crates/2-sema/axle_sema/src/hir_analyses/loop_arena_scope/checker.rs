@@ -180,6 +180,7 @@ impl<'a> HirVisit for Checker<'a> {
             // compile-time guard against the arena-promotion UAF class (an
             // arena ref smuggled through `EnumCtor` / `ArrayRepeat` / `Cast`).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

@@ -98,6 +98,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         // A `_` would let it compile and report nothing — the annotated dump
         // silent about it, the observer blind to the pass that writes it.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)
