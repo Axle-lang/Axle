@@ -54,6 +54,7 @@
 # Interop (C / FFI)
 
 - [FFI — calling C from Axle](./interop/ffi.md)
+- [Exporting to C](./interop/exporting.md)
 
 # Recipes
 

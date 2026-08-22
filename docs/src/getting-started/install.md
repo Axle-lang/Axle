@@ -92,9 +92,12 @@ axle profile <input>        Emit a perf flamegraph SVG (Linux only)
 ```
 
 `axle <subcommand> --help` shows every option. The build
-subcommand notably accepts `--emit {binary,llvm,bitcode,asm,object,hir,ast}`,
+subcommand notably accepts
+`--emit {binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`,
 `-O 0..3` for the LLVM optimisation level, and `--target <triple>`
-for cross-compilation. `axle run` executes the program through
+for cross-compilation. `object` and `header` are the pair that make a
+library something C can link against — see
+[Exporting to C](../interop/exporting.md). `axle run` executes the program through
 LLVM's `lli` JIT, so an `lli` binary must be reachable on `PATH`.
 
 ## What's next

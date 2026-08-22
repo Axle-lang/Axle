@@ -179,7 +179,7 @@ is what lets sema decide this without owning the target's ABI.
 embedded `stdlib.bc`), throwable classes (the runtime's
 `ExceptionPayload { message@0, type_id@8 }` ABI), `async fn` frames (an ABI
 shared with the coroutine runtime, which resumes a frame it did not lay out),
-`HirProgram::frozen_layout_types` (below), and types of fewer than two fields
+`HirProgram::layout_repr` (below), and types of fewer than two fields
 (nothing to permute).
 
 Everything excluded is simply absent from the table, and absent is the
@@ -204,7 +204,11 @@ because it is the same statement: this belongs to the other side. One word to
 learn, and the position says what it governs — a call there, a layout here.
 
 `hir_builder::type_def` records the type in `HirProgram::layout_repr` at
-the single point the declaration is read. Both passes consult it —
+the single point the declaration is read. The value is a
+[`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
+`C` for the marker alone, `CPacked` when `@packed` refuses the padding too —
+and an absent entry is the ordinary, permutable layout. Both passes consult
+it —
 `field_layout` never permutes such a type, and `field_inline` refuses it on
 **both** sides of a field: an `extern "C"` parent because folding a child in
 moves every field after it, an `extern "C"` child because the sub-object would

@@ -1,7 +1,7 @@
 ---
 title: "FFI — calling C from Axle"
-description: "Call libc, libm or any C-ABI symbol from Axle. The four ingredients — extern "C" fn, @link_name, raw pointers and unsafe — with worked examples."
-tags: ["ffi", "interop", "c", "native", "unsafe"]
+description: "Call libc, libm or any C-ABI symbol from Axle: extern 'C' declarations, C records, raw pointers, callbacks and unsafe — with worked examples."
+tags: ["ffi", "interop", "c", "extern", "unsafe"]
 ---
 
 # FFI — calling C from Axle
@@ -228,33 +228,9 @@ Two things worth knowing :
 
 ## Going the other way — exporting
 
-The same marker with a **body** defines a symbol other languages can call:
-
-```axle
-extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
-
-extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 {
-    unsafe { return (*a).x * (*b).x + (*a).y * (*b).y + (*a).z * (*b).z; }
-}
-```
-
-```console
-$ axle build lib.axle --emit=object -o lib.o
-$ axle build lib.axle --emit=header -o lib.h
-$ cc main.c lib.o -laxle_runtime
-```
-
-`--emit=object` does not require a `fn main` — an object file is linked
-into someone else's program, and that program brings the entry point.
-`--emit=header` writes the `.h`: the exported functions and the `extern
-"C"` records their signatures reach.
-
-An exported signature must be one the other side can build and read
-(**E0753**), which rules out a `string`, a class, a `Shared<T>` — and a
-record passed **by value**. That last one is representable and still
-refused: Axle hands a record to a function through a pointer to the
-caller's storage while C classifies its fields into registers, so the
-callee would read the wrong bytes and say nothing. Take a `ptr<T>`.
+The same marker with a **body** defines a symbol something outside this
+program can call. That direction has its own page:
+[Exporting to C](./exporting.md).
 
 ## Callbacks
 
@@ -479,6 +455,8 @@ when you need the raw FFI shape (e.g. for benchmarking).
 
 ## See also
 
+- [Exporting to C](./exporting.md) — the other direction: `extern "C"` with a
+  body, `--emit=header`, and what a C-representable signature is.
 - [Annotations reference](../vectorisation/annotations.md) — every `@…`
   annotation and where it applies.
 - [Language tour](../language/tour.md) — the broader surface syntax.

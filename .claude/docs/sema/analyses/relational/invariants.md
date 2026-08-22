@@ -230,7 +230,7 @@ capacity that would overflow `i64` is precisely one whose backing `malloc(cap)`
 aborted first — the corrupted value never reaches an access.
 
 The one place this co-bound argument does **not** apply is the separate
-[`nonneg`](../../../../crates/2-sema/axle_sema/src/hir_analyses/relational/nonneg.rs)
+[`nonneg`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/relational/nonneg.rs)
 lower-bound witness: a local it proves `≥ 0` is trusted at runtime with **no
 upper co-bound** (it feeds e.g. `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
 unbounded). So `nonneg` admits only overflow-safe forms — `/`, `%`, `&`, a

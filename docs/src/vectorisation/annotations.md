@@ -101,7 +101,7 @@ flow through normal lowering and stay correct as the class gains fields.
 The arguments are bare trait identifiers ; an unknown name, a quoted
 argument (`@derive("Eq")`), or a collision with a hand-written method of
 the same name is rejected at parse time. See
-[Generics and traits → `@derive`](../language/generics-and-traits.md#derive----synthesised-boilerplate)
+[Generics and traits → `@derive`](../language/generics-and-traits.md#derive--synthesised-boilerplate)
 for the full table and behaviour.
 
 ## Unknown annotations

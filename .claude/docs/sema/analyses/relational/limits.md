@@ -7,7 +7,7 @@ the reasons three plausible next steps are not.
 ## The remaining gap is the upper half, not the composition
 
 The obligation `0 ≤ idx < bound` is stated once, in
-[`axle_sema_kernel::bounds`](../../../../../../axle_sema_kernel/src/bounds.rs),
+[`axle_sema_kernel::bounds`](../../../../../crates/2-sema/axle_sema_kernel/src/bounds.rs),
 and discharged from the interval and difference stores **together**, so a half
 proven by either closes. With that in place the failures could be counted by
 half. Of the 861 obligations the pass poses across the corpus:

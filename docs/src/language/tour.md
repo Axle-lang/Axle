@@ -244,6 +244,7 @@ do { … } while (cond);
 
 for (idx of 0..n) { … }              // exclusive upper bound
 for (idx of 0..=n) { … }             // inclusive upper bound
+for (v of xs) { … }                  // straight over an array's elements
 
 match value {
     0       => "zero",
@@ -301,7 +302,7 @@ class Tag<T> {
 }
 ```
 
-See [Generics and traits](./generics-and-traits.md#match-type-t----compile-time-type-switch)
+See [Generics and traits](./generics-and-traits.md#match-type-t--compile-time-type-switch)
 for the complete rules. A free function can also be generic
 (`fn id<T>(v : T) : T`), with its type argument inferred from the call.
 
@@ -356,6 +357,77 @@ Two guard rails on the numeric operators:
   A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
   is rejected at compile time (**E0019**); float division does not
   yield IEEE `±Inf`. A runtime zero divisor traps instead of diverging.
+
+## Tuples — several values, one expression
+
+A tuple groups a fixed number of values of any types. It is the shape a
+function reaches for when one return value is not enough and a named type
+would be ceremony:
+
+```axle
+fn divmod(a : i32, b : i32) : (i32, i32) {
+    return (a / b, a % b);
+}
+
+let r = divmod(17, 5);
+let q = r.0;                         // 3 — elements are read by position
+let m = r.1;                         // 2
+```
+
+### Taking one apart
+
+`let (a, b) = …` binds every element at once, and evaluates its right-hand
+side exactly once:
+
+```axle
+let (quotient, remainder) = divmod(17, 5);
+const (lo, hi) = bounds();           // `const` binds the same way, immutably
+```
+
+Every position is bound, or none is: a name list that does not cover the
+tuple is **E0755** rather than a silent drop, since a shorter list throws
+away a value the callee returned on purpose. A non-tuple on the right is
+**E0754** — reading by position is what a tuple is for, and everything else
+answers by name.
+
+The names are yours, not the type's — they may shadow an outer binding
+exactly as a single-name `let` may.
+
+### Naming the positions
+
+A tuple *type* may name its positions, so a caller can read the element by
+what it is rather than where it sits:
+
+```axle
+fn clientSize() : (w: i32, h: i32) {
+    return (1280, 720);
+}
+
+let size = clientSize();
+size.w                               // 1280 — the same element as size.0
+```
+
+**A name is a reading aid over a position, not part of the type.**
+`(w: i32, h: i32)` and `(i32, i32)` are the *same type*: a labelled tuple
+flows into an unlabelled parameter and back, and two libraries that both
+return a pair of `i32` stay interchangeable without either repeating the
+other's names.
+
+```axle
+fn area(s : (i32, i32)) : i32 {      // takes the bare form …
+    return s.0 * s.1;
+}
+
+area(clientSize());                  // … and a labelled one flows straight in
+```
+
+Reading a name no position of the type carries is **E0016**, and the
+diagnostic lists the names it does carry.
+
+Reach for a tuple when the grouping is local and obvious — a quotient and a
+remainder, a width and a height. Reach for a `struct` the moment the group
+has a name worth writing down, is stored in a field, or crosses a module
+boundary: a tuple has no methods, no defaults and no visibility.
 
 ## Structs — value semantics
 
@@ -755,11 +827,16 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 }
 ```
 
-The four building blocks — `extern "C" fn`, `@link_name`, `ptr<T>` /
-`ptr`, and `unsafe { }` — are covered in the dedicated
-[FFI page](../interop/ffi.md). `static fn` (class method with no `self` receiver)
-is the recommended home for FFI wrappers that conceptually belong
+The building blocks — `extern "C" fn`, `@link_name`, `ptr<T>` / `ptr`,
+`extern "C" struct` with `sizeof`/`offsetof`, thin function pointers for
+callbacks, and `unsafe { }` — are covered in the dedicated
+[FFI page](../interop/ffi.md). `static fn` (class method with no `self`
+receiver) is the recommended home for FFI wrappers that conceptually belong
 to a class.
+
+The **same marker with a body** goes the other way — this program defines the
+symbol and a C caller calls in, with `--emit=header` writing the `.h`. That
+direction is [Exporting to C](../interop/exporting.md).
 
 ## Performance hints
 

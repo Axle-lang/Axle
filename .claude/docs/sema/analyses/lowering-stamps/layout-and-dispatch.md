@@ -52,7 +52,7 @@ the copying hazard in the preamble does not apply: a type is not spliced or renu
 
 | Table | Stamped by | Read by |
 |---|---|---|
-| `frozen_layout_types: HashSet<TypeId>` | `type_def::{class,struct_}`, from the `extern "<abi>"` marker | both passes below — it is the author's refusal of each |
+| `layout_repr: HashMap<TypeId, LayoutRepr>` | `type_def::{class,struct_}`, from the `extern "<abi>"` marker (`CPacked` when `@packed` joins it) | both passes below — it is the author's refusal of each |
 | `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::field_inline` | `decl_types`, `mem::field`, `assignment`, `alloc::free` |
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::field_layout` | `ProgramCodegen::phys_field_index`, the single translation point |
 
