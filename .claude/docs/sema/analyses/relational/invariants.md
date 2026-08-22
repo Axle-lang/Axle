@@ -46,7 +46,7 @@ class was not declared in the current module. So an external
 `map.mask = 100000000` — which would drive the elided `keys[h & mask]` out of
 bounds while the engine trusts `mask == cap - 1` — cannot exist, and the class's
 own code is the *complete* set of writers — **with one caveat**: verification
-only models a same-class method it can analyse. A same-class **`async` / `native`
+only models a same-class method it can analyse. A same-class **`async` / `extern "C"`
 / generic-template** method is skipped by the fixpoint, so
 `externally_written_fields` treats its field rebinds exactly like a foreign
 store (an `async fn evict() { self.cap = 0; self.mask = -1 }` would otherwise

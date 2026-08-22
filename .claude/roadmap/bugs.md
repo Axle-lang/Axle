@@ -477,10 +477,10 @@ reproduced with a minimal program through `axle build` + run):
   lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
   (a)'s residue, so the two close together or not at all.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
-  / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
+  / `FileOutputStream.writeAsync` (instance `extern "C" fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
   SIGSEGV when run. The net async path works, so the suspect is marshalling an
-  `i8[]` buffer argument to an instance `native fn` on a handle class (net
+  `i8[]` buffer argument to an instance `extern "C" fn` on a handle class (net
   passes scalars/strings, not arrays). The architecture is settled — async on
   the concrete file streams, never on `File` — and the native shims live in
   `git log` (removed from `native/io/` until the runtime path is fixed). The
@@ -541,7 +541,7 @@ reproduced with a minimal program through `axle build` + run):
     `HttpRequest.setMethod(HttpMethod)`). The *synthesis-side* discriminator is
     fixed: `stdlib_class::synthesize` keys "regular heap vs native i64 handle"
     on the class's **native instance surface**
-    (`declares_native_instance_method` — any `native fn m(self, …)`), which is
+    (`declares_native_instance_method` — any `extern "C" fn m(self, …)`), which is
     the handle receiver ABI itself and is stable under adding a façade. The
     same change corrects three standing misclassifications: `Process` (native
     handle, read as regular because of its two `static fn` delegates — the bug
@@ -553,7 +553,7 @@ reproduced with a minimal program through `axle build` + run):
     now calls it with the `i64` handle. Unblocking needs the declaration-side
     lowering (`hir_builder::type_def::class`) to stamp the same verdict so the
     façade body compiles with the handle receiver. That reaches every class
-    carrying a `native fn`, user classes included — an @architect call, not a
+    carrying an `extern "C" fn`, user classes included — an @architect call, not a
     local fix. `HttpMethod` stays parked on it.
   - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
     facade + native-shim rename boilerplate.
@@ -622,9 +622,9 @@ reproduced with a minimal program through `axle build` + run):
   closure read while another thread frees the handle. Investigate
   during §16.1 concurrency-fixture sprint.
 - **`#[axle_native]` proc-macro panic-cross-FFI = UB** — if a
-  native fn panics, unwinding crosses the C ABI. Covered as a
+  Rust `#[axle_native]` shim panics, unwinding crosses the C ABI. Covered as a
   by-product of the syscall layer chantier (§3.4) which routes
-  every native fn through a `Result`-returning shim.
+  every such shim through a `Result`-returning wrapper.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
 - **A thrown exception object is never freed** — `throw Boom(7)` lowers to a

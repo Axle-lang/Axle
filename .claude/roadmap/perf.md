@@ -127,7 +127,7 @@ Three high-value annotations missing from codegen's emission path:
 - **`memory(...)` / `willreturn` on pure native decls.** The
   purity pass (`hir_analyses/purity`) only classifies user
   functions (it needs a body), and `declare.rs::apply_purity_attrs`
-  early-returns on `is_native` — so every `native fn` (the libm
+  early-returns on `is_native` — so every `extern "C" fn` (the libm
   bindings, the pure string readers `axle_string_byte_len` /
   `stringByteAt`) carries only `nounwind`, never `memory(readonly)`
   / `memory(none)` / `willreturn`. That blocks CSE / LICM /

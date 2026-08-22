@@ -746,7 +746,7 @@ wrap :
 
 ```axle
 @link_name("write")
-native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
 fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
     unsafe {
@@ -755,7 +755,7 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 }
 ```
 
-The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
+The four building blocks — `extern "C" fn`, `@link_name`, `ptr<T>` /
 `ptr`, and `unsafe { }` — are covered in the dedicated
 [FFI page](../interop/ffi.md). `static fn` (class method with no `self` receiver)
 is the recommended home for FFI wrappers that conceptually belong
@@ -798,7 +798,7 @@ That's the surface. The chapters below take each piece further:
   memory model and its lifecycle rules.
 - [SIMD and auto-vectorisation](../vectorisation/simd.md) — vector types,
   `@vectorize`, `@unroll`.
-- [FFI — calling C from Axle](../interop/ffi.md) — `native fn`,
+- [FFI — calling C from Axle](../interop/ffi.md) — `extern "C" fn`,
   `@link_name`, `ptr<T>`, `unsafe { … }`.
 - [Annotations reference](../vectorisation/annotations.md) — every `@…` form.
 - [Reading compiler errors](../errors/errors.md) — the diagnostic format

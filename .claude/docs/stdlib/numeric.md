@@ -41,7 +41,7 @@ Math holds no state, allocates nothing, and (apart from the two
 754 and return `NaN` / `±∞`. Unlike `Random` below, Math is **not** a
 facade over a set of free functions: there is no free-function layer to
 delegate to, so the watchdog `tools/watchdogs/check_facade_delegates.sh` (which
-fires only when a static facade re-declares a `native fn` its module
+fires only when a static facade re-declares a `extern "C" fn` its module
 already exposes as a free fn) is vacuously satisfied here.
 
 ## `std/numeric/random`

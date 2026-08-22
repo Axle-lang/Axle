@@ -9,11 +9,8 @@ Objectif de la review : confort du dev, verbosité, cohérence. Pas la lib.
 
 | Mesure | Valeur | Commentaire |
 |---|---|---|
-| `let x : T = ...` annotés | **276** | ~8 % des lignes de code, dont ~95 % inférables |
 | Casts `as` | **171** | 1 toutes les 20 lignes de code |
 | Lignes `use crate::` | **230** | **6,8 %** du code réel n'est que de l'import |
-| `0.0 - x` (négation manuelle) | **50** | opérateur unaire absent |
-| `x = x + 1` / `self.x = self.x + …` | **26** | opérateurs composés absents |
 | `static fn` | **133 / 360 fn** | 37 % des fonctions sont dans des classes-namespace vides |
 | Contournement du layout C (`blob` + `layout`) | **271 lignes** | pur coût d'absence de `repr(C)` |
 
@@ -65,17 +62,6 @@ let wc = WNDCLASSEXW { cbSize: sizeof<WNDCLASSEXW>(), lpfnWndProc: proc, ... };
 
 Il faut : `@repr(C)`, `@packed`, `@align(n)`, `sizeof<T>()`, `offsetof(T, field)`. La permutation de champs est une bonne optimisation par défaut — il faut juste pouvoir la désactiver.
 
-### 1.3 Pas de types non signés
-Pas de `u8`/`u16`/`u32`/`u64`/`usize`. Conséquences visibles :
-
-- `Raw::u16At` **reconstruit un mot 16 bits octet par octet** pour éviter l'extension de signe. Deux lectures mémoire au lieu d'une, dans une lib qui vend la performance ;
-- `>>>` (l'opérateur JS) existe uniquement pour compenser ;
-- `WinPump::signedWord` réimplémente à la main l'extraction d'un `WORD` ;
-- `color.axle` ne peut pas stocker l'alpha : *"a colour with the alpha bit set would be a negative i32"* ;
-- `KeyboardState` stocke des booléens en `i8[]` avec `1 as i8` / `!= (0 as i8)`.
-
-Pour un langage bas niveau c'est une amputation. Ajouter les unsigned permettrait ensuite de **supprimer `>>>`** (deux opérateurs pour une opération = dette).
-
 ### 1.4 La division qui trap
 Documentée quatre fois dans la lib comme un piège (`vec`, `mat`, `quat`, `timer`, `raster`). Elle force des gardes epsilon partout :
 
@@ -91,60 +77,21 @@ Pour l'entier c'est défendable. **Pour le flottant c'est un choix hostile et no
 
 D'où le pattern `new X(); if (!x.ok())` répété partout, et **des objets zombies inventés type par type** : `Blob(0)` mort, `Texture` magenta, `Event::none()`, `Vec3::zero()` quand la normalisation échoue, `Window` avec un `hwnd` nul. Chaque type doit réinventer son état invalide, et rien n'empêche de l'utiliser.
 
-### 1.6 Pas d'`Option`/nullable, pas de `Result`
-Les deux commentaires les plus révélateurs de la lib :
+### 1.6 Pas de `Result`, et le canal d'erreur existant est contourné
+`T | null` existe désormais (classe, `string`, valeur numérique, `struct`, `enum`), ce qui tue une partie des objets zombies. Reste le second commentaire, le plus révélateur de la lib :
 
-> *"a nullable class would force every caller through a narrowing dance"* — `video/window.axle`
 > *"those signal failure by throwing, and every caller would then have to carry an `! IOException` contract up to `main`"* — `io/file.axle`
 
-Le premier dit que le nullable n'existe pas ou n'est pas confortable ; le second dit que le mécanisme d'erreur existant (exceptions checked) est **si pénible que la lib le contourne délibérément**. Deux signaux forts.
+Le mécanisme d'erreur existant (exceptions checked) est **si pénible que la lib le contourne délibérément**. Il manque le pendant valeur : `Result<T, E>` + un opérateur de propagation (`?`), ou une ergonomie de contrat `!` qui ne remonte pas jusqu'à `main` à la main. Sans ça, chaque API invente sa convention pour l'échec récupérable et le compilateur ne vérifie rien.
 
-TypeScript règle ça avec `T | null` + narrowing par flux (`if (x !== null)`), Rust avec `Option`/`Result` + `?`. Il faut au moins l'un des deux. Sans ça, chaque API invente sa convention et le compilateur ne vérifie rien.
-
-### 1.7 Pas d'union / enum à payload complet
-`core/event.axle` : *"Axle has no union, and a tagged enum payload cannot yet carry every shape needed here"* → l'`Event` est aplati en **13 champs** dont la validité dépend d'un `kind`, documentée dans un tableau markdown. C'est du C des années 90.
-
-L'enum à payload est **la** feature qui rend Rust et TS agréables. Priorité haute :
-```axle
-enum Event {
-    KeyDown { scancode: Scancode, repeat: bool },
-    Resized { width: i32, height: i32 },
-    Quit,
-}
-match e {
-    Event::Resized { width, height } => device.resize(width, height),
-    _ => {}
-}
-```
-
-### 1.8 Un trait ne peut pas être un type de champ
+### 1.8 Un trait ne peut pas être un type de champ (E0709)
 > *"The trait is used at parameter positions, never as a field type"* — `render/device.axle`
 
-Donc on ne peut pas stocker un backend, écrire un système de plugins, ou une liste hétérogène. Il manque les trait objects (`dyn RenderDevice` / `box<RenderDevice>`).
+`dyn T` marche en paramètre, en local et en élément de tableau ; en **champ** il reste E0709. Donc on ne peut pas stocker un backend, écrire un système de plugins, ou une structure qui retient son implémentation.
 
 ---
 
 ## 2. Verbosité quotidienne — le ratio impact/effort le meilleur
-
-### 2.1 Inférence de type sur `let` (276 sites)
-```axle
-let cube : Mesh = Primitives::cube(1.6);      // aujourd'hui
-let cube = Primitives::cube(1.6);             // attendu
-```
-C'est le point n°1 pour « aussi agréable que du TS ». TS lui-même n'annote que ce qui est ambigu. Garder l'annotation possible (elle documente), la rendre optionnelle.
-
-### 2.2 Négation unaire absente (50 sites)
-```axle
-Vec3::make(0.0 - 0.4, 0.0 - 1.0, 0.0 - 0.35)   // aujourd'hui, illisible
-Vec3::make(-0.4, -1.0, -0.35)                   // attendu
-```
-Correctif de parser d'une heure. À faire aujourd'hui.
-
-### 2.3 Complément binaire `~` absent
-`mouse.axle` justifie sur cinq lignes pourquoi il écrit `x ^ (x & m)` au lieu de `x & ~m`. Même remarque.
-
-### 2.4 Opérateurs composés absents (26 sites)
-`+= -= *= /= %= &= |= ^= <<= >>=`. `++`/`--` optionnels (source de bugs), mais `+=` est non négociable.
 
 ### 2.5 Coercitions élargissantes + index de tableau (171 casts)
 Le pire exemple, dans le chemin chaud du rasteriseur :
@@ -165,37 +112,18 @@ return self.down[idx] != (0 as i8);
 Un littéral entier doit prendre le type du contexte. `0` et `1` suffisent.
 
 ### 2.7 Imports : 6,8 % du code
-`win_pump.axle` : **33 lignes de `use`** avant la première ligne utile, dont 20 juste pour des constantes `WM_*` du même module. Il manque :
+Le groupe (`use a::{b, c}`) et l'alias (`as`) existent. Manquent encore :
 ```axle
-use crate::video::windows::win_const::{WM_CHAR, WM_CLOSE, WM_KEYDOWN};  // groupé
 use crate::video::windows::win_const::*;                                // glob
 use crate::core::event;  puis  event::Event                             // par module
-use crate::math::vec::Vec3 as V3;                                       // alias
 pub use crate::core::init::Sdl;                                         // re-export
 ```
+`win_pump.axle` : **33 lignes de `use`** avant la première ligne utile, dont 20 juste pour des constantes `WM_*` du même module — c'est le glob qui les tue.
 
 **Incohérence notable** : depuis l'extérieur c'est `use sdl3::Sdl` (plat), en interne `use crate::core::init::Sdl` (profond). Il y a donc un aplatissement automatique à la frontière du crate qui n'existe pas à l'intérieur. Soit on le généralise, soit on le rend explicite via `pub use` — mais pas les deux régimes.
 
 ### 2.8 `lib.axle` : 63 lignes de câblage manuel
 Lister chaque module à la main pour qu'il entre dans l'unité de compilation, c'est du Makefile déguisé. Un fichier ajouté et oublié disparaît silencieusement. L'arborescence sur disque **est** l'arborescence de modules — que le compilateur la découvre (Go, Zig moderne).
-
-### 2.9 Struct literals : tous les champs obligatoires, aucun raccourci
-```axle
-return Vec3 { x: x, y: y, z: z };                    // 100 % redondant
-return Mat4 { m00: m00, m01: m01, /* … 16 fois … */ };
-```
-Il manque trois choses qui vont ensemble :
-- **field-init shorthand** : `Vec3 { x, y, z }` ;
-- **valeurs par défaut de champ** + **spread** : `Event { kind, timestamp, ..Event::none() }` ;
-- ce qui supprimerait `Event::make` (13 champs), et fusionnerait `Material::matte`/`textured`/`glossy` qui répètent chacune les 6 mêmes champs.
-
-### 2.10 Pas d'arguments nommés
-La lib se plaint elle-même dans `shade.axle` : *"six positional arguments of the same type is how a light and an eye end up swapped"*. Et `ClipVertex::make` prend **12 `f64` positionnels**. `Texture::checker(128, 8, a, b)` — 128 quoi ? 8 quoi ?
-
-```axle
-Texture::checker(size: 128, cells: 8, a: orange, b: brown);
-```
-Gain double : lisibilité **et** sûreté, à coût de compilation nul.
 
 ### 2.11 Paramètres non réassignables
 Pattern répété dans `Texture`, `Mesh`, `Primitives::sphere`, `Display::suggestedSize`, `Camera` :
@@ -203,7 +131,7 @@ Pattern répété dans `Texture`, `Mesh`, `Primitives::sphere`, `Display::sugges
 let cw : i32 = w;              // copie uniquement pour pouvoir clamper
 if (cw < 1) { cw = 1; }
 ```
-Autoriser `fn f(mut w : i32)`, ou le shadowing (`let w = clamp(w, 1, max)`). Idéalement les deux.
+Autoriser `fn f(mut w : i32)` réassignable, ou le shadowing (`let w = clamp(w, 1, max)`). Idéalement les deux.
 
 ### 2.12 Pas de destructuring de tuple
 Les tuples existent (`(i32, i32)` en retour de `WinWindow::clientSize`), mais :
@@ -212,35 +140,27 @@ let size : (i32, i32) = WinWindow::clientSize(self.hwnd);
 let nw : i32 = size.0;
 let nh : i32 = size.1;
 ```
-trois lignes pour `let (nw, nh) = WinWindow::clientSize(self.hwnd);`. Le déstructuring manque aussi dans les `let` de struct et les paramètres.
+trois lignes pour `let (nw, nh) = WinWindow::clientSize(self.hwnd);`. Le déstructuring manque aussi dans les `let` de struct et les paramètres — il n'existe que dans le `for`.
 
-### 2.13 `: void` et `return` obligatoires
+### 2.13 Pas de corps-expression
+Le `: void` est déjà optionnel. Reste le corps :
 ```axle
 fn ok(self) : bool { return !Raw::isNil(self.base); }   // aujourd'hui
 fn ok(self) => !Raw::isNil(self.base);                   // corps-expression
-fn dispose(mut self) { ... }                             // void implicite
 ```
 La lib est saturée de méthodes d'une ligne (getters, délégations). Un corps-expression y supprimerait plusieurs centaines de lignes.
 
 ### 2.14 Getters manuels partout
 `fn width(self) : i32 { return self.w; }` — répété dans `Window`, `Texture`, `RenderTarget`, `Mesh`, `Camera`, `Events` (qui n'est **que** de la délégation : `mouseX`, `mouseY`, `mouseDX`, `mouseDY`, `mouseWheel`, `isKeyDown`, `isButtonDown`…).
 
-Les `struct` ont `pub x : f64` mais pas les `class`. Autoriser `pub` sur les champs de classe, ou des propriétés (`get width => self.w`), ou de la délégation déclarative.
+Le parser accepte une visibilité sur un champ de classe ; ce qui manque est l'étage au-dessus : des propriétés (`get width => self.w`) ou de la délégation déclarative, pour que la lecture d'un champ ne coûte pas une méthode écrite à la main.
 
-### 2.15 Pas d'interpolation de chaîne, pas de méthodes sur primitives
+### 2.15 Pas de méthodes sur les primitives par défaut
+L'interpolation existe (`"… ${frames} fps"`, y compris en template backtick). Reste :
 ```axle
-win.setTitle("sdl3-axle — cube — " + I64::toString(frames) + " fps");
-// attendu :
-win.setTitle("sdl3-axle — cube — ${frames} fps");
+I64::toString(x)   // au lieu de  x.toString()
 ```
-`I64::toString(x)` au lieu de `x.toString()` : les primitives n'ont pas de méthodes. Pour un langage qui vise le confort TS, les template literals sont un must.
-
-### 2.16 Pas de `defer`
-Sans RAII sur `ptr`, tout `Blob` se ferme à la main, et chaque chemin de sortie anticipée doit le refaire (`WinClass::defaultProc`, `WinRelative::recentre`, `AssetFile::readAll`). C'est exactement le problème que `defer` résout :
-```axle
-let dll = Wide::from(WIN_USER32_DLL);
-defer dll.dispose();
-```
+Le mécanisme existe pourtant — `trait … { impl Self { i32 => … } }` dispatche déjà une méthode sur un primitif. Ce qui manque, c'est que la **stdlib** l'utilise : `toString`, `abs`, `min`, `max`, `clamp` sur les types numériques.
 
 ---
 
@@ -249,8 +169,11 @@ defer dll.dispose();
 ### 3.1 Ponctuation mixte
 `if (...)`, `while (...)`, `for (x of ...)` avec parenthèses (style C/TS) mais `match x { ... }` sans (style Rust). Choisir un camp. Le mélange se remarque à chaque fichier.
 
-### 3.2 `for (x of a..b)` — le `of` est un faux ami
-En JS, `for...of` itère des valeurs et `for...in` des clés ; en Rust c'est `in`. Ici c'est `of` **avec** parenthèses : un troisième dialecte. Et le `for` reste minoritaire (5 usages contre 15 `while`), visiblement parce qu'il ne couvre pas les cas à deux compteurs, à pas variable ou en `i64`. Un `for` qui ne remplace pas le `while` dans les deux tiers des cas n'a pas fait son travail.
+### 3.2 `for (x of …)` — le `of` est un faux ami, et le `for` ne remplace pas le `while`
+`for … of` itère maintenant un tableau autant qu'un range. Restent deux choses :
+
+- En JS, `for...of` itère des valeurs et `for...in` des clés ; en Rust c'est `in`. Ici c'est `of` **avec** parenthèses : un troisième dialecte.
+- Le `for` reste minoritaire (5 usages contre 15 `while`), parce qu'il ne couvre ni les cas à deux compteurs, ni le pas variable, ni l'itération d'une collection (`ArrayList<T>` / `HashMap<K, V>` → E0517, pas de protocole d'itérateur). Un `for` qui ne remplace pas le `while` dans les deux tiers des cas n'a pas fait son travail.
 
 ### 3.3 `Self` manquant
 ```axle
@@ -260,25 +183,12 @@ static fn u16At(base : ptr, off : i64) : i32 {
 ```
 Se renommer soi-même à l'intérieur de son propre type. Idem `MouseState::maskOf` appelé depuis `MouseState`, `Raster::clampInt` depuis `Raster`. Il faut `Self::`, ou mieux : résolution implicite dans la portée du type.
 
-### 3.4 Ordre de déclaration significatif = bug
-> *"A static method must be declared before it is called, within the same class. A forward reference resolves against the wrong signature and reports E0006 Wrong number of arguments: expected N, found N+1 — the compiler prepends a `self`"*
-
-Ce n'est pas une règle de langage, c'est un bug de résolution de noms **avec un message d'erreur qui pointe ailleurs que la cause**. Le README avoue que « plusieurs blocs de la lib sont placés au-dessus de leurs appelants uniquement pour ça ». À corriger par une passe de collecte des signatures avant typage. Coût du bug pour le dev : élevé, car le message ment.
-
 ### 3.5 `pub const` ne traverse pas les crates (E0035)
 Conséquences directes dans le code :
 - `WindowFlags` devient une classe de 4 méthodes statiques qui retournent des constantes ;
 - `Math::pi()` est une **fonction** au lieu d'une constante.
 
 Une constante publique qui ne s'exporte pas, c'est un bug pur. Il déforme le style de toute la lib.
-
-### 3.6 `own` exigé sur des valeurs copiables (E0513)
-```axle
-fn push(mut self, own e : Event) : void
-fn setVertex(mut self, i : i32, own v : Vertex) : void
-fn setLight(mut self, own light : DirectionalLight) : void
-```
-`Event`, `Vertex`, `DirectionalLight` sont des `struct` = des valeurs, copiées de toute façon. Exiger `own` ici est du bruit sans contrepartie sémantique. `own` devrait ne concerner que les types porteurs de ressource.
 
 ### 3.7 `mut` sur paramètre-classe rejeté (E0281)
 > *"`mut` on a class parameter is rejected as never-mutated — calling a mutating method through it is not a mutation of the binding"*
@@ -295,15 +205,16 @@ Proposer : `Array::zeroed<T>(n)`, `new i32[n]`, ou `[i32; n]`. Réserver `malloc
 
 Le raisonnement est juste et la prudence du compilateur est la bonne. Mais c'est **non déductible localement** : rien à la déclaration de `color` ne le signale. Il faut a minima :
 - un diagnostic proactif : « ce champ ne sera pas récupéré automatiquement car il est aliasé par `pixels()` (ligne N) » ;
-- un marqueur explicite dans le code (`@manual color : i32[];`) ;
-- et un `destructor { }` utilisateur, absent aujourd'hui, qui rendrait `dispose()` inutile.
+- un marqueur explicite dans le code (`@manual color : i32[];`).
+
+Le `drop { }` utilisateur existe côté langage — c'est lui qui doit rendre les `dispose()` manuels inutiles, une fois le diagnostic en place.
 
 ### 3.10 Le modèle `unsafe` est percé
 `unsafe` non propagatif (E0707), confiné à un fichier : l'idée est excellente et l'audit `grep unsafe` fonctionne. **Mais** :
 - `Raw::at(a : i64) : ptr` est une fonction **safe** qui fabrique un pointeur depuis n'importe quel entier ;
-- les `native fn` (FFI) sont appelables **sans `unsafe`** — `CreateWindowExW`, `libc_free`, `StretchDIBits` sont invoquées depuis du code safe.
+- les `extern "C" fn` (FFI) sont appelables **sans `unsafe`** — `CreateWindowExW`, `libc_free`, `StretchDIBits` sont invoquées depuis du code safe.
 
-Donc n'importe qui peut fabriquer un pointeur arbitraire et le passer à `libc_free` sans écrire `unsafe` une seule fois. Le confinement est cosmétique. Correctif : **tout appel `native fn` est unsafe**, et les fonctions qui produisent un `ptr` depuis un entier le sont aussi.
+Donc n'importe qui peut fabriquer un pointeur arbitraire et le passer à `libc_free` sans écrire `unsafe` une seule fois. Le confinement est cosmétique. Correctif : **tout appel `extern "C" fn` est unsafe**, et les fonctions qui produisent un `ptr` depuis un entier le sont aussi.
 
 ### 3.11 Nommage stdlib : trois conventions dans un même module
 ```
@@ -321,19 +232,15 @@ std::ffi::libc::fs::fopen            — non préfixé
 ```
 Même stdlib, deux conventions. Le préfixe `libc_` est de toute façon redondant avec le chemin.
 
-### 3.13 `@link_name` redondant
-```axle
-@link_name("RegisterClassExW")
-native fn RegisterClassExW(wc : ptr) : i32;
-```
-Le nom est répété dans **tous** les fichiers `sys/`. Quand le nom Axle est identique au symbole, l'attribut devrait être implicite. Et il manque un bloc :
+### 3.13 Pas de bloc `extern` groupé
+Chaque déclaration porte sa propre ligne `extern "C" fn`, alors qu'un fichier `sys/` en aligne quarante venant toutes de la même DLL — et la bibliothèque d'origine n'est écrite nulle part :
 ```axle
 extern "C" from "user32" {
-    fn RegisterClassExW(wc: ptr) : i32;
+    fn RegisterClassExW(wc : ptr) : i32;
     fn CreateWindowExW(...) : ptr;
 }
 ```
-Accessoirement : `native` vs `extern` — `extern` est le terme que tout le monde attend.
+Le bloc dit en une ligne ce que le `[link]` de `axle.toml` répète à la main, et rapproche le nom de la bibliothèque des symboles qu'elle fournit.
 
 ### 3.14 `s.length` (propriété) vs `s.byteAt(i)` (méthode)
 Et `s.length` est un `i32` tandis que `byteAt` prend un `i64` — d'où `s.byteAt(i as i64)` avec `i : i32` issu de `s.length`. Deux incohérences empilées dans la même expression.
@@ -355,11 +262,8 @@ Trois opérations de danger très différent, un seul opérateur. Et `ptr` nu (=
 
 | Élément | Raison |
 |---|---|
-| `>>>` | n'existe que faute d'unsigned ; deux opérateurs pour une opération |
-| `own` sur types valeur | bruit sans sémantique |
+| `>>>` | les unsigned existent : deux opérateurs pour une opération |
 | `@link_name` quand le nom coïncide | répétition mécanique |
-| `: void` | déductible |
-| annotation de type obligatoire | déductible |
 | `lib.axle` de câblage | déductible du système de fichiers |
 | classes 100 % statiques | 133 `static fn` uniquement parce qu'il n'y a ni fonctions libres exportables ni namespaces |
 | `new` devant les classes | le typeur sait déjà que c'est une classe |
@@ -370,12 +274,7 @@ Sur le dernier point de tableau : `Raw`, `Wide`, `WinClass`, `WinPump`, `WinRela
 
 ## 5. Manques par rapport à la promesse « aussi agréable que TS »
 
-Rien dans la lib n'utilise :
-- **de closure ou de fonction de première classe** (alors que le README dit que la représentation `{code, env}` existe) ;
-- **de générique défini par l'utilisateur** (seul `malloc<T>` est générique — un builtin) ;
-- **de collection** : pas de `Vec`/`List`/`Map`. `EventQueue` réimplémente un ring buffer, `Mesh` gère ses compteurs à la main, tout est `malloc<T>(n)` + un `i32` de longueur.
-
-Si ces trois choses existent, elles sont invisibles et donc probablement inconfortables. Si elles n'existent pas, elles sont plus importantes que tout le reste de cette review pour l'objectif « agréable comme TS ».
+Les trois briques existent dans le compilateur — lambdas, génériques utilisateur, `ArrayList<T>` / `HashMap<K, V>` — et **rien dans la lib ne les utilise**. `EventQueue` réimplémente un ring buffer, `Mesh` gère ses compteurs à la main, tout est `malloc<T>(n)` + un `i32` de longueur. Une capacité que le dev d'une lib graphique n'a pas trouvée est une capacité qui n'existe pas pour lui : le problème est la découvrabilité et l'ergonomie (les collections sont natives, opaques aux analyses, et ne s'itèrent pas), pas l'existence.
 
 Manquent aussi : `arr.map/filter/forEach`, slices (`buf[a..b]`), tableaux 2D (`y * width + x` est écrit à la main **dix fois** dans `texture` + `target`), `assert`, un runner de tests (`axle test`), et un `///` en plus du `/** */` façon JSDoc.
 
@@ -390,11 +289,10 @@ if (iw <= target.depthAt(x, y)) { continue; }   // 4 comparaisons de bornes + ca
 target.shade(x, y, iw, Shader::fragment(...));  // re-teste les mêmes bornes, recalcule le même index
 ```
 
-Chaque fragment paie deux fois le bounds-check et deux fois `y * width + x`. Il manque :
-- une échappatoire locale : `unsafe { arr.getUnchecked(i) }` ou `@nobounds` sur un bloc ;
-- `@inline` / `@noinline` ;
+Chaque fragment paie deux fois le bounds-check et deux fois `y * width + x`. Les échappatoires existent (`getUnchecked` sous `unsafe`, `inline`) mais ne sont pas découvrables depuis la lib. Il manque :
+- un `@nobounds` sur un bloc, ou une élision de borne prouvée sur `T[]` dynamique ;
 - une garantie que `Vec3` (struct de 3 `f64`) est bien passée en registres et non par la pile ;
-- de la vectorisation ou au moins des types SIMD, pour un rasteriseur logiciel.
+- de la vectorisation atteignable depuis ce code, pour un rasteriseur logiciel.
 
 Sans ça, « optimisation totale » est une promesse invérifiable par le dev.
 
@@ -416,20 +314,18 @@ Sans ça, « optimisation totale » est une promesse invérifiable par le dev.
 
 ## 8. Top 10 par ratio impact / effort
 
-| # | Changement | Effort | Gain sur cette lib |
-|---|---|---|---|
-| 1 | Inférence de `let` | faible | −276 annotations |
-| 2 | `-x`, `~x`, `+=` et famille | trivial | −76 expressions absurdes |
-| 3 | Coercitions élargissantes + index entier libre | moyen | −100 casts environ |
-| 4 | `use {a, b}`, `*`, alias, `pub use` | faible | −150 lignes d'import |
-| 5 | Field shorthand + defaults + spread | moyen | supprime `Event::make`, fusionne `Material::*` |
-| 6 | Surcharge d'opérateurs sur les struct valeur | moyen | rend `math/` lisible |
-| 7 | `T?` + narrowing (et/ou `Result` + `?`) | élevé | tue tous les objets zombies |
-| 8 | `@repr(C)` + `sizeof`/`offsetof` | moyen | −271 lignes (`blob` + `layout`) |
-| 9 | Pointeurs de fonction C-ABI + appel d'adresse runtime | élevé | débloque GPU, threads, callbacks |
-| 10 | Corriger E0006 (ordre) et E0035 (`pub const`) | faible | ce sont des bugs, pas des règles |
-
-Faire 1–4 seulement retirerait déjà **de l'ordre de 500 lignes sur 3 341**, soit 15 % du code, sans toucher à la sémantique.
+| # | Changement | § | Effort | Gain sur cette lib |
+|---|---|---|---|---|
+| 1 | Pointeurs de fonction C-ABI + appel d'une adresse runtime | 1.1 | élevé | débloque GPU, threads, callbacks, redimensionnement |
+| 2 | `@repr(C)` + `sizeof<T>()` / `offsetof` | 1.2 | moyen | −271 lignes (`blob` + `layout`), fin de la corruption silencieuse |
+| 3 | Coercitions élargissantes + index entier libre + littéraux contextuels | 2.5 / 2.6 | moyen | −100 casts environ |
+| 4 | Division flottante IEEE (pas de trap) | 1.4 | faible | supprime les gardes epsilon de tout `math/` |
+| 5 | Fermer le modèle `unsafe` (`extern "C" fn` + `ptr` depuis un entier) | 3.10 | faible | le confinement redevient réel |
+| 6 | `pub const` traverse les crates (E0035) | 3.5 | faible | c'est un bug, pas une règle |
+| 7 | `use …::*`, `pub use`, import par module + découverte des modules | 2.7 / 2.8 | moyen | −150 lignes d'import, plus de `lib.axle` |
+| 8 | `Self::` dans son propre type + E0281 sur paramètre-classe | 3.3 / 3.7 | faible | deux frictions qui se lisent comme des bugs |
+| 9 | Corps-expression `fn f() => …` + propriétés / champs lisibles | 2.13 / 2.14 | moyen | plusieurs centaines de lignes de getters |
+| 10 | Canal d'échec : `Result` + `?`, ctor faillible, champ `@manual` diagnostiqué | 1.5 / 1.6 / 3.9 | élevé | tue les objets zombies restants et rend la libération apprenable |
 
 ---
 
@@ -437,10 +333,5 @@ Faire 1–4 seulement retirerait déjà **de l'ordre de 500 lignes sur 3 341**, 
 
 Ces points ne sont pas décidables depuis le code seul :
 
-1. **Les génériques utilisateur existent-ils ?** (`fn max<T>`, `class List<T>`). Rien dans 5 831 lignes n'en définit.
-2. **Les closures sont-elles utilisables** en pratique, et peut-on écrire `arr.map(x => x * 2)` ?
-3. **Le `match` est-il exhaustif** sur les enums ? Supporte-t-il les alternatives `A | B =>` et les gardes `if` ? (`buttonOf` écrit deux bras identiques pour `WM_RBUTTONDOWN`/`WM_RBUTTONUP`.)
-4. **Le shadowing est-il autorisé** ? Le pattern `let cw : i32 = w;` suggère que non.
-5. **Pourquoi `Camera` stocke `eyeX`/`eyeY`/`eyeZ` séparément** au lieu d'un champ `Vec3` ? Limitation (struct valeur en champ de classe ?) ou choix de la lib ? Si c'est une limitation, elle est majeure et je l'ai ratée.
-6. **`for` accepte-t-il `i64`, un pas, l'itération d'un tableau** ? Le ratio 5 `for` / 15 `while` laisse penser que non.
-7. **Un destructeur utilisateur est-il prévu ?** C'est ce qui permettrait de supprimer les `dispose()` manuels.
+1. **Pourquoi `Camera` stocke `eyeX`/`eyeY`/`eyeZ` séparément** au lieu d'un champ `Vec3` ? Limitation (struct valeur en champ de classe ?) ou choix de la lib ? Si c'est une limitation, elle est majeure et je l'ai ratée.
+2. **Le `for` accepte-t-il `i64` et un pas ?** Le ratio 5 `for` / 15 `while` laisse penser que non — l'itération de tableau, elle, existe.

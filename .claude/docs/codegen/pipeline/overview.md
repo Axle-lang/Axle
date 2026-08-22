@@ -55,7 +55,7 @@ subsequent `declare_function` call.
 
 ## Pass 3 — emit bodies
 
-`functions::emit_body` for each fn (skipping `native fn` extern decls
+`functions::emit_body` for each fn (skipping `extern "C" fn` extern decls
 and unsubstituted generic-class template methods):
 1. Allocates a fresh `EmitState`
 2. Creates the entry block

@@ -39,7 +39,7 @@ This page is the index. Each area below is its own page under
 | [`language/exceptions.md`](language/exceptions.md) | `!` error sets, `?` propagation, `throw` / `catch` / `finally`, the exception hierarchy, `@checked` branches |
 | [`language/concurrency-and-closures.md`](language/concurrency-and-closures.md) | `spawn` → `Task<T>`, `async fn` → `Future<T>`, `await`; lambda syntax and capture rules |
 | [`language/resources-and-annotations.md`](language/resources-and-annotations.md) | `Closeable` and the E0511 release contract; `@upsert` container-method hints |
-| [`language/interop-and-crates.md`](language/interop-and-crates.md) | `native fn`, `@link_name`, `ptr<T>`, `unsafe`; `axle.toml`, crates and workspaces |
+| [`language/interop-and-crates.md`](language/interop-and-crates.md) | `extern "C" fn`, `@link_name`, `ptr<T>`, `unsafe`; `axle.toml`, crates and workspaces |
 | [`language/unimplemented.md`](language/unimplemented.md) | Surface the parser accepts and sema rejects (E0700–E0708) — reserved shapes, not bugs |
 
 ## Limits — what this spec does not cover

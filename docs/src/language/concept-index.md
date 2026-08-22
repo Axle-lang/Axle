@@ -49,7 +49,7 @@ section covers it.
 | `Async::sleep(ms)` (cooperative delay) | [Multithreading → Async world](../concurrency/multithreading.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
-| `native fn` | [FFI → native fn](../interop/ffi.md#native-fn--link_name) |
+| `extern "C" fn` | [FFI → extern "C" fn](../interop/ffi.md#native-fn--link_name) |
 | `unsafe { ... }` block | [FFI → unsafe blocks](../interop/ffi.md#unsafe----blocks) |
 | `new T(...)` | [Memory model](../memory/memory.md) |
 | `new shared T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
@@ -81,7 +81,7 @@ section covers it.
 |---|---|---|
 | `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` | Enable / pin / disable loop vectorisation | [SIMD → Auto-vectorisation](../vectorisation/simd.md#auto-vectorisation) · [Annotations](../vectorisation/annotations.md#vectorize) |
 | `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](../vectorisation/simd.md#unrolln) · [Annotations](../vectorisation/annotations.md#unrolln) |
-| `@link_name("symbol")` | Pin C-side symbol name for `native fn` | [FFI → native fn + @link_name](../interop/ffi.md#native-fn--link_name) · [Annotations](../vectorisation/annotations.md#link_namesymbol) |
+| `@link_name("symbol")` | Pin C-side symbol name for `extern "C" fn` | [FFI → extern "C" fn + @link_name](../interop/ffi.md#native-fn--link_name) · [Annotations](../vectorisation/annotations.md#link_namesymbol) |
 | `@checked` | Mark an exception branch as expected-to-handle, even under the lenient stdlib rule | [Error handling → @checked](../errors/error-handling.md#checked--marking-a-branch-as-expected-to-handle) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 

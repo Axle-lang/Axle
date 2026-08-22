@@ -2,7 +2,7 @@
 //! single-`f64` IEEE-754 operations that map 1:1 onto an LLVM
 //! intrinsic.
 //!
-//! These are the bare libm symbols a stdlib `native fn` in
+//! These are the bare libm symbols a stdlib `extern "C" fn` in
 //! `std/ffi/libm` binds via `@link_name("sqrt")`. They are the single
 //! source of truth for the libm-symbol → `@llvm.<op>.f64` whitelist
 //! consumed by [`axle_hir::IntrinsicLowering::for_link_name`]: sema

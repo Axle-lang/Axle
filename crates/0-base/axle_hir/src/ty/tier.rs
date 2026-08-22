@@ -67,6 +67,7 @@ impl HirExpr {
             HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty)),
             HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty)),
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

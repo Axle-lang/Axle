@@ -1,17 +1,173 @@
 # C interop, crates, and workspaces
 
-`native fn` / `@link_name` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
+`extern "C" fn` / `@link_name` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
 
 ## C interop
 
+`extern "<abi>"` is the one marker for the C boundary. One rule to learn —
+*this side belongs to that ABI* — applied in each position it can be
+written:
+
+| Position | Form | Meaning |
+|---|---|---|
+| `fn`, no body | `extern "C" fn abs(v : i32) : i32;` | **import** a foreign symbol |
+| `struct` / `class` | `extern "C" struct MSG { … }` | the record's layout is that ABI's |
+| `fn`, with a body | `extern "C" fn f(a : i32) : i32 { … }` | **export** a symbol under that ABI |
+| type position | `extern "C" (ptr, u32) => i64` | a **thin** function pointer — one machine word |
+| block | `extern "C" from "user32" { fn …; }` | a group of imports, and where they come from |
+
 ```axle
+extern "C" fn abs(v : i32) : i32;          // symbol: "abs"
+
 @link_name("strlen")
-native fn libc_strlen(s : ptr<i8>) : i64;
+extern "C" fn libc_strlen(s : ptr<i8>) : i64;   // symbol: "strlen"
 ```
 
-`native fn` declares a foreign function resolved at link time;
-`@link_name` pins the exact foreign symbol when it differs from the
-Axle-side name.
+**The symbol is the name as written.** `@link_name` pins the foreign
+symbol only when it differs from the Axle-side name — writing it when the
+two coincide repeats the name for nothing.
+
+**The ABI string is required.** A bare `extern` would have to default to
+one convention, and the boundary is where a silently-defaulted guess
+cannot be recovered from: the caller passes arguments one way, the callee
+reads them another, and no diagnostic anywhere reports it. `"C"` is the
+one implemented today; any other spelling is refused at the declaration,
+where the reader can see it.
+
+An `extern "C"` **record** is a layout the compiler is told not to
+improve. `hir_analyses::field_layout` packs an ordinary type by
+descending alignment — invisible to Axle, since every access is
+translated through the same table, and *not* invisible to C, which
+computes offsets from the declaration. The marker is what excludes the
+type from that packing, and from having a child folded into it
+(`field_inline`). See [`sema/analyses/object-layout.md`](../sema/analyses/object-layout.md).
+
+An `extern "C"` record can be measured, which is what lets a declaration
+replace a hand-written offset table:
+
+```axle
+extern "C" struct MSG {
+    hwnd : ptr; message : u32; wParam : u64; lParam : i64;
+}
+
+@packed
+extern "C" struct BmpHeader { magic : u16; size : u32; }   // 6 bytes, not 8
+
+wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
+let at = base + offsetof(MSG, message);
+```
+
+`@packed` refuses the padding as well as the reordering; on a record with no
+marker it is **E0751** (nothing outside the program is reading those bytes).
+`sizeof<T>()` accepts the scalars, `ptr`, a static array of those, and a
+record that declared its layout; `offsetof(T, f)` accepts only the last.
+Anything else is **E0752** — an ordinary record is arranged for density by a
+heuristic the compiler is free to improve, so its size is a decision rather
+than a number a program may write into a file.
+
+### Exporting
+
+The same marker with a **body** goes the other way: this program defines
+the symbol, and something outside it calls in.
+
+```axle
+extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
+
+extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 { … }
+```
+
+```console
+$ axle build lib.axle --emit=object -o lib.o
+$ axle build lib.axle --emit=header -o lib.h
+$ cc main.c lib.o -laxle_runtime
+```
+
+Which direction the marker means is read off the presence of a body, at
+the parser — the only place that can see it — and travels as one
+`ExternLink::{Import, Export}` so a declaration cannot be an import under
+one reading and an export under another. An export keeps external linkage
+and is exempt from the post-link internalisation every other function
+undergoes; `--emit=object` also stops requiring `fn main`, because an
+object file is linked into someone else's program and *that* program
+brings the entry point.
+
+An exported signature must be one the other side can build and read:
+**E0753** otherwise. Two cases:
+
+- a type with no C representation — a `string`, a class, a `Shared<T>`;
+- a **record by value**. That one *is* representable and is still refused:
+  Axle hands a record to a function through a pointer to the caller's
+  storage, while the C ABI classifies its fields into registers. The
+  callee would read the wrong bytes and report nothing, so the fix is a
+  `ptr<T>` parameter.
+
+`--emit=header` writes the `.h`: the exported functions and the `extern
+"C"` records their signatures reach, in dependency order. It writes **no
+offsets and no sizes** — those are the consumer's compiler's to compute
+from the declaration, which is the whole point of `extern "C"` on the
+record, and a second answer would be wrong the first time the two
+disagreed.
+
+### Grouping imports
+
+```axle
+extern "C" from "user32" {
+    fn RegisterClassExW(wc : ptr) : i32;
+    fn CreateWindowExW(style : i32) : ptr;
+}
+```
+
+Expands to exactly the declarations the long form produces — the same AST
+node, under the block's ABI — plus the one thing the long form cannot
+say: which library the symbols come from. That reaches the link line as
+`Program::link_libs`, beside whatever `axle.toml`'s `[link]` and
+`--link-lib` already asked for.
+
+### Callbacks
+
+An Axle function value is the fat `{ code, env }` pair, which is what lets a
+capturing lambda and a bare function share one indirect-call shape. A C
+caller stores one word and passes no environment, so the two are different
+representations, not one convention over one type — and `extern "C" (…) =>
+R` is the second one:
+
+```axle
+extern "C" fn qsort(base : ptr, n : i64, size : i64,
+                    cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 { … }
+
+qsort((&xs[0]) as ptr, 4, 4, cmpI32);      // degrades at the argument
+```
+
+A named `fn` **degrades** to the thin shape where a thin one is expected —
+at an argument, at a variable's declared type. Nothing is converted: the
+address was always there, and the fat pair is what codegen would otherwise
+have built around it. A lambda that captures nothing degrades too (sema
+hoists it to a top-level function first).
+
+Three things make one word impossible, and each is its own **E0748**
+message because each has a different fix: the function **captures**, it
+**can throw** (the unwind would cross a frame the foreign caller owns), or
+it is **`async`** (the body is a state machine, not something a caller can
+invoke and wait on). A value that merely *holds* a function — a binding, a
+field — is refused too: what is handed over is a function's own address, so
+it has to be one this program declares.
+
+The other direction is a cast, because nothing about it can be checked:
+
+```axle
+unsafe {
+    let addr : ptr = GetProcAddress(m, name);
+    let draw : extern "C" (u32, i32, i32) => void =
+        addr as extern "C" (u32, i32, i32) => void;
+    draw(GL_TRIANGLES, 0, 36);
+}
+```
+
+`f as ptr` goes the same way, for carrying a callback around before handing
+it over. Both are **E0707** outside `unsafe` — the address may be null, may
+have another signature, may not point at code at all.
 
 `ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
 

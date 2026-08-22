@@ -82,7 +82,7 @@ by a thread-locality analysis in sema:
 - A `Shared<T>` class is **thread-local** unless one of its instances can
   reach a second thread. Sema seeds "reaches another thread" from every
   `spawn` (its arguments and the resolved target's parameters / return /
-  receiver) plus — conservatively — every `native` FFI boundary, then
+  receiver) plus — conservatively — every `extern "C"` FFI boundary, then
   closes the set over class field graphs by fixpoint: if a thread-reachable
   class owns a `Shared`/`Weak` field, that field's class escapes too.
 - For a class in the thread-local set, `inc`/`dec` lower to a plain

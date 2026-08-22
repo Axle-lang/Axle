@@ -53,7 +53,7 @@ shows the server state:
 | **Code actions** | Quick-fix lightbulbs: "did you mean …?" on a typo (`E0002`), auto-`use` insertion for stdlib types, `let` → `const`. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
-| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `native fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
+| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
 
 ### Settings
@@ -156,7 +156,8 @@ Type the prefix and hit Tab. The most-used ones:
 | `defer` | `defer cleanup();` |
 | `spawn` | `Task<T>` spawn + join pair |
 | `doc` | Doc-comment skeleton |
-| `native` | `@link_name(…)` + `native fn` |
+| `extern` | `extern "C" fn` under its own symbol name |
+| `externas` | `@link_name(…)` + `extern "C" fn`, when the names differ |
 | `use` | `use std::…;` |
 | `println` | `Console::println(value);` |
 

@@ -13,6 +13,27 @@ under **Breaking**.
 ## [Unreleased]
 
 ### Breaking
+- **The C boundary is spelled `extern "C"`. `native` is no longer a keyword.**
+  One marker now covers every position the boundary appears in, and the
+  position says what it governs:
+
+  ```axle
+  extern "C" fn abs(v : i32) : i32;              // was: native fn
+  extern "C" struct MSG { hwnd : ptr; … }        // was: native struct
+  extern "C" class Handle { … }                  // was: native class
+  ```
+
+  Migration is a rename: `native` → `extern "C"` in front of `fn`, `struct`
+  and `class`. Nothing else changes — the same declarations bind the same
+  symbols and freeze the same layouts. Writing the old spelling is a parse
+  error that names the new one, so the compiler walks you through it rather
+  than reporting something about statements at the top level.
+
+  The ABI string is **required**: a bare `extern` is rejected, and so is an
+  ABI nobody implements. Defaulting it would mean guessing a calling
+  convention at the one place a wrong guess produces no diagnostic — the
+  caller passes arguments one way and the callee reads them another.
+
 - **A `struct` literal must supply every field (E0743).** `P { x: 7 }` with `y`
   omitted compiled, and `p.y` read `0` — which the documentation had already
   said was rejected. A brace literal is the whole value: codegen stores the
@@ -31,6 +52,134 @@ under **Breaking**.
   rather than by the source.
 
 ### Added
+- **Exporting an Axle function, and generating its C header.** The same
+  `extern "C"` marker with a **body** goes the other way: this program
+  defines the symbol, and something outside it calls in.
+
+  ```axle
+  extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
+
+  extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 {
+      unsafe { return (*a).x * (*b).x + (*a).y * (*b).y + (*a).z * (*b).z; }
+  }
+  ```
+
+  ```console
+  $ axle build lib.axle --emit=object -o lib.o
+  $ axle build lib.axle --emit=header -o lib.h
+  $ cc main.c lib.o -laxle_runtime
+  ```
+
+  Which direction the marker means is read off the presence of a body —
+  `;` imports, `{ … }` exports — so one word covers both. An export keeps
+  external linkage and survives the post-link internalisation every other
+  function undergoes, and `--emit=object` no longer requires `fn main`: an
+  object file is linked into someone else's program, and that program
+  brings the entry point.
+
+  `--emit=header` writes the declarations a consumer needs — the exported
+  functions and the `extern "C"` records their signatures reach, in
+  dependency order, with `@packed` spelled for both MSVC and GCC/Clang. It
+  writes **no offsets and no sizes**: those are the consumer's compiler's
+  to compute from the declaration, and a second answer would be wrong the
+  first time the two disagreed.
+
+  An exported signature must be one the other side can build and read
+  (**E0753**). Beyond the types with no C representation — a `string`, a
+  class, a `Shared<T>` — that includes a **record passed by value**, which
+  is representable and still refused: Axle hands a record to a function
+  through a pointer to the caller's storage while the C ABI classifies its
+  fields into registers, so the callee would read the wrong bytes and
+  report nothing. Take a `ptr<T>` instead.
+
+- **`extern "C" from "<lib>" { … }`** groups a file of imports and says
+  where they come from:
+
+  ```axle
+  extern "C" from "user32" {
+      fn RegisterClassExW(wc : ptr) : i32;
+      fn CreateWindowExW(style : i32) : ptr;
+  }
+  ```
+
+  It expands to exactly the declarations the long form produces, and the
+  library name reaches the link line beside whatever `axle.toml`'s
+  `[link]` and `--link-lib` already asked for.
+
+- **C function pointers.** A function can now be handed to something that
+  calls back into Axle — a `qsort` comparator, a window procedure, a thread
+  entry point — and an address obtained at run time can be called:
+
+  ```axle
+  extern "C" fn qsort(base : ptr, n : i64, size : i64,
+                      cmp : extern "C" (ptr, ptr) => i32) : void;
+
+  fn cmpI32(a : ptr, b : ptr) : i32 { … }
+
+  qsort((&xs[0]) as ptr, 4, 4, cmpI32);
+  ```
+
+  `extern "C" (A, B) => R` in type position is a **thin** function pointer:
+  one machine word holding the function's own address, called with exactly
+  the parameters written. An ordinary Axle function value is the fat
+  `{ code, env }` pair — that is what lets a capturing lambda and a bare
+  function share one call shape, and it is exactly what a C caller cannot
+  accept.
+
+  A named `fn` **degrades** to the thin shape where one is expected, at an
+  argument or a variable's declared type. Nothing is converted; the address
+  was always there. A lambda that captures nothing degrades too.
+
+  Three properties make one word impossible, and each earns its own
+  **E0748** message because each has a different fix: the function
+  **captures**, it **can throw** (the unwind would cross a frame the
+  foreign caller owns, which has no landing pad for it), or it is
+  **`async`** (the body is a state machine, not something a caller can
+  invoke and wait on). A binding or field that merely holds a function
+  value is refused as well: what is handed over is a function's own
+  address, so it has to be one the program declares.
+
+  The reverse — `addr as extern "C" (…) => R`, and `f as ptr` — is a cast,
+  and **E0707** outside `unsafe`. Nothing about it can be checked: the
+  address may be null, may have another signature, may not point at code.
+  That is the `GetProcAddress` / `dlsym` / `vkGetInstanceProcAddr` shape,
+  and it is what OpenGL past 1.1, Vulkan and D3D need.
+
+- **`@packed`, `sizeof<T>()` and `offsetof(T, field)`** — an `extern "C"`
+  record can now be *measured*, which is what lets a declaration replace a
+  table of hand-written byte offsets:
+
+  ```axle
+  extern "C" struct MSG {
+      hwnd : ptr; message : u32; wParam : u64; lParam : i64;
+  }
+
+  wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
+  let at = base + offsetof(MSG, message);
+  ```
+
+  `@packed` beside the marker refuses the padding as well as the reordering,
+  for a wire format or an on-disk header where the bytes are the contract:
+  `@packed extern "C" struct BmpHeader { magic : u16; size : u32; }` is six
+  bytes, not eight.
+
+  Both measurements are refused on a type whose layout is **not** promised
+  (**E0752**). An ordinary record is arranged for density by a heuristic the
+  compiler is free to improve, so its size is a decision rather than a
+  contract — and a program that wrote that number into a file would break on
+  a compiler upgrade with nothing to point at. Declaring the type `extern
+  "C"` is what turns the number into one you can rely on. `@packed` without
+  the marker is **E0751** for the mirror-image reason: nothing outside the
+  program is reading those bytes.
+
+  Two refusals keep the promise keepable. A field with no C representation —
+  a `string` (the runtime's `{ ptr, len }` pair), a class reference, a
+  `Shared<T>` — is **E0749**: an offset to it would be honest about *where*
+  the field sits and wrong about what is found there. And an `extern "C"
+  class` that something inherits from is **E0750**: a class with a subclass
+  earns a leading type-id word that shifts every field after it, so the
+  declaration breaking the promise is the subclass's, written elsewhere.
+
 - **Struct field defaults and `..base`.** A struct field may declare the value
   a literal uses when it does not supply one, and a literal may fill the rest
   from a base:
@@ -122,6 +271,22 @@ under **Breaking**.
   the compiler cannot tell the buffer from the object. Index those over
   `0..items.length`. The E0517 message now says which iterables it accepts
   rather than naming only ranges.
+
+### Changed
+- **`@link_name` is only needed when the names differ.** The symbol an
+  `extern "C"` declaration binds is the name as written, so an import whose
+  Axle name already matches the C symbol needs no annotation:
+
+  ```axle
+  extern "C" fn RegisterClassExW(wc : ptr) : i32;   // symbol: "RegisterClassExW"
+
+  @link_name("labs")
+  extern "C" fn longAbsolute(v : i64) : i64;        // the two differ, so it earns its line
+  ```
+
+  This was already how the symbol was resolved; what changes is that the
+  annotation no longer has to be written to say the obvious. A file of
+  Win32 bindings loses one line per declaration.
 
 ## [0.8.10] - 2026-08-21
 

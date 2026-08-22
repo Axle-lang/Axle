@@ -116,7 +116,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
-| `check_facade_delegates.sh` | A stateless static façade class never re-declares a `native fn` its module already exposes as a free fn — it delegates |
+| `check_facade_delegates.sh` | A stateless static façade class never re-declares a `extern "C" fn` its module already exposes as a free fn — it delegates |
 | `check_single_libc_binding.sh` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
 | `check_no_vestigial_handle.sh` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |

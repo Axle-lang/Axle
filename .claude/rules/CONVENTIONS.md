@@ -661,7 +661,7 @@ skeleton is never re-rolled by hand), `check_no_raw_ptr_outside_unsafe.sh`
 (every `… as ptr` cast in the stdlib `.axle` surface is confined to an
 `unsafe { … }` block — the early-warning mirror of the sema E0707 gate),
 `check_facade_delegates.sh` (a stateless static façade class never
-re-declares a `native fn` its module already exposes as a free fn — it
+re-declares an `extern "C" fn` its module already exposes as a free fn — it
 delegates, so one FFI symbol keeps one Axle-side contract),
 `check_single_libc_binding.sh` (every libc/libm symbol has exactly one
 `@link_name` binding, under `ffi/`; consumers go through

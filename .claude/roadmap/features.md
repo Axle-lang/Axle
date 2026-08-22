@@ -198,7 +198,7 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 A field-bearing stdlib class comes in two shapes, decided in
 `hir_builder::stdlib_class::synthesize`:
 
-- **Native handle class** — methods are `native fn` (`is_native`). `new C()`
+- **Native handle class** — methods are `extern "C" fn` (`is_native`). `new C()`
   lowers to the native factory `__axle_stdlib_<stem>_C_new`, methods to
   `__axle_stdlib_<stem>_C_<m>(handle, …)`, the instance is an `i64` handle.
   (Collections, regex, locks, …)
@@ -267,7 +267,7 @@ Source (folded) : sprint-01 sema checks audit (sema A1).
 `AssignContext::CallArgument` and `AssignContext::Return` accept
 `i64 → i32` silently by design (`assignability/mod.rs:82-91`).
 Tightening the rules would break a lot of stdlib FFI signatures
-that currently pass `i64` where the native fn expects `i32`.
+that currently pass `i64` where the extern "C" fn expects `i32`.
 Open as a **design discussion** rather than a code fix : audit
 the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as

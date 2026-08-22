@@ -52,7 +52,7 @@ the copying hazard in the preamble does not apply: a type is not spliced or renu
 
 | Table | Stamped by | Read by |
 |---|---|---|
-| `frozen_layout_types: HashSet<TypeId>` | `type_def::{class,struct_}`, from the `native` keyword | both passes below — it is the author's refusal of each |
+| `frozen_layout_types: HashSet<TypeId>` | `type_def::{class,struct_}`, from the `extern "<abi>"` marker | both passes below — it is the author's refusal of each |
 | `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::field_inline` | `decl_types`, `mem::field`, `assignment`, `alloc::free` |
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::field_layout` | `ProgramCodegen::phys_field_index`, the single translation point |
 
@@ -80,7 +80,7 @@ a fact about the program and rendering it whole would move the number when
 nothing did.
 
 Full rules — the gate's refusal clauses, the lending proof, the alignment rank,
-and why `native struct` / `native class` is an exclusion the compiler cannot
+and why `extern "C" struct` / `extern "C" class` is an exclusion the compiler cannot
 infer — in [`../object-layout.md`](../object-layout.md).
 
 ## `thread_locality`
@@ -113,10 +113,10 @@ class set, then `thread_local = universe \ escaping`.
    constructor target, or a `spawn new Class(args)` allocation (recovered
    via `HirExpr::allocation_ctor_type`, since it lowers directly to a
    `HeapAlloc`, never a `Call`).
-2. **Seed from every `native`-bodied function's signature**
+2. **Seed from every foreign-bodied (`extern "C"`) function's signature**
    (`seed::seed_native_functions`) — the FFI boundary is a thread channel
    this analysis cannot see through (the runtime side may hand the value
-   to an OS thread the HIR has no view of), so every `native fn`'s
+   to an OS thread the HIR has no view of), so every `extern "C" fn`'s
    params/return are conservatively escaped.
 3. **Close over the class-field graph** (`seed::close_over_field_graph`)
    — a bounded worklist walk from every seeded class over its fields
@@ -148,7 +148,7 @@ no `Shared<T>` at all) keeps every class on the atomic path, which is
 always correct, merely unoptimised, like `range` / `div_guard` /
 `trait_box_synth`.
 
-**Soundness precondition**: `spawn` and `native fn` are the only thread
+**Soundness precondition**: `spawn` and `extern "C" fn` are the only thread
 channels this analysis models. A covert channel — any other mechanism
 that could hand a `Shared<T>` handle to a second thread outside those two
 surfaces — would make a `Plain`-stamped class unsound.
@@ -202,7 +202,7 @@ keeps every function `ccc` — correct, merely unoptimised.
 
 ## `intrinsic_lowering`
 
-Per-function stamp on every faithful-libm `native fn` binding. Reads
+Per-function stamp on every faithful-libm `extern "C" fn` binding. Reads
 `HirFunction::link_name` and, when the symbol is one of the
 whitelisted 1:1 IEEE operations (`sqrt` / `fabs` / `floor` / `ceil` /
 `trunc` — the single source of truth is `axle_common::abi::libm_symbol`),
