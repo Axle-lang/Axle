@@ -35,11 +35,12 @@
 //! misjudge an assignment that happened through the escaped pointer.
 //! Each tracked local is reported at most once to avoid cascades.
 
+mod assign_target;
 mod collect;
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
@@ -363,6 +364,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             // branch-joining expression can't be walked straight-line and
             // over-approximate the assigned set, masking an E0010.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
@@ -427,27 +429,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
     }
 }
 
-impl<'a> DefiniteAssignment<'a> {
-    /// Define the target of an assignment / compound-assign / inc-dec: a
-    /// bare local is marked assigned; any other lvalue (`field`, `index`,
-    /// `deref`) is a define-through-a-place whose receiver / index are
-    /// *reads*, visited as expressions. "Assign target" and "define" are
-    /// the same operation here — a compound or inc-dec conservatively
-    /// counts as a definition of the bare local it names.
-    fn visit_assign_target(&mut self, target: &HirLValue) {
-        match target {
-            HirLValue::Local(id) => self.mark_assigned(*id),
-            HirLValue::Param(_) | HirLValue::Error => {}
-            HirLValue::Field { receiver, .. } => self.visit_expr(receiver),
-            HirLValue::Index { receiver, idx, .. } => {
-                self.visit_expr(receiver);
-                self.visit_expr(idx);
-            }
-            HirLValue::Deref(inner) => self.visit_expr(inner),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,8 +436,8 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirExpr, HirFunction, HirIfStmt, HirLocal, HirNodeId,
-        HirType, HirVariableDecl,
+        FunctionId, HirAssignExpr, HirBlock, HirExpr, HirFunction, HirIfStmt, HirLValue, HirLocal,
+        HirNodeId, HirType, HirVariableDecl,
     };
 
     fn sp() -> Span {

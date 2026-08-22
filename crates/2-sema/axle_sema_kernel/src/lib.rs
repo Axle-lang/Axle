@@ -97,6 +97,7 @@ pub mod dataflow;
 pub mod error;
 pub mod graph;
 pub mod interval;
+pub mod layout;
 pub mod pass;
 pub mod provenance;
 pub mod relational;
