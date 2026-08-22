@@ -39,5 +39,10 @@ fn main() : i32 {
     let bare : (i32, i32) = (3, 4);
     if (scaled(bare, 2).h != 8) { return 6; }
 
+    // Destructuring ignores the names — it binds by position, and the
+    // names the author chooses here need not be the declared ones.
+    let (width, height) = clientSize();
+    if (width != 1280 || height != 720) { return 7; }
+
     return 0;
 }

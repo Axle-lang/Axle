@@ -90,15 +90,6 @@ if (cw < 1) { cw = 1; }
 ```
 Autoriser `fn f(mut w : i32)` réassignable, ou le shadowing (`let w = clamp(w, 1, max)`). Idéalement les deux.
 
-### 2.12 Pas de destructuring de tuple
-Les tuples existent (`(i32, i32)` en retour de `WinWindow::clientSize`), mais :
-```axle
-let size : (i32, i32) = WinWindow::clientSize(self.hwnd);
-let nw : i32 = size.0;
-let nh : i32 = size.1;
-```
-trois lignes pour `let (nw, nh) = WinWindow::clientSize(self.hwnd);`. Le déstructuring manque aussi dans les `let` de struct et les paramètres — il n'existe que dans le `for`.
-
 ### 2.13 Pas de corps-expression
 Le `: void` est déjà optionnel. Reste le corps :
 ```axle
@@ -259,7 +250,7 @@ Sans ça, « optimisation totale » est une promesse invérifiable par le dev.
 
 ---
 
-## 8. Top 8 par ratio impact / effort
+## 8. Top 7 par ratio impact / effort
 
 | # | Changement | § | Effort | Gain sur cette lib |
 |---|---|---|---|---|
@@ -269,8 +260,7 @@ Sans ça, « optimisation totale » est une promesse invérifiable par le dev.
 | 4 | `pub const` traverse les crates (E0035) | 3.5 | faible | c'est un bug, pas une règle |
 | 5 | `use …::*`, `pub use`, import par module + découverte des modules | 2.7 / 2.8 | moyen | −150 lignes d'import, plus de `lib.axle` |
 | 6 | `Self::` dans son propre type + E0281 sur paramètre-classe | 3.3 / 3.7 | faible | deux frictions qui se lisent comme des bugs |
-| 7 | Destructuring de tuple, et des membres nommés | 2.12 | faible / moyen | `.0` / `.1` disparaissent des sites de lecture |
-| 8 | Corps-expression `fn f() => …` + propriétés / champs lisibles | 2.13 / 2.14 | moyen | plusieurs centaines de lignes de getters |
+| 7 | Corps-expression `fn f() => …` + propriétés / champs lisibles | 2.13 / 2.14 | moyen | plusieurs centaines de lignes de getters |
 
 Le canal d'échec (`Result` + `?`, constructeur faillible, champ `@manual`
 diagnostiqué — §1.5 / §1.6 / §3.9) reste le plus gros sujet restant, et le

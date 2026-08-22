@@ -30,7 +30,7 @@ pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
-pub use variable::{Mutability, OwnershipKind, VariableDecl};
+pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
 
 use axle_common::NodeId;
 use axle_diagnostics::Span;

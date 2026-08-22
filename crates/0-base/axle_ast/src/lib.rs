@@ -20,7 +20,8 @@ pub use axle_diagnostics::Span;
 // directly from `axle_lexer`.
 pub use declaration::{
     has_marker, Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, EnumDecl, EnumVariant, ExternAbi, ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch, Mutability,
+    DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant, ExternAbi,
+    ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch, Mutability,
     OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl, TraitMethod,
     TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, CHECKED, PACKED,
     SELF_RECEIVER_NAME,

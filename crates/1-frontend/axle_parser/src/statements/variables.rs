@@ -6,7 +6,7 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Mutability, Span, VariableDecl};
+use axle_ast::{DestructureBinding, DestructureDecl, Mutability, Span, VariableDecl};
 use axle_lexer::Token;
 
 /// Variable declaration modifiers parsed from keyword tokens.
@@ -116,6 +116,64 @@ impl Parser {
             is_atomic: false, // atomic<T> is a type wrapper, not a modifier keyword
             is_volatile: mods.is_volatile,
             span: start,
+        })
+    }
+
+    /// `true` when the cursor is on `let (` or `const (` — a
+    /// destructuring binding rather than a single name.
+    ///
+    /// Two tokens of lookahead settle it with no ambiguity to resolve: a
+    /// declaration's next token is the name it binds, and `(` is not a
+    /// name. Deciding here rather than inside the declaration parser is
+    /// what keeps the two forms from sharing a recovery path — a
+    /// half-parsed `let (a, ` must not fall back to "a variable called
+    /// `(`".
+    pub(crate) fn at_destructuring_binding(&self) -> bool {
+        matches!(self.peek(), Token::Let | Token::Const)
+            && matches!(self.peek_ahead(1), Token::LParen)
+    }
+
+    /// Parse `let (a, b) = expr;` — one initialiser, several names.
+    ///
+    /// The initialiser is mandatory and the type annotations are absent,
+    /// both by construction: there is nothing to take apart without a
+    /// value, and each name's type is the element's. Saying so here means
+    /// sema never receives a destructuring binding it has to reject for
+    /// missing either.
+    pub(crate) fn parse_destructuring_decl(&mut self) -> Result<DestructureDecl, ParseError> {
+        let start = self.current_span();
+        let is_const = matches!(self.peek(), Token::Const);
+        self.advance();
+        self.expect(Token::LParen)?;
+
+        let mut bindings = Vec::new();
+        loop {
+            let span = self.current_span();
+            let name = self.expect_identifier()?;
+            bindings.push(DestructureBinding { name, span });
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+            // `let (a, b,) = t;` — a trailing comma is allowed, as it is
+            // everywhere else a list is written.
+            if matches!(self.peek(), Token::RParen) {
+                break;
+            }
+        }
+        self.expect(Token::RParen)?;
+        self.expect(Token::Assign)?;
+        let initializer = self.parse_expression()?;
+        self.expect_semicolon_recovering();
+
+        Ok(DestructureDecl {
+            bindings,
+            initializer,
+            mutability: if is_const {
+                Mutability::Const
+            } else {
+                Mutability::Mutable
+            },
+            span: start.merge(self.previous_span()),
         })
     }
 

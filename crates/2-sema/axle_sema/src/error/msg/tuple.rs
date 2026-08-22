@@ -1,14 +1,23 @@
-//! Tuple diagnostics — reading an element by the name its type gave it.
+//! Tuple diagnostics — destructuring a value into several names.
 //!
-//! Access by *index* (`t.0`) reports through [`access`](super::access): it is
-//! a member access like any other and shares that page's vocabulary. What is
-//! here is what names add, where the failure is about the shape of the type
-//! rather than one element of it.
+//! Element access (`t.0`) reports through [`access`](super::access): it is a
+//! member access like any other and shares that page's vocabulary. What is
+//! here is the binding form, where the failures are about the *shape* of the
+//! value rather than one element of it.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
 
 impl SemanticError {
+    def_error!(
+        destructure_of_non_tuple(found: &str) = E0754,
+        "cannot take apart a value of type `{found}` — `let (…) = …` reads \
+         elements by position, and only a tuple has them",
+        hint = "A class or struct answers by name, so read its fields \
+                individually (`let x = v.field;`). To bind several results \
+                from one call, return a tuple: `fn f() : (i32, i32)`."
+    );
+
     def_error!(
         tuple_label_not_found(name: &str, available: &str) = E0016,
         "this tuple has no element named `{name}` — the names it was \
@@ -27,4 +36,11 @@ impl SemanticError {
                 Otherwise read the element by its index."
     );
 
+    def_error!(
+        destructure_arity_mismatch(names: usize, arity: usize) = E0755,
+        "this binding names {names} value(s), but the tuple has {arity}",
+        hint = "Every element is bound, or none is — a shorter list would \
+                silently drop a value that was returned on purpose. Name the \
+                ones you do not need too, with a `_`-prefixed name."
+    );
 }

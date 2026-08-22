@@ -455,6 +455,15 @@ pub enum ErrorCode {
     /// a number a program can write down has to be one the compiler is bound
     /// to keep. Hint: declare the type `extern "C"`.
     E0752,
+    /// `let (a, b) = e;` where `e` is not a tuple. Destructuring reads a
+    /// value's elements by position, and only a tuple has them — every
+    /// other type answers by name, which is what field access is for.
+    E0754,
+    /// `let (a, b) = e;` where `e` has a different number of elements than
+    /// there are names. Refused rather than filled or truncated: a name
+    /// list shorter than the tuple silently drops a value the caller went
+    /// to the trouble of returning, and one longer has nothing to bind.
+    E0755,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -494,7 +503,7 @@ error_code_wire!(
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
-    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
+    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755,
 );
 
 impl fmt::Display for ErrorCode {

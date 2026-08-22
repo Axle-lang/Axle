@@ -12,8 +12,8 @@ use crate::lower::types::type_str;
 use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
-    Annotation, AnnotationArg, Declaration, DeclarationKind, FunctionDecl, GenericParam,
-    Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
+    Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
+    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
     SELF_RECEIVER_NAME,
 };
 
@@ -222,6 +222,25 @@ pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc
         parts.push(text(";"));
     }
     concat(parts)
+}
+
+/// A destructuring declaration — `let (a, b) = init;`.
+///
+/// The name list is never broken across lines: it is a fixed, short list of
+/// bare identifiers, and a wrap would put the `=` on a line whose left side
+/// reads as a call.
+pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl) -> Doc {
+    let keyword = if d.mutability == Mutability::Const {
+        "const"
+    } else {
+        "let"
+    };
+    let names: Vec<&str> = d.bindings.iter().map(|b| b.name.as_str()).collect();
+    concat(vec![
+        text(format!("{} ({}) = ", keyword, names.join(", "))),
+        lower_expr(cx, &d.initializer),
+        text(";"),
+    ])
 }
 
 /// A `type Alias = Target;` declaration.

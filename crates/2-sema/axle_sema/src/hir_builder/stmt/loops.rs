@@ -13,7 +13,7 @@
 
 mod for_of_array;
 
-use super::{block, convert_statement};
+use super::{block, convert_statement, convert_statement_seq};
 use crate::hir_builder::bounds::IntRange;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
@@ -297,7 +297,7 @@ fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
     let stmts = body
         .statements
         .iter()
-        .map(|s| convert_statement(ctx, s))
+        .flat_map(|s| convert_statement_seq(ctx, s))
         .collect();
     HirBlock::new(stmts, body.span)
 }

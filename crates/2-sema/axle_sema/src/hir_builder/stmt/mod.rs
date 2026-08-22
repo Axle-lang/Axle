@@ -10,6 +10,7 @@
 use super::{ctx, function};
 
 pub mod block;
+pub mod destructure;
 pub mod exceptions;
 pub mod if_stmt;
 pub mod loops;
@@ -23,10 +24,32 @@ use super::expr;
 use axle_ast::{Statement as AstStatement, StatementKind};
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
+/// Convert one AST statement into the HIR statements it becomes.
+///
+/// All but one shape becomes exactly one, and [`convert_statement`] is the
+/// direct route for those. A destructuring binding
+/// (`let (a, b) = e;`) is the exception: it lowers to the initialiser's
+/// temporary plus one binding per name, which only a position that lowers a
+/// *list* can receive. Every such position goes through here.
+pub(crate) fn convert_statement_seq(ctx: &mut LowerCtx, stmt: &AstStatement) -> Vec<HirStmt> {
+    match &stmt.kind {
+        StatementKind::Destructure(d) => destructure::lower(ctx, d),
+        _ => vec![convert_statement(ctx, stmt)],
+    }
+}
+
 /// Convert an AST statement to its HIR counterpart.
 pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
     match &stmt.kind {
         StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
+
+        // A destructuring binding becomes several HIR statements, so it is
+        // intercepted by [`convert_statement_seq`] wherever a *list* of
+        // statements is lowered. The one single-statement position a
+        // statement can reach — the body of a `defer` — is refused by the
+        // parser, so this arm is the shape-is-forbidden-here route rather
+        // than a lowering.
+        StatementKind::Destructure(_) => error_placeholder(ctx, stmt),
 
         StatementKind::Expression(e) => {
             // `releaseSlot(arr, i)` lowers to a `ReclaimSlot`, which has no

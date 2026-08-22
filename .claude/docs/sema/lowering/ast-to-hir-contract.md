@@ -49,7 +49,19 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     emits the divisor guard). A side-effecting index (`a[f()] = a[f()] + 1`)
     keeps both evaluations — that is the plain assignment's semantics.
 
-13. **A tuple's element names are not part of its type.**
+13. **A destructuring binding is gone by the time codegen looks.**
+    `let (a, b) = e;` is one AST statement and N+1 HIR ones — the
+    initialiser parked in a `__destructured` temporary, then one
+    `VariableDecl` per name whose init is a `TupleAccess` on it. There is no
+    HIR variant and no codegen path: what reaches the backend is what the
+    author would have written by hand, which is why the sugar cannot open an
+    ownership or drop hole that `t.0` does not already have. Splicing one
+    statement into several is why the three positions that lower a *list* of
+    statements go through `stmt::convert_statement_seq`; the one
+    single-statement position a statement can reach (a `defer` body) is
+    refused by the parser.
+
+14. **A tuple's element names are not part of its type.**
     `HirType::Tuple` carries a `TupleShape { elems, labels }`, and
     `TupleShape`'s `PartialEq` is hand-written to compare `elems` alone —
     `(w: i32, h: i32)` and `(i32, i32)` are the same type, and every

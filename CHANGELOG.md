@@ -52,6 +52,19 @@ under **Breaking**.
   rather than by the source.
 
 ### Added
+- **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
+  names, evaluated once:
+
+  ```axle
+  let (quotient, remainder) = divmod(17, 5);
+  const (lo, hi) = bounds();          // `const` binds the same way, immutably
+  ```
+
+  It binds by position, and every position is bound: a name list that does not
+  cover the tuple is `E0755` rather than a silent drop, and a non-tuple
+  initialiser is `E0754`. The names may shadow an outer binding exactly as a
+  single-name `let` may.
+
 - **Named tuple elements — `(w: i32, h: i32)`.** A tuple's *type* may name its
   positions, and a value of that type can then be read by name:
 
