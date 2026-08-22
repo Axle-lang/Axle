@@ -65,6 +65,7 @@ fn emit_tag(emit: EmitKind) -> &'static str {
         EmitKind::Object => "object",
         EmitKind::Hir => "hir",
         EmitKind::Ast => "ast",
+        EmitKind::Header => "header",
     }
 }
 

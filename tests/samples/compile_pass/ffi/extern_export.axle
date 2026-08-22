@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// `extern "C" fn` **with a body** exports a symbol: this program defines
+// it, and something outside may call it.
+//
+// Which direction the marker means is read off the body, at the parser —
+// `;` imports, `{ … }` exports — so one word covers both and a declaration
+// cannot be an import under one reading and an export under another.
+//
+// What this sample can check in-process is that an export is still an
+// ordinary function to its own program: it is called here, and the answers
+// are the ones its body computes. What it cannot check here is the linkage
+// — that an exported symbol survives the post-link internalisation every
+// other function undergoes — which is pinned by
+// `post_link::tests::test_internalize_post_link_keeps_an_exported_function_external`
+// and exercised for real by `axle build --emit=object` plus a C consumer.
+
+extern "C" struct Point {
+    x : i32;
+    y : i32;
+}
+
+extern "C" fn axle_add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+extern "C" fn axle_scale(v : f64, k : f64) : f64 {
+    return v * k;
+}
+
+// A record crosses by pointer: Axle hands one to a function through a
+// pointer to the caller's storage, and C classifies its fields into
+// registers, so a by-value parameter is E0753 rather than a silent
+// disagreement.
+extern "C" fn axle_manhattan(p : ptr<Point>) : i32 {
+    unsafe {
+        return (*p).x + (*p).y;
+    }
+}
+
+fn main() : i32 {
+    if (axle_add(20, 22) != 42) { return 1; }
+    if (axle_scale(2.5, 4.0) != 10.0) { return 2; }
+
+    let p : Point = Point { x: 3, y: 4 };
+    unsafe {
+        if (axle_manhattan((&p) as ptr<Point>) != 7) { return 3; }
+    }
+    return 0;
+}

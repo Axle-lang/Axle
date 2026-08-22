@@ -46,7 +46,7 @@ pub enum FpMode {
 /// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
 /// intrinsic is a correctness-preserving identity (same result, same
 /// rounding, no errno contract that a real program observes). When a
-/// `native fn` carries one of these `@link_name`s, sema stamps the
+/// `extern "C" fn` carries one of these `@link_name`s, sema stamps the
 /// matching variant here and codegen emits the `@llvm.<op>.f64`
 /// intrinsic on the single `f64` argument instead of a `call @<sym>`
 /// into libm — `clang` / `gcc` / `rustc` all do the same. The result
@@ -74,7 +74,7 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
-    /// Classify a `native fn`'s `@link_name` symbol into a faithful
+    /// Classify a `extern "C" fn`'s `@link_name` symbol into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
     /// libm path). The single source of truth for the
@@ -219,6 +219,17 @@ pub struct HirFunction {
     pub return_type: HirType,
     pub body: HirBlock,
     pub throws: Vec<HirType>,
+    /// `extern "C" fn f(…) { … }` — this program **defines** the symbol and
+    /// something outside it may call it.
+    ///
+    /// Distinct from [`Self::is_native`], which is the other direction: a
+    /// body-less declaration whose symbol is resolved at link time. The two
+    /// are mutually exclusive by construction — the presence of a body
+    /// decides which, at the parser — and codegen reads this one to keep
+    /// the definition's external linkage, so it survives the
+    /// internalisation every ordinary function undergoes.
+    #[serde(default)]
+    pub c_export: bool,
     pub is_async: bool,
     pub is_native: bool,
     /// `true` when the source declared `inline fn`. Read by
@@ -463,7 +474,7 @@ pub struct HirFunction {
     /// Bypass FFI symbol mangling: when set, the function's LLVM
     /// symbol is exactly this string instead of the standard
     /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
-    /// the AST→HIR builder when a `native fn` carries an
+    /// the AST→HIR builder when a `extern "C" fn` carries an
     /// `@link_name("...")` annotation — the mechanism that lets
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.
@@ -476,7 +487,7 @@ pub struct HirFunction {
     /// container alone. The compiler never infers a role from a method's name.
     #[serde(default)]
     pub upsert_role: Option<UpsertRole>,
-    /// `Some(kind)` when this is a faithful libm `native fn` whose
+    /// `Some(kind)` when this is a faithful libm `extern "C" fn` whose
     /// `@link_name` maps 1:1 to an `@llvm.<op>.f64` intrinsic
     /// (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`). Codegen's
     /// function-call lowerer reads this off the resolved callee and

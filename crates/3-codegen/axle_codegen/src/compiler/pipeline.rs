@@ -113,7 +113,7 @@ impl Compiler {
         // `Internal` would silently change the linkage of helpers
         // the caller may still want externally visible.
         if stdlib_merged {
-            internalize_post_link(&module);
+            internalize_post_link(&module, &crate::post_link::exported_symbols(hir));
             // Drop the pre-monomorphised stdlib / runtime bodies the user
             // never reaches now — before the (later) `default<O…>` pipeline —
             // at every level. Where the LLVM pipeline runs (`-O ≥ 2`) this is
@@ -246,7 +246,7 @@ impl Compiler {
 
     /// Fold every `extra_bitcodes` blob into `module` so passes see
     /// stdlib / runtime bodies (cross-module inlining, IPO) and lld
-    /// finds every Axle-defined non-native fn at link time.
+    /// finds every Axle-defined non-extern "C" fn at link time.
     fn link_extra_bitcodes<'ctx>(
         &self,
         module: &Module<'ctx>,

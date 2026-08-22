@@ -18,6 +18,10 @@
 //!   unchanged.
 
 mod emit;
+mod header;
+mod workspace;
+
+pub use workspace::compile_workspace_emit;
 mod profiling;
 
 pub use emit::{compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts, EmitKind};
@@ -139,6 +143,23 @@ pub(super) fn run_analysis_pipeline(
     opt: OptLevel,
     prof: &axle_common::Profiler,
 ) -> Result<(Program, HirProgram), ()> {
+    run_analysis_pipeline_with_entry(source, path, opt, prof, true)
+}
+
+/// The same pipeline, told whether an entry point is required.
+///
+/// `require_entry` is false for the artefact that *is* a library: an
+/// object file. Demanding `main` there would be demanding an entry point
+/// of something whose whole purpose is to be linked into someone else's —
+/// and the refusal arrives with a hint ("add `fn main()`") that is wrong
+/// for what the author asked for.
+pub(super) fn run_analysis_pipeline_with_entry(
+    source: &str,
+    path: &str,
+    opt: OptLevel,
+    prof: &axle_common::Profiler,
+    require_entry: bool,
+) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
     // real SourceId. The map is discarded after parse — diagnostic
     // rendering reads the raw `source` string directly.
@@ -181,6 +202,7 @@ pub(super) fn run_analysis_pipeline(
     // through codegen's TargetMachine; the per-triple feature
     // detection lands when the explicit-target path needs it.
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    analyze_opts = analyze_opts.with_require_main(require_entry);
     let sema_result = prof.time("sema", 0, || {
         axle_sema::analyze_with_opts(&program, analyze_opts)
     });
@@ -193,102 +215,6 @@ pub(super) fn run_analysis_pipeline(
     };
 
     Ok((program, hir))
-}
-
-/// Compile a resolved workspace (≥2 crates) to the requested artefact.
-///
-/// Parses each crate's merged source, runs crate-aware
-/// [`axle_sema::analyze_workspace`] into one `HirProgram`, then emits via
-/// the shared HIR-emit path.
-///
-/// Every crate is registered in **one** [`SourceMap`], so each carries a
-/// distinct [`SourceId`] and a diagnostic raised in a dependency frames
-/// against that dependency's own text. Sharing one id across crates would
-/// index one crate's byte offsets into another's source, and print a real
-/// line of the wrong file.
-///
-/// # Errors
-/// `Err(())` if any crate fails to lex / parse / analyse, or codegen
-/// fails — diagnostics are printed to stderr first.
-#[allow(clippy::result_unit_err)]
-pub fn compile_workspace_emit(
-    sources: &[axle_project::CrateSource],
-    root: axle_hir::CrateId,
-    output: &str,
-    emit: EmitKind,
-    opts: &PipelineOptions,
-) -> Result<(), ()> {
-    let prof = make_profiler(opts);
-    let mut crate_inputs = Vec::with_capacity(sources.len());
-    let mut source_map = SourceMap::new();
-    let mut crate_ids = Vec::with_capacity(sources.len());
-    let mut paths = Vec::with_capacity(sources.len());
-    let mut root_index = 0usize;
-    for (i, cs) in sources.iter().enumerate() {
-        let pseudo = format!("{}/src", cs.name);
-        let sid = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
-        let tokens = match tokenize_with_source(&cs.source, sid) {
-            Ok(t) => t,
-            Err(es) => {
-                errors::print_lex_errors(&pseudo, &cs.source, &es);
-                return Err(());
-            }
-        };
-        let program = match axle_parser::parse(tokens) {
-            Ok(p) => p,
-            Err(es) => {
-                errors::print_parse_errors(&pseudo, &cs.source, &es);
-                return Err(());
-            }
-        };
-        if cs.id == root {
-            root_index = i;
-        }
-        crate_ids.push(sid);
-        paths.push(pseudo);
-        crate_inputs.push(axle_sema::CrateInput {
-            id: cs.id,
-            name: cs.name.clone(),
-            deps: cs.deps.clone(),
-            is_root: cs.id == root,
-            program,
-        });
-    }
-    let root_path = paths[root_index].as_str();
-    let root_src = sources[root_index].source.as_str();
-    // Synthesised nodes carry `SourceId::ANONYMOUS`; frame those against
-    // the root crate rather than dropping the report.
-    let mut source_index = errors::SourceIndex::with_fallback(root_path, root_src);
-    for (i, cs) in sources.iter().enumerate() {
-        source_index.push(crate_ids[i], paths[i].as_str(), cs.source.as_str());
-    }
-
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
-        .with_profiler(&prof)
-        .with_optional_passes(opts.opt_level.enables_hir_transforms());
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-    let hir = match prof.time("sema", 0, || {
-        axle_sema::analyze_workspace(&crate_inputs, analyze_opts)
-    }) {
-        Ok(h) => h,
-        Err(es) => {
-            errors::print_semantic_errors(&source_index, &es);
-            return Err(());
-        }
-    };
-
-    let outcome = emit::emit_hir(
-        &hir,
-        &source_index,
-        root_src,
-        root_path,
-        output,
-        emit,
-        opts,
-        &prof,
-    );
-    render(&prof);
-    outcome
 }
 
 /// Build a `Compiler` configured with the per-invocation pipeline

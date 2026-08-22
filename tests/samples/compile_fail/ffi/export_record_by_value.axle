@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0753
+// Representable is not the same question as passable. `Vec3` has a C
+// declaration and an `extern "C"` layout, and Axle still hands a record to
+// a function through a pointer to the caller's storage while the C ABI
+// classifies its fields into registers. The callee would read the wrong
+// bytes and report nothing — so the refusal names the convention, and the
+// fix is a `ptr<Vec3>` parameter rather than a different type.
+extern "C" struct Vec3 {
+    x : f64;
+    y : f64;
+    z : f64;
+}
+
+extern "C" fn axle_dot(a : Vec3, b : Vec3) : f64 {
+    return a.x * b.x;
+}
+
+fn main() : i32 {
+    return 0;
+}
