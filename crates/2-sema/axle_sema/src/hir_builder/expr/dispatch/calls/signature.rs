@@ -120,6 +120,20 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
         if super::trait_box::try_box_coercion(ctx, arg, pty) {
             continue;
         }
+        // A named function reaching a thin `extern "C"` parameter takes that
+        // shape: the address was always there, and the fat `{ code, env }`
+        // is what codegen would otherwise have built around it. Tried before
+        // assignability because the two types differ by exactly the ABI, so
+        // the ordinary rule would report a mismatch instead of the reason the
+        // degradation was refused.
+        use crate::hir_builder::expr::thin_fn::Adoption;
+        match crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, arg, pty) {
+            // Refused as well as adopted: the refusal already named the
+            // reason, and the ordinary rule would add "expected `extern
+            // \"C\"` fn, found fn" on top of it.
+            Adoption::Adopted | Adoption::Refused => continue,
+            Adoption::NotApplicable => {}
+        }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             // A bare literal takes the parameter's type: `xs.add(1)` on an
             // `ArrayList<u32>` passes a `u32`. The literal has no type of its

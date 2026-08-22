@@ -1,3 +1,4 @@
+use crate::declaration::ExternAbi;
 use std::fmt;
 
 /// Representation of an Axle type in the AST.
@@ -60,12 +61,21 @@ pub enum AxleType {
     /// Range<T> — result of `a..b` / `a..=b`. Iterable in for-loops.
     Range(Box<AxleType>),
 
-    /// Function type: fn(T1, T2) : R or async fn(...)
+    /// Function type: `(T1, T2) => R`.
     Function {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
         is_async: bool,
         is_variadic: bool, // true if accepts ...arguments
+        /// `extern "C" (T1, T2) => R` — a **thin** function pointer,
+        /// one machine word holding the function's own address.
+        ///
+        /// `None` is the language's own function value, the fat
+        /// `{ code, env }` that lets a capturing lambda and a bare
+        /// function share one indirect-call shape. The marker is the same
+        /// one a declaration carries, applied to a type: the position says
+        /// what it governs, and the meaning is the one meaning.
+        abi: Option<ExternAbi>,
     },
 
     /// SIMD vector — written `i8x16`, `i32x4`, `f64x2`, … The
@@ -230,7 +240,11 @@ impl fmt::Display for AxleType {
                 return_type,
                 is_async,
                 is_variadic,
+                abi,
             } => {
+                if let Some(a) = abi {
+                    write!(f, "extern \"{}\" ", a.spelling())?;
+                }
                 if *is_async {
                     write!(f, "async ")?;
                 }
@@ -524,6 +538,7 @@ mod tests {
             return_type: Box::new(AxleType::String),
             is_async: false,
             is_variadic: false,
+            abi: None,
         };
         assert_eq!(ty.to_string(), "fn(i32, bool): String");
     }
@@ -535,6 +550,7 @@ mod tests {
             return_type: Box::new(AxleType::Void),
             is_async: true,
             is_variadic: true,
+            abi: None,
         };
         assert_eq!(ty.to_string(), "async fn(i32, ...): void");
     }
@@ -546,6 +562,7 @@ mod tests {
             return_type: Box::new(AxleType::Void),
             is_async: false,
             is_variadic: true,
+            abi: None,
         };
         assert_eq!(ty.to_string(), "fn(...): void");
     }

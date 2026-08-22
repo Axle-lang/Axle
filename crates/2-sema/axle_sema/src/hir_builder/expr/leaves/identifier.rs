@@ -201,6 +201,7 @@ fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option
         return_type: Box::new(func.return_type.clone()),
         is_async: false,
         is_variadic: false,
+        abi: axle_hir::FnAbi::Axle,
     };
     Some(ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid)))
 }

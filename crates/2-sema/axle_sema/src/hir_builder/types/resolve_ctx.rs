@@ -75,7 +75,8 @@ impl<'a> ResolveCtx<'a> {
                 return_type,
                 is_async,
                 is_variadic,
-            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
+                abi,
+            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic, *abi),
 
             AxleType::Named {
                 name, generic_args, ..
@@ -137,12 +138,19 @@ impl<'a> ResolveCtx<'a> {
         return_type: &AxleType,
         is_async: bool,
         is_variadic: bool,
+        abi: Option<axle_ast::ExternAbi>,
     ) -> HirType {
         HirType::Function(FunctionSig {
             params: params.iter().map(|t| self.resolve(t)).collect(),
             return_type: Box::new(self.resolve(return_type)),
             is_async,
             is_variadic,
+            // One surface ABI today, and the match is exhaustive so a
+            // second one has to answer here rather than inherit C's shape.
+            abi: match abi {
+                None => axle_hir::FnAbi::Axle,
+                Some(axle_ast::ExternAbi::C) => axle_hir::FnAbi::C,
+            },
         })
     }
 

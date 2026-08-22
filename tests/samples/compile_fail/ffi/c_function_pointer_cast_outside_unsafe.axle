@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0707
+// Nothing about this cast can be checked: the address may be null, may
+// point at a function of another signature, may not point at code at all.
+// It earns the same `unsafe` gate as every other raw-pointer operation —
+// which is what keeps `grep unsafe` an audit rather than a decoration.
+fn call(raw : ptr) : i32 {
+    let f : extern "C" () => i32 = raw as extern "C" () => i32;
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

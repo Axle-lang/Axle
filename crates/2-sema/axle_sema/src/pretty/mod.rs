@@ -99,7 +99,22 @@ fn pretty_with(
         HirType::Future(inner) => format!("Future<{}>", rec(inner)),
         HirType::Function(sig) => {
             let params: Vec<String> = sig.params.iter().map(&rec).collect();
-            format!("fn({}) : {}", params.join(", "), rec(&sig.return_type))
+            // The ABI is part of the type, not a decoration on it: a thin C
+            // pointer and an Axle function value have the same parameters
+            // and are different things. Rendering both as `fn(…)` produced
+            // "expected fn(ptr, ptr) : i32, found fn(ptr, ptr) : i32", which
+            // tells a reader nothing at all.
+            let marker = if sig.abi.is_thin() {
+                "extern \"C\" "
+            } else {
+                ""
+            };
+            format!(
+                "{}fn({}) : {}",
+                marker,
+                params.join(", "),
+                rec(&sig.return_type)
+            )
         }
         HirType::Vec { elem, lanes } => format!("{}x{}", rec(elem), lanes),
         HirType::Ptr(None) => "ptr".into(),
@@ -217,6 +232,7 @@ mod tests {
             return_type: Box::new(HirType::I64),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert_eq!(pretty_type(&[], &ty), "fn(i32, bool) : i64");

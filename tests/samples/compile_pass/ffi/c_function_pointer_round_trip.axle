@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// The `GetProcAddress` shape, without needing a loader: a callback becomes
+// a thin pointer, becomes an opaque `ptr`, crosses a function boundary as
+// an address the type system knows nothing about, is cast back, and is
+// invoked by C.
+//
+// That round trip is what a dynamic-symbol program actually does — the
+// loader hands back a `void*` and the caller says what it is. Proving it
+// here needs no `dlopen` / `LoadLibrary`, which are not the same call on
+// two platforms, and `qsort` is: it takes the callback as an argument and
+// invokes it with two pointers and no environment.
+//
+// A wrong shape does not fail loudly here. It sorts by comparing garbage,
+// so the assertions check the *result*, which is the only thing that can
+// tell a working callback from a plausible one.
+
+extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 {
+    unsafe {
+        let pa : ptr<i32> = a as ptr<i32>;
+        let pb : ptr<i32> = b as ptr<i32>;
+        if (*pa < *pb) { return 0 - 1; }
+        if (*pa > *pb) { return 1; }
+        return 0;
+    }
+}
+
+// `raw` arrives as an address and nothing else — exactly what a symbol
+// lookup returns. The cast is where the program says what it is, and the
+// `unsafe` is because nothing can check that claim.
+fn sortWith(base : ptr, n : i64, raw : ptr) : void {
+    unsafe {
+        let cmp : extern "C" (ptr, ptr) => i32 = raw as extern "C" (ptr, ptr) => i32;
+        qsort(base, n, 4, cmp);
+    }
+}
+
+fn main() : i32 {
+    let xs : i32[5] = [5, 2, 9, 1, 7];
+    unsafe {
+        let f : extern "C" (ptr, ptr) => i32 = cmpI32;
+        sortWith((&xs[0]) as ptr, 5, f as ptr);
+    }
+    if (xs[0] != 1) { return 1; }
+    if (xs[1] != 2) { return 2; }
+    if (xs[2] != 5) { return 3; }
+    if (xs[3] != 7) { return 4; }
+    if (xs[4] != 9) { return 5; }
+    return 0;
+}

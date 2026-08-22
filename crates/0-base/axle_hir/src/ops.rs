@@ -99,7 +99,7 @@ pub enum CastKind {
     Downcast,
     /// `enum → integer` — unwrap the enum to its discriminant tag, then
     /// match the target integer width. Lets a pure-Axle facade hand the
-    /// raw discriminant to a `native fn` that takes the backing int.
+    /// raw discriminant to a `extern "C" fn` that takes the backing int.
     EnumToInt,
     /// `T → T | null` — widen a non-null value (or the bare `null`
     /// literal) into a nullable slot at a call boundary, where the
@@ -108,6 +108,12 @@ pub enum CastKind {
     /// `{ i1, T }` struct for a value primitive, the null-or-pointer form
     /// otherwise) — see `hir_codegen::nullable::coerce_nullable_boundary`.
     NullableWrap,
+    /// `ptr → extern "C" (A, B) => R` — reinterpret a runtime address as a
+    /// C function pointer. Both sides are one machine word, so codegen
+    /// emits nothing: the value already *is* the pointer. The cast exists
+    /// so the type changes at a place the reader can see, and so the
+    /// `unsafe` gate has something to sit on.
+    PtrToFn,
     /// `T | null → T` — peel a binding the flow proved non-null
     /// (`if (v != null) { … v … }`, the nullable smart-cast). Codegen
     /// extracts the payload from the tagged `{ i1, T }` struct (a no-op

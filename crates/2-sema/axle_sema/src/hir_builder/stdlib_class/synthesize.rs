@@ -168,8 +168,8 @@ pub(in crate::hir_builder) fn synthesize(
     let is_native_handle = !is_exception_heap
         && declares_native_instance_method(ctx, &module_path, class_name, &class_export);
     let is_regular_heap = !is_exception_heap && !is_native_handle;
-    // A field-less native class (`Async`, whose whole surface is
-    // `native fn sleep(self, …)`) holds no handle slot to lower to, so it
+    // A field-less extern "C" class (`Async`, whose whole surface is
+    // `extern "C" fn sleep(self, …)`) holds no handle slot to lower to, so it
     // stays off the `i64` circuit while still binding the native `_new`
     // ctor below.
     if !class_export.fields.is_empty() && is_native_handle {
@@ -363,7 +363,7 @@ fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
     }
 }
 
-/// `true` when the class declares at least one `native fn m(self, …)` —
+/// `true` when the class declares at least one `extern "C" fn m(self, …)` —
 /// the evidence that its instances are native `i64` handles rather than
 /// Axle structs.
 ///
@@ -377,7 +377,7 @@ fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
 /// The two rejected discriminators:
 ///
 /// - *"has no compiled body method"* — a pure-Axle façade delegating to a
-///   sibling `native fn …Raw` (an enum-typed `setMethod(m : HttpMethod)`
+///   sibling `extern "C" fn …Raw` (an enum-typed `setMethod(m : HttpMethod)`
 ///   over `setMethodRaw(m : i32)`) is a body method, so it would flip a
 ///   handle class onto the struct-alloc path and let `new C()` hand
 ///   codegen an uninitialised handle field. Reading the *native* surface
@@ -388,7 +388,7 @@ fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
 ///   `handle : i64` (`FileInputStream` holds its libc `FILE*` there)
 ///   while every method is a compiled Axle body.
 ///
-/// A `static native fn` is not evidence either: it takes no receiver
+/// A `static extern "C" fn` is not evidence either: it takes no receiver
 /// (`HttpClient::getAsync`), so it says nothing about how an instance
 /// crosses the FFI.
 fn declares_native_instance_method(
@@ -555,7 +555,7 @@ mod tests {
     }
 
     /// The parked-`HttpMethod` shape: a pure-Axle façade method
-    /// (`setMethod(HttpMethod)`) delegating to a sibling `native fn
+    /// (`setMethod(HttpMethod)`) delegating to a sibling `extern "C" fn
     /// setMethodRaw` must NOT flip the class off the handle circuit —
     /// `new C()` would take the struct-alloc path and leave the handle
     /// field uninitialised, which the native side then frees as a

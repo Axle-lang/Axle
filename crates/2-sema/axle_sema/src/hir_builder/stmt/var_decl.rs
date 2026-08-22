@@ -128,7 +128,16 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             // box wrap replaces `init_expr` and stands in for the
             // assignability check — a boxed primitive is no longer a numeric
             // literal, so the overflow check is moot too.
-            if !crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
+            // A named function initialising a thin `extern "C"` slot takes
+            // that shape, for the reason the argument path takes it: the two
+            // types differ by exactly the ABI, so the ordinary rule would
+            // report a mismatch instead of the reason a degradation was
+            // refused. Like the box wrap above, it stands in for the checks.
+            let thin = !matches!(
+                expr::thin_fn::adopt_thin_fn_type(ctx, init_expr, &ty),
+                expr::thin_fn::Adoption::NotApplicable
+            );
+            if !thin && !expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
                 check_assignability(ctx, init_expr, &ty, span);
                 check_const_overflow(ctx, init_expr, &ty);
             }

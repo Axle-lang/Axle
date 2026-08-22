@@ -166,7 +166,7 @@ pub(super) fn clone_method_for_instance(
         ..template_fn.clone()
     };
 
-    // Stdlib `native fn` bodies are empty, so substitution only runs
+    // Stdlib `extern "C" fn` bodies are empty, so substitution only runs
     // for user-declared generic class methods carrying a real body.
     if !template_fn.is_native {
         // The per-element store-inc is sound only in a *public mutator*

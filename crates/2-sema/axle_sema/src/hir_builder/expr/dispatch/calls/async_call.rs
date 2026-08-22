@@ -2,7 +2,7 @@
 //! storable `Future<T[]>` handle.
 //!
 //! Compiler-intrinsic dispatch, not a real native call: unlike
-//! `Async::sleep(ms)` (a genuine `native fn` dispatched with a synthesised
+//! `Async::sleep(ms)` (a genuine `extern "C" fn` dispatched with a synthesised
 //! `self`), `all` mints a stamped [`axle_hir::HirExprKind::JoinCreate`]
 //! directly. `await all futures` (the language sugar, [`super::super::super`]'s
 //! `concurrency::await_all_expr`) funnels through the same

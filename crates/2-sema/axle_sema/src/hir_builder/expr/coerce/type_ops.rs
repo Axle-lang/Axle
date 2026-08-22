@@ -65,7 +65,7 @@ pub(crate) fn cast(
     // `match_int_width` point (sext / trunc to `to`), so the stamped type
     // and the produced width always agree — a narrower target truncates
     // the tag exactly like `i32 as i8`. Lets a pure-Axle facade hand the
-    // raw tag to a `native fn` taking the backing int (an enum can't cross
+    // raw tag to a `extern "C" fn` taking the backing int (an enum can't cross
     // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
@@ -93,6 +93,21 @@ pub(crate) fn cast(
                 }),
             );
         }
+    }
+    // `addr as extern "C" (A, B) => R` — the other half of the C boundary.
+    // A `GetProcAddress` / `dlsym` / `vkGetInstanceProcAddr` returns an
+    // address and nothing else; this is what makes it callable.
+    //
+    // Nothing here can be checked. The address may be null, may point at a
+    // function of a different signature, may not point at code at all — so
+    // it earns the same `unsafe` gate as every other raw-pointer operation
+    // (E0707), and for the same reason: the confinement is what makes the
+    // audit `grep unsafe` mean something.
+    // `ptr` ↔ a thin C function pointer, in both directions. Split out
+    // because the pair is one subject with one gate, and it reads as such
+    // beside a classifier that has nothing to say about either.
+    if let Some(e) = super::fn_ptr_cast::try_cast(ctx, &source, &to, span) {
+        return e;
     }
     // User↔User goes through a hierarchy-aware classifier first so
     // we can distinguish upcast (safe Reinterpret) from downcast

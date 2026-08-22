@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0748
+// The value handed over is the function's own address, so it has to be a
+// function this program declares. A binding holds an Axle function value —
+// the fat `{ code, env }` pair — and there is no single address in it to
+// give away.
+//
+// One diagnostic, naming that. The generic "expected `extern "C"` fn, found
+// fn" it used to sit beside says the two types differ, which the reader can
+// already see, and not why the one they have cannot become the other.
+extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    let xs : i32[1] = [1];
+    let held = cmpI32;
+    unsafe {
+        qsort((&xs[0]) as ptr, 1, 4, held);
+    }
+    return 0;
+}

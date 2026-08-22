@@ -87,6 +87,10 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             return_type: Box::new(lower_type_ref(ctx, return_type, span)),
             is_async: *is_async,
             is_variadic: *is_variadic,
+            // The stdlib metadata carries no ABI: every function type it
+            // describes is one the stdlib itself declared, and the stdlib
+            // is Axle on both sides of every signature it exports.
+            abi: axle_hir::FnAbi::Axle,
         }),
     }
 }
@@ -137,7 +141,7 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
     HirType::Error
 }
 
-/// Resolve a native fn's declared `throws` class names (from
+/// Resolve an extern "C" fn's declared `throws` class names (from
 /// [`axle_hir::stdlib_metadata::HirFunctionExport::throws`]) to
 /// `HirType`s.
 ///

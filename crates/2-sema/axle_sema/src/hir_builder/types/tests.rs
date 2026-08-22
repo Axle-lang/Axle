@@ -122,6 +122,7 @@ fn function_signature_preserves_flags() {
             return_type: Box::new(AxleType::Boolean),
             is_async: true,
             is_variadic: false,
+            abi: None,
         },
         sp(),
     );

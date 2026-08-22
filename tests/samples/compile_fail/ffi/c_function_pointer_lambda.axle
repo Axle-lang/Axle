@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0748
+// A lambda that captures. A C function pointer is one word — the code
+// address — with nowhere to carry the captured binding, so there is no
+// value here to hand over.
+//
+// The lambda beside it in `compile_pass/ffi/c_function_pointer_callback`
+// captures nothing and *does* become one: sema hoists it to a top-level
+// function, and its address is then as good as any other's. The difference
+// is the capture, which is why the message names that and not the syntax.
+extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn main() : i32 {
+    let xs : i32[1] = [1];
+    let bias : i32 = 3;
+    unsafe {
+        qsort((&xs[0]) as ptr, 1, 4, (a : ptr, b : ptr) => bias);
+    }
+    return 0;
+}

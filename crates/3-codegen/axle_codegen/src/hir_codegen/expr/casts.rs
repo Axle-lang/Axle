@@ -32,6 +32,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
+        // `ptr → extern "C" (…) => R`. Both sides are one opaque pointer in
+        // LLVM, so the value passes through unchanged — there is nothing to
+        // convert, which is exactly why the cast exists on the Axle side and
+        // not here: it is where the type changes and where the `unsafe` gate
+        // sits, not where an instruction is emitted.
+        CastKind::PtrToFn => Ok(v),
         // `enum → int` — unwrap the single-field `{ tag }` wrapper to its
         // discriminant, then reconcile the tag width with the target int.
         CastKind::EnumToInt => {

@@ -13,7 +13,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
-use axle_codegen_kernel::expect_struct;
+use axle_codegen_kernel::{expect_ptr, expect_struct, CallShape};
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -115,26 +115,37 @@ fn lower_indirect_call<'ctx, 'hir>(
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
     let param_refs: Vec<&HirType> = sig.params.iter().collect();
-    // The callee's `code` pointer takes the fixed ABI
-    // `ret (params…, ptr env)` — the same convention every function
-    // value's code pointer is built with. Not re-derived per value.
+    // Which of the two callable shapes this value is, read off the ABI sema
+    // stamped on its type — never re-derived from the value, which looks the
+    // same either way once it is in a register.
+    let shape = if sig.abi.is_thin() {
+        CallShape::Thin
+    } else {
+        CallShape::Fat
+    };
     let fn_ty = cg
         .mcg
         .type_mapper
-        .closure_code_fn_type(&sig.return_type, &param_refs)?;
-    // The callee lowers to a fat `{ code, env }` value: field 0 is the
-    // code pointer, field 1 the environment passed as the trailing arg.
+        .callable_fn_type(&sig.return_type, &param_refs, shape)?;
     let callee_val = cg.lower_expr(callee)?;
-    let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
-    let (code, env) = cg
-        .ir()
-        .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
+    // A thin value *is* the code pointer; a fat one carries it in field 0
+    // with the environment in field 1.
+    let (code, env) = if shape.is_thin() {
+        (
+            expect_ptr(callee_val, "a thin function value is a code pointer")?,
+            None,
+        )
+    } else {
+        let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
+        let (code, env) = cg
+            .ir()
+            .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
+        (code, Some(env))
+    };
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
-    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(lowered.len() + 1);
-    call_args.extend(lowered);
-    call_args.push(env.into());
-    let site = cg.ir().call_indirect(fn_ty, code, &call_args, LL_CALL)?;
+    let site = cg
+        .ir()
+        .call_through(fn_ty, code, &lowered, env, shape, LL_CALL)?;
     let result = match (llvm_helpers::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),

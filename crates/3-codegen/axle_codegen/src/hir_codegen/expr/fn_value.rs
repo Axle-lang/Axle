@@ -26,16 +26,33 @@ use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::read;
 use crate::labels::{LL_CALL, LL_ENTRY_BB};
 use axle_common::abi::symbol;
-use axle_hir::FunctionId;
+use axle_hir::{FunctionId, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
-/// Lower a `FnValue` into the fat `{ code, null_env }` struct value.
+/// Lower a `FnValue` into the shape its type asks for.
+///
+/// A **thin** value — one typed `extern "C" (…) => R` — is the function's
+/// own address and nothing else: no adapter, no environment half. That is
+/// the whole point of the type, because the address is about to be handed
+/// to something outside this module which will call it with exactly the
+/// parameters that were declared.
+///
+/// An **Axle** value is the fat `{ code, null_env }`, whose code half
+/// carries the trailing-env convention every function value shares.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
+    ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if matches!(ty, HirType::Function(sig) if sig.abi.is_thin()) {
+        return Ok(cg
+            .resolve_function(fid)?
+            .as_global_value()
+            .as_pointer_value()
+            .into());
+    }
     let code = code_pointer(cg, fid)?;
     let null_env = cg.ir().const_null();
     // Both halves are constants (a function address + a null pointer),

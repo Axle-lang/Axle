@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0748
+// The caller on the other side owns the frame an unwind would cross, and
+// it has no landing pad for one. Refused where the value is handed over,
+// which is the last place the program can still do something about it.
+exception Boom { }
+
+extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 ! Boom {
+    throw Boom("nope");
+}
+
+fn main() : i32 {
+    let xs : i32[1] = [1];
+    unsafe {
+        qsort((&xs[0]) as ptr, 1, 4, cmpI32);
+    }
+    return 0;
+}

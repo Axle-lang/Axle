@@ -58,7 +58,7 @@ pub(super) fn build_native_hir_function(
 }
 
 /// Resolve the LLVM symbol an `HirFunctionExport` lowers to. When
-/// the original `native fn` declaration carried a
+/// the original `extern "C" fn` declaration carried a
 /// `@link_name("...")` annotation, the stdlib build skipped its
 /// standard `__axle_stdlib_*` mangling (see `rewrite_stdlib_names`
 /// in `axle_stdlib/build.rs`) and emitted the user-supplied symbol

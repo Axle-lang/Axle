@@ -71,6 +71,7 @@ pub(crate) mod spill;
 pub(crate) mod stmt;
 pub(crate) mod termination;
 pub(crate) mod types;
+pub(crate) mod types_callable;
 pub(crate) mod vector_builtins;
 
 // Flattened re-exports of nested codegen submodules. Many call

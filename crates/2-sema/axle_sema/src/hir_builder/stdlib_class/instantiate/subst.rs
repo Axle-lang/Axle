@@ -59,6 +59,7 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
             return_type: Box::new(map_user_ids(&sig.return_type, f)),
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
+            abi: sig.abi,
         }),
         HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(map_user_ids(elem, f)),
@@ -144,6 +145,7 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             return_type: Box::new(substitute(&sig.return_type, args)),
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
+            abi: sig.abi,
         }),
         HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(substitute(elem, args)),
