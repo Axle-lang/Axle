@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0753
+// A `string` is the runtime's `{ ptr, len }` pair. The caller on the other
+// side has no way to build one, and no way to read what comes back — so
+// the refusal lands at the declaration, the only place the author can
+// still change the surface.
+extern "C" fn axle_greet(who : string) : string {
+    return who;
+}
+
+fn main() : i32 {
+    return 0;
+}

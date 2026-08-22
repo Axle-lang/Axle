@@ -19,6 +19,11 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         // unhandled, because "never in practice" is not a compile-time fact.
         Prefetch(_) => "cache prefetch".into(),
         IntLiteral(_) => "integer literal".into(),
+        // Named by what the reader wrote, not by the `i64` it becomes: the
+        // hover is read beside the source, where "integer literal" would
+        // describe something the source does not contain.
+        LayoutQuery(q) if q.field.is_none() => "type size".into(),
+        LayoutQuery(_) => "field offset".into(),
         FloatLiteral(_) => "float literal".into(),
         BoolLiteral(_) => "bool literal".into(),
         CharLiteral(_) => "char literal".into(),

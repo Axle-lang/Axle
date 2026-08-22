@@ -23,7 +23,7 @@
 //!    [`HirTypeDef::Class`] onto `program.types` with the field
 //!    layout from [`HirClassExport`].
 //! 2. Looks up each method name in the module's `functions` list,
-//!    synthesises a `native` [`HirFunction`] with the mangled FFI
+//!    synthesises an `extern "C"` [`HirFunction`] with the mangled FFI
 //!    symbol as its `name`, and registers it against
 //!    `functions_by_name` + the class's `method_tables`. Also
 //!    synthesises a `_new` ctor routed to

@@ -32,7 +32,7 @@
 //!    class of the spawn's resolved target(s) — a direct call, a
 //!    virtual/trait dispatch (every concrete override in `trait_dispatch_rows`),
 //!    or a `new Class(args)` allocation (its constructor).
-//! 2. **Seed `escaping`** from every `native`-bodied function's params /
+//! 2. **Seed `escaping`** from every body-less `extern "C"` function's params /
 //!    return — the FFI boundary is a thread channel this analysis cannot
 //!    see through, so it is conservatively treated the same as a spawn
 //!    target.
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn test_thread_locality_native_param_class_is_escaping() {
-        // A `native fn` parameter is the FFI thread channel this analysis
+        // A `extern "C" fn` parameter is the FFI thread channel this analysis
         // cannot see through — the class stays conservatively atomic.
         let mut p = HirProgram::new();
         let node = p.push_type(class_def("Node", vec![]));
@@ -552,7 +552,7 @@ mod tests {
     /// double free).
     #[test]
     fn test_collect_shared_weak_through_tuple_element_finds_class() {
-        let ty = HirType::Tuple(vec![HirType::HeapShared(Box::new(user(3))), HirType::I32]);
+        let ty = HirType::Tuple(vec![HirType::HeapShared(Box::new(user(3))), HirType::I32].into());
         assert_eq!(shared_ids(&ty), vec![TypeId::new(3)]);
         assert!(nested_ids(&ty).contains(&TypeId::new(3)));
     }
@@ -579,10 +579,13 @@ mod tests {
     /// `Shared<D>` and a plain `own E`), so both continue the field-graph taint.
     #[test]
     fn test_collect_nested_class_ids_tuple_yields_all_elements() {
-        let ty = HirType::Tuple(vec![
-            HirType::HeapShared(Box::new(user(1))),
-            HirType::HeapOwned(Box::new(user(2))),
-        ]);
+        let ty = HirType::Tuple(
+            vec![
+                HirType::HeapShared(Box::new(user(1))),
+                HirType::HeapOwned(Box::new(user(2))),
+            ]
+            .into(),
+        );
         let ids = nested_ids(&ty);
         assert!(ids.contains(&TypeId::new(1)) && ids.contains(&TypeId::new(2)));
     }
@@ -597,6 +600,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert!(shared_ids(&ty).is_empty());

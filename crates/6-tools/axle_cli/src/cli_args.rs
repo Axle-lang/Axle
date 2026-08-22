@@ -36,6 +36,8 @@ pub(crate) enum CliEmitKind {
     Hir,
     /// AST debug dump (provisional `{:#?}` — same shape as `hir`).
     Ast,
+    /// A C header (`.h`) declaring this program's `extern "C"` exports.
+    Header,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -48,6 +50,7 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Asm => EmitKind::Asm,
             CliEmitKind::Object => EmitKind::Object,
             CliEmitKind::Hir => EmitKind::Hir,
+            CliEmitKind::Header => EmitKind::Header,
             CliEmitKind::Ast => EmitKind::Ast,
         }
     }

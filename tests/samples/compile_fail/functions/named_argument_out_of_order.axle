@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0745
+// A label annotates the position it is written at; it does NOT move the value
+// to a different parameter. `checker(cells: 1, size: 2)` is rejected rather
+// than reordered.
+//
+// This sample pins the REFUSAL, deliberately. Reordering is the one thing
+// named arguments could additionally buy, and it carries a semantic question
+// this change does not answer: arguments evaluate left to right as written, so
+// permuting the lowered list changes that order — observably, as soon as an
+// argument calls something. Doing it properly means binding each argument to a
+// temporary in source order and calling with the temporaries.
+//
+// So the day reordering lands, THIS is the sample that has to change, and
+// changing it is the moment to have answered the evaluation-order question.
+// Until then the refusal is a promise, not an oversight.
+
+fn checker(size : i32, cells : i32) : i32 {
+    return size + cells;
+}
+
+fn main() : i32 {
+    return checker(cells: 1, size: 2);
+}

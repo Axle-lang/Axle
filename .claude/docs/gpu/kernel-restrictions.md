@@ -10,7 +10,7 @@ A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagno
 - **String operations** (kernels operate on numeric / POD)
 - **Virtual method calls**
 - **Exceptions** (a `! E` throwing signature, `try` / `catch`, `throw`)
-- **FFI** (`native fn`)
+- **FFI** (`extern "C" fn`)
 - **`defer`**
 - **Capturing refs to host globals**
 - **Recursion** (or bounded only)

@@ -15,6 +15,9 @@ mod enum_ctor;
 mod free_function;
 mod lambda_args;
 mod method;
+/// Argument labels. `pub(crate)` because the allocation path checks a
+/// `new Foo(x: 1)` label too, and it lives outside this module.
+pub(crate) mod named_args;
 mod primitives;
 pub(crate) use primitives::lower_property_call;
 mod resolution;

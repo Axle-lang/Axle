@@ -81,7 +81,7 @@ Three details are load-bearing, each paid for:
   the candidate would never be offered.
 - **Proposal is a cost filter, never a soundness one.** It runs off a single
   plain solve, and a proposal past
-  [`REL_MAX_WP_CANDIDATES`](../../../../../../axle_common/src/limits.rs) is
+  [`REL_MAX_WP_CANDIDATES`](../../../../../crates/0-base/axle_common/src/limits.rs) is
   dropped wholesale (traced, never silent), so a program that gains nothing pays
   almost nothing.
 

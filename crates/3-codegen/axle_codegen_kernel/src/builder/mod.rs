@@ -141,6 +141,7 @@ pub struct FnBuilder<'ctx, 'a> {
 
 mod abi64;
 mod arith;
+mod callable;
 mod downcast;
 mod fat_ptr;
 mod flags;
@@ -154,6 +155,7 @@ mod sizes;
 mod vector;
 
 pub use abi64::Abi64Encoding;
+pub use callable::{code_fn_type, CallShape};
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,

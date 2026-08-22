@@ -381,6 +381,89 @@ pub enum ErrorCode {
     /// declare or import the base before the class that extends it, and keep
     /// the inheritance chain within the depth limit.
     E0742,
+    /// `Name { … }` omits one or more of the struct's fields. A brace literal
+    /// is the whole value, and codegen writes only the slots the literal
+    /// names: an omitted field keeps whatever the slot was zero-initialised
+    /// to, which reads as `0` for a scalar and as **null** for a `string`,
+    /// an array, or an object reference — a non-nullable type holding null,
+    /// which faults on the first read. Hint: supply every field, or declare
+    /// the optional ones `T | null`.
+    E0743,
+    /// `Name { f: a, f: b }` names the same field twice. Both writes reach
+    /// the same slot, so one of the two values is silently discarded and
+    /// which one depends on emission order rather than on anything the
+    /// source says. Hint: keep the intended value and delete the other.
+    E0744,
+    /// An argument name (`f(width: 3)`) written at a call whose declared
+    /// parameters are not reachable from that site, so the name has nothing
+    /// to be checked against. Reaching the general expression lowering means
+    /// exactly that — a name is never silently dropped, because dropping it
+    /// would leave a wrong label reading as correct. Hint: pass the value
+    /// positionally.
+    E0745,
+    /// A **class** field declaring a default (`n : i32 = 5;`). A class is
+    /// built by its constructor, which is the thing that would have to run the
+    /// initialiser; nothing else does, so the value would be written nowhere
+    /// and the field would silently start at zero. A `struct` field may carry
+    /// one, because a struct is built by a literal and the default is what the
+    /// literal uses when it omits the field. Hint: assign it in the
+    /// constructor.
+    E0746,
+    /// `Name { … , ..base }` where `base` is not a `Name`. The spread reads
+    /// each unsupplied field out of the base **by index**, so a base of another
+    /// type reads whatever sits at that offset — or past the end of a smaller
+    /// one. Refused rather than coerced: there is no meaningful correspondence
+    /// between two structs' slots. Hint: spread a value of the same struct.
+    E0747,
+    /// A function value cannot become a C function pointer. A thin pointer
+    /// is one word invoked with exactly the declared parameters, and three
+    /// unrelated properties make that impossible: the function captures
+    /// (there is an environment and nowhere to put it), it can throw (the
+    /// unwind would cross a frame the foreign caller owns), or it is
+    /// `async` (the body is a state machine, not something a caller can
+    /// invoke and wait on). One code, three messages — the fix differs.
+    E0748,
+    /// A field of an `extern "C"` record has a type the other side cannot
+    /// read. The marker promises a layout C computes offsets into, and a
+    /// `string` (a runtime-managed `{ ptr, len }` pair), a class reference,
+    /// a `Shared<T>` handle or a trait object is not a shape C has a
+    /// declaration for. Refused rather than laid out, because the offsets
+    /// would be honest and the *contents* at them would not.
+    E0749,
+    /// An `extern "C" class` that something inherits from. A class with a
+    /// subclass earns the leading `__type_id` RTTI word, which shifts every
+    /// field after it — so the promise the marker made would be broken by a
+    /// declaration written elsewhere in the program. Hint: make it a
+    /// `struct`, or drop the inheritance.
+    E0750,
+    /// `@packed` on a record carrying no `extern "<abi>"` marker. Padding is
+    /// only observable to something outside the program reading the bytes,
+    /// and without the marker nothing outside is promised anything — so the
+    /// annotation would cost density for no audience.
+    E0751,
+    /// An exported `extern "C" fn` names a type the other side has no
+    /// declaration for, in a parameter or in its return. The symbol is
+    /// meant to be called from outside this program, and a `string` (the
+    /// runtime's `{ ptr, len }` pair), a class reference, a `Shared<T>`
+    /// handle or a trait object is a value only the Axle runtime can
+    /// interpret. Refused at the declaration, which is the only place the
+    /// author can still change it.
+    E0753,
+    /// `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not
+    /// promised. An ordinary type is packed by a heuristic that is free to
+    /// improve, so its size and offsets are a decision, not a contract — and
+    /// a number a program can write down has to be one the compiler is bound
+    /// to keep. Hint: declare the type `extern "C"`.
+    E0752,
+    /// `let (a, b) = e;` where `e` is not a tuple. Destructuring reads a
+    /// value's elements by position, and only a tuple has them — every
+    /// other type answers by name, which is what field access is for.
+    E0754,
+    /// `let (a, b) = e;` where `e` has a different number of elements than
+    /// there are names. Refused rather than filled or truncated: a name
+    /// list shorter than the tuple silently drops a value the caller went
+    /// to the trouble of returning, and one longer has nothing to bind.
+    E0755,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -419,7 +502,8 @@ error_code_wire!(
     E0519, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705,
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
-    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742,
+    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
+    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755,
 );
 
 impl fmt::Display for ErrorCode {

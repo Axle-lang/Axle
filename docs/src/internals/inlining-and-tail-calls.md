@@ -82,7 +82,7 @@ The classifier applies a three-tier rule :
   compile-time constant shared by every consumer, so the
   inline-hint policy can't drift.
 - **Anything else → `None`.** Larger bodies get no attribute and
-  let the LLVM cost model decide. `native` and `async` functions
+  let the LLVM cost model decide. `extern "C"` and `async` functions
   are always `None` — they have no inlinable Axle body.
 
 The decision is stamped on every function at compile time. The
@@ -240,7 +240,7 @@ gate.
   `Hint` even when its body sits above the size threshold — the
   explicit keyword overrides the size heuristic, and the disassembly
   shows the body folded into its callers where the LLVM cost model
-  agrees. A `native fn` (an FFI declaration with no Axle body) is
+  agrees. A `extern "C" fn` (an FFI declaration with no Axle body) is
   always `None` — there is nothing to inline.
 
 ## See also

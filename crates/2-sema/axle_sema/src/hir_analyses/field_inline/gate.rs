@@ -85,7 +85,17 @@ fn host_admits(
     matches!(def, HirTypeDef::Class { .. })
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
-        && !program.frozen_layout_types.contains(&id)
+        // A promised parent is one whose own offsets the other side walks, and
+        // folding a sub-object into it moves every field after it.
+        //
+        // No well-formed program reaches this arm: a class-typed field is the
+        // only thing that folds, and `hir_checks::extern_layout` refuses one on
+        // a promised record (E0749) before layout runs. The guard stays because
+        // the thing standing in front of it is a *diagnostic*, and a diagnostic
+        // is one gate away from not running — a check reordered, a mode that
+        // suppresses it. This costs a set lookup; the alternative costs a
+        // record whose fields moved under a reader on the other side.
+        && !program.layout_repr.contains_key(&id)
         && !frames.contains(&id)
         && !hierarchical.contains(&id)
 }
@@ -104,11 +114,11 @@ fn child_admits(
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
         && !program.stdlib_handle_classes.contains(&id)
-        // A `native` child keeps its C layout, and folding it into a parent
-        // changes what the *parent* looks like, not the child — but a parent
-        // holding a C struct by value is a parent whose own offsets the other
-        // side may be walking. Refused on both sides for the same reason.
-        && !program.frozen_layout_types.contains(&id)
+        // An `extern "C"` child keeps its declared layout, and folding it into
+        // a parent changes what the *parent* looks like, not the child — but a
+        // parent holding a C struct by value is a parent whose own offsets the
+        // other side may be walking. Refused on both sides for one reason.
+        && !program.layout_repr.contains_key(&id)
         && !frames.contains(&id)
         // A class in a hierarchy shares its fields with another layout — see
         // `hierarchical_classes`. `tagless_classes` is not the same question:

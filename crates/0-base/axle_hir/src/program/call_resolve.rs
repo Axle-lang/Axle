@@ -6,6 +6,7 @@ use super::HirProgram;
 use crate::expr::HirCallTarget;
 use crate::ids::{FunctionId, TypeId};
 use crate::HirTypeDef;
+use std::collections::HashMap;
 
 impl HirProgram {
     /// Resolve a call target to its top-level [`FunctionId`] by its
@@ -42,9 +43,9 @@ impl HirProgram {
     /// [`Self::resolve_call_fid`] indexes. `None` for a non-class type or an
     /// unregistered ctor.
     ///
-    /// O(F) per call — right for a per-site resolution (a diagnostic); a
-    /// consumer resolving *every* class's ctor builds a batch
-    /// `name → FunctionId` index once instead (see `hir_analyses::may_throw`).
+    /// O(F) per call — right for a per-site resolution (a diagnostic). A
+    /// consumer resolving *every* class's ctor takes
+    /// [`Self::ctor_fid_by_class`] instead, which pays the name index once.
     pub fn resolve_ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
         let (HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }) =
             self.type_def(class)
@@ -56,6 +57,50 @@ impl HirProgram {
             .iter()
             .find(|f| f.name == qualified)
             .map(|f| f.id)
+    }
+
+    /// Every class's constructor, as `TypeId → FunctionId`.
+    ///
+    /// The batch form of [`Self::resolve_ctor_fid`]: one pass over `functions`
+    /// to index by name, then one over `types`, so resolving every class costs
+    /// O(F + T) rather than the O(F·T) that per-class scanning would.
+    ///
+    /// Batch and per-site answer the same question, so they live together —
+    /// three analyses (`call_graph`, `may_throw`, `nofree`) each held a private
+    /// copy of this map, and each copy was a place the ctor-naming convention
+    /// could be updated in isolation. The comment above each said it mirrored
+    /// the others, which documents a duplication rather than removing one.
+    pub fn ctor_fid_by_class(&self) -> HashMap<TypeId, FunctionId> {
+        let by_name = self.fn_id_by_name();
+        self.types
+            .iter()
+            .filter_map(|(class, def)| match def {
+                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => by_name
+                    .get(crate::naming::ctor_of(name).as_str())
+                    .map(|fid| (*class, *fid)),
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Every top-level function by its (qualified) name, in one pass.
+    ///
+    /// The index behind every "resolve these names" batch. A consumer that
+    /// resolves one name calls [`Self::resolve_ctor_fid`] and pays O(F) once;
+    /// a consumer resolving one per *type* must not pay it per type, and this
+    /// is what turns that O(T·F) into O(T + F).
+    ///
+    /// Names are borrowed from the program, so the map lives no longer than
+    /// the borrow — the right lifetime for it: an index built before more
+    /// functions are pushed would answer for a program that no longer exists.
+    pub fn fn_id_by_name(&self) -> HashMap<&str, FunctionId> {
+        self.functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.id))
+            .collect()
     }
 
     /// Every trait in a **value type**'s (struct / enum) implements closure —

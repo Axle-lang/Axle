@@ -64,6 +64,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         // downstream is too expensive a thing to rest on another file's list.
         HirExprKind::Prefetch(inner) => descend_opaque(ctx, env, inner, stamp),
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
+        // A size or an offset in bytes. The value is the target's and is not
+        // known here, but its sign is: no record is a negative number of
+        // bytes long. Saying so lets a `buf[sizeof<T>() + i]` keep whatever
+        // the rest of the expression proves instead of collapsing to `top`.
+        HirExprKind::LayoutQuery(_) => Interval::range(0, axle_hir::POS_INF),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         // A parameter read carries its `nonneg_params` seed (see `param_range`).
         HirExprKind::Param(id) => ctx.param_range(*id),

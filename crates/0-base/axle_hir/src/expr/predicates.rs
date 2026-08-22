@@ -110,6 +110,7 @@ impl HirExpr {
             HirExprKind::Prefetch(inner) => inner.is_read_only_expr(),
             // Leaves with no memory access at all.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
@@ -207,6 +208,7 @@ impl HirExpr {
             // against one loop's induction and means nothing moved elsewhere.
             HirExprKind::Prefetch(_) => None,
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
@@ -292,6 +294,7 @@ impl HirExpr {
             // against one loop's induction and means nothing moved elsewhere.
             HirExprKind::Prefetch(_) => None,
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

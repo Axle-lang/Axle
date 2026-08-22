@@ -21,7 +21,7 @@
  * scan); prefer `strByteLen` below, which reads the length header in O(1).
  */
 @link_name("strlen")
-native fn strlen(s : string) : i64;
+extern "C" fn strlen(s : string) : i64;
 
 /**
  * Byte length of a `string` in **O(1)** — reads the `i64` length header
@@ -45,7 +45,7 @@ native fn strlen(s : string) : i64;
  * @param s    string whose byte length is read
  */
 @link_name("axle_string_byte_len")
-native fn strByteLen(s : string) : i64;
+extern "C" fn strByteLen(s : string) : i64;
 
 /**
  * Bounds-checked byte read of `s` at byte-index `i` — `-1` when `i` is
@@ -58,7 +58,7 @@ native fn strByteLen(s : string) : i64;
  * @param i    byte offset into `s`, `0`-based
  */
 @link_name("axle_string_byte_at")
-native fn strByteAt(s : string, i : i64) : i32;
+extern "C" fn strByteAt(s : string, i : i64) : i32;
 
 /**
  * UTF-8 character count of the byte prefix `[0, byteEnd)` of `s` — every
@@ -72,7 +72,7 @@ native fn strByteAt(s : string, i : i64) : i32;
  * @param byteEnd   exclusive end byte offset of the prefix to count
  */
 @link_name("axle_string_char_count_prefix")
-native fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
+extern "C" fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
 
 /**
  * Bulk-copy `n` bytes of a `string`'s payload to `dst`, which may **not**
@@ -93,4 +93,4 @@ native fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
  * not.
  */
 @link_name("memcpy")
-native fn copyFromString(dst : ptr, src : string, n : i64) : ptr;
+extern "C" fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

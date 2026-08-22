@@ -3,7 +3,7 @@
 //! Two flavours, both reached through [`clone_method_for_instance`]:
 //!
 //! - **Stdlib generic methods** carry the FFI-mangled symbol
-//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `native`
+//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `extern "C"`
 //!   body. We re-mangle the symbol through
 //!   `mangle_generic_method(stem, Class, mono_dims, method)` so
 //!   codegen reaches the right Rust mono shim, and the substituted
@@ -166,7 +166,7 @@ pub(super) fn clone_method_for_instance(
         ..template_fn.clone()
     };
 
-    // Stdlib `native fn` bodies are empty, so substitution only runs
+    // Stdlib `extern "C" fn` bodies are empty, so substitution only runs
     // for user-declared generic class methods carrying a real body.
     if !template_fn.is_native {
         // The per-element store-inc is sound only in a *public mutator*

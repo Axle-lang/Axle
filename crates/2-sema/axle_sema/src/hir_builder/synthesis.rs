@@ -159,7 +159,7 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
             | AxleType::Task(inner)
             | AxleType::Future(inner) => collect_named(inner, out),
             AxleType::Array { element_type, .. } => collect_named(element_type, out),
-            AxleType::Tuple(ts) => {
+            AxleType::Tuple(ts, _) => {
                 for t in ts {
                     collect_named(t, out);
                 }

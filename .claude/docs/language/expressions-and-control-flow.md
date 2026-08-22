@@ -67,9 +67,30 @@ implemented; chain through an intermediate non-null binding for those.
 
 `if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`finally`/`throw`, `defer`, `synchronized`.
 
-`for (x of iter)` iterates **ranges only** (`0..n`, `0..=n`); an array
-or arbitrary iterable as the iterand is rejected (E0517) — index over
-`0..arr.length` instead.
+### `for … of` iterates ranges and arrays
+
+`for (x of iter)` accepts a **range** (`0..n`, `0..=n`) or an **array** —
+`T[N]` or `T[]`, in every shape a type says so: an array literal, a static
+array, an array parameter, an array-returning call.
+
+```axle
+for (v of xs) { … }
+// is exactly
+for (__for_index of 0..xs.length) { let v = xs[__for_index]; … }
+```
+
+That equivalence is the definition, not an illustration: the array form is
+desugared to the counted form in sema, so `v` binds what `xs[i]` reads, the
+element's ownership behaves as it does on that line, and the iterable is
+evaluated once — a call is bound to a temporary first, a binding is re-read
+as written.
+
+Everything else is **E0517**. A collection (`ArrayList<T>`, `HashMap<K, V>`)
+has no iterator protocol yet; a `string` is iterated by index; and a buffer
+held through a plain pointer is refused for a reason worth knowing — a local
+declared `T[]` and initialised from `malloc<T>(n)` types as `T*`, which is
+the same type a single heap `T` has, so nothing distinguishes the buffer from
+the object. Index those over `0..items.length` instead.
 
 ### `defer` is function-scoped
 

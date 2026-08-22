@@ -16,7 +16,7 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId};
 /// The `class` field indices stored by any function the per-method verification
 /// **never checks** — every function *not* belonging to `class`, **plus** a
 /// same-class method [`crate::hir_analyses::relational::invariant::class_invariants`] skips (`async` /
-/// `native` / a `carried_body` template). Those are dropped from the verified
+/// `extern "C"` / a `carried_body` template). Those are dropped from the verified
 /// method set, so their field rebinds are as unverified as a sibling class's
 /// store and must drop any invariant edge naming the field. Closes a silent OOB:
 /// an `async fn clear() { self.cap = 0; self.mask = -1 }` was skipped by both the
@@ -26,7 +26,7 @@ pub(super) fn externally_written_fields(program: &HirProgram, class: TypeId) -> 
     let mut out = HashSet::new();
     for f in program.iter_user_functions() {
         // Skip only a same-class method the verifier models; scan one it skips (a
-        // `native` method has no body, so the reachable case is an `async` mutator).
+        // `extern "C"` method has no body, so the reachable case is an `async` mutator).
         // A same-class *static* method stays modelled: it has no receiver, but the
         // verifier reads its `Param(0)` as `self`, so a store to a class-typed
         // argument that breaks the invariant is caught by the verify pass itself

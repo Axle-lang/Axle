@@ -31,7 +31,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.8.10"
+version = "0.9.0"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -41,30 +41,30 @@ license = "MIT"
 # Single source of truth for path + version. Each crate references
 # them via `{ workspace = true }` so cargo-deny doesn't flag wildcard
 # dependencies and a future version bump only edits this block.
-axle_common        = { path = "crates/0-base/axle_common",        version = "0.8.0" }
-axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.8.0" }
-axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.8.0" }
-axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.8.0" }
-axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.8.0" }
-axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.8.0" }
-axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.8.0" }
-axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.8.0" }
-axle_project       = { path = "crates/6-tools/axle_project",       version = "0.8.0" }
-axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.8.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.8.0" }
-axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.8.0" }
-axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.8.0" }
-axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.8.0", default-features = false }
-axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.8.0" }
-axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.8.0" }
-axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.8.0" }
+axle_common        = { path = "crates/0-base/axle_common",        version = "0.9.0" }
+axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.9.0" }
+axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.9.0" }
+axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.9.0" }
+axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.9.0" }
+axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.9.0" }
+axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.9.0" }
+axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.9.0" }
+axle_project       = { path = "crates/6-tools/axle_project",       version = "0.9.0" }
+axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.9.0" }
+axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.9.0" }
+axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.9.0" }
+axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.9.0" }
+axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.9.0", default-features = false }
+axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.9.0" }
+axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.9.0" }
+axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.9.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 # Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
 # variants), so we drop inkwell's default `target-all` and link just those
 # two LLVM backends. This matches the reduced target set the official LLVM
 # release ships on Windows and keeps the compiler binary/link lean.
-inkwell = { version = "0.9", default-features = false, features = ["llvm21-1", "target-x86", "target-aarch64"] }
+inkwell = { version = "0.10", default-features = false, features = ["llvm21-1", "target-x86", "target-aarch64"] }
 logos = "0.16"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -92,7 +92,7 @@ regex = "1"
 # seed feeds the HashMap/HashSet hash keying, so its quality is the
 # root lock on HashDoS resistance — it must come from the OS entropy
 # pool, not the wall clock.
-getrandom = "0.2"
+getrandom = "0.4"
 # `default-features = false` strips reqwest's default-tls (native-tls):
 # we don't ship HTTPS in the stdlib MVP, only HTTP. If TLS support
 # lands later, add `rustls-tls` here.
@@ -100,7 +100,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "blo
 
 # ── proc-macro build dependencies ───────────────────────────────────
 quote = "1"
-syn = { version = "2", features = ["full", "extra-traits"] }
+syn = { version = "3", features = ["full", "extra-traits"] }
 proc-macro2 = "1"
 
 # ── LSP / async stack (axle_lsp only) ───────────────────────────────
@@ -136,17 +136,26 @@ blondie = { path = "vendor/blondie" }
 # competitive. A single profile for the whole workspace avoids the
 # trap of a future crate silently inheriting a size-tuned profile.
 opt-level = 3
-# Thin LTO, not fat. The two things this profile must keep fast are the
-# compiler's own throughput and the codegen quality of the user-linked
-# staticlibs, and fat LTO measurably buys neither: `axle.exe` spends its
-# time inside the LLVM C++ libraries, which no Rust-side LTO can inline
-# across, and the staticlibs' hot paths are reached by thin LTO's
-# cross-module summaries just as well. Fat LTO plus a single codegen unit
-# does, however, serialise the whole backend onto one core — the
-# `axle.exe` link alone runs ~4x longer, and `axle_sema`'s codegen ~3x.
-# Thin LTO keeps the cross-crate inlining that matters and lets codegen
-# fan out across cores.
-lto = "thin"
+# No LTO here — see `release-libs` below, which is where the staticlibs get
+# it. The split follows from the two artefacts this profile produces having
+# opposite needs, measured:
+#
+#   * `axle.exe` spends its time inside LLVM's C++ libraries, which no
+#     Rust-side LTO can inline across. Dropping LTO takes its bin unit from
+#     21-23s to 3.2s — the single largest item in a release build — and a
+#     full 332-unit rebuild from ~100s to 62s.
+#   * `libaxle_runtime.a` / `libaxle_stdlib.a` are linked into every program
+#     the compiler produces, so LTO on them is not a build-time question at
+#     all: it is user-facing runtime. Over 21 benchmarks, keeping only the 9
+#     whose run-to-run deviation was under 5%, dropping LTO cost a median
+#     0.7% — and 10.4% on `hashmap_string_owned`, which is exactly the shape
+#     that leans hardest on them (owned strings in a HashMap: refcounting,
+#     string ops and hashing, all inside the staticlib).
+#
+# Fat LTO was measured too and buys neither: it serialises the backend onto
+# one core, running the `axle.exe` link ~4x longer and `axle_sema`'s codegen
+# ~3x, for no benchmark gain.
+lto = false
 codegen-units = 16
 # `strip = "symbols"` removes the PE export symbol table on top of the
 # debuginfo strip — backtraces still resolve from the side-car PDB.
@@ -165,9 +174,42 @@ panic = "abort"
 # `.gitlab/ci/build.yml`); it inherits every `release` optimisation and
 # only flips the panic strategy, so the compiler and the user-linked
 # staticlibs keep `abort` and their lean unwind-table-free size.
+# The two staticlibs that ship inside every compiled Axle program. This is
+# the only place LTO earns its cost: the numbers are in `[profile.release]`
+# above. Built as their own invocation
+# (`cargo build --profile release-libs -p axle_runtime -p axle_stdlib`, see
+# `.gitlab/ci/build.yml`) because `lto` is a link-unit setting that cargo
+# refuses in a package override — "`lto` may not be specified in a `package`
+# profile" — so a profile is the only lever that can separate them from the
+# compiler binary.
+#
+# A locally built compiler links the `release` copies instead, which have no
+# LTO. That is a deliberate, bounded discrepancy: `axle bench` run against a
+# local build reads up to ~10% slow on the staticlib-heavy programs relative
+# to what ships. Build with this profile before quoting a number.
+[profile.release-libs]
+inherits = "release"
+lto = "thin"
+
 [profile.release-lsp]
 inherits = "release"
 panic = "unwind"
+# No LTO. `lto` is the only lever here, because it cannot be overridden per
+# package — `[profile.release.package.axle_lsp]` can set `opt-level` and
+# `codegen-units` and change nothing, since what the binary's time goes into is
+# the ThinLTO + link pass, not its own codegen. Measured on the `axle-lsp` bin
+# unit: 18.4s with the inherited thin LTO, 6.7s without — and the binary comes
+# out 249 KB *smaller*, because thin LTO's cross-crate inlining was duplicating
+# more code than it removed.
+#
+# What that costs is inlining across the crate boundary into the binary. The
+# analysis the LSP runs is `axle_sema`, a separate rlib still built at
+# `opt-level = 3`; what stops being inlined is the transcoder calling into it,
+# per request, against work measured in milliseconds. The compiler and the
+# user-linked staticlibs keep thin LTO — they are `release`, and this profile
+# is only ever used for `-p axle_lsp` (see `.gitlab/ci/build.yml`, which builds
+# the workspace with `--exclude axle_lsp` and the LSP with this profile).
+lto = false
 
 # `[profile.dev]` is the workhorse. `debug = "line-tables-only"` keeps
 # file/line for stack traces but drops the type / variable info that no

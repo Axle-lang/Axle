@@ -12,8 +12,8 @@ use crate::lower::types::type_str;
 use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
-    Annotation, AnnotationArg, Declaration, DeclarationKind, FunctionDecl, GenericParam,
-    Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
+    Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
+    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
     SELF_RECEIVER_NAME,
 };
 
@@ -83,7 +83,7 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
 }
 
 /// A `[modifiers] fn name<gens>(params) : Ret [! throws]` signature
-/// followed by its body (or a `;` for a no-body `native` / `abstract`
+/// followed by its body (or a `;` for a no-body `extern "C"` / `abstract`
 /// form).
 pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
     let head = concat(vec![
@@ -94,7 +94,9 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(format!(" : {}", type_str(&f.return_type))),
         throws_doc(&f.throws),
     ]);
-    if f.is_native {
+    // Only an import has no body to render — an export has one, and it is
+    // an ordinary function body.
+    if matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))) {
         return concat(vec![head, text(";")]);
     }
     let body = lower_block(cx, &f.body);
@@ -106,8 +108,8 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
 }
 
 /// The space-terminated modifier prefix of a function, in the order the
-/// parser accepts (`static`/`abstract` then `async` then `inline`/
-/// `native`).
+/// parser accepts (`static`/`abstract` then `async` then `inline` then
+/// the `extern "<abi>"` marker).
 fn fn_modifiers(f: &FunctionDecl) -> String {
     let mut out = String::new();
     if f.is_static {
@@ -119,8 +121,8 @@ fn fn_modifiers(f: &FunctionDecl) -> String {
     if f.is_inline {
         out.push_str("inline ");
     }
-    if f.is_native {
-        out.push_str("native ");
+    if let Some(link) = f.extern_link {
+        out.push_str(&format!("extern \"{}\" ", link.abi().spelling()));
     }
     out
 }
@@ -220,6 +222,25 @@ pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc
         parts.push(text(";"));
     }
     concat(parts)
+}
+
+/// A destructuring declaration — `let (a, b) = init;`.
+///
+/// The name list is never broken across lines: it is a fixed, short list of
+/// bare identifiers, and a wrap would put the `=` on a line whose left side
+/// reads as a call.
+pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl) -> Doc {
+    let keyword = if d.mutability == Mutability::Const {
+        "const"
+    } else {
+        "let"
+    };
+    let names: Vec<&str> = d.bindings.iter().map(|b| b.name.as_str()).collect();
+    concat(vec![
+        text(format!("{} ({}) = ", keyword, names.join(", "))),
+        lower_expr(cx, &d.initializer),
+        text(";"),
+    ])
 }
 
 /// A `type Alias = Target;` declaration.

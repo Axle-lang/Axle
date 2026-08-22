@@ -50,7 +50,7 @@ pub const KEYWORDS: &[&str] = &[
     "inline",
     "mut",
     "own",
-    "native",
+    "extern",
     "dyn",
     // Visibility
     "pub",
@@ -63,6 +63,8 @@ pub const KEYWORDS: &[&str] = &[
     // Memory
     "malloc",
     "free",
+    "sizeof",
+    "offsetof",
     "defer",
     "ptr",
     "unsafe",
@@ -159,7 +161,7 @@ mod tests {
             "exception",
             "void",
             "inline",
-            "native",
+            "extern",
             "pub",
             "super",
             "constructor",

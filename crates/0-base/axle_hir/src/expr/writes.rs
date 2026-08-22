@@ -93,6 +93,7 @@ impl HirExprKind {
             // - `Deref` is a read through a pointer (the write form is `Assign`
             //   with a `HirLValue::Deref` target).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

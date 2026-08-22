@@ -16,9 +16,8 @@
 //! sites, so they cannot trigger the error and are omitted (mirrors the
 //! call-edge resolution in [`super::may_throw`]).
 
-use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_sema_kernel::dataflow;
 use std::collections::{HashMap, HashSet};
 
@@ -32,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 /// recursion guard is expressed as "which nodes lie on a cycle", not
 /// re-rolled here.
 pub(super) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
-    let ctor_lookup = build_ctor_lookup(program);
+    let ctor_lookup = program.ctor_fid_by_class();
 
     // Node index ↔ FunctionId. Ids are minted densely by `push_function`,
     // but the map is explicit so a sparse table can never misalign the
@@ -62,30 +61,6 @@ pub(super) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
     dataflow::nodes_on_cycle(&adjacency)
         .into_iter()
         .map(|i| program.functions[i].id)
-        .collect()
-}
-
-/// Class `TypeId` → its ctor `FunctionId`, in one pass over `functions`
-/// (name index) then one over `types`. Mirrors `may_throw::compute` so a
-/// `new Foo` / `Constructor(Foo)` edge is resolved in O(1).
-fn build_ctor_lookup(program: &HirProgram) -> HashMap<axle_hir::TypeId, FunctionId> {
-    let fn_by_name: HashMap<&str, FunctionId> = program
-        .functions
-        .iter()
-        .map(|f| (f.name.as_str(), f.id))
-        .collect();
-    program
-        .types
-        .iter()
-        .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => fn_by_name
-                .get(ctor_of(name).as_str())
-                .map(|ctor_fid| (*class_id, *ctor_fid)),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        })
         .collect()
 }
 

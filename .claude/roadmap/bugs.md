@@ -284,7 +284,8 @@ itself — none reachable at the current language surface, each deferred with a
 fix sketch (🟡).
 
 - **`termination` assumes a body-less leaf returns.** The callee gate seeds
-  its fixpoint with every `native` declaration and treats `Builtin` /
+  its fixpoint with every body-less `extern "C"` declaration and treats
+  `Builtin` /
   `VectorBuiltin` intrinsics as returning. Load-bearing on an external
   invariant: no shipped `axle_runtime` / `axle_stdlib` native spins forever
   without carrying `noreturn`. Denying them instead is sound but forfeits
@@ -477,10 +478,10 @@ reproduced with a minimal program through `axle build` + run):
   lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
   (a)'s residue, so the two close together or not at all.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
-  / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
+  / `FileOutputStream.writeAsync` (instance `extern "C" fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
   SIGSEGV when run. The net async path works, so the suspect is marshalling an
-  `i8[]` buffer argument to an instance `native fn` on a handle class (net
+  `i8[]` buffer argument to an instance `extern "C" fn` on a handle class (net
   passes scalars/strings, not arrays). The architecture is settled — async on
   the concrete file streams, never on `File` — and the native shims live in
   `git log` (removed from `native/io/` until the runtime path is fixed). The
@@ -541,7 +542,7 @@ reproduced with a minimal program through `axle build` + run):
     `HttpRequest.setMethod(HttpMethod)`). The *synthesis-side* discriminator is
     fixed: `stdlib_class::synthesize` keys "regular heap vs native i64 handle"
     on the class's **native instance surface**
-    (`declares_native_instance_method` — any `native fn m(self, …)`), which is
+    (`declares_native_instance_method` — any `extern "C" fn m(self, …)`), which is
     the handle receiver ABI itself and is stable under adding a façade. The
     same change corrects three standing misclassifications: `Process` (native
     handle, read as regular because of its two `static fn` delegates — the bug
@@ -553,7 +554,7 @@ reproduced with a minimal program through `axle build` + run):
     now calls it with the `i64` handle. Unblocking needs the declaration-side
     lowering (`hir_builder::type_def::class`) to stamp the same verdict so the
     façade body compiles with the handle receiver. That reaches every class
-    carrying a `native fn`, user classes included — an @architect call, not a
+    carrying an `extern "C" fn`, user classes included — an @architect call, not a
     local fix. `HttpMethod` stays parked on it.
   - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
     facade + native-shim rename boilerplate.
@@ -622,9 +623,9 @@ reproduced with a minimal program through `axle build` + run):
   closure read while another thread frees the handle. Investigate
   during §16.1 concurrency-fixture sprint.
 - **`#[axle_native]` proc-macro panic-cross-FFI = UB** — if a
-  native fn panics, unwinding crosses the C ABI. Covered as a
+  Rust `#[axle_native]` shim panics, unwinding crosses the C ABI. Covered as a
   by-product of the syscall layer chantier (§3.4) which routes
-  every native fn through a `Result`-returning shim.
+  every such shim through a `Result`-returning wrapper.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
 - **A thrown exception object is never freed** — `throw Boom(7)` lowers to a
@@ -748,3 +749,71 @@ Deux directions, à trancher : refuser en sema (E0xxx « pas d'égalité
 structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
 qui existe déjà et produit `equals` ; ou lower une comparaison
 champ-à-champ. La première est la petite, et elle rend le message vrai.
+
+### 22.1. Un local déclaré `T[]` perd son type tableau, et `.length` accepte alors n'importe quel pointeur d'objet 🟠
+
+```axle
+let xs : i32[] = malloc<i32>(3);   // le local est typé `i32*`, pas `i32[]`
+fn take(xs : i32[]) { … }          // le paramètre, lui, garde `i32[]`
+```
+
+Un **paramètre** `T[]` garde son type ; un **local** annoté `T[]` et
+initialisé par `malloc<T>(n)` (ou par un littéral qui se désucre en
+`malloc`) prend le type de son initialiseur, `T*`. L'annotation est
+perdue, et avec elle le seul endroit où le programme disait « ceci est
+une suite d'éléments ».
+
+Ça a une conséquence directe. `builtin_properties::length_property`
+répond `ArrayLen` pour tout ce qui est indexable et n'est pas un
+`ptr<T>` — donc aussi pour `Shared<Cell>` et pour un handle de
+collection, qui sont des pointeurs vers **un** objet. `list.length`
+compile, et charge huit octets sous l'objet comme s'il y avait un
+en-tête `[capacity|length]`. Le prédicat ne peut pas faire mieux : après
+la perte de l'annotation, `malloc<Cell>(3)` et `new Cell()` ont
+exactement le même type.
+
+C'est ce qui interdit au désucrage `for-of` d'accepter la forme
+`malloc` : il se restreint à ce que le type **dit** être un tableau
+(`HirType::peel_array`), donc `for (v of xs)` sur le local ci-dessus
+reste un E0517 alors que le même tableau passé en paramètre s'itère.
+L'incohérence est visible depuis le siège de l'auteur.
+
+Le fix est en amont des deux symptômes : garder le type déclaré du slot
+quand il est `Array { size: Dynamic, .. }` au lieu de le remplacer par
+celui de l'initialiseur — ce que fait déjà le chemin paramètre.
+`length_property` peut alors refuser un pointeur vers `User(_)` sans rien
+perdre, et le gate `for-of` s'élargit gratuitement.
+
+**Rayon de souffle** : tout ce qui lit le type d'un tel local — le stamp
+`len_source` (qui reconstruit aujourd'hui la longueur depuis
+`HirLocal::static_buf_count`, précisément parce que le type ne la porte
+plus), `alloc_routing`, `drop_insertion`. À faire avec le corpus
+compile-et-exécute en garde, pas à la volée.
+
+### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
+
+`bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate
+publie un `lib.rs` qui ne contient qu'une erreur de compilation volontaire et
+un README annonçant l'arrêt du développement. `2.0.1` reste fonctionnel — nous
+y sommes — mais plus rien n'arrivera derrière.
+
+Ce qui en dépend chez nous : la sérialisation de `stdlib_meta.bin`
+(`axle_hir::stdlib_metadata`, encodé par `axle_stdlib/build.rs`, décodé au
+démarrage du CLI) et les round-trips de `axle_hir::facts::*`. Le blob est
+régénéré à chaque build, donc un changement de format n'est pas un problème de
+compatibilité ascendante — c'est un remplacement mécanique, pas une migration
+de données.
+
+Trois successeurs proposés en amont, à trancher :
+
+- **`wincode`** — compatible bincode, donc le moins de friction : le format et
+  l'API se transposent presque littéralement.
+- **`postcard`** — même esprit, choix de format différents (pensé embarqué).
+- **`rkyv`** — désérialisation zero-copy. C'est celui qui changerait quelque
+  chose pour nous : `stdlib_metadata()` est sur le chemin de démarrage de
+  *chaque* invocation du compilateur, et le décodage y est du travail pur.
+
+Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable,
+`wincode` est la réponse et le chantier tient dans un commit ; si c'est
+visible, `rkyv` justifie le sien.
+

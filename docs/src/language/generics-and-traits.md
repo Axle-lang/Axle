@@ -321,7 +321,7 @@ fn main() : i32 {
 }
 ```
 
-See [OOP → impl Self](../recipes/oop.md#impl-self----equipping-types-without-declaring-a-trait)
+See [OOP → impl Self](../recipes/oop.md#impl-self--equipping-types-without-declaring-a-trait)
 for the branch forms. An inline expression, a `{ block }`, and a bare-name
 delegation (`i32 => someFn`, desugaring to `someFn(self, …)`) all produce a
 callable method; `unsupported "msg"` satisfies a bound but is not callable.

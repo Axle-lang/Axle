@@ -256,10 +256,11 @@ impl SemanticError {
 
     def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
-        "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
-        hint = "Iterator-protocol lowering over arbitrary iterables \
-                (collections, strings, …) is pending. Iterate a range \
-                instead: `for (x of 0..items.len()) {{ … }}`."
+        "`for … of <expr>` iterates a range or an array, and `{found}` is \
+         neither",
+        hint = "Arrays (`T[N]`, `T[]`) iterate directly. A collection, a \
+                string, or a buffer held through a plain pointer still needs \
+                the index form: `for (i of 0..items.length) {{ … }}`."
     );
 
     def_error!(

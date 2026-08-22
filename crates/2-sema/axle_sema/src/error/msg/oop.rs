@@ -170,6 +170,45 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_literal_missing_fields(name: &str, missing: &str) = E0743,
+        "`{name} {{ ... }}` does not supply {missing} — a brace literal is the \
+         whole value, and a field with no declared default is left as the slot \
+         was zero-initialised: `0` for a number, and null for a `string`, an \
+         array, or an object reference",
+        hint = "Supply every field of `{name}`, give the optional ones a \
+                default in the declaration (`f : T = …;`), or declare them \
+                `T | null` so null is a value they can legally hold."
+    );
+
+    def_error!(
+        struct_literal_duplicate_field(name: &str, field: &str) = E0744,
+        "`{name} {{ ... }}` sets `{field}` twice — both writes reach the same \
+         slot, so one value is discarded and which one survives is decided by \
+         emission order, not by the source",
+        hint = "Keep the value you meant and delete the other."
+    );
+
+    def_error!(
+        struct_spread_type_mismatch(expected: &str, found: &str) = E0747,
+        "`..base` in a `{expected} {{ ... }}` literal must supply a \
+         `{expected}`, but the base has type `{found}`",
+        hint = "The spread reads each unsupplied field out of the base by \
+                slot, so two different structs have no correspondence to read \
+                across. Spread a `{expected}`, or write the fields out."
+    );
+
+    def_error!(
+        class_field_default(class: &str, field: &str) = E0746,
+        "`{class}.{field}` declares a default, but a class field cannot carry \
+         one — a class is built by its constructor, and nothing else would run \
+         the initialiser, so the value would be written nowhere",
+        hint = "Assign it in the constructor (`self.{field} = …;`). A `struct` \
+                field may declare a default, because a struct is built by a \
+                literal and the default is what the literal uses when it omits \
+                the field."
+    );
+
+    def_error!(
         trait_extends_non_trait(name: &str) = E0001,
         "trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",

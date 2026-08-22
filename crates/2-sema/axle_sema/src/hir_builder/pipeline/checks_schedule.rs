@@ -192,6 +192,11 @@ fn blocking_checks(
         check("type_circuit", &[], checks::type_circuit::check),
         check("enum_payload", &[], checks::enum_payload::check),
         check("nullable_repr", &[], checks::nullable_repr::check),
+        // Both of its refusals need the finished type table — a field may name
+        // a record declared later, and "is this class inherited from" is
+        // answered by every *other* declaration — so neither can be a rule at
+        // the marked declaration itself.
+        check("extern_layout", &[], checks::extern_layout::check),
         check(
             "unsupported_features",
             &[],
@@ -258,6 +263,7 @@ mod tests {
         "type_circuit",
         "enum_payload",
         "nullable_repr",
+        "extern_layout",
         "unsupported_features",
         "main_present",
     ];

@@ -250,6 +250,7 @@ impl HirVisit for DirectWalker {
             // the walk below), concurrency and closure values. A parameter seen
             // only here has nothing to gain from its caller's assume.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

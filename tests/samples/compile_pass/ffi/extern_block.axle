@@ -1,0 +1,33 @@
+// `extern "C" from "<lib>" { … }` — the grouped form. Its whole difference
+// from writing each declaration out is that it says *where* the symbols
+// come from, and that answer goes on the link line: a file of Win32
+// bindings stops repeating the marker forty times and stops leaving the
+// library name to `axle.toml`.
+//
+// It expands to exactly the declarations the long form produces — the same
+// AST node, under the block's ABI — so anything sema knows about an
+// `extern "C" fn` it knows about one written here.
+//
+// **No `EXPECTED_EXIT`, deliberately.** The library name reaches the
+// linker verbatim, and there is no spelling of the C runtime that resolves
+// on Windows, Linux and macOS alike (`msvcrt` / `c` / `System`). A sample
+// that named one would be testing this machine's linker rather than the
+// language. So this one goes as far as the corpus can portably go — lex,
+// parse, sema, codegen — and the two halves it cannot cover are covered
+// where they can be: that the declarations *run* is
+// `extern_symbol_defaults_to_the_name.axle`, and that the library reaches
+// the link line is `axle_parser`'s
+// `test_parse_extern_block_records_its_library`.
+
+extern "C" from "m" {
+    fn fabs(v : f64) : f64;
+    fn sqrt(v : f64) : f64;
+}
+
+fn main() : i32 {
+    unsafe {
+        if (fabs(0.0 - 2.5) != 2.5) { return 1; }
+        if (sqrt(9.0) != 3.0) { return 2; }
+    }
+    return 0;
+}

@@ -26,7 +26,7 @@ Tu écris **du Axle**, pas du Rust de compilateur. Tu penses comme un auteur de 
 
 > « Ce module est-il **pur** (algorithme → bitcode comme du code user) ou **OS-boundary** (besoin d'un shim natif) ? »
 > « Ce symbole foreign (`malloc`, `sqrt`…) a-t-il **déjà** une binding sous `ffi/` — un `@link_name` unique (`check_single_libc_binding`) ? »
-> « Cette façade statique (`System`, `Random`…) **délègue**-t-elle au lieu de re-déclarer le `native fn` (`check_facade_delegates`) ? »
+> « Cette façade statique (`System`, `Random`…) **délègue**-t-elle au lieu de re-déclarer le `extern "C" fn` (`check_facade_delegates`) ? »
 > « Ce `as ptr` est-il bien dans un bloc `unsafe { … }` (`check_no_raw_ptr_outside_unsafe`) ? »
 > « Cette classe handle porte-t-elle un vrai `handle : i64`, peuplé par un ctor/méthode (`check_no_vestigial_handle`) ? »
 
@@ -118,7 +118,7 @@ cargo test --workspace
 |---|---|
 | `check_single_libc_binding.sh` | un `@link_name` par symbole libc/libm, sous `ffi/` |
 | `check_no_raw_ptr_outside_unsafe.sh` | chaque `as ptr` dans un `.axle` est dans un `unsafe { … }` |
-| `check_facade_delegates.sh` | une façade statique ne re-déclare pas un `native fn` (elle délègue) |
+| `check_facade_delegates.sh` | une façade statique ne re-déclare pas un `extern "C" fn` (elle délègue) |
 | `check_no_vestigial_handle.sh` | un `handle : i64` ne vit que sur une vraie classe handle |
 
 ---

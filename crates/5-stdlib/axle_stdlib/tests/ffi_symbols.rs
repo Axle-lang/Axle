@@ -9,7 +9,7 @@
 //!   `#[no_mangle] pub extern "C"` shim whose name is the mangled
 //!   `__axle_stdlib_*` form (verified by
 //!   `axle_stdlib_macros/tests/expansion.rs`).
-//! - `build.rs` asserts every `native fn` in the `.axle` sibling
+//! - `build.rs` asserts every `extern "C" fn` in the `.axle` sibling
 //!   has a matching Rust `#[axle_native]` export with the right
 //!   mangled name, and fails the build otherwise.
 
@@ -123,7 +123,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // Polling-model exception primitives — declared as externs by
         // the HIR codegen so the throw lowering can call them.
         "axle_unhandled_exception",
-        // Post-call check the codegen emits around any native fn
+        // Post-call check the codegen emits around any extern "C" fn
         // declared `throws X`. Resides in axle_runtime/src/exception.rs.
         "axle_has_exception",
         "axle_take_exception",
@@ -378,7 +378,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 35;
+    const PINNED_SCHEMA_VERSION: u32 = 36;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

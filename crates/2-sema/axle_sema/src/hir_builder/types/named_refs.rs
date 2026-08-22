@@ -26,7 +26,7 @@ pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
         | AxleType::Task(inner)
         | AxleType::Future(inner) => collect_named_refs(inner, out),
         AxleType::Array { element_type, .. } => collect_named_refs(element_type, out),
-        AxleType::Tuple(elems) => {
+        AxleType::Tuple(elems, _) => {
             for e in elems {
                 collect_named_refs(e, out);
             }

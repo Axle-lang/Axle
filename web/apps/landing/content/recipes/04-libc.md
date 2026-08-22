@@ -7,7 +7,7 @@ note: >-
 
 ```axle
 @link_name("getpid")
-native fn getpid() : i32;
+extern "C" fn getpid() : i32;
 
 fn main() : i32 {
     Console::println(getpid());

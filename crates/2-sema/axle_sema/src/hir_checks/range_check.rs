@@ -126,7 +126,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("requires a `Range<T>` iterable")),
+                .any(|e| e.message.contains("iterates a range or an array")),
             "expected for_of_non_range_iterable diagnostic, got {:?}",
             errors
         );
@@ -190,7 +190,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("requires a `Range<T>` iterable")),
+                .any(|e| e.message.contains("iterates a range or an array")),
             "nested for-of over a non-range iterable must be flagged, got {:?}",
             errors
         );

@@ -15,12 +15,14 @@ build:linux-x64:
   rules:
     - !reference [.rules-tag, rules]
   cache:
-    # Stable key — one reused volume, not one per Cargo.lock (which minted
-    # a fresh multi-GB volume every release, never evicted). cargo
-    # reconciles the restored `target/` against the current Cargo.lock.
-    # Dependency sources only — `target/` is not cached (it grows unbounded
-    # under a static key; the sccache below is the bounded compile cache).
-    - key: linux-x64
+    # The canonical `cargo-workspace` key, not a job-local one. The paths are
+    # identical to `.cargo-cache` in `.gitlab-ci.yml`, so a separate key was
+    # simply a second full copy of the cargo registry sitting on the runner —
+    # and it arrived warm only on the second tag pipeline, where sharing the
+    # key means it arrives warm from the test stage that just ran.
+    # Dependency sources only; `target/` is not cached (it grows unbounded
+    # under a static key — the sccache below is the bounded compile cache).
+    - key: cargo-workspace
       paths:
         - .cargo/registry/index
         - .cargo/registry/cache
@@ -45,12 +47,17 @@ build:linux-x64:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo build --profile release-lsp --target x86_64-unknown-linux-gnu -p axle_lsp
+    # The staticlibs ship under `release-libs` (lto = "thin"). They are linked
+    # into every compiled Axle program, so LTO on them is user-facing runtime,
+    # not build time — worth ~10% on the staticlib-heavy benchmarks. `release`
+    # itself has no LTO, which is what makes the compiler's own link cheap.
+    - cargo build --profile release-libs --target x86_64-unknown-linux-gnu -p axle_runtime -p axle_stdlib
     - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-lsp/axle-lsp      artifacts/linux-x64/
-    - cp target/x86_64-unknown-linux-gnu/release/libaxle_stdlib.a  artifacts/linux-x64/
-    - cp target/x86_64-unknown-linux-gnu/release/libaxle_runtime.a artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_stdlib.a  artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_runtime.a artifacts/linux-x64/
     # Belt-and-braces: even with `strip = "symbols"` in the release
     # profile, `strip` here trims any leftover debug info that snuck in
     # via build-deps — saves a couple of MB on the staticlibs.
@@ -66,11 +73,22 @@ build:windows-x64-cross:
   stage: build
   rules:
     - !reference [.rules-tag, rules]
-  # No cache on this job. cargo:rerun-if-changed=/opt/llvm-windows
-  # watches the directory mtime, not recursive contents, so a shim
-  # rebuild inside the image isn't seen by a restored cache and
-  # llvm-sys's build script gets reused with stale output. Building
-  # from scratch every time is ~5-10 min slower but reliable.
+  # No CARGO cache on this job, and the reason is specific:
+  # `cargo:rerun-if-changed=/opt/llvm-windows` watches the directory mtime,
+  # not recursive contents, so a shim rebuild inside the image isn't seen by a
+  # restored `target/` and llvm-sys's build script gets reused with stale
+  # output.
+  #
+  # That argument does not reach sccache, which is content-addressed: its key
+  # is a hash of the source text and the compiler flags, never a timestamp. A
+  # stale entry cannot be served for changed input — the worst case is a miss.
+  # So this job takes the shared object cache while still building its
+  # dependency graph from scratch, which is what the paragraph above asks for.
+  cache:
+    - key: sccache-v1
+      paths:
+        - .sccache/
+      policy: pull-push
   variables:
     LLVM_SYS_211_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
@@ -106,11 +124,13 @@ build:windows-x64-cross:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo xwin build --profile release-lsp --target x86_64-pc-windows-msvc -p axle_lsp
+    # See the Linux job: the staticlibs ship with LTO, the compiler without.
+    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/
-    - cp target/x86_64-pc-windows-msvc/release/axle_stdlib.lib   artifacts/windows-x64/
-    - cp target/x86_64-pc-windows-msvc/release/axle_runtime.lib  artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib   artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib  artifacts/windows-x64/
     - ls -lh artifacts/windows-x64/
   artifacts:
     name: "axle-windows-x64-$CI_COMMIT_TAG"

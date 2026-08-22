@@ -162,7 +162,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         subclass_closure,
         trait_dispatch_rows,
         trait_impl_closure,
-        frozen_layout_types,
+        layout_repr,
         field_slots,
         inline_fields,
         tagless_classes,
@@ -254,9 +254,10 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // as the layout the source was written with. Neither is stamped on
     // `HirField`, so the body walk cannot see them — `field_layout` and
     // `field_inline` would report as inert on every type they rearranged.
-    // `frozen_layout_types` is the author's refusal of both, and it is what
-    // those passes read to decide they may not.
-    unordered(frozen_layout_types, h);
+    // `layout_repr` is the author's refusal of both, and it is what those
+    // passes read to decide they may not — and, at the codegen boundary, what
+    // decides the packed flag on the emitted struct body.
+    unordered(layout_repr, h);
     unordered(field_slots, h);
     // Flattened to `(type, field)` pairs rather than hashed as entries: the
     // value is a `HashSet`, whose `Debug` order is not a fact about the
@@ -297,6 +298,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         throws,
         is_async,
         is_native,
+        c_export,
         is_inline,
         visibility,
         accessor,
@@ -335,6 +337,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     ordered(throws, h);
     debug_hash(is_async, h);
     debug_hash(is_native, h);
+    // Which linkage the definition keeps — an export survives the
+    // post-link internalisation, an ordinary function does not.
+    debug_hash(c_export, h);
     debug_hash(is_inline, h);
     debug_hash(visibility, h);
     debug_hash(accessor, h);
@@ -655,12 +660,33 @@ mod tests {
         });
     }
 
-    /// A type whose layout is frozen for FFI.
+    /// A type that declared its layout. The declaration decides both whether
+    /// the fields may be permuted and whether the emitted body is packed, so a
+    /// cache that reused a build across a change to it would hand the other
+    /// side of the boundary a differently-shaped record.
     #[test]
-    fn test_fingerprint_moves_when_a_layout_is_frozen() {
-        moves("the frozen-layout table", |p| {
-            p.frozen_layout_types.insert(crate::TypeId::new(1));
+    fn test_fingerprint_moves_when_a_layout_is_declared() {
+        moves("the declared-layout table", |p| {
+            p.layout_repr
+                .insert(crate::TypeId::new(1), crate::LayoutRepr::C);
         });
+    }
+
+    /// And *which* layout it declared: `C` and `CPacked` differ only in the
+    /// padding, which is invisible to every Axle-side reader and is exactly
+    /// what the other side is counting bytes through.
+    #[test]
+    fn test_fingerprint_moves_when_a_declared_layout_changes_kind() {
+        let with = |repr| {
+            let mut p = crate::HirProgram::default();
+            p.layout_repr.insert(crate::TypeId::new(1), repr);
+            fingerprint(&p)
+        };
+        assert_ne!(
+            with(crate::LayoutRepr::C),
+            with(crate::LayoutRepr::CPacked),
+            "packed and padded are different records to the other side"
+        );
     }
 
     /// The whole-program flags codegen reads before it emits anything.

@@ -9,7 +9,7 @@
 //! dispatcher (which resolves a call) and the LSP (which enumerates the
 //! surface for completion) read these tables, so the two can never drift.
 //! The RHS symbols live in [`axle_common::abi::stdlib_text`], shared with
-//! the `native fn __stringX` declarations in `stdlib/axle/text/text.axle`.
+//! the `extern "C" fn __stringX` declarations in `stdlib/axle/text/text.axle`.
 
 use crate::HirType;
 use axle_common::abi::stdlib_text as sym;

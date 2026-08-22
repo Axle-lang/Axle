@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 0
 // The case where the plain (non-atomic) refcount legitimately FIRES.
 //
-// The program contains no `spawn` and no `native`-bodied call anywhere, so
+// The program contains no `spawn` and no body-less `extern "C"` call
+// anywhere, so
 // `thread_locality` proves `Cell`'s strong count can never be touched by a
 // second thread: every `RefcountInc` / `RefcountDec` lowers to a plain
 // load/add-or-sub/store and the last-drop fence is dropped.

@@ -65,7 +65,7 @@ pub(crate) enum LinkName {
 /// so the caller can reject the latter instead of silently mangling.
 ///
 /// Used by `convert` to thread the override into `HirFunctionBuilder`
-/// so a `native fn` carrying `@link_name("malloc")` emits a direct
+/// so an `extern "C" fn` carrying `@link_name("malloc")` emits a direct
 /// `declare ptr @malloc(i64)` instead of the standard
 /// `__axle_stdlib_*` mangling.
 pub(crate) fn extract_link_name(annotations: &[Annotation]) -> LinkName {
@@ -125,7 +125,14 @@ pub(crate) fn convert(
             .with_return_type(return_type)
             .with_throws(throws)
             .async_flag(decl.is_async)
-            .native_flag(decl.is_native)
+            .native_flag(matches!(
+                decl.extern_link,
+                Some(axle_ast::ExternLink::Import(_))
+            ))
+            .c_export_flag(
+                decl.extern_link
+                    .is_some_and(axle_ast::ExternLink::is_export),
+            )
             .inline_flag(decl.is_inline)
             .with_link_name(link_name)
             .declared(declared)
@@ -149,7 +156,7 @@ pub(crate) fn convert(
 /// `static fn`) is an **associated function**: no receiver, dispatched
 /// through the class (`Class::assoc(...)`).
 ///
-/// For `native fn` methods the body is parsed but never emitted:
+/// For `extern "C" fn` methods the body is parsed but never emitted:
 /// codegen treats it as an extern declaration whose LLVM name matches
 /// the mangled FFI symbol set by the post-sema `rewrite_native_names`
 /// pass in the stdlib build script.
@@ -180,7 +187,14 @@ pub(crate) fn convert_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(decl.is_native)
+        .native_flag(matches!(
+            decl.extern_link,
+            Some(axle_ast::ExternLink::Import(_))
+        ))
+        .c_export_flag(
+            decl.extern_link
+                .is_some_and(axle_ast::ExternLink::is_export),
+        )
         .inline_flag(decl.is_inline)
         .declared(declared)
         .pin_class(mc.class_type_id);
@@ -239,7 +253,14 @@ pub(crate) fn convert_struct_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(decl.is_native)
+        .native_flag(matches!(
+            decl.extern_link,
+            Some(axle_ast::ExternLink::Import(_))
+        ))
+        .c_export_flag(
+            decl.extern_link
+                .is_some_and(axle_ast::ExternLink::is_export),
+        )
         .inline_flag(decl.is_inline)
         .declared(declared)
         .pin_class(mc.class_type_id);
@@ -295,7 +316,14 @@ pub(crate) fn convert_enum_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(decl.is_native)
+        .native_flag(matches!(
+            decl.extern_link,
+            Some(axle_ast::ExternLink::Import(_))
+        ))
+        .c_export_flag(
+            decl.extern_link
+                .is_some_and(axle_ast::ExternLink::is_export),
+        )
         .inline_flag(decl.is_inline);
     let builder = if is_instance {
         // A by-value enum receiver: `self` is the enum value, not a pointer.
@@ -417,7 +445,7 @@ mod tests {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
-            is_native: false,
+            extern_link: None,
             is_inline: false,
             is_static: false,
             generic_params: vec![],

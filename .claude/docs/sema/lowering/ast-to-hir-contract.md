@@ -49,6 +49,47 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     emits the divisor guard). A side-effecting index (`a[f()] = a[f()] + 1`)
     keeps both evaluations — that is the plain assignment's semantics.
 
+13. **A destructuring binding is gone by the time codegen looks.**
+    `let (a, b) = e;` is one AST statement and N+1 HIR ones — the
+    initialiser parked in a `__destructured` temporary, then one
+    `VariableDecl` per name whose init is a `TupleAccess` on it. There is no
+    HIR variant and no codegen path: what reaches the backend is what the
+    author would have written by hand, which is why the sugar cannot open an
+    ownership or drop hole that `t.0` does not already have. Splicing one
+    statement into several is why the three positions that lower a *list* of
+    statements go through `stmt::convert_statement_seq`; the one
+    single-statement position a statement can reach (a `defer` body) is
+    refused by the parser.
+
+14. **A tuple's element names are not part of its type.**
+    `HirType::Tuple` carries a `TupleShape { elems, labels }`, and
+    `TupleShape`'s `PartialEq` is hand-written to compare `elems` alone —
+    `(w: i32, h: i32)` and `(i32, i32)` are the same type, and every
+    assignability check rides on that impl. The labels exist so
+    `hir_builder::expr::access_grp::access` can turn `size.w` into the index
+    it stands for; the node it then builds is the one `size.0` builds, so
+    nothing downstream can tell the two spellings apart. A pass that rewrites
+    element types uses `TupleShape::map_elems`, which carries the names
+    across — there is deliberately no `FromIterator`, since a `.collect()`
+    would drop them silently at every such site.
+
+15. **A value that meets a declared type was lowered against it.** Every
+    boundary with a slot type — a `let` annotation, a store, a struct
+    literal's field — goes through
+    `hir_builder::expr::coerce::into_slot::lower_into_slot`, which is the
+    single producer of the shapes that have no type of their own until a
+    target gives them one: an integer literal's width (reaching through a
+    prefix `-`), a float literal's, an array literal's `[capacity|length]`
+    header, an untyped lambda parameter's signature. A boundary that lowered
+    its own way would make a value mean one thing in a `let` and another in a
+    literal, invisibly at both sites.
+
+    The gate that follows is the same three steps in the same order at each
+    boundary: thin `extern "C"` degradation, then trait boxing, then
+    assignability under `AssignContext::VariableInit`. The first two *stand in*
+    for the third — a degradation makes the types agree, and a refusal has
+    already reported the reason.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

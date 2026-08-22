@@ -53,12 +53,13 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
             elem: Box::new(map_user_ids(elem, f)),
             size: *size,
         },
-        HirType::Tuple(parts) => HirType::Tuple(parts.iter().map(|p| map_user_ids(p, f)).collect()),
+        HirType::Tuple(parts) => HirType::Tuple(parts.map_elems(|p| map_user_ids(p, f))),
         HirType::Function(sig) => HirType::Function(axle_hir::FunctionSig {
             params: sig.params.iter().map(|p| map_user_ids(p, f)).collect(),
             return_type: Box::new(map_user_ids(&sig.return_type, f)),
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
+            abi: sig.abi,
         }),
         HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(map_user_ids(elem, f)),
@@ -136,14 +137,13 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             elem: Box::new(substitute(elem, args)),
             size: *size,
         },
-        HirType::Tuple(parts) => {
-            HirType::Tuple(parts.iter().map(|p| substitute(p, args)).collect())
-        }
+        HirType::Tuple(parts) => HirType::Tuple(parts.map_elems(|p| substitute(p, args))),
         HirType::Function(sig) => HirType::Function(axle_hir::FunctionSig {
             params: sig.params.iter().map(|p| substitute(p, args)).collect(),
             return_type: Box::new(substitute(&sig.return_type, args)),
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
+            abi: sig.abi,
         }),
         HirType::Vec { elem, lanes } => HirType::Vec {
             elem: Box::new(substitute(elem, args)),
@@ -305,20 +305,26 @@ mod tests {
         // carries an unsubstituted `V` (`TypeParam(1)`) alongside a
         // concrete `List` head, plus a sibling key slot `TypeParam(0)`.
         let list_id = tid(7);
-        let field_ty = HirType::Tuple(vec![
-            HirType::TypeParam(0),
-            HirType::HeapOwned(Box::new(HirType::User(list_id))),
-            HirType::TypeParam(1),
-        ]);
+        let field_ty = HirType::Tuple(
+            vec![
+                HirType::TypeParam(0),
+                HirType::HeapOwned(Box::new(HirType::User(list_id))),
+                HirType::TypeParam(1),
+            ]
+            .into(),
+        );
         let args = [HirType::String, HirType::I32];
         let got = substitute(&field_ty, &args);
         assert_eq!(
             got,
-            HirType::Tuple(vec![
-                HirType::String,
-                HirType::HeapOwned(Box::new(HirType::User(list_id))),
-                HirType::I32,
-            ])
+            HirType::Tuple(
+                vec![
+                    HirType::String,
+                    HirType::HeapOwned(Box::new(HirType::User(list_id))),
+                    HirType::I32,
+                ]
+                .into()
+            )
         );
     }
 
@@ -329,11 +335,11 @@ mod tests {
     /// single-pair wrapper's tests above.
     #[test]
     fn test_map_user_ids_rewrites_nested_tuple_member() {
-        let ty = HirType::Tuple(vec![HirType::User(tid(1)), HirType::I32]);
+        let ty = HirType::Tuple(vec![HirType::User(tid(1)), HirType::I32].into());
         let got = map_user_ids(&ty, &|id| if id == tid(1) { tid(9) } else { id });
         assert_eq!(
             got,
-            HirType::Tuple(vec![HirType::User(tid(9)), HirType::I32])
+            HirType::Tuple(vec![HirType::User(tid(9)), HirType::I32].into())
         );
     }
 

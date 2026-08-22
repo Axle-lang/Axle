@@ -141,6 +141,7 @@ impl HirVisit for SpawnScanner<'_> {
             // decision, exactly the closures-surface gap this analysis had to
             // learn the hard way.
             K::IntLiteral(_)
+            | K::LayoutQuery(_)
             | K::FloatLiteral(_)
             | K::BoolLiteral(_)
             | K::CharLiteral(_)

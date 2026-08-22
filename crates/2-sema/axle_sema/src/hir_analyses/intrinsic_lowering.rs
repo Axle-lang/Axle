@@ -1,5 +1,5 @@
 //! Stamp the direct-`@llvm`-intrinsic lowering on faithful libm
-//! `native fn` bindings.
+//! `extern "C" fn` bindings.
 //!
 //! A handful of libm symbols (`sqrt` / `fabs` / `floor` / `ceil` /
 //! `trunc`) are 1:1 IEEE-754 operations whose LLVM intrinsic is a
@@ -23,7 +23,7 @@ use axle_hir::{HirProgram, IntrinsicLowering};
 /// Stamp `intrinsic` on every faithful-libm binding in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
-        // Only `native fn`s carry a libm `@link_name`; a non-native
+        // Only `extern "C" fn`s carry a libm `@link_name`; a non-native
         // function never maps to a libm intrinsic, so skip the symbol
         // classification entirely for the dominant case.
         if !f.is_native {

@@ -94,7 +94,7 @@ fn test_widen_narrow_portable_types_round_trip_to_input_llvm_type() {
         // Boxed composites: the widen side allocates the result box,
         // the narrow side loads + frees it — the round-trip must still
         // reproduce the composite LLVM type exactly.
-        HirType::Tuple(vec![HirType::I32, HirType::I64]),
+        HirType::Tuple(vec![HirType::I32, HirType::I64].into()),
         HirType::Array {
             elem: Box::new(HirType::I32),
             size: ArraySize::Static(4),

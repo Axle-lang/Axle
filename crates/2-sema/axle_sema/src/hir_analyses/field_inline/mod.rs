@@ -40,7 +40,7 @@
 //!   `rtti_layout` proves can never have its RTTI tag read, i.e. can never flow
 //!   into an `is` check or a trait dispatch. A polymorphic child could be
 //!   addressed as a base whose layout the parent does not have.
-//! * **Neither side is stdlib, throwable, an async frame, or `native`.**
+//! * **Neither side is stdlib, throwable, an async frame, or `extern "C"`.**
 //!   Layouts frozen in `stdlib.bc`, the runtime's `ExceptionPayload` ABI, the
 //!   coroutine frame's, and the C one an author declared — the same exclusions
 //!   [`super::field_layout`] makes, for the same reasons.

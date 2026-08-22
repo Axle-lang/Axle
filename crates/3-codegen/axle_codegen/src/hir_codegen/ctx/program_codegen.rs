@@ -425,7 +425,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 ///
 /// Two declaration shapes carry no emittable body:
 ///
-/// * `native fn` — an extern declaration whose real implementation
+/// * `extern "C" fn` — an extern declaration whose real implementation
 ///   ships as a Rust `#[axle_native]` symbol, matched at link time
 ///   through the mangled name. Emitting a placeholder body here would
 ///   either duplicate the symbol or shadow the FFI impl.
@@ -520,7 +520,7 @@ mod tests {
         );
     }
 
-    /// A `native fn` declaration sitting before a regular function must
+    /// A `extern "C" fn` declaration sitting before a regular function must
     /// not have a body emitted (it is an extern resolved at link time),
     /// while the regular function that follows it IS emitted with its
     /// body — and keeps its slot, so the skip never shifts the LLVM
@@ -559,18 +559,18 @@ mod tests {
 
         let ext = module
             .get_function("ext")
-            .expect("native fn must be declared");
+            .expect("an extern \"C\" fn must be declared");
         assert_eq!(
             ext.count_basic_blocks(),
             0,
-            "a native fn must stay a bodyless extern declaration"
+            "an extern \"C\" fn must stay a bodyless extern declaration"
         );
         let user = module
             .get_function("user")
             .expect("regular fn must be declared");
         assert!(
             user.count_basic_blocks() > 0,
-            "the regular fn following a native fn must have its body emitted"
+            "the regular fn following an extern \"C\" fn must have its body emitted"
         );
     }
 

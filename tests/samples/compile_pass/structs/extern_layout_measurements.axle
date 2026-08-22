@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// `sizeof<T>()` and `offsetof(T, field)` on a promised layout — the two
+// numbers that let an Axle declaration replace a hand-written offset table.
+//
+// The assertions are a *difference*, not a recital. `MSG` mirrors Win32's
+// message record: a pointer, a 32-bit word, then two 64-bit ones. Declaration
+// order puts `message` at 8 with four bytes of padding behind it; the packing
+// this compiler applies to an ordinary record would move the `u32` down
+// beside nothing and report 24, not 32. So the sizes below hold only if the
+// `extern "C"` marker did what it says.
+//
+// `Hdr` is the control for `@packed`: the same two fields, and the padding
+// byte pair is what tells the two apart — 6 against 8, and `size` at 2
+// against 4.
+
+extern "C" struct MSG {
+    hwnd    : ptr;
+    message : u32;
+    wParam  : u64;
+    lParam  : i64;
+}
+
+@packed
+extern "C" struct Hdr {
+    magic : u16;
+    size  : u32;
+}
+
+extern "C" struct Padded {
+    magic : u16;
+    size  : u32;
+}
+
+fn main() : i32 {
+    // The scalars, whose size is the language's and not a decision.
+    if (sizeof<i8>() != 1) { return 1; }
+    if (sizeof<u16>() != 2) { return 2; }
+    if (sizeof<i32>() != 4) { return 3; }
+    if (sizeof<f64>() != 8) { return 4; }
+    if (sizeof<ptr>() != 8) { return 5; }
+
+    // The C record: declaration order, C padding.
+    if (sizeof<MSG>() != 32) { return 6; }
+    if (offsetof(MSG, hwnd) != 0) { return 7; }
+    if (offsetof(MSG, message) != 8) { return 8; }
+    if (offsetof(MSG, wParam) != 16) { return 9; }
+    if (offsetof(MSG, lParam) != 24) { return 10; }
+
+    // Packed against padded — the pair is the assertion.
+    if (sizeof<Hdr>() != 6) { return 11; }
+    if (offsetof(Hdr, size) != 2) { return 12; }
+    if (sizeof<Padded>() != 8) { return 13; }
+    if (offsetof(Padded, size) != 4) { return 14; }
+
+    return 0;
+}

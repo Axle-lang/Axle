@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# Forbid a `native fn` inside a static-façade class when a free fn of
+# Forbid an `extern "C" fn` inside a static-façade class when a free fn of
 # the same name exists in the same `.axle` file.
 #
 # A static façade (`Math`, `Console`, …) must DELEGATE to the free
 # functions of its module (`fn now() : i64 { return now(); }`) — a
-# `native fn` re-declared inside the class is a second contract for
+# `extern "C" fn` re-declared inside the class is a second contract for
 # the same FFI implementation, and the two drift (consolidation audit
 # E3). Handle classes (instance state behind `handle : i64`) are out
-# of scope: their methods are legitimately native.
+# of scope: their methods legitimately cross the boundary themselves.
 #
-# Detection: inside each `class X { … }` block, a `native fn NAME`
-# whose `NAME` also appears as a top-level `fn NAME` / `native fn NAME`
+# Detection: inside each `class X { … }` block, an `extern "C" fn NAME`
+# whose `NAME` also appears as a top-level `fn NAME` / `extern "C" fn NAME`
 # in the same file.
+#
+# The patterns below are written against the CURRENT spelling of the C
+# boundary. When that spelling changed this gate kept passing, because a
+# pattern that matches nothing and a tree that violates nothing produce
+# the same green — which is what the fixtures under
+# `fixtures/facade_delegates/` now tell apart.
 
 set -uo pipefail
 
@@ -38,9 +44,9 @@ while IFS= read -r file; do
     base=$(basename "$file")
     hits=$(awk '
         # Top-level free fns (depth 0 outside any class).
-        /^(native )?fn [A-Za-z_]/ && depth == 0 {
+        /^(extern "C" )?fn [A-Za-z_]/ && depth == 0 {
             name = $0
-            sub(/^native /, "", name)
+            sub(/^extern "C" /, "", name)
             sub(/^fn /, "", name)
             sub(/\(.*/, "", name)
             free_fns[name] = 1
@@ -56,9 +62,9 @@ while IFS= read -r file; do
         # state — its native methods are not façade duplicates.
         in_class && /handle[[:space:]]*:[[:space:]]*i64/ { stateful = 1 }
         in_class && /constructor[[:space:]]*\(/ { stateful = 1 }
-        in_class && /native fn [A-Za-z_]/ {
+        in_class && /extern "C" fn [A-Za-z_]/ {
             name = $0
-            sub(/.*native fn /, "", name)
+            sub(/.*extern "C" fn /, "", name)
             sub(/\(.*/, "", name)
             pending[name] = 1
         }
@@ -86,10 +92,10 @@ while IFS= read -r file; do
     while IFS= read -r hit; do
         cls="${hit%%:*}"
         if is_known "$base:$cls"; then
-            echo "[WARN — allowlisted façade] $base: class $cls re-declares native fn ${hit#*:}"
+            echo "[WARN — allowlisted façade] $base: class $cls re-declares extern fn ${hit#*:}"
             WARN=1
         else
-            echo "[FAÇADE VIOLATION] $base: class $cls re-declares native fn ${hit#*:} (free fn exists — delegate instead)"
+            echo "[FAÇADE VIOLATION] $base: class $cls re-declares extern fn ${hit#*:} (free fn exists — delegate instead)"
             EXIT=1
         fi
     done <<< "$hits"

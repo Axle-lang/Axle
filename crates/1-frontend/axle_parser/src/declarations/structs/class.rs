@@ -1,10 +1,7 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
 use crate::error::ParseError;
-use crate::messages::{
-    ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
-    ERR_FIELD_INITIALIZERS_NOT_SUPPORTED,
-};
+use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
 use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
@@ -22,10 +19,10 @@ enum BodyItem {
 
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
-        // `native class Name { … }` — the modifier is consumed here rather
+        // `extern "C" class Name { … }` — the marker is consumed here rather
         // than at the dispatch so the two spellings share one parser and one
         // recovery path.
-        let is_native = self.match_token(&Token::Native);
+        let extern_abi = self.parse_extern_marker()?;
         self.expect(Token::Class)?;
         let name = self.expect_identifier()?;
 
@@ -46,7 +43,7 @@ impl Parser {
             generic_params,
             when_blocks,
             is_exception: false,
-            is_native,
+            extern_abi,
             annotations: Vec::new(),
         }))
     }
@@ -184,9 +181,15 @@ impl Parser {
 
         field_type = self.parse_array_suffix(field_type)?;
 
-        if self.check(&Token::Assign) {
-            return Err(self.error(ERR_FIELD_INITIALIZERS_NOT_SUPPORTED));
-        }
+        // `name : T = expr` — a default a struct literal uses when it does not
+        // supply the field. Parsed for every field shape; whether the
+        // *declaration* may carry one is a struct-vs-class question, and sema
+        // is where that is known.
+        let default = if self.match_token(&Token::Assign) {
+            Some(Box::new(self.parse_expression()?))
+        } else {
+            None
+        };
 
         self.parse_field_separator()?;
 
@@ -199,6 +202,7 @@ impl Parser {
             mutability: mods.mutability,
             is_volatile: mods.is_volatile,
             is_readonly: mods.is_readonly,
+            default,
             span: field_start,
         })
     }

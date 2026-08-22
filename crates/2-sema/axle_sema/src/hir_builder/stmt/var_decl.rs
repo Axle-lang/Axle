@@ -20,7 +20,6 @@ use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
-use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
@@ -40,79 +39,10 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // that silently wraps before widening.
     let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
 
-    let mut init = decl.initializer.as_ref().map(|e| {
-        // Propagate the declared type into the initializer as target
-        // context. An `IntLiteral` adopts the declared int width; an
-        // `ArrayRepeat` (`T[N]` / `T[N](v)`) re-types its fill literal
-        // to the declared element type so a narrow element annotation
-        // (`f32`, `i8`) isn't shadowed by the literal's wider default.
-        match &e.kind {
-            AstExprKind::IntLiteral(v) => {
-                expr::literals::int_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
-            }
-            AstExprKind::FloatLiteral(v) => {
-                expr::literals::float_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
-            }
-            // `let x : i8 = -85;` — the sign is a prefix operator in the AST,
-            // so without this the declared type reaches `85` and not `-85`,
-            // and the literal takes its own default width. The negation is
-            // folded into the literal by `unary::negated_literal`, which is
-            // where the two forms are reconciled.
-            AstExprKind::Unary { op, operand } => {
-                match expr::coerce::unary::negated_literal(op, operand) {
-                    Some(v) => expr::literals::int_literal_with_target(
-                        ctx,
-                        v,
-                        declared_ty.as_ref(),
-                        e.span,
-                    ),
-                    None => match expr::coerce::unary::negated_float_literal(op, operand) {
-                        Some(v) => expr::literals::float_literal_with_target(
-                            ctx,
-                            v,
-                            declared_ty.as_ref(),
-                            e.span,
-                        ),
-                        None => expr::convert_expression(ctx, e),
-                    },
-                }
-            }
-            AstExprKind::ArrayRepeat { value, count } => {
-                let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
-                expr::collections::array_repeat_with_target(ctx, value, count, target_elem, e.span)
-            }
-            // `let items : dyn Trait[] = [a, b, c];` — thread the declared
-            // element type so each element coerces into the trait slot (a
-            // class flows in directly, a struct / enum / primitive is boxed).
-            // Without the hint the literal would infer a concrete first-element
-            // type and reject the heterogeneous mix.
-            AstExprKind::ArrayInit(elems) => {
-                let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
-                // A `let x : T[] = [a, b, c]` (declared type dynamic) makes the
-                // literal a heap `T[]` (`HeapArrayInit`) for a scalar / trait
-                // element, so it can flow into a `T[]` parameter and be freed
-                // once off its header — instead of a headerless inline array.
-                let dynamic = matches!(
-                    declared_ty.as_ref(),
-                    Some(HirType::Array {
-                        size: axle_hir::ArraySize::Dynamic,
-                        ..
-                    })
-                );
-                expr::collections::array_init_with_target(ctx, elems, target_elem, dynamic, e.span)
-            }
-            // `let f : (T) => R = (x) => …` — thread the declared function type
-            // so an untyped lambda parameter infers and a block-body lambda
-            // adopts the declared return type.
-            AstExprKind::Lambda { .. } => {
-                if let Some(HirType::Function(sig)) = declared_ty.as_ref() {
-                    ctx.fn_ctx.expected_lambda_sig = Some(sig.clone());
-                }
-                expr::convert_expression(ctx, e)
-            }
-            _ => expr::convert_expression(ctx, e),
-        }
-    });
+    let mut init = decl
+        .initializer
+        .as_ref()
+        .map(|e| expr::coerce::into_slot::lower_into_slot(ctx, e, declared_ty.as_ref()));
 
     let ty = match declared_ty {
         Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
@@ -128,7 +58,16 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             // box wrap replaces `init_expr` and stands in for the
             // assignability check — a boxed primitive is no longer a numeric
             // literal, so the overflow check is moot too.
-            if !crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
+            // A named function initialising a thin `extern "C"` slot takes
+            // that shape, for the reason the argument path takes it: the two
+            // types differ by exactly the ABI, so the ordinary rule would
+            // report a mismatch instead of the reason a degradation was
+            // refused. Like the box wrap above, it stands in for the checks.
+            let thin = !matches!(
+                expr::thin_fn::adopt_thin_fn_type(ctx, init_expr, &ty),
+                expr::thin_fn::Adoption::NotApplicable
+            );
+            if !thin && !expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
                 check_assignability(ctx, init_expr, &ty, span);
                 check_const_overflow(ctx, init_expr, &ty);
             }
@@ -218,18 +157,6 @@ fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
         }
     }
     None
-}
-
-/// Element type of a declared array slot — the `T` of `T[N]` / `T[]`
-/// (`Array { elem, .. }`) or of the heap-backed `HeapOwned<T>` form a
-/// typed array constructor lowers to. `None` for any non-array slot,
-/// so the array-repeat target hint stays absent and the fill keeps its
-/// default type.
-fn declared_array_elem(ty: &HirType) -> Option<&HirType> {
-    match ty {
-        HirType::Array { elem, .. } | HirType::HeapOwned(elem) => Some(elem),
-        _ => None,
-    }
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.

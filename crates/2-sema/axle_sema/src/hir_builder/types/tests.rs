@@ -103,12 +103,15 @@ fn tuple_recurses_elementwise() {
     let mut c = ctx();
     let t = resolve_type(
         &mut c,
-        &AxleType::Tuple(vec![AxleType::I32, AxleType::String, AxleType::Boolean]),
+        &AxleType::Tuple(
+            vec![AxleType::I32, AxleType::String, AxleType::Boolean],
+            vec![None, None, None],
+        ),
         sp(),
     );
     assert_eq!(
         t,
-        HirType::Tuple(vec![HirType::I32, HirType::String, HirType::Bool])
+        HirType::Tuple(vec![HirType::I32, HirType::String, HirType::Bool].into())
     );
 }
 
@@ -122,6 +125,7 @@ fn function_signature_preserves_flags() {
             return_type: Box::new(AxleType::Boolean),
             is_async: true,
             is_variadic: false,
+            abi: None,
         },
         sp(),
     );

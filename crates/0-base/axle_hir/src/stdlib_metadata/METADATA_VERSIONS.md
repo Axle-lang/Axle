@@ -302,3 +302,20 @@ that node on.
 `HirExprKind` was already wider than eight bytes, so no measured size changes
 at all — a variant inserted into an enum is invisible to the canary. The
 version is the only gate here.
+
+## v36
+
+`crate::HirType::Tuple` carries a `TupleShape` instead of a bare
+`Vec<HirType>`, so the tuple's element names — `(w: i32, h: i32)` — travel
+with the type. The payload was a sequence and is now a struct, and the two
+are not the same bytes: a v35 blob's element list is read as `TupleShape`'s
+first field only if the format is self-describing, and bincode is not. What
+follows a tuple in the enclosing sequence is then read from the wrong offset,
+which is a stdlib signature silently taking a different shape rather than a
+decode failure.
+
+**Snapshot:** unmoved, deliberately. `TupleShape` is `Vec<HirType>` plus an
+`Option<Box<TupleLabels>>`, which is the size of the `Vec`'s spare capacity
+word — `size_of::<TupleShape>() == size_of::<Vec<HirType>>()` is asserted in
+`ty/tuple.rs`, so `HirType` did not widen and neither did anything embedding
+it. The canary measures sizes; only the version rejects this blob.

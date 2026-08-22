@@ -60,8 +60,6 @@ pub const PARSE_NESTING_TOO_DEEP: &str =
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";
-pub const ERR_FIELD_INITIALIZERS_NOT_SUPPORTED: &str =
-    "Field initializers are not yet supported. Use constructor instead.";
 
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
@@ -93,6 +91,49 @@ pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
 pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
+
+// === `extern "<abi>"` marker ===
+// The ABI string is part of the marker, not an optional decoration: it
+// is what decides the calling convention and the record layout, and a
+// defaulted one would be a guess made silently at the one boundary where
+// a wrong guess is unrecoverable.
+pub const ERR_EXTERN_ABI_MISSING: &str = "`extern` must name its ABI as a string literal";
+pub const HINT_EXTERN_ABI: &str = "write `extern \"C\"` — the platform C ABI is the one supported";
+
+/// The refusal for an ABI spelling no calling convention answers to.
+/// Echoes the spelling back so the reader sees their own typo.
+pub fn extern_abi_unknown(spelling: &str) -> String {
+    format!("unknown ABI `\"{spelling}\"`")
+}
+
+// In type position the marker governs a function type and nothing else: a
+// record's layout is declared where the record is, and a scalar has one
+// representation on both sides. Naming that is cheaper than letting the
+// tuple branch report a missing `=>` three tokens later.
+pub const ERR_EXTERN_TYPE_NOT_A_FUNCTION: &str =
+    "`extern \"<abi>\"` in type position must be followed by a function type";
+pub const HINT_EXTERN_TYPE_NOT_A_FUNCTION: &str =
+    "write the parameter list and the return type: `extern \"C\" (i32, ptr) => i64`";
+
+/// The contextual word introducing an `extern` block's library. Not a
+/// keyword: reserving it would cost every program that named something
+/// `from`, and one lookahead is cheaper than that.
+pub const EXTERN_FROM: &str = "from";
+pub const ERR_EXTERN_BLOCK_LIB_MISSING: &str =
+    "`extern ... from` must name its library as a string literal";
+pub const HINT_EXTERN_BLOCK_LIB: &str =
+    "write the library the symbols come from: `extern \"C\" from \"user32\" { … }`";
+
+/// The word that is *not* a keyword, matched as an identifier ahead of a
+/// declaration keyword so the refusal below can be phrased. A constant
+/// because the parser matches it and the message names it.
+pub const RETIRED_NATIVE_SPELLING: &str = "native";
+/// `native fn` / `native struct` / `native class` reach the declaration
+/// parsers as an identifier where a declaration was expected, so without
+/// this the reader is told a statement cannot sit at the top level —
+/// true about the token, silent about the cause.
+pub const ERR_NATIVE_IS_NOT_A_KEYWORD: &str =
+    "`native` is not a keyword — the C boundary is spelled `extern \"C\"`";
 
 // === `pub` on a declaration that cannot be exported ===
 // `use` brings names in — it defines no exportable item, so a leading

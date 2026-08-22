@@ -159,12 +159,16 @@ impl Parser {
         self.parse_call_args_content()
     }
 
-    /// Parse argument list content (after LParen has been consumed)
+    /// Parse argument list content (after LParen has been consumed).
+    ///
+    /// An argument may carry a **name** — `checker(size: 128, cells: 8)` —
+    /// which is wrapped in [`ExpressionKind::NamedArg`] and checked against
+    /// the callee's parameter in sema, where the signature is known.
     pub fn parse_call_args_content(&mut self) -> Result<Vec<Expression>, ParseError> {
         let mut args = vec![];
         if !self.check(&Token::RParen) {
             loop {
-                args.push(self.parse_expression()?);
+                args.push(self.parse_call_arg()?);
                 if !self.match_token(&Token::Comma) {
                     break;
                 }
@@ -172,5 +176,32 @@ impl Parser {
         }
         self.expect(Token::RParen)?;
         Ok(args)
+    }
+
+    /// One argument, named or positional.
+    ///
+    /// `IDENT :` is the label form and nothing else in argument position: a
+    /// bare identifier followed by a colon cannot start an expression, since
+    /// `:` is the type-annotation and map-entry separator, neither of which
+    /// appears here. So a two-token lookahead settles it with no backtracking.
+    fn parse_call_arg(&mut self) -> Result<Expression, ParseError> {
+        let Token::Identifier(name) = self.peek().clone() else {
+            return self.parse_expression();
+        };
+        if !matches!(self.peek_ahead(1), Token::Colon) {
+            return self.parse_expression();
+        }
+        let name_span = self.current_span();
+        self.advance(); // the name
+        self.advance(); // the `:`
+        let value = self.parse_expression()?;
+        Ok(self.make_expr(
+            ExpressionKind::NamedArg {
+                name,
+                name_span,
+                value: Box::new(value),
+            },
+            name_span,
+        ))
     }
 }

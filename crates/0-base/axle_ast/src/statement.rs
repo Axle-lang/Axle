@@ -1,4 +1,4 @@
-use crate::declaration::{Declaration, VariableDecl};
+use crate::declaration::{Declaration, DestructureDecl, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
 use crate::types::AxleType;
@@ -42,6 +42,15 @@ impl Statement {
 pub enum StatementKind {
     /// Local variable declaration
     VariableDecl(VariableDecl),
+
+    /// `let (a, b) = expr;` — one initialiser, several names.
+    ///
+    /// Kept as its own statement rather than lowered by the parser,
+    /// because taking a value apart needs to know its shape and the
+    /// parser does not: how many elements the initialiser has, and
+    /// therefore whether the name list matches it, is something only
+    /// sema can answer.
+    Destructure(DestructureDecl),
 
     /// Expression as statement (ex: foo(), x++, spawn foo())
     Expression(Expression),

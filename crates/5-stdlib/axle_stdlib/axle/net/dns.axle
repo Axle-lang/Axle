@@ -19,7 +19,7 @@ use std::lang::IOException;
  * @return the first resolved IP as a string, or `""` if none resolved
  * @throws IOException on a resolver failure
  */
-native fn dnsResolve(host : string) : string ! IOException;
+extern "C" fn dnsResolve(host : string) : string ! IOException;
 
 /**
  * Async twin of `dnsResolve` — the lookup runs on a worker thread;
@@ -28,14 +28,14 @@ native fn dnsResolve(host : string) : string ! IOException;
  * @return a `Future<string>` that resolves to the first IP, or `""` on no result
  * @throws IOException on a resolver failure (raised at the await site)
  */
-native fn dnsResolveAsync(host : string) : Future<string> ! IOException;
+extern "C" fn dnsResolveAsync(host : string) : Future<string> ! IOException;
 
 /**
  * Whether `host` resolves to at least one IP address.
  * @param host  hostname or IP literal to probe
  * @return `true` if at least one address resolves, `false` otherwise
  */
-native fn dnsResolveAny(host : string) : bool;
+extern "C" fn dnsResolveAny(host : string) : bool;
 
 // ─── Reachability ──────────────────────────────────────────────
 
@@ -48,7 +48,7 @@ native fn dnsResolveAny(host : string) : bool;
  * @param timeoutMillis  connection timeout in milliseconds
  * @return `true` if the TCP connection succeeded within the deadline
  */
-native fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
+extern "C" fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
 
 // ─── IP-literal classification ─────────────────────────────────
 
@@ -57,18 +57,18 @@ native fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
  * @param s  candidate IP string to classify
  * @return `true` if `s` parses as a valid IPv4 address (e.g. `"192.168.1.1"`)
  */
-native fn isIpv4Literal(s : string) : bool;
+extern "C" fn isIpv4Literal(s : string) : bool;
 
 /**
  * Whether `s` is a valid IPv6 literal (no DNS lookup).
  * @param s  candidate IP string to classify
  * @return `true` if `s` parses as a valid IPv6 address (e.g. `"::1"`, `"2001:db8::1"`)
  */
-native fn isIpv6Literal(s : string) : bool;
+extern "C" fn isIpv6Literal(s : string) : bool;
 
 /**
  * Whether `host` names the loopback — `127.0.0.0/8`, `::1`, or `"localhost"`.
  * @param host  hostname or IP literal to test
  * @return `true` for any loopback address or the literal string `"localhost"`
  */
-native fn isLoopback(host : string) : bool;
+extern "C" fn isLoopback(host : string) : bool;

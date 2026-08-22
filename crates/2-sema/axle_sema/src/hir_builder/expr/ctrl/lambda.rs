@@ -124,6 +124,7 @@ pub(crate) fn check(
         return_type: Box::new(return_type.clone()),
         is_async: false,
         is_variadic: false,
+        abi: axle_hir::FnAbi::Axle,
     };
 
     // Non-async, non-capturing lambda: hoist the body into a fresh top-level

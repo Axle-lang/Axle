@@ -11,7 +11,9 @@ use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resol
 use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
-use crate::hir_builder::expr::dispatch::calls::{lambda_args, unchecked_index, vector_builtins};
+use crate::hir_builder::expr::dispatch::calls::{
+    lambda_args, named_args, unchecked_index, vector_builtins,
+};
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
 /// shape (bare identifier / scoped path) and stamping the resolved
@@ -50,6 +52,21 @@ pub(crate) fn function_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
+    // Argument labels are checked against the resolved callee's parameters and
+    // then removed, so everything below sees a positional list. `args` is
+    // rebound rather than the labels being tolerated downstream: a label that
+    // survives is refused by the general expression lowering (E0745), which is
+    // what keeps an unchecked one from reading as correct.
+    let stripped = match &target {
+        HirCallTarget::Function(fid) => named_args::strip(
+            ctx,
+            &callee_name(callee),
+            &named_args::param_names_of(ctx, *fid),
+            args,
+        ),
+        _ => None,
+    };
+    let args = stripped.as_deref().unwrap_or(args);
     let mut hir_args: Vec<HirExpr> = lambda_args::convert_fn_args(ctx, &target, args);
     // Explicit type arguments from a turbofish call `f<T>(…)`. When present
     // they pin the monomorphisation directly, so a free fn whose `T` appears
@@ -353,6 +370,13 @@ fn build_function_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
+    let stripped = named_args::strip(
+        ctx,
+        &callee_name(callee),
+        &named_args::param_names_of(ctx, fid),
+        args,
+    );
+    let args = stripped.as_deref().unwrap_or(args);
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     check_call_signature(ctx, fid, &mut hir_args, span);
     let ty = fn_return_type(ctx, fid);
@@ -363,6 +387,18 @@ fn build_function_call(
         hir_args,
         callee.span,
     )
+}
+
+/// The callee as the user wrote it, for a diagnostic that has to name it. A
+/// callee shape with no single name (an indirect call through a value) renders
+/// empty rather than inventing one — the argument-name diagnostics that use it
+/// are only reachable from a resolved function anyway.
+fn callee_name(callee: &AstExpression) -> String {
+    match &callee.kind {
+        ExpressionKind::Identifier(n) => n.clone(),
+        ExpressionKind::ScopedPath { name, .. } => name.clone(),
+        _ => String::new(),
+    }
 }
 
 /// Flatten a `ScopedPath` chain (`a::b::c::name`) into its segment

@@ -25,27 +25,27 @@
  */
 
 /** Wall-clock milliseconds since the Unix epoch. */
-native fn now() : i64;
+extern "C" fn now() : i64;
 
 /** Monotonic nanosecond counter; only deltas are meaningful. */
-native fn nanoTime() : i64;
+extern "C" fn nanoTime() : i64;
 
 // ─── OS / runtime introspection ─────────────────────────────
 
 /** Host OS family — `"Windows"`, `"Linux"`, or `"macOS"`. */
-native fn osName() : string; // "Windows" / "Linux" / "macOS"
+extern "C" fn osName() : string; // "Windows" / "Linux" / "macOS"
 
 /** CPU architecture — `"x86_64"`, `"aarch64"`, etc. */
-native fn osArch() : string; // "x86_64" / "aarch64"
+extern "C" fn osArch() : string; // "x86_64" / "aarch64"
 
 /** Platform line ending — `"\n"` on Unix, `"\r\n"` on Windows. */
-native fn lineSeparator() : string; // "\n" or "\r\n"
+extern "C" fn lineSeparator() : string; // "\n" or "\r\n"
 
 /** Platform path component separator — `"/"` on Unix, `"\\"` on Windows. */
-native fn fileSeparator() : string; // "/" or "\\"
+extern "C" fn fileSeparator() : string; // "/" or "\\"
 
 /** Platform `$PATH` list separator — `":"` on Unix, `";"` on Windows. */
-native fn pathSeparator() : string; // ":" or ";"
+extern "C" fn pathSeparator() : string; // ":" or ";"
 
 // ─── Process lifecycle ──────────────────────────────────────
 
@@ -53,13 +53,13 @@ native fn pathSeparator() : string; // ":" or ";"
  * Terminate the process immediately with status `code`.
  * @param code  exit status reported to the parent (`0` = success).
  */
-native fn exit(code : i32) : void;
+extern "C" fn exit(code : i32) : void;
 
 /**
  * Block the current thread for `ms` milliseconds.
  * @param ms  duration to sleep, in milliseconds.
  */
-native fn sleep(ms : i64) : void;
+extern "C" fn sleep(ms : i64) : void;
 
 // ─── OS version + GC hook ──────────────────────────────────
 
@@ -72,10 +72,10 @@ native fn sleep(ms : i64) : void;
  */
 
 /** Best-effort host OS version string; format is host-dependent. */
-native fn osVersion() : string;
+extern "C" fn osVersion() : string;
 
 /** No-op (Axle has no GC); accepted for source compatibility. */
-native fn gc() : void;
+extern "C" fn gc() : void;
 
 // ─── In-process properties (key/value, distinct from env) ──
 
@@ -92,20 +92,20 @@ native fn gc() : void;
  * @param key  property name.
  * @return the stored value, or `""` if the key was never set.
  */
-native fn getProperty(key : string) : string;
+extern "C" fn getProperty(key : string) : string;
 
 /**
  * True iff `key` has been set via `setProperty` in this process.
  * @param key  property name to test in the in-process property map.
  */
-native fn hasProperty(key : string) : bool;
+extern "C" fn hasProperty(key : string) : bool;
 
 /**
  * Set an in-process property (not inherited by child processes).
  * @param key    property name.
  * @param value  value to store for the lifetime of this process.
  */
-native fn setProperty(key : string, value : string) : void;
+extern "C" fn setProperty(key : string, value : string) : void;
 
 // ─── System — conventional static utility class ───────────────
 

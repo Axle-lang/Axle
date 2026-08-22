@@ -288,7 +288,7 @@ fn member_start(src: &str, m: &ClassMember) -> u32 {
 }
 
 /// A method's start offset for sequencing. A concrete method anchors on
-/// its body's `{`. A `native` / `abstract` method has an empty body whose
+/// its body's `{`. A `extern "C"` / `abstract` method has an empty body whose
 /// span is the *next* token after the terminating `;` — and since the
 /// lexer skips doc comments, that token is the following member's
 /// declaration keyword, *past* its leading doc. Anchoring there would
@@ -298,7 +298,7 @@ fn member_start(src: &str, m: &ClassMember) -> u32 {
 /// comment in between).
 fn method_start(src: &str, fd: &axle_ast::FunctionDecl) -> u32 {
     let anchor = fd.body.span.start();
-    if fd.is_native {
+    if matches!(fd.extern_link, Some(axle_ast::ExternLink::Import(_))) {
         prev_boundary(src, anchor)
     } else {
         anchor

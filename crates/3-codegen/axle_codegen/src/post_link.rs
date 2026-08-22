@@ -4,6 +4,7 @@
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::BasicValue;
+use std::collections::HashSet;
 
 /// Demote every non-exported **defined** symbol — functions and
 /// module-scope globals — from `Linkage::External` to
@@ -31,12 +32,20 @@ use inkwell::values::BasicValue;
 ///
 /// Safe because the final lld step links one Axle module into one
 /// executable; no other TU references these symbols at link time.
-pub(crate) fn internalize_post_link(module: &Module<'_>) {
+pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<String>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;
         }
         if f.get_name().to_str() == Ok(axle_common::abi::fn_name::MAIN) {
+            continue;
+        }
+        // An `extern "C"` export is defined here *for* something outside the
+        // module. Internalizing it would let `globaldce` delete a symbol
+        // whose only caller is, by construction, not in this module — and
+        // the failure surfaces as a missing symbol at the consumer's link,
+        // one build step away from the decision that caused it.
+        if f.get_name().to_str().is_ok_and(|n| exported.contains(n)) {
             continue;
         }
         if !matches!(f.get_linkage(), Linkage::External) {
@@ -126,6 +135,20 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
             f.set_section(Some(&crate::labels::ll_text_section(name)));
         }
     }
+}
+
+/// The link-time names of every `extern "C"` export in `hir`.
+///
+/// Read off the HIR rather than recovered from the module, because the
+/// *decision* to export is sema's and the LLVM symbol is only its
+/// consequence — and because `@link_name` means the emitted name is not
+/// always the declared one.
+pub(crate) fn exported_symbols(hir: &axle_hir::HirProgram) -> std::collections::HashSet<String> {
+    hir.functions
+        .iter()
+        .filter(|f| f.c_export)
+        .map(|f| f.link_name.clone().unwrap_or_else(|| f.name.clone()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -235,6 +258,7 @@ mod tests {
         use super::internalize_post_link;
         use inkwell::module::Linkage;
         use inkwell::values::BasicValue;
+        use std::collections::HashSet;
 
         let ctx = Context::create();
         let module = ctx.create_module("globals_probe");
@@ -254,7 +278,7 @@ mod tests {
         private_def.set_initializer(&zero);
         private_def.set_linkage(Linkage::Private);
 
-        internalize_post_link(&module);
+        internalize_post_link(&module, &HashSet::new());
 
         assert!(
             matches!(defined_ext.get_linkage(), Linkage::Internal),
@@ -271,5 +295,42 @@ mod tests {
         module
             .verify()
             .expect("module must verify after internalize");
+    }
+
+    /// A name in the exported set keeps its linkage, and the identical
+    /// function without it does not. The pair is the assertion: a test on
+    /// the exemption alone would pass over a build that had stopped
+    /// internalizing anything at all.
+    #[test]
+    fn test_internalize_post_link_keeps_an_exported_function_external() {
+        use super::internalize_post_link;
+        use inkwell::module::Linkage;
+        use std::collections::HashSet;
+
+        let ctx = Context::create();
+        let module = ctx.create_module("exports");
+        let fn_ty = ctx.i32_type().fn_type(&[], false);
+
+        let exported = module.add_function("axle_add", fn_ty, None);
+        let ordinary = module.add_function("helper", fn_ty, None);
+        for f in [exported, ordinary] {
+            let bb = ctx.append_basic_block(f, "entry");
+            let b = ctx.create_builder();
+            b.position_at_end(bb);
+            let _ = b.build_return(Some(&ctx.i32_type().const_zero()));
+        }
+
+        let mut names = HashSet::new();
+        names.insert("axle_add".to_string());
+        internalize_post_link(&module, &names);
+
+        assert!(
+            matches!(exported.get_linkage(), Linkage::External),
+            "an exported function must stay visible to the linker"
+        );
+        assert!(
+            matches!(ordinary.get_linkage(), Linkage::Internal),
+            "and one nobody exported must not"
+        );
     }
 }

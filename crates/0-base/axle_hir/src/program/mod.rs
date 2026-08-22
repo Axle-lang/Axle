@@ -54,6 +54,7 @@ pub use type_def::{
 
 use crate::analysis::{PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
+use crate::ty::LayoutRepr;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
@@ -495,21 +496,25 @@ pub struct HirProgram {
     /// `ProgramCodegen::class_has_rtti_header`.
     pub tagless_classes: std::collections::HashSet<TypeId>,
 
-    /// Types declared `native struct` / `native class` — their layout is the C
-    /// one, and no pass may change it.
+    /// The layout an author *declared*, for the types that declared one.
     ///
     /// The other exclusions the layout passes make ([`Self::stdlib_classes`],
     /// throwables, `async fn` frames) are things the *compiler* knows are
     /// frozen. This one is the author saying so: a type whose fields are read
     /// by code on the other side of the FFI boundary, at offsets that side
     /// computed. Nothing in an Axle declaration can reveal that — the type
-    /// looks exactly like any other — so it has to be declared, the way a
-    /// `native fn` declares that its *call* crosses.
+    /// looks exactly like any other — so it has to be declared, the way an
+    /// `extern "C" fn` declares that its *call* crosses.
     ///
-    /// Read by `hir_analyses::field_layout` (no permutation) and
+    /// **Absent is the answer for every ordinary type**: no declaration, so the
+    /// compiler is free to pack it. One table rather than a set per repr, so a
+    /// third arrangement is a variant here and an exhaustive match at every
+    /// reader, not a fourth set nobody remembers to consult.
+    ///
+    /// Read by `hir_analyses::field_layout` (which policy to solve) and
     /// `hir_analyses::field_inline` (no child folded in, on either side of the
     /// field). Populated by `axle_sema::hir_builder::type_def`.
-    pub frozen_layout_types: std::collections::HashSet<TypeId>,
+    pub layout_repr: std::collections::HashMap<TypeId, LayoutRepr>,
 
     /// Physical slot of each field, by declaration index, for every type whose
     /// fields are laid out in an order other than the one they were written in.
@@ -700,7 +705,7 @@ pub struct HirProgram {
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** to never
     /// cross a `spawn` boundary — the handle is never captured into a
     /// `spawn` argument or a `spawn` callee's retained parameter/return,
-    /// never handed to a `native`-bodied function (the FFI thread
+    /// never handed to a body-less `extern "C"` function (the FFI thread
     /// channel), and unreachable from any class a `spawn` DOES touch
     /// through the field graph. Per-**class**, not per-allocation: two
     /// aliases of the same class resolve the same fact, so aliasing /

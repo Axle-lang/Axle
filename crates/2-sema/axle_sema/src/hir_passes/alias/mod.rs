@@ -63,6 +63,7 @@ pub(crate) fn peel_transparent(expr: &HirExpr) -> &HirExpr {
         // one allocation. A new `HirExprKind` must break this build and be
         // classified wrapper-or-place by hand.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

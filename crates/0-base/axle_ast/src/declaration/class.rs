@@ -1,6 +1,7 @@
 //! Class declarations, their members, and constructors.
 
 use super::annotation::Annotation;
+use super::extern_abi::ExternAbi;
 use super::function::{FunctionDecl, GenericParam, Parameter};
 use super::struct_decl::StructField;
 use crate::statement::Block;
@@ -20,11 +21,11 @@ pub struct ClassDecl {
     /// with no `when` block. Sema's bound-verification pass gates them.
     pub when_blocks: Vec<WhenBlock>,
     pub is_exception: bool,
-    /// `native class Name { … }` — the layout is the C one, so nothing may
-    /// reorder its fields or fold a child into it. What `native fn` is to a
-    /// call, this is to a layout: a declaration that the shape belongs to the
-    /// other side of the boundary and is not the compiler's to improve.
-    pub is_native: bool,
+    /// `extern "C" class Name { … }` — the layout is that ABI's, so nothing
+    /// may reorder its fields or fold a child into it. What the marker is to a
+    /// call, it is here to a layout: a declaration that the shape belongs to
+    /// the other side of the boundary and is not the compiler's to improve.
+    pub extern_abi: Option<ExternAbi>,
     /// Annotations written above this declaration.
     ///
     /// Also present on the enclosing [`crate::Declaration`]; kept here so a

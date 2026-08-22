@@ -76,6 +76,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     throws: Vec<HirType>,
     is_async: bool,
     is_native: bool,
+    c_export: bool,
     is_inline: bool,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
@@ -123,6 +124,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws: Vec::new(),
             is_async: false,
             is_native: false,
+            c_export: false,
             is_inline: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
@@ -214,6 +216,14 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
+    /// `extern "C" fn f(…) { … }` — this program defines the symbol and
+    /// something outside it may call it. The other direction of the same
+    /// marker; the two are never both set.
+    pub(in super::super) fn c_export_flag(mut self, c_export: bool) -> Self {
+        self.c_export = c_export;
+        self
+    }
+
     /// `inline fn` — `inline_decision` escalates the hint to at least `Hint`.
     pub(in super::super) fn inline_flag(mut self, is_inline: bool) -> Self {
         self.is_inline = is_inline;
@@ -243,6 +253,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws,
             is_async,
             is_native,
+            c_export,
             is_inline,
             pin_class,
             kind_template,
@@ -419,6 +430,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws,
             is_async,
             is_native,
+            c_export,
             is_inline,
             visibility,
             locals,

@@ -54,7 +54,7 @@ Class-table dispatch infrastructure:
 | `axle_panic_msg(msg)` | Size/overflow/divide-by-zero guards | Static NUL-terminated string | Print message and exit(1) |
 | `axle_panic_oob(index, len)` | Bounds guards on static arrays | Index and length | Print "index out of bounds" and exit(1) |
 
-## `axle_native_lang` — native class shims
+## `axle_native_lang` — extern "C" class shims
 
 Source: `crates/4-runtime/axle_runtime/native/lang.rs`.
 

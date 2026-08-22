@@ -131,6 +131,10 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirExprKind::EnumCtor { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirExprKind::ScopedPath { namespace, .. } => *namespace = self.tid(*namespace),
             HirExprKind::Cast(c) => c.to = self.ty(&c.to),
+            // A measurement names the type it measures, so it is rewritten
+            // like any other type-carrying node — a stale id here would
+            // measure whichever type inherited the slot.
+            HirExprKind::LayoutQuery(q) => q.ty = self.ty(&q.ty),
             HirExprKind::TypeCheck(t) => t.against = self.tid(t.against),
             HirExprKind::StringLiteral(sid) => *sid = (self.map_sid)(*sid),
             HirExprKind::MatchType(mt) => {

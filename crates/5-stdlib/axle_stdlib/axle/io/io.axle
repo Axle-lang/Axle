@@ -31,7 +31,7 @@ use std::lang::{IOException, FileNotFoundException, ParseException};
 // below resolves to it at link time (the read-side mirror of the
 // `axle_libc_stdout` / `axle_libc_stderr` shims `Console` binds).
 @link_name("axle_libc_stdin")
-native fn axle_libc_stdin() : ptr;
+extern "C" fn axle_libc_stdin() : ptr;
 
 // ─── FFI stream-handle seam ─────────────────────────────────
 //

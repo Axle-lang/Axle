@@ -58,6 +58,14 @@ pub(crate) fn field_access(
     if let Some(lowering) = builtin_property(field, &receiver.ty) {
         return lower_builtin_property(ctx, receiver, lowering, span);
     }
+    // `size.w` on a tuple whose type named that position. Resolved here
+    // rather than in the class-field path because a tuple has no fields to
+    // look up: the name is turned into the index it stands for, and what is
+    // built is the same `TupleAccess` that `size.0` builds. Nothing
+    // downstream can tell the two spellings apart, which is the point.
+    if matches!(receiver.ty, HirType::Tuple(_)) {
+        return tuple_label_access(ctx, receiver, field, span);
+    }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };
@@ -66,6 +74,26 @@ pub(crate) fn field_access(
         span,
         ty,
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class_id)),
+    )
+}
+
+/// `<receiver>.length` — the element count of an indexable, as `i64`.
+///
+/// The length source is read through the same classifier the indexed
+/// access uses, so `arr.length` and the guard on `arr[i]` can never mean
+/// different lengths. Shared with the array `for-of` desugar
+/// (`stmt::loops::for_of_array`), which builds the same read for its loop bound: one
+/// producer, so the bound the loop counts to is the bound the guard is
+/// proven against.
+pub(crate) fn array_len_of(ctx: &mut LowerCtx, receiver: HirExpr, span: Span) -> HirExpr {
+    let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
+    ctx.make_expr(
+        span,
+        HirType::I64,
+        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            receiver: Box::new(receiver),
+            len_source,
+        }),
     )
 }
 
@@ -81,24 +109,50 @@ fn lower_builtin_property(
     span: Span,
 ) -> HirExpr {
     match lowering {
-        PropertyLowering::ArrayLen => {
-            // Same classifier the indexed access uses, so `arr.length` and the
-            // guard on `arr[i]` can never mean different lengths.
-            let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
-            ctx.make_expr(
-                span,
-                HirType::I64,
-                HirExprKind::ArrayLen(axle_hir::HirArrayLen {
-                    receiver: Box::new(receiver),
-                    len_source,
-                }),
-            )
-        }
+        PropertyLowering::ArrayLen => array_len_of(ctx, receiver, span),
         PropertyLowering::StdlibCall { symbol, ret } => {
             lower_property_call(ctx, receiver, symbol, ret.clone(), span)
                 .unwrap_or_else(|| ctx.make_error(span, ret))
         }
     }
+}
+
+/// `tuple.name` — read the element the tuple's type named `name`.
+///
+/// The receiver is already known to be a tuple. A name that resolves
+/// produces exactly the node `tuple.N` produces; one that does not is
+/// reported against the shape the receiver actually has, so an author who
+/// wrote the names on the wrong declaration is told which tuple was reached.
+fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: Span) -> HirExpr {
+    let HirType::Tuple(shape) = &receiver.ty else {
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let Some(index) = shape.index_of(field) else {
+        if shape.is_labelled() {
+            let available = shape
+                .label_names()
+                .map(|l| format!("`{l}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            ctx.err(SemanticError::tuple_label_not_found(
+                field, &available, span,
+            ));
+        } else {
+            ctx.err(SemanticError::tuple_has_no_labels(field, shape.len(), span));
+        }
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let Some(elem_ty) = shape.get(index as usize).cloned() else {
+        return ctx.make_error(span, HirType::Unit);
+    };
+    ctx.make_expr(
+        span,
+        elem_ty,
+        HirExprKind::TupleAccess {
+            base: Box::new(receiver),
+            index,
+        },
+    )
 }
 
 /// `tuple.N` — read the `index`-th element of a tuple value.
@@ -413,12 +467,14 @@ mod tests {
                     ty: HirType::I32,
                     visibility: axle_ast::Visibility::Public,
                     is_readonly: false,
+                    default: None,
                 },
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I64,
                     visibility: axle_ast::Visibility::Public,
                     is_readonly: false,
+                    default: None,
                 },
             ],
         );

@@ -5,7 +5,7 @@
 //! RTTI / exception lowerers.
 
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{FunctionId, HirTypeDef, RttiLayout, TypeId};
+use axle_hir::{FunctionId, HirTypeDef, LayoutRepr, RttiLayout, TypeId};
 
 /// The permutation sema assigned `id`'s fields, in declaration order, or
 /// `None` when the type is laid out as written.
@@ -26,6 +26,21 @@ pub(in crate::hir_codegen) fn field_slots<'hir>(
 ) -> Option<&'hir [u32]> {
     let slots = cg.hir.field_slots.get(&id)?;
     (slots.len() == field_count(cg, id)).then_some(slots.as_slice())
+}
+
+/// The layout `id` declared, if it declared one.
+///
+/// Absent is the answer for every ordinary type: the compiler arranged it, and
+/// codegen emits whatever arrangement `field_slots` reports. Present means the
+/// arrangement is a promise to something outside the program, and the one thing
+/// codegen has to do differently about it is the packed flag on the struct body
+/// — LLVM takes that as a property of the type rather than as an arrangement it
+/// can be handed.
+pub(in crate::hir_codegen) fn layout_repr(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Option<LayoutRepr> {
+    cg.hir.layout_repr.get(&id).copied()
 }
 
 /// The physical slot a field of `id` occupies, given its declaration index.

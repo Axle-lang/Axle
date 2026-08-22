@@ -46,7 +46,7 @@ Three watchdogs hold the layering: `check_single_libc_binding.sh` (one
 `check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
 sources sits in an `unsafe { … }` block), and
 `check_facade_delegates.sh` (a stateless static façade class — `System`,
-`Random`, … — never re-declares a `native fn` its module already exposes
+`Random`, … — never re-declares a `extern "C" fn` its module already exposes
 as a free fn; it delegates, so one FFI symbol keeps one Axle-side
 contract).
 
@@ -71,7 +71,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   that *delegates* to a module free fn or native shim, carrying no
   instance state. `Math::sqrt(x)`, `System::getProperty(k)`, `I32::max()`,
   `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
-  a façade never re-declares a `native fn` its module already exposes —
+  a façade never re-declares a `extern "C" fn` its module already exposes —
   one FFI symbol keeps one Axle-side contract.
 - **Static factory** — `Class.fromX(v)` / `Class.open(…)` — a *named
   conversion* constructor when a bare `new` would be ambiguous or a

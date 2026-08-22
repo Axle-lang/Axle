@@ -76,7 +76,8 @@ l'infra de fold prouvée**, zéro nouvelle infra.
 4. **Bindings `@link_name`** dans la couche ffi (à côté de `strByteLen`, sous
    `std::ffi/…` — respecter `check_single_libc_binding` : une seule liaison par
    symbole).
-5. **`text.axle`** : remplacer les `native fn __stringByteAt` / `__charCountPrefix`
+5. **`text.axle`** : remplacer les `extern "C" fn __stringByteAt` /
+   `__charCountPrefix`
    par l'import des bindings runtime ; `byteAt`/`.length` appellent alors le
    symbole runtime → foldé.
 6. **Supprimer les 2 shims Rust** `__axle_stdlib_text___stringByteAt` /

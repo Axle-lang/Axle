@@ -8,7 +8,7 @@
 //! idea.
 
 use super::block;
-use super::convert_statement;
+use super::convert_statement_seq;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
@@ -128,7 +128,7 @@ pub(crate) fn try_resources(
         let stmts = body
             .statements
             .iter()
-            .map(|s| convert_statement(ctx, s))
+            .flat_map(|s| convert_statement_seq(ctx, s))
             .collect();
         let body_hir = axle_hir::HirBlock::new(stmts, body.span);
         (hir_resources, body_hir)

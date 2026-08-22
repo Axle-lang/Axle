@@ -18,7 +18,7 @@
 
 ### `class System` (static facade)
 
-Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/watchdogs/check_facade_delegates.sh`).
+Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `extern "C" fn` inside the façade — enforced by `tools/watchdogs/check_facade_delegates.sh`).
 
 ## `std/system/process`
 
@@ -82,7 +82,7 @@ OS-standard dirs. XDG / Apple / Win conventions.
 
 ## `std/system/log`
 
-Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). Level is the `enum LogLevel : i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; the public fns take/return it (pure-Axle facades over the i32 `native fn __…Raw` shims, unwrapping the discriminant with `level as i32`).
+Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). Level is the `enum LogLevel : i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; the public fns take/return it (pure-Axle facades over the i32 `extern "C" fn __…Raw` shims, unwrapping the discriminant with `level as i32`).
 
 | fn | sig |
 |---|---|

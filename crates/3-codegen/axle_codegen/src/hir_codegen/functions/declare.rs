@@ -46,17 +46,24 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .function_type(&effective_return, &param_types)?
     };
-    let linkage = if cg.opts.internal_linkage_default && !f.is_native && !f.is_program_entry() {
-        Some(inkwell::module::Linkage::Internal)
-    } else {
-        None
-    };
+    // An `extern "C"` **export** is the whole point of being external: this
+    // program defines the symbol so something outside it can call it, and a
+    // symbol the linker cannot see is not one. `main` is the same case by a
+    // different name, and an `extern "C"` declaration has no definition here at
+    // all.
+    let linkage =
+        if cg.opts.internal_linkage_default && !f.is_native && !f.c_export && !f.is_program_entry()
+        {
+            Some(inkwell::module::Linkage::Internal)
+        } else {
+            None
+        };
     // `@link_name("X")` overrides the LLVM symbol name with `X` — the
     // function is resolved by the system linker against an external
     // (libc / libm) export instead of through the standard
     // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
     // name pre-codegen via `rewrite_stdlib_names`, but user programs
-    // declare `@link_name("sincos") native fn libm_sincos(...)` and
+    // declare `@link_name("sincos") extern "C" fn libm_sincos(...)` and
     // sema keeps `link_name` separate from `name`. Without honouring
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// The symbol an `extern "C"` declaration binds is the name as written, so
+// `@link_name` is only for the case the two differ.
+//
+// Both halves are here because the claim is a *difference*: `abs` binds
+// libc's `abs` with nothing else written, and `absolute` binds the same
+// symbol under another Axle name — which is the only thing the annotation
+// still buys. Declaring both in one program would ask LLVM for two
+// declarations of one symbol and it would rename the second, so the two
+// halves call two distinct libc entry points instead.
+//
+// The calls sit in `unsafe` because they cross to the other side; the
+// values are chosen so a wrong binding cannot return the right answer by
+// coincidence.
+
+extern "C" fn abs(v : i32) : i32;
+
+@link_name("labs")
+extern "C" fn longAbsolute(v : i64) : i64;
+
+fn main() : i32 {
+    unsafe {
+        if (abs(0 - 7) != 7) { return 1; }
+        if (abs(7) != 7) { return 2; }
+        if (longAbsolute(0 - 9) != 9) { return 3; }
+        if (longAbsolute(9) != 9) { return 4; }
+    }
+    return 0;
+}

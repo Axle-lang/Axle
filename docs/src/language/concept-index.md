@@ -19,16 +19,16 @@ section covers it.
 | `const` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
-| `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header----class-foo--base-trait) |
-| `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait----explicit-trait-objects) |
+| `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header--class-foo--base-trait) |
+| `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait--explicit-trait-objects) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
-| `impl Self` (equip types without declaring a trait) | [OOP recipe → impl Self](../recipes/oop.md#impl-self----equipping-types-without-declaring-a-trait) |
-| `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound----conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods----when-t--bound) |
-| `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
+| `impl Self` (equip types without declaring a trait) | [OOP recipe → impl Self](../recipes/oop.md#impl-self--equipping-types-without-declaring-a-trait) |
+| `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound--conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |
+| `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
 | Patterns (literal, binding, range, or, struct, enum, `null`, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
-| `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t----compile-time-type-switch) |
-| `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive----synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive----synthesised-boilerplate) |
+| `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t--compile-time-type-switch) |
+| `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive--synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive--synthesised-boilerplate) |
 | `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
@@ -36,6 +36,11 @@ section covers it.
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
 | `::` (static / module access — `Math::sqrt`, `Color::Red`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
+| `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
+| `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
+| `(A, B)` tuple · `t.0` element access | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
+| `let (a, b) = …` (destructuring binding) | [Language tour → Taking one apart](./tour.md#taking-one-apart) |
+| `(w: T, h: U)` (named tuple positions) | [Language tour → Naming the positions](./tour.md#naming-the-positions) |
 | `if` / `else if` / `while` / `do-while` / `for` / `match` | [Language tour → Control flow](./tour.md#control-flow) |
 | Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |
 | `as` (numeric cast) · `is` / `!is` (type test) | [Language tour → Operators](./tour.md#operators) |
@@ -44,12 +49,17 @@ section covers it.
 | `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
 | `spawn` / `Task<T>` / `.join()` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |
-| `async fn` / `Future<T>` / `await` | [Multithreading → Async functions](../concurrency/multithreading.md#async-functions) |
+| `async fn` / `Future<T>` / `await` | [Multithreading → Async functions](../concurrency/multithreading.md#async-world-in-practice) |
 | `await all` / `Async::all` (join a `Future<T>[]`) | [Multithreading → Joining a set of futures](../concurrency/multithreading.md) |
 | `Async::sleep(ms)` (cooperative delay) | [Multithreading → Async world](../concurrency/multithreading.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
-| `native fn` | [FFI → native fn](../interop/ffi.md#native-fn--link_name) |
+| `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link_name) |
+| `extern "C" fn … { … }` (export a symbol) | [Exporting to C](../interop/exporting.md) |
+| `extern "C" struct` / `class` (C layout) | [FFI → a layout you did not choose](../interop/ffi.md#extern-c-struct--extern-c-class--a-layout-you-did-not-choose) |
+| `extern "C" (A, B) => R` (thin C function pointer) | [FFI → Callbacks](../interop/ffi.md#callbacks) |
+| `extern "C" from "lib" { … }` (grouped imports) | [FFI → Grouping a file of bindings](../interop/ffi.md#grouping-a-file-of-bindings) |
+| `sizeof<T>()` / `offsetof(T, field)` | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `unsafe { ... }` block | [FFI → unsafe blocks](../interop/ffi.md#unsafe----blocks) |
 | `new T(...)` | [Memory model](../memory/memory.md) |
 | `new shared T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
@@ -72,6 +82,7 @@ section covers it.
 | `Shared<T>` (refcounted) | [`Shared<T>` reference counting](../memory/shared.md) |
 | `Task<T>` (spawn result) | [Multithreading](../concurrency/multithreading.md) |
 | `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](../interop/ffi.md#ptrt-and-ptr) |
+| `(A, B)` / `(w: A, h: B)` (tuple, optionally named) | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
 | `T | null` (nullable) | [Language tour → Nullable types](./tour.md#nullable-types) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
 
@@ -81,7 +92,8 @@ section covers it.
 |---|---|---|
 | `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` | Enable / pin / disable loop vectorisation | [SIMD → Auto-vectorisation](../vectorisation/simd.md#auto-vectorisation) · [Annotations](../vectorisation/annotations.md#vectorize) |
 | `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](../vectorisation/simd.md#unrolln) · [Annotations](../vectorisation/annotations.md#unrolln) |
-| `@link_name("symbol")` | Pin C-side symbol name for `native fn` | [FFI → native fn + @link_name](../interop/ffi.md#native-fn--link_name) · [Annotations](../vectorisation/annotations.md#link_namesymbol) |
+| `@link_name("symbol")` | Pin the C-side symbol when it differs from the Axle name — on an import *or* an export | [FFI → extern "C" fn + @link_name](../interop/ffi.md#extern-c-fn--link_name) · [Exporting → Choosing the symbol name](../interop/exporting.md#choosing-the-symbol-name) |
+| `@packed` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `@checked` | Mark an exception branch as expected-to-handle, even under the lenient stdlib rule | [Error handling → @checked](../errors/error-handling.md#checked--marking-a-branch-as-expected-to-handle) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 
@@ -137,10 +149,13 @@ section covers it.
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, double join / await) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0517` | `for … of` iterable that is neither a range nor an array | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
+| `E0743`–`E0744` | `Struct { … }` literal omitting a field, or naming one twice | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0746`–`E0747` | Default on a class field; `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |

@@ -353,6 +353,7 @@ impl HirVisit for MovedOutCollector<'_> {
             // move/no-move decision — the compile-time guard against a
             // double-free (scope-exit free racing the destination's free).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

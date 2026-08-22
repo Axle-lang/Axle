@@ -213,7 +213,7 @@ It applies when the compiler can prove the child never outlives its parent:
   elsewhere, and never a compound assignment;
 - the child is never stored anywhere else, returned, or thrown;
 - the field is not `Shared<T>` (a refcounted handle is shared by definition);
-- neither class is part of an inheritance chain, and neither is a `native`
+- neither class is part of an inheritance chain, and neither is an `extern "C"`
   layout (below).
 
 Passing `o.a` to a function is fine as long as the callee only *borrows* it: a
@@ -229,7 +229,7 @@ out by alignment.
 
 This is invisible from Axle — `p.flag` names the field you declared, whichever
 slot it landed in. It is *not* invisible across an FFI boundary, which is what
-`native struct` and `native class` are for: they declare that the C layout is
+`extern "C" struct` and `extern "C" class` are for: they declare that the C layout is
 the contract, and the compiler then touches neither the field order nor the
 fold. See [FFI and interop](../interop/ffi.md).
 

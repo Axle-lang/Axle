@@ -244,6 +244,7 @@ do { … } while (cond);
 
 for (idx of 0..n) { … }              // exclusive upper bound
 for (idx of 0..=n) { … }             // inclusive upper bound
+for (v of xs) { … }                  // straight over an array's elements
 
 match value {
     0       => "zero",
@@ -261,9 +262,11 @@ or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
 plus the exhaustiveness rule. This section shows the common shapes; the
 complete reference is [Pattern matching](./pattern-matching.md).
 
-The `for … of` head iterates a **range** (`0..n`, `0..=n`).
-Iterating a collection or string directly is not supported —
-index over a range instead: `for (i of 0..items.size()) { … }`.
+The `for … of` head iterates a **range** (`0..n`, `0..=n`) or an
+**array** (`T[N]`, `T[]`) — `for (v of xs)` binds `v` to each element in
+turn, and is exactly `for (i of 0..xs.length) { let v = xs[i]; … }`.
+Iterating a collection or a string directly is not supported — index
+over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
 passed directly. The arm arrow is `=>`:
@@ -299,7 +302,7 @@ class Tag<T> {
 }
 ```
 
-See [Generics and traits](./generics-and-traits.md#match-type-t----compile-time-type-switch)
+See [Generics and traits](./generics-and-traits.md#match-type-t--compile-time-type-switch)
 for the complete rules. A free function can also be generic
 (`fn id<T>(v : T) : T`), with its type argument inferred from the call.
 
@@ -355,6 +358,77 @@ Two guard rails on the numeric operators:
   is rejected at compile time (**E0019**); float division does not
   yield IEEE `±Inf`. A runtime zero divisor traps instead of diverging.
 
+## Tuples — several values, one expression
+
+A tuple groups a fixed number of values of any types. It is the shape a
+function reaches for when one return value is not enough and a named type
+would be ceremony:
+
+```axle
+fn divmod(a : i32, b : i32) : (i32, i32) {
+    return (a / b, a % b);
+}
+
+let r = divmod(17, 5);
+let q = r.0;                         // 3 — elements are read by position
+let m = r.1;                         // 2
+```
+
+### Taking one apart
+
+`let (a, b) = …` binds every element at once, and evaluates its right-hand
+side exactly once:
+
+```axle
+let (quotient, remainder) = divmod(17, 5);
+const (lo, hi) = bounds();           // `const` binds the same way, immutably
+```
+
+Every position is bound, or none is: a name list that does not cover the
+tuple is **E0755** rather than a silent drop, since a shorter list throws
+away a value the callee returned on purpose. A non-tuple on the right is
+**E0754** — reading by position is what a tuple is for, and everything else
+answers by name.
+
+The names are yours, not the type's — they may shadow an outer binding
+exactly as a single-name `let` may.
+
+### Naming the positions
+
+A tuple *type* may name its positions, so a caller can read the element by
+what it is rather than where it sits:
+
+```axle
+fn clientSize() : (w: i32, h: i32) {
+    return (1280, 720);
+}
+
+let size = clientSize();
+size.w                               // 1280 — the same element as size.0
+```
+
+**A name is a reading aid over a position, not part of the type.**
+`(w: i32, h: i32)` and `(i32, i32)` are the *same type*: a labelled tuple
+flows into an unlabelled parameter and back, and two libraries that both
+return a pair of `i32` stay interchangeable without either repeating the
+other's names.
+
+```axle
+fn area(s : (i32, i32)) : i32 {      // takes the bare form …
+    return s.0 * s.1;
+}
+
+area(clientSize());                  // … and a labelled one flows straight in
+```
+
+Reading a name no position of the type carries is **E0016**, and the
+diagnostic lists the names it does carry.
+
+Reach for a tuple when the grouping is local and obvious — a quotient and a
+remainder, a width and a height. Reach for a `struct` the moment the group
+has a name worth writing down, is stored in a field, or crosses a module
+boundary: a tuple has no methods, no defaults and no visibility.
+
 ## Structs — value semantics
 
 A `struct` groups plain data and is **copied on assignment** — two
@@ -373,6 +447,36 @@ fn main() : i32 {
     return a.x;
 }
 ```
+
+A literal supplies **every** field — omitting one is E0743, because the slot
+would keep its zero bytes rather than a value you chose. A field whose value
+comes from a binding of the same name may be written in shorthand:
+
+```axle
+let x = 1;
+let y = 2;
+let p = Point { x, y };              // = Point { x: x, y: y }
+```
+
+A field can carry a **default**, and a literal can fill the rest from a base
+with `..`:
+
+```axle
+struct Material {
+    r : f64 = 0.5;
+    g : f64 = 0.5;
+    b : f64 = 0.5;
+    shine : f64;
+}
+
+let dull   = Material { shine: 1.0 };              // r/g/b default to 0.5
+let bright = Material { shine: 64.0, ..dull };     // the rest from `dull`
+```
+
+The value comes from the first source that supplies it — the literal, then
+`..base`, then the default. The base is evaluated once, however many fields
+come out of it. Class fields take no default: a class is built by its
+constructor, so assign it there.
 
 The choice between the two is **value semantics vs identity**. A
 `struct` *is its fields* — copying it copies the data, and two copies
@@ -452,6 +556,26 @@ position, not as a prefix.
 See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
 for the refcount lifecycle in detail.
+
+## Naming arguments at the call site
+
+Six positional arguments of the same type is how a light and an eye end up
+swapped. An argument may carry the name of the parameter it is written in
+front of, so the call site says what each value is:
+
+```axle
+Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+```
+
+The label is checked against the declaration and then removed — the call is
+exactly the one the positional form produces. It works on free functions,
+constructors, instance methods, and static methods, and mixes with positional
+arguments.
+
+A label **annotates a position; it does not move the value**. `checker(cells:
+1, size: 2)` is an error (E0745), not a reorder — so a swapped pair is caught
+at compile time instead of running. A name the callee has no parameter for is
+an error too.
 
 ## Exceptions
 
@@ -694,7 +818,7 @@ wrap :
 
 ```axle
 @link_name("write")
-native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
 fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
     unsafe {
@@ -703,11 +827,16 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 }
 ```
 
-The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
-`ptr`, and `unsafe { }` — are covered in the dedicated
-[FFI page](../interop/ffi.md). `static fn` (class method with no `self` receiver)
-is the recommended home for FFI wrappers that conceptually belong
+The building blocks — `extern "C" fn`, `@link_name`, `ptr<T>` / `ptr`,
+`extern "C" struct` with `sizeof`/`offsetof`, thin function pointers for
+callbacks, and `unsafe { }` — are covered in the dedicated
+[FFI page](../interop/ffi.md). `static fn` (class method with no `self`
+receiver) is the recommended home for FFI wrappers that conceptually belong
 to a class.
+
+The **same marker with a body** goes the other way — this program defines the
+symbol and a C caller calls in, with `--emit=header` writing the `.h`. That
+direction is [Exporting to C](../interop/exporting.md).
 
 ## Performance hints
 
@@ -746,7 +875,7 @@ That's the surface. The chapters below take each piece further:
   memory model and its lifecycle rules.
 - [SIMD and auto-vectorisation](../vectorisation/simd.md) — vector types,
   `@vectorize`, `@unroll`.
-- [FFI — calling C from Axle](../interop/ffi.md) — `native fn`,
+- [FFI — calling C from Axle](../interop/ffi.md) — `extern "C" fn`,
   `@link_name`, `ptr<T>`, `unsafe { … }`.
 - [Annotations reference](../vectorisation/annotations.md) — every `@…` form.
 - [Reading compiler errors](../errors/errors.md) — the diagnostic format

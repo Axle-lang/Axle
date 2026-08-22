@@ -28,14 +28,18 @@
 mod alias;
 mod classify;
 mod dimension;
+mod layout_repr;
 pub mod nullable;
 mod peel;
 mod tier;
+mod tuple;
 
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
+pub use layout_repr::LayoutRepr;
 pub use tier::Tier;
+pub use tuple::{TupleLabels, TupleShape};
 
 use crate::ids::{ArenaId, TypeId};
 
@@ -46,6 +50,43 @@ pub enum ArraySize {
     Static(u64),
     /// Dynamic-length array (length lives at runtime alongside the ptr).
     Dynamic,
+}
+
+/// How a function value is called, and therefore what one *is*.
+///
+/// The two ABIs are not two conventions over one representation — they are
+/// two representations:
+///
+/// * [`Axle`](Self::Axle) is the fat `{ ptr code, ptr env }`, and its code
+///   pointer takes the environment as a **trailing** parameter. That is
+///   what lets one indirect-call site invoke a capturing lambda and a bare
+///   function through one shape.
+/// * [`C`](Self::C) is one machine word holding the function's own
+///   address, called with exactly the parameters written. No environment,
+///   nowhere to put one — which is why a value of this type can only come
+///   from something that captures nothing.
+///
+/// A `bool` would have been enough for two, and is exactly what makes a
+/// third (a 32-bit Win32 `"stdcall"`) a second boolean beside the first
+/// instead of an arm every reader has to answer.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum FnAbi {
+    /// The language's own calling convention and fat representation.
+    #[default]
+    Axle,
+    /// The platform C ABI: one word, no environment.
+    C,
+}
+
+impl FnAbi {
+    /// `true` when a value of this ABI is a bare code address rather than
+    /// a `{ code, env }` pair. The single question codegen asks, so the
+    /// two representations are told apart in one place.
+    pub fn is_thin(self) -> bool {
+        matches!(self, Self::C)
+    }
 }
 
 /// Signature of a function-typed value: parameter types + return type.
@@ -59,6 +100,14 @@ pub struct FunctionSig {
     pub return_type: Box<HirType>,
     pub is_async: bool,
     pub is_variadic: bool,
+    /// Which ABI a value of this type is called through — and therefore
+    /// what one *is*.
+    ///
+    /// `#[serde(default)]` because a signature written before this field
+    /// existed is an Axle one; the stdlib metadata blob is read back by a
+    /// compiler that may be newer than the one that wrote it.
+    #[serde(default)]
+    pub abi: FnAbi,
 }
 
 /// Fully-resolved HIR type.
@@ -134,7 +183,7 @@ pub enum HirType {
         elem: Box<HirType>,
         size: ArraySize,
     },
-    Tuple(Vec<HirType>),
+    Tuple(TupleShape),
     Function(FunctionSig),
 
     // === Async ===
@@ -279,7 +328,7 @@ mod tests {
             size: ArraySize::Dynamic,
         };
         assert_eq!(arr.mono_dimension(), None);
-        let tup = HirType::Tuple(vec![HirType::I32, HirType::I32]);
+        let tup = HirType::Tuple(vec![HirType::I32, HirType::I32].into());
         assert_eq!(tup.mono_dimension(), None);
         assert_eq!(HirType::Unit.mono_dimension(), None);
         assert_eq!(HirType::Error.mono_dimension(), None);
@@ -419,6 +468,7 @@ mod tests {
             return_type: Box::new(HirType::Bool),
             is_async: false,
             is_variadic: false,
+            abi: FnAbi::Axle,
         };
         assert_eq!(sig.params.len(), 2);
     }

@@ -1,9 +1,9 @@
 //! Rust-side `#[axle_native]` extraction + cross-checking against
-//! the `native fn` declarations in `.axle` siblings.
+//! the `extern "C" fn` declarations in `.axle` siblings.
 //!
 //! Walks each `native/<group>/<stem>.rs` (and its dir-siblings) via
 //! `syn::parse_str`, collects the `#[axle_native]` function names, and
-//! asserts every `native fn` in the `.axle` is satisfied by a Rust
+//! asserts every `extern "C" fn` in the `.axle` is satisfied by a Rust
 //! export.
 
 use std::collections::{HashMap, HashSet};
@@ -26,7 +26,7 @@ pub(crate) struct RustSig {
 
 /// Scan a `native/*.rs` file for `#[axle_native]` attributes and map each
 /// annotated function's symbol name to its [`RustSig`]. The coherence
-/// check pairs every `.axle` `native fn` with a correspondingly-named
+/// check pairs every `.axle` `extern "C" fn` with a correspondingly-named
 /// Rust shim AND verifies their receiver + arity agree.
 pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashMap<String, RustSig>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -84,7 +84,7 @@ fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// Validator. Enforces that every `native fn` declared in the
+/// Validator. Enforces that every `extern "C" fn` declared in the
 /// `.axle` has a Rust export under the mangled name. The reverse
 /// direction (every Rust `#[axle_native]` referenced by the
 /// `.axle`) is noisier because of compiler-internal fns like
@@ -102,7 +102,7 @@ pub(crate) fn validate_coherence(
 
     let mut issues = Vec::new();
     for nref in &axle_natives {
-        // A `native fn` inside a generic class fans out into one symbol
+        // A `extern "C" fn` inside a generic class fans out into one symbol
         // per mono-dim combination, which sema mangles through
         // `mangle_generic_method`. The Rust side must export each of
         // those per-T symbols (as plain `#[axle_native]` fns). Probe
@@ -131,7 +131,7 @@ pub(crate) fn validate_coherence(
         // `__axle_stdlib_{module}_{name}` shape even when they're
         // syntactically wrapped in a class (e.g. `System.exit` in
         // system.axle, because the parser still rejects top-level
-        // `native fn`). Accept either class-qualified or
+        // `extern "C" fn`). Accept either class-qualified or
         // free-function mangling for prelude names.
         let free_style = mangle_axle_to_ffi(module_path, None, &nref.method);
         let prelude_satisfied =
@@ -267,7 +267,7 @@ fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
     decl.annotations.iter().any(|a| a.name == "link_name")
 }
 
-/// Collect every `native fn` in an `.axle` file using the real
+/// Collect every `extern "C" fn` in an `.axle` file using the real
 /// `axle_parser`. Running the real parser (rather than a regex
 /// walker) adds ~1 ms per module — negligible against sema +
 /// codegen.
@@ -291,7 +291,9 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
             continue;
         }
         match &decl.kind {
-            axle_ast::DeclarationKind::Function(f) if f.is_native => {
+            axle_ast::DeclarationKind::Function(f)
+                if matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))) =>
+            {
                 out.push(NativeFnRef {
                     class: None,
                     method: f.name.clone(),
@@ -303,7 +305,7 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                 let arity = c.generic_params.len();
                 for m in &c.members {
                     if let axle_ast::ClassMember::Method(fd) = m {
-                        if fd.is_native {
+                        if matches!(fd.extern_link, Some(axle_ast::ExternLink::Import(_))) {
                             // A leading `self` / `mut self` receiver (the
                             // parser's `self`-named, `Inferred` sentinel) is
                             // NOT a user param — the handle-based instance ABI
@@ -328,16 +330,16 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
     Ok(out)
 }
 
-/// One `native fn` declaration recovered from an `.axle` file.
+/// One `extern "C" fn` declaration recovered from an `.axle` file.
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Happy path: a valid `.axle` snippet with one `native fn` is parsed
+    /// Happy path: a valid `.axle` snippet with one `extern "C" fn` is parsed
     /// and yields the expected `NativeFnRef`.
     #[test]
     fn test_collect_axle_native_names_valid_source_returns_entries() {
-        let src = "class Foo { native fn bar() : void; }";
+        let src = "class Foo { extern \"C\" fn bar() : void; }";
         let result = collect_axle_native_names(src);
         assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
         let refs = result.unwrap();
@@ -354,7 +356,7 @@ mod tests {
     #[test]
     fn test_collect_axle_native_names_malformed_source_returns_err() {
         // Deliberately broken Axle — unclosed brace.
-        let src = "class Broken { native fn oops() : void;";
+        let src = "class Broken { extern \"C\" fn oops() : void;";
         let result = collect_axle_native_names(src);
         assert!(
             result.is_err(),

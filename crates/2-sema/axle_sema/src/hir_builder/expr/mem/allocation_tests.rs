@@ -2,7 +2,7 @@
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::allocation::*;
-use axle_ast::expression::FieldInit;
+
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
@@ -82,109 +82,6 @@ fn test_malloc_unit_element_emits_error() {
         !ctx.errors.is_empty(),
         "malloc<void>(n) must emit a sema diagnostic for the unsized element"
     );
-}
-
-fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {
-    let id = TypeId::new(0);
-    ctx.naming.ids.insert_type("Point".into(), id);
-    ctx.naming.sigs.field_layouts.insert(
-        id,
-        vec![
-            crate::hir_builder::ctx::FieldLayoutEntry {
-                name: "x".into(),
-                ty: HirType::I32,
-                visibility: axle_ast::Visibility::Public,
-                is_readonly: false,
-            },
-            crate::hir_builder::ctx::FieldLayoutEntry {
-                name: "y".into(),
-                ty: HirType::I32,
-                visibility: axle_ast::Visibility::Public,
-                is_readonly: false,
-            },
-        ],
-    );
-    id
-}
-
-#[test]
-fn struct_init_indexes_fields_in_order() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![
-        FieldInit {
-            name: "x".into(),
-            value: int(1),
-            span: sp(),
-        },
-        FieldInit {
-            name: "y".into(),
-            value: int(2),
-            span: sp(),
-        },
-    ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    let HirExprKind::StructInit(s) = e.kind else {
-        panic!("expected StructInit node");
-    };
-    assert_eq!(s.fields[0].index, 0);
-    assert_eq!(s.fields[1].index, 1);
-    assert!(ctx.errors.is_empty());
-}
-
-// Regression: writing fields out of declaration order must map
-// each name back to its real layout index.
-#[test]
-fn struct_init_respects_field_names_not_write_order() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![
-        FieldInit {
-            name: "y".into(),
-            value: int(2),
-            span: sp(),
-        },
-        FieldInit {
-            name: "x".into(),
-            value: int(1),
-            span: sp(),
-        },
-    ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    let HirExprKind::StructInit(s) = e.kind else {
-        panic!("expected StructInit node");
-    };
-    // First init writes field `y`, which the layout says is index 1.
-    assert_eq!(s.fields[0].index, 1);
-    assert_eq!(s.fields[1].index, 0);
-    assert!(ctx.errors.is_empty());
-}
-
-#[test]
-fn struct_init_rejects_unknown_field_name() {
-    let mut ctx = LowerCtx::new();
-    seed_point_layout(&mut ctx);
-    let fields = vec![FieldInit {
-        name: "z".into(),
-        value: int(99),
-        span: sp(),
-    }];
-    let _ = struct_init(&mut ctx, "Point", &fields, sp(), sp());
-    assert_eq!(ctx.errors.len(), 1);
-    assert!(ctx.errors[0].message.contains("`z`"));
-}
-
-#[test]
-fn struct_init_emits_error_for_unknown_type() {
-    let mut ctx = LowerCtx::new();
-    let fields = vec![FieldInit {
-        name: "x".into(),
-        value: int(1),
-        span: sp(),
-    }];
-    let e = struct_init(&mut ctx, "Ghost", &fields, sp(), sp());
-    assert!(matches!(e.kind, HirExprKind::Error));
-    assert_eq!(ctx.errors.len(), 1);
 }
 
 #[test]

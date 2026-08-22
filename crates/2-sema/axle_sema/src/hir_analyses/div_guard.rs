@@ -420,7 +420,7 @@ mod tests {
         assert!(!safe.contains(&HirNodeId::new(11)));
     }
 
-    /// `compute` walks `iter_user_functions`, which skips `native` bodies. A
+    /// `compute` walks `iter_user_functions`, which skips body-less `extern "C"` declarations. A
     /// native function has no Axle-authored body to optimise; pinning the skip
     /// keeps a future switch to `functions` from stamping ids that live in a
     /// declaration-only shell.

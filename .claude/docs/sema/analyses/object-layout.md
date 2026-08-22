@@ -12,7 +12,21 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 | Pass | Writes | Read by |
 |---|---|---|
 | `hir_analyses/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
-| `hir_analyses/field_layout.rs` | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
+| `hir_analyses/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
+| `hir_builder/type_def/layout_decl.rs` | `HirProgram::layout_repr: HashMap<TypeId, LayoutRepr>` | both passes above, and `read::class::layout_repr` (codegen) |
+
+**Where the arithmetic lives.** `field_layout` is the *policy* — which types
+are packed and which are left as declared. The ordering and padding
+arithmetic is [`axle_sema_kernel::layout::solve`], a language-agnostic solver
+(L0, R-09) taking `(size, align)` pairs and a `LayoutPolicy`. Sema drives it;
+the kernel knows nothing about Axle.
+
+**Where the bytes do *not* live.** How big a record is, and where each field
+sits, are the target's answers, read through `AbiLayout` at the codegen
+boundary — see *Measuring a promised layout* below. A second computation of
+the same number on the sema side would be a table to keep in step with the
+thing that decides, and a `sizeof` that disagreed with the emitted struct is
+the most expensive shape of bug this compiler can produce.
 
 Schedule position: after `rtti_layout`, which is where `tagless_classes` — the
 set of classes whose RTTI tag provably can never be read — becomes available.
@@ -60,7 +74,7 @@ a dangling pointer.
 |---|---|
 | owned class field | `Shared<T>` / `Weak<T>` — a co-owner's handle would point into a parent it does not own |
 | child is monomorphic (`tagless_classes`) | a child addressable as a base whose layout the parent does not have |
-| neither side stdlib / throwable / async frame / `native` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
+| neither side stdlib / throwable / async frame / `extern "C"` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
 | neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |
 | the child has no destructor | an overwrite skipping a teardown the pointer field performed |
@@ -165,7 +179,7 @@ is what lets sema decide this without owning the target's ABI.
 embedded `stdlib.bc`), throwable classes (the runtime's
 `ExceptionPayload { message@0, type_id@8 }` ABI), `async fn` frames (an ABI
 shared with the coroutine runtime, which resumes a frame it did not lay out),
-`HirProgram::frozen_layout_types` (below), and types of fewer than two fields
+`HirProgram::layout_repr` (below), and types of fewer than two fields
 (nothing to permute).
 
 Everything excluded is simply absent from the table, and absent is the
@@ -173,27 +187,32 @@ identity.
 
 ---
 
-## `native struct` / `native class` — the exclusion the compiler cannot infer
+## `extern "C" struct` / `extern "C" class` — the exclusion the compiler cannot infer
 
 Every other exclusion is a layout the compiler *knows* is frozen. A type whose
 fields are read by code on the other side of the FFI boundary, at offsets that
 side computed, looks exactly like any other type — nothing in the declaration
-reveals it. So it is declared, the way a `native fn` declares that its *call*
+reveals it. So it is declared, the way an `extern "C" fn` declares that its *call*
 crosses:
 
 ```axle
-native struct SDL_Rect { pub x : i32; pub y : i32; pub w : i32; pub h : i32; }
+extern "C" struct SDL_Rect { pub x : i32; pub y : i32; pub w : i32; pub h : i32; }
 ```
 
-The spelling reuses `native` rather than minting a keyword, because the meaning
-is the same one in a different position: this belongs to the other side.
+It is the same marker as the one on a function, in a different position,
+because it is the same statement: this belongs to the other side. One word to
+learn, and the position says what it governs — a call there, a layout here.
 
-`hir_builder::type_def` records the type in `HirProgram::frozen_layout_types` at
-the single point the declaration is read. Both passes consult it —
+`hir_builder::type_def` records the type in `HirProgram::layout_repr` at
+the single point the declaration is read. The value is a
+[`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
+`C` for the marker alone, `CPacked` when `@packed` refuses the padding too —
+and an absent entry is the ordinary, permutable layout. Both passes consult
+it —
 `field_layout` never permutes such a type, and `field_inline` refuses it on
-**both** sides of a field: a `native` parent because folding a child in moves
-every field after it, a `native` child because the sub-object would then sit at
-whatever offset the parent's packing gives it.
+**both** sides of a field: an `extern "C"` parent because folding a child in
+moves every field after it, an `extern "C"` child because the sub-object would
+then sit at whatever offset the parent's packing gives it.
 
 ---
 
@@ -211,3 +230,55 @@ permutation, through the single translation point
 - [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md) — how codegen reads both tables
 - [`../../memory/README.md`](../../memory/README.md) — the allocation tiers the inlining removes a trip to
 - [`decision-journal.md`](decision-journal.md) — how a refusal is recorded
+
+
+---
+
+## `@packed`, and measuring a promised layout
+
+`extern "C"` keeps declaration order and pads each field to its alignment —
+what a C compiler does. `@packed` beside it refuses the padding as well: every
+field sits immediately after the previous one and the record aligns to 1. The
+two are the [`LayoutRepr`] variants `C` and `CPacked`, and the only thing
+codegen does differently about the second is the `packed` flag it passes to
+LLVM's `set_body` — LLVM takes that as a property of the type, not as an
+arrangement it can be handed.
+
+`@packed` without the marker is **E0751**. Padding is only observable to
+something outside the program reading the bytes, so without the marker the
+annotation gives up density for no audience.
+
+`sizeof<T>()` and `offsetof(T, field)` lower to `HirExprKind::LayoutQuery` and
+survive to codegen, where `hir_codegen::expr::layout_query` reads the answer
+off `AbiLayout`. Sema decides **what may be measured**, not what it measures
+to:
+
+| Form | Accepts |
+|---|---|
+| `sizeof<T>()` | scalars, `ptr`, a static array of those, a record with a `layout_repr` |
+| `offsetof(T, f)` | only the last of those |
+
+Anything else is **E0752**. The rule is one sentence: *a number a program can
+write down has to be a number the compiler is bound to keep.* An ordinary
+record is arranged by the heuristic above, which is free to improve — so its
+size is a decision, and publishing it would turn a density choice into a
+compatibility promise nobody made. The refusal costs a declaration that has to
+say `extern "C"`; accepting would cost a file format written against a number
+the next release moves.
+
+`offsetof` translates the declaration index through `phys_field_index`, the
+same translation every field *read* goes through, so a measurement and a read
+of one field cannot disagree about where it went.
+
+Two further refusals keep a promise keepable, both in
+`hir_checks::extern_layout` (a whole-program check, because both questions need
+the finished type table):
+
+- **E0749** — a field with no C representation. A `string` is the runtime's
+  `{ ptr, len }` pair, a class field is a pointer into a refcounted
+  allocation: an offset to either is honest about *where* and wrong about
+  *what*.
+- **E0750** — an `extern "C" class` something inherits from. A class with a
+  subclass earns the leading `__type_id` word, which shifts every field after
+  it — and the declaration that breaks the promise is the subclass's, written
+  elsewhere.

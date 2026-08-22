@@ -14,7 +14,7 @@ flavours :
   `do-while` loop. They influence how LLVM vectorises / unrolls
   the loop body. The parser rejects them anywhere else.
 - **Declaration annotations** — sit immediately above a `fn` /
-  `native fn` / `class` / `trait`. The compiler interprets
+  `extern "C" fn` / `class` / `trait`. The compiler interprets
   the ones it understands and carries unknown names through
   silently.
 
@@ -69,10 +69,10 @@ literal.
 
 ```axle
 @link_name("write")
-native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 ```
 
-On a `native fn`, overrides the C-side symbol the linker resolves
+On a `extern "C" fn`, overrides the C-side symbol the linker resolves
 against. Without it, the linker looks for the Axle identifier
 verbatim. See [FFI](../interop/ffi.md).
 
@@ -101,14 +101,14 @@ flow through normal lowering and stay correct as the class gains fields.
 The arguments are bare trait identifiers ; an unknown name, a quoted
 argument (`@derive("Eq")`), or a collision with a hand-written method of
 the same name is rejected at parse time. See
-[Generics and traits → `@derive`](../language/generics-and-traits.md#derive----synthesised-boilerplate)
+[Generics and traits → `@derive`](../language/generics-and-traits.md#derive--synthesised-boilerplate)
 for the full table and behaviour.
 
 ## Unknown annotations
 
 The two annotation slots treat unknown names differently :
 
-- **Declaration slot** (above a `fn` / `native fn` / `class` /
+- **Declaration slot** (above a `fn` / `extern "C" fn` / `class` /
   `trait`) accepts a free `@Name` or `@Name(args)`. Names the
   compiler doesn't understand are not a hard error — they're
   carried through silently. The intent is forwards-compatibility :

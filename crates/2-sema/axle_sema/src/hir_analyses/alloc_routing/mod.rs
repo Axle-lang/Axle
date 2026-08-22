@@ -160,6 +160,7 @@ impl HirVisitMut for AllocRouter {
             // allocated elsewhere (arena, mmap, FFI handle). Adding such
             // a variant must instead break this match's compilation.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

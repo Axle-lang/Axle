@@ -1,22 +1,34 @@
 ---
 title: "FFI — calling C from Axle"
-description: "Call libc, libm or any C-ABI symbol from Axle. The four ingredients — native fn, @link_name, raw pointers and unsafe — with worked examples."
-tags: ["ffi", "interop", "c", "native", "unsafe"]
+description: "Call libc, libm or any C-ABI symbol from Axle: extern 'C' declarations, C records, raw pointers, callbacks and unsafe — with worked examples."
+tags: ["ffi", "interop", "c", "extern", "unsafe"]
 ---
 
 # FFI — calling C from Axle
 
 When the stdlib doesn't already wrap what you need, Axle can call
-libc, libm, or any other C-ABI symbol directly. Four ingredients :
+libc, libm, or any other C-ABI symbol directly.
 
-- **`native fn`** — declares an external symbol (no body).
-- **`native struct` / `native class`** — declares a *layout* that came
-  from the other side, so the compiler leaves its field order alone.
-- **`@link_name("...")`** — pins the C-side name when it differs
-  from the Axle binding identifier.
+**One marker, four positions.** `extern "C"` says *this belongs to the other
+side*, and where you write it says what it governs:
+
+- **`extern "C" fn f(…) : T;`** — a symbol the linker resolves. No body.
+- **`extern "C" struct` / `extern "C" class`** — a *layout* that came from
+  the other side, so the compiler leaves its field order alone.
+- **`extern "C" (A, B) => R`** in type position — a **thin** function
+  pointer, one machine word, for a callback.
+- **`extern "C" from "lib" { … }`** — a group of imports, and the library
+  they come from.
+
+Around it:
+
+- **`@link_name("...")`** — pins the C-side name, in the one case where it
+  differs from the Axle one.
 - **`ptr<T>` / `ptr`** — raw pointer types for C interop.
-- **`unsafe { }`** — block-level marker for pointer-dereferencing
-  code.
+- **`unsafe { }`** — block-level marker for pointer-dereferencing code.
+
+The same marker **with a body** goes the other way — see
+[Exporting to C](./exporting.md).
 
 ## What "the C ABI" means
 
@@ -32,7 +44,7 @@ wires it to whatever symbol libc/libm exposes under that name.
 
 That is the whole reason FFI works : because Axle honours the same
 register/stack convention the C library was compiled with, an Axle
-`native fn` and the real C function meet in the middle with no glue. The
+`extern "C" fn` and the real C function meet in the middle with no glue. The
 flip side — and the source of every danger below — is that the ABI is a
 contract by *convention*, not one the compiler can verify across the
 boundary. Get the signature wrong and nothing warns you; the mismatch
@@ -42,36 +54,35 @@ The stdlib already binds libc memory routines (`malloc`, `free`,
 `memset`) and the libm transcendentals (`sqrt`, `sin`, `log`, …) —
 import them from `std::ffi::libc::*` instead of re-declaring them.
 
-## `native fn` + `@link_name`
+## `extern "C" fn` + `@link_name`
+
+**The symbol is the name as written.** A declaration needs nothing else:
+
+```axle
+extern "C" fn getpid() : i32;          // resolves the symbol "getpid"
+extern "C" fn sqrt(x : f64) : f64;     // resolves the symbol "sqrt"
+```
+
+- `extern "C" fn` has **no body** — only a signature, terminated by `;`.
+  The linker resolves the symbol against libc / libm / whatever you link.
+- The Axle identifier is what your code calls, and by default it is also
+  what the linker looks for.
+
+`@link_name` is for the one case where the two should **differ** — a C name
+that is not a good Axle name, or two bindings to one symbol:
 
 ```axle
 @link_name("write")
-native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
-
-@link_name("getpid")
-native fn libc_getpid() : i32;
+extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 ```
 
-- The Axle identifier (`libc_write`) is what your code calls.
-- The annotation argument (`"write"`) is the symbol the linker
-  resolves against — libc's POSIX `write(2)` in this case.
-- `native fn` has **no body** — only a signature, terminated by
-  `;`. The runtime resolver pulls the symbol from libc / libm at
-  link time.
+Here `libc_write` is what your code calls and `write` is what the linker
+resolves — the `libc_` prefix keeps POSIX's very short name from occupying
+the identifier. Writing `@link_name("getpid")` above `fn getpid` repeats the
+name for nothing.
 
-Without `@link_name`, the C-side symbol defaults to the Axle
-identifier verbatim — useful when you're calling into your own C
-code rather than libc.
-
-```axle
-@link_name("axle_app_compute_checksum")
-native fn computeChecksum(data : ptr<i8>, len : i64) : i32;
-```
-
-The annotation lives on every `native fn` in
-[`std::ffi::libm`](../stdlib/reference/ffi_libm.md) and
-[`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) — read
-them as worked examples of the pattern.
+The annotation works the same way on an **export** — see
+[Choosing the symbol name](./exporting.md#choosing-the-symbol-name).
 
 ## `ptr<T>` and `ptr`
 
@@ -85,14 +96,14 @@ Raw pointers come in two flavours :
 ```axle
 // Typed — you can dereference it.
 @link_name("strlen")
-native fn strlen(s : ptr<i8>) : i64;
+extern "C" fn strlen(s : ptr<i8>) : i64;
 
 // Opaque — only useful as a token to pass back to libc.
 @link_name("malloc")
-native fn libc_malloc(n : i64) : ptr;
+extern "C" fn libc_malloc(n : i64) : ptr;
 
 @link_name("free")
-native fn libc_free(p : ptr) : void;
+extern "C" fn libc_free(p : ptr) : void;
 ```
 
 The opaque form has no element type ; dereferencing it is
@@ -160,7 +171,7 @@ fn dot(a : f64[], b : f64[], n : i64) : f64 {
   rejected with **E0708**. Prefer `arr[i]` unless the guard is a proven
   bottleneck.
 
-## `native struct` / `native class` — a layout you did not choose
+## `extern "C" struct` / `extern "C" class` — a layout you did not choose
 
 Axle lays a type out by **descending field alignment**, not in the order
 you wrote it. `struct M { a : i8; w : i64; b : i8; }` costs 24 bytes as
@@ -170,10 +181,10 @@ is translated at one point, so `m.a` reads `a` wherever `a` went.
 
 It is not invisible to C, which computes offsets from the declaration.
 When a type mirrors a C `struct` — because you hand its address across
-the boundary, or receive one back — mark it `native` :
+the boundary, or receive one back — mark it `extern "C"` :
 
 ```axle
-native struct SDL_Rect {
+extern "C" struct SDL_Rect {
     pub x : i32;
     pub y : i32;
     pub w : i32;
@@ -181,18 +192,99 @@ native struct SDL_Rect {
 }
 ```
 
-A `native` type keeps **declaration order and C offsets**, and no field
-of it is ever folded into another object. What `native fn` is to a call,
-`native` on a type is to a layout: a statement that the shape belongs to
-the other side and is not the compiler's to improve.
+An `extern "C"` type keeps **declaration order and C offsets**, and no
+field of it is ever folded into another object. It is the same marker as
+the one on a function, in a different position, because it is the same
+statement: the shape belongs to the other side and is not the compiler's
+to improve.
+
+### Measuring it
+
+An `extern "C"` record has a layout the compiler is bound to keep, so it can
+be measured — which is what lets the declaration replace a table of
+hand-written constants :
+
+```axle
+wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
+let at = base + offsetof(MSG, message);
+```
+
+`@packed` on top of the marker refuses the padding as well, for a wire format
+or an on-disk header where the bytes are the contract :
+
+```axle
+@packed
+extern "C" struct BmpHeader {
+    magic : u16;
+    size  : u32;
+}
+// sizeof<BmpHeader>() == 6, not 8
+```
+
+Both measurements are refused (**E0752**) on a type whose layout is *not*
+promised. That is not caution for its own sake: an ordinary record is arranged
+for density by a heuristic that is free to improve, so its size is a decision
+rather than a contract — and a program that wrote that number into a file
+would break on a compiler upgrade with nothing to point at. `@packed` without
+the marker is **E0751** for the mirror-image reason: nothing outside the
+program is reading those bytes, so the padding was costing nobody anything.
 
 Two things worth knowing :
 
-- **Only mark what actually crosses.** A `native` type gives up the
+- **Only mark what actually crosses.** An `extern "C"` type gives up the
   packing, so a type C never sees pays padding for nothing.
-- **`native` says nothing about ownership or lifetime.** It is a layout
+- **The marker says nothing about ownership or lifetime.** It is a layout
   declaration, not a safety one — the rules under *Dangers at the
   boundary* apply exactly as before.
+
+## Going the other way — exporting
+
+The same marker with a **body** defines a symbol something outside this
+program can call. That direction has its own page:
+[Exporting to C](./exporting.md).
+
+## Callbacks
+
+A C function pointer is one machine word — the function's address — while
+an Axle function value is a `{ code, env }` pair, which is what lets a
+capturing lambda and a bare function share one call shape. `extern "C"
+(A, B) => R` in type position is the first of those:
+
+```axle
+extern "C" fn qsort(base : ptr, n : i64, size : i64,
+                    cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 { … }
+
+unsafe { qsort((&xs[0]) as ptr, 4, 4, cmpI32); }
+```
+
+A named `fn` degrades to the thin shape where one is expected, and so does
+a lambda that captures nothing. Three things make one word impossible, and
+each says so in its own way (**E0748**): the function captures, it can
+throw, or it is `async`.
+
+The reverse — a runtime address made callable — is a cast, and `unsafe`,
+because nothing about it can be checked :
+
+```axle
+unsafe {
+    let draw : extern "C" (u32, i32, i32) => void =
+        GetProcAddress(gl, name) as extern "C" (u32, i32, i32) => void;
+}
+```
+
+## Grouping a file of bindings
+
+```axle
+extern "C" from "user32" {
+    fn RegisterClassExW(wc : ptr) : i32;
+    fn CreateWindowExW(style : i32) : ptr;
+}
+```
+
+The same declarations the long form produces, plus the library name — which
+goes on the link line beside `axle.toml`'s `[link]`.
 
 ## Where a pointer comes from
 
@@ -289,12 +381,12 @@ members). The compiler emits a static method as a free function in
 the class's namespace.
 
 Static methods are the recommended home for FFI wrappers that
-want to live next to a domain class — declare the `native fn` at
+want to live next to a domain class — declare the `extern "C" fn` at
 module level and wrap it :
 
 ```axle
 @link_name("getpid")
-native fn libc_getpid() : i32;
+extern "C" fn libc_getpid() : i32;
 
 class Posix {
     static fn pid() : i32 {
@@ -310,7 +402,7 @@ let p : i32 = Posix::pid();
 
 Inside safe Axle the compiler tracks ownership, lifetimes, bounds and
 types, and refuses code that could corrupt memory. **All of that stops
-at the FFI edge.** A `native fn` is a hole the checker cannot see
+at the FFI edge.** A `extern "C" fn` is a hole the checker cannot see
 through — beyond it you are writing C's safety model by hand. The
 concrete hazards :
 
@@ -319,11 +411,11 @@ concrete hazards :
   freed (or moves, or the arena scope ends) while C still holds the
   pointer, the next C access is a use-after-free — with no diagnostic,
   because the two sides never shared the fact.
-- **The signature is unchecked.** The linker matches a `native fn` to a
+- **The signature is unchecked.** The linker matches a `extern "C" fn` to a
   C symbol by **name only** — it never compares types. If your
   declaration says `(i32, i64)` and the real function takes
   `(i64, i32)`, or you get the return width wrong, the call still links
-  and then reads garbage off the wrong registers. The `native fn`
+  and then reads garbage off the wrong registers. The `extern "C" fn`
   signature is a promise *you* must keep.
 - **A `string` is not a `char*`.** An Axle `string` carries a length and
   is not guaranteed NUL-terminated the way C expects; passing its raw
@@ -374,10 +466,12 @@ when you need the raw FFI shape (e.g. for benchmarking).
 
 ## See also
 
+- [Exporting to C](./exporting.md) — the other direction: `extern "C"` with a
+  body, `--emit=header`, and what a C-representable signature is.
 - [Annotations reference](../vectorisation/annotations.md) — every `@…`
   annotation and where it applies.
 - [Language tour](../language/tour.md) — the broader surface syntax.
 - [Conventions](../language/conventions.md) — when to bridge to C vs stay
   in Axle.
-- [Concept index](../language/concept-index.md) — `native fn`, `ptr<T>`,
+- [Concept index](../language/concept-index.md) — `extern "C" fn`, `ptr<T>`,
   `unsafe { ... }`, and `static fn` cross-linked.

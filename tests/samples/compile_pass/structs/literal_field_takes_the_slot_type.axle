@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A struct literal's field value is lowered against the field's declared
+// type, exactly as an annotated `let` is — and through the same function, so
+// the two cannot answer differently.
+//
+// Each field below is a shape with no type of its own until a target gives
+// it one, and each one is a value the reader wrote and expects to read back:
+//
+//   `600851475143`  needs the `i64` width, or it wraps
+//   `-85`           is a prefix operator over a literal, so the width has to
+//                   reach through the negation to the number under it
+//   `1.5`           is an `f64` literal in an `f32` slot
+//   `[1, 2, 3]`     is a headerless inline array unless the slot says `T[]`,
+//                   in which case it must carry the `[capacity|length]`
+//                   header the field's `free` and bounds check assume
+//
+// The failure this pins is silent: a field lowered without its slot's type
+// stores a value that reads back as `0`, with nothing said at compile time.
+
+struct Wide {
+    big : i64;
+    small : i8;
+    ratio : f32;
+    items : i32[];
+}
+
+fn main() : i32 {
+    let w = Wide { big: 600851475143, small: -85, ratio: 1.5, items: [1, 2, 3] };
+
+    if (w.big != 600851475143) { return 1; }
+    if (w.small != -85) { return 2; }
+    if (w.ratio < 1.4 || w.ratio > 1.6) { return 3; }
+    if (w.items.length != 3) { return 4; }
+    if (w.items[0] != 1 || w.items[2] != 3) { return 5; }
+
+    // The same values through an annotated `let`, which is the path the
+    // literal now shares. If the two ever diverge, one of these two blocks
+    // is wrong and this sample says which.
+    let big : i64 = 600851475143;
+    let small : i8 = -85;
+    let ratio : f32 = 1.5;
+    if (w.big != big || w.small != small || w.ratio != ratio) { return 6; }
+
+    return 0;
+}

@@ -31,7 +31,7 @@ pub(super) fn with_saved_fn_counters<R>(
     out
 }
 
-/// Build a `native` (extern-body) `HirFunction` carrying the FFI
+/// Build an `extern "C"` (extern-body) `HirFunction` carrying the FFI
 /// symbol name. Shared by free-function synthesis (`synthesize`,
 /// `synthesize_qualified`) and the synthetic-ctor synthesis in
 /// `register.rs` — only the `name`, params, return type and `throws`
@@ -58,7 +58,7 @@ pub(super) fn build_native_hir_function(
 }
 
 /// Resolve the LLVM symbol an `HirFunctionExport` lowers to. When
-/// the original `native fn` declaration carried a
+/// the original `extern "C" fn` declaration carried a
 /// `@link_name("...")` annotation, the stdlib build skipped its
 /// standard `__axle_stdlib_*` mangling (see `rewrite_stdlib_names`
 /// in `axle_stdlib/build.rs`) and emitted the user-supplied symbol

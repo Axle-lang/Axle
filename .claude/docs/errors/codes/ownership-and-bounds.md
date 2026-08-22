@@ -62,7 +62,7 @@ The E0520-E0522 range stays reserved for dedicated transition diagnostics if tho
 
 | Code | Trigger |
 |---|---|
-| E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
+| E0517 | `for … of <expr>` iterable is neither a `Range<T>` nor an array. An array (`T[N]` / `T[]`) is desugared to the counted loop by `hir_builder::stmt::loops::for_of_array` and never reaches this check; a collection, a string, or a buffer held through a plain pointer does, because the iterator-protocol lowering for arbitrary iterables is not implemented |
 | E0518 | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`); the induction steps by 1 in an integer register, so a non-integer range element has no valid lowering |
 
 ## Aliasing (E0526, reserved)

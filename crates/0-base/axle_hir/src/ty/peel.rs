@@ -498,7 +498,7 @@ mod tests {
             HirType::Unit,
             HirType::String,
             HirType::Error,
-            HirType::Tuple(vec![HirType::I64]),
+            HirType::Tuple(vec![HirType::I64].into()),
             HirType::TypeParam(0),
             HirType::Ptr(None),
         ]

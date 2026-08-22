@@ -9,7 +9,7 @@
 //! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
-use super::convert_statement;
+use super::convert_statement_seq;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -68,7 +68,7 @@ fn lower_stmts_with_dead_code_check(
         if terminated {
             ctx.err(SemanticError::unreachable_code(ast_stmt.span));
         }
-        out.push(convert_statement(ctx, ast_stmt));
+        out.extend(convert_statement_seq(ctx, ast_stmt));
         if is_ast_terminator(ast_stmt) {
             terminated = true;
         }

@@ -1,10 +1,10 @@
-//! `native struct` / `native class` — a layout the compiler is told not to
-//! touch, checked on real front-end output.
+//! `extern "C" struct` / `extern "C" class` — a layout the compiler is told
+//! not to touch, checked on real front-end output.
 //!
-//! Every fixture below is a *pair*: the declaration with the keyword and the
+//! Every fixture below is a *pair*: the declaration with the marker and the
 //! identical one without. That is the only shape that can prove anything here,
 //! because the assertion is a difference — "this type was not permuted" says
-//! nothing unless the same type without the keyword was.
+//! nothing unless the same type without the marker was.
 
 use super::analyze_code;
 use axle_hir::{HirProgram, TypeId};
@@ -46,21 +46,21 @@ fn use_it() : i64 {{
 /// The pair the whole feature is: the same three fields, permuted without the
 /// keyword and left alone with it.
 #[test]
-fn test_native_struct_is_not_permuted() {
+fn test_extern_struct_is_not_permuted() {
     assert!(
         permuted(&mixed_struct(""), "Mixed"),
         "a plain struct in narrow/wide/narrow order is exactly what packing exists for"
     );
     assert!(
-        !permuted(&mixed_struct("native "), "Mixed"),
-        "`native` means the C layout, so there is nothing for the packing to decide"
+        !permuted(&mixed_struct("extern \"C\" "), "Mixed"),
+        "`extern \"C\"` means the C layout, so there is nothing for the packing to decide"
     );
 }
 
 /// The same statement for a class, which carries the extra machinery (an RTTI
 /// header, a constructor) that the struct path does not exercise.
 #[test]
-fn test_native_class_is_not_permuted() {
+fn test_extern_class_is_not_permuted() {
     const BODY: &str = r#"
 {KW}class Mixed {{
     a : i8;
@@ -77,19 +77,31 @@ fn use_it() : i64 {{
         .replace("{KW}", "")
         .replace("{{", "{")
         .replace("}}", "}");
-    let native = BODY
-        .replace("{KW}", "native ")
+    let external = BODY
+        .replace("{KW}", "extern \"C\" ")
         .replace("{{", "{")
         .replace("}}", "}");
     assert!(permuted(&plain, "Mixed"), "a plain class is packed");
-    assert!(!permuted(&native, "Mixed"), "a `native` class is not");
+    assert!(
+        !permuted(&external, "Mixed"),
+        "an `extern \"C\"` class is not"
+    );
 }
 
-/// A `native` parent holds no folded child. The child would be fine on its own
-/// terms — it is the *parent's* offsets that the other side is walking, and
-/// folding a sub-object into it moves every field after it.
+/// An `extern "C"` parent cannot hold a class field at all, so the question
+/// "does it fold the child in" no longer has a program that asks it.
+///
+/// The parent's offsets are what the other side walks, and a class field is a
+/// pointer into a refcounted allocation — an address C can read and a value it
+/// cannot. E0749 refuses it before layout runs. The assertion is the refusal
+/// rather than the folding, because a test that built the program and then
+/// checked `is_inlined` would be checking a pass over a program the compiler
+/// never produces.
+///
+/// The plain half is the control: the identical declaration without the marker
+/// compiles, and folds.
 #[test]
-fn test_native_parent_folds_no_child() {
+fn test_extern_parent_refuses_a_class_field() {
     const PAIR: &str = r#"
 class Wrap {{ value : i64; constructor(v : i64) {{ self.value = v; }} }}
 {KW}class Holder {{
@@ -106,22 +118,30 @@ fn use_it(v : i64) : i64 {{
             .replace("{{", "{")
             .replace("}}", "}")
     };
-    let inlined = |source: &str| {
-        let program = analyze_code(source).expect("the fixture compiles");
-        let id = type_id(&program, "Holder");
-        crate::hir_analyses::field_inline::is_inlined(&program, id, 0)
-    };
-    assert!(inlined(&src("")), "the plain parent folds its child in");
-    assert!(!inlined(&src("native ")), "the `native` parent does not");
+
+    let plain = analyze_code(&src("")).expect("the unmarked fixture compiles");
+    let id = type_id(&plain, "Holder");
+    assert!(
+        crate::hir_analyses::field_inline::is_inlined(&plain, id, 0),
+        "the plain parent folds its child in"
+    );
+
+    let errors = analyze_code(&src("extern \"C\" ")).expect_err("the marked one does not compile");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code == crate::error::ErrorCode::E0749),
+        "an `extern \"C\"` record with a class field earns E0749, got {errors:?}"
+    );
 }
 
-/// And a `native` child is not folded into an ordinary parent either: the
+/// And an `extern "C"` child is not folded into an ordinary parent either: the
 /// sub-object would then sit at whatever offset the parent's packing gives it,
 /// which is not an offset the other side computed.
 #[test]
-fn test_native_child_is_not_folded_into_a_plain_parent() {
+fn test_extern_child_is_not_folded_into_a_plain_parent() {
     const SRC: &str = r#"
-native class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+extern "C" class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
     a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }

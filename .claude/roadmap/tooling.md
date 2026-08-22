@@ -336,3 +336,46 @@ axle-website route consuming the latest bench output :
   dashboard so a regression has a single landing page.
 
 ---
+
+### 23.1. Volumes de runner résiduels — le disque du VPS se remplit 🟠
+
+Trois fuites étaient **dans le dépôt** et sont fermées (voir le commit qui
+porte ce paragraphe) : `test:coverage` cachait `target/` sous une clé statique
+en `pull-push`, `fuzz:*` cachait `crates/axle_fuzz/target/` par cible **et** un
+corpus qui ne fait que croître, et quatre clés distinctes stockaient le même
+registre cargo. Ce qui reste est **côté runner**, hors de portée du dépôt.
+
+Le reste s'accumule à trois endroits, et aucun ne se vide tout seul :
+
+1. **Les couches des anciennes `$CI_REGISTRY_IMAGE/ci:latest`.** Le suspect
+   principal. L'image CI est lourde (LLVM 21 + Rust + nightly + cargo-fuzz +
+   llvm-tools) et republier `ci:latest` laisse la précédente sur le runner en
+   couches non taguées, que rien ne retire. Aucun job du dépôt ne construit
+   d'image — elles sont seulement tirées, et jamais élaguées.
+   Parade : `docker image prune -af --filter "until=168h"` en cron.
+2. **Volumes de cache dont le projet ou le slot n'existe plus.** Le
+   `config.toml` du runner déclare bien `volumes = ["/cache"]` avec
+   `disable_cache = false`, donc les volumes sont **nommés et bornés en
+   nombre** (`runner-<token>-project-<id>-concurrent-<slot>-cache-<hash>`,
+   soit projets × slots) — ce ne sont pas des volumes anonymes par job. Ce qui
+   grossit est leur *contenu*, un zip par clé de cache, ce que les correctifs
+   `target/` ci-dessus bornent. Restent ceux devenus orphelins :
+   `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+   gitlab/gitlab-runner-helper:x86_64-latest clear-docker-cache`.
+3. **`/var/run/docker.sock` monté dans chaque job.** Aucun pipeline d'ici ne
+   s'en sert. Il donne à n'importe quel job un accès root à l'hôte via le
+   daemon, et les couches que produirait un *autre* projet du runner tombent
+   sur le même disque. À retirer du `config.toml` si rien n'en dépend.
+4. **Le répertoire de build** (`/builds/<groupe>/<projet>`), réutilisé entre
+   jobs. `GIT_CLEAN_FLAGS` vaut `-ffdx` par défaut, ce qui efface `target/` à
+   chaque job ; si quelqu'un l'a mis à `-ffd` ou `none` sur ce runner, `target/`
+   y grossit exactement comme il grossissait localement (209 Go mesurés sur
+   la machine de dev, dont 66 Go de `incremental` sur 317 592 fichiers).
+
+À faire, dans l'ordre de rendement : relever lequel occupe le disque —
+`docker system df -v` puis
+`du -sh /var/lib/docker/overlay2 /var/lib/docker/volumes /builds` (overlay2 =
+les images, volumes = les caches, /builds = les répertoires de travail) — puis
+appliquer le cron. Rien de tout ça n'est versionné ici — d'où cette entrée plutôt qu'un
+correctif.
+

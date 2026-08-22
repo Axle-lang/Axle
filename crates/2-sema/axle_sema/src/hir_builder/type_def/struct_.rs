@@ -34,16 +34,21 @@ pub(in crate::hir_builder) fn struct_def(
             ty: hir_field.ty.clone(),
             visibility: ast_field.visibility,
             is_readonly: ast_field.is_readonly,
+            default: ast_field.default.as_deref().cloned(),
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);
-    // `native struct` — the C layout is the contract, so record the type as
-    // one no layout pass may touch. Recorded here, at the single point the
-    // declaration is read, rather than re-derived later from a shape that no
-    // longer carries the keyword.
-    if decl.is_native {
-        ctx.program.frozen_layout_types.insert(id);
-    }
+    // The layout the declaration promises, if it promises one — read here, at
+    // the single point the declaration is seen, rather than re-derived later
+    // from a shape that no longer carries the marker.
+    super::layout_decl::record_declared_layout(
+        ctx,
+        id,
+        &decl.name,
+        decl.extern_abi,
+        &decl.annotations,
+        span,
+    );
     // On a miss we emit the diagnostic but skip the entry — no
     // `TypeId::new(0)` sentinel leaks into the `implements` list
     // where it would silently reference whichever type owns slot 0.

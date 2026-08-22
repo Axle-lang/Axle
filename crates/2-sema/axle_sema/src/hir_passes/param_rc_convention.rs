@@ -38,7 +38,7 @@
 //!
 //! A wrong `Borrows` is a use-after-free — the skipped decrement frees a
 //! block another owner still references — so both proofs must hold and the
-//! stamp is applied on evidence, never on its absence. `native` / `async` /
+//! stamp is applied on evidence, never on its absence. `extern "C"` / `async` /
 //! carried-stdlib bodies are skipped (unanalysable here / already carry their
 //! refcount statements): their parameters keep the `Consumes` default.
 //!

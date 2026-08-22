@@ -129,7 +129,7 @@ the HIR and consumed by codegen and later passes :
   dispatch reads it in O(1) instead of recomputing per catch.
 - **`thread_locality`** — per-class proof that a `Shared<T>` handle never
   crosses a `spawn` boundary (seeded from every `spawn` site's resolved
-  target(s) plus every `native fn` signature — the FFI thread channel —
+  target(s) plus every `extern "C" fn` signature — the FFI thread channel —
   then closed over the class-field graph). Stamps
   `RefcountAtomicity::Plain` on the class's `RefcountInc` / `RefcountDec`
   nodes so codegen drops the `atomicrmw` + last-drop fence for a plain

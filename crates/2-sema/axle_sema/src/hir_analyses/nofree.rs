@@ -46,11 +46,9 @@
 //! (caller) call graph by [`axle_sema_kernel::dataflow::propagate`]. A
 //! user function absent from the resulting may-free set is `nofree`.
 
-use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -69,7 +67,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .map(|f| f.id)
         .collect();
 
-    let ctor_lookup = build_ctor_lookup(program);
+    let ctor_lookup = program.ctor_fid_by_class();
 
     // Seed set (functions that free something themselves) and the inverse
     // call edges the taint flows along (`callers[g]` = the functions that
@@ -109,29 +107,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for id in nofree_ids {
         program.purity.entry(id).or_default().no_free = true;
     }
-}
-
-/// Class `TypeId` → its ctor `FunctionId`, so a `new Foo` allocation edge
-/// resolves in O(1). Mirrors `may_throw::compute` / `call_graph`.
-fn build_ctor_lookup(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
-    let fn_by_name: HashMap<&str, FunctionId> = program
-        .functions
-        .iter()
-        .map(|f| (f.name.as_str(), f.id))
-        .collect();
-    program
-        .types
-        .iter()
-        .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => fn_by_name
-                .get(ctor_of(name).as_str())
-                .map(|ctor_fid| (*class_id, *ctor_fid)),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        })
-        .collect()
 }
 
 /// One body walk collecting the local-free seed predicate and the concrete
@@ -285,6 +260,7 @@ impl<'a> HirVisit for FreeScanner<'a> {
             // kind would stamp a caller `nofree` and let LLVM hoist a load
             // across the free: a UAF `module.verify` cannot catch).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

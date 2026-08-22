@@ -4,6 +4,22 @@
 //! the discriminant enum thin — `HirExprKind::ArithBinary(payload)`
 //! boxes only the payload pointer.
 
+/// `sizeof<T>()` / `offsetof(T, field)` — one payload for both, because
+/// they are one question asked with and without a field.
+///
+/// `field` is a **declaration** index, the same one `HirFieldExpr.index`
+/// carries. Codegen translates it to the physical slot through
+/// `phys_field_index` like every other field access, so a measurement and
+/// a read of the same field can never disagree about where it went.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct HirLayoutQuery {
+    /// The type being measured.
+    pub ty: crate::ty::HirType,
+    /// `None` asks for the type's size; `Some(i)` asks for the byte
+    /// offset of the field declared at index `i`.
+    pub field: Option<u32>,
+}
+
 use super::call_target::HirLValue;
 use super::HirExpr;
 use super::{call_target, signedness};

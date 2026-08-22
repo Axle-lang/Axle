@@ -91,7 +91,7 @@ fn lookup(spelling: &str) -> Option<&'static str> {
 /// consequence whenever there is one (that's the non-obvious part).
 const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — Declarations —
-    ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for a `native` signature."),
+    ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for an `extern \"C\"` signature."),
     ("let", "Declares a mutable local binding: `let x : T = value;`. The type annotation is required."),
     ("const", "Declares an immutable, compile-time-constant binding. The value is inlined at every use site, not stored."),
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),

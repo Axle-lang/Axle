@@ -22,6 +22,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, object);
             walk_expression(visitor, index);
         }
+        // The label is not a child; only the value it labels is walked, so a
+        // named argument is visited exactly as the same argument written
+        // positionally.
+        ExpressionKind::NamedArg { value, .. } => walk_expression(visitor, value),
         ExpressionKind::FunctionCall { callee, args, .. } => {
             walk_expression(visitor, callee);
             for arg in args {
@@ -39,6 +43,12 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_type(visitor, target_type);
             walk_expression(visitor, count);
         }
+        // Both measurements name a type and hold no sub-expression. The
+        // field of an `offsetof` is a name resolved against that type, not
+        // a binding, so there is nothing under it for a walk to reach.
+        ExpressionKind::SizeOf(target_type) | ExpressionKind::OffsetOf { target_type, .. } => {
+            walk_type(visitor, target_type);
+        }
         ExpressionKind::New { args, .. } => {
             for arg in args {
                 walk_expression(visitor, arg);
@@ -47,9 +57,14 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Spawn(expr) => {
             walk_expression(visitor, expr);
         }
-        ExpressionKind::StructInit { fields, .. } => {
+        ExpressionKind::StructInit { fields, spread, .. } => {
             for field in fields {
                 walk_expression(visitor, &field.value);
+            }
+            // Walked last, matching the order the desugar evaluates in: the
+            // written fields, then the base the rest are read from.
+            if let Some(base) = spread {
+                walk_expression(visitor, base);
             }
         }
         ExpressionKind::ArrayInit(exprs) => {
@@ -197,7 +212,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         AxleType::Nullable(inner) => {
             walk_type(visitor, inner);
         }
-        AxleType::Tuple(types) => {
+        AxleType::Tuple(types, _) => {
             for ty in types {
                 walk_type(visitor, ty);
             }
@@ -224,6 +239,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
             return_type,
             is_async: _,
             is_variadic: _,
+            abi: _,
         } => {
             for param in params {
                 walk_type(visitor, param);
@@ -605,6 +621,7 @@ mod tests {
             ExpressionKind::StructInit {
                 name: "Point".to_string(),
                 name_span: Span::new(0, 1),
+                spread: None,
                 fields: vec![
                     crate::expression::FieldInit {
                         name: "x".to_string(),
@@ -1166,7 +1183,7 @@ mod tests {
         let mut v = TaggingVisitor::default();
         walk_type(
             &mut v,
-            &AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean]),
+            &AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean], vec![None, None]),
         );
         assert_eq!(
             v.events,
@@ -1239,6 +1256,7 @@ mod tests {
                 return_type: Box::new(AxleType::String),
                 is_async: false,
                 is_variadic: false,
+                abi: None,
             },
         );
         assert_eq!(

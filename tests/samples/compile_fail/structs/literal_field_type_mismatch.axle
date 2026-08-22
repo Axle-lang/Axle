@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// A struct literal's field value must fit the field. A `string` into an
+// `i32` slot is not a narrowing or a coercion, it is a different kind of
+// thing — and an unchecked literal stores the string's pointer and reads it
+// back as an integer, which is a miscompile with no diagnostic.
+struct Point {
+    x : i32;
+    y : i32;
+}
+
+fn main() : i32 {
+    let p = Point { x: "hello", y: 2 };
+    return p.y;
+}

@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0744
+// `Q { a: 1, a: 2 }` names the same field twice. Both writes reach the same
+// slot, so one value is discarded and which one survives is decided by
+// emission order rather than by anything the source says.
+//
+// The check is per-slot rather than a count of written fields, and this
+// sample is why: a repeated name would otherwise make the literal look
+// complete while `b` is still missing. So this source raises BOTH E0744 for
+// the repeat and E0743 for the omission — two independent mistakes, two
+// messages.
+
+struct Q {
+    a : i32;
+    b : i32;
+}
+
+fn main() : i32 {
+    let q = Q { a: 1, a: 2 };
+    return q.a;
+}

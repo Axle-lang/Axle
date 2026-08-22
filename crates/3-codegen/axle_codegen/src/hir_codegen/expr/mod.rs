@@ -13,6 +13,7 @@ pub mod control;
 pub mod diamond;
 pub mod dispatcher;
 pub mod fn_value;
+pub mod layout_query;
 pub mod leaves;
 pub mod logic;
 mod match_enum;

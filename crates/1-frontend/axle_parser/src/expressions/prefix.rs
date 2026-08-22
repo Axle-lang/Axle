@@ -5,7 +5,7 @@
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, FieldInit, Span, UnaryOp};
+use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
 use axle_lexer::Token;
 
 impl Parser {
@@ -115,6 +115,9 @@ impl Parser {
             }
             // Malloc
             Token::Malloc => self.parse_malloc(),
+            // Layout measurements
+            Token::SizeOf => self.parse_sizeof(),
+            Token::OffsetOf => self.parse_offsetof(),
             // New
             Token::New => self.parse_new(),
             // Match expression
@@ -209,74 +212,6 @@ impl Parser {
 
         // Just an identifier
         Ok(self.make_expr(ExpressionKind::Identifier(name), start))
-    }
-
-    /// Lookahead to distinguish a struct initialiser (`User { x: 1 }`)
-    /// from an identifier that merely precedes a brace block — most
-    /// importantly a `match` scrutinee (`match rl { 1 => … }`), where
-    /// `rl` must stay a bare identifier and the `{` opens the arm list.
-    ///
-    /// The scan is bounded to the candidate `{…}` opened at the cursor:
-    /// a `field:` colon at brace depth 1 before that brace closes marks
-    /// a struct initialiser; a depth-1 `;` (a block statement) or the
-    /// matching `}` closing with no such colon marks a plain block. The
-    /// scan must NOT run past the matching brace — tokens after it
-    /// belong to following statements (e.g. a later `let x : T`), and
-    /// counting their colons would misread a block as a struct init.
-    pub(super) fn is_struct_init_lookahead(&self) -> bool {
-        let mut depth = 0;
-        let mut i = self.pos();
-        while i < self.token_count() {
-            match self.token_at(i) {
-                Token::LBrace => depth += 1,
-                Token::RBrace => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return false;
-                    }
-                }
-                Token::Colon if depth == 1 => return true,
-                Token::Semicolon if depth == 1 => return false,
-                _ => {}
-            }
-            i += 1;
-        }
-        false
-    }
-
-    /// Parse struct initialization
-    pub(super) fn parse_struct_init(
-        &mut self,
-        name: String,
-        start: Span,
-    ) -> Result<Expression, ParseError> {
-        self.expect(Token::LBrace)?;
-        let mut fields = vec![];
-
-        while !self.check(&Token::RBrace) {
-            let field_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let value = self.parse_expression()?;
-            let span = self.current_span();
-            fields.push(FieldInit {
-                name: field_name,
-                value,
-                span,
-            });
-            if !self.match_token(&Token::Comma) {
-                break;
-            }
-        }
-
-        self.expect(Token::RBrace)?;
-        Ok(self.make_expr(
-            ExpressionKind::StructInit {
-                name,
-                name_span: start,
-                fields,
-            },
-            start,
-        ))
     }
 
     /// Parse array literal: `[a, b, c]` (list of elements). An element may

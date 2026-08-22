@@ -1,5 +1,5 @@
 //! The `escaping` seed sources — every `Spawn` site and every
-//! `native`-bodied function's signature — plus the class-field-graph
+//! body-less `extern "C"` function's signature — plus the class-field-graph
 //! closure that propagates a seed through owned/shared fields. See
 //! [`super`] for the algorithm overview.
 
@@ -68,7 +68,7 @@ fn seed_from_function(
     }
 }
 
-/// Every `native`-bodied function is a thread channel this analysis cannot
+/// Every body-less `extern "C"` function is a thread channel this analysis cannot
 /// see through (the runtime side may hand the value to an OS thread the
 /// HIR has no view of) — conservatively escape its whole signature.
 pub(super) fn seed_native_functions(

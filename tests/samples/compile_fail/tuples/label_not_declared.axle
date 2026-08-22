@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0016
+// A name is a reading aid over a position the *type* declared. `.depth`
+// names no position of `(w: i32, h: i32)`, so there is no index for it to
+// stand for — and unlike a class, a tuple cannot gain one later.
+fn clientSize() : (w: i32, h: i32) {
+    return (1280, 720);
+}
+
+fn main() : i32 {
+    let size = clientSize();
+    return size.depth;
+}

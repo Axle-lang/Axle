@@ -15,7 +15,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::leaves::literals;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirExpr, HirType, TypeId};
+use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
 
 /// Validate `new Class(args)` against the class's constructor signature.
 ///
@@ -110,6 +110,22 @@ fn ctor_user_param_types_on(
     class_name: &str,
     class_id: TypeId,
 ) -> Option<Vec<HirType>> {
+    let fid = ctor_function_id(ctx, class_name, class_id)?;
+    let func = ctx.program.functions.get(fid.0 as usize)?;
+    Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
+}
+
+/// The class's own constructor, as a `FunctionId`.
+///
+/// One resolution for every question asked about a ctor's signature — its
+/// parameter types here, its parameter *names* at the allocation site where an
+/// argument label is checked. Two lookups would be two chances to disagree
+/// about which constructor a `new Foo(…)` runs.
+pub(super) fn ctor_function_id(
+    ctx: &LowerCtx,
+    class_name: &str,
+    class_id: TypeId,
+) -> Option<FunctionId> {
     // Two ctor-registry conventions live side-by-side:
     //   - User-declared ctors land under `CTOR_NAME` (`"__ctor"`)
     //     via `lower_class_members`.
@@ -124,14 +140,16 @@ fn ctor_user_param_types_on(
         .or_else(|| table.and_then(|m| m.get(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY)))
         .and_then(|entries| entries.first());
     if let Some(entry) = entry {
-        if let Some(func) = ctx.program.functions.get(entry.function.0 as usize) {
-            return Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect());
+        if ctx
+            .program
+            .functions
+            .get(entry.function.0 as usize)
+            .is_some()
+        {
+            return Some(entry.function);
         }
     }
-    let ctor_name = naming::ctor_of(class_name);
-    let fid = ctx.naming.ids.lookup_function(&ctor_name)?;
-    let func = ctx.program.functions.get(fid.0 as usize)?;
-    Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
+    ctx.naming.ids.lookup_function(&naming::ctor_of(class_name))
 }
 
 /// Compare expected vs found arity at a call site. Emits E0006 and

@@ -257,7 +257,7 @@ fn method_aware_raw(source_map: &SourceMap, f: &HirFunction) -> Span {
 /// Find the `fn <name>` head in the bounded source window immediately
 /// preceding a method's body, returning the name identifier's span. `None`
 /// when the file text / tokens aren't available or the head isn't in the
-/// window (a no-body `abstract`/`native` method, a signature longer than
+/// window (a no-body `abstract`/`extern "C"` method, a signature longer than
 /// the window) — the caller then falls back to the raw span.
 fn method_name_span_before_body(source_map: &SourceMap, body: Span, short: &str) -> Option<Span> {
     const WINDOW: usize = 512;

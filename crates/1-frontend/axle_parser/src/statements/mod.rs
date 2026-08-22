@@ -84,6 +84,13 @@ impl Parser {
                     start.merge(self.previous_span()),
                 ))
             }
+            _ if self.at_destructuring_binding() => {
+                let decl = self.parse_destructuring_decl()?;
+                Ok(self.make_stmt(
+                    StatementKind::Destructure(decl),
+                    start.merge(self.previous_span()),
+                ))
+            }
             _ if self.is_variable_decl_start() => {
                 let decl = self.parse_variable_decl()?;
                 Ok(self.make_stmt(

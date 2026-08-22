@@ -1,0 +1,10 @@
+// EXPECT_ERROR: PARSE
+// An ABI no calling convention answers to is refused where its spelling
+// is visible. Accepting it and falling back to the platform default would
+// compile a 32-bit Win32 callback with the wrong convention — the stack
+// is cleaned by nobody, and the failure surfaces far from this line.
+extern "stdcall" fn WndProc(hwnd : ptr, msg : i32) : i64;
+
+fn main() : i32 {
+    return 0;
+}

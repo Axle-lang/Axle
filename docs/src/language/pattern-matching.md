@@ -384,7 +384,7 @@ fails to compile — the compiler becomes your checklist.
 - [Enums](./enums.md) — the value type `match` most often destructures.
 - [Language tour → Control flow](./tour.md#control-flow) — `match` in the
   context of the other control constructs.
-- [Generics and traits → `match type T`](./generics-and-traits.md#match-type-t----compile-time-type-switch)
+- [Generics and traits → `match type T`](./generics-and-traits.md#match-type-t--compile-time-type-switch)
   — the compile-time counterpart that switches on a *type*, not a value.
 - [Reading compiler errors](../errors/errors.md) — the E0001
   non-exhaustive diagnostic.

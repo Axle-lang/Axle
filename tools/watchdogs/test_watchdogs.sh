@@ -141,6 +141,22 @@ expect_gate pass check_hir_read_is_confined.sh \
 expect_gate fail check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/bad"     "a new pass invoked from the driver is rejected"
 expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/good"     "listed exceptions, table drivers and rows inside a table file are accepted"
 
+# check_facade_delegates — its awk patterns name the spelling of the C
+# boundary, so the gate goes blind the day that spelling moves: it matched
+# `native fn` after every `.axle` had become `extern "C" fn`, and reported OK
+# over a tree it was no longer reading. These two fixtures are what tells
+# "found nothing" from "looks for nothing"; the good one also plants a
+# stateful class, whose crossing is its own and not a façade duplicate.
+expect_gate fail check_facade_delegates.sh     "${FIXTURES}/facade_delegates/bad"     'a facade re-declaring its module free fn crossing is rejected'
+expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/good"     'a delegating facade, and a stateful class own crossing, are accepted'
+
+# check_no_native_keyword — the retired spelling of the C boundary. The good
+# fixture also plants the word in prose (the Rust shims still live in
+# `native/`), because a gate that greps the bare word would reject every
+# module comment that names that directory.
+expect_gate fail check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/bad"     'a retired native fn / native struct declaration is rejected'
+expect_gate pass check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/good"     'extern "C" declarations, and the word native in prose, are accepted'
+
 # check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
 # `$1` is the repo root, as it is for every gate here, and the scan path is
 # appended. A version taking `$1` as the scan directory behaves identically

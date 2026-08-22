@@ -15,6 +15,7 @@ mod alias;
 mod class;
 mod enum_;
 pub(in crate::hir_builder) mod layout;
+mod layout_decl;
 mod struct_;
 mod trait_def;
 mod trait_default;
@@ -139,6 +140,7 @@ mod tests {
             mutability: Mutability::Mutable,
             is_volatile: false,
             is_readonly: false,
+            default: None,
             span: sp(),
         }
     }
@@ -152,7 +154,8 @@ mod tests {
             methods: vec![],
             generic_params: vec![],
             implements: vec![],
-            is_native: false,
+            extern_abi: None,
+            annotations: vec![],
         };
         let id = TypeId::new(3);
         let def = struct_def(&mut ctx, id, &decl, sp());
@@ -224,7 +227,8 @@ mod tests {
             methods: vec![],
             generic_params: vec![],
             implements: vec![],
-            is_native: false,
+            extern_abi: None,
+            annotations: vec![],
         };
         let _ = struct_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();

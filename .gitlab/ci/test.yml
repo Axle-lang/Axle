@@ -31,7 +31,11 @@
 # uses the anchor un-overridden still reuses one volume, not one per
 # dependency change.
 .workspace-cache-key: &workspace-cache-key
-  key: workspace
+  # The same key `build.yml` uses. The paths are the cargo registry and
+  # nothing else, so a second key was a second copy of identical content on
+  # the runner — and one that only ever arrived warm from its own side of the
+  # pipeline. Shared, whichever Rust job runs first warms it for all of them.
+  key: cargo-workspace
   # Dependency sources only — `target/` is not cached (it grows unbounded under
   # a static key; the content-addressed sccache is the bounded compile cache).
   paths:
@@ -164,10 +168,10 @@ test:clippy:
   cache:
     - <<: *workspace-cache-key
       policy: pull-push
-      # Stable key — one reused volume, not one per Cargo.lock (see the
-      # `.sccache-cache-key` note). cargo reconciles a restored `target/`
-      # against the current Cargo.lock and rebuilds only what changed.
-      key: clippy
+      # The anchor's own `workspace` key, not a job-local one: this cache
+      # holds the cargo registry and nothing else, so a per-job key was a
+      # second copy of identical content on the runner. Sharing it also means
+      # whichever Rust job runs first warms it for the rest.
     - *sccache-cache-key
   variables:
     LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
@@ -192,8 +196,7 @@ test:unit:
   cache:
     - <<: *workspace-cache-key
       policy: pull-push
-      # Stable key — see the clippy job / the `.sccache-cache-key` note.
-      key: unit
+      # Shares the anchor's `workspace` key — see the clippy job.
     - *sccache-cache-key
   variables:
     LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
@@ -255,8 +258,19 @@ test:coverage:
       allow_failure: true
   cache:
     # Stable key — one reused volume, not one per Cargo.lock (see the
-    # `.sccache-cache-key` note). The instrumented `target/` is a distinct
-    # cache from unit/clippy either way.
+    # `.sccache-cache-key` note).
+    #
+    # `target/` IS cached here — this job runs with sccache disabled (see the
+    # docstring), so the cache is the only thing standing between it and a cold
+    # instrumented build every night.
+    #
+    # What `.cargo-cache` warns about in `.gitlab-ci.yml` is real all the same:
+    # cargo never garbage-collects `target/`, so a static key plus `pull-push`
+    # restores one archive, appends to it and pushes it back every pipeline
+    # with no eviction. The answer is a bound, not a deletion — `after_script`
+    # runs `cargo sweep --maxsize` before the push, which evicts the
+    # least-recently-used artifacts until the tree fits. Warm cache, capped
+    # archive.
     key: coverage-v1
     paths:
       - .cargo/registry/index
@@ -295,6 +309,13 @@ test:coverage:
         --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
     - cargo llvm-cov report --summary-only
         --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
+  after_script:
+    # Cap `target/` before GitLab archives it. Runs in `after_script` so it
+    # also fires when the job fails — an aborted run leaves artifacts behind
+    # like any other, and the cache is pushed either way.
+    - command -v cargo-sweep || cargo install --locked cargo-sweep@^0.8
+    - cargo sweep --maxsize 4GiB || true
+    - du -sh target/ || true
   # Matches the trailing `TOTAL` line `cargo llvm-cov` emits in
   # `--summary-only` mode. Capture group 1 is the line-coverage
   # percentage — the figure GitLab badges on the project header.

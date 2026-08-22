@@ -60,6 +60,9 @@ pub enum EmitKind {
     Hir,
     /// AST debug dump (provisional `{:#?}` — same shape as `Hir`).
     Ast,
+    /// A C header (`.h`) declaring this program's `extern "C"` exports,
+    /// and the `extern "C"` records their signatures name.
+    Header,
 }
 
 /// Compile directly to a binary without IR string round-trip.
@@ -89,7 +92,13 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
+    let (program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
+    // A source that says where its symbols come from (`extern "C" from
+    // "user32" { … }`) has answered the link line's question, and this is
+    // where that answer is spent. Appended to whatever the manifest and
+    // `--link-lib` already asked for; `link_flags` de-duplicates.
+    let mut opts = opts;
+    opts.link_libs.extend(program.link_libs.iter().cloned());
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
@@ -116,7 +125,12 @@ pub fn compile_emit_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
+    // An object file is a library: it is linked into someone else's program,
+    // and that program brings the entry point. Requiring one here would
+    // refuse the artefact for lacking the very thing its consumer supplies.
+    let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
+    let (_program, hir) =
+        super::run_analysis_pipeline_with_entry(source, path, opts.opt_level, &prof, needs_entry)?;
     let sources = errors::SourceIndex::single(path, source);
     let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
     render(&prof);
@@ -185,6 +199,18 @@ pub(super) fn emit_hir(
                 make_compiler(path, opts).compile_hir_to_asm(hir, &output_path)
             });
             consume_codegen(result, sources, |()| Ok(()))
+        }
+        // No codegen: the header is what the program already declared,
+        // spelled in C. Nothing here consults the target.
+        EmitKind::Header => {
+            let stem = std::path::Path::new(output)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("axle");
+            let text = super::header::render(hir, stem);
+            std::fs::write(output, text).map_err(|e| {
+                eprintln!("error: could not write {output}: {e}");
+            })
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);

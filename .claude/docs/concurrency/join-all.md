@@ -204,7 +204,7 @@ followed by an expression.
 ### 4.2 `Async::all` is a compiler intrinsic, not a native
 
 `Async::all` carries **no declared signature** in `concurrent.axle` (unlike
-`Async::sleep`, a genuine `native fn`). It is recognised directly in
+`Async::sleep`, a genuine `extern "C" fn`). It is recognised directly in
 `hir_builder::expr::dispatch::calls::static_call::static_identifier_call`
 (the same "`name == "Shared"` / `"Weak"`" special-case style `Shared::wrap`
 uses), which calls

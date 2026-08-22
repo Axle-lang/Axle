@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A C function that calls back into Axle — the thing a fat `{ code, env }`
+// function value cannot be used for.
+//
+// `qsort` is the test rather than a shim of our own because it is real: it
+// is in every libc, it takes the callback as its fourth argument, and it
+// invokes it with exactly two pointers and no environment. If the value
+// Axle handed it were the two-word pair, or a code pointer expecting a
+// trailing environment slot, this would not sort — it would read garbage
+// through `pa` / `pb` and the comparisons below would fail on a specific
+// element rather than crash cleanly.
+//
+// `cmpI32` is an ordinary `fn`. It degrades to the thin pointer at the
+// argument because it captures nothing, throws nothing and is not async —
+// the three things that would make one word impossible.
+
+extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;
+
+fn cmpI32(a : ptr, b : ptr) : i32 {
+    unsafe {
+        let pa : ptr<i32> = a as ptr<i32>;
+        let pb : ptr<i32> = b as ptr<i32>;
+        if (*pa < *pb) { return 0 - 1; }
+        if (*pa > *pb) { return 1; }
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let xs : i32[4] = [5, 2, 9, 1];
+    unsafe {
+        qsort((&xs[0]) as ptr, 4, 4, cmpI32);
+    }
+    if (xs[0] != 1) { return 1; }
+    if (xs[1] != 2) { return 2; }
+    if (xs[2] != 5) { return 3; }
+    if (xs[3] != 9) { return 4; }
+
+    // The same function through a named binding, so the degradation is
+    // exercised at a variable's declared type as well as at an argument.
+    let f : extern "C" (ptr, ptr) => i32 = cmpI32;
+    let ys : i32[3] = [3, 1, 2];
+    unsafe {
+        qsort((&ys[0]) as ptr, 3, 4, f);
+    }
+    if (ys[0] != 1) { return 5; }
+    if (ys[2] != 3) { return 6; }
+    return 0;
+}

@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// A named function degrades to its thin `extern "C"` address at every
+// boundary where a declared type asks for one — not at some of them.
+//
+// There are four such positions, and each is a separate place in sema:
+// a declaration's annotation, a call's parameter, a store, and a return.
+// A boundary that were left out would not fail loudly: the value keeps its
+// fat `{ code, env }` shape and either reports a mismatch about the ABI
+// (which reads as a spelling problem) or, worse, is accepted with the
+// refusals — captures / throws / async — never consulted.
+//
+// The struct-literal field is the position that matters most, because the
+// value reaches a C caller through a field nobody assigns to afterwards.
+
+struct Handlers {
+    onEvent : extern "C" (i32) => i32;
+    tag : i32;
+}
+
+fn twice(v : i32) : i32 {
+    return v * 2;
+}
+
+fn thrice(v : i32) : i32 {
+    return v * 3;
+}
+
+/** The return position. */
+fn pick(which : i32) : extern "C" (i32) => i32 {
+    if (which == 0) {
+        return twice;
+    }
+    return thrice;
+}
+
+/** The parameter position. */
+fn apply(f : extern "C" (i32) => i32, v : i32) : i32 {
+    return f(v);
+}
+
+fn main() : i32 {
+    // The declaration position.
+    let f : extern "C" (i32) => i32 = twice;
+    if (f(21) != 42) { return 1; }
+
+    // The struct-literal field position — and the neighbouring field is
+    // read back, because a fat value stored into a one-word slot would
+    // overwrite it.
+    let h = Handlers { onEvent: twice, tag: 7 };
+    if (h.onEvent(21) != 42) { return 2; }
+    if (h.tag != 7) { return 3; }
+
+    // The store position.
+    h.onEvent = thrice;
+    if (h.onEvent(5) != 15) { return 4; }
+    if (h.tag != 7) { return 5; }
+
+    // The parameter position, and the return position.
+    if (apply(twice, 4) != 8) { return 6; }
+    if (pick(0)(4) != 8) { return 7; }
+    if (pick(1)(4) != 12) { return 8; }
+
+    return 0;
+}

@@ -51,11 +51,21 @@ variables:
     # so the GitLab cache + artifacts upload pick them up.
     FUZZ_DIR: "crates/axle_fuzz"
   cache:
-    # ONE per-target cache so parallel targets don't fight on the
-    # crate-local `target/` dir, PLUS the workspace-wide sccache so
-    # libfuzzer's instrumented builds share `.o` with everything
-    # else. `$CARGO_HOME` already lives under `$CI_PROJECT_DIR` per
-    # the top-level `.gitlab-ci.yml`.
+    # ONE per-target cache for the corpus, PLUS the workspace-wide sccache so
+    # libfuzzer's instrumented builds share `.o` with everything else.
+    # `$CARGO_HOME` already lives under `$CI_PROJECT_DIR` per the top-level
+    # `.gitlab-ci.yml`.
+    #
+    # `crates/axle_fuzz/target/` is cached, and bounded: an uncollected
+    # `target/` under a static key grows without bound — here multiplied by the
+    # number of fuzz targets — so `after_script` runs `cargo sweep --maxsize`
+    # before the push. Dropping the cache instead would trade build time for
+    # disk, which is not the problem being solved.
+    #
+    # The corpus IS worth keeping — it is the accumulated reach of every past
+    # run — but it only ever grows, so `cargo fuzz cmin` minimises it at the
+    # end of each run before it is pushed back. Without that the archive is
+    # unbounded by construction, which no timeout can fix.
     - key: "fuzz-$FUZZ_TARGET"
       paths:
         - .cargo/registry/index
@@ -87,6 +97,18 @@ variables:
         --fuzz-dir "$FUZZ_DIR"
         "$FUZZ_TARGET" --
         -max_total_time="$FUZZ_MAX_TOTAL_TIME"
+    # Minimise the corpus before it goes back into the cache: keep the
+    # smallest input set that reaches the same coverage. A fuzz corpus only
+    # grows on its own, and this cache is restored-and-repushed every night.
+    - cargo "+$NIGHTLY_TOOLCHAIN" fuzz cmin
+        --fuzz-dir "$FUZZ_DIR"
+        "$FUZZ_TARGET"
+    - du -sh "$FUZZ_DIR/corpus/$FUZZ_TARGET" || true
+  after_script:
+    # Cap the per-target `target/` before it is archived — see the cache note.
+    - command -v cargo-sweep || cargo install --locked cargo-sweep@^0.8
+    - cargo sweep --maxsize 2GiB "$FUZZ_DIR" || true
+    - du -sh "$FUZZ_DIR/target" || true
   artifacts:
     when: on_failure
     name: "fuzz-$FUZZ_TARGET-$CI_PIPELINE_ID"

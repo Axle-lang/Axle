@@ -1,0 +1,18 @@
+// Must be ACCEPTED on two counts.
+//
+// `Clock` is the façade and it delegates: one crossing, one contract.
+// `Timer` re-declares the crossing, but it owns state (a `handle`), so its
+// methods are its own and not a duplicate of the free function.
+extern "C" fn nowMillis() : i64;
+
+class Clock {
+    static fn nowMillis() : i64 {
+        return nowMillis();
+    }
+}
+
+class Timer {
+    handle : i64;
+
+    extern "C" fn nowMillis() : i64;
+}

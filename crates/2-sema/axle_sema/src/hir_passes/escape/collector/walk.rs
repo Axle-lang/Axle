@@ -276,6 +276,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // compile-time guard against recurrence of the use-after-return
             // blind spot (mirror of `escape/arena/escape.rs`).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

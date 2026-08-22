@@ -14,12 +14,12 @@
 //! check for such callees, eliminating the per-call overhead in the
 //! common case (arithmetic helpers, accessors, pure utilities).
 //!
-//! `native` functions are classified by their **declared `throws`
-//! clause**, not assumed-worst. A native fn's body is opaque Rust,
-//! but the `.axle` `native fn` declaration's `throws` list is the
+//! `extern "C"` functions are classified by their **declared `throws`
+//! clause**, not assumed-worst. An extern "C" fn's body is opaque Rust,
+//! but the `.axle` `extern "C" fn` declaration's `throws` list is the
 //! FFI contract: the `#[axle_native]` impl is written against it and
 //! `axle_stdlib/build.rs` enforces the `.axle` ↔ native pairing. So
-//! a native fn with an empty `throws` is trusted exactly like an
+//! an extern "C" fn with an empty `throws` is trusted exactly like an
 //! Axle fn with an empty `throws` — it cannot propagate an Axle
 //! exception. Native fns that *do* throw are seeded via the same
 //! `!f.throws.is_empty()` predicate as everything else. This lets
@@ -45,11 +45,9 @@
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
 use crate::hir_analyses::trait_dispatch_rows::build_table;
-use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -62,28 +60,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // needed here — avoid the full `TypeIndices::compute` (codegen
     // recomputes it later anyway and we don't need `class_defs` /
     // `class_bases` / `class_by_name`).
-    // Index `name → FunctionId` in one pass over `functions` so the
-    // ctor resolution below is O(1) per class instead of re-scanning
-    // every function for each class — keeping the whole build at
-    // O(F + T) as the module docstring claims.
-    let fn_by_name: HashMap<&str, FunctionId> = program
-        .functions
-        .iter()
-        .map(|f| (f.name.as_str(), f.id))
-        .collect();
-    let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = program
-        .types
-        .iter()
-        .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => fn_by_name
-                .get(ctor_of(name).as_str())
-                .map(|ctor_fid| (*class_id, *ctor_fid)),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        })
-        .collect();
+    let ctor_lookup = program.ctor_fid_by_class();
 
     // Resolve every `(class, method)` pair to its `FunctionId`,
     // mirroring codegen's `resolve_method_with_id`: a class' method
@@ -130,7 +107,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         };
         walk_hir_block(&mut scanner, &f.body);
 
-        // Seed the set if any unconditional taint applies. `native`
+        // Seed the set if any unconditional taint applies. `extern "C"`
         // fns are NOT auto-seeded: their declared `throws` clause is
         // the FFI contract (see module docs), so `!f.throws.is_empty()`
         // classifies them just like Axle fns.
@@ -347,9 +324,10 @@ impl<'a> HirVisit for BodyScanner<'a> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::naming::ctor_of;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
@@ -446,7 +424,7 @@ mod tests {
 
     #[test]
     fn native_function_with_empty_throws_is_not_in_set() {
-        // A native fn's declared `throws` clause is its FFI contract.
+        // An extern "C" fn's declared `throws` clause is its FFI contract.
         // Empty `throws` ⇒ trusted not to propagate an exception,
         // exactly like an Axle fn with empty `throws`.
         let mut p = HirProgram::new();

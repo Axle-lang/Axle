@@ -260,6 +260,7 @@ impl HirVisit for BodyScan {
             // Their children are reached by `walk_hir_expr` below, so a call
             // nested in any of them is still seen.
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

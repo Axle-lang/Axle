@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0754
+// `let (…) = …` reads elements by position, and only a tuple has them.
+// A class answers by name, so there is nothing for the first position to
+// mean.
+class Point {
+    x : i32;
+    y : i32;
+
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+fn main() : i32 {
+    let (a, b) = new Point(1, 2);
+    return a + b;
+}

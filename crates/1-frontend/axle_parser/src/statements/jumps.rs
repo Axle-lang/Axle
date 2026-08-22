@@ -34,6 +34,18 @@ impl Parser {
                 StatementKind::Block(Box::new(block)),
                 start.merge(self.previous_span()),
             ))
+        } else if self.at_destructuring_binding() {
+            // `defer let (a, b) = f();` binds two names into the deferred
+            // statement itself, where nothing can read them. Refused here
+            // rather than lowered into bindings nobody reaches, so the
+            // author sees the mistake at the spelling that caused it.
+            return Err(ParseError::new(
+                "a destructuring binding cannot be the whole of a `defer` \
+                 — the names it binds would not be readable anywhere. \
+                 Write `defer { let (a, b) = …; … }` if the deferred \
+                 work needs them.",
+                self.current_span(),
+            ));
         } else {
             Box::new(self.parse_statement()?)
         };

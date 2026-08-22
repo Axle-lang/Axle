@@ -13,19 +13,19 @@
  * reproducible. Pass a fixed value for deterministic test runs.
  * @param seedValue  the new seed for the xoshiro256** stream
  */
-native fn seed(seedValue : i64) : void;
+extern "C" fn seed(seedValue : i64) : void;
 
 /** Next uniform `i32` over the full `i32` range. */
-native fn nextI32() : i32;
+extern "C" fn nextI32() : i32;
 
 /** Next uniform `i64` over the full `i64` range. */
-native fn nextI64() : i64;
+extern "C" fn nextI64() : i64;
 
 /** Next uniform `f64` in `[0.0, 1.0)`. */
-native fn nextF64() : f64;
+extern "C" fn nextF64() : f64;
 
 /** Next `bool`, true or false with equal probability. */
-native fn nextBool() : bool;
+extern "C" fn nextBool() : bool;
 
 /**
  * Next uniform `i32` in the half-open range `[min, max)`. Returns `min`
@@ -33,7 +33,7 @@ native fn nextBool() : bool;
  * @param min  inclusive lower bound
  * @param max  exclusive upper bound
  */
-native fn nextRangeI32(min : i32, max : i32) : i32;
+extern "C" fn nextRangeI32(min : i32, max : i32) : i32;
 
 /**
  * Next uniform `i64` in the half-open range `[min, max)`. Returns `min`
@@ -41,7 +41,7 @@ native fn nextRangeI32(min : i32, max : i32) : i32;
  * @param min  inclusive lower bound
  * @param max  exclusive upper bound
  */
-native fn nextRangeI64(min : i64, max : i64) : i64;
+extern "C" fn nextRangeI64(min : i64, max : i64) : i64;
 
 // ─── Random — conventional static utility class ───────────────
 

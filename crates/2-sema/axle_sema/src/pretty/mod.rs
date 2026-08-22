@@ -90,8 +90,12 @@ fn pretty_with(
             axle_hir::ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
             axle_hir::ArraySize::Dynamic => format!("{}[]", rec(elem)),
         },
-        HirType::Tuple(elems) => {
-            let parts: Vec<String> = elems.iter().map(&rec).collect();
+        // Rendered without the labels, deliberately. They are not part of
+        // the type, so printing them would let one diagnostic show
+        // `(w: i32, h: i32)` against `(i32, i32)` for two types that are
+        // equal — a mismatch report naming a difference that is not one.
+        HirType::Tuple(shape) => {
+            let parts: Vec<String> = shape.iter().map(&rec).collect();
             format!("({})", parts.join(", "))
         }
         HirType::Range(inner) => format!("Range<{}>", rec(inner)),
@@ -99,7 +103,22 @@ fn pretty_with(
         HirType::Future(inner) => format!("Future<{}>", rec(inner)),
         HirType::Function(sig) => {
             let params: Vec<String> = sig.params.iter().map(&rec).collect();
-            format!("fn({}) : {}", params.join(", "), rec(&sig.return_type))
+            // The ABI is part of the type, not a decoration on it: a thin C
+            // pointer and an Axle function value have the same parameters
+            // and are different things. Rendering both as `fn(…)` produced
+            // "expected fn(ptr, ptr) : i32, found fn(ptr, ptr) : i32", which
+            // tells a reader nothing at all.
+            let marker = if sig.abi.is_thin() {
+                "extern \"C\" "
+            } else {
+                ""
+            };
+            format!(
+                "{}fn({}) : {}",
+                marker,
+                params.join(", "),
+                rec(&sig.return_type)
+            )
         }
         HirType::Vec { elem, lanes } => format!("{}x{}", rec(elem), lanes),
         HirType::Ptr(None) => "ptr".into(),
@@ -217,6 +236,7 @@ mod tests {
             return_type: Box::new(HirType::I64),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert_eq!(pretty_type(&[], &ty), "fn(i32, bool) : i64");
@@ -224,7 +244,7 @@ mod tests {
 
     #[test]
     fn test_pretty_type_tuple() {
-        let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
+        let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool].into());
         assert_eq!(pretty_type(&[], &ty), "(i32, bool)");
     }
 

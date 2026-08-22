@@ -20,10 +20,11 @@ pub use axle_diagnostics::Span;
 // directly from `axle_lexer`.
 pub use declaration::{
     has_marker, Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImplSelfBody,
-    ImplSelfBranch, Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField,
-    TraitDecl, TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock,
-    CHECKED, SELF_RECEIVER_NAME,
+    DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant, ExternAbi,
+    ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch, Mutability,
+    OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl, TraitMethod,
+    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, CHECKED, PACKED,
+    SELF_RECEIVER_NAME,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,
@@ -32,7 +33,7 @@ pub use expression::{
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;
 pub use statement::{Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind};
-pub use types::AxleType;
+pub use types::{tuple_syntax, AxleType};
 pub use visitor::{
     walk_annotation, walk_block, walk_class, walk_declaration, walk_enum, walk_expression,
     walk_function, walk_pattern, walk_program, walk_statement, walk_struct, walk_trait, walk_type,

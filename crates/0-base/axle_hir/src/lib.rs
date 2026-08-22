@@ -94,12 +94,12 @@ pub use expr::{
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
     HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
-    HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirReallocSource,
-    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs,
-    MutationRef, NarrowingFit, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness,
-    RefcountAtomicity, ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge, VectorElem,
-    VectorOp, VectorShape,
+    HirLayoutQuery, HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
+    HirReallocSource, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness,
+    LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, OperatorRef, OwnedEnvField, PlaceRef,
+    RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge,
+    VectorElem, VectorOp, VectorShape,
 };
 pub use facts::{
     ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
@@ -138,7 +138,10 @@ pub use stmt::{
     LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
 pub use ty::nullable;
-pub use ty::{AliasClass, ArraySize, EnumPayloadDrop, FunctionSig, HirType};
+pub use ty::{
+    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, TupleLabels,
+    TupleShape,
+};
 
 pub use axle_common::VectorizeHint;
 // Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)
@@ -147,6 +150,11 @@ pub use axle_common::VectorizeHint;
 // (CONV-005-style SSOT, applied to a shared L0 domain type instead of a
 // string constant).
 pub use axle_sema_kernel::interval::{Interval, POS_INF};
+// The layout solver, re-exported so `axle_sema`'s driver reaches it through
+// the same path every other shared L0 type takes. The *result* type comes with
+// it, but nothing stores one: the arrangement is a decision (`field_slots`),
+// and the bytes are the target's answer, read at the codegen boundary.
+pub use axle_sema_kernel::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,

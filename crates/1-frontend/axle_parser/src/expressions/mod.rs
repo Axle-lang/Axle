@@ -21,6 +21,7 @@ mod match_expr;
 mod postfix;
 mod prefix;
 mod strings;
+mod struct_literal;
 
 #[cfg(test)]
 mod tests;

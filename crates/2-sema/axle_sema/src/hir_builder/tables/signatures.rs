@@ -111,6 +111,33 @@ impl NamingCache {
     pub(crate) fn resolve_user_type(&self, name: &str) -> Option<HirType> {
         resolve_user_type_in(&self.ids, &self.sigs, name)
     }
+
+    /// The `FunctionId` reserved for each method `decl` declares, in
+    /// declaration order — `None` where the pre-pass reserved none, which the
+    /// caller reports.
+    ///
+    /// The two tables the answer needs sit on either side of this cache: the
+    /// class's `TypeId` in `ids`, its reserved fids in `sigs`. Joining them is
+    /// the cache's job, not the caller's — asked inline it comes out as a
+    /// `lookup_type(…).map(|id| …collect()).unwrap_or_default()`, which is
+    /// four levels of table plumbing wrapped around one question.
+    ///
+    /// Positional, deliberately: the fid list is indexed by the method's
+    /// position among the declaration's *methods*, which is what
+    /// [`SignatureTable::class_methods_with_fids`] pairs. A caller walking all
+    /// members counts methods separately from fields and ctors.
+    pub(crate) fn class_method_fids(
+        &self,
+        decl: &axle_ast::declaration::ClassDecl,
+    ) -> Vec<Option<FunctionId>> {
+        let Some(id) = self.ids.lookup_type(&decl.name) else {
+            return Vec::new();
+        };
+        self.sigs
+            .class_methods_with_fids(id, decl)
+            .map(|(_, fid)| fid)
+            .collect()
+    }
 }
 
 /// Free-function version of [`NamingCache::resolve_user_type`] for

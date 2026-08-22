@@ -16,6 +16,10 @@ pub fn walk_block(visitor: &mut dyn AstVisitor, block: &Block) {
 pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
     visitor.visit_statement(stmt);
     match &stmt.kind {
+        // A destructuring binding has no type annotation to walk — each
+        // name's type is the element's — so only the initialiser is a
+        // child.
+        StatementKind::Destructure(d) => walk_expression(visitor, &d.initializer),
         StatementKind::VariableDecl(var) => {
             if let Some(ty) = &var.var_type {
                 walk_type(visitor, ty);
@@ -772,7 +776,7 @@ mod tests {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
-            is_native: false,
+            extern_link: None,
             is_inline: false,
             is_static: false,
             generic_params: vec![],
@@ -1023,7 +1027,7 @@ mod tests {
             }],
             is_synchronized: false,
             is_async: false,
-            is_native: false,
+            extern_link: None,
             is_inline: false,
             is_static: false,
             generic_params: vec![],

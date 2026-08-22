@@ -10,21 +10,142 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [0.8.10] - 2026-08-21
+## [0.9.0] - 2026-08-23
 
-`defer` kept its promise on one exit path per function, and a value type was
-turned away from three of the places a type is normally allowed to appear.
+**Axle can talk to C in both directions, and a program says each thing once.**
 
-The first is a correctness fix worth re-reading your own code against, because
-the path it skipped is the one most sources take. The second runs through
-everything under **Added** and through the last of the fixes: a `struct` or an
-`enum` is a *value* — copied into whatever slot it lands in, owning nothing
-unless one of its fields does — and three separate rules were treating it as if
-it were a reference. Storing one demanded `own`, carrying one in an `enum`
-payload was refused, and making one nullable produced a program that passed
-`axle check` and then failed to build.
+Two subjects, and together they are why this is `0.9` rather than another
+patch.
+
+*The boundary.* One marker — `extern "C"` — now covers every position the C
+boundary appears in: importing a symbol, exporting one of yours, describing a
+record C's way, and naming a function pointer that is one machine word rather
+than Axle's fat pair. That last one was blocking a whole class of program: an
+OS callback, a `qsort` comparator, a window procedure. A grouped block says
+which library its symbols come from, so the link line stops being a second
+place to maintain. `native` is gone, and the migration is a rename.
+
+*The surface.* A struct literal now names the field it fills, or takes it from
+a default, or from a `..base`; an argument may carry the name of the parameter
+it lands in; a tuple may name its own positions, and a caller may take it apart
+in the binding; `for … of` walks an array without the index that only ever
+existed to reach the element. None of it changes what a program means — it
+removes the writing that said nothing.
+
+Two things break, and both narrow something that was silently wrong: `native`
+is no longer a keyword, and a brace literal must supply every field, because an
+omitted one kept whatever the slot was zeroed to — `0` for a number, and
+**null** held by a non-nullable type for a `string`, an array or an object.
+
+Among the fixes, `defer` is the one to re-read your own code against: with more
+than one `return` it ran on the first path the compiler lowered and on none of
+the others, and a guard clause is usually written before the main return — so
+the path that skipped its release was the ordinary one.
+
+### Breaking
+- **The C boundary is spelled `extern "C"`. `native` is no longer a keyword.**
+  One marker now covers every position the boundary appears in, and the
+  position says what it governs:
+
+  ```axle
+  extern "C" fn abs(v : i32) : i32;              // was: native fn
+  extern "C" struct MSG { hwnd : ptr; … }        // was: native struct
+  extern "C" class Handle { … }                  // was: native class
+  ```
+
+  Migration is a rename: `native` → `extern "C"` in front of `fn`, `struct`
+  and `class`. Nothing else changes — the same declarations bind the same
+  symbols and freeze the same layouts. Writing the old spelling is a parse
+  error that names the new one, so the compiler walks you through it rather
+  than reporting something about statements at the top level.
+
+  The ABI string is **required**: a bare `extern` is rejected, and so is an
+  ABI nobody implements. Defaulting it would mean guessing a calling
+  convention at the one place a wrong guess produces no diagnostic — the
+  caller passes arguments one way and the callee reads them another.
+
+- **A `struct` literal must supply every field (E0743).** `P { x: 7 }` with `y`
+  omitted compiled, and `p.y` read `0` — which the documentation had already
+  said was rejected. A brace literal is the whole value: codegen stores the
+  slots the literal names and no others, so an omitted field kept whatever the
+  slot was zero-initialised to. For a number that is `0`; for a `string`, an
+  array, or an object reference it is **null** held by a non-nullable type, and
+  the first read of it faults. That is the same hazard E0740 already names for
+  a constructor that misses a field on one path.
+
+  The diagnostic names every unwritten field. If a field is genuinely optional,
+  declare it `T | null` — null is then a value its type admits, and every read
+  has to narrow before it dereferences.
+
+  Naming the same field twice is now **E0744**: both writes reach one slot, so
+  one value was discarded and which one survived was decided by emission order
+  rather than by the source.
+
+### Changed
+- **`@link_name` is only needed when the names differ.** The symbol an
+  `extern "C"` declaration binds is the name as written, so an import whose
+  Axle name already matches the C symbol needs no annotation:
+
+  ```axle
+  extern "C" fn RegisterClassExW(wc : ptr) : i32;   // symbol: "RegisterClassExW"
+
+  @link_name("labs")
+  extern "C" fn longAbsolute(v : i64) : i64;        // the two differ, so it earns its line
+  ```
+
+  This was already how the symbol was resolved; what changes is that the
+  annotation no longer has to be written to say the obvious. A file of
+  Win32 bindings loses one line per declaration.
 
 ### Fixed
+- **A struct literal now type-checks its field values (E0001).** `Point { x: "hello" }`
+  where `x : i32` compiled, stored the string's pointer, and read it back as
+  an integer — a miscompile with no diagnostic. The value is also now lowered
+  against the field's declared type, as an annotated `let` always was, which
+  fixes three silent wrong answers in the same place:
+
+  ```axle
+  struct Wide { small : i8; ratio : f32; }
+  let w = Wide { small: -85, ratio: 1.5 };
+  //  before: w.small == 0, w.ratio == 0
+  //  now:    w.small == -85, w.ratio == 1.5
+  ```
+
+  Both boundaries go through one function now, so a value cannot mean one
+  thing in a `let` and another in a literal.
+
+- **A named function degrades to a thin `extern "C"` pointer at every
+  boundary.** It worked in a declaration and a call argument; a store
+  (`wc.lpfnWndProc = windowProc`), a struct-literal field, and a `return`
+  each reported an ABI mismatch instead. Worse, the literal field accepted
+  the value without consulting the refusals at all — a throwing or `async`
+  function reached a C caller with nothing said. All four positions now
+  behave alike, and E0748 names which of the three reasons applies.
+
+- **`extern "C" from "<lib>" { … }` names its library across a crate
+  boundary.** The library was recorded and then dropped for any build with
+  more than one crate, so a dependency's block resolved at compile time and
+  went missing at link time. A `[link]` entry in the consumer's manifest is
+  no longer needed to make up for it.
+
+- **A future cancelled by `.timeout()` no longer leaks its result.** When the
+  deadline expired, the future was cancelled and whatever it had already
+  produced was discarded as a plain number â€” so an owned `string` result was
+  dropped without its buffer being freed:
+
+  ```axle
+  let host = await dnsResolveAsync(name).timeout(100);   // every timeout leaked
+  ```
+
+  It affects any offloaded future whose result is a `string`, which today means
+  `dnsResolveAsync` and the async HTTP fetches. The leak was per timeout and
+  unbounded, so it showed up as a server growing under exactly the load that
+  causes timeouts in the first place â€” the one condition where the process can
+  least afford it.
+
+  Nothing in your source changes. A future that completes normally was never
+  affected: `await` consumed the result, and only the cancel path let it go.
+
 - **`defer` now runs on every exit path.** A function with a `defer` and more
   than one `return` ran its deferred statements on the *first* return the
   compiler lowered and on none of the others. A guard clause is usually written
@@ -65,6 +186,258 @@ payload was refused, and making one nullable produced a program that passed
   array), where the copy does duplicate a handle.
 
 ### Added
+- **C function pointers.** A function can now be handed to something that
+  calls back into Axle — a `qsort` comparator, a window procedure, a thread
+  entry point — and an address obtained at run time can be called:
+
+  ```axle
+  extern "C" fn qsort(base : ptr, n : i64, size : i64,
+                      cmp : extern "C" (ptr, ptr) => i32) : void;
+
+  fn cmpI32(a : ptr, b : ptr) : i32 { … }
+
+  qsort((&xs[0]) as ptr, 4, 4, cmpI32);
+  ```
+
+  `extern "C" (A, B) => R` in type position is a **thin** function pointer:
+  one machine word holding the function's own address, called with exactly
+  the parameters written. An ordinary Axle function value is the fat
+  `{ code, env }` pair — that is what lets a capturing lambda and a bare
+  function share one call shape, and it is exactly what a C caller cannot
+  accept.
+
+  A named `fn` **degrades** to the thin shape where one is expected, at an
+  argument or a variable's declared type. Nothing is converted; the address
+  was always there. A lambda that captures nothing degrades too.
+
+  Three properties make one word impossible, and each earns its own
+  **E0748** message because each has a different fix: the function
+  **captures**, it **can throw** (the unwind would cross a frame the
+  foreign caller owns, which has no landing pad for it), or it is
+  **`async`** (the body is a state machine, not something a caller can
+  invoke and wait on). A binding or field that merely holds a function
+  value is refused as well: what is handed over is a function's own
+  address, so it has to be one the program declares.
+
+  The reverse — `addr as extern "C" (…) => R`, and `f as ptr` — is a cast,
+  and **E0707** outside `unsafe`. Nothing about it can be checked: the
+  address may be null, may have another signature, may not point at code.
+  That is the `GetProcAddress` / `dlsym` / `vkGetInstanceProcAddr` shape,
+  and it is what OpenGL past 1.1, Vulkan and D3D need.
+
+- **`@packed`, `sizeof<T>()` and `offsetof(T, field)`** — an `extern "C"`
+  record can now be *measured*, which is what lets a declaration replace a
+  table of hand-written byte offsets:
+
+  ```axle
+  extern "C" struct MSG {
+      hwnd : ptr; message : u32; wParam : u64; lParam : i64;
+  }
+
+  wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
+  let at = base + offsetof(MSG, message);
+  ```
+
+  `@packed` beside the marker refuses the padding as well as the reordering,
+  for a wire format or an on-disk header where the bytes are the contract:
+  `@packed extern "C" struct BmpHeader { magic : u16; size : u32; }` is six
+  bytes, not eight.
+
+  Both measurements are refused on a type whose layout is **not** promised
+  (**E0752**). An ordinary record is arranged for density by a heuristic the
+  compiler is free to improve, so its size is a decision rather than a
+  contract — and a program that wrote that number into a file would break on
+  a compiler upgrade with nothing to point at. Declaring the type `extern
+  "C"` is what turns the number into one you can rely on. `@packed` without
+  the marker is **E0751** for the mirror-image reason: nothing outside the
+  program is reading those bytes.
+
+  Two refusals keep the promise keepable. A field with no C representation —
+  a `string` (the runtime's `{ ptr, len }` pair), a class reference, a
+  `Shared<T>` — is **E0749**: an offset to it would be honest about *where*
+  the field sits and wrong about what is found there. And an `extern "C"
+  class` that something inherits from is **E0750**: a class with a subclass
+  earns a leading type-id word that shifts every field after it, so the
+  declaration breaking the promise is the subclass's, written elsewhere.
+
+- **`extern "C" from "<lib>" { … }`** groups a file of imports and says
+  where they come from:
+
+  ```axle
+  extern "C" from "user32" {
+      fn RegisterClassExW(wc : ptr) : i32;
+      fn CreateWindowExW(style : i32) : ptr;
+  }
+  ```
+
+  It expands to exactly the declarations the long form produces, and the
+  library name reaches the link line beside whatever `axle.toml`'s
+  `[link]` and `--link-lib` already asked for.
+
+- **Exporting an Axle function, and generating its C header.** The same
+  `extern "C"` marker with a **body** goes the other way: this program
+  defines the symbol, and something outside it calls in.
+
+  ```axle
+  extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
+
+  extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 {
+      unsafe { return (*a).x * (*b).x + (*a).y * (*b).y + (*a).z * (*b).z; }
+  }
+  ```
+
+  ```console
+  $ axle build lib.axle --emit=object -o lib.o
+  $ axle build lib.axle --emit=header -o lib.h
+  $ cc main.c lib.o -laxle_runtime
+  ```
+
+  Which direction the marker means is read off the presence of a body —
+  `;` imports, `{ … }` exports — so one word covers both. An export keeps
+  external linkage and survives the post-link internalisation every other
+  function undergoes, and `--emit=object` no longer requires `fn main`: an
+  object file is linked into someone else's program, and that program
+  brings the entry point.
+
+  `--emit=header` writes the declarations a consumer needs — the exported
+  functions and the `extern "C"` records their signatures reach, in
+  dependency order, with `@packed` spelled for both MSVC and GCC/Clang. It
+  writes **no offsets and no sizes**: those are the consumer's compiler's
+  to compute from the declaration, and a second answer would be wrong the
+  first time the two disagreed.
+
+  An exported signature must be one the other side can build and read
+  (**E0753**). Beyond the types with no C representation — a `string`, a
+  class, a `Shared<T>` — that includes a **record passed by value**, which
+  is representable and still refused: Axle hands a record to a function
+  through a pointer to the caller's storage while the C ABI classifies its
+  fields into registers, so the callee would read the wrong bytes and
+  report nothing. Take a `ptr<T>` instead.
+
+- **Struct field shorthand.** A field whose value comes from a binding of the
+  same name may be written without the colon:
+
+  ```axle
+  let x = 1.0; let y = 2.0; let z = 3.0;
+  let v = Vec3 { x, y, z };        // = Vec3 { x: x, y: y, z: z }
+  ```
+
+  It mixes with the long form (`Mix { a, b: 20 }`) and accepts a trailing
+  comma. The expansion happens in the parser, into the field-init the long form
+  already builds, so an unknown field name and an undefined binding are the
+  same two diagnostics they always were.
+
+- **Struct field defaults and `..base`.** A struct field may declare the value
+  a literal uses when it does not supply one, and a literal may fill the rest
+  from a base:
+
+  ```axle
+  struct Material {
+      r : f64 = 0.5;
+      g : f64 = 0.5;
+      b : f64 = 0.5;
+      shine : f64;
+  }
+
+  let dull   = Material { shine: 1.0 };            // r/g/b default to 0.5
+  let bright = Material { shine: 64.0, ..dull };   // the rest from `dull`
+  ```
+
+  Together these are what make "every field must be supplied" livable: the
+  fields with an obvious value say so once, at the declaration, instead of at
+  every construction site.
+
+  A field's value comes from the first source that supplies it — the literal,
+  then `..base`, then the default — and what remains is E0743. The base is
+  evaluated **once**, however many fields come out of it. A **class** field may
+  not declare a default (**E0746**): a class is built by its constructor, and
+  nothing else would run the initialiser, so the value would be written
+  nowhere. A `..base` of a different struct is **E0747** — the spread reads by
+  slot, and two structs have no correspondence to read across.
+
+- **Named arguments.** An argument may carry the name of the parameter it is
+  written in front of, so a call site of same-typed values says what each one
+  is:
+
+  ```axle
+  Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+  ```
+
+  It works on free functions, constructors, instance methods, and static
+  methods, and mixes with positional arguments. The label is checked against
+  the declaration and then removed, so the lowered call is exactly the one the
+  positional form produces.
+
+  A label **annotates a position; it does not move the value.** `checker(cells:
+  1, size: 2)` is **E0745**, not a reorder — a swapped pair becomes a compile
+  error instead of a runtime bug, which is the point. Reordering is a separate
+  question, because arguments evaluate left to right as written and permuting
+  the list would change that order observably. A name the callee has no
+  parameter for is E0745 too, and so is a label written at a call whose
+  parameters are not reachable — a variadic builtin such as
+  `Console::println` names none. A label is never silently ignored: dropping
+  one would leave a wrong label reading as correct.
+
+- **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
+  names, evaluated once:
+
+  ```axle
+  let (quotient, remainder) = divmod(17, 5);
+  const (lo, hi) = bounds();          // `const` binds the same way, immutably
+  ```
+
+  It binds by position, and every position is bound: a name list that does not
+  cover the tuple is `E0755` rather than a silent drop, and a non-tuple
+  initialiser is `E0754`. The names may shadow an outer binding exactly as a
+  single-name `let` may.
+
+- **Named tuple elements — `(w: i32, h: i32)`.** A tuple's *type* may name its
+  positions, and a value of that type can then be read by name:
+
+  ```axle
+  fn clientSize() : (w: i32, h: i32) {
+      return (1280, 720);
+  }
+
+  let size = clientSize();
+  size.w          // 1280 — the same element as size.0
+  ```
+
+  **A name is a reading aid over a position, not part of the type.**
+  `(w: i32, h: i32)` and `(i32, i32)` are the same type: a labelled tuple flows
+  into an unlabelled parameter and back, two libraries that both return a pair
+  of `i32` stay interchangeable, and a caller never has to repeat the names to
+  hold the value. Reading a name no position of the type carries is `E0016`,
+  which says which names it does carry.
+
+- **`for … of` iterates arrays.** `for (v of xs)` now walks an array's elements
+  directly, wherever the type says array — an array literal, a static `T[N]`, a
+  `T[]` parameter, an array-returning call:
+
+  ```axle
+  fn sum(xs : i32[]) : i32 {
+      let total = 0;
+      for (v of xs) { total = total + v; }
+      return total;
+  }
+  ```
+
+  It is defined as, and lowered to, the loop you would otherwise write:
+  `for (i of 0..xs.length) { let v = xs[i]; … }`. So `v` binds exactly what
+  `xs[i]` reads, an element that owns something behaves as it does on that line,
+  and the iterable is evaluated once — a call is bound to a temporary first, a
+  binding is re-read as written. The counted form is also the one the
+  bounds-hoisting pass recognises, so the shorter source keeps the per-element
+  guard elision instead of paying for it.
+
+  Still **E0517**: a collection (`ArrayList<T>`, `HashMap<K, V>`) — there is no
+  iterator protocol yet — a `string`, and a buffer held through a plain pointer.
+  A local declared `T[]` and initialised with `malloc<T>(n)` falls in that last
+  group: it types as `T*`, which is also what a single heap object types as, so
+  the compiler cannot tell the buffer from the object. Index those over
+  `0..items.length`. The E0517 message now says which iterables it accepts
+  rather than naming only ranges.
+
 - **An `enum` payload may carry another `enum`**, as long as that one carries
   no payload of its own. A tag-only enum is an integer at its backing width and
   owns nothing, so it costs the teardown nothing — which makes the shape a

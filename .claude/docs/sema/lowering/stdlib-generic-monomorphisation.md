@@ -29,7 +29,7 @@ its full lowered `HirFunction` — body included — plus a name table:
 - `HirFunctionExport::generic_body : Option<HirFunction>` — the whole lowered
   method (signature + body), populated in
   `axle_stdlib/build_modules/metadata.rs` for `!is_native` methods of generic
-  classes (ctor included). `None` for native fns and non-generic methods.
+  classes (ctor included). `None` for `extern "C"` fns and non-generic methods.
 - `HirFunctionExport::generic_body_refs : Option<GenericBodyRefs>` — the
   **id → name** tables (`types` / `fns` / `strings`) for every stdlib-build id
   the body reaches. Built by

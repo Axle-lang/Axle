@@ -19,4 +19,4 @@ axle_hir.workspace = true
 axle_lexer.workspace = true
 axle_parser.workspace = true
 serde = { workspace = true }
-toml = "0.8"
+toml = "1"

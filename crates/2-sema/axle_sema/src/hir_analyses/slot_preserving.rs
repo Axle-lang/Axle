@@ -225,6 +225,7 @@ fn expr_is_preserving(kind: &HirExprKind) -> bool {
         // Reads and arithmetic. `Deref` reads through a pointer; writing through
         // one is the `Assign` case above.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

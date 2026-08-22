@@ -117,8 +117,36 @@ p.shift(10);                            // `mut self` — the write is visible o
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.
-- **Partial literals** are rejected — every field must be supplied in the
-  `Struct { … }` literal.
+- **Partial literals** are rejected (**E0743**) — every field must be supplied
+  in the `Struct { … }` literal. A brace literal is the whole value: codegen
+  stores the slots the literal names and no others, so an omitted field would
+  keep its zero-initialised bytes — `0` for a number, and null held by a
+  non-nullable `string`, array, or object reference. The diagnostic names every
+  unwritten field. Naming the same field twice is **E0744**: both writes reach
+  one slot, so one value is discarded by emission order rather than by the
+  source.
+- **Field defaults and `..base`.** A **struct** field may declare a default —
+  `shine : f64 = 1.0;` — which the literal uses when it does not supply the
+  field; a field with a default stops being required by E0743. `..base` fills
+  every field the literal did not, reading them out of a value of the same
+  struct. A field's value comes from the first source that supplies it: the
+  literal, then `..base`, then the default; what remains is E0743. The base is
+  evaluated **once** — bound to a compiler-written temporary when it is a
+  computed expression, re-read in place when it is already a binding, which is
+  also what keeps the author's binding from being moved out of.
+
+  A **class** field may not declare a default (**E0746**): a class is built by
+  its constructor, nothing else would run the initialiser, and the value would
+  be written nowhere. A `..base` whose type is not the literal's struct is
+  **E0747** — the spread reads by slot, and two different structs have no
+  correspondence to read across.
+- **Field shorthand.** `Vec3 { x, y, z }` takes each field's value from the
+  binding of the same name — it is `Vec3 { x: x, y: y, z: z }`, expanded in the
+  parser into the same field-init the long form builds, and mixable with it
+  (`Mix { a, b: 20 }`). An all-shorthand literal carries no colon, so the
+  parser's struct-literal lookahead accepts a brace whose every token is an
+  identifier or a comma; a `;`, a `=>`, or a parenthesis inside means it is a
+  block, and the head stays a bare identifier.
 - A struct is laid out inline (no heap allocation, no refcount); it is the
   right shape for small POD bundles. Reach for a `class` when you need a
   constructor, identity, or inheritance.

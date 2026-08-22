@@ -52,6 +52,7 @@ fn test_type_function() {
         return_type: Box::new(AxleType::I32),
         is_async: false,
         is_variadic: false,
+        abi: None,
     };
 
     assert!(matches!(func_type, AxleType::Function { .. }));

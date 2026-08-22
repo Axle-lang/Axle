@@ -29,6 +29,7 @@ use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKin
 /// ```
 pub trait StatementVisitor {
     fn visit_variable_decl(&mut self, _var: &crate::declaration::VariableDecl) {}
+    fn visit_destructure(&mut self, _decl: &crate::declaration::DestructureDecl) {}
     fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}
     fn visit_return_some(&mut self, _expr: &crate::Expression) {}
     fn visit_return_none(&mut self) {}
@@ -156,6 +157,7 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         }
         // Leaf nodes: do nothing
         StatementKind::VariableDecl(_)
+        | StatementKind::Destructure(_)
         | StatementKind::Expression(_)
         | StatementKind::Return(_)
         | StatementKind::Free(_)
@@ -175,6 +177,9 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
     match &stmt.kind {
         StatementKind::VariableDecl(var) => {
             visitor.visit_variable_decl(var);
+        }
+        StatementKind::Destructure(d) => {
+            visitor.visit_destructure(d);
         }
         StatementKind::Expression(expr) => {
             visitor.visit_expression_stmt(expr);

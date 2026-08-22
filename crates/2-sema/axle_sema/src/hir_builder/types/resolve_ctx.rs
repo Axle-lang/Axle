@@ -13,7 +13,7 @@ use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{ArraySize, FunctionSig, HirType, VectorElem, VectorShape};
+use axle_hir::{ArraySize, FunctionSig, HirType, TupleShape, VectorElem, VectorShape};
 
 /// Bundle of context threaded through every recursive `resolve_type_in`
 /// call. The recursion is dense (every type constructor recurses on its
@@ -66,16 +66,21 @@ impl<'a> ResolveCtx<'a> {
             AxleType::Task(inner) => HirType::Task(Box::new(self.resolve(inner))),
             AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
 
-            AxleType::Tuple(elems) => {
-                HirType::Tuple(elems.iter().map(|t| self.resolve(t)).collect())
-            }
+            // The written names ride through resolution: they are what
+            // makes `size.w` resolvable, and `TupleShape::labelled` is
+            // where a list that does not cover the elements is dropped.
+            AxleType::Tuple(elems, labels) => HirType::Tuple(TupleShape::labelled(
+                elems.iter().map(|t| self.resolve(t)).collect(),
+                labels.clone(),
+            )),
 
             AxleType::Function {
                 params,
                 return_type,
                 is_async,
                 is_variadic,
-            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
+                abi,
+            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic, *abi),
 
             AxleType::Named {
                 name, generic_args, ..
@@ -137,12 +142,19 @@ impl<'a> ResolveCtx<'a> {
         return_type: &AxleType,
         is_async: bool,
         is_variadic: bool,
+        abi: Option<axle_ast::ExternAbi>,
     ) -> HirType {
         HirType::Function(FunctionSig {
             params: params.iter().map(|t| self.resolve(t)).collect(),
             return_type: Box::new(self.resolve(return_type)),
             is_async,
             is_variadic,
+            // One surface ABI today, and the match is exhaustive so a
+            // second one has to answer here rather than inherit C's shape.
+            abi: match abi {
+                None => axle_hir::FnAbi::Axle,
+                Some(axle_ast::ExternAbi::C) => axle_hir::FnAbi::C,
+            },
         })
     }
 

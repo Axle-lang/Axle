@@ -112,7 +112,7 @@ pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
 
 /// The source modifier keywords that precede `fn` in a declaration
 /// (`static async fn …`), in source order, read straight off the
-/// function's stamped facts. Empty for a plain free function. `native`
+/// function's stamped facts. Empty for a plain free function. `extern "C"`
 /// is intentionally omitted — it is an FFI implementation detail, not
 /// part of the surface a caller reasons about.
 fn fn_qualifiers(f: &HirFunction) -> String {

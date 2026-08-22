@@ -250,6 +250,9 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
             ty: f.ty.clone(),
             visibility: axle_ast::Visibility::Private,
             is_readonly: false,
+            // A generic instantiation's fields come from the template's
+            // plan, which carries no declaration source.
+            default: None,
         })
         .collect();
     ctx.naming.sigs.field_layouts.insert(instance_id, layout);

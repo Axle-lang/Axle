@@ -19,7 +19,7 @@
  * use `argParseOption`).
  * @param name   flag name, written without the leading dashes
  */
-native fn argParseFlag(name : string) : bool;
+extern "C" fn argParseFlag(name : string) : bool;
 
 // ─── Options (value-bearing) ───────────────────────────────────
 
@@ -29,7 +29,7 @@ native fn argParseFlag(name : string) : bool;
  * "set to empty" via `argHasOption`.
  * @param name   option name, written without the leading dashes
  */
-native fn argParseOption(name : string) : string;
+extern "C" fn argParseOption(name : string) : string;
 
 /**
  * True iff the option `--name` is present (in either the
@@ -37,7 +37,7 @@ native fn argParseOption(name : string) : string;
  * of `""` from an absent option.
  * @param name   option name, written without the leading dashes
  */
-native fn argHasOption(name : string) : bool;
+extern "C" fn argHasOption(name : string) : bool;
 
 // ─── Positionals ───────────────────────────────────────────────
 
@@ -47,4 +47,4 @@ native fn argHasOption(name : string) : bool;
  * dispatch (`axle build foo.axle` → first positional = "build").
  * Returns -1 if none.
  */
-native fn argFirstPositional() : i32;
+extern "C" fn argFirstPositional() : i32;

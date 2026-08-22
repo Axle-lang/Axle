@@ -148,8 +148,8 @@ Three properties hold this together:
   `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
   throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
   ABI), `async fn` frames (an ABI shared with the coroutine runtime, which
-  resumes a frame it did not lay out), and anything declared `native struct` /
-  `native class` — the one exclusion the compiler cannot infer, because a type
+  resumes a frame it did not lay out), and anything declared `extern "C" struct` /
+  `extern "C" class` — the one exclusion the compiler cannot infer, because a type
   whose offsets C computes looks exactly like any other. See
   [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
 
@@ -180,7 +180,7 @@ Two consequences for this file specifically:
   which `field_inline` already proved acyclic — so a child's body exists before
   its parent references it.
 - **The set is per-program and user-only.** Stdlib types, throwables, async
-  frames, `native` types and anything in a class hierarchy are excluded; an
+  frames, `extern "C"` types and anything in a class hierarchy are excluded; an
   absent entry is the pointer field every class had before.
 
 ## Caching

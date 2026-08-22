@@ -45,6 +45,7 @@ impl HirExpr {
             // Leaves that touch no memory at all (a bare local / param
             // read is a scalar value, not a dereference).
             HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)

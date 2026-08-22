@@ -16,14 +16,14 @@
 //! match — it emits direct register passes. The two conventions
 //! disagree silently and every call site crashes. [`AxleString`] is
 //! therefore the single-ptr form codegen emits for user-visible
-//! `native fn` signatures.
+//! `extern "C" fn` signatures.
 //!
 //! Both types are therefore one pointer wide:
 //! - [`AxleString`] is `#[repr(transparent)]` over `*const c_char`
 //!   (null-terminated UTF-8, exactly 8 bytes — one register).
 //! - [`AxleException`] is zero-sized. The pre-ABI marshalling design
 //!   carried `err: *mut AxleException` out-parameters on every
-//!   throwing native fn, but codegen does **not** push that
+//!   throwing extern "C" fn, but codegen does **not** push that
 //!   argument at the call site. Reading the register at the
 //!   corresponding slot would yield garbage, so the param is
 //!   left unused (`_err`) on the Rust side and the type is sized

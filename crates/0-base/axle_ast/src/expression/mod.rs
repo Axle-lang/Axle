@@ -135,6 +135,25 @@ pub enum ExpressionKind {
     },
 
     // === Calls ===
+    /// `name: value` in an argument list — `Texture::checker(size: 128, …)`.
+    ///
+    /// A wrapper the parser puts around a written argument, never a value in
+    /// its own right: the name is checked against the parameter it sits in
+    /// front of and then dropped, so the HIR sees only `value`. It exists
+    /// because the name has to survive from the parser to the point where the
+    /// callee's signature is known, and that point is in sema.
+    ///
+    /// Reaching [`crate::ExpressionKind`]'s ordinary lowering means it was
+    /// written somewhere no signature could check it; that is a diagnostic,
+    /// not a silent unwrap, so a name is never quietly ignored.
+    NamedArg {
+        name: String,
+        /// Span of the name alone, so the diagnostic underlines the label
+        /// rather than the whole argument.
+        name_span: Span,
+        value: Box<Expression>,
+    },
+
     /// func(args)
     FunctionCall {
         callee: Box<Expression>,
@@ -170,6 +189,19 @@ pub enum ExpressionKind {
     Malloc {
         target_type: AxleType,
         count: Box<Expression>,
+    },
+
+    /// `sizeof<T>()` — the byte size of a type, as a compile-time constant.
+    SizeOf(AxleType),
+
+    /// `offsetof(T, field)` — the byte offset of `field` within `T`.
+    ///
+    /// The field is a **name**, not an expression: there is no value to
+    /// evaluate, and a record's field is not in scope as a binding. Sema
+    /// resolves it against `T`'s declared layout.
+    OffsetOf {
+        target_type: AxleType,
+        field: String,
     },
 
     /// new ClassName(args)  /  new shared ClassName(args)
@@ -223,6 +255,9 @@ pub enum ExpressionKind {
         /// name rather than the whole literal expression.
         name_span: Span,
         fields: Vec<FieldInit>,
+        /// `..base` — the value every field the literal does not supply is
+        /// read from. Evaluated **once**, before any field is read out of it.
+        spread: Option<Box<Expression>>,
     },
 
     /// [expr1, expr2, ...]

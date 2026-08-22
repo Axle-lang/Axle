@@ -16,16 +16,16 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check;
 use crate::hir_builder::stdlib_class;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirFieldInit, HirStructInit, HirType, TypeId,
+    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirType,
+    TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -98,6 +98,18 @@ fn lower_named_alloc(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+    // An argument label on `new Foo(x: 1)` is checked against the constructor
+    // that will actually run, then removed. `skip: 1` because a ctor's
+    // `params[0]` is the implicit `self`, which no written argument
+    // corresponds to.
+    let stripped = ctor_check::ctor_function_id(ctx, class_name, ty_id)
+        .map(|fid| calls::named_args::param_names_of(ctx, fid))
+        .and_then(|params| {
+            let (values, labels) = calls::named_args::split(args)?;
+            calls::named_args::check(ctx, class_name, &params, 1, &labels);
+            Some(values)
+        });
+    let args = stripped.as_deref().unwrap_or(args);
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
@@ -268,73 +280,6 @@ pub(crate) fn malloc(
             // known and the dtor set is built.
             zero_data: false,
             supersedes: None,
-        }),
-    )
-}
-
-/// `StructName { field: value, ... }` — struct literal.
-pub(crate) fn struct_init(
-    ctx: &mut LowerCtx,
-    name: &str,
-    fields: &[FieldInit],
-    span: Span,
-    name_span: Span,
-) -> HirExpr {
-    let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
-        for f in fields {
-            let _ = convert_expression(ctx, &f.value);
-        }
-        return ctx.make_error(span, HirType::Unit);
-    };
-    // Brace-init is struct-only syntax. A class (constructor-bearing,
-    // RTTI-tagged) reaching here would lower to a tag-less by-value aggregate:
-    // its `__type_id` header stays 0 (so `is` / trait dispatch misreads it) and
-    // any omitted non-nullable pointer field stays null. A class is built with
-    // `new Foo(...)` so its constructor runs and its tag is stamped.
-    if matches!(
-        ctx.program.types.get(ty_id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. })
-    ) {
-        ctx.err(SemanticError::brace_init_on_class(name, span));
-        for f in fields {
-            let _ = convert_expression(ctx, &f.value);
-        }
-        return ctx.make_error(span, HirType::Unit);
-    }
-    // Look each written name up in the recorded field layout so the
-    // emitted HIR index always matches the struct's declaration
-    // order (not the write order). Unknown field names emit E0016;
-    // the field is then dropped from the HIR so codegen never sees
-    // an out-of-bounds index — the diagnostic is sufficient.
-    let layout = ctx.naming.sigs.field_layouts.get(&ty_id).cloned();
-    let hir_fields = fields
-        .iter()
-        .filter_map(|f| {
-            let value = convert_expression(ctx, &f.value);
-            let index = layout
-                .as_ref()
-                .and_then(|l| l.iter().position(|entry| entry.name == f.name))
-                .map(|i| i as u32);
-            match index {
-                Some(idx) => Some(HirFieldInit {
-                    index: idx,
-                    value,
-                    span: f.span,
-                }),
-                None => {
-                    ctx.err(SemanticError::field_not_found(name, &f.name, f.span));
-                    None
-                }
-            }
-        })
-        .collect();
-    ctx.make_expr(
-        span,
-        HirType::User(ty_id),
-        HirExprKind::StructInit(HirStructInit {
-            ty: ty_id,
-            fields: hir_fields,
-            name_span,
         }),
     )
 }

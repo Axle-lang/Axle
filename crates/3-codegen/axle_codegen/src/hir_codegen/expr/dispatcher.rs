@@ -5,6 +5,7 @@
 //! leaves, to `expr::leaves`. The dispatcher itself emits no
 //! IR.
 
+use super::layout_query;
 use super::leaves;
 use super::ProgramCodegen;
 use super::{
@@ -46,6 +47,7 @@ fn lower_kind<'ctx, 'hir>(
     match &expr.kind {
         HirExprKind::Prefetch(place) => mem::prefetch::lower(cg, place),
         HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
+        HirExprKind::LayoutQuery(q) => layout_query::lower(cg, q),
         HirExprKind::FloatLiteral(v) => leaves::literals::lower_float(cg, *v, &expr.ty),
         HirExprKind::BoolLiteral(b) => leaves::literals::lower_bool(cg, *b),
         HirExprKind::CharLiteral(c) => leaves::literals::lower_char(cg, *c),
@@ -209,7 +211,7 @@ fn lower_kind<'ctx, 'hir>(
         // A first-class function value: the fat `{ code, null_env }`
         // struct (`fn_value` builds the env-leading code pointer, adding
         // an adapter for a bare named fn).
-        HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid),
+        HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),
         // A capturing closure: build the environment (each capture read in
         // this frame) and assemble the fat `{ code, env }` value.
         HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),

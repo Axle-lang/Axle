@@ -1,0 +1,7 @@
+// Must be REJECTED: the retired spelling of the C boundary.
+native fn libc_malloc(n : i64) : ptr;
+
+native struct Rect {
+    pub x : i32;
+    pub y : i32;
+}

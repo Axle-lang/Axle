@@ -51,9 +51,10 @@ pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
     HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
     HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr,
-    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLogicBinary, HirMallocArray,
-    HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce,
-    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary,
+    HirMallocArray, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
+    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::HirReallocSource;
@@ -391,6 +392,18 @@ pub enum HirExprKind {
     /// it was the last). Distinct from `RefcountDec` (which decrements
     /// the strong count and runs the dtor at zero).
     WeakDec(Box<HirExpr>),
+
+    /// `sizeof<T>()` / `offsetof(T, field)` — a compile-time measurement
+    /// of a type's layout, typed `i64`.
+    ///
+    /// It survives to codegen rather than folding in sema **because the
+    /// number is the target's, not the compiler's**: the struct is laid
+    /// out by LLVM from the module's datalayout, and computing the same
+    /// bytes on the sema side would be a second table to keep in step
+    /// with the one that actually decides. Sema's job is to say *which*
+    /// type may be measured at all (E0752) — a promise nothing outside
+    /// the program may read is not a number a program may write down.
+    LayoutQuery(HirLayoutQuery),
 
     // === Cast / type-check ===
     Cast(HirCastExpr),

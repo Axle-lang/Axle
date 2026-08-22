@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0755
+// Three names for a two-element tuple. Refused rather than filled:
+// a name list that does not cover the tuple either drops a value the
+// callee returned on purpose, or binds one that was never produced.
+fn pair() : (i32, i32) {
+    return (1, 2);
+}
+
+fn main() : i32 {
+    let (a, b, c) = pair();
+    return a + b + c;
+}

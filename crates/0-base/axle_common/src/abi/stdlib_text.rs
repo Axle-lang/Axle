@@ -2,8 +2,8 @@
 //! (`"abc".equals(x)` / the `"abc".length` property / `42.toString()`
 //! etc.).
 //!
-//! `axle/text/text.axle` declares each as `native fn __stringX` /
-//! `native fn __<ty>ToString` ; sema's
+//! `axle/text/text.axle` declares each as `extern "C" fn __stringX` /
+//! `extern "C" fn __<ty>ToString` ; sema's
 //! `expr::dispatch::calls::primitives` maps the Axle method name
 //! (`"length"`, `"byteAt"`, `"toString"`) to the right symbol
 //! through these constants. Single source of truth so a new
@@ -75,7 +75,7 @@ pub const STRING_HASH_CODE: &str = "__stringHashCode";
 // ── Numeric .toString() entries ─────────────────────────────
 //
 // Routed by `try_numeric_method` for `i32 / i64 / f64 / bool`
-// receivers. Each lowers to a `native fn __<ty>ToString` declared
+// receivers. Each lowers to an `extern "C" fn __<ty>ToString` declared
 // in `axle/text/text.axle`.
 pub const I32_TO_STRING: &str = "__i32ToString";
 pub const I64_TO_STRING: &str = "__i64ToString";

@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A struct field may declare a default, and a literal may fill the rest from a
+// base with `..base`. Together they are what makes E0743 (every field must be
+// supplied) livable: the fields that genuinely have an obvious value say so
+// once, at the declaration, instead of at every construction site.
+//
+// A field's value comes from the first of these that supplies it — the
+// literal, then `..base`, then the declared default — and what remains is
+// E0743. That is the specific-beats-general order a reader expects: a base is
+// a statement about *this* construction, a default about every one. The
+// arithmetic below distinguishes all three sources per field, so a wrong
+// precedence gives a different number rather than a coincidentally equal one.
+//
+// The property that needs a guard rather than an assertion is **once**: the
+// spread base is evaluated one time, however many fields are read out of it.
+// `Log.calls` counts it. Reading `..make(log)` per unsupplied field would
+// call three extra times here — and for a base that allocates, would leak
+// every copy but the last.
+
+class Log {
+    calls : i32;
+    constructor() { self.calls = 0; }
+}
+
+struct Material {
+    r : f64 = 1.0;
+    g : f64 = 2.0;
+    b : f64 = 4.0;
+    shine : f64;
+}
+
+fn made(log : Shared<Log>) : Material {
+    log.calls = log.calls + 1;
+    return Material { r: 100.0, g: 200.0, b: 400.0, shine: 800.0 };
+}
+
+fn main() : i32 {
+    // Defaults alone: only the field with no default has to be written.
+    let d = Material { shine: 8.0 };
+    if (d.r + d.g + d.b + d.shine != 15.0) { return 1; }
+
+    // Written beats default.
+    let w = Material { r: 1000.0, shine: 8.0 };
+    if (w.r != 1000.0 || w.g != 2.0) { return 2; }
+
+    let log : Shared<Log> = new shared Log();
+
+    // Spread beats default, and written beats spread. `r` is written, `g` /
+    // `b` / `shine` come from the base — none from the declaration.
+    let s = Material { r: 1.0, ..made(log) };
+    if (s.r != 1.0) { return 3; }
+    if (s.g != 200.0 || s.b != 400.0 || s.shine != 800.0) { return 4; }
+    if (log.calls != 1) { return 5; }
+
+    // A base bound to a local is re-read rather than re-bound: no second
+    // evaluation, and the author's binding is not moved out of.
+    let base = made(log);
+    if (log.calls != 2) { return 6; }
+    let t = Material { shine: 9.0, ..base };
+    if (t.r != 100.0 || t.shine != 9.0) { return 7; }
+    if (base.r != 100.0) { return 8; }
+    if (log.calls != 2) { return 9; }
+
+    return 0;
+}

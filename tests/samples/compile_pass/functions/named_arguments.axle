@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// An argument may carry the name of the parameter it is written in front of —
+// `checker(size: 128, cells: 8)`. The label is checked against the callee's
+// declaration and then removed, so the lowered call is byte-for-byte the one
+// the positional form produces.
+//
+// That equivalence is what the arithmetic below pins. Each function encodes
+// its arguments at different powers, so any value landing in the wrong slot
+// gives a different number — the labelled call and the positional call must
+// agree, on all four shapes a label is accepted on:
+//
+//   * a free function,
+//   * a constructor (`new Colour(red: …)`),
+//   * an instance method,
+//   * a static method.
+//
+// A partially-labelled call is accepted too: a label is an annotation on a
+// position, not a switch that changes how the list is read.
+
+class Colour {
+    r : i32;
+    g : i32;
+    b : i32;
+
+    constructor(red : i32, green : i32, blue : i32) {
+        self.r = red;
+        self.g = green;
+        self.b = blue;
+    }
+
+    fn blend(self, weight : i32, bias : i32) : i32 {
+        return self.r * weight + bias;
+    }
+
+    static fn grey(level : i32, alpha : i32) : i32 {
+        return level * 100 + alpha;
+    }
+}
+
+fn encode(a : i32, b : i32, c : i32, d : i32) : i32 {
+    return a + b * 10 + c * 100 + d * 1000;
+}
+
+fn main() : i32 {
+    // Free function: fully labelled, positional, and a mix of the two.
+    let labelled = encode(a: 1, b: 2, c: 3, d: 4);
+    let positional = encode(1, 2, 3, 4);
+    let mixed = encode(a: 1, 2, c: 3, 4);
+    if (labelled != 4321) { return 1; }
+    if (positional != labelled) { return 2; }
+    if (mixed != labelled) { return 3; }
+
+    // Constructor.
+    let c = new Colour(red: 10, green: 20, blue: 30);
+    if (c.r != 10 || c.g != 20 || c.b != 30) { return 4; }
+
+    // Instance method — `self` is implicit and takes no label; the first
+    // written argument matches the first *declared* one after it.
+    if (c.blend(weight: 2, bias: 5) != 25) { return 5; }
+    if (c.blend(2, 5) != 25) { return 6; }
+
+    // Static method.
+    if (Colour::grey(level: 5, alpha: 6) != 506) { return 7; }
+
+    return 0;
+}

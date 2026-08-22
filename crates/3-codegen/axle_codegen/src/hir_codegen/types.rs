@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
 /// user types (struct/class layouts) by `TypeId`.
 pub(crate) struct HirTypeMapper<'ctx> {
-    context: &'ctx Context,
+    pub(super) context: &'ctx Context,
     /// Cache of declared user types — keyed by the `TypeId.0` value.
     user_types: HashMap<u32, inkwell::types::StructType<'ctx>>,
     /// TypeIds synthesised by sema as stdlib handle classes. Their
@@ -125,48 +125,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// Opaque LLVM pointer in the default address space — mirrors
     /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
     /// spell it the same way.
-    fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
-        self.context.ptr_type(inkwell::AddressSpace::default())
-    }
-
-    /// The uniform fat-pointer representation of a first-class function
-    /// value: `{ ptr code, ptr env }`. `code` is the code pointer (env is
-    /// its trailing parameter); `env` points at the captured environment
-    /// (null for a bare / non-capturing value). The two-pointer layout
-    /// itself is the kernel's [`axle_codegen_kernel::fat_pointer_type`] —
-    /// this is the `HirType::Function` projection onto it, so every
-    /// function slot, the `FnValue` builder, and the indirect-call
-    /// tear-down agree on the shape.
-    pub(in crate::hir_codegen) fn closure_fat_type(&self) -> inkwell::types::StructType<'ctx> {
-        axle_codegen_kernel::fat_pointer_type(self.context)
-    }
-
-    /// The LLVM `FunctionType` of a function value's `code` pointer: the
-    /// calling convention `ret (params…, ptr env)`. Every code pointer —
-    /// a hoisted lambda's real body or a named function's adapter — takes
-    /// the opaque environment as its **trailing** parameter (ignored when
-    /// there is nothing to capture), so the indirect-call site and the
-    /// closure-carrying definition agree on one fixed ABI. The env sits
-    /// last precisely so the user parameters keep their natural LLVM
-    /// slots `0..n` — the param-position attribute stamps need no offset.
-    /// This is the sole builder of that ABI; callers never re-derive the
-    /// env slot.
-    pub(in crate::hir_codegen) fn closure_code_fn_type(
-        &self,
-        return_type: &HirType,
-        params: &[&HirType],
-    ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
-        let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len() + 1);
-        for p in params {
-            param_tys.push(self.param_abi_type(p)?.into());
-        }
-        param_tys.push(self.opaque_ptr_type().as_basic_type_enum().into());
-        Ok(match return_type {
-            HirType::Unit => self.context.void_type().fn_type(&param_tys, false),
-            other => self.map(other)?.fn_type(&param_tys, false),
-        })
-    }
-
     /// LLVM element type for an array slot whose HIR element is `elem`.
     ///
     /// `Bool` elements widen to `i8` so the resulting `[N x i8]`
@@ -176,6 +134,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// `<N x i1>` shape is technically valid but the vectorizer
     /// bails on it). Read / write sites convert i1 ↔ i8 at the
     /// boundary.
+    /// Opaque LLVM pointer in the default address space — mirrors
+    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
+    /// spell it the same way.
+    pub(super) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+        self.context.ptr_type(inkwell::AddressSpace::default())
+    }
+
     pub(in crate::hir_codegen) fn array_elem_storage_type(
         &self,
         elem: &HirType,
@@ -353,6 +318,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // (local, param, field, return). The code pointer is
             // env-leading; the env is null for a bare / non-capturing
             // value. See [`Self::closure_fat_type`].
+            // A thin function value is one word — the function's own
+            // address — and a fat one is the `{ code, env }` pair. The two
+            // are different types, not one type called two ways, so the
+            // mapping is where they part.
+            Function(sig) if sig.abi.is_thin() => self.opaque_ptr_type().as_basic_type_enum(),
             Function(_) => self.closure_fat_type().as_basic_type_enum(),
             // Sema should have bailed out before reaching codegen with
             // an `Error` placeholder. Surface as an internal error so

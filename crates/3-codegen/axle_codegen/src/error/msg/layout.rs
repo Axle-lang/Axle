@@ -32,6 +32,24 @@ pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
     format!("opaque struct for {} TypeId({}) missing", kind, id.0)
 }
 
+/// `offsetof` reached codegen naming something that is not a user record.
+/// Sema resolves the field name against a declared type, so this is an
+/// internal error: the node was built with a type its field index cannot
+/// belong to.
+pub fn layout_query_field_of_non_record() -> String {
+    "offsetof names a field of a type that has none".to_string()
+}
+
+/// The physical slot an `offsetof` translated to is past the end of the
+/// emitted struct — the permutation and the body disagree on how many
+/// fields the record has.
+pub fn layout_query_slot_out_of_range(id: TypeId, slot: u32) -> String {
+    format!(
+        "offsetof on TypeId({}) resolved to slot {slot}, which the emitted struct has no element for",
+        id.0
+    )
+}
+
 /// `{ctx}: Local(N) not bound` — the LocalId lookup in
 /// `ProgramCodegen::locals` missed. `ctx` names the path that tried
 /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics

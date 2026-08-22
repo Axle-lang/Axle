@@ -1,22 +1,21 @@
 //! `obj.method(args)` — instance + static method-call lowering and
-//! overload resolution.
+//! overload resolution. The tail both shapes share, once the callee is
+//! resolved, lives in [`finish`].
+
+mod finish;
+
+pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, MethodId, TypeId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
-use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
-use crate::hir_builder::expr::dispatch::calls::signature::{
-    check_call_signature_subst, check_indirect_signature,
-};
+use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
-use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::{
     lambda_args, primitives, task_methods, vector_builtins,
 };
@@ -188,6 +187,16 @@ pub(crate) fn method_call(
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
     // the derived class inherits without overriding.
+    // Labels come off here, at the last point before the arguments are
+    // lowered, and are checked in `finish_method_call` once overload
+    // resolution has named the callee. Every earlier branch of this function
+    // returns without splitting, so a label written on one of those forms
+    // keeps its wrapper and is refused (E0745) rather than ignored.
+    let named = super::named_args::split(args);
+    let (args, labels) = match &named {
+        Some((values, labels)) => (values.as_slice(), labels.as_slice()),
+        None => (args, &[][..]),
+    };
     let user_hir_args =
         lambda_args::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
     // The concrete receiver's class id — the instantiation that carries
@@ -208,12 +217,15 @@ pub(crate) fn method_call(
             check_private_method_access(ctx, method, resolved.0, method_span);
             finish_method_call(
                 ctx,
-                resolved,
-                ReceiverSource::Value(receiver),
-                receiver_class_id,
-                user_hir_args,
-                span,
-                method_span,
+                MethodCallSite {
+                    resolved,
+                    receiver: ReceiverSource::Value(receiver),
+                    receiver_class_id,
+                    user_hir_args,
+                    labels,
+                    span,
+                    method_span,
+                },
             )
         }
         None => {
@@ -318,94 +330,4 @@ pub(super) fn check_private_method_access(
     }
     let class = ctx.pretty_type(&HirType::User(defining_class));
     ctx.err(SemanticError::private_method_call(method, &class, span));
-}
-
-/// Where the receiver value for a resolved method call comes from — the one
-/// axis on which the instance (`obj.method()`) and static-style
-/// (`ClassName::method()`) call tails differ. Everything downstream of
-/// resolution is identical and lives in [`finish_method_call`].
-pub(super) enum ReceiverSource {
-    /// A converted value receiver (`obj.method()`): prepended as `self` for an
-    /// instance method, dropped for a static one.
-    Value(HirExpr),
-    /// The `ClassName::method()` desugar: a `new ClassName()` allocation is
-    /// synthesised as the receiver, but only once the resolved method turns
-    /// out to be an instance method — a static method needs no instance.
-    SynthAlloc(TypeId),
-}
-
-/// Shared tail of both method-call shapes: given the resolved
-/// `(defining class, MethodId, FunctionId)` triple and the receiver source,
-/// prepend the receiver for an instance method, apply the receiver
-/// instantiation's generic substitution to the return type and signature
-/// check, and build the `HirCallTarget::Method` call.
-///
-/// `receiver_class_id` is the *concrete* receiver instantiation, never the
-/// defining class (an inherited generic method is declared on a base, but the
-/// `type_args` to substitute belong to the receiver). An empty substitution
-/// (non-generic class, or a static-style call with no call-site `type_args`)
-/// is a no-op — so the static path receives the same generic substitution as
-/// the instance path through this single shared tail.
-pub(super) fn finish_method_call(
-    ctx: &mut LowerCtx,
-    resolved: (TypeId, MethodId, FunctionId),
-    receiver: ReceiverSource,
-    receiver_class_id: Option<TypeId>,
-    user_hir_args: Vec<HirExpr>,
-    span: Span,
-    method_span: Span,
-) -> HirExpr {
-    let (class, method_id, fn_id) = resolved;
-    let is_static = ctx
-        .program
-        .functions
-        .get(fn_id.0 as usize)
-        .map(|f| f.kind.is_static_method())
-        .unwrap_or(false);
-    let mut hir_args: Vec<HirExpr> = if is_static {
-        // A static method acts on no instance: a value receiver is dropped, a
-        // synthesised one is never built.
-        user_hir_args
-    } else {
-        let recv = match receiver {
-            ReceiverSource::Value(r) => value_receiver_as_ptr(ctx, r),
-            ReceiverSource::SynthAlloc(cid) => ctx.make_expr(
-                span,
-                HirType::User(cid),
-                HirExprKind::HeapAlloc(axle_hir::HirAllocation {
-                    ctor: Default::default(),
-                    ty: cid,
-                    args: Vec::new(),
-                    strategy: axle_hir::HirAllocStrategy::default(),
-                    unwind: Default::default(),
-                }),
-            ),
-        };
-        std::iter::once(recv).chain(user_hir_args).collect()
-    };
-    // Substitute TypeParam(i) → the receiver instantiation's type_args[i] in
-    // the return type and the checked signature. Empty for a non-generic
-    // class or a static-style call with no call-site type_args.
-    let subst = receiver_class_id
-        .and_then(|id| crate::hir_builder::stdlib_class::method_substitution(ctx, id))
-        .unwrap_or_default();
-    let raw_ret = fn_return_type(ctx, fn_id);
-    let ty = if subst.is_empty() {
-        raw_ret
-    } else {
-        crate::hir_builder::stdlib_class::substitute(&raw_ret, &subst)
-    };
-    // Arity + arg-type checks against the method's full signature
-    // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
-    check_call_signature_subst(ctx, fn_id, &mut hir_args, span, &subst);
-    ctx.make_call(
-        span,
-        ty,
-        HirCallTarget::Method {
-            class,
-            method: method_id,
-        },
-        hir_args,
-        method_span,
-    )
 }

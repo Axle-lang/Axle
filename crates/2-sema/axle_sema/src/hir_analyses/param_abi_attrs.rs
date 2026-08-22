@@ -562,14 +562,12 @@ mod tests {
     #[test]
     fn test_param_carries_pointer_tuple_of_pointers_counts() {
         let ids = abi_ids(&[], &[]);
-        let tuple = HirType::Tuple(vec![
-            HirType::I32,
-            HirType::HeapOwned(Box::new(HirType::I32)),
-        ]);
+        let tuple =
+            HirType::Tuple(vec![HirType::I32, HirType::HeapOwned(Box::new(HirType::I32))].into());
         assert!(!param_lowers_to_pointer(&tuple, &ids));
         assert!(param_carries_pointer(&tuple, &ids));
         // A tuple of scalars carries nothing.
-        let scalars = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
+        let scalars = HirType::Tuple(vec![HirType::I32, HirType::Bool].into());
         assert!(!param_carries_pointer(&scalars, &ids));
     }
 
@@ -584,6 +582,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
+            abi: axle_hir::FnAbi::Axle,
         });
         assert!(!param_lowers_to_pointer(&f, &ids));
         assert!(param_carries_pointer(&f, &ids));
@@ -627,7 +626,7 @@ mod tests {
     #[test]
     fn test_stamp_pointer_carrying_tuple_sibling_withholds_noalias() {
         let mut t = own_ptr_param(1);
-        t.ty = HirType::Tuple(vec![HirType::HeapOwned(Box::new(HirType::I32))]);
+        t.ty = HirType::Tuple(vec![HirType::HeapOwned(Box::new(HirType::I32))].into());
         let attrs = stamp_one_function(vec![own_ptr_param(0), t]);
         assert!(
             !attrs[0].noalias,

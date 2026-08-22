@@ -92,7 +92,7 @@ pub(super) enum Mod {
     /// The name introduces a binding / type (a definition site, not a use).
     Declaration,
     /// The declaration also carries a body (a function with statements,
-    /// versus an `abstract` / `native` signature).
+    /// versus an `abstract` / `extern "C"` signature).
     Definition,
     /// The binding cannot be reassigned (a top-level `const` global).
     Readonly,

@@ -182,6 +182,7 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         // the allocation and refcount forms sema synthesises, the casts, and the
         // leaves, which have no operand at all.
         HirExprKind::IntLiteral(_)
+        | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::CharLiteral(_)

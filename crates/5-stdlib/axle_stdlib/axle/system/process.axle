@@ -18,14 +18,14 @@
 // ─── Working directory ─────────────────────────────────────
 
 /** Absolute path of the process's current working directory. */
-native fn cwd() : string;
+extern "C" fn cwd() : string;
 
 /**
  * Change the process's working directory to `path`.
  * @param path  target directory (absolute or relative to the current cwd).
  * @throws IOException when `path` does not exist or is not a directory.
  */
-native fn chdir(path : string) : void ! IOException;
+extern "C" fn chdir(path : string) : void ! IOException;
 
 // ─── Command-line arguments ────────────────────────────────
 
@@ -37,17 +37,17 @@ native fn chdir(path : string) : void ! IOException;
  */
 
 /** Number of command-line arguments, including the program name at index `0`. */
-native fn argc() : i32;
+extern "C" fn argc() : i32;
 
 /**
  * The argument at `index` in `argv`.
  * @param index  position in `argv`; `0` is the program name.
  * @throws IndexOutOfBoundsException when `index` is `< 0` or `>= argc()`.
  */
-native fn argAt(index : i32) : string ! IndexOutOfBoundsException;
+extern "C" fn argAt(index : i32) : string ! IndexOutOfBoundsException;
 
 /** The program name — shortcut for `argAt(0)`. */
-native fn programName() : string;
+extern "C" fn programName() : string;
 
 // ─── Environment variables ─────────────────────────────────
 
@@ -63,34 +63,34 @@ native fn programName() : string;
  * @param key  environment variable name to look up.
  * @return its value, or `""` when unset — use `hasEnv` to disambiguate.
  */
-native fn getEnv(key : string) : string;
+extern "C" fn getEnv(key : string) : string;
 
 /**
  * True iff environment variable `key` is present (even if empty).
  * @param key  environment variable name to test for existence.
  */
-native fn hasEnv(key : string) : bool;
+extern "C" fn hasEnv(key : string) : bool;
 
 /**
  * Set environment variable `key` to `value`; inherited by child processes.
  * @param key    environment variable name to assign.
  * @param value  value to bind; overwrites any prior binding.
  */
-native fn setEnv(key : string, value : string) : void;
+extern "C" fn setEnv(key : string, value : string) : void;
 
 /**
  * Remove environment variable `key` from this process's environment.
  * @param key  environment variable name to remove; a no-op when already unset.
  */
-native fn unsetEnv(key : string) : void;
+extern "C" fn unsetEnv(key : string) : void;
 
 // ─── Process identity ──────────────────────────────────────
 
 /** This process's own process ID. */
-native fn pid() : i64;
+extern "C" fn pid() : i64;
 
 /** The parent process's ID. */
-native fn parentPid() : i64;
+extern "C" fn parentPid() : i64;
 
 // ─── Lifecycle ─────────────────────────────────────────────
 
@@ -105,10 +105,10 @@ native fn parentPid() : i64;
  * Terminate the process with status `code` (alias of `System::exit`).
  * @param code  exit status reported to the parent (`0` = success).
  */
-native fn exit(code : i32) : void;
+extern "C" fn exit(code : i32) : void;
 
 /** Abnormally terminate the process by raising `SIGABRT`. */
-native fn abort() : void;
+extern "C" fn abort() : void;
 
 // ─── Env helpers (with-default form) ───────────────────────
 
@@ -124,7 +124,7 @@ native fn abort() : void;
  * @param key       environment variable to read.
  * @param fallback  value returned when `key` is unset.
  */
-native fn envOrDefault(key : string, fallback : string) : string;
+extern "C" fn envOrDefault(key : string, fallback : string) : string;
 
 // ─── ProcessBuilder + Process — spawn child processes ──────
 
@@ -151,33 +151,33 @@ class ProcessBuilder {
      * Append one argument to argv; returns `self` for chaining.
      * @param arg  a single argv entry, passed verbatim (no shell splitting).
      */
-    native fn addArg(self, arg : string) : ProcessBuilder;
+    extern "C" fn addArg(self, arg : string) : ProcessBuilder;
 
     /**
      * Set the child's working directory; returns `self` for chaining.
      * @param dir  directory the child starts in; defaults to the parent's cwd.
      */
-    native fn setDirectory(self, dir : string) : ProcessBuilder;
+    extern "C" fn setDirectory(self, dir : string) : ProcessBuilder;
 
     /**
      * Set one environment variable for the child; returns `self` for chaining.
      * @param key    environment variable name to set in the child's environment.
      * @param value  value to bind for the spawned child only.
      */
-    native fn setEnv(self, key : string, value : string) : ProcessBuilder;
+    extern "C" fn setEnv(self, key : string, value : string) : ProcessBuilder;
 
     /**
      * Inherit the parent's stdin/stdout/stderr instead of capturing them;
      * returns `self` for chaining. With this set, `getStdout` / `getStderr`
      * on the resulting `Process` are empty.
      */
-    native fn inheritIO(self) : ProcessBuilder;
+    extern "C" fn inheritIO(self) : ProcessBuilder;
 
     /**
      * Spawn the configured command and return a handle to the child.
      * @throws IOException when the binary is not found or cannot be executed.
      */
-    native fn start(self) : Process ! IOException;
+    extern "C" fn start(self) : Process ! IOException;
 }
 
 /**
@@ -209,30 +209,30 @@ class Process : Closeable {
      * Block until the child exits.
      * @return the child's exit status.
      */
-    native fn waitFor(self) : i32;
+    extern "C" fn waitFor(self) : i32;
 
     /** The child's exit status; only meaningful after it has exited. */
-    native fn exitValue(self) : i32;
+    extern "C" fn exitValue(self) : i32;
 
     /** True while the child is still running. */
-    native fn isAlive(self) : bool;
+    extern "C" fn isAlive(self) : bool;
 
     /** Forcibly terminate the child (`SIGKILL` on Unix). */
-    native fn destroy(self) : void;
+    extern "C" fn destroy(self) : void;
 
     /** The child's process ID. */
-    native fn pid(self) : i64;
+    extern "C" fn pid(self) : i64;
 
     /** The child's captured standard output; empty under `inheritIO`. */
-    native fn getStdout(self) : string;
+    extern "C" fn getStdout(self) : string;
 
     /** The child's captured standard error; empty under `inheritIO`. */
-    native fn getStderr(self) : string;
+    extern "C" fn getStderr(self) : string;
 
     /**
      * `close()` aliases `destroy()` so a try-resources binding
      * can clean up a child process on scope exit. Both signal
      * termination + reap the child.
      */
-    native fn close(self) : void ! IOException;
+    extern "C" fn close(self) : void ! IOException;
 }

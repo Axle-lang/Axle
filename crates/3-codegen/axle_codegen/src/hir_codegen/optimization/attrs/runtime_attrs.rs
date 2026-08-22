@@ -119,7 +119,7 @@ struct RuntimeAttrSet {
     /// [`apply_if_native_producer`] is the gate that stamps its producer
     /// columns (`returns_noalias` / `nofree` / `willreturn`) on the native
     /// declaration, mirroring [`apply_if_readonly_query`] for the pure-read
-    /// rows. `nounwind` is already stamped upstream for every native fn.
+    /// rows. `nounwind` is already stamped upstream for every extern "C" fn.
     native_producer: bool,
 }
 

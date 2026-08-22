@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// The accepting half of E0743: a literal that supplies every field stays
+// accepted, whatever order it writes them in.
+//
+// Order is the part worth pinning. The completeness check tracks which SLOT
+// each written name resolved to, not how many names were written, so a
+// literal in declaration order and one in reverse must both come out clean —
+// and each field must still land in its own slot, which the reads below
+// verify by value rather than by count.
+
+struct P {
+    x : i32;
+    y : i32;
+    tag : string;
+}
+
+fn main() : i32 {
+    let inOrder = P { x: 1, y: 2, tag: "a" };
+    let reversed = P { tag: "b", y: 4, x: 3 };
+
+    if (inOrder.x != 1 || inOrder.y != 2) { return 1; }
+    if (reversed.x != 3 || reversed.y != 4) { return 2; }
+    if (inOrder.tag.length != 1 || reversed.tag.length != 1) { return 3; }
+
+    return 0;
+}

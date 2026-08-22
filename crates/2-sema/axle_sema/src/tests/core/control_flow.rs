@@ -97,19 +97,34 @@ fn test_array_mixed_types_fails() {
     assert!(result.is_err());
 }
 
-/// Iterator-protocol lowering over arrays / collections is pending;
-/// sema rejects `for x of arr` so users see a real diagnostic instead
-/// of a silently-degenerate codegen pass. Once an `Iterable<T>`
-/// protocol ships, this test flips back to `is_ok()` and gains a
-/// runtime smoke check.
+/// `for x of arr` over an array lowers: sema desugars it to the counted loop
+/// `for (__for_index of 0..arr.length) { let x = arr[__for_index]; … }`, so it
+/// never reaches the `Range`-only check.
 #[test]
-fn test_array_for_loop_rejected_until_iterator_protocol() {
+fn test_array_for_loop_desugars_to_a_counted_loop() {
     let result = analyze_code(
         "fn main() : void { let arr = [1, 2, 3]; for x of arr { Console::println(x); } }",
     );
     assert!(
+        result.is_ok(),
+        "for-of over an array must lower; got {:?}",
+        result
+    );
+}
+
+/// The desugar is gated on the type *saying* array. A class handle types as a
+/// pointer to its class — the same shape a heap buffer of that class has — so
+/// it keeps its E0517 until an iterator protocol ships, rather than being
+/// walked as if it were a run of elements.
+#[test]
+fn test_class_handle_for_loop_rejected_until_iterator_protocol() {
+    let result = analyze_code(
+        "class Bag { n : i32; constructor() { self.n = 0; } } \
+         fn main() : void { let b = new shared Bag(); for x of b { } }",
+    );
+    assert!(
         result.is_err(),
-        "for-of over an array must currently be rejected by sema; got {:?}",
+        "for-of over a class handle must be rejected by sema; got {:?}",
         result
     );
 }

@@ -326,7 +326,7 @@ mod tests {
             None
         );
         assert_eq!(
-            HirType::Tuple(vec![HirType::I32, HirType::I32]).single_slot_alias_class(),
+            HirType::Tuple(vec![HirType::I32, HirType::I32].into()).single_slot_alias_class(),
             None
         );
     }

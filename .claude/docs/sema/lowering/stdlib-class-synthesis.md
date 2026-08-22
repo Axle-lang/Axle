@@ -61,7 +61,7 @@ A field-bearing stdlib class is synthesised in one of three shapes:
 
 The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The handle discriminator" below). It drives the allocation, so an error in either direction miscompiles.
 
-- **Native handle class** — declares at least one `native fn m(self, …)`.
+- **Native handle class** — declares at least one `extern "C" fn m(self, …)`.
   Added to `stdlib_handle_classes`, so the instance lowers to an `i64`
   registry handle; `new C()` calls the native factory
   `__axle_stdlib_<stem>_C_new` (`register_synthetic_ctor`), each method calls
@@ -88,7 +88,7 @@ through the Phase 2 monomorphisation path below.
 ### The handle discriminator
 
 `synthesize` reads the class's **native instance surface**: a class is a
-native handle class iff it declares at least one `native fn m(self, …)`
+native handle class iff it declares at least one `extern "C" fn m(self, …)`
 (`is_native && !is_static` on the method's `HirFunctionExport`). That
 declaration *is* the handle receiver ABI — the paired Rust shim takes the
 `handle : i64` as its first parameter, and the FFI coherence check in
@@ -99,7 +99,7 @@ codegen only reads it (CONV-001).
 Two discriminators are wrong, in the two opposite dangerous directions:
 
 - *"has no Axle-body method"* misses in the **regular→handle** direction: a
-  pure-Axle façade over a sibling `native fn …Raw` (the shape an enum-typed
+  pure-Axle façade over a sibling `extern "C" fn …Raw` (the shape an enum-typed
   builder needs — `setMethod(m : HttpMethod)` delegating to
   `setMethodRaw(m : i32)`) is an Axle body, so it would flip a handle class
   onto the struct-alloc path and let `new C()` hand codegen a struct whose
@@ -110,11 +110,11 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
 
-A `static native fn` (`HttpClient::getAsync`) is not evidence either: it
+A `static extern "C" fn` (`HttpClient::getAsync`) is not evidence either: it
 carries no receiver, so it says nothing about how an instance crosses the FFI.
 
 What it still misses: a handle class whose *entire* instance surface is
-Axle façades (no `native fn` left to key on) reads as regular. Nothing in
+Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
 the metadata could distinguish it — the fact lives in the Rust side's
 `_new` shim, which `HirClassExport` does not carry — and no such class can
 be written today, since a façade needs a native instance method to delegate
