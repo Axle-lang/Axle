@@ -10,7 +10,37 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.9.0] - 2026-08-23
+
+**Axle can talk to C in both directions, and a program says each thing once.**
+
+Two subjects, and together they are why this is `0.9` rather than another
+patch.
+
+*The boundary.* One marker — `extern "C"` — now covers every position the C
+boundary appears in: importing a symbol, exporting one of yours, describing a
+record C's way, and naming a function pointer that is one machine word rather
+than Axle's fat pair. That last one was blocking a whole class of program: an
+OS callback, a `qsort` comparator, a window procedure. A grouped block says
+which library its symbols come from, so the link line stops being a second
+place to maintain. `native` is gone, and the migration is a rename.
+
+*The surface.* A struct literal now names the field it fills, or takes it from
+a default, or from a `..base`; an argument may carry the name of the parameter
+it lands in; a tuple may name its own positions, and a caller may take it apart
+in the binding; `for … of` walks an array without the index that only ever
+existed to reach the element. None of it changes what a program means — it
+removes the writing that said nothing.
+
+Two things break, and both narrow something that was silently wrong: `native`
+is no longer a keyword, and a brace literal must supply every field, because an
+omitted one kept whatever the slot was zeroed to — `0` for a number, and
+**null** held by a non-nullable type for a `string`, an array or an object.
+
+Among the fixes, `defer` is the one to re-read your own code against: with more
+than one `return` it ran on the first path the compiler lowered and on none of
+the others, and a guard clause is usually written before the main return — so
+the path that skipped its release was the ordinary one.
 
 ### Breaking
 - **The C boundary is spelled `extern "C"`. `native` is no longer a keyword.**
@@ -51,6 +81,22 @@ under **Breaking**.
   one value was discarded and which one survived was decided by emission order
   rather than by the source.
 
+### Changed
+- **`@link_name` is only needed when the names differ.** The symbol an
+  `extern "C"` declaration binds is the name as written, so an import whose
+  Axle name already matches the C symbol needs no annotation:
+
+  ```axle
+  extern "C" fn RegisterClassExW(wc : ptr) : i32;   // symbol: "RegisterClassExW"
+
+  @link_name("labs")
+  extern "C" fn longAbsolute(v : i64) : i64;        // the two differ, so it earns its line
+  ```
+
+  This was already how the symbol was resolved; what changes is that the
+  annotation no longer has to be written to say the obvious. A file of
+  Win32 bindings loses one line per declaration.
+
 ### Fixed
 - **A struct literal now type-checks its field values (E0001).** `Point { x: "hello" }`
   where `x : i32` compiled, stored the string's pointer, and read it back as
@@ -82,93 +128,64 @@ under **Breaking**.
   went missing at link time. A `[link]` entry in the consumer's manifest is
   no longer needed to make up for it.
 
+- **A future cancelled by `.timeout()` no longer leaks its result.** When the
+  deadline expired, the future was cancelled and whatever it had already
+  produced was discarded as a plain number â€” so an owned `string` result was
+  dropped without its buffer being freed:
+
+  ```axle
+  let host = await dnsResolveAsync(name).timeout(100);   // every timeout leaked
+  ```
+
+  It affects any offloaded future whose result is a `string`, which today means
+  `dnsResolveAsync` and the async HTTP fetches. The leak was per timeout and
+  unbounded, so it showed up as a server growing under exactly the load that
+  causes timeouts in the first place â€” the one condition where the process can
+  least afford it.
+
+  Nothing in your source changes. A future that completes normally was never
+  affected: `await` consumed the result, and only the cancel path let it go.
+
+- **`defer` now runs on every exit path.** A function with a `defer` and more
+  than one `return` ran its deferred statements on the *first* return the
+  compiler lowered and on none of the others. A guard clause is usually written
+  before the main return, so the path that skipped its release was the ordinary
+  one:
+
+  ```axle
+  fn read(path : string) : string {
+      let f = open(path);
+      defer f.close();
+      if (path == "") { return ""; }   // f.close() ran here…
+      return f.readAll();              // …and nowhere else
+  }
+  ```
+
+  The same held for an `if`/`else` whose arms both return: the second arm got
+  nothing. A single-exit function was always correct, which is why this
+  survived. Anything that releases through `defer` — a file, a lock, a buffer —
+  should be re-read with this in mind.
+
+- **A `static fn` can be called from above its declaration.** The call was
+  lowered as if it took a receiver, so it arrived with one argument too many
+  and reported `E0006 Wrong number of arguments: expected N, found N+1` against
+  the callee — a count that had nothing to do with the cause. Member order in a
+  class is now free, as it already was for free functions.
+
+- **An inline `catch` no longer reports a leak against a name you cannot
+  write.** `let x = mayFail() catch e { … };` where the result implements
+  `Closeable` was rejected with `E0511 Resource '__catch_tmp' … no close() call
+  is visible`, naming the compiler's own temporary and suggesting a call on it.
+  The obligation belongs to `x`, and is still enforced there.
+
+- **Storing a `struct` parameter into a field no longer demands `own`.** A
+  value type is copied into the slot, so nothing can outlive its owner and
+  `E0513` had nothing to protect: `fn set(mut self, p : Point)` is now written
+  without the keyword. It still applies — deliberately — to a `struct` that
+  *owns* a resource (one holding a `string`, an object, a `Shared` handle or an
+  array), where the copy does duplicate a handle.
+
 ### Added
-- **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
-  names, evaluated once:
-
-  ```axle
-  let (quotient, remainder) = divmod(17, 5);
-  const (lo, hi) = bounds();          // `const` binds the same way, immutably
-  ```
-
-  It binds by position, and every position is bound: a name list that does not
-  cover the tuple is `E0755` rather than a silent drop, and a non-tuple
-  initialiser is `E0754`. The names may shadow an outer binding exactly as a
-  single-name `let` may.
-
-- **Named tuple elements — `(w: i32, h: i32)`.** A tuple's *type* may name its
-  positions, and a value of that type can then be read by name:
-
-  ```axle
-  fn clientSize() : (w: i32, h: i32) {
-      return (1280, 720);
-  }
-
-  let size = clientSize();
-  size.w          // 1280 — the same element as size.0
-  ```
-
-  **A name is a reading aid over a position, not part of the type.**
-  `(w: i32, h: i32)` and `(i32, i32)` are the same type: a labelled tuple flows
-  into an unlabelled parameter and back, two libraries that both return a pair
-  of `i32` stay interchangeable, and a caller never has to repeat the names to
-  hold the value. Reading a name no position of the type carries is `E0016`,
-  which says which names it does carry.
-
-- **Exporting an Axle function, and generating its C header.** The same
-  `extern "C"` marker with a **body** goes the other way: this program
-  defines the symbol, and something outside it calls in.
-
-  ```axle
-  extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
-
-  extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 {
-      unsafe { return (*a).x * (*b).x + (*a).y * (*b).y + (*a).z * (*b).z; }
-  }
-  ```
-
-  ```console
-  $ axle build lib.axle --emit=object -o lib.o
-  $ axle build lib.axle --emit=header -o lib.h
-  $ cc main.c lib.o -laxle_runtime
-  ```
-
-  Which direction the marker means is read off the presence of a body —
-  `;` imports, `{ … }` exports — so one word covers both. An export keeps
-  external linkage and survives the post-link internalisation every other
-  function undergoes, and `--emit=object` no longer requires `fn main`: an
-  object file is linked into someone else's program, and that program
-  brings the entry point.
-
-  `--emit=header` writes the declarations a consumer needs — the exported
-  functions and the `extern "C"` records their signatures reach, in
-  dependency order, with `@packed` spelled for both MSVC and GCC/Clang. It
-  writes **no offsets and no sizes**: those are the consumer's compiler's
-  to compute from the declaration, and a second answer would be wrong the
-  first time the two disagreed.
-
-  An exported signature must be one the other side can build and read
-  (**E0753**). Beyond the types with no C representation — a `string`, a
-  class, a `Shared<T>` — that includes a **record passed by value**, which
-  is representable and still refused: Axle hands a record to a function
-  through a pointer to the caller's storage while the C ABI classifies its
-  fields into registers, so the callee would read the wrong bytes and
-  report nothing. Take a `ptr<T>` instead.
-
-- **`extern "C" from "<lib>" { … }`** groups a file of imports and says
-  where they come from:
-
-  ```axle
-  extern "C" from "user32" {
-      fn RegisterClassExW(wc : ptr) : i32;
-      fn CreateWindowExW(style : i32) : ptr;
-  }
-  ```
-
-  It expands to exactly the declarations the long form produces, and the
-  library name reaches the link line beside whatever `axle.toml`'s
-  `[link]` and `--link-lib` already asked for.
-
 - **C function pointers.** A function can now be handed to something that
   calls back into Axle — a `qsort` comparator, a window procedure, a thread
   entry point — and an address obtained at run time can be called:
@@ -243,6 +260,73 @@ under **Breaking**.
   earns a leading type-id word that shifts every field after it, so the
   declaration breaking the promise is the subclass's, written elsewhere.
 
+- **`extern "C" from "<lib>" { … }`** groups a file of imports and says
+  where they come from:
+
+  ```axle
+  extern "C" from "user32" {
+      fn RegisterClassExW(wc : ptr) : i32;
+      fn CreateWindowExW(style : i32) : ptr;
+  }
+  ```
+
+  It expands to exactly the declarations the long form produces, and the
+  library name reaches the link line beside whatever `axle.toml`'s
+  `[link]` and `--link-lib` already asked for.
+
+- **Exporting an Axle function, and generating its C header.** The same
+  `extern "C"` marker with a **body** goes the other way: this program
+  defines the symbol, and something outside it calls in.
+
+  ```axle
+  extern "C" struct Vec3 { x : f64; y : f64; z : f64; }
+
+  extern "C" fn axle_dot(a : ptr<Vec3>, b : ptr<Vec3>) : f64 {
+      unsafe { return (*a).x * (*b).x + (*a).y * (*b).y + (*a).z * (*b).z; }
+  }
+  ```
+
+  ```console
+  $ axle build lib.axle --emit=object -o lib.o
+  $ axle build lib.axle --emit=header -o lib.h
+  $ cc main.c lib.o -laxle_runtime
+  ```
+
+  Which direction the marker means is read off the presence of a body —
+  `;` imports, `{ … }` exports — so one word covers both. An export keeps
+  external linkage and survives the post-link internalisation every other
+  function undergoes, and `--emit=object` no longer requires `fn main`: an
+  object file is linked into someone else's program, and that program
+  brings the entry point.
+
+  `--emit=header` writes the declarations a consumer needs — the exported
+  functions and the `extern "C"` records their signatures reach, in
+  dependency order, with `@packed` spelled for both MSVC and GCC/Clang. It
+  writes **no offsets and no sizes**: those are the consumer's compiler's
+  to compute from the declaration, and a second answer would be wrong the
+  first time the two disagreed.
+
+  An exported signature must be one the other side can build and read
+  (**E0753**). Beyond the types with no C representation — a `string`, a
+  class, a `Shared<T>` — that includes a **record passed by value**, which
+  is representable and still refused: Axle hands a record to a function
+  through a pointer to the caller's storage while the C ABI classifies its
+  fields into registers, so the callee would read the wrong bytes and
+  report nothing. Take a `ptr<T>` instead.
+
+- **Struct field shorthand.** A field whose value comes from a binding of the
+  same name may be written without the colon:
+
+  ```axle
+  let x = 1.0; let y = 2.0; let z = 3.0;
+  let v = Vec3 { x, y, z };        // = Vec3 { x: x, y: y, z: z }
+  ```
+
+  It mixes with the long form (`Mix { a, b: 20 }`) and accepts a trailing
+  comma. The expansion happens in the parser, into the field-init the long form
+  already builds, so an unknown field name and an undefined binding are the
+  same two diagnostics they always were.
+
 - **Struct field defaults and `..base`.** A struct field may declare the value
   a literal uses when it does not supply one, and a literal may fill the rest
   from a base:
@@ -294,18 +378,37 @@ under **Breaking**.
   `Console::println` names none. A label is never silently ignored: dropping
   one would leave a wrong label reading as correct.
 
-- **Struct field shorthand.** A field whose value comes from a binding of the
-  same name may be written without the colon:
+- **Tuple destructuring — `let (a, b) = expr;`.** One initialiser, several
+  names, evaluated once:
 
   ```axle
-  let x = 1.0; let y = 2.0; let z = 3.0;
-  let v = Vec3 { x, y, z };        // = Vec3 { x: x, y: y, z: z }
+  let (quotient, remainder) = divmod(17, 5);
+  const (lo, hi) = bounds();          // `const` binds the same way, immutably
   ```
 
-  It mixes with the long form (`Mix { a, b: 20 }`) and accepts a trailing
-  comma. The expansion happens in the parser, into the field-init the long form
-  already builds, so an unknown field name and an undefined binding are the
-  same two diagnostics they always were.
+  It binds by position, and every position is bound: a name list that does not
+  cover the tuple is `E0755` rather than a silent drop, and a non-tuple
+  initialiser is `E0754`. The names may shadow an outer binding exactly as a
+  single-name `let` may.
+
+- **Named tuple elements — `(w: i32, h: i32)`.** A tuple's *type* may name its
+  positions, and a value of that type can then be read by name:
+
+  ```axle
+  fn clientSize() : (w: i32, h: i32) {
+      return (1280, 720);
+  }
+
+  let size = clientSize();
+  size.w          // 1280 — the same element as size.0
+  ```
+
+  **A name is a reading aid over a position, not part of the type.**
+  `(w: i32, h: i32)` and `(i32, i32)` are the same type: a labelled tuple flows
+  into an unlabelled parameter and back, two libraries that both return a pair
+  of `i32` stay interchangeable, and a caller never has to repeat the names to
+  hold the value. Reading a name no position of the type carries is `E0016`,
+  which says which names it does carry.
 
 - **`for … of` iterates arrays.** `for (v of xs)` now walks an array's elements
   directly, wherever the type says array — an array literal, a static `T[N]`, a
@@ -335,77 +438,6 @@ under **Breaking**.
   `0..items.length`. The E0517 message now says which iterables it accepts
   rather than naming only ranges.
 
-### Changed
-- **`@link_name` is only needed when the names differ.** The symbol an
-  `extern "C"` declaration binds is the name as written, so an import whose
-  Axle name already matches the C symbol needs no annotation:
-
-  ```axle
-  extern "C" fn RegisterClassExW(wc : ptr) : i32;   // symbol: "RegisterClassExW"
-
-  @link_name("labs")
-  extern "C" fn longAbsolute(v : i64) : i64;        // the two differ, so it earns its line
-  ```
-
-  This was already how the symbol was resolved; what changes is that the
-  annotation no longer has to be written to say the obvious. A file of
-  Win32 bindings loses one line per declaration.
-
-## [0.8.10] - 2026-08-21
-
-`defer` kept its promise on one exit path per function, and a value type was
-turned away from three of the places a type is normally allowed to appear.
-
-The first is a correctness fix worth re-reading your own code against, because
-the path it skipped is the one most sources take. The second runs through
-everything under **Added** and through the last of the fixes: a `struct` or an
-`enum` is a *value* — copied into whatever slot it lands in, owning nothing
-unless one of its fields does — and three separate rules were treating it as if
-it were a reference. Storing one demanded `own`, carrying one in an `enum`
-payload was refused, and making one nullable produced a program that passed
-`axle check` and then failed to build.
-
-### Fixed
-- **`defer` now runs on every exit path.** A function with a `defer` and more
-  than one `return` ran its deferred statements on the *first* return the
-  compiler lowered and on none of the others. A guard clause is usually written
-  before the main return, so the path that skipped its release was the ordinary
-  one:
-
-  ```axle
-  fn read(path : string) : string {
-      let f = open(path);
-      defer f.close();
-      if (path == "") { return ""; }   // f.close() ran here…
-      return f.readAll();              // …and nowhere else
-  }
-  ```
-
-  The same held for an `if`/`else` whose arms both return: the second arm got
-  nothing. A single-exit function was always correct, which is why this
-  survived. Anything that releases through `defer` — a file, a lock, a buffer —
-  should be re-read with this in mind.
-
-- **A `static fn` can be called from above its declaration.** The call was
-  lowered as if it took a receiver, so it arrived with one argument too many
-  and reported `E0006 Wrong number of arguments: expected N, found N+1` against
-  the callee — a count that had nothing to do with the cause. Member order in a
-  class is now free, as it already was for free functions.
-
-- **An inline `catch` no longer reports a leak against a name you cannot
-  write.** `let x = mayFail() catch e { … };` where the result implements
-  `Closeable` was rejected with `E0511 Resource '__catch_tmp' … no close() call
-  is visible`, naming the compiler's own temporary and suggesting a call on it.
-  The obligation belongs to `x`, and is still enforced there.
-
-- **Storing a `struct` parameter into a field no longer demands `own`.** A
-  value type is copied into the slot, so nothing can outlive its owner and
-  `E0513` had nothing to protect: `fn set(mut self, p : Point)` is now written
-  without the keyword. It still applies — deliberately — to a `struct` that
-  *owns* a resource (one holding a `string`, an object, a `Shared` handle or an
-  array), where the copy does duplicate a handle.
-
-### Added
 - **An `enum` payload may carry another `enum`**, as long as that one carries
   no payload of its own. A tag-only enum is an integer at its backing width and
   owns nothing, so it costs the teardown nothing — which makes the shape a
