@@ -137,7 +137,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
         HirExprKind::Call(call) => {
             let target_fn = match call.target {
                 HirCallTarget::Function(fid) => {
-                    // Sema's E0710 rejects spawn of a native fn — if it
+                    // Sema's E0710 rejects spawn of an extern "C" fn — if it
                     // reaches us, that's an internal invariant break.
                     // Guard the table read like every other resolver
                     // here: a frozen table makes the index valid in

@@ -51,7 +51,7 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // User ids land **after** anything `synthesize_imports` already
     // pushed: each `take_*` reserves the slot at the current table
     // length, so user functions / types never reuse a slot a
-    // stdlib-synthesised native fn occupies (which would point the
+    // stdlib-synthesised extern "C" fn occupies (which would point the
     // user's callers at the wrong target). No counter to seed — the id
     // is the table length at push time.
     //

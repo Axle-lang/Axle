@@ -772,7 +772,7 @@ pub fn ll_fshr_intrinsic(bits: u32) -> String {
 
 /// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
-/// `"trunc"`). Used to lower a faithful libm `native fn` binding
+/// `"trunc"`). Used to lower a faithful libm `extern "C" fn` binding
 /// (`HirFunction::intrinsic`) to a single native instruction instead
 /// of a `call @<sym>` into libm.
 pub fn ll_float_unary_intrinsic(op: &str) -> String {

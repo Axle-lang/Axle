@@ -5,11 +5,11 @@
 // binary already links — plain FFI. `\u{1b}` opens an ANSI sequence.
 
 @link_name("__axle_sleep")
-native fn sleepMillis(millis : i64) : void;
+extern "C" fn sleepMillis(millis : i64) : void;
 @link_name("_kbhit")
-native fn keyWaiting() : i32;
+extern "C" fn keyWaiting() : i32;
 @link_name("_getch")
-native fn readKeyRaw() : i32;
+extern "C" fn readKeyRaw() : i32;
 
 /** The ASCII escape character that begins every ANSI control sequence. */
 const esc : string = "";
