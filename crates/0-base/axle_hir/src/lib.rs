@@ -138,7 +138,10 @@ pub use stmt::{
     LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
 pub use ty::nullable;
-pub use ty::{AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr};
+pub use ty::{
+    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, TupleLabels,
+    TupleShape,
+};
 
 pub use axle_common::VectorizeHint;
 // Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)

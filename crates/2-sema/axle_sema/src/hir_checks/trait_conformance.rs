@@ -394,12 +394,9 @@ fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
             elem: rec(elem),
             size: *size,
         },
-        HirType::Tuple(parts) => HirType::Tuple(
-            parts
-                .iter()
-                .map(|p| subst_self(p, iface_id, self_ty))
-                .collect(),
-        ),
+        HirType::Tuple(parts) => {
+            HirType::Tuple(parts.map_elems(|p| subst_self(p, iface_id, self_ty)))
+        }
         other => other.clone(),
     }
 }

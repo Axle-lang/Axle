@@ -552,7 +552,7 @@ mod tests {
     /// double free).
     #[test]
     fn test_collect_shared_weak_through_tuple_element_finds_class() {
-        let ty = HirType::Tuple(vec![HirType::HeapShared(Box::new(user(3))), HirType::I32]);
+        let ty = HirType::Tuple(vec![HirType::HeapShared(Box::new(user(3))), HirType::I32].into());
         assert_eq!(shared_ids(&ty), vec![TypeId::new(3)]);
         assert!(nested_ids(&ty).contains(&TypeId::new(3)));
     }
@@ -579,10 +579,13 @@ mod tests {
     /// `Shared<D>` and a plain `own E`), so both continue the field-graph taint.
     #[test]
     fn test_collect_nested_class_ids_tuple_yields_all_elements() {
-        let ty = HirType::Tuple(vec![
-            HirType::HeapShared(Box::new(user(1))),
-            HirType::HeapOwned(Box::new(user(2))),
-        ]);
+        let ty = HirType::Tuple(
+            vec![
+                HirType::HeapShared(Box::new(user(1))),
+                HirType::HeapOwned(Box::new(user(2))),
+            ]
+            .into(),
+        );
         let ids = nested_ids(&ty);
         assert!(ids.contains(&TypeId::new(1)) && ids.contains(&TypeId::new(2)));
     }

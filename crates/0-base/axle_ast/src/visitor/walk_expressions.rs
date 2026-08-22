@@ -212,7 +212,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         AxleType::Nullable(inner) => {
             walk_type(visitor, inner);
         }
-        AxleType::Tuple(types) => {
+        AxleType::Tuple(types, _) => {
             for ty in types {
                 walk_type(visitor, ty);
             }
@@ -1183,7 +1183,7 @@ mod tests {
         let mut v = TaggingVisitor::default();
         walk_type(
             &mut v,
-            &AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean]),
+            &AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean], vec![None, None]),
         );
         assert_eq!(
             v.events,

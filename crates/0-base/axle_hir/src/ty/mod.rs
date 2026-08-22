@@ -32,12 +32,14 @@ mod layout_repr;
 pub mod nullable;
 mod peel;
 mod tier;
+mod tuple;
 
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
 pub use layout_repr::LayoutRepr;
 pub use tier::Tier;
+pub use tuple::{TupleLabels, TupleShape};
 
 use crate::ids::{ArenaId, TypeId};
 
@@ -181,7 +183,7 @@ pub enum HirType {
         elem: Box<HirType>,
         size: ArraySize,
     },
-    Tuple(Vec<HirType>),
+    Tuple(TupleShape),
     Function(FunctionSig),
 
     // === Async ===
@@ -326,7 +328,7 @@ mod tests {
             size: ArraySize::Dynamic,
         };
         assert_eq!(arr.mono_dimension(), None);
-        let tup = HirType::Tuple(vec![HirType::I32, HirType::I32]);
+        let tup = HirType::Tuple(vec![HirType::I32, HirType::I32].into());
         assert_eq!(tup.mono_dimension(), None);
         assert_eq!(HirType::Unit.mono_dimension(), None);
         assert_eq!(HirType::Error.mono_dimension(), None);

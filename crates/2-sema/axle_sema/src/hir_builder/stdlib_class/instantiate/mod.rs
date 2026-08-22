@@ -541,7 +541,7 @@ mod tests {
             None
         );
         assert_eq!(
-            args::mono_dimension_in(&HirType::Tuple(vec![HirType::I32, HirType::I32])),
+            args::mono_dimension_in(&HirType::Tuple(vec![HirType::I32, HirType::I32].into())),
             None
         );
         assert_eq!(

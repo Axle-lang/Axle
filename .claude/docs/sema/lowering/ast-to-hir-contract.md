@@ -49,6 +49,18 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     emits the divisor guard). A side-effecting index (`a[f()] = a[f()] + 1`)
     keeps both evaluations — that is the plain assignment's semantics.
 
+13. **A tuple's element names are not part of its type.**
+    `HirType::Tuple` carries a `TupleShape { elems, labels }`, and
+    `TupleShape`'s `PartialEq` is hand-written to compare `elems` alone —
+    `(w: i32, h: i32)` and `(i32, i32)` are the same type, and every
+    assignability check rides on that impl. The labels exist so
+    `hir_builder::expr::access_grp::access` can turn `size.w` into the index
+    it stands for; the node it then builds is the one `size.0` builds, so
+    nothing downstream can tell the two spellings apart. A pass that rewrites
+    element types uses `TupleShape::map_elems`, which carries the names
+    across — there is deliberately no `FromIterator`, since a `.collect()`
+    would drop them silently at every such site.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

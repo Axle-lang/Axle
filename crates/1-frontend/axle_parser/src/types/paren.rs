@@ -1,0 +1,92 @@
+//! The parenthesised type forms — `(A, B)` and `(A, B) => R`.
+//!
+//! One opening `(` in type position starts either of them, and only what
+//! follows the closing `)` says which: a `=>` makes the list a function
+//! type's parameters, anything else makes it a tuple. So the two are parsed
+//! together, once, rather than guessed at and backtracked over.
+//!
+//! A tuple element may carry a name — `(w: i32, h: i32)`. It is a **reading
+//! aid over a position**, not part of the type: `(w: i32, h: i32)` and
+//! `(i32, i32)` are the same type, and what the name buys is `size.w` beside
+//! `size.0`. The rule itself lives on `axle_hir::TupleShape`, which is what
+//! every assignability check reads.
+
+use crate::error::ParseError;
+use crate::parser::Parser;
+use axle_ast::AxleType;
+use axle_lexer::Token;
+
+impl Parser {
+    /// Parse a type that begins with `(`, having not yet consumed it.
+    pub(crate) fn parse_paren_type(&mut self) -> Result<AxleType, ParseError> {
+        self.advance();
+        let mut types = Vec::new();
+        let mut labels = Vec::new();
+        if !self.check(&Token::RParen) {
+            self.parse_tuple_element(&mut types, &mut labels)?;
+            while self.match_token(&Token::Comma) {
+                // `(i32, f64,)` — a trailing comma, as everywhere else a
+                // list is written.
+                if self.check(&Token::RParen) {
+                    break;
+                }
+                self.parse_tuple_element(&mut types, &mut labels)?;
+            }
+        }
+        self.expect(Token::RParen)?;
+
+        if self.match_token(&Token::FatArrow) {
+            // `(w: i32) => i32` — a function type is called, not accessed,
+            // so a name here would have nowhere to be read. Refused rather
+            // than dropped: a name that silently does nothing is worse than
+            // one refused at the place it was written.
+            if labels.iter().any(Option::is_some) {
+                return Err(ParseError::new(
+                    "a function type's parameters cannot be named here — a name \
+                     belongs on the declaration (`fn f(w : i32)`), which is \
+                     where it can be referred to",
+                    self.previous_span(),
+                ));
+            }
+            let return_type = self.parse_type()?;
+            return Ok(AxleType::Function {
+                params: types,
+                return_type: Box::new(return_type),
+                is_async: false,
+                is_variadic: false,
+                abi: None,
+            });
+        }
+        Ok(AxleType::Tuple(types, labels))
+    }
+
+    /// One element of a parenthesised type list: `T`, or `name : T`.
+    ///
+    /// Both lists are always pushed to, so `labels[i]` describes `types[i]`
+    /// whether or not that position was named — a parallel list with holes
+    /// rather than a map, because the position is the identity and the name
+    /// is the aid.
+    ///
+    /// Two tokens settle whether a name was written, with nothing to
+    /// backtrack over: a type never begins with an identifier followed by
+    /// `:`, since a qualified path spells its separator as the single `::`
+    /// token.
+    fn parse_tuple_element(
+        &mut self,
+        types: &mut Vec<AxleType>,
+        labels: &mut Vec<Option<String>>,
+    ) -> Result<(), ParseError> {
+        let label = if matches!(self.peek(), Token::Identifier(_))
+            && matches!(self.peek_ahead(1), Token::Colon)
+        {
+            let name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            Some(name)
+        } else {
+            None
+        };
+        types.push(self.parse_type()?);
+        labels.push(label);
+        Ok(())
+    }
+}

@@ -90,8 +90,12 @@ fn pretty_with(
             axle_hir::ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
             axle_hir::ArraySize::Dynamic => format!("{}[]", rec(elem)),
         },
-        HirType::Tuple(elems) => {
-            let parts: Vec<String> = elems.iter().map(&rec).collect();
+        // Rendered without the labels, deliberately. They are not part of
+        // the type, so printing them would let one diagnostic show
+        // `(w: i32, h: i32)` against `(i32, i32)` for two types that are
+        // equal — a mismatch report naming a difference that is not one.
+        HirType::Tuple(shape) => {
+            let parts: Vec<String> = shape.iter().map(&rec).collect();
             format!("({})", parts.join(", "))
         }
         HirType::Range(inner) => format!("Range<{}>", rec(inner)),
@@ -240,7 +244,7 @@ mod tests {
 
     #[test]
     fn test_pretty_type_tuple() {
-        let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
+        let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool].into());
         assert_eq!(pretty_type(&[], &ty), "(i32, bool)");
     }
 

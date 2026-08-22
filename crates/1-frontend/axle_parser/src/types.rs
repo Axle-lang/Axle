@@ -4,6 +4,8 @@ use axle_ast::{AxleType, GenericParam, TypePattern};
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
 
+mod paren;
+
 /// Try to decode `i8x16` / `i32x4` / `f64x2` / … and friends as a
 /// SIMD vector type. Returns `None` for any identifier that
 /// doesn't fit the `<scalar><digits>` shape so the caller can
@@ -59,9 +61,6 @@ fn mark_dyn(ty: AxleType) -> AxleType {
 }
 
 impl Parser {
-    /// Parse type annotation (with suffixes like [] and | null). The public
-    /// entry bounds recursion depth ([`with_depth`]) so a deeply-nested generic
-    /// (`Vec<Vec<Vec<…>>>`) returns a `ParseError` rather than overflowing.
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
         self.with_depth(|p| p.parse_type_inner())
     }
@@ -212,31 +211,9 @@ impl Parser {
                     abi,
                 })
             }
-            Token::LParen => {
-                // A parenthesised type list is either a tuple `(i32, f64)`
-                // or the parameter list of a function type when a `=>`
-                // return arrow follows: `(i32, i32) => i32`, `() => void`.
-                self.advance();
-                let mut types = Vec::new();
-                if !self.check(&Token::RParen) {
-                    types.push(self.parse_type()?);
-                    while self.match_token(&Token::Comma) {
-                        types.push(self.parse_type()?);
-                    }
-                }
-                self.expect(Token::RParen)?;
-                if self.match_token(&Token::FatArrow) {
-                    let return_type = self.parse_type()?;
-                    return Ok(AxleType::Function {
-                        params: types,
-                        return_type: Box::new(return_type),
-                        is_async: false,
-                        is_variadic: false,
-                        abi: None,
-                    });
-                }
-                Ok(AxleType::Tuple(types))
-            }
+            // `(A, B)` or `(A, B) => R` — one `(` starts both, and only
+            // what follows the `)` says which.
+            Token::LParen => self.parse_paren_type(),
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();

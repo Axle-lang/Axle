@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// `(w: i32, h: i32)` — a tuple whose positions carry names.
+//
+// A name is a **reading aid over a position, not part of the type**. That
+// is the whole rule, and this sample is what holds it: the labelled tuple
+// is passed to a function that declares the bare form, comes back, is read
+// by name and by index, and the two readings agree.
+//
+// If the names ever became part of the type, `area(size)` below stops
+// compiling — which is what makes this sample a guard rather than a
+// demonstration.
+
+fn clientSize() : (w: i32, h: i32) {
+    return (1280, 720);
+}
+
+fn area(size : (i32, i32)) : i32 {
+    return size.0 * size.1;
+}
+
+fn scaled(size : (w: i32, h: i32), by : i32) : (w: i32, h: i32) {
+    return (size.w * by, size.h * by);
+}
+
+fn main() : i32 {
+    let size = clientSize();
+
+    // By name and by position, on the same value.
+    if (size.w != 1280) { return 1; }
+    if (size.h != 720) { return 2; }
+    if (size.0 != size.w) { return 3; }
+    if (size.1 != size.h) { return 4; }
+
+    // Labelled flows into unlabelled: same type.
+    if (area(size) != 921600) { return 5; }
+
+    // …and unlabelled flows into labelled, which is the same statement
+    // read from the other side.
+    let bare : (i32, i32) = (3, 4);
+    if (scaled(bare, 2).h != 8) { return 6; }
+
+    return 0;
+}

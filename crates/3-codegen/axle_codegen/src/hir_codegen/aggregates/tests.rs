@@ -25,7 +25,7 @@ fn tuple_access_lowers_to_extractvalue() {
             HirExprKind::IntLiteral(n),
         )
     };
-    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32]);
+    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32].into());
     let tuple = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -702,7 +702,7 @@ fn test_array_init_bool_widens_to_i8_storage() {
 /// this proves the alloca + per-field store + load shape.
 #[test]
 fn test_tuple_init_allocas_and_stores_fields() {
-    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32]);
+    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32].into());
     let tuple = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

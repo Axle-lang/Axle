@@ -110,7 +110,13 @@ confined".
 - `T[]` — dynamic / heap array.
   - The buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`).
   - A constant-count buffer checks against its compile-time size.
-- `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
+- `(T, U)` — tuples. Read by position (`t.0` / `t.1`), and, when the *type*
+  named its positions, by name.
+  - `fn clientSize() : (w: i32, h: i32)` makes `size.w` legal beside `size.0`.
+  - **A name is a reading aid over a position, not part of the type**:
+    `(w: i32, h: i32)` and `(i32, i32)` are the same type, assignable in both
+    directions, and a caller need not repeat the names to hold the value.
+    A name that no position of the type carries is `E0016`.
 - `a..b` / `a..=b` — ranges (gated as first-class type)
 - `Task<T>` — OS-thread work unit minted by `spawn`; consumed with `.join()`, probed with `.isAlive()`
 - `Future<T>` — async state-machine promise (minted by calling an `async fn`); consumed with `await`

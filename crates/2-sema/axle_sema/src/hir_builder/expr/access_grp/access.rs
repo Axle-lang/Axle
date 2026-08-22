@@ -58,6 +58,14 @@ pub(crate) fn field_access(
     if let Some(lowering) = builtin_property(field, &receiver.ty) {
         return lower_builtin_property(ctx, receiver, lowering, span);
     }
+    // `size.w` on a tuple whose type named that position. Resolved here
+    // rather than in the class-field path because a tuple has no fields to
+    // look up: the name is turned into the index it stands for, and what is
+    // built is the same `TupleAccess` that `size.0` builds. Nothing
+    // downstream can tell the two spellings apart, which is the point.
+    if matches!(receiver.ty, HirType::Tuple(_)) {
+        return tuple_label_access(ctx, receiver, field, span);
+    }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };
@@ -107,6 +115,44 @@ fn lower_builtin_property(
                 .unwrap_or_else(|| ctx.make_error(span, ret))
         }
     }
+}
+
+/// `tuple.name` — read the element the tuple's type named `name`.
+///
+/// The receiver is already known to be a tuple. A name that resolves
+/// produces exactly the node `tuple.N` produces; one that does not is
+/// reported against the shape the receiver actually has, so an author who
+/// wrote the names on the wrong declaration is told which tuple was reached.
+fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: Span) -> HirExpr {
+    let HirType::Tuple(shape) = &receiver.ty else {
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let Some(index) = shape.index_of(field) else {
+        if shape.is_labelled() {
+            let available = shape
+                .label_names()
+                .map(|l| format!("`{l}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            ctx.err(SemanticError::tuple_label_not_found(
+                field, &available, span,
+            ));
+        } else {
+            ctx.err(SemanticError::tuple_has_no_labels(field, shape.len(), span));
+        }
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let Some(elem_ty) = shape.get(index as usize).cloned() else {
+        return ctx.make_error(span, HirType::Unit);
+    };
+    ctx.make_expr(
+        span,
+        elem_ty,
+        HirExprKind::TupleAccess {
+            base: Box::new(receiver),
+            index,
+        },
+    )
 }
 
 /// `tuple.N` — read the `index`-th element of a tuple value.

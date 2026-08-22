@@ -8,7 +8,7 @@ use super::{synthesize, synthesize_enum, synthesize_trait};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::HirType;
+use axle_hir::{HirType, TupleShape};
 
 /// Convert the serialisable `HirTypeRef` shape to a `HirType`.
 /// User-named references that don't resolve push a typed
@@ -65,9 +65,9 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 None => axle_hir::ArraySize::Dynamic,
             },
         },
-        Tuple(parts) => {
-            HirType::Tuple(parts.iter().map(|p| lower_type_ref(ctx, p, span)).collect())
-        }
+        Tuple(parts) => HirType::Tuple(TupleShape::unlabelled(
+            parts.iter().map(|p| lower_type_ref(ctx, p, span)).collect(),
+        )),
         Range(inner) => HirType::Range(Box::new(lower_type_ref(ctx, inner, span))),
         Task(inner) => HirType::Task(Box::new(lower_type_ref(ctx, inner, span))),
         Future(inner) => HirType::Future(Box::new(lower_type_ref(ctx, inner, span))),
@@ -334,7 +334,10 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let r = HirTypeRef::Tuple(vec![HirTypeRef::I32, HirTypeRef::Bool]);
         let got = lower_type_ref(&mut ctx, &r, sp());
-        assert_eq!(got, HirType::Tuple(vec![HirType::I32, HirType::Bool]));
+        assert_eq!(
+            got,
+            HirType::Tuple(vec![HirType::I32, HirType::Bool].into())
+        );
     }
 
     #[test]

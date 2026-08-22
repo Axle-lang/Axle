@@ -49,8 +49,15 @@ pub enum AxleType {
     /// Nullable: T | null
     Nullable(Box<AxleType>),
 
-    /// Tuple: (T1, T2, ...)
-    Tuple(Vec<AxleType>),
+    /// Tuple: `(T1, T2, …)`, or `(name1: T1, name2: T2, …)`.
+    ///
+    /// The second list runs parallel to the first — `None` at a position
+    /// nobody named — and is a **reading aid only**: `(w: i32, h: i32)` and
+    /// `(i32, i32)` resolve to the same type. What the names buy is
+    /// `size.w` beside `size.0`; they buy no distinction between two tuples
+    /// of the same elements. See `axle_hir::TupleShape`, which is where the
+    /// rule is enforced.
+    Tuple(Vec<AxleType>, Vec<Option<String>>),
 
     /// Task<T> — return type of spawn (thread pool native)
     Task(Box<AxleType>),
@@ -221,16 +228,8 @@ impl fmt::Display for AxleType {
                 Ok(())
             }
             AxleType::Nullable(inner) => write!(f, "{}?", inner),
-            AxleType::Tuple(types) => {
-                write!(f, "(")?;
-                for (i, ty) in types.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", ty)?;
-                }
-                write!(f, ")")?;
-                Ok(())
+            AxleType::Tuple(types, labels) => {
+                write!(f, "{}", tuple_syntax(types, labels, |t| t.to_string()))
             }
             AxleType::Task(inner) => write!(f, "Task<{}>", inner),
             AxleType::Future(inner) => write!(f, "Future<{}>", inner),
@@ -269,6 +268,33 @@ impl fmt::Display for AxleType {
             AxleType::Error => write!(f, "error"),
         }
     }
+}
+
+/// The surface syntax of a tuple type — `(A, B)`, or `(w: A, h: B)` when
+/// positions were named.
+///
+/// One producer for the two renderers that need it: [`AxleType`]'s
+/// `Display`, and `axle_fmt`'s `type_str`, which recurses through its own
+/// element renderer rather than through `Display`. `elem` is that
+/// difference, and it is the only one — writing the parentheses, the
+/// separators and the `name: ` prefix twice is how the two spellings drift.
+///
+/// `labels` runs parallel to `types`, and a position it does not cover is
+/// simply unnamed, so a caller holding an empty list needs no special case.
+pub fn tuple_syntax(
+    types: &[AxleType],
+    labels: &[Option<String>],
+    elem: impl Fn(&AxleType) -> String,
+) -> String {
+    let parts: Vec<String> = types
+        .iter()
+        .enumerate()
+        .map(|(i, t)| match labels.get(i) {
+            Some(Some(name)) => format!("{}: {}", name, elem(t)),
+            _ => elem(t),
+        })
+        .collect();
+    format!("({})", parts.join(", "))
 }
 
 #[cfg(test)]
@@ -380,7 +406,7 @@ mod tests {
         };
         assert!(!named.is_builtin());
         assert!(!AxleType::Pointer(None).is_builtin());
-        assert!(!AxleType::Tuple(vec![]).is_builtin());
+        assert!(!AxleType::Tuple(vec![], vec![]).is_builtin());
         assert!(!AxleType::Array {
             element_type: Box::new(AxleType::I32),
             size: None
@@ -506,13 +532,16 @@ mod tests {
 
     #[test]
     fn test_display_tuple_comma_separates_elements() {
-        let ty = AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean, AxleType::F64]);
+        let ty = AxleType::Tuple(
+            vec![AxleType::I32, AxleType::Boolean, AxleType::F64],
+            vec![None, None, None],
+        );
         assert_eq!(ty.to_string(), "(i32, bool, f64)");
     }
 
     #[test]
     fn test_display_tuple_empty_renders_empty_parens() {
-        assert_eq!(AxleType::Tuple(vec![]).to_string(), "()");
+        assert_eq!(AxleType::Tuple(vec![], vec![]).to_string(), "()");
     }
 
     #[test]

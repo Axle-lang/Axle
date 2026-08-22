@@ -13,7 +13,7 @@ use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{ArraySize, FunctionSig, HirType, VectorElem, VectorShape};
+use axle_hir::{ArraySize, FunctionSig, HirType, TupleShape, VectorElem, VectorShape};
 
 /// Bundle of context threaded through every recursive `resolve_type_in`
 /// call. The recursion is dense (every type constructor recurses on its
@@ -66,9 +66,13 @@ impl<'a> ResolveCtx<'a> {
             AxleType::Task(inner) => HirType::Task(Box::new(self.resolve(inner))),
             AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
 
-            AxleType::Tuple(elems) => {
-                HirType::Tuple(elems.iter().map(|t| self.resolve(t)).collect())
-            }
+            // The written names ride through resolution: they are what
+            // makes `size.w` resolvable, and `TupleShape::labelled` is
+            // where a list that does not cover the elements is dropped.
+            AxleType::Tuple(elems, labels) => HirType::Tuple(TupleShape::labelled(
+                elems.iter().map(|t| self.resolve(t)).collect(),
+                labels.clone(),
+            )),
 
             AxleType::Function {
                 params,

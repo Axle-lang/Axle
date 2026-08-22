@@ -52,6 +52,25 @@ under **Breaking**.
   rather than by the source.
 
 ### Added
+- **Named tuple elements — `(w: i32, h: i32)`.** A tuple's *type* may name its
+  positions, and a value of that type can then be read by name:
+
+  ```axle
+  fn clientSize() : (w: i32, h: i32) {
+      return (1280, 720);
+  }
+
+  let size = clientSize();
+  size.w          // 1280 — the same element as size.0
+  ```
+
+  **A name is a reading aid over a position, not part of the type.**
+  `(w: i32, h: i32)` and `(i32, i32)` are the same type: a labelled tuple flows
+  into an unlabelled parameter and back, two libraries that both return a pair
+  of `i32` stay interchangeable, and a caller never has to repeat the names to
+  hold the value. Reading a name no position of the type carries is `E0016`,
+  which says which names it does carry.
+
 - **Exporting an Axle function, and generating its C header.** The same
   `extern "C"` marker with a **body** goes the other way: this program
   defines the symbol, and something outside it calls in.

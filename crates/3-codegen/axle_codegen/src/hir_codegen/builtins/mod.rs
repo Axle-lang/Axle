@@ -159,7 +159,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType,
+        HirProgram, HirStmt, HirStmtKind, HirType, TupleShape,
     };
     use inkwell::context::Context;
 
@@ -390,7 +390,7 @@ mod tests {
         let arg = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::Tuple(vec![]),
+            HirType::Tuple(TupleShape::default()),
             HirExprKind::IntLiteral(0),
         );
         let errs = compile_print_arg(arg).expect_err("printing a tuple must error");
@@ -555,7 +555,7 @@ mod tests {
         let t = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::Tuple(vec![]),
+            HirType::Tuple(TupleShape::default()),
             HirExprKind::IntLiteral(0),
         );
         let errs = compile_builtin_returning(fn_name::COMPARE, vec![t.clone(), t], HirType::I32)

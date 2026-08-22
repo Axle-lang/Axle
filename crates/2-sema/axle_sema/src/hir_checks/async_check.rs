@@ -715,7 +715,7 @@ mod tests {
             HirType::Char,
             HirType::String,
             HirType::HeapOwned(Box::new(HirType::I32)),
-            HirType::Tuple(vec![HirType::I32, HirType::I32]),
+            HirType::Tuple(vec![HirType::I32, HirType::I32].into()),
         ] {
             assert!(handle_type_is_portable(&ty), "{ty:?} must be portable");
         }

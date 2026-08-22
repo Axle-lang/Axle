@@ -20,5 +20,6 @@ mod oop;
 mod ownership;
 pub mod pattern;
 mod simd;
+mod tuple;
 pub mod types;
 mod unsupported;

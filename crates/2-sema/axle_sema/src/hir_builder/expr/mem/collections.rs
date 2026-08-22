@@ -21,7 +21,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
-    HirTypeDef, NodeBuilder,
+    HirTypeDef, NodeBuilder, TupleShape,
 };
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
@@ -393,7 +393,11 @@ pub(crate) fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
         .iter()
         .map(|e| convert_expression(ctx, e))
         .collect();
-    let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
+    // A tuple *literal* names nothing: `(a, b)` has positions, and the
+    // labels a value may be read under come from the type it flows into.
+    let ty = HirType::Tuple(TupleShape::unlabelled(
+        hir_elems.iter().map(|e| e.ty.clone()).collect(),
+    ));
     ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
 

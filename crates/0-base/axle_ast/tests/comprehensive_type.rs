@@ -51,8 +51,8 @@ fn test_type_nullable() {
 
 #[test]
 fn test_type_tuple() {
-    let ty = AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean]);
-    assert!(matches!(ty, AxleType::Tuple(ref v) if v.len() == 2));
+    let ty = AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean], vec![None, None]);
+    assert!(matches!(ty, AxleType::Tuple(ref v, _) if v.len() == 2));
 }
 
 #[test]
