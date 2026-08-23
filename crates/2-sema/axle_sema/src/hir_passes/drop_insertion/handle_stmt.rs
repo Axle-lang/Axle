@@ -214,10 +214,22 @@ impl Walker<'_> {
     /// `Local` target in the [`Walker::reclaim_locals`] set). The cleanup
     /// is `mk_dec_stmt(s)` — the identical origin-aware shape scope-exit
     /// uses — so the superseded buffer is freed with the same
-    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets, and
-    /// `s` (proven single-owner) is the sole reference to it, so no
-    /// double-free is possible. It runs immediately before the store
-    /// (`out` is flushed in execution order, the reclaim first).
+    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets. It runs
+    /// immediately before the store (`out` is flushed in execution order, the
+    /// reclaim first).
+    ///
+    /// Being the single owner is not enough to make the reclaim safe: the
+    /// binding may hold a buffer it no longer owns because the author already
+    /// released it. `free(s); s = <new>;` reclaims a block that went back to
+    /// the allocator on the line before — a double free, and the shape every
+    /// hand-rolled `resize()` is written in. So the same
+    /// [`Walker::released_elsewhere`] question the scope-exit registration
+    /// asks is asked here.
+    ///
+    /// It is flow-insensitive, and the direction it errs in is the one to
+    /// state: a binding freed *anywhere* in the body loses the reclaim at
+    /// *every* reassignment, so `s = a; free(s);` written in that order leaks
+    /// `a` instead of double-freeing it.
     pub(super) fn reclaim_reassigned_local(
         &mut self,
         e: &HirExpr,
@@ -229,7 +241,9 @@ impl Walker<'_> {
                 // The flow-insensitive floor (`reclaim_locals`) OR the
                 // flow-sensitive per-store refinement (`reclaim_flow_sites`,
                 // keyed by this assignment's id). Either fires one reclaim.
-                if self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id) {
+                let eligible =
+                    self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id);
+                if eligible && !self.released_elsewhere(*local) {
                     let dec = self.mk_dec_stmt(*local, span);
                     out.push(dec);
                 }
