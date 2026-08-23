@@ -123,20 +123,13 @@ fn pointer_wrapper_compatible(
             Some(is_assignable_dyn(a, b, ctx, class_base))
         }
         (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable_dyn(a, b, ctx, class_base)),
-        // A heap **byte** buffer (`malloc<i8>(n)` yields `HeapOwned<i8>`)
-        // flows into a byte-array slot `i8[]` — both carry the same heap
-        // data pointer, and a byte buffer carries no element-reinterpret
-        // hazard. This is what lets the safe byte→string bridges
-        // (`text::bytesToString` / `bufferAddr`) take an `i8[]` while the
-        // caller passes a malloc'd buffer, with no raw cast at the call
-        // site. Restricted to `i8`: a single-object pointer of a
-        // non-byte type (`new Cls()`) can therefore NOT be passed where
-        // a `Cls[]` would be indexed, which would read out of bounds.
-        (HirType::HeapOwned(a), HirType::Array { elem, .. })
-            if matches!(a.as_ref(), HirType::I8) && a == elem =>
-        {
-            Some(true)
-        }
+        // No `HeapOwned<T>` → `T[]` bridge, for any `T` including `i8`. The
+        // byte-buffer exception used to carry `malloc<i8>(n)` into an `i8[]`
+        // parameter, which is now an identity: a `malloc<T>(n)` buffer *is* a
+        // `T[]`. What the exception would carry today is the population it was
+        // never meant for — a headerless `i8[N](v)` constructor result, or the
+        // `&x` address of one byte — into a slot whose `Checked` index and
+        // `.length` read a `[ capacity | length ]` header those do not have.
         _ => None,
     }
 }

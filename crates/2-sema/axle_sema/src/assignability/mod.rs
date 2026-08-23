@@ -394,15 +394,18 @@ mod tests {
         assert!(!is_assignable(&F64, &F32, AssignContext::VariableInit));
     }
 
-    // ── HeapOwned byte-buffer → byte-array (the safe FFI-bridge rule) ──
+    // ── HeapOwned never reaches an array slot across a call ───────────
 
-    /// A heap **byte** buffer (`malloc<i8>` → `HeapOwned<i8>`) flows into
-    /// an `i8[]` slot as a call argument / return — this is what lets the
-    /// safe byte→string bridges (`text::bytesToString`) take an `i8[]`.
+    /// A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it
+    /// *is* a `T[]` — so no pointer-to-array bridge is needed for the byte
+    /// case that used to have one.
     #[test]
-    fn heapowned_byte_buffer_flows_into_byte_array() {
+    fn test_is_assignable_byte_buffer_into_byte_array_is_identity() {
         use axle_hir::ArraySize;
-        let buf = HeapOwned(Box::new(I8));
+        let buf = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
         let arr = Array {
             elem: Box::new(I8),
             size: ArraySize::Dynamic,
@@ -411,27 +414,34 @@ mod tests {
         assert!(is_assignable(&buf, &arr, AssignContext::Return));
     }
 
-    /// Memory-safety regression: a NON-byte heap pointer must NOT flow
-    /// into an array slot. A single `new T()` (typed `HeapOwned<T>`)
-    /// passed where a `T[]` is expected, then indexed, would read past
-    /// the single instance — so the rule is restricted to `i8`.
+    /// Memory-safety regression, now for every element type including
+    /// `i8`: a `HeapOwned<T>` is a pointer to **one** `T` — a single
+    /// `new T()`, a headerless `T[N](v)` buffer, an `&x` — and a `T[]`
+    /// slot reads a `[capacity|length]` header none of them has. Indexing
+    /// or measuring one through an array slot reads past the value.
     #[test]
-    fn heapowned_nonbyte_does_not_flow_into_array() {
+    fn test_is_assignable_heap_owned_into_array_slot_is_refused() {
         use axle_hir::ArraySize;
         let i32buf = HeapOwned(Box::new(I32));
         let i32arr = Array {
             elem: Box::new(I32),
             size: ArraySize::Dynamic,
         };
-        // Non-byte element → rejected in every pointer-peeling context.
         assert!(!is_assignable(
             &i32buf,
             &i32arr,
             AssignContext::CallArgument
         ));
         assert!(!is_assignable(&i32buf, &i32arr, AssignContext::Return));
-        // Byte source but mismatched array element → rejected too.
+        // The byte element carries no exception any more.
         let i8buf = HeapOwned(Box::new(I8));
+        let i8arr = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
+        assert!(!is_assignable(&i8buf, &i8arr, AssignContext::CallArgument));
+        assert!(!is_assignable(&i8buf, &i8arr, AssignContext::Return));
+        // And a mismatched array element stays rejected.
         assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
     }
 

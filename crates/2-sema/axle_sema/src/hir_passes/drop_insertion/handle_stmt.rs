@@ -33,23 +33,24 @@ impl Walker<'_> {
     /// Lower a user-written `free(x)` to the release its operand actually
     /// needs.
     ///
-    /// A `malloc<T>(n)` buffer is `[ capacity | length | data… ]` and the
-    /// binding holds the *data* pointer, so the allocation begins
-    /// `ARRAY_HEADER_SIZE` bytes earlier and — on the huge tier — must be
+    /// A `T[N](v)` buffer is headerless, and on the huge tier must be
     /// unmapped at its exact original size rather than handed to `libc::free`.
     /// Neither fact is recoverable from the operand: `promote_array_size`
     /// types such a local `HeapOwned<T>`, indistinguishable from a single
-    /// object, so a free that reads the type releases the payload address and
-    /// corrupts the heap.
+    /// object, so a free that reads the type releases the wrong address with
+    /// the wrong deallocator.
     ///
     /// The plan that answers both is the one the declaration already
     /// classified. Emitting the same `DropArray` the scope-exit drop would
     /// have emitted is what makes an explicit free and an implicit one the
     /// same release — the two cannot drift, because there is one plan.
     ///
-    /// Every other operand (a single `HeapOwned<T>` object, a raw `ptr<T>`, a
-    /// `T[]` read out of a field) keeps `Free`: no header precedes it, or its
-    /// own type is the fact.
+    /// Every other operand keeps `Free`, because its own type is the fact: a
+    /// dynamic `T[]` — a `malloc<T>(n)` binding, a field read — says a
+    /// `[ capacity | length ]` header precedes the data, and codegen releases
+    /// it through the same header-reading, tier-dispatching free the
+    /// scope-exit `FreeArray` uses. A single `HeapOwned<T>` object and a raw
+    /// `ptr<T>` say no header precedes them at all.
     fn free_stmt(&mut self, ptr: HirExpr, span: Span) -> HirStmt {
         let plan = super::collectors::peel_to_local(&ptr).and_then(|l| self.buffer_plans.get(&l));
         match plan {

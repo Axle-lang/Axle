@@ -36,13 +36,13 @@ looks. A re-binding may *shrink* the buffer, and the count is then **larger** th
 the real length — the one direction that un-guards an overrun.
 
 The downgrade stopping at `Header` and not at `Unknown` is the point of the
-second row, not a detail of it. Such a buffer types as `HeapOwned<T>`, not `T[]`,
-so its receiver carries no `Array` marker and the lowering stamp was `Unknown` to
-begin with: dropping the count without putting the header in its place would
-leave the access with **no length at all**, and an access that emits no guard is
-worse than one guarded against a stale bound. A `malloc<T>(n)` buffer always
-carries its `[capacity | length]` header, so the true runtime length is always
-obtainable — paid for with a load.
+second row, not a detail of it: dropping the count without putting the header in
+its place would leave the access with **no length at all**, and an access that
+emits no guard is worse than one guarded against a stale bound. A `malloc<T>(n)`
+buffer always carries its `[capacity | length]` header — and its receiver types
+as `T[]`, so `Header` is also the lowering stamp the downgrade returns it to,
+never a claim invented here. The true runtime length is always obtainable, paid
+for with a load.
 
 The re-binding question is answered by the shared
 `hir_shared::local_writes::written_locals` scan — the same one `const_fold`

@@ -85,8 +85,8 @@ impl Walker<'_> {
         if let Some(plan) = self.array_drops.get(&local).copied() {
             // An owning-element array (`Shared<U>[]`, owned-class-with-dtor
             // `[]`) must dec / dtor each live slot before the buffer is freed.
-            // `promote_array_size` typed the local `HeapOwned<elem>`; peel one
-            // level to the element and classify it. When the element needs a
+            // Such a local is typed `HeapOwned<elem>`; peel one level to the
+            // element and classify it. When the element needs a
             // per-slot cleanup AND the buffer is the header-prefixed libc
             // shape `FreeArray` codegen frees (it reads the length header and
             // frees the base at `ptr - 16`), emit `FreeArray` — which carries

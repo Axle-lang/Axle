@@ -13,7 +13,7 @@
 //!   `HirStmtKind::FreeArray`, with a per-element cleanup discriminator
 //!   (so a `Shared<U>[]` releases each refcount and a `User<U>[]` runs
 //!   `~U()` per slot before the buffer is freed).
-//! * A heap array *buffer* local (`T[N](v)` / `malloc<T>(n)`, typed
+//! * A headerless heap array *buffer* local (`T[N](v)`, typed
 //!   `HeapOwned<T>` by `promote_array_size`) → `HirStmtKind::DropArray`,
 //!   freed tier-correctly: `libc::free` for the libc tier,
 //!   `__axle_runtime_huge_free(base, size)` (munmap) for the mmap tier,

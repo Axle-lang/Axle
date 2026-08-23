@@ -312,8 +312,8 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
-        // A heap array buffer (`T[N](v)` / `malloc<T>(n)`, typed
-        // `HeapOwned<T>` by `promote_array_size`) is a libc/mmap allocation
+        // A headerless heap array buffer (`T[N](v)`, typed `HeapOwned<T>` by
+        // `promote_array_size`) is a libc/mmap allocation
         // this scope owns — register it for a tier-aware scope-exit
         // `DropArray`. `classify_array_buffer_init` returns `None` for a
         // stack-promoted (alloca) or arena buffer, or an unknown-size huge

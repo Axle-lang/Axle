@@ -25,13 +25,13 @@ use crate::hir_shared::local_writes::written_locals;
 ///
 /// # Why this exists next to `hir_analyses::len_source`
 ///
-/// A table big enough for a prefetch to pay is a table whose count is not a
-/// literal, and such a buffer reaches this pass with **no length stamped at
-/// all**: by the time an index node is built its receiver types as
-/// `HeapOwned<T>` rather than `T[]`, which
-/// [`crate::hir_builder::bounds::len_source_of`] answers `Unknown` for, and
-/// `len_source` — which runs later, and completes the stamp from
-/// [`axle_hir::HirLocal::static_buf_count`] — has no count to complete it from.
+/// A receiver whose type already says `T[]` arrives stamped
+/// [`HirLenSource::Header`] and needs nothing from here. This is the fallback
+/// for one that does not: an access built without the type-driven stamp reaches
+/// the pass with **no length at all**, and `len_source` — which runs later, and
+/// completes the stamp from [`axle_hir::HirLocal::static_buf_count`] — has no
+/// count to complete it from when the count is not a literal, which is exactly
+/// the table big enough for a prefetch to pay.
 ///
 /// So the length is recovered here, from the declaring initialiser, and the
 /// recovery is deliberately narrower than `len_source`'s: it is **not** a second

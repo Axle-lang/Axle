@@ -118,9 +118,10 @@ Two consequences the regression samples lock down:
   through the named `Math::*` conversions, E0001 via `as`) never touch
   the pointer gate.
 - **A `HeapOwned<T> → i64` cast is *not* E0707** — the gate keys on raw
-  `HirType::Ptr` only, and a `malloc<i8>` result is `HeapOwned<i8>`. The
-  surrounding bounds/provenance story for that managed pointer is covered
-  by the array-decay rules below, not by this gate.
+  `HirType::Ptr` only, and a managed pointer (`new Cls()`, an `i8[N](v)`
+  buffer, `&x`) is not one. The surrounding bounds/provenance story for
+  that managed pointer is covered by the array-decay rules below, not by
+  this gate.
 
 ## Adjacent array memory-safety rules (E0001, not E0707)
 
@@ -143,10 +144,10 @@ rejection than the unsafe gate, so they fire even inside `unsafe`:
 - **The one legal array→raw form** is the dynamic `array → ptr` decay
   (the FFI seam), which *is* a `Reinterpret` and *is* E0707-gated to
   `unsafe`. (`compile_fail/unsafe/array_decay_to_ptr_outside_unsafe.axle`)
-- **The safe inverse bridge** `HeapOwned<i8> → i8[]` lets a `malloc<i8>`
-  buffer flow into a byte-array slot with no raw cast at all — restricted
-  to `i8` so a single `new Cls()` can't reach a `Cls[]` argument and be
-  indexed past the one instance
+- **No inverse bridge is needed**: a `malloc<T>(n)` buffer *is* a `T[]`,
+  so it reaches a byte-array slot — or any `T[]` slot — by identity, with
+  no raw cast and no exception rule. A single `new Cls()` still cannot
+  reach a `Cls[]` argument and be indexed past the one instance
   (`compile_fail/types/heap_object_as_array_arg.axle`,
   `compile_pass/memory/byte_buffer_into_array_param.axle`).
 

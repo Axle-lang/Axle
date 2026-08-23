@@ -50,9 +50,7 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
-- `HeapOwned<i8> → i8[]` (`rules.rs::pointer_wrapper_compatible`, pointer-peeling contexts): A heap **byte** buffer (`malloc<i8>(n)`, typed `HeapOwned<i8>`) flows into an `i8[]` slot in argument / return / variable init contexts — both carry the same heap data pointer.
-
-  **Restriction**: The rule is **i8-only**, so a non-byte single-object pointer (`new Cls()`) cannot reach an array argument/return slot (where it would be indexed past the one instance). This enables safe byte→string bridges (`std::text::bytesToString` / `bufferAddr`) to take an `i8[]` from a malloc'd buffer without a raw cast at the call site.
+- **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]` — so the byte-buffer exception that used to carry it is gone. What such a rule would carry today is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. (Because of this `VariableInit`-only rule a single `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`; that is a pre-existing imprecision, distinct from the `i8`-only argument rule above.)
 
 ### Dynamic-array decay (`as ptr`)

@@ -105,13 +105,12 @@ The size test weighs `len(table) × sizeof(elem)`, so the minted access must
 carry a `HirLenSource` — codegen reads a stamp, never a shape (CONV-001).
 
 The stamp is copied off the real access the hint shadows: same receiver, same
-buffer, same truth. But that is not enough on its own, and the gap is the shape
-the feature exists for. **A table big enough for a prefetch to pay is a table
-whose count is not a literal.** Such a buffer carries no
-`HirLocal::static_buf_count`, so `hir_analyses::len_source` — which runs later
-and completes the stamp *from* that count — has nothing to complete; and by the
-time an index node is built its receiver types as `HeapOwned<T>` rather than
-`T[]`, which `hir_builder::bounds::len_source_of` answers `Unknown` for.
+buffer, same truth. A receiver whose type says `T[]` — which a `malloc<T>(n)`
+binding's does — arrives stamped `Header` and needs nothing more. The fallback
+below is for one that does not: **a table big enough for a prefetch to pay is a
+table whose count is not a literal**, so it carries no
+`HirLocal::static_buf_count` and `hir_analyses::len_source` — which runs later
+and completes the stamp *from* that count — has nothing to complete.
 
 So `recognise::Buffers` recovers a length from the **declaring initialiser**: a
 local declared by `malloc<T>(count)` always carries the `[capacity | length]`

@@ -88,9 +88,9 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
             elem: _,
         } => axle_hir::HirLenSource::Header,
         // No length of its own. A pointer wrapper is deliberately not peeled:
-        // `HeapOwned(elem)` is exactly the post-lowering shape this stamp exists
-        // to disambiguate, so treating it as an array here would answer for the
-        // very case the stamp is the only witness of.
+        // `HeapOwned(elem)` is a pointer to one `elem` — the headerless
+        // `T[N](v)` buffer, a single `new T()`, an `&x` — so answering `Header`
+        // for it would read eight bytes below something that never had them.
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)

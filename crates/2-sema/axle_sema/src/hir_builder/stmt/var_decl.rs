@@ -211,15 +211,26 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 }
 
 /// Reconcile a declared array type with its initializer's actual type.
-/// Two shapes need attention:
+/// Three shapes need attention, and each one is the initialiser's *storage*
+/// answering a count the annotation could not settle:
 ///
-/// * `let arr : T[]  = init` — user left the count to the initializer;
-///   bind the local to whatever shape the init produced.
-/// * `let arr : T[N] = T[N]` (or `T[N](v)`) — the typed constructor
-///   heap-allocates (returns `HeapOwned<T>`) but the user spelled out
-///   the inline shape on the LHS. Promote the local to the heap form
-///   so indexing routes through the pointer path and codegen never
-///   tries to materialise the array as a multi-megabyte SSA value.
+/// * `let arr : T[]  = [a, b, c]` — the user left the count to the
+///   initializer, and the initializer materialised an inline `T[N]`; bind the
+///   local to the shape that exists.
+/// * `let arr : T[N] = malloc<T>(N)` — the annotation spells the count out,
+///   but a `malloc<T>(n)` buffer is a `[capacity|length]`-headered heap
+///   allocation, not an inline `[N x T]`. It keeps the dynamic type it has;
+///   the count the annotation carried is not lost, it is stamped on the
+///   binding as `HirLocal::static_buf_count`.
+/// * `let arr : T[N] = T[N](v)` (and the `T[]` spelling of the same) — the
+///   typed constructor heap-allocates and returns `HeapOwned<T>`. Keep the
+///   local on that heap form: indexing then routes through the pointer path,
+///   codegen never materialises a multi-megabyte SSA value, and — the part
+///   that is a safety rule rather than a lowering preference — such a buffer
+///   is **headerless** and often stack-promoted, so typing it `T[]` would
+///   have its teardown free `ptr - 16` and read a length at `ptr - 8` on a
+///   buffer that has neither. The same reasoning covers a `&x` initialiser,
+///   which is a `HeapOwned<T>` pointing at a frame slot.
 fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
     use axle_hir::ArraySize;
     match (&declared, init_ty) {
@@ -236,9 +247,25 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
             elem: elem.clone(),
             size: *init_size,
         },
-        (HirType::Array { elem, .. }, Some(HirType::HeapOwned(init_elem))) if elem == init_elem => {
-            HirType::HeapOwned(elem.clone())
-        }
+        (
+            HirType::Array {
+                elem,
+                size: ArraySize::Static(_),
+            },
+            Some(
+                init_ty @ HirType::Array {
+                    elem: init_elem,
+                    size: ArraySize::Dynamic,
+                },
+            ),
+        ) if elem == init_elem => init_ty.clone(),
+        (
+            HirType::Array {
+                elem,
+                size: ArraySize::Static(_) | ArraySize::Dynamic,
+            },
+            Some(HirType::HeapOwned(init_elem)),
+        ) if elem == init_elem => HirType::HeapOwned(elem.clone()),
         _ => declared,
     }
 }
@@ -316,5 +343,131 @@ mod tests {
         };
         assert_eq!(v.ty, HirType::Unit);
         assert!(v.init.is_none());
+    }
+
+    /// The three shapes `promote_array_size` reconciles, and — the half that
+    /// costs the most when it is wrong — the shapes it must leave alone.
+    /// Every case below is one `let` an author can write.
+    mod promote {
+        use super::super::promote_array_size;
+        use axle_hir::{ArraySize, HirType};
+
+        fn dynamic(elem: HirType) -> HirType {
+            HirType::Array {
+                elem: Box::new(elem),
+                size: ArraySize::Dynamic,
+            }
+        }
+
+        fn fixed(elem: HirType, n: u64) -> HirType {
+            HirType::Array {
+                elem: Box::new(elem),
+                size: ArraySize::Static(n),
+            }
+        }
+
+        fn owned(elem: HirType) -> HirType {
+            HirType::HeapOwned(Box::new(elem))
+        }
+
+        /// `let m : i32[] = malloc<i32>(4);` — the annotation is what the
+        /// buffer is, so it stands. Taking the initialiser's word instead is
+        /// what made `m` unpassable to any function asking for an `i32[]`.
+        #[test]
+        fn test_promote_array_size_dynamic_slot_from_malloc_keeps_the_declared_array() {
+            let init = dynamic(HirType::I32);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                dynamic(HirType::I32)
+            );
+        }
+
+        /// `let m : i32[4] = malloc<i32>(4);` — the annotation spells the
+        /// count, but the value is a headered heap buffer and must not be read
+        /// as an inline `[4 x i32]`.
+        #[test]
+        fn test_promote_array_size_fixed_slot_from_malloc_keeps_the_heap_buffer() {
+            let init = dynamic(HirType::I32);
+            assert_eq!(
+                promote_array_size(fixed(HirType::I32, 4), Some(&init)),
+                dynamic(HirType::I32)
+            );
+        }
+
+        /// `let a : i32[] = [1, 2, 3];` when the literal stayed inline: the
+        /// count the annotation left open is the one the initialiser built.
+        #[test]
+        fn test_promote_array_size_dynamic_slot_from_inline_literal_adopts_the_count() {
+            let init = fixed(HirType::I32, 3);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                fixed(HirType::I32, 3)
+            );
+        }
+
+        /// `let a : i32[8] = i32[8](0);` — the constructor's buffer is
+        /// headerless and may be stack-promoted, so the binding stays on the
+        /// heap-pointer form whose teardown frees at `ptr`, not `ptr - 16`.
+        #[test]
+        fn test_promote_array_size_fixed_slot_from_array_repeat_demotes_to_heap_owned() {
+            let init = owned(HirType::I32);
+            assert_eq!(
+                promote_array_size(fixed(HirType::I32, 8), Some(&init)),
+                owned(HirType::I32)
+            );
+        }
+
+        /// `let a : i32[] = i32[8](0);` — same buffer, dynamic annotation.
+        /// Typing this one `i32[]` would free a headerless (often stack)
+        /// buffer at `ptr - 16` and read its length at `ptr - 8`.
+        #[test]
+        fn test_promote_array_size_dynamic_slot_from_array_repeat_demotes_to_heap_owned() {
+            let init = owned(HirType::I32);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                owned(HirType::I32)
+            );
+        }
+
+        /// `let a : i32[] = &x;` — an address-of is a `HeapOwned<i32>` naming
+        /// a frame slot. It takes the same demotion, and for the same reason:
+        /// nothing here owns a buffer to free off a header.
+        #[test]
+        fn test_promote_array_size_dynamic_slot_from_address_of_demotes_to_heap_owned() {
+            let init = owned(HirType::I32);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                owned(HirType::I32)
+            );
+        }
+
+        /// A mismatched element type is a type error for the assignability
+        /// check to report; the promotion must not paper over it by adopting
+        /// the initialiser's element.
+        #[test]
+        fn test_promote_array_size_mismatched_element_keeps_the_declaration() {
+            let init = dynamic(HirType::I64);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                dynamic(HirType::I32)
+            );
+            let owned_init = owned(HirType::I64);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&owned_init)),
+                dynamic(HirType::I32)
+            );
+        }
+
+        /// A non-array declaration, and a declaration with no initialiser at
+        /// all, are both none of this function's business.
+        #[test]
+        fn test_promote_array_size_non_array_declaration_is_unchanged() {
+            let init = dynamic(HirType::I32);
+            assert_eq!(promote_array_size(HirType::I32, Some(&init)), HirType::I32);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), None),
+                dynamic(HirType::I32)
+            );
+        }
     }
 }

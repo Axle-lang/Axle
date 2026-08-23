@@ -1,10 +1,9 @@
 // EXPECTED_EXIT: 66
-// The safe byte-buffer bridge end-to-end: a `malloc<i8>` result (typed
-// `HeapOwned<i8>`) flows straight into an `i8[]` call argument — no raw
-// `as ptr` cast at the call site (assignability rule
-// `HeapOwned<i8> → i8[]`, restricted to the byte element type). The
-// callee then writes and reads through the bounds-checked array form,
-// not a raw pointer. This is the migration target that lets the stdlib
+// A byte buffer end-to-end: a `malloc<i8>` result flows straight into an
+// `i8[]` call argument — by identity, with no raw `as ptr` cast at the call
+// site and no exception rule to carry it, because that is the type
+// `malloc<T>(n)` has. The callee then writes and reads through the
+// bounds-checked array form, not a raw pointer. This is what lets the stdlib
 // byte→string bridges drop their `unsafe` blocks.
 fn sink(buf : i8[]) : i32 {
     buf[0] = 66 as i8;

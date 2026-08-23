@@ -13,6 +13,26 @@ under **Breaking**.
 ## [Unreleased]
 
 ### Fixed
+- **`malloc<T>(n)` is a `T[]`, and stays one.** A buffer whose size is decided
+  at run time could not leave the line that allocated it: the local took the
+  initialiser's representation instead of the `T[]` its own declaration
+  claimed, so it had the same type a single `new T()` has.
+
+  ```axle
+  let m : i32[] = malloc<i32>(n);
+  m[0] = 7;          // worked
+  m.length           // worked
+  take(m)            // → expected i32[], found i32*
+  for (v of m) { }   // → E0517
+  ```
+
+  Indexing and `.length` worked because the buffer really does carry the
+  `[capacity|length]` header they read; what failed was every use that had to
+  name the type. The annotation is now taken at its word, for a computed count
+  as for a literal one, and a `malloc<T>(n)` buffer passes into a `T[]`
+  parameter, comes back from a `T[]` return, and iterates with `for … of` —
+  for every `T`, where only `i8` had an exception before.
+
 - **A hand-written `free()` of a large dynamic array no longer hands an
   `mmap`'d region to `libc::free`.** An array past 2 MiB comes from the huge
   allocator and must be released through the matching one; the compiler's own

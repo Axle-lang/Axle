@@ -5,9 +5,8 @@
 //! [`super::collections::finish_array`] once it has the lowered element
 //! expressions, the element type, and the fact that the literal flows
 //! into a dynamic slot. Exit: a value-block `{ let __t = malloc<T>(N);
-//! __t[0] = e0; …; __t }` typed `HeapOwned<T>`, which the enclosing
-//! `let` / field store accepts into its `T[]` slot (init-context
-//! `HeapOwned<T>` → `Array{T, Dynamic}`).
+//! __t[0] = e0; …; __t }` typed `T[]`, which the enclosing `let` / field
+//! store accepts into its `T[]` slot by identity.
 //!
 //! Why not the inline `ArrayInit`: a dynamic `T[]` slot's teardown
 //! (`drop_insertion` → `FreeArray`) reads a `[capacity|length]` header at
@@ -51,10 +50,10 @@ pub(super) fn desugar_into_dynamic_slot(
     span: Span,
 ) -> HirExpr {
     let n = hir_elems.len();
-    // The buffer temp (and the block) are typed as the dynamic array slot,
-    // not `HeapOwned<T>`: this is what flows into a `T[]` field / return /
-    // `let` in every assignability context (init AND return), and it is the
-    // truthful type for indexing — the `malloc<T>(N)` buffer carries the same
+    // The buffer temp (and the block) are typed as the dynamic array slot:
+    // this is what flows into a `T[]` field / return / `let` in every
+    // assignability context (init AND return), and it is the truthful type for
+    // indexing — the `malloc<T>(N)` buffer carries the same
     // `[capacity|length]` header a `Checked` `Array{Dynamic}` index reads.
     let buf_ty = HirType::Array {
         elem: Box::new(elem_ty.clone()),
@@ -84,12 +83,12 @@ pub(super) fn desugar_into_dynamic_slot(
 }
 
 /// `let __t : T[] = malloc<T>(N);` — the headered heap buffer bound to the
-/// dynamic-array local. The `MallocArray` node keeps its own `HeapOwned<T>`
-/// type (what `malloc<T>` produces); the decl re-types it to `T[]` so the
-/// buffer flows into the dynamic slot. `zero_data` and `runtime_check` are
-/// left at their defaults for `alloc_routing` to finalise (it zeroes an
-/// owning-element buffer and drops the non-negative guard on the literal
-/// count).
+/// dynamic-array local. Node and binding carry the same `T[]`: that is what
+/// `malloc<T>` produces, and it is the truthful type for a buffer whose
+/// `[capacity|length]` header the slot's index and free both read.
+/// `zero_data` and `runtime_check` are left at their defaults for
+/// `alloc_routing` to finalise (it zeroes an owning-element buffer and drops
+/// the non-negative guard on the literal count).
 fn malloc_decl(
     ctx: &mut LowerCtx,
     buf_id: axle_hir::LocalId,
@@ -101,7 +100,7 @@ fn malloc_decl(
     let count_expr = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(count as i128));
     let malloc = ctx.make_expr(
         span,
-        HirType::HeapOwned(Box::new(elem_ty.clone())),
+        buf_ty.clone(),
         HirExprKind::MallocArray(HirMallocArray {
             elem: elem_ty.clone(),
             count: Box::new(count_expr),

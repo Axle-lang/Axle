@@ -49,14 +49,12 @@ const INDEX_NAME: &str = "__for_index";
 /// pointer wrapper.
 ///
 /// The restriction to what the type says is the point, and it is narrower
-/// than "indexable". A local declared `T[]` and initialised from
-/// `malloc<T>(n)` types as a plain `T*`, which is the same type `new T()`
-/// has: at that point nothing separates a buffer of `T` from a single heap
-/// `T`, and admitting it would turn `for (x of obj)` into a walk off the end
-/// of one object. So the ambiguous shape keeps its E0517 rather than being
-/// guessed at, and the loop accepts exactly the receivers whose length the
-/// type itself accounts for — array literals, static arrays, array
-/// parameters, and array-returning calls.
+/// than "indexable": a pointer to a single heap `T` is indexable too, and
+/// admitting it would turn `for (x of obj)` into a walk off the end of one
+/// object. The loop accepts exactly the receivers whose length the type
+/// itself accounts for — array literals, static arrays, array parameters,
+/// array-returning calls, and a `malloc<T>(n)` buffer, which is a `T[]` and
+/// carries the `[capacity|length]` header the bound is read from.
 ///
 /// A `Range` is excluded because it *is* the counted loop already; it takes
 /// the iterator path unchanged.

@@ -72,7 +72,8 @@ buffer) is not a constant and needs the relational class-invariant path below.
 | Receiver | Type | Length known at | Guard when `Checked` |
 |---|---|---|---|
 | Inline static array | `Array{Static(N)}` | compile time | `icmp uge idx, N → axle_panic_oob(idx, N)` |
-| Const-count heap buffer | `HeapOwned<T>` | compile time | against the compile-time `N` |
+| Const-count heap buffer | `T[]` + `HirLocal::static_buf_count` | compile time | against the compile-time `N` |
+| Headerless `T[N](v)` buffer | `HeapOwned<T>` | compile time (its declaring count) | against the compile-time `N` |
 | Dynamic array | `T[]` | run time | loads `length` from the header at `ptr - 8`, guards against it |
 
 `check_index_access` inspects only the *receiver type*, which is not

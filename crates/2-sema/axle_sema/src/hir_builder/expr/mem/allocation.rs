@@ -24,8 +24,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirType,
-    TypeId,
+    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
+    HirType, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -268,9 +268,23 @@ pub(crate) fn malloc(
     // per-slot cleanup walk (`RefcountDec` for `Shared<U>`,
     // `DtorThenFree(class)` for user classes with `~class()`)
     // before `libc::free(arr)`. No source-level guard is needed.
+    //
+    // The result type is the dynamic array the declaration claims —
+    // `malloc<T>(count : i64) : T[]` — and not `HeapOwned<T>`, because the
+    // buffer really is one: `alloc_routing::decide_malloc_array` routes this
+    // site to the libc or the huge tier and to nothing else, and both allocate
+    // `payload + ARRAY_HEADER_SIZE`, so the `[capacity|length]` header a `T[]`
+    // index, `.length` and `FreeArray` read is always there. Typing it
+    // `HeapOwned<T>` gave a run of elements the same spelling as one heap
+    // object: the annotation was accepted and then replaced, `.length` on a
+    // single object answered a read of eight bytes below it, and the buffer
+    // could not be handed to any function asking for a `T[]`.
     ctx.make_expr(
         span,
-        HirType::HeapOwned(Box::new(elem.clone())),
+        HirType::Array {
+            elem: Box::new(elem.clone()),
+            size: ArraySize::Dynamic,
+        },
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem,
             count: Box::new(count_hir),

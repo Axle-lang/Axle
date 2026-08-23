@@ -221,11 +221,18 @@ see `.claude/roadmap/README.md`.
 A dynamic `T[]` slot (a class field, or any place a `FreeArray` /
 `DropArray` releases) assumes the `[ capacity | length ]` header: its
 free base is `ptr - ARRAY_HEADER_SIZE` and a `Checked` index reads the
-length at `ptr - 8`. A **local** `let x : T[] = T[N]` is safe because
-`promote_array_size` demotes the binding to the headerless `HeapOwned<T>`
-form, whose scope-exit `DropArray` frees at `ptr` (no header). A **field**
-is never demoted — `self.buf = i32[200]` stores the inline constructor's
-value into a genuine `T[]` slot.
+length at `ptr - 8`. A `malloc<T>(n)` buffer always carries that header
+— `decide_malloc_array` routes the site to the libc or the huge tier and
+to nothing else, and both allocate `payload + ARRAY_HEADER_SIZE` — so a
+`malloc` binding *is* a `T[]` and keeps that type.
+
+An inline `T[N]` constructor is the case that needs routing, because it
+carries no header of its own. A **local** `let x : T[] = T[N]` is safe
+because `promote_array_size` demotes the binding to the headerless
+`HeapOwned<T>` form, whose scope-exit `DropArray` frees at `ptr` (no
+header) — that demotion is what the arm exists for, and it applies to no
+other initialiser. A **field** is never demoted — `self.buf = i32[200]`
+stores the inline constructor's value into a genuine `T[]` slot.
 
 An inline `T[N]` is otherwise headerless, and for a small / byte-replicable
 fill it is *stack-promoted* (an `alloca` that also dangles once the
