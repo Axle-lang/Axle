@@ -135,10 +135,11 @@ ParseException                = "std/lang"
 [builtin_classes]
 Console = "runtime/console"
 
-# Static-utility facades — the class-form surface
-# (`Math::sqrt`, `System::now`, `Random::nextI32`, `Async::sleep`).
-Math    = "std/numeric/math"
-System  = "std/system"
+# The two remaining class-form facades. A class earns its place by holding
+# state between calls; these two hold a stream (`Random`'s shared PRNG, the
+# executor `Async` drives). The stateless ones — `Math`, `System`, `I32`,
+# `I64`, `F64`, `Bool` — are gone: every member of each is a method on the
+# value it was about, or a free function of its module.
 Random  = "std/numeric/random"
 Async   = "std/concurrent"
 
@@ -146,13 +147,10 @@ Async   = "std/concurrent"
 ProcessBuilder = "std/system/process"
 Process        = "std/system/process"
 
-# Primitive conversion facades — text ⇄ value for each Axle
-# primitive (`I32::parse`, `F64::toString`, `Bool::parse`, …). Named
-# after the primitive they serve, so they read naturally bare.
-I32   = "std/text/boxing"
-I64   = "std/text/boxing"
-F64   = "std/text/boxing"
-Bool  = "std/text/boxing"
+# The two conversion facades that survive, and only because the primitive
+# method surface cannot reach their receiver: the dispatcher's gate admits
+# `i32` / `i64` / `f64` / `bool`, not `f32` or `char`. When it does, these
+# follow the other four out.
 Float = "std/text/boxing"
 Char  = "std/text/boxing"
 

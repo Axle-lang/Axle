@@ -1,24 +1,27 @@
 /**
- * std/boxing — `I32` / `I64` / `F64` / `Bool` conversion facades.
+ * std/boxing — `i32` / `i64` radix conversions, plus the `Float` / `Char`
+ * conversion facades.
  *
- * Text ⇄ value conversion for the primitive numeric / bool types,
- * named after the Axle primitive each one serves, surfaced as
- * **static-utility classes**: every method is keyed to the class but
- * doesn't touch instance state.
+ * `i32` and `i64` decimal parsing, decimal rendering, and IEEE
+ * classification all resolve through the primitive method surface
+ * (`s.toI32()`, `v.toString()`, …) or the `std/numeric/math` bounds
+ * (`math::i32Min()`, …) — nothing here duplicates them. What's left is
+ * the radix (binary / hex / octal) surface, which has no primitive-method
+ * table row of its own for the parse-with-explicit-base form, plus `f32`
+ * and `char`: neither is admitted by the primitive-receiver gate
+ * (`hir_builder::…::calls::method`), so their conversions stay
+ * static-utility facades (`Float`, `Char`) rather than methods.
  *
- * Pure Axle end to end — no native shim. The base-10 / IEEE parsers
- * and the float formatter are the runtime-backed primitives of
- * `std/text` (`parseI32` / `parseI64` / `parseF64` / `parseBool` /
- * `f64ToString`), reached here by cross-module `use`. The radix
- * formatters, radix parser, integer bounds, IEEE predicates, bool
- * rendering, and the `F64` special constants (materialised from their
- * exact IEEE bit patterns via `__f64FromBits`) are computed in Axle.
+ * Pure Axle end to end — no native shim. The IEEE parser / formatter for
+ * `f64` are the runtime-backed primitives of `std/text` (`parseF64` /
+ * `f64ToString`), reached here by cross-module `use` (`Float` round-trips
+ * through them). The radix formatters, radix parser, and the `Float`
+ * special constants (materialised from their exact IEEE bit patterns via
+ * `__f32FromBits`) are computed in Axle.
  */
 
-use std::ffi::libc::cstr::strByteLen;
 use std::core::bytes::{putByte, bytePtrFromAddr};
-use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString, StringBuilder, __boolToString};
-use std::numeric::math::{__f64IsFinite, __f64IsInfinite, __f64IsNaN};
+use std::text::{stringFromBytes, parseF64, f64ToString, StringBuilder};
 use std::lang::ParseException;
 
 // ─── Radix formatting helpers (pure Axle) ─────────────────────
@@ -127,13 +130,68 @@ fn __formatOctal(value : i64, groups : i32) : string {
     }
 }
 
-// ─── Radix parsing + bit reinterpret (pure Axle) ──────────────
+// ─── i32 / i64 — radix rendering (primitive-method surface) ───
+//
+// `v.toHex()` / `v.toBin()` / `v.toOct()` resolve through
+// `axle_hir::primitive_methods`, whose entries name a top-level free
+// function exactly like the formatting helpers above — a class member
+// cannot be one. `i64` has no octal wrapper: the boxing facade this
+// migration ports never had one either, so none is added here.
+
+/**
+ * `v.toHex()` — lowercase hex text of `v`'s unsigned 32-bit interpretation.
+ *
+ * @param v    `i32` to render, read as unsigned 32-bit
+ */
+fn __i32ToHex(v : i32) : string {
+    return __formatHex((v as i64) & 0xFFFFFFFF, 8);
+}
+
+/**
+ * `v.toBin()` — binary text of `v`'s unsigned 32-bit interpretation
+ * (no `0b`).
+ *
+ * @param v    `i32` to render, read as unsigned 32-bit
+ */
+fn __i32ToBin(v : i32) : string {
+    return __formatBinary((v as i64) & 0xFFFFFFFF, 32);
+}
+
+/**
+ * `v.toOct()` — octal text of `v`'s unsigned 32-bit interpretation.
+ *
+ * @param v    `i32` to render, read as unsigned 32-bit
+ */
+fn __i32ToOct(v : i32) : string {
+    return __formatOctal((v as i64) & 0xFFFFFFFF, 11);
+}
+
+/**
+ * `v.toHex()` — lowercase hex text of `v`'s unsigned 64-bit interpretation.
+ *
+ * @param v    `i64` to render, read as unsigned 64-bit
+ */
+fn __i64ToHex(v : i64) : string {
+    return __formatHex(v, 16);
+}
+
+/**
+ * `v.toBin()` — binary text of `v`'s unsigned 64-bit interpretation
+ * (no `0b`).
+ *
+ * @param v    `i64` to render, read as unsigned 64-bit
+ */
+fn __i64ToBin(v : i64) : string {
+    return __formatBinary(v, 64);
+}
+
+// ─── Radix parsing (pure Axle) ─────────────────────────────────
 
 /**
  * Parse `s` as a signed integer in `base` (2..=36), accepting an
  * optional leading `+` / `-`. Digits are `0`..`9` then `a`..`z`
- * (case-insensitive) for values 10..35. Accumulates in `i64` so an
- * `I32` caller can range-check the wide result before narrowing.
+ * (case-insensitive) for values 10..35. Accumulates in `i64` so
+ * [`parseI32Base`] can range-check the wide result before narrowing.
  *
  * @param s        text to parse, optional leading `+` / `-` then digits
  * @param base     radix, `2`..=`36`
@@ -191,28 +249,38 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
 }
 
 /**
- * Reinterpret the 64-bit pattern `bits` as an `f64` (no value
- * conversion) — the only way to bit-cast i64 → f64 without a
- * dedicated intrinsic. The bits live in a stack local; reading its
- * address back as `ptr<f64>` is the reinterpret. No heap, no copy —
- * the compiler owns the slot.
+ * Parse `s` in an arbitrary `base` (2..=36) as an `i32`; narrows after a
+ * range check. Free function, not a method: the base is a second
+ * meaningful argument, not incidental context, so `parseI32Base(s, base)`
+ * reads at least as clearly as a method would and needs no primitive-
+ * method table row.
  *
- * @param bits     raw 64-bit IEEE-754 pattern to reinterpret as `f64`
+ * @param s       text to parse in the given radix
+ * @param base    radix, `2`..=`36`
  */
-fn __f64FromBits(bits : i64) : f64 {
-    let slot : i64 = bits;
-    // Reading the stack slot's address back as `ptr<f64>` is the raw
-    // reinterpret — the cast and the deref are confined to `unsafe`.
-    unsafe {
-        let view : ptr<f64> = (&slot) as ptr<f64>;
-        return *view;
+fn parseI32Base(s : string, base : i32) : i32 ! ParseException {
+    let wide : i64 = __parseRadix(s, base);
+    if (wide > 2147483647 || wide < -2147483648) {
+        throw ParseException("value out of i32 range");
     }
+    return wide as i32;
 }
 
 /**
- * Reinterpret the 32-bit pattern `bits` as an `f32` — the `f32`
- * sibling of [`__f64FromBits`], same technique at the narrower width
- * (`f32` and `i32` are both 4-byte stack slots).
+ * Parse `s` in an arbitrary `base` (2..=36) as an `i64`.
+ *
+ * @param s       text to parse in the given radix
+ * @param base    radix, `2`..=`36`
+ */
+fn parseI64Base(s : string, base : i32) : i64 ! ParseException {
+    return __parseRadix(s, base);
+}
+
+/**
+ * Reinterpret the 32-bit pattern `bits` as an `f32` — the same
+ * technique `std::numeric::math`'s `__f64FromBits` uses at the wider
+ * width, applied here at the narrower one (`f32` and `i32` are both
+ * 4-byte stack slots).
  *
  * @param bits     raw 32-bit IEEE-754 pattern to reinterpret as `f32`
  */
@@ -273,264 +341,19 @@ fn __isValidScalarValue(cp : i32) : bool {
     return true;
 }
 
-// ─── I32 — i32 conversions ────────────────────────────────────
-
-/**
- * Static-utility facade for `i32`: parsing, radix-aware formatting,
- * and the integer bounds, none of which touch instance state.
- */
-class I32 {
-    /**
-     * Decimal parse (base 10), trimming Unicode whitespace.
-     *
-     * @param s    decimal text to parse
-     */
-    static fn parse(s : string) : i32 ! ParseException {
-        return parseI32(s);
-    }
-
-    /**
-     * Parse in an arbitrary `base` (2..=36); narrows after a range check.
-     *
-     * @param s       text to parse in the given radix
-     * @param base    radix, `2`..=`36`
-     */
-    static fn parseBase(s : string, base : i32) : i32 ! ParseException {
-        let wide : i64 = __parseRadix(s, base);
-        if (wide > 2147483647 || wide < -2147483648) {
-            throw ParseException("value out of i32 range");
-        }
-        return wide as i32;
-    }
-
-    /**
-     * Decimal text of `v`.
-     *
-     * @param v    `i32` to render in base 10
-     */
-    static fn toString(v : i32) : string {
-        return i64ToString(v as i64);
-    }
-
-    /**
-     * Binary text of `v`'s unsigned 32-bit interpretation (no `0b`).
-     *
-     * @param v    `i32` to render, read as unsigned 32-bit
-     */
-    static fn bin(v : i32) : string {
-        return __formatBinary((v as i64) & 0xFFFFFFFF, 32);
-    }
-
-    /**
-     * Lowercase hex text of `v`'s unsigned 32-bit interpretation.
-     *
-     * @param v    `i32` to render, read as unsigned 32-bit
-     */
-    static fn hex(v : i32) : string {
-        return __formatHex((v as i64) & 0xFFFFFFFF, 8);
-    }
-
-    /**
-     * Octal text of `v`'s unsigned 32-bit interpretation.
-     *
-     * @param v    `i32` to render, read as unsigned 32-bit
-     */
-    static fn oct(v : i32) : string {
-        return __formatOctal((v as i64) & 0xFFFFFFFF, 11);
-    }
-
-    /** Smallest representable `i32` (`i32::MIN`). */
-    static fn min() : i32 {
-        return (-2147483647) - 1; // i32::MIN
-    }
-
-    /** Largest representable `i32` (`i32::MAX`). */
-    static fn max() : i32 {
-        return 2147483647; // i32::MAX
-    }
-}
-
-// ─── I64 — i64 conversions ────────────────────────────────────
-
-/**
- * Static-utility facade for `i64`: the wide-integer counterpart of
- * [`I32`], with the same parse / format / bounds surface.
- */
-class I64 {
-    /**
-     * Decimal parse (base 10), trimming Unicode whitespace.
-     *
-     * @param s    decimal text to parse
-     */
-    static fn parse(s : string) : i64 ! ParseException {
-        return parseI64(s);
-    }
-
-    /**
-     * Parse in an arbitrary `base` (2..=36).
-     *
-     * @param s       text to parse in the given radix
-     * @param base    radix, `2`..=`36`
-     */
-    static fn parseBase(s : string, base : i32) : i64 ! ParseException {
-        return __parseRadix(s, base);
-    }
-
-    /**
-     * Decimal text of `v`.
-     *
-     * @param v    `i64` to render in base 10
-     */
-    static fn toString(v : i64) : string {
-        return i64ToString(v);
-    }
-
-    /**
-     * Binary text of `v`'s unsigned 64-bit interpretation (no `0b`).
-     *
-     * @param v    `i64` to render, read as unsigned 64-bit
-     */
-    static fn bin(v : i64) : string {
-        return __formatBinary(v, 64);
-    }
-
-    /**
-     * Lowercase hex text of `v`'s unsigned 64-bit interpretation.
-     *
-     * @param v    `i64` to render, read as unsigned 64-bit
-     */
-    static fn hex(v : i64) : string {
-        return __formatHex(v, 16);
-    }
-
-    /** Smallest representable `i64` (`i64::MIN`). */
-    static fn min() : i64 {
-        return (-9223372036854775807) - 1; // i64::MIN
-    }
-
-    /** Largest representable `i64` (`i64::MAX`). */
-    static fn max() : i64 {
-        return 9223372036854775807; // i64::MAX
-    }
-}
-
-// ─── F64 — f64 conversions ────────────────────────────────────
-
-/**
- * Static-utility facade for `f64`. Parsing and formatting delegate to
- * the IEEE-754 `std/text` primitives; the classification predicates
- * are pure IEEE comparisons and the special constants are
- * materialised from their exact bit patterns.
- */
-class F64 {
-    /**
-     * IEEE-754 parse, trimming Unicode whitespace.
-     *
-     * @param s    floating-point text to parse
-     */
-    static fn parse(s : string) : f64 ! ParseException {
-        return parseF64(s);
-    }
-
-    /**
-     * Shortest round-trip IEEE-754 text of `v`.
-     *
-     * @param v    `f64` to render
-     */
-    static fn toString(v : f64) : string {
-        return f64ToString(v);
-    }
-
-    /**
-     * `true` when `v` is NaN — the one value not equal to itself.
-     *
-     * @param v    `f64` to classify
-     */
-    static fn isNaN(v : f64) : bool {
-        return __f64IsNaN(v);
-    }
-
-    /**
-     * `true` for ±infinity: not NaN, yet `v - v` is NaN (≠ 0).
-     *
-     * @param v    `f64` to classify
-     */
-    static fn isInfinite(v : f64) : bool {
-        return __f64IsInfinite(v);
-    }
-
-    /**
-     * `true` for a finite value: not NaN and `v - v` is exactly 0.
-     *
-     * @param v    `f64` to classify
-     */
-    static fn isFinite(v : f64) : bool {
-        return __f64IsFinite(v);
-    }
-
-    /** Smallest positive normal `f64`. */
-    static fn min() : f64 {
-        return __f64FromBits(0x0010000000000000);
-    }
-
-    /** Largest finite `f64`. */
-    static fn max() : f64 {
-        return __f64FromBits(0x7FEFFFFFFFFFFFFF);
-    }
-
-    /** `+∞`. */
-    static fn positiveInfinity() : f64 {
-        return __f64FromBits(0x7FF0000000000000);
-    }
-
-    /**
-     * `-∞`. Its pattern `0xFFF0000000000000` sets the sign bit, so it
-     * can't be an `i64` hex literal directly — the two's complement of
-     * `0x0010000000000000` is exactly that pattern.
-     */
-    static fn negativeInfinity() : f64 {
-        return __f64FromBits(0 - 0x0010000000000000);
-    }
-
-    /** A quiet NaN. */
-    static fn notANumber() : f64 {
-        return __f64FromBits(0x7FF8000000000000);
-    }
-}
-
-// ─── Bool — bool conversions ───────────────────────────────
-
-/**
- * Static-utility facade for `bool`: text parsing and rendering.
- */
-class Bool {
-    /**
-     * Parse `"true"` / `"false"` (case-insensitive), trimming whitespace.
-     *
-     * @param s    bool text to parse
-     */
-    static fn parse(s : string) : bool ! ParseException {
-        return parseBool(s);
-    }
-
-    /**
-     * `"true"` / `"false"` rendering of `v`.
-     *
-     * @param v    bool to render
-     */
-    static fn toString(v : bool) : string {
-        return __boolToString(v);
-    }
-}
-
 // ─── Float — f32 conversions ──────────────────────────────────
 
 /**
- * Static-utility facade for `f32`, the single-precision sibling of
- * [`F64`]. Parsing and formatting round-trip through the `f64`
- * primitives (there is no dedicated single-precision parser /
- * formatter, and narrowing / widening between `f32` and `f64` is a
- * lossless-both-ways-representable `as` cast already supported by
+ * Static-utility facade for `f32`. `f32` is not part of the primitive-
+ * receiver gate (`hir_builder::…::calls::method`) that admits
+ * `i32` / `i64` / `f64` / `bool`, so unlike those types' conversions —
+ * all removed from this file in favour of `s.toI32()` / `v.toString()` /
+ * the bounds in `std::numeric::math` — `f32`'s parse / format /
+ * classify / bounds surface has no method or free-function form to
+ * collapse into, and stays a class. Parsing and formatting round-trip
+ * through the `f64` primitives (there is no dedicated single-precision
+ * parser / formatter, and narrowing / widening between `f32` and `f64`
+ * is a lossless-both-ways-representable `as` cast already supported by
  * every numeric target); the classification predicates are pure IEEE
  * comparisons and the special constants are materialised from their
  * exact 32-bit patterns.
