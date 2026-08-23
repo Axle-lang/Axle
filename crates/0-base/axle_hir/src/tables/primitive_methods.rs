@@ -108,6 +108,12 @@ pub const NUMERIC_METHODS: &[NumericMethod] = &[
         math_sym::F64_IS_FINITE,
         HirType::Bool,
     ),
+    n(
+        HirType::F64,
+        "isInfinite",
+        math_sym::F64_IS_INFINITE,
+        HirType::Bool,
+    ),
     // i32 / i64 — magnitude and ordering.
     n(HirType::I32, "abs", math_sym::I32_ABS, HirType::I32),
     n(HirType::I32, "min", math_sym::I32_MIN_OF, HirType::I32),

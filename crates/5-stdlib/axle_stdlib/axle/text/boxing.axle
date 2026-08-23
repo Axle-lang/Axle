@@ -17,7 +17,8 @@
 
 use std::ffi::libc::cstr::strByteLen;
 use std::core::bytes::{putByte, bytePtrFromAddr};
-use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString, StringBuilder};
+use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString, StringBuilder, __boolToString};
+use std::numeric::math::{__f64IsFinite, __f64IsInfinite, __f64IsNaN};
 use std::lang::ParseException;
 
 // ─── Radix formatting helpers (pure Axle) ─────────────────────
@@ -446,7 +447,7 @@ class F64 {
      * @param v    `f64` to classify
      */
     static fn isNaN(v : f64) : bool {
-        return v != v;
+        return __f64IsNaN(v);
     }
 
     /**
@@ -455,10 +456,7 @@ class F64 {
      * @param v    `f64` to classify
      */
     static fn isInfinite(v : f64) : bool {
-        if (v != v) {
-            return false; // exclude NaN
-        }
-        return (v - v) != 0.0;
+        return __f64IsInfinite(v);
     }
 
     /**
@@ -467,10 +465,7 @@ class F64 {
      * @param v    `f64` to classify
      */
     static fn isFinite(v : f64) : bool {
-        if (v != v) {
-            return false; // NaN is not finite
-        }
-        return (v - v) == 0.0;
+        return __f64IsFinite(v);
     }
 
     /** Smallest positive normal `f64`. */
@@ -524,8 +519,7 @@ class Bool {
      * @param v    bool to render
      */
     static fn toString(v : bool) : string {
-        if (v) { return "true"; }
-        return "false";
+        return __boolToString(v);
     }
 }
 

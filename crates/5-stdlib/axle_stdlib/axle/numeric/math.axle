@@ -94,15 +94,51 @@ fn __f64Max(a : f64, b : f64) : f64 {
     return b;
 }
 
-/** `x.isNaN()` — the one value that compares unequal to itself. */
-fn __f64IsNaN(x : f64) : bool {
-    return x != x;
+// ─── IEEE-754 classification, read off the bits ──────────────
+//
+// The three predicates below are stated on the encoding and not on float
+// arithmetic, and that is a correctness requirement rather than a style
+// preference. The arithmetic forms — `x != x` for a NaN, `(x - x) != 0.0`
+// for an infinity — ask the FPU about values that `FpMode::Fast` tells LLVM
+// do not exist: under `nnan` / `ninf` the compiler is entitled to fold both
+// to `false`, and a predicate whose whole job is to detect those values
+// would answer "no" for every input, silently.
+//
+// There is no float instruction here to carry such a flag. `bits & ~sign`
+// orders the encoding: everything below the infinity pattern is finite,
+// the pattern itself is an infinity, everything above is a NaN. One mask
+// and one comparison each, no branch, no exclusion step.
+
+/// The magnitude of `±inf` — exponent all ones, mantissa zero. Every finite
+/// magnitude is below it and every NaN is above, which is the whole ordering
+/// the three predicates read.
+const F64_INFINITY_BITS : i64 = 0x7FF0000000000000;
+
+/** The `[ sign | exponent | mantissa ]` pattern of `x`, sign bit cleared. */
+fn __f64Magnitude(x : f64) : i64 {
+    let slot : f64 = x;
+    // The stack slot's address read back as `ptr<i64>` is the reinterpret —
+    // the inverse of `__f64FromBits` (`std/text/boxing`), which mints the
+    // constants `F64::positiveInfinity` and friends from the same patterns.
+    unsafe {
+        let view : ptr<i64> = (&slot) as ptr<i64>;
+        return *view & 0x7FFFFFFFFFFFFFFF;
+    }
 }
 
-/** `x.isFinite()` — neither a NaN nor an infinity. */
+/** `x.isNaN()` — exponent all ones and a mantissa that is not zero. */
+fn __f64IsNaN(x : f64) : bool {
+    return __f64Magnitude(x) > F64_INFINITY_BITS;
+}
+
+/** `x.isFinite()` — anything the exponent does not saturate. */
 fn __f64IsFinite(x : f64) : bool {
-    if (x != x) { return false; }
-    return (x - x) == 0.0;
+    return __f64Magnitude(x) < F64_INFINITY_BITS;
+}
+
+/** `x.isInfinite()` — exponent all ones, mantissa zero, either sign. */
+fn __f64IsInfinite(x : f64) : bool {
+    return __f64Magnitude(x) == F64_INFINITY_BITS;
 }
 
 /**
@@ -273,8 +309,7 @@ class Math {
      * @param b  second operand; returned when either operand is `NaN`
      */
     static fn minF64(a : f64, b : f64) : f64 {
-        if (a < b) { return a; }
-        return b;
+        return __f64Min(a, b);
     }
     /**
      * The larger of two `f64` values. Comparison-based: if either operand
@@ -283,8 +318,7 @@ class Math {
      * @param b  second operand; returned when either operand is `NaN`
      */
     static fn maxF64(a : f64, b : f64) : f64 {
-        if (a > b) { return a; }
-        return b;
+        return __f64Max(a, b);
     }
 
     /**
@@ -492,14 +526,14 @@ class Math {
      * @param x  value to floor; out-of-range clamps, `NaN` maps to `0`
      */
     static fn floorToInt(x : f64) : i64 {
-        return libm::floor(x) as i64;
+        return __f64Floor(x) as i64;
     }
     /**
      * Ceils `x` toward `+∞` and returns it as `i64`.
      * @param x  value to ceil; out-of-range clamps, `NaN` maps to `0`
      */
     static fn ceilToInt(x : f64) : i64 {
-        return libm::ceil(x) as i64;
+        return __f64Ceil(x) as i64;
     }
 
     /**
@@ -509,7 +543,7 @@ class Math {
      * @param x  value whose sign is taken
      */
     static fn sign(x : f64) : f64 {
-        if (x != x) {
+        if (__f64IsNaN(x)) {
             return x; // NaN passes through
         }
         if (x > 0.0) { return 1.0; }
@@ -530,19 +564,13 @@ class Math {
      * @param x  value to classify
      */
     static fn isInfinite(x : f64) : bool {
-        if (x != x) {
-            return false; // exclude NaN
-        }
-        return (x - x) != 0.0;
+        return __f64IsInfinite(x);
     }
     /**
      * True iff `x` is neither `NaN` nor `±∞`.
      * @param x  value to classify
      */
     static fn isFinite(x : f64) : bool {
-        if (x != x) {
-            return false; // NaN
-        }
-        return !Math::isInfinite(x);
+        return __f64IsFinite(x);
     }
 }

@@ -49,6 +49,8 @@ declare_stdlib_symbols! {
     F64_IS_NAN = "__f64IsNaN",
     /// `x.isFinite()` — neither NaN nor an infinity.
     F64_IS_FINITE = "__f64IsFinite",
+    /// `x.isInfinite()` — an infinity, NaN excluded first.
+    F64_IS_INFINITE = "__f64IsInfinite",
 
     // ── i32 / i64: magnitude and ordering ───────────────────────
     /// `n.abs()` — wraps on the type's minimum, whose negation overflows.
