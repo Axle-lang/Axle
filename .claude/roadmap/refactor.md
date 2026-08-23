@@ -293,3 +293,29 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   class-descendant closure could be sema-stamped for parity. Low
   priority: it traverses a resolved inheritance index, not HIR expr
   shape.
+
+### 22.3. Deux recouvrements de longueur devenus redondants, à retirer une fois mesurés 🟢
+
+`malloc<T>(n)` a désormais le type `T[]`, donc son récepteur d'index est
+stampé `HirLenSource::Header` dès l'abaissement. Deux mécanismes construits
+pour l'époque où il était typé `HeapOwned<T>` — et qui répondaient à la place
+du type — n'ont plus rien à répondre :
+
+- **`hir_passes::gather_prefetch::buffers::Buffers`** recouvre la longueur
+  depuis l'initialiseur déclarant, et son `len_of` ne consulte cette table que
+  lorsque le stamp réel vaut `Unknown`. Sa `DeclScan` ne collecte que des
+  déclarations `MallocArray`, dont le récepteur est maintenant toujours
+  `Header` : la branche paraît morte. Le retrait est une suppression d'une
+  centaine de lignes plus le champ `bufs` de la passe — à faire seulement
+  après avoir montré, sur les samples `gather_prefetch_*`, que le hint tire
+  exactement autant sans elle. Un hint qui cesse de tirer est une perte
+  silencieuse, ce que le corpus ne rougit pas.
+
+- **`hir_analyses::len_source::run`** complète le stamp pour
+  `HirExprKind::Index` et `HirLValue::Index`, jamais pour
+  `HirExprKind::ArrayLen`. Sur un même buffer à compte littéral, `a[i]` peut
+  donc valoir `Const(n)` pendant que `a.length` reste une lecture d'en-tête —
+  deux précisions différentes pour une même longueur. Le remède est une visite
+  de plus ; la question à trancher d'abord est si `.length` *doit* se plier,
+  car `bounds-and-length.md` sépare délibérément « la longueur que la garde
+  pèse » de « la valeur que le programme observe ».

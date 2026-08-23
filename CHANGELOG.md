@@ -33,6 +33,13 @@ under **Breaking**.
   parameter, comes back from a `T[]` return, and iterates with `for … of` —
   for every `T`, where only `i8` had an exception before.
 
+- **`.length` on a single heap object no longer compiles.** The property
+  answered for anything an index expression accepts, which includes every
+  pointer to one object: `cell.length` compiled and loaded the eight bytes
+  sitting *below* the object as if a length header were there. Nothing faulted
+  — the read simply answered whatever the allocator had left in front of the
+  block. The receiver must now be an array type (E0016 otherwise).
+
 - **A hand-written `free()` of a large dynamic array no longer hands an
   `mmap`'d region to `libc::free`.** An array past 2 MiB comes from the huge
   allocator and must be released through the matching one; the compiler's own

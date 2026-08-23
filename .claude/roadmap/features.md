@@ -185,13 +185,6 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
   a dedicated comparator introsort (the current introsort calls the `compare`
   builtin directly). Only capturing-closure comparators still wait on the E0700
   enabler.
-- **`T[]` buffer as a by-value argument for any `T`.** Passing a `malloc<T>`
-  buffer (typed `HeapOwned<T>`) into a `T[]` parameter is allowed only for `i8`
-  (assignability rule `HeapOwned<i8> → i8[]`, `assignability/rules.rs:126-139`),
-  because `HeapOwned<T>` is ambiguous — a multi-element buffer vs a single owned
-  object (`new Cls()`) share the one wrapper. A distinct buffer type (or a
-  length header propagated on the value) would let a `T[]` be borrowed as an
-  argument for any `T`; the radix sort had to inline every pass for want of it.
 
 #### 3.7 Pure-Axle (regular/heap) stdlib classes
 

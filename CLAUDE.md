@@ -219,9 +219,17 @@ doc comment actively hid. They are not style advice.
   up. Anything in between that re-materialises the sub-tree hands the consumer
   an id the map has never seen — and a lookup that misses reads exactly like a
   fact that was never proven. Nothing goes red: the build is green, behaviour
-  is unchanged, and what is lost is an optimisation. Re-typing `malloc<T>(n)`
-  from `HeapOwned<T>` to `T[]` put back three `umul.with.overflow` guards
-  `range` had discharged, and only an IR-text test noticed.
+  is unchanged, and what is lost is an optimisation. Only an IR-text test
+  notices — which is why a change to how a value is *typed* is run against
+  those guards even when it cannot plausibly reach codegen.
+- **The guard that came back is not always the guard that left.** Re-typing
+  `malloc<T>(n)` from `HeapOwned<T>` to `T[]` put back three
+  `umul.with.overflow` a proven ceiling had discharged, and a whole
+  investigation went into why the ceiling stopped being read. It never stopped:
+  the new guards were the *teardown*'s, which recomputes the buffer's size from
+  its header and had never had a ceiling to read. A count that matches and a
+  site that matches are two different questions — ask which function emitted
+  the instruction before asking why the fact was lost.
 
 ### Cross-cutting tripwires (full list: `reference.md` §14)
 - Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a

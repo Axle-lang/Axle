@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0016
+// `.length` answers for a run of elements, and a pointer to one object is not
+// one.
+//
+// The property used to resolve for anything an index expression accepts, which
+// includes every heap object: `c.length` compiled and loaded the eight bytes
+// that sit *below* the object as if a `[capacity|length]` header were there.
+// Nothing said so at the call site and nothing faulted — the load simply
+// answered whatever the allocator had left in front of the block.
+//
+// The receiver must now be an array type, `T[N]` or `T[]`, including behind a
+// pointer wrapper. A `malloc<T>(n)` buffer is one; a `new Cell()` is not.
+
+class Cell {
+    pub n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+fn main() : i32 {
+    let c : Cell = new Cell();
+    return c.length as i32;
+}
