@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A literal takes the slot's type, and taking it is what makes the
+// overflow visible: `300` does not fit an `i8`, so the store is refused
+// rather than silently truncated to `44`.
+fn main() : i32 {
+    let tiny : i8[] = malloc<i8>(4);
+    tiny[0] = 300;
+    return tiny[0] as i32;
+}

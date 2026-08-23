@@ -74,8 +74,9 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     would drop them silently at every such site.
 
 15. **A value that meets a declared type was lowered against it.** Every
-    boundary with a slot type — a `let` annotation, a store, a struct
-    literal's field — goes through
+    boundary with a slot type — a `let` annotation, a store into a binding,
+    a store into a **field**, a store into an **array element**, a struct
+    literal's field, a call argument, a `return` — goes through
     `hir_builder::expr::coerce::into_slot::lower_into_slot`, which is the
     single producer of the shapes that have no type of their own until a
     target gives them one: an integer literal's width (reaching through a
@@ -89,6 +90,14 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     assignability under `AssignContext::VariableInit`. The first two *stand in*
     for the third — a degradation makes the types agree, and a refusal has
     already reported the reason.
+
+    The indexed store is the one that reads as an exception and is not.
+    `assignment::lower_rhs_for_slot` keeps its own arm for an array literal
+    landing in a dynamic slot — that one must be built *headered*, and only
+    it knows the slot is dynamic — and then hands everything else to the same
+    `lower_into_slot`. Before it did, `bytes[i] = 65` on a `u8[]` was refused
+    for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
+    up was fine.
 
 ## What codegen can take for granted
 
