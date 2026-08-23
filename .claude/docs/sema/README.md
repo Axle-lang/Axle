@@ -168,6 +168,26 @@ Two harnesses lock the pipeline beyond the per-pass unit tests:
   (no surviving `HirType::Error`; program-wide-unique `HirNodeId`s —
   the ids the unwind-cleanup stamps key on).
 
+## A result keyed by `HirNodeId` is coupled to every pass that rebuilds a node
+
+Several analyses hand their answer to a later pass through a map on
+`HirProgram` keyed by node id — `nonneg_values` (filled by `range`, read by
+`malloc_check_downgrade`) is the clearest case. The producer converges an
+interval for a node; the consumer looks that node's id up and acts.
+
+Nothing enforces that the two are looking at the same node. Any pass in
+between that **rebuilds** a sub-tree — a coercion that re-materialises its
+operand, `refresh_subtree_ids` after a rewrite — hands the consumer an id
+that is no longer in the map, and a lookup that misses is indistinguishable
+from a fact that was never proven.
+
+The failure mode is what makes this worth a section: the build stays green,
+every test that checks *behaviour* still passes, and what is lost is an
+optimisation. It surfaces only in the IR-text guards that count the emitted
+compares and checked multiplies — which is why those guards exist, and why a
+change to how a value is typed or lowered is run against them even when it
+cannot plausibly affect codegen.
+
 ## Layer
 
 L2. Pure. No I/O, no globals, no `process::exit`. Diagnostics returned via `Vec<SemanticError>`, never printed.

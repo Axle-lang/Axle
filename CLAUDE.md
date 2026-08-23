@@ -214,6 +214,14 @@ doc comment actively hid. They are not style advice.
   mechanism, grep for the comments that justified working around it.
 - **A "fixed" ledger entry must name the guard that keeps it fixed.** Cite the
   sample or test, and make sure it fails without the fix.
+- **A map keyed by `HirNodeId` is a coupling to every pass that rebuilds a
+  node.** The producer converges a fact for a node; the consumer looks the id
+  up. Anything in between that re-materialises the sub-tree hands the consumer
+  an id the map has never seen — and a lookup that misses reads exactly like a
+  fact that was never proven. Nothing goes red: the build is green, behaviour
+  is unchanged, and what is lost is an optimisation. Re-typing `malloc<T>(n)`
+  from `HeapOwned<T>` to `T[]` put back three `umul.with.overflow` guards
+  `range` had discharged, and only an IR-text test noticed.
 
 ### Cross-cutting tripwires (full list: `reference.md` §14)
 - Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a
