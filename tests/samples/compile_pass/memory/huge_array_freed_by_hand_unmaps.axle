@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A hand-written `free(arr)` releases a dynamic `T[]` through the same
+// tier-dispatching path the compiler-inserted teardown uses.
+//
+// A `T[]` may hold either a libc buffer or an mmap'd huge one, and which it is
+// depends on the size of the allocation — a fact no static stamp on the
+// release site carries, because the same `free(arr)` can see either. The
+// release therefore recovers the exact original byte size from the buffer's
+// `[capacity|length]` header and hands it to the runtime's tier dispatcher,
+// which `munmap`s a huge buffer and `libc::free`s a small one. Handing an
+// mmap'd region to `libc::free` because the author wrote the release himself
+// is the mismatch this sample rules out: it aborts or corrupts the allocator
+// rather than exiting 0.
+//
+// The count is a literal above the huge threshold (2 MiB), which is what lets
+// sema route the allocation to the huge tier at all — the tier is decided from
+// a constant total and from nothing else.
+//
+// exit codes:
+//  1 — the huge buffer did not round-trip its first and last element
+//  2 — the small buffer, released the same way, did not
+
+fn main() : i32 {
+    let huge : i64[] = malloc<i64>(300000);
+    huge[0] = 7;
+    huge[299999] = 11;
+    if (huge[0] + huge[299999] != 18) { return 1; }
+    free(huge);
+
+    let small : i64[] = malloc<i64>(4);
+    small[0] = 1;
+    small[3] = 2;
+    if (small[0] + small[3] != 3) { return 2; }
+    free(small);
+    return 0;
+}

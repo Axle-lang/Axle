@@ -6,6 +6,7 @@ use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::read;
 use crate::labels;
 use axle_hir::{HirExpr, TypeId};
@@ -15,18 +16,26 @@ use axle_hir::{HirExpr, TypeId};
 ///
 /// A value **typed** `T[]` (`HirType::Array { size: Dynamic, .. }`) is by
 /// definition the data pointer of a `[ capacity | length | data… ]` buffer,
-/// so the address libc must release is the header base. That is the type's
-/// own meaning, not a proxy for it: a static `T[N]` is a distinct type
+/// so the address the allocator must release is the header base. That is the
+/// type's own meaning, not a proxy for it: a static `T[N]` is a distinct type
 /// precisely because it carries no header.
 ///
-/// A `malloc<T>(n)` **binding** does not reach here at all. `promote_array_size`
-/// types it `HeapOwned<T>` — the same spelling as a single object — so nothing
-/// in the operand distinguishes the two, and reading the header-ness off it
-/// released the payload address on every such free. `drop_insertion` rewrites
-/// those to `DropArray`, carrying the header offset and the tier's own
-/// deallocator from the plan the declaration classified. Every remaining
-/// operand (a `HeapOwned<T>` object, a raw `ptr<T>`) has no prefix and is
-/// freed as-is.
+/// Such an operand is released through the same
+/// [`array_free::free_dynamic_array_buffer`] the scope-exit `FreeArray` uses,
+/// because the tier is not knowable here: a `T[]` binding or field may hold
+/// either a libc buffer or an mmap'd huge one, depending on the size of the
+/// value last stored. That helper recovers the exact original byte size from
+/// the capacity header and hands it to `__axle_runtime_huge_free`, which
+/// `munmap`s a huge buffer and `libc::free`s a small one. Releasing it as a
+/// plain libc buffer would `free` an mmap'd region whenever the author wrote
+/// the release the compiler would otherwise have inserted.
+///
+/// A headerless buffer (`T[N](v)`, typed `HeapOwned<T>`) does not reach here:
+/// `drop_insertion` rewrites its free to `DropArray`, carrying the header
+/// offset and the tier's deallocator from the plan the declaration classified,
+/// because nothing in that operand's type distinguishes it from a single
+/// object. Every remaining operand (a `HeapOwned<T>` object, a raw `ptr<T>`)
+/// has no prefix and is freed as-is.
 pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
@@ -42,13 +51,12 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     }
     let v = cg.lower_expr(operand)?;
     let arg = v.expect_pointer("free")?;
-    let arg = if operand.ty.is_dynamic_array() {
-        crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arg)?
-    } else {
-        arg
-    };
-    // A user `free(expr)` carries no huge-tier size stamp — sema keeps
-    // huge owning-arrays on `DropArray` — so it releases the libc tier.
+    if operand.ty.is_dynamic_array() {
+        let base = dynamic_array_alloc_base(cg, arg)?;
+        return array_free::free_dynamic_array_buffer(cg, &operand.ty, base);
+    }
+    // No header, and no tier to recover one from: a raw pointer or a single
+    // owned object is the libc allocation itself.
     emit_buffer_free(cg, arg, None)
 }
 
@@ -109,7 +117,7 @@ pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("drop_array")?;
     let base = if has_header {
-        crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?
+        dynamic_array_alloc_base(cg, arr_ptr)?
     } else {
         arr_ptr
     };

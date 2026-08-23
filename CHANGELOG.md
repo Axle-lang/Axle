@@ -12,6 +12,12 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+- **A hand-written `free()` of a large dynamic array no longer hands an
+  `mmap`'d region to `libc::free`.** An array past 2 MiB comes from the huge
+  allocator and must be released through the matching one; the compiler's own
+  scope-exit teardown already did, and an explicit `free(arr)` did not.
+
 ### Changed
 - **Releasing a dynamic array no longer carries an overflow guard.** The
   teardown recomputes `capacity × sizeof(T) + header` — the exact size the

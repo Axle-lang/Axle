@@ -154,7 +154,13 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
 /// a plain libc free when the element type is not a sized array element
 /// (unreachable for a real `FreeArray`, whose subject is always a dynamic
 /// `T[]`).
-fn free_dynamic_array_buffer<'ctx, 'hir>(
+///
+/// Shared with [`super::free::lower_free`]: a hand-written `free(arr)` on a
+/// dynamic `T[]` releases the same buffer the scope-exit teardown would, so it
+/// must recover the same size and route through the same tier dispatcher —
+/// handing an mmap'd buffer to `libc::free` because the release was spelled by
+/// the author rather than inserted is the mismatch this sharing rules out.
+pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ty: &HirType,
     base: PointerValue<'ctx>,

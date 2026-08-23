@@ -49,7 +49,7 @@ mirror of `resolve_tier`'s deallocator column.
 
 | Statement | Element cleanup | Lowering |
 |---|---|---|
-| `HirStmtKind::Free(ptr)` | none | POD element type; `emit_buffer_free(base, None)` |
+| `HirStmtKind::Free(ptr)` | none | a dynamic `T[]` operand takes the same header-reading, tier-dispatching free `FreeArray` uses (the tier is not knowable at the release site); everything else is `emit_buffer_free(base, None)` |
 | `HirStmtKind::DropArray { ptr, has_header, free_size }` | none | tier-correct scope-exit release; `has_header` indicates `- ARRAY_HEADER_SIZE` |
 | `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` | yes | per-slot loop before tier-dispatching buffer free |
 
