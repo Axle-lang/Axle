@@ -1,0 +1,215 @@
+/**
+ * std/sys/process — process state and lifecycle.
+ *
+ * Hosts everything the user program knows about *its own*
+ * invocation: command-line arguments, working directory,
+ * environment variables, process identity, abnormal termination.
+ *
+ * Distinct from `std/sys`, which exposes runtime-wide constants
+ * and primitives (clock, OS info). Process termination itself is
+ * `exit`, declared once in `std/sys` and reachable bare from the
+ * prelude — this module does not redeclare it.
+ *
+ * **API shape**: free functions, some auto-imported via the
+ * prelude (argc, hasEnv, pid, parentPid), the rest reachable via
+ * `use std::sys::process::…;`.
+ */
+
+// ─── Working directory ─────────────────────────────────────
+
+/** Absolute path of the process's current working directory. */
+extern "C" fn cwd() : string;
+
+/**
+ * Change the process's working directory to `path`.
+ * @param path  target directory (absolute or relative to the current cwd).
+ * @throws IOException when `path` does not exist or is not a directory.
+ */
+extern "C" fn chdir(path : string) : void ! IOException;
+
+// ─── Command-line arguments ────────────────────────────────
+
+/**
+ * `argc` returns the total count INCLUDING the program name at
+ * index 0 (Node / TS convention). `programName` is a shortcut
+ * for `argAt(0)`. Bounds-check yourself or use the built-in
+ * out-of-range exception path.
+ */
+
+/** Number of command-line arguments, including the program name at index `0`. */
+extern "C" fn argc() : i32;
+
+/**
+ * The argument at `index` in `argv`.
+ * @param index  position in `argv`; `0` is the program name.
+ * @throws IndexOutOfBoundsException when `index` is `< 0` or `>= argc()`.
+ */
+extern "C" fn argAt(index : i32) : string ! IndexOutOfBoundsException;
+
+/** The program name — shortcut for `argAt(0)`. */
+extern "C" fn programName() : string;
+
+// ─── Environment variables ─────────────────────────────────
+
+/**
+ * `getEnv` returns the empty string when the variable is unset
+ * — `hasEnv` is the unambiguous existence check. The mutating
+ * pair `setEnv` / `unsetEnv` is process-wide; child processes
+ * inherit the modified environment.
+ */
+
+/**
+ * Read environment variable `key`.
+ * @param key  environment variable name to look up.
+ * @return its value, or `""` when unset — use `hasEnv` to disambiguate.
+ */
+extern "C" fn getEnv(key : string) : string;
+
+/**
+ * True iff environment variable `key` is present (even if empty).
+ * @param key  environment variable name to test for existence.
+ */
+extern "C" fn hasEnv(key : string) : bool;
+
+/**
+ * Set environment variable `key` to `value`; inherited by child processes.
+ * @param key    environment variable name to assign.
+ * @param value  value to bind; overwrites any prior binding.
+ */
+extern "C" fn setEnv(key : string, value : string) : void;
+
+/**
+ * Remove environment variable `key` from this process's environment.
+ * @param key  environment variable name to remove; a no-op when already unset.
+ */
+extern "C" fn unsetEnv(key : string) : void;
+
+// ─── Process identity ──────────────────────────────────────
+
+/** This process's own process ID. */
+extern "C" fn pid() : i64;
+
+/** The parent process's ID. */
+extern "C" fn parentPid() : i64;
+
+// ─── Lifecycle ─────────────────────────────────────────────
+
+/**
+ * Process termination is `exit` (declared in `std/sys`, bare in
+ * the prelude). `abort` is the one lifecycle capability specific
+ * to this module: it raises SIGABRT for unrecoverable failures,
+ * skipping the normal exit path.
+ */
+
+/** Abnormally terminate the process by raising `SIGABRT`. */
+extern "C" fn abort() : void;
+
+// ─── Env helpers (with-default form) ───────────────────────
+
+/**
+ * `envOrDefault` is the common case of "lookup, fall back to a
+ * constant when missing" — saves an `if (!hasEnv("X"))` guard at
+ * every call site. The single-call form folds well at codegen
+ * time when both args are literals.
+ */
+
+/**
+ * Read environment variable `key`, falling back when it is unset.
+ * @param key       environment variable to read.
+ * @param fallback  value returned when `key` is unset.
+ */
+extern "C" fn envOrDefault(key : string, fallback : string) : string;
+
+// ─── ProcessBuilder + Process — spawn child processes ──────
+
+/**
+ * Pattern: build the command with `ProcessBuilder`, call
+ * `start()` to spawn, then drive the child through `Process`.
+ * stdout/stderr are captured by default; the user reads them
+ * after `waitFor()` returns. argv is set via `setCommand(cmd)`
+ * + repeated `addArg(arg)` because Axle has no variadic / array
+ * marshalling at the FFI boundary.
+ */
+class ProcessBuilder {
+    handle : i64;
+
+    /**
+     * Begin building a command.
+     * @param command  the program to run (looked up via `$PATH` if not a path).
+     */
+    constructor(command : string) {
+        self.handle = 0;
+    }
+
+    /**
+     * Append one argument to argv; returns `self` for chaining.
+     * @param arg  a single argv entry, passed verbatim (no shell splitting).
+     */
+    extern "C" fn addArg(self, arg : string) : ProcessBuilder;
+
+    /**
+     * Set the child's working directory; returns `self` for chaining.
+     * @param dir  directory the child starts in; defaults to the parent's cwd.
+     */
+    extern "C" fn setDirectory(self, dir : string) : ProcessBuilder;
+
+    /**
+     * Set one environment variable for the child; returns `self` for chaining.
+     * @param key    environment variable name to set in the child's environment.
+     * @param value  value to bind for the spawned child only.
+     */
+    extern "C" fn setEnv(self, key : string, value : string) : ProcessBuilder;
+
+    /**
+     * Inherit the parent's stdin/stdout/stderr instead of capturing them;
+     * returns `self` for chaining. With this set, `getStdout` / `getStderr`
+     * on the resulting `Process` are empty.
+     */
+    extern "C" fn inheritIO(self) : ProcessBuilder;
+
+    /**
+     * Spawn the configured command and return a handle to the child.
+     * @throws IOException when the binary is not found or cannot be executed.
+     */
+    extern "C" fn start(self) : Process ! IOException;
+}
+
+/**
+ * A spawned child process. Drive it through `waitFor()` /
+ * `isAlive()` / `destroy()`; once it has exited, read the captured
+ * `getStdout()` / `getStderr()` and its `exitValue()`.
+ */
+class Process : Closeable {
+    handle : i64;
+
+    /**
+     * Block until the child exits.
+     * @return the child's exit status.
+     */
+    extern "C" fn waitFor(self) : i32;
+
+    /** The child's exit status; only meaningful after it has exited. */
+    extern "C" fn exitValue(self) : i32;
+
+    /** True while the child is still running. */
+    extern "C" fn isAlive(self) : bool;
+
+    /** Forcibly terminate the child (`SIGKILL` on Unix). */
+    extern "C" fn destroy(self) : void;
+
+    /** The child's process ID. */
+    extern "C" fn pid(self) : i64;
+
+    /** The child's captured standard output; empty under `inheritIO`. */
+    extern "C" fn getStdout(self) : string;
+
+    /** The child's captured standard error; empty under `inheritIO`. */
+    extern "C" fn getStderr(self) : string;
+
+    /**
+     * `close()` aliases `destroy()` so a try-resources binding
+     * can clean up a child process on scope exit. Both signal
+     * termination + reap the child.
+     */
+    extern "C" fn close(self) : void ! IOException;
+}

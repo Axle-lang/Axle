@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// An exception caught where it is thrown, named nowhere else.
+//
+// `risky` declares no `!` clause — the throw never leaves it — so the only
+// two mentions of `ArithmeticException` in the whole unit are the `throw`
+// and the `catch` beside it. That is the shape that failed: the `!` clauses
+// of every signature are resolved before any body is lowered, so a throwable
+// named on a signature is already materialised by the time a body asks for
+// it, and one named only inside a body reached construction with its class
+// still unregistered.
+//
+// It went unseen because something else always happened to name these
+// classes first — a prelude class whose own method declared `! X` pulled X
+// in as a side effect. Remove that class and the hole is visible, which is
+// what makes this sample worth its own file: the guard must not depend on
+// who else in the standard library happens to mention the name.
+//
+// exit codes:
+//  1 — the catch did not run
+//  2 — the exception's message did not survive the throw
+
+fn risky(n : i32) : i32 {
+    try {
+        throw ArithmeticException("overflow");
+    } catch e : ArithmeticException {
+        if (e.message != "overflow") { return 2; }
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    if (risky(1) != 0) { return 1; }
+    return 0;
+}
