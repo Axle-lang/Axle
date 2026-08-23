@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// `free` releases a buffer `malloc<T>` produced. A plain integer is not
+// one, and the mistake is worth catching at the declaration rather than
+// at the allocator.
+fn main() : i32 {
+    let n : i32 = 7;
+    free(n);
+    return 0;
+}

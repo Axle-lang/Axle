@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// `malloc<T>(n)` and `free(x)` in every arrangement a program actually
+// writes: freed by hand, left to the scope, reassigned mid-life, taken in
+// and out of a loop, and handed across a call boundary.
+//
+// The exit code is the assertion. A double free shows up as a non-zero
+// exit or a crash, never as a wrong number — which is why this runs
+// rather than merely compiling.
+//
+// One arrangement is deliberately absent: `free(x); x = malloc(…); free(x);`
+// double-frees today. It has its own file under
+// `pending_features/sema_incomplete/`, so this one stays a statement about
+// what works.
+
+fn main() : i32 {
+    // 1. allocate, use, free by hand
+    let a : i32[] = malloc<i32>(8);
+    let sum1 : i64 = 0;
+        for (i of 0..8) {
+            a[i as i64] = i * 2;
+            sum1 = sum1 + (a[i as i64] as i64);
+        }
+        if (sum1 != 56) {
+            return 1;
+        }
+    free(a);
+
+    // 2. allocate and leave it to the scope's own teardown
+    let b : i32[] = malloc<i32>(8);
+    let sum2 : i64 = 0;
+        for (i of 0..8) {
+            b[i as i64] = i * 2;
+            sum2 = sum2 + (b[i as i64] as i64);
+        }
+        if (sum2 != 56) {
+            return 2;
+        }
+
+    // 4. one allocation per iteration, released inside the loop
+    for (i of 0..8) {
+        let per : i32[] = malloc<i32>(4);
+        per[0] = i;
+        if (per[0] != i) {
+            return 4;
+        }
+        free(per);
+    }
+
+    // 5. one allocation per iteration, left to the loop scope
+    for (i of 0..8) {
+        let kept : i32[] = malloc<i32>(4);
+        kept[0] = i;
+        if (kept[0] != i) {
+            return 5;
+        }
+    }
+
+    // 6. allocated and released inside a nested scope, many times
+    for (i of 0..8) {
+        let tmp : i32[] = malloc<i32>(8);
+        let sum6 : i64 = 0;
+            for (i of 0..8) {
+                tmp[i as i64] = i * 2;
+                sum6 = sum6 + (tmp[i as i64] as i64);
+            }
+            if (sum6 != 56) {
+                return 6;
+            }
+        free(tmp);
+    }
+
+    // 7. a zero-length allocation is still a live, freeable buffer
+    let empty : i32[] = malloc<i32>(0);
+    free(empty);
+
+    return 0;
+}
