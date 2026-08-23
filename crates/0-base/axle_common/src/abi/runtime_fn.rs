@@ -126,6 +126,43 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::I32,
     },
+    // stderr twins — back `eprint(...)` / `eprintln(...)`.
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_0,
+        llvm_symbol: symbol::EPRINTF_0,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_S,
+        llvm_symbol: symbol::EPRINTF_S,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_D,
+        llvm_symbol: symbol::EPRINTF_D,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_LD,
+        llvm_symbol: symbol::EPRINTF_LD,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_LU,
+        llvm_symbol: symbol::EPRINTF_LU,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::EPRINTF_F,
+        llvm_symbol: symbol::EPRINTF_F,
+        params: &[ParamTy::Ptr, ParamTy::F64],
+        ret: ReturnTy::I32,
+    },
     // --- System Functions ---
     RuntimeFnDef {
         axle_name: fn_name::EXIT,

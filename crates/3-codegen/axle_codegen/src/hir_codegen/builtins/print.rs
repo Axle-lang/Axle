@@ -13,10 +13,23 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
+use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::{AddressSpace, IntPredicate};
+
+/// Which stream a `print`/`println` family call writes to — `PRINT` /
+/// `PRINTLN` write stdout, `EPRINT` / `EPRINTLN` write stderr
+/// (`hir_codegen::builtins::mod`'s four dispatcher rows each fix one).
+/// Threaded through so [`coerce_print_arg`]'s per-`HirType` format-spec
+/// choice is written once and shared by both streams; [`stream_spec`] is
+/// the only place that reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum PrintStream {
+    Stdout,
+    Stderr,
+}
 
 /// `print(a, b, …)` / `println(a, b, …)` — emit one typed
 /// `axle_printf_*` call per argument (from `axle_runtime.lib`, which
@@ -28,6 +41,7 @@ pub(super) fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,
+    stream: PrintStream,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Fold the trailing newline into the LAST arg's format string
     // when there is one. `println(x)` then lowers to a single
@@ -41,12 +55,16 @@ pub(super) fn lower_print<'ctx, 'hir>(
     let last_idx = args.len().checked_sub(1);
     for (i, arg) in args.iter().enumerate() {
         let trailing_nl = append_newline && Some(i) == last_idx;
-        emit_print_arg(cg, arg, trailing_nl)?;
+        emit_print_arg(cg, arg, trailing_nl, stream)?;
     }
     if append_newline && args.is_empty() {
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
-        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()])?;
+        let printf_0_symbol = match stream {
+            PrintStream::Stdout => fn_name::PRINTF_0,
+            PrintStream::Stderr => fn_name::EPRINTF_0,
+        };
+        let printf_0 = declare_axle_printf(cg, printf_0_symbol, &[ptr_ty.into()])?;
         cg.ir()
             .call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
@@ -54,6 +72,31 @@ pub(super) fn lower_print<'ctx, 'hir>(
     // call as having `Unit` type — represented by `cg.unit_placeholder()`
     // (an `i8 0`) so surrounding expression slots stay populated.
     Ok(cg.unit_placeholder())
+}
+
+/// Swap a stdout [`PrintfSpec`] for its stderr twin — same format string, a
+/// distinct `axle_eprintf_*` runtime entry point. Keyed on the wrapper
+/// symbol rather than re-deriving from the `HirType`, so `coerce_print_arg`'s
+/// exhaustive type match stays the one place that decides `%d` vs `%s` vs
+/// `%f`; this only decides which stream runs whatever it decided. A no-op
+/// for [`PrintStream::Stdout`].
+fn stream_spec(stream: PrintStream, spec: &'static PrintfSpec) -> &'static PrintfSpec {
+    use axle_common::abi::printf_spec::{
+        EPRINTF_D_SPEC, EPRINTF_F_SPEC, EPRINTF_LD_SPEC, EPRINTF_LU_SPEC, EPRINTF_S_SPEC,
+        PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC, PRINTF_S_SPEC,
+    };
+    if stream == PrintStream::Stdout {
+        return spec;
+    }
+    match spec.symbol {
+        s if s == PRINTF_S_SPEC.symbol => &EPRINTF_S_SPEC,
+        s if s == PRINTF_LD_SPEC.symbol => &EPRINTF_LD_SPEC,
+        s if s == PRINTF_LU_SPEC.symbol => &EPRINTF_LU_SPEC,
+        s if s == PRINTF_F_SPEC.symbol => &EPRINTF_F_SPEC,
+        // `PRINTF_D_SPEC` and `PRINTF_CHAR_SPEC` share the `axle_printf_d`
+        // symbol (char reuses the i32 wrapper) — both land here.
+        _ => &EPRINTF_D_SPEC,
+    }
 }
 
 /// What `print` needs to emit one argument: the format/wrapper pair, the value
@@ -98,9 +141,11 @@ fn emit_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
     trailing_newline: bool,
+    stream: PrintStream,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
     let (spec, call_val, absent) = coerce_print_arg(cg, value, &arg.ty)?;
+    let spec = stream_spec(stream, spec);
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     // Embed `\n` in the fmt string when this is the last arg of a
     // `println` call. `intern_cstring` builds a private global per

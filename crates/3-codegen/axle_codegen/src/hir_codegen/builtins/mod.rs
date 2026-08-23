@@ -7,12 +7,14 @@
 //! selects the concrete LLVM lowering from the `codegen_builtins` table
 //! (one `(name, lowering)` row each) — no per-call router rebuild:
 //!
-//! - `__print` / `__println` — reachable only through
-//!   `Console.print` / `Console.println` method dispatch (see
-//!   `axle_sema::method_call`). Lower to typed `axle_printf_*`
-//!   wrappers (see [`print`]). Sub-i32 ints sext to i32, `f32`
-//!   promotes to `f64`, pointer kinds go through `ptrtoint i64`
-//!   so the variadic boundary stays well-defined.
+//! - `__print` / `__println` / `__eprint` / `__eprintln` — the bare prelude
+//!   vocabulary (`print(...)`, `println(...)`, `eprint(...)`,
+//!   `eprintln(...)`; `axle_hir::builtins::BuiltinSpec::bare_prelude` is
+//!   what makes a call to the stripped name resolve here with no `use` and
+//!   no receiver — see `axle_sema::hir_builder::ctx::callable`). Lower to
+//!   typed `axle_printf_*` / `axle_eprintf_*` wrappers (see [`print`]).
+//!   Sub-i32 ints sext to i32, `f32` promotes to `f64`, pointer kinds go
+//!   through `ptrtoint i64` so the variadic boundary stays well-defined.
 //! - `abs` — synthesised by sema's peephole over `srem`; lowers
 //!   to `@llvm.abs.iN`.
 //! - Bit-counting / string-byte / hash-key intrinsics — each
@@ -59,10 +61,12 @@ pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
 /// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
 /// through `id_for` rather than misrouting a raw index. The `; N` length
 /// is compiler-checked: a new row that forgets to bump it reddens here.
-fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 20] {
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 22] {
     [
         (fn_name::PRINT, lower_print),
         (fn_name::PRINTLN, lower_println),
+        (fn_name::EPRINT, lower_eprint),
+        (fn_name::EPRINTLN, lower_eprintln),
         (fn_name::ABS, bits::lower_abs),
         (fn_name::HASH_KEY, hash::lower_hash_key),
         (fn_name::COMPARE, cmp3::lower_compare),
@@ -99,22 +103,38 @@ pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinR
     }))
 }
 
-/// `print(a, b, …)` — variadic, no trailing newline. A thin free fn so
-/// the variadic `print::lower_print` (which also takes an `append`
-/// flag) fits the dispatcher's `fn(&mut C, &[A])` shape.
+/// `print(a, b, …)` — variadic, no trailing newline, stdout. A thin free fn
+/// so the variadic `print::lower_print` (which also takes an `append` flag
+/// and a `PrintStream`) fits the dispatcher's `fn(&mut C, &[A])` shape.
 fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    print::lower_print(cg, args, false)
+    print::lower_print(cg, args, false, print::PrintStream::Stdout)
 }
 
-/// `println(a, b, …)` — variadic, appends a trailing newline.
+/// `println(a, b, …)` — variadic, appends a trailing newline, stdout.
 fn lower_println<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    print::lower_print(cg, args, true)
+    print::lower_print(cg, args, true, print::PrintStream::Stdout)
+}
+
+/// `eprint(a, b, …)` — variadic, no trailing newline, stderr.
+fn lower_eprint<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, false, print::PrintStream::Stderr)
+}
+
+/// `eprintln(a, b, …)` — variadic, appends a trailing newline, stderr.
+fn lower_eprintln<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, true, print::PrintStream::Stderr)
 }
 
 /// Map the L1 spec-table arity onto the kernel's own `Arity`. The two
@@ -276,6 +296,98 @@ mod tests {
         assert!(
             module.get_function(fn_name::PRINTF_D).is_none(),
             "no typed printers for zero args",
+        );
+    }
+
+    /// `eprintln(42)` must route to the stderr `axle_eprintf_d` wrapper, not
+    /// `axle_printf_d` — the whole point of the stream split
+    /// (`print::stream_spec`). Without the split every `eprintln` would
+    /// silently write stdout.
+    #[test]
+    fn eprintln_i32_emits_eprintf_not_printf() {
+        let int42 = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(42),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(
+                builtin_id(fn_name::EPRINTLN),
+                vec![int42],
+                HirType::Unit,
+            )),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        assert!(
+            module.get_function(fn_name::EPRINTF_D).is_some(),
+            "eprintln(i32) must declare axle_eprintf_d",
+        );
+        assert!(
+            module.get_function(fn_name::PRINTF_D).is_none(),
+            "eprintln must never touch the stdout wrapper",
+        );
+    }
+
+    /// Zero-arg `eprintln()` emits the stderr newline-only wrapper, mirroring
+    /// `println_no_args_only_newline` on the stdout side.
+    #[test]
+    fn eprintln_no_args_only_eprintf_0() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(
+                builtin_id(fn_name::EPRINTLN),
+                vec![],
+                HirType::Unit,
+            )),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        assert!(
+            module.get_function(fn_name::EPRINTF_0).is_some(),
+            "bare eprintln() must emit axle_eprintf_0('\\n')",
+        );
+        assert!(
+            module.get_function(fn_name::PRINTF_0).is_none(),
+            "eprintln must never touch the stdout newline wrapper",
+        );
+    }
+
+    /// `eprint(string)` (no newline) also routes through the stderr family —
+    /// the no-newline sibling of `eprintln_i32_emits_eprintf_not_printf`.
+    #[test]
+    fn eprint_string_emits_eprintf_s() {
+        let mut hir = HirProgram::new();
+        hir.strings.push("oops".into());
+        let s = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(
+                builtin_id(fn_name::EPRINT),
+                vec![s],
+                HirType::Unit,
+            )),
+            sp(),
+        )];
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        assert!(
+            module.get_function(fn_name::EPRINTF_S).is_some(),
+            "eprint(string) must declare axle_eprintf_s",
         );
     }
 

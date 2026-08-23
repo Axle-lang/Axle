@@ -546,4 +546,55 @@ fn main() : i32 {\n\
             hir.err()
         );
     }
+
+    /// `print` / `println` are the prelude vocabulary: a bare call resolves
+    /// straight to their `BuiltinId` with no `use` and no `Console::`
+    /// qualifier. Before `BuiltinSpec::bare_prelude` this reported E0002
+    /// (`bare_callable_builtin` only matched the raw `__println` spelling,
+    /// which user code can never type).
+    #[test]
+    fn test_call_bare_print_and_println_resolve_without_use() {
+        let src = "\
+fn main() : void {\n\
+    print(\"no newline\");\n\
+    println(\"one\", \"two\", 3);\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "bare print/println must resolve to the builtin with no `use`, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// `eprint` / `eprintln` join the bare prelude alongside `print` /
+    /// `println` — same variadic typed-print dispatch, routed to stderr.
+    #[test]
+    fn test_call_bare_eprint_and_eprintln_resolve_without_use() {
+        let src = "\
+fn main() : void {\n\
+    eprint(\"no newline\");\n\
+    eprintln(\"failed: \", 42);\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "bare eprint/eprintln must resolve to the builtin with no `use`, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// A builtin NOT flagged `bare_prelude` stays qualifier-only: `abs` is a
+    /// common enough word that a bare call must keep reporting E0002 rather
+    /// than silently resolving to the bit-twiddling builtin. Guards against
+    /// `bare_callable_builtin` widening past the four-name prelude vocabulary.
+    #[test]
+    fn test_call_bare_abs_still_reports_e0002() {
+        let src = "fn main() : i32 { return abs(-3); }";
+        let errs = crate::tests::analyze_code(src)
+            .expect_err("a bare, unqualified `abs` must not resolve to the builtin");
+        assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
+    }
 }

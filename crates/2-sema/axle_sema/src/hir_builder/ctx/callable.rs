@@ -87,10 +87,15 @@ impl LowerCtx {
             .map(|c| c.name.clone())
     }
 
-    /// Thin wrapper — the `BUILTINS` table only carries genuinely free
-    /// builtins. Class-method dispatches use `__`-prefixed ids
-    /// reachable only via [`axle_hir::builtins::id_for_method`].
+    /// A bare identifier resolves to a builtin two ways: its raw
+    /// `__`-prefixed spelling (stdlib-internal callers only — user code
+    /// naming `__println` directly is rejected upstream in
+    /// `resolve_identifier_target`), or its bare prelude name (`print`,
+    /// `println`, `eprint`, `eprintln` — [`axle_hir::builtins::bare_prelude_id_for`]).
+    /// Every other builtin (`abs`, `hash_key`, `compare`, …) is reachable
+    /// only through its class-method dispatch (`id_for_method`), never as a
+    /// free-standing call.
     fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {
-        axle_hir::builtins::id_for(name)
+        axle_hir::builtins::id_for(name).or_else(|| axle_hir::builtins::bare_prelude_id_for(name))
     }
 }

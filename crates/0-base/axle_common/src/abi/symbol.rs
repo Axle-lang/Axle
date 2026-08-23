@@ -78,6 +78,14 @@ pub const PRINTF_LD: &str = "axle_printf_ld";
 pub const PRINTF_LU: &str = "axle_printf_lu";
 pub const PRINTF_F: &str = "axle_printf_f";
 
+// stderr twins — same shapes, `axle_runtime::ffi::write_stderr` backend.
+pub const EPRINTF_0: &str = "axle_eprintf_0";
+pub const EPRINTF_S: &str = "axle_eprintf_s";
+pub const EPRINTF_D: &str = "axle_eprintf_d";
+pub const EPRINTF_LD: &str = "axle_eprintf_ld";
+pub const EPRINTF_LU: &str = "axle_eprintf_lu";
+pub const EPRINTF_F: &str = "axle_eprintf_f";
+
 // Axle runtime functions (prefixed with __axle_ to avoid collisions)
 pub const EXIT: &str = "__axle_exit";
 pub const SLEEP: &str = "__axle_sleep";
