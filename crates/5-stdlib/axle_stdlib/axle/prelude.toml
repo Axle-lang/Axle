@@ -32,20 +32,20 @@
 # helpers (osName / osArch / *Separator) stay reachable via
 # `use std::system::osName` until the AxleString return
 # ABI is aligned with Axle's `string == i8*` representation.
-exit             = "std/system"
-sleep            = "std/system"
-now              = "std/system"
-nanoTime         = "std/system"
+exit             = "std/sys"
+sleep            = "std/sys"
+now              = "std/sys"
+nanoTime         = "std/sys"
 
 # Process — argv / cwd / env / pid.
 # Same caveat: the string-arg / string-return entries (cwd,
 # getEnv, setEnv, etc.) stay reachable via `use std::system::process`
 # until the FFI marshalling for strings is unified. The
 # integer-only members ship in the prelude today.
-argc             = "std/system/process"
-hasEnv           = "std/system/process"
-pid              = "std/system/process"
-parentPid        = "std/system/process"
+argc             = "std/sys/process"
+hasEnv           = "std/sys/process"
+pid              = "std/sys/process"
+parentPid        = "std/sys/process"
 # `exit` (std/system/system) covers process termination in the
 # prelude. `Process::exit` / `Process::abort` stay reachable via
 # `use std::system::process` for the class-form spelling.
@@ -144,8 +144,8 @@ Random  = "std/numeric/random"
 Async   = "std/concurrent"
 
 # Process spawning and inspection.
-ProcessBuilder = "std/system/process"
-Process        = "std/system/process"
+ProcessBuilder = "std/sys/process"
+Process        = "std/sys/process"
 
 # The two conversion facades that survive, and only because the primitive
 # method surface cannot reach their receiver: the dispatcher's gate admits

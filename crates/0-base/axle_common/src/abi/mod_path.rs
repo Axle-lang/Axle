@@ -16,7 +16,7 @@ pub const STD_ROOT: &str = "std";
 
 pub const IO: &str = "std/io";
 pub const TEXT: &str = "std/text";
-pub const SYSTEM: &str = "std/system";
+pub const SYSTEM: &str = "std/sys";
 pub const COLLECTIONS: &str = "std/collections";
 pub const CONCURRENT: &str = "std/concurrent";
 

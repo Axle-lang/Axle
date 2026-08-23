@@ -13,7 +13,8 @@
 //! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
 //!   `url`, `uuid`, `hashing`, `version`, `checksum`
 //! - `net`         — `net`, `dns`, async HTTP
-//! - `system`      — `system`, `process`, `env`, `cli`, `sysinfo`, `log`
+//! - `sys`         — `sys`, `process`, `env`, `cli`, `sysinfo`
+//! - `system`      — `log`
 //! - `time`        — `time`, `datetime`
 //! - `numeric`     — `math`, `random`
 //! - `concurrent`  — `concurrent`
@@ -37,6 +38,7 @@ pub mod core;
 pub mod io;
 pub mod net;
 pub mod numeric;
+pub mod sys;
 pub mod system;
 pub mod text;
 pub mod time;

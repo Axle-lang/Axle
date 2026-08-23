@@ -196,7 +196,7 @@ mod tests {
         let resolver = AbiResolver::new(&meta);
         assert_eq!(
             resolver.resolve_runtime(fn_name::EXIT).unwrap(),
-            "__axle_stdlib_system_exit"
+            "__axle_stdlib_sys_exit"
         );
     }
 

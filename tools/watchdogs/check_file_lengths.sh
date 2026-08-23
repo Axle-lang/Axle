@@ -30,7 +30,7 @@ ORGANIC_ALLOWLIST=(
     'crates/4-runtime/axle_runtime/src/mem/arena.rs'    # allocator impl
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline
     'crates/4-runtime/axle_runtime/build.rs'            # runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split
-    'crates/5-stdlib/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
+    'crates/5-stdlib/axle_stdlib/native/sys/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/5-stdlib/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/0-base/axle_hir/src/stdlib_metadata/types.rs'  # stdlib metadata schema — cohesive export struct definitions, no natural split
     'crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
