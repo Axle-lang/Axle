@@ -2,34 +2,31 @@
 file: pool.axle
 title: 'Use every core you paid for.'
 note: >-
-  spawn hands back a Task; join() blocks for its result. One OS thread per job.
+  spawn hands back a Task; join() waits for its result. One OS thread per job, and the results come back typed.
 ---
 
 ```axle
-fn count_primes(lo : i32, hi : i32) : i32 {
-    let n = 0;
+/** Sum of squares over a half-open range — one job's worth of work. */
+fn squares(lo : i32, hi : i32) : i64 {
+    let acc : i64 = 0;
     for (x of lo..hi) {
-        if (x < 2) { continue; }
-        let prime = true;
-        let d = 2;
-        while (d * d <= x) {
-            if (x % d == 0) { prime = false; break; }
-            d = d + 1;
-        }
-        if (prime) { n = n + 1; }
+        acc = acc + (x as i64) * (x as i64);
     }
-    return n;
+    return acc;
 }
 
 fn main() : i32 {
-    let jobs : Task<i32>[8];
-    for (i of 0..8) {
-        jobs[i] = spawn count_primes(i * 125000, (i + 1) * 125000);   // fan out
+    let jobs : Task<i64>[4];
+    for (i of 0..4) {
+        jobs[i] = spawn squares(i * 250000, (i + 1) * 250000);   // fan out
     }
-    let total = 0;
-    for (i of 0..8) {
-        total = total + jobs[i].join();                               // fan in
+
+    let total : i64 = 0;
+    for (i of 0..4) {
+        total = total + jobs[i].join();                          // fan in
     }
-    return total;   // 78498 primes below 1,000,000
+
+    Console::println(total);
+    return 0;
 }
 ```

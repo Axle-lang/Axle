@@ -1,16 +1,29 @@
 ---
 file: fetch.axle
-title: 'Fetch the web. No dependencies.'
+title: 'The network can fail. The compiler knows.'
 note: >-
-  HttpClient ships in the standard library — no third-party crate, no curl bindings, no glue.
+  HttpClient ships in the standard library. get declares ! IOException, so the failing branch is not optional — the program does not compile until it exists.
 ---
 
 ```axle
 use std::net::HttpClient;
+use std::text::json::jsonValidate;
 
-fn main() : i32 ! IOException {
-    let body : string = HttpClient::get("https://example.com");
-    Console::println(body);
+fn main() : i32 {
+    let http = new HttpClient();
+    try {
+        let body = http.get("https://api.github.com/repos/axle-lang/axle");
+        if (!jsonValidate(body)) {
+            Console::println("not JSON");
+            return 1;
+        }
+        Console::println("ok, " + body.length + " bytes");
+    } catch e : IOException {
+        // `get` declares `! IOException`, so this branch is not optional:
+        // the compiler refuses the program until the failure is handled.
+        Console::println("fetch failed: " + e.message);
+        return 1;
+    }
     return 0;
 }
 ```

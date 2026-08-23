@@ -2,19 +2,42 @@
 file: server.axle
 title: 'A socket server. No framework.'
 note: >-
-  ServerSocket is in the stdlib — bind, accept, done. defer closes every handle the moment its scope ends.
+  One peer's error ends that peer, not the loop. defer releases the listener whichever way the function leaves.
 ---
 
 ```axle
-use std::net::ServerSocket;
-use std::net::Socket;
+use std::net::{ServerSocket, Socket};
 
-fn main() : i32 ! IOException {
-    let srv : ServerSocket = new ServerSocket(8080);
-    srv.bind();
-    defer srv.close();
-    let peer : Socket = srv.accept();
-    defer peer.close();
+/** Read one request and answer it. Any socket error ends this peer only. */
+fn serve(peer : Socket) : void {
+    try {
+        let req = peer.getInputStream().read(1024);
+        let out = peer.getOutputStream();
+        out.write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nhi\n");
+        out.flush();
+    } catch e : IOException {
+        Console::println("peer dropped: " + e.message);
+    }
+    try {
+        peer.close();
+    } catch e : IOException {
+        // Already gone: nothing left to release, nothing to report.
+    }
+}
+
+fn main() : i32 {
+    try {
+        let srv = new ServerSocket(8080);
+        srv.bind();
+        defer srv.close();
+        Console::println("listening on " + srv.getLocalPort());
+        for (i of 0..3) {
+            serve(srv.accept());
+        }
+    } catch e : IOException {
+        Console::println("cannot listen: " + e.message);
+        return 1;
+    }
     return 0;
 }
 ```
