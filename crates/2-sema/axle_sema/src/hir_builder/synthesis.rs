@@ -26,8 +26,8 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
             // `synthesize_module_namespace` needs.
             let stdlib = ctx.stdlib_meta.clone();
             let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
-            for (_alias, original) in &symbols {
-                stdlib_class::synthesize(ctx, original, decl.span);
+            for import in &symbols {
+                stdlib_class::synthesize(ctx, &import.name, decl.span);
             }
             for (alias, prefix) in &modules {
                 stdlib_class::synthesize_module_namespace(ctx, alias, prefix, decl.span);

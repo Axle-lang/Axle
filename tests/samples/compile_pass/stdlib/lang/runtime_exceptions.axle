@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // Smoke-test the RuntimeException branch: each unchecked-style
 // subclass can be thrown and caught by its own static type.
-use std::lang::lang::IllegalArgumentException;
-use std::lang::lang::IllegalStateException;
-use std::lang::lang::NullPointerException;
-use std::lang::lang::IndexOutOfBoundsException;
-use std::lang::lang::ArithmeticException;
+use std::lang::IllegalArgumentException;
+use std::lang::IllegalStateException;
+use std::lang::NullPointerException;
+use std::lang::IndexOutOfBoundsException;
+use std::lang::ArithmeticException;
 
 fn raise_iae() : void ! IllegalArgumentException {
     throw IllegalArgumentException("IllegalArgumentException");

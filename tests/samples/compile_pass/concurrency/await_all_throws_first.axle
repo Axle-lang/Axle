@@ -9,7 +9,7 @@
 // supported (see `async_catch_reads_exception_field.axle`); here `main`
 // keeps the join's array-order semantics the sole thing under test.
 
-use std::lang::lang::IllegalStateException;
+use std::lang::IllegalStateException;
 
 async fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
     await Async::sleep(delay);

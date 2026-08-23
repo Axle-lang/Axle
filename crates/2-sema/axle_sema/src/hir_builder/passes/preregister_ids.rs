@@ -7,12 +7,13 @@
 //! `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites it.
 
 use super::global_const_eval::eval_global_const;
-use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding};
+use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::type_def;
 use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
+use axle_common::abi::mod_path;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
 use std::collections::HashMap;
@@ -302,15 +303,23 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // (`use std::math::sqrt;`) flow through the regular
         // import-binding path.
         let (symbols, _modules) = classify_use_bindings(&u.path, &u.tree, &ctx.stdlib_meta);
-        for (alias, orig) in symbols {
+        for import in symbols {
+            let SymbolImport {
+                alias,
+                name,
+                written_module,
+            } = import;
             // `__`-prefixed symbols are stdlib-internal — reject any
             // `use` that names one as alias or target.
             if !ctx.is_stdlib_module
                 && (alias.starts_with(naming::INTERNAL_PREFIX)
-                    || orig.starts_with(naming::INTERNAL_PREFIX))
+                    || name.starts_with(naming::INTERNAL_PREFIX))
             {
                 ctx.errors
-                    .push(SemanticError::reserved_internal_identifier(&orig, span));
+                    .push(SemanticError::reserved_internal_identifier(&name, span));
+                continue;
+            }
+            if !stdlib_path_holds(ctx, &written_module, &name, span) {
                 continue;
             }
             register_import_binding(
@@ -318,7 +327,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                 &ctx.stdlib_meta,
                 &mut ctx.errors,
                 &alias,
-                &orig,
+                &name,
                 span,
             );
         }
@@ -351,4 +360,54 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         });
         ctx.naming.ids.insert_global(v.name.clone(), id, ty);
     }
+}
+
+/// Does the module path the author wrote actually hold `name`?
+///
+/// Only a `std`-rooted path is answered here. Every other root is somebody
+/// else's namespace, checked where it is understood: a dependency alias by
+/// `xcrate::register_xcrate_use` (`crate_item_not_found`), a local module by
+/// the project resolver. A leaf with no prefix names nothing to check.
+///
+/// The rule is [`axle_hir::stdlib_metadata::StdlibMetadata::resolve_import`]:
+/// the module named exactly, or any module below it. *Below* is what makes a
+/// short path a feature — `use std::libc::malloc;` reaches `std/libc/mem` —
+/// and the pair together is what makes a wrong path an error, which it was
+/// not before: the path was read and thrown away, so `use std::io::malloc;`
+/// bound the same symbol as `use std::libc::malloc;` and nothing said so.
+fn stdlib_path_holds(ctx: &mut LowerCtx, written_module: &str, name: &str, span: Span) -> bool {
+    if written_module.split('/').next() != Some(mod_path::STD_ROOT) {
+        return true;
+    }
+    // No library loaded at all — a bootstrap or a harness built without the
+    // metadata blob. Refusing every import here would not be strictness, it
+    // would be answering a question nothing was asked: there is no library to
+    // be absent from.
+    if ctx.stdlib_meta.modules.is_empty() {
+        return true;
+    }
+    if ctx
+        .stdlib_meta
+        .resolve_import(written_module, name)
+        .is_some()
+    {
+        return true;
+    }
+    // A class member named as if it were a free function is a different
+    // mistake, and the call site already words it better than a path error
+    // could: it names the class and shows the `Class::member(...)` form. Let
+    // the binding through so that diagnostic is the one the author reads.
+    if ctx.stdlib_meta.resolves_as_member(written_module, name) {
+        return true;
+    }
+    let written = written_module.replace('/', "::");
+    let err = match ctx.stdlib_meta.symbol_home(name) {
+        Some(home) => {
+            let home = home.replace('/', "::");
+            SemanticError::import_not_under_path(name, &written, &home, span)
+        }
+        None => SemanticError::import_names_nothing(name, &written, span),
+    };
+    ctx.errors.push(err);
+    false
 }

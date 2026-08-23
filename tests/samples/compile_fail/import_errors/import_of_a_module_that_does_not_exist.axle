@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0756
+// A `use` path that names no module at all.
+//
+// This compiled, and the program it produced failed at code generation
+// with `call target not yet implemented` — an internal error, in a build
+// that had already reported success at `check`. The import bound a name
+// nothing declared, and the failure surfaced two phases later with
+// nothing pointing back at the line responsible.
+//
+// The symbol exists nowhere, so nothing can be suggested: this is a
+// misspelling, not a misplaced path, and the message says which.
+use std::totally::bogus::thing;
+
+fn main() : i32 {
+    return 0;
+}

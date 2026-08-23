@@ -464,6 +464,14 @@ pub enum ErrorCode {
     /// list shorter than the tuple silently drops a value the caller went
     /// to the trouble of returning, and one longer has nothing to bind.
     E0755,
+    /// `use std::a::b::name;` where nothing under `std/a/b` exports `name`.
+    /// The path used to be read and discarded — only the leaf was kept, and
+    /// resolved against a flat view of the whole library — so a wrong path
+    /// and a name that existed nowhere both compiled, the second surfacing
+    /// at codegen as an internal error. A path nobody can be wrong about is
+    /// a path nobody shortens, which is why every stdlib import in the
+    /// corpus grew to its longest legal spelling.
+    E0756,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -503,7 +511,7 @@ error_code_wire!(
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
-    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755,
+    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756,
 );
 
 impl fmt::Display for ErrorCode {

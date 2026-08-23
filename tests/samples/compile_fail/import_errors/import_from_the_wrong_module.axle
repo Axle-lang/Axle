@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0756
+// A `use` path names where the symbol is, and is checked against it.
+//
+// `libc_malloc` exists — in `std::ffi::libc::mem`. Naming it under
+// `std::io` used to compile all the same: only the leaf of the path was
+// kept, and resolved against a flat view of the whole library, so every
+// spelling that ended in the right word worked. Nobody could be wrong
+// about a path, which is why nobody ever shortened one.
+//
+// The message names the module the symbol really lives in, because the
+// author's mistake here is the path and not the name.
+use std::io::libc_malloc;
+
+fn main() : i32 {
+    let p : ptr = libc_malloc(8);
+    return 0;
+}

@@ -14,7 +14,7 @@
 // metadata, `Pipe` is declared right here and resolves the trait by name at
 // inheritance-resolution time. A regression in either one is a leak that stops
 // being reported.
-use std::io::{Closeable, File};
+use std::io::File;
 
 /// A resource declared in user code, implementing the same contract.
 class Pipe : Closeable {

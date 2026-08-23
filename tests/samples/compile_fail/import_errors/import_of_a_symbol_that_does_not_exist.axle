@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0756
+// A real module, a name it does not declare.
+//
+// `std::ffi::libc::mem` exists and holds `libc_malloc`, `libc_free` and
+// nine others — but not this one. The import used to bind the name
+// regardless, and the call to it reached codegen as a target with no
+// implementation.
+use std::ffi::libc::mem::libc_nonesuch;
+
+fn main() : i32 {
+    let p : ptr = libc_nonesuch(8);
+    return 0;
+}

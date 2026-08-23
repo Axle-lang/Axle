@@ -116,26 +116,46 @@ fn test_import_builtin_without_import() {
     assert!(result.is_ok());
 }
 
+/// A `use` naming a module that does not exist is refused where it is
+/// written. It used to be accepted as an opaque import left to link time —
+/// but nothing was left to link: the name bound to nothing, and the call to
+/// it reached codegen as a target with no implementation, reporting an
+/// internal error after `check` had already said the program was fine.
 #[test]
-fn test_import_nonexistent_stdlib_module() {
-    // Importing from a non-existent stdlib module
-    let result = analyze_code(
-        "use std::nonexistent::something; \
-             fn main() : void { something(); }",
+fn test_import_nonexistent_stdlib_module_is_refused() {
+    use crate::error::ErrorCode;
+    let errs = analyze_code("use std::nonexistent::something; fn main() : void { }")
+        .expect_err("a module that does not exist must be refused at its `use`");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0756),
+        "expected E0756; got {errs:#?}"
     );
-    // This should succeed as opaque import (link-time resolution)
-    assert!(result.is_ok());
 }
 
+/// A real module, a name it does not declare. The same refusal, a different
+/// message: here the path is right and the spelling is not.
 #[test]
-fn test_import_undefined_symbol_from_stdlib() {
-    // Importing a symbol that doesn't exist in the module
-    let result = analyze_code(
-        "use std::io::nonexistent; \
-             fn main() : void { nonexistent(); }",
+fn test_import_undefined_symbol_from_stdlib_is_refused() {
+    use crate::error::ErrorCode;
+    let errs = analyze_code("use std::io::nonexistent; fn main() : void { }")
+        .expect_err("a symbol the module does not declare must be refused");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0756),
+        "expected E0756; got {errs:#?}"
     );
-    // This should succeed as opaque import (not verified at sema time for non-stdlib)
-    assert!(result.is_ok());
+}
+
+/// The short spelling is a feature and not an accident: a symbol is reachable
+/// from any group above the module that declares it. `strByteLen` lives in
+/// `std/ffi/libc/cstr`, and naming the group finds it.
+#[test]
+fn test_import_from_a_group_above_the_declaring_module_resolves() {
+    let result = analyze_code("use std::ffi::libc::strByteLen; fn main() : void { }");
+    assert!(
+        result.is_ok(),
+        "a group above the declaring module must resolve: {:#?}",
+        result.err()
+    );
 }
 
 #[test]

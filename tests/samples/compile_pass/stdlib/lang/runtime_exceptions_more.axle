@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 0
 // Smoke-test the remaining RuntimeException subclasses: cast,
 // unsupported-op, no-such-element, concurrent-modification.
-use std::lang::lang::ClassCastException;
-use std::lang::lang::UnsupportedOperationException;
-use std::lang::lang::NoSuchElementException;
-use std::lang::lang::ConcurrentModificationException;
+use std::lang::ClassCastException;
+use std::lang::UnsupportedOperationException;
+use std::lang::NoSuchElementException;
+use std::lang::ConcurrentModificationException;
 
 fn raise_cast() : void ! ClassCastException {
     throw ClassCastException("ClassCastException");

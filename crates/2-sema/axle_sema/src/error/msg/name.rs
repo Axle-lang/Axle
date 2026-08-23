@@ -65,6 +65,34 @@ impl SemanticError {
         )
     }
 
+    /// E0756 — `use <path>::<name>;` where no module under `<path>` exports
+    /// `<name>`, but some other module does. The written path is wrong, not
+    /// the name, so the hint says where the symbol actually lives rather
+    /// than asking the author to check a spelling that is already right.
+    pub fn import_not_under_path(name: &str, written: &str, home: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0756,
+            format!("`{written}` exports no `{name}`"),
+            span,
+            format!("`{name}` lives in `{home}` — import it from there"),
+        )
+    }
+
+    /// E0756 — `use <path>::<name>;` where `<name>` is exported by no module
+    /// at all. A different message from [`Self::import_not_under_path`] on
+    /// purpose: nothing can be suggested, because this is a misspelling
+    /// rather than a misplaced path.
+    pub fn import_names_nothing(name: &str, written: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0756,
+            format!("no module exports `{name}`"),
+            span,
+            format!(
+                "check the spelling — nothing under `{written}`, or anywhere else, declares it"
+            ),
+        )
+    }
+
     /// E0028 — a cross-crate reference names an item that exists in the
     /// dependency but is not `pub`.
     pub fn crate_item_not_public(dep: &str, item: &str, span: Span) -> Self {

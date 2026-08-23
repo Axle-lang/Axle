@@ -17,7 +17,7 @@
 // them — because they depend only on which keys and values were stored,
 // not on any hasher's probe order.
 use std::text::hashing::hashString;
-use std::text::text::StringBuilder;
+use std::text::StringBuilder;
 
 class StrMap {
     keys   : string[];

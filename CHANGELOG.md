@@ -54,6 +54,22 @@ under **Breaking**.
   so the recomputation cannot overflow. A function with two returns emitted
   three of these.
 
+## [Unreleased]
+
+### Fixed
+- **A `use` path is checked against the module it names.** Only the last
+  segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
+  the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
+  `use std::totally::bogus::thing;` compiled — the program then failed at code
+  generation with an internal error, in a build that `axle check` had already
+  called clean. The symbol must now exist in the module named, or in one below
+  it, and the message names where it really lives (E0756).
+
+  A short path is a feature and not an accident: naming a group finds a symbol
+  its child module declares, so `use std::ffi::libc::malloc;` reaches
+  `std/ffi/libc/mem`. What no longer resolves is a path that names the wrong
+  group, or none at all.
+
 ## [0.9.0] - 2026-08-23
 
 **Axle can talk to C in both directions, and a program says each thing once.**
