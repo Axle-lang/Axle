@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// The teardown of a dynamic `T[]` recomputes the byte size of the allocation
+// it is about to release — `capacity * sizeof(T) + header`, read back out of
+// the buffer's own header — because the exact original size is what the huge
+// tier's `munmap` needs and only the header knows which tier a `T[]` holds.
+//
+// That recomputation carried the full checked-arithmetic pair
+// (`umul.with.overflow` + `uadd.with.overflow` + a panic block) on every
+// emission site, guarding against a product that cannot exist: the capacity is
+// in the header because an allocation put it there, and that allocation
+// computed this same total, with the same formula, and trapped rather than
+// wrap. A total that already fit cannot overflow on the way back.
+//
+// The allocation here has a literal count, so its own size arithmetic folds to
+// a constant and emits nothing. Every checked multiply left in the module
+// would therefore be a free's — which is what the IR guard beside this sample
+// counts.
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(8);
+    let i : i64 = 0;
+    while (i < 8) {
+        a[i] = i;
+        i = i + 1;
+    }
+    if (a[7] != 7) { return 1; }
+    return 0;
+}

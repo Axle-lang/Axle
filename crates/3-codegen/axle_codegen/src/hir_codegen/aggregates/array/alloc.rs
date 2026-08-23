@@ -22,6 +22,7 @@ use inkwell::values::{CallSiteValue, IntValue, PointerValue};
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::resolve_tier;
+use crate::hir_codegen::mem::emit_checked_total_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -313,8 +314,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
         }
     };
-    let total_bytes =
-        crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;
+    let total_bytes = emit_checked_total_bytes(cg, count_i64, size_v, None)?;
     cg.emit_libc_malloc(total_bytes, align)
 }
 

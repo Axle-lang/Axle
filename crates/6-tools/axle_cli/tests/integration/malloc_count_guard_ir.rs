@@ -28,6 +28,10 @@ use axle_codegen::OptLevel;
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";
+/// A literal-count buffer, so the allocation's own size arithmetic folds to a
+/// constant: every checked multiply left in the module is a *free*'s.
+const FREED: &str =
+    "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
 
 /// The emitted module at O1.
 fn module(sample: &str) -> String {
@@ -94,5 +98,34 @@ fn test_malloc_size_overflow_guard_goes_with_a_proven_ceiling() {
         size_overflow_guards(UNPROVEN) > 0,
         "a count with no ceiling must keep its checked multiply — without this half \
          the assertion above would pass on a pass that never ran"
+    );
+}
+
+/// The teardown's own size arithmetic, which is a **third** fact from the two
+/// above.
+///
+/// A dynamic `T[]` is released by recomputing `capacity * sizeof(T) + header`
+/// from the buffer's own header — the exact original size the huge tier's
+/// `munmap` needs. That recomputation carried the checked pair on every
+/// emission site, and a function with two returns emits three. It guarded
+/// against a product that cannot exist: the capacity is in the header because
+/// an allocation put it there, and that allocation computed this same total
+/// with this same formula and trapped rather than wrap.
+///
+/// Counted on a sample whose allocation folds to a literal, so nothing else in
+/// the module can emit one. The `UNPROVEN` half is what keeps the assertion
+/// from passing on a compiler that emits no checked multiply at all.
+#[test]
+fn test_dynamic_array_free_recomputes_its_size_without_a_guard() {
+    let freed = size_overflow_guards(FREED);
+    assert_eq!(
+        freed, 0,
+        "releasing a buffer whose header a completed allocation wrote cannot \
+         overflow the total that allocation already proved: {freed} left"
+    );
+    assert!(
+        size_overflow_guards(UNPROVEN) > 0,
+        "a count with no ceiling must keep its checked multiply — without this \
+         half the assertion above would pass on a compiler that emits none"
     );
 }

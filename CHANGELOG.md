@@ -10,6 +10,17 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Changed
+- **Releasing a dynamic array no longer carries an overflow guard.** The
+  teardown recomputes `capacity × sizeof(T) + header` — the exact size the
+  huge tier's `munmap` needs — and did so with a checked multiply, a checked
+  add and a panic block, on every release site. The capacity it reads was
+  written by an allocation that computed the same total and refused to wrap,
+  so the recomputation cannot overflow. A function with two returns emitted
+  three of these.
+
 ## [0.9.0] - 2026-08-23
 
 **Axle can talk to C in both directions, and a program says each thing once.**

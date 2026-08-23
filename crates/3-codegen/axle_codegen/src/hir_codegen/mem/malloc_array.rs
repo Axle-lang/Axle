@@ -30,7 +30,10 @@ use crate::hir_codegen::aggregates::array::{
 };
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::mem::array_size::{array_total_bytes, widen_count_to_i64};
+use crate::hir_codegen::mem::array_size::{
+    array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
+};
+use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
@@ -84,8 +87,11 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
         emit_array_size_guard(cg, count_raw)?;
     }
     // The proven ceiling is read here, the one place that still holds the count's
-    // HIR node; everything downstream takes the number.
-    let count_ceiling = crate::hir_codegen::read::program::proven_count_ceiling(cg, count.id);
+    // HIR node; everything downstream takes the bound.
+    let bound = match proven_count_ceiling(cg, count.id) {
+        Some(hi) => CountBound::Ceiling(hi),
+        None => CountBound::Unproven,
+    };
     let count = widen_count_to_i64(cg, count_raw)?;
     malloc_array_core_with(
         cg,
@@ -95,7 +101,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
             strategy,
             zero_data,
             supersedes: old,
-            count_ceiling,
+            bound,
         },
     )
 }
@@ -117,9 +123,9 @@ struct ArrayAlloc<'ctx, 'a> {
     /// The user pointer of the buffer this allocation supersedes, when the
     /// realloc recogniser stamped one.
     supersedes: Option<PointerValue<'ctx>>,
-    /// The largest value sema proved the count can take, or `None` to keep the
-    /// size-overflow guard.
-    count_ceiling: Option<u64>,
+    /// What is known about how large the count can get — the input that decides
+    /// whether the byte-size arithmetic keeps its overflow trap.
+    bound: CountBound,
 }
 
 /// Allocate the `[ header | data ]` heap array for an already-lowered,
@@ -143,10 +149,12 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
             strategy,
             zero_data,
             supersedes: None,
-            // No HIR node here: the caller already reduced the count to a value
-            // (a `T[]` literal's constant element count), so the constant path
-            // in `array_total_bytes` folds it and no ceiling is needed.
-            count_ceiling: None,
+            // No HIR node here — the caller already reduced the count to a
+            // value, so there is nothing left to look a proof up on. A `T[]`
+            // literal's constant element count folds on the constant path
+            // ahead of the bound; a spread / join total is a genuine runtime
+            // value and keeps its guard, which is what `Unproven` says.
+            bound: CountBound::Unproven,
         },
     )
 }
@@ -167,18 +175,18 @@ fn malloc_array_core_with<'ctx, 'hir>(
         strategy,
         zero_data,
         supersedes,
-        count_ceiling,
+        bound,
     } = alloc;
     // The tier's allocator/deallocator pairing and its `[cap|len]` header
     // prefix both come from the single `resolve_tier` table (CONV-001/005).
     let ops = resolve_tier(strategy)?;
     let total = array_total_bytes(
         cg,
-        crate::hir_codegen::mem::ArraySize {
+        ArraySize {
             count,
             elem,
             header: ops.header_size,
-            count_ceiling,
+            bound,
         },
     )?;
     // `total` is the exact byte request. The header is laid out by

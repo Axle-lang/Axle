@@ -70,6 +70,14 @@ byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when
 holding either a libc or an mmap'd huge buffer is released through the correct
 allocator.
 
+That recomputation is `array_total_bytes` with `CountBound::HeaderRoundTrip`, so
+it emits a bare `mul` / `add` and not the checked pair: a capacity is in a header
+only because a completed allocation put it there, and that allocation computed
+this same total with this same formula and trapped rather than wrap. Guarding the
+way back would guard against a value the program cannot hold, at one
+`umul.with.overflow`, one `uadd.with.overflow` and one panic block per emission
+site — and a function with two returns emits three.
+
 ### Tier resolver safety
 
 `resolve_tier` refuses the storage-only strategies (`StackAlloca` / `ArenaBump` /

@@ -42,6 +42,8 @@ Sema's `alloc_routing` runs before interval analysis, so only literal counts are
 
 The overflow guard is never elided based on non-negativity alone — it needs a proven upper bound. Codegen reads the sema-stamped ceiling via `read::proven_count_ceiling` and `array_total_bytes` emits the bare product only when it fits; otherwise both `checked_mul` and `checked_add` are kept.
 
+The **teardown** computes the same total, from the capacity it reads back out of the buffer's own header, because the huge tier's `munmap` needs the exact original size. It emits the bare product unconditionally (`CountBound::HeaderRoundTrip`): a capacity is in a header only because a completed allocation put it there, and that allocation computed this same total with this same formula and trapped rather than wrap — so recomputing it cannot overflow. The three answers a caller can give are `Unproven` (keep the pair), `Ceiling(n)` (drop it if `n x sizeof(elem) + header` fits) and `HeaderRoundTrip` (drop it), and the decision is `CountBound`'s alone.
+
 When the constant total byte size ≥ 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc` (see [`huge-alloc.md`](huge-alloc.md)).
 
 ## Free path
