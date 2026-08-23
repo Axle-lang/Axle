@@ -35,6 +35,7 @@ mod xcrate;
 pub(super) use field_layouts::preregister_field_layouts;
 pub(super) use inheritance_check::check_inheritance;
 pub(crate) use use_tree::{classify_use_bindings, SymbolImport};
+pub(crate) use xcrate::collect_use_leaves;
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;

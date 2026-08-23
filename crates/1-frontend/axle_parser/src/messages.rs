@@ -135,11 +135,6 @@ pub const RETIRED_NATIVE_SPELLING: &str = "native";
 pub const ERR_NATIVE_IS_NOT_A_KEYWORD: &str =
     "`native` is not a keyword — the C boundary is spelled `extern \"C\"`";
 
-// === `pub` on a declaration that cannot be exported ===
-// `use` brings names in — it defines no exportable item, so a leading
-// `pub` is meaningless on it.
-pub const ERR_PUB_ON_USE: &str = "'pub' cannot be applied to a use declaration";
-
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";

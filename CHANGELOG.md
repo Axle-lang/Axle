@@ -56,6 +56,17 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+- **`pub use` re-exports.** A crate can hand a dependency's item on to its own
+  dependents under its own name:
+
+  ```axle
+  pub use corex::quadruple;          // facade offers it as its own
+  ```
+
+  A bare `use` still brings a name in without offering it — which is the
+  distinction `pub` draws everywhere else, and now here too.
+
 ### Fixed
 - **Numbers and strings answer about themselves.** `Math::sqrt(Math::absF64(x))`
   is `x.abs().sqrt()`, and the four spellings one idea needed — `absI32`,
