@@ -61,6 +61,58 @@ declare_stdlib_symbols! {
     I64_ABS = "__i64Abs",
     I64_MIN_OF = "__i64Min",
     I64_MAX_OF = "__i64Max",
+    /// `n.absChecked()` — throws `ArithmeticException` on the type's minimum
+    /// instead of wrapping, unlike the plain `abs()` above.
+    I32_ABS_CHECKED = "__i32AbsChecked",
+    I64_ABS_CHECKED = "__i64AbsChecked",
+
+    // ── f64: cube root and remaining transcendentals ────────────
+    /// `x.cbrt()` — real cube root, defined for every real (negatives
+    /// included), unlike `sqrt`.
+    F64_CBRT = "__f64Cbrt",
+    /// `x.exp()` — `e` raised to `x`.
+    F64_EXP = "__f64Exp",
+    /// `x.ln()` — natural logarithm; `NaN` below zero, `-inf` at zero.
+    F64_LN = "__f64Ln",
+    /// `x.log2()`.
+    F64_LOG2 = "__f64Log2",
+    /// `x.log10()`.
+    F64_LOG10 = "__f64Log10",
+
+    // ── f64: trigonometric and hyperbolic ────────────────────────
+    F64_SIN = "__f64Sin",
+    F64_COS = "__f64Cos",
+    F64_TAN = "__f64Tan",
+    F64_ASIN = "__f64Asin",
+    F64_ACOS = "__f64Acos",
+    F64_ATAN = "__f64Atan",
+    F64_SINH = "__f64Sinh",
+    F64_COSH = "__f64Cosh",
+    F64_TANH = "__f64Tanh",
+
+    // ── f64: sign and the sanctioned float→int conversions ──────
+    /// `x.sign()` — `-1.0` / `0.0` / `1.0`, `NaN` passed through.
+    F64_SIGN = "__f64Sign",
+    /// `x.truncToInt()` — toward zero, saturating, via `as i64`.
+    F64_TRUNC_TO_INT = "__f64TruncToInt",
+    /// `x.floorToInt()` — toward `-inf`.
+    F64_FLOOR_TO_INT = "__f64FloorToInt",
+    /// `x.ceilToInt()` — toward `+inf`.
+    F64_CEIL_TO_INT = "__f64CeilToInt",
+
+    // ── i32 / i64: radix rendering ───────────────────────────────
+    // Implemented in `text/boxing.axle`, where the shared `__formatHex` /
+    // `__formatBinary` / `__formatOctal` scratch-buffer writers live; the
+    // symbols are declared here alongside the rest of the numeric-receiver
+    // surface, exactly as `STRING_TO_I32` below names a `text.axle` function.
+    /// `v.toHex()` — lowercase, no leading zeros, unsigned interpretation.
+    I32_TO_HEX = "__i32ToHex",
+    /// `v.toBin()` — no leading zeros, no `0b`, unsigned interpretation.
+    I32_TO_BIN = "__i32ToBin",
+    /// `v.toOct()` — no leading zeros, unsigned interpretation.
+    I32_TO_OCT = "__i32ToOct",
+    I64_TO_HEX = "__i64ToHex",
+    I64_TO_BIN = "__i64ToBin",
 
     // ── string → number ─────────────────────────────────────────
     /// `s.toI32()` — throws `ParseException` on a string that is not one.
