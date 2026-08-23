@@ -18,28 +18,28 @@ fn main() : i32 {
     // The tagged shape: a nullable over a value primitive.
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(5);
-    Console::println(xs.get(0));   // 5
-    Console::println(xs.get(9));   // null — out of bounds
+    println(xs.get(0));   // 5
+    println(xs.get(9));   // null — out of bounds
 
     // The unsigned half reads through the same path, and must not print the
     // signed rendering of the same bits.
     let us : ArrayList<u32> = new ArrayList<u32>();
     us.add(4000000000);
-    Console::println(us.get(0));   // 4000000000
-    Console::println(us.get(3));   // null
+    println(us.get(0));   // 4000000000
+    println(us.get(3));   // null
 
     // The pointer-shaped half: `null` is the null pointer itself.
     let s : string | null = null;
-    Console::println(s);           // null
+    println(s);           // null
 
     let present : string | null = "here";
-    Console::println(present);     // here
+    println(present);     // here
 
     // A float nullable takes the tagged shape too, with its own format.
     let ds : ArrayList<f64> = new ArrayList<f64>();
     ds.add(1.5);
-    Console::println(ds.get(0));   // 1.5
-    Console::println(ds.get(4));   // null
+    println(ds.get(0));   // 1.5
+    println(ds.get(4));   // null
 
     return 42;
 }

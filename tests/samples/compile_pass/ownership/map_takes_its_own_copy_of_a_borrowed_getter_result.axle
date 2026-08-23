@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 
 fn boom(i : i64) : void ! IllegalStateException {
-    throw IllegalStateException("k_" + I64::toString(i));
+    throw IllegalStateException("k_" + i.toString());
 }
 
 fn main() : i32 {

@@ -13,7 +13,7 @@
 // constant-fold the loops away (argv[0] is always present, so `seed == 1`
 // in the harness), keeping the field arithmetic live at runtime.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 struct Vec2 {
     x : i32;

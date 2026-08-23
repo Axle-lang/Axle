@@ -39,7 +39,7 @@ fn main() : i32 {
     let keys : string[] = malloc<string>(keyspace);
     let p : i64 = 0;
     while (p < keyspace) {
-        keys[p] = I64::toString(p);
+        keys[p] = p.toString();
         p = p + 1;
     }
 
@@ -62,7 +62,7 @@ fn main() : i32 {
         j = j + 1;
     }
 
-    Console::println(m.size());
-    Console::println(sum);
+    println(m.size());
+    println(sum);
     return 0;
 }

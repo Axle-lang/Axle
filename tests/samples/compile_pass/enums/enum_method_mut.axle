@@ -36,7 +36,7 @@ fn main() : i32 {
     if (s.code() != 0) { exit(2); }
     if (t.code() != 1) { exit(3); }
 
-    Console::println(t.code());
+    println(t.code());
 
     return t.code();   // 1
 }

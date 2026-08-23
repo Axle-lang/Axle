@@ -43,7 +43,7 @@ fn main() : i32 {
         return 3;
     }
 
-    Console::println(sum);
-    Console::println(hits);
+    println(sum);
+    println(hits);
     return 0;
 }

@@ -14,7 +14,7 @@ fn main() : i32 {
     let i : i64 = 0;
     while (i < 100000) {
         let s : HashSet<string> = new HashSet<string>();
-        s.add("member_" + I64::toString(i));
+        s.add("member_" + i.toString());
         i = i + 1;
     }
     return 0;

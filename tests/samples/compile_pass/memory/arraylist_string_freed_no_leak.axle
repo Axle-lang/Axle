@@ -14,7 +14,7 @@ fn main() : i32 {
     let i : i64 = 0;
     while (i < 100000) {
         let l : ArrayList<string> = new ArrayList<string>();
-        l.add("elem_" + I64::toString(i));
+        l.add("elem_" + i.toString());
         i = i + 1;
     }
     return 0;

@@ -27,7 +27,7 @@ fn iter(n : i32) : i32 {
 
 fn main() : i32 {
     let s : i32 = iter(10);
-    Console::println(s);
+    println(s);
     if (s != 45) { return 1; }
     return 0;
 }

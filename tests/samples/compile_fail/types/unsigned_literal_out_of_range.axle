@@ -8,6 +8,6 @@
 // nor why 255 is the boundary.
 fn main() : i32 {
     let x : u8 = 300;
-    Console::println(x);
+    println(x);
     return 0;
 }

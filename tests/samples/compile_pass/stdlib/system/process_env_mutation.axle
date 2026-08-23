@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/process env mutation — setEnv / getEnv / unsetEnv
 // roundtrip on a process-private variable.
-use std::system::process::setEnv;
-use std::system::process::getEnv;
-use std::system::process::hasEnv;
-use std::system::process::unsetEnv;
+use std::sys::process::setEnv;
+use std::sys::process::getEnv;
+use std::sys::process::hasEnv;
+use std::sys::process::unsetEnv;
 
 fn main() : i32 {
     setEnv("AXLE_TEST_ENV_VAR", "hello");

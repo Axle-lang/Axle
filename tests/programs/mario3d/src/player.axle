@@ -83,16 +83,16 @@ class Player {
         let w : f64 = playerW;
         let h : f64 = playerH;
         self.x = self.x + self.vx;
-        let top : i32 = Math::floorToInt(self.y / t) as i32;
-        let bot : i32 = Math::floorToInt((self.y + h - 1.0) / t) as i32;
+        let top : i32 = (self.y / t).floorToInt() as i32;
+        let bot : i32 = ((self.y + h - 1.0) / t).floorToInt() as i32;
         if (self.vx > 0.0) {
-            let rc : i32 = Math::floorToInt((self.x + w - 1.0) / t) as i32;
+            let rc : i32 = ((self.x + w - 1.0) / t).floorToInt() as i32;
             if (level.colSolid(rc, top, bot)) {
                 self.x = (rc as f64) * t - w;
                 self.vx = 0.0;
             }
         } else if (self.vx < 0.0) {
-            let lc : i32 = Math::floorToInt(self.x / t) as i32;
+            let lc : i32 = (self.x / t).floorToInt() as i32;
             if (level.colSolid(lc, top, bot)) {
                 self.x = ((lc + 1) as f64) * t;
                 self.vx = 0.0;
@@ -111,17 +111,17 @@ class Player {
         self.bonkCol = -1;
         self.bonkRow = -1;
         self.y = self.y + self.vy;
-        let left : i32 = Math::floorToInt(self.x / t) as i32;
-        let right : i32 = Math::floorToInt((self.x + w - 1.0) / t) as i32;
+        let left : i32 = (self.x / t).floorToInt() as i32;
+        let right : i32 = ((self.x + w - 1.0) / t).floorToInt() as i32;
         if (self.vy > 0.0) {
-            let br : i32 = Math::floorToInt((self.y + h - 1.0) / t) as i32;
+            let br : i32 = ((self.y + h - 1.0) / t).floorToInt() as i32;
             if (level.rowSolid(br, left, right)) {
                 self.y = (br as f64) * t - h;
                 self.vy = 0.0;
                 self.onGround = true;
             }
         } else if (self.vy < 0.0) {
-            let tr : i32 = Math::floorToInt(self.y / t) as i32;
+            let tr : i32 = (self.y / t).floorToInt() as i32;
             if (level.rowSolid(tr, left, right)) {
                 self.y = ((tr + 1) as f64) * t;
                 self.vy = 0.0;

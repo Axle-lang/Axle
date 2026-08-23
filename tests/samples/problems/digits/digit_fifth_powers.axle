@@ -22,5 +22,5 @@ fn main() : void {
             total = total + n;
         }
     }
-    Console::println(total);
+    println(total);
 }

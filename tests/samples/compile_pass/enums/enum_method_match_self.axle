@@ -23,8 +23,8 @@ fn main() : i32 {
     let ca : i32 = c.area();   // 25
     let ra : i32 = r.area();   // 24
 
-    Console::println(ca);
-    Console::println(ra);
+    println(ca);
+    println(ra);
 
     if (ca != 25) { exit(1); }
     if (ra != 24) { exit(2); }

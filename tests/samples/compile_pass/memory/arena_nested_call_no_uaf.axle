@@ -7,7 +7,7 @@
 // `argc()` keeps the seed opaque to constant folding, so the allocations
 // survive to the binary instead of being folded away.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

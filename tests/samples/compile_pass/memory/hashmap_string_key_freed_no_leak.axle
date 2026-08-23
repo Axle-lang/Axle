@@ -16,7 +16,7 @@ fn main() : i32 {
     let i : i64 = 0;
     while (i < 100000) {
         let m : HashMap<string, i32> = new HashMap<string, i32>();
-        m.put("key_" + I64::toString(i), i as i32);
+        m.put("key_" + i.toString(), i as i32);
         i = i + 1;
     }
     return 0;

@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/system OS info + separators + sleep/gc free fns.
-use std::system::osArch;
-use std::system::osVersion;
-use std::system::lineSeparator;
-use std::system::fileSeparator;
-use std::system::pathSeparator;
-use std::system::nanoTime;
-use std::system::sleep;
-use std::system::gc;
+// Smoke-test std/sys OS info + separators + sleep/gc free fns.
+use std::sys::osArch;
+use std::sys::osVersion;
+use std::sys::lineSeparator;
+use std::sys::fileSeparator;
+use std::sys::pathSeparator;
+use std::sys::nanoTime;
+use std::sys::sleep;
+use std::sys::gc;
 
 fn main() : i32 {
     if (osArch().length == 0) { return 1; }

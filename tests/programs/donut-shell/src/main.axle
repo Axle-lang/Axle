@@ -48,5 +48,5 @@ fn main() : void {
     }
 
     showCursor();
-    Console::println("");
+    println("");
 }

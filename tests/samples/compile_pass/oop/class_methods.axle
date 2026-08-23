@@ -19,19 +19,19 @@ class Counter {
 fn main() : void {
     let c : Counter = new Counter(10);
 
-    Console::println("initial value, expected 10:");
-    Console::println(c.value);
+    println("initial value, expected 10:");
+    println(c.value);
 
-    Console::println("bump() returned, expected 11:");
+    println("bump() returned, expected 11:");
     let after_bump : i32 = c.bump();
-    Console::println(after_bump);
+    println(after_bump);
 
-    Console::println("double() returned, expected 22:");
+    println("double() returned, expected 22:");
     let doubled : i32 = c.double();
-    Console::println(doubled);
+    println(doubled);
 
-    Console::println("c.value after both, expected 11:");
-    Console::println(c.value);
+    println("c.value after both, expected 11:");
+    println(c.value);
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

@@ -21,7 +21,7 @@ fn main() : i32 {
     let b : string = "y";
     let c : string = "z";
     let joined : string = "[${a}|${b}|${c}]";
-    Console::println(joined);
+    println(joined);
     if (!joined.equals("[x|y|z]")) {
         return 1;
     }

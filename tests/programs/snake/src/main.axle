@@ -59,6 +59,6 @@ fn main() : void {
     }
 
     showCursor();
-    Console::println("");
-    Console::println("Game over — final score: " + game.score);
+    println("");
+    println("Game over — final score: " + game.score);
 }

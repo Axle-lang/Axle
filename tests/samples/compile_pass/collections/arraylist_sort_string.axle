@@ -29,6 +29,6 @@ fn main() : i32 {
     if (compare(l.get(0) ?? "?", "apple") != 0) { return 3; }
     if (compare(l.get(10) ?? "?", "grape") != 0) { return 4; }
 
-    Console::println(l.size());
+    println(l.size());
     return 0;
 }

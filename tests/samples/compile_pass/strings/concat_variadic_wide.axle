@@ -34,8 +34,8 @@ fn main() : i32 {
     let mixed : string = `${a}#${x}#${b}#${y}`;
     if (!mixed.equals("alpha#12#beta#34")) { return 3; }
 
-    Console::println(words);
-    Console::println(nums);
-    Console::println(mixed);
+    println(words);
+    println(nums);
+    println(mixed);
     return 0;
 }

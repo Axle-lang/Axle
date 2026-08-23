@@ -14,7 +14,7 @@
 // wrong rewind would instead free `p`'s operands mid-iteration. Exit 0
 // requires both the arithmetic and the lifetime to be right.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

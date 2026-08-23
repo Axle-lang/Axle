@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // An owned `string` nothing binds is still the scope's to release.
 //
-// `I64::toString(j)` allocates; its result is consumed by a `.length` read
+// `j.toString()` allocates; its result is consumed by a `.length` read
 // nested inside an addition. Nothing names the buffer, so nothing frees it
 // unless `hir_passes::materialize_temps` reaches it — and it reaches it only by
 // descending the **arithmetic** operand. A whitelist of "eager" operator shapes
@@ -20,7 +20,7 @@ fn main() : i32 {
     while (outer < 2000) {
         let j : i64 = 0;
         while (j < 500) {
-            acc = acc + I64::toString(j).length;
+            acc = acc + j.toString().length;
             j = j + 1;
         }
         outer = outer + 1;

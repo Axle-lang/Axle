@@ -1,8 +1,13 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/system — clock / OS info / process properties.
-use std::system::now;
-use std::system::nanoTime;
-use std::system::osName;
+// Smoke-test std/sys — clock / OS info / process properties.
+use std::sys::now;
+use std::sys::nanoTime;
+use std::sys::osName;
+use std::sys::osArch;
+use std::sys::lineSeparator;
+use std::sys::getProperty;
+use std::sys::hasProperty;
+use std::sys::setProperty;
 
 fn main() : i32 {
     if (now() <= 0) { return 1; }
@@ -10,18 +15,18 @@ fn main() : i32 {
     if (osName().length == 0) { return 3; }
 
     // System facade routes through the same FFI.
-    if (System::now() <= 0) { return 4; }
-    if (System::osArch().length == 0) { return 5; }
-    if (System::lineSeparator().length == 0) {
+    if (now() <= 0) { return 4; }
+    if (osArch().length == 0) { return 5; }
+    if (lineSeparator().length == 0) {
         return 6;
     }
 
     // Property store roundtrip.
-    System::setProperty("axle.test.key", "ok");
-    if (!System::hasProperty("axle.test.key")) {
+    setProperty("axle.test.key", "ok");
+    if (!hasProperty("axle.test.key")) {
         return 7;
     }
-    if (!System::getProperty("axle.test.key").equals("ok")) {
+    if (!getProperty("axle.test.key").equals("ok")) {
         return 8;
     }
     return 0;

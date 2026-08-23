@@ -14,5 +14,5 @@ fn main() : void {
         }
         part = part + 1;
     }
-    Console::println(ways[100]);
+    println(ways[100]);
 }

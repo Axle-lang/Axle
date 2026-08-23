@@ -1,40 +1,44 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/math operations not covered by math.axle:
 // constants, abs widths, min/max widths, roots/exp/log, rounding.
-// Exercises the Math class surface (the single canonical form).
+// Exercises the method surface and the module free functions.
 use std::numeric::math;
 
 fn main() : i32 {
-    if (Math::e() < 2.71) { return 1; }
-    if (Math::e() > 2.72) { return 2; }
-    if (Math::tau() < 6.28) { return 3; }
-    if (Math::tau() > 6.29) { return 4; }
+    if (math::e() < 2.71) { return 1; }
+    if (math::e() > 2.72) { return 2; }
+    if (math::tau() < 6.28) { return 3; }
+    if (math::tau() > 6.29) { return 4; }
 
-    if (Math::absI64(-99999999999) != 99999999999) {
+    if ((-99999999999).abs() != 99999999999) {
         return 5;
     }
-    if (Math::absF64(-3.5) != 3.5) { return 6; }
+    if ((-3.5).abs() != 3.5) { return 6; }
 
-    if (Math::maxI32(3, 8) != 8) { return 7; }
-    if (Math::maxI64(1, 99999999999) != 99999999999) {
+    if ((3).max(8) != 8) { return 7; }
+    // The receiver's own type picks the width, where the old spelling named
+    // it (`maxI64`). An untyped literal is an `i32`, so a value that needs
+    // the wider one says so.
+    let wide : i64 = 1;
+    if (wide.max(99999999999) != 99999999999) {
         return 8;
     }
-    if (Math::minI64(99999999999, 1) != 1) {
+    if ((99999999999).min(1) != 1) {
         return 9;
     }
-    if (Math::minF64(2.0, 5.0) != 2.0) { return 10; }
-    if (Math::maxF64(2.0, 5.0) != 5.0) { return 11; }
+    if ((2.0).min(5.0) != 2.0) { return 10; }
+    if ((2.0).max(5.0) != 5.0) { return 11; }
 
-    if (Math::cbrt(27.0) != 3.0) { return 12; }
-    if (Math::exp(0.0) != 1.0) { return 13; }
-    if (Math::ln(1.0) != 0.0) { return 14; }
-    if (Math::log2(8.0) != 3.0) { return 15; }
-    if (Math::log10(1000.0) != 3.0) { return 16; }
-    if (Math::hypot(3.0, 4.0) != 5.0) { return 17; }
+    if ((27.0).cbrt() != 3.0) { return 12; }
+    if ((0.0).exp() != 1.0) { return 13; }
+    if ((1.0).ln() != 0.0) { return 14; }
+    if ((8.0).log2() != 3.0) { return 15; }
+    if ((1000.0).log10() != 3.0) { return 16; }
+    if (math::hypot(3.0, 4.0) != 5.0) { return 17; }
 
-    if (Math::floor(2.9) != 2.0) { return 18; }
-    if (Math::ceil(2.1) != 3.0) { return 19; }
-    if (Math::round(2.6) != 3) { return 20; }
-    if (Math::trunc(2.9) != 2.0) { return 21; }
+    if ((2.9).floor() != 2.0) { return 18; }
+    if ((2.1).ceil() != 3.0) { return 19; }
+    if ((2.6).round() != 3) { return 20; }
+    if ((2.9).trunc() != 2.0) { return 21; }
     return 0;
 }

@@ -9,28 +9,27 @@ use std::numeric::math;
 // covered below.
 
 fn main() : i32 {
-    if (Math::pi() < 3.14 || Math::pi() > 3.15) {
+    if (math::pi() < 3.14 || math::pi() > 3.15) {
         return 1;
     }
-    if (Math::e() < 2.71 || Math::e() > 2.72) {
+    if (math::e() < 2.71 || math::e() > 2.72) {
         return 2;
     }
 
-    if (Math::absI32(-5) != 5) { return 3; }
-    if (Math::absI32(7) != 7) { return 4; }
-    if (Math::absI64(-9999) != 9999) { return 5; }
+    if ((-5).abs() != 5) { return 3; }
+    if ((7).abs() != 7) { return 4; }
+    if ((-9999).abs() != 9999) { return 5; }
 
-    if (Math::minI64(3, 7) != 3) { return 6; }
-    if (Math::maxF64(1.5, 2.5) != 2.5) { return 7; }
+    if ((3).min(7) != 3) { return 6; }
+    if ((1.5).max(2.5) != 2.5) { return 7; }
 
-    if (Math::sign(-3.0) != -1.0) { return 8; }
-    if (Math::sign(0.0) != 0.0) { return 9; }
-    if (Math::sign(42.0) != 1.0) { return 10; }
+    if ((-3.0).sign() != -1.0) { return 8; }
+    if ((0.0).sign() != 0.0) { return 9; }
+    if ((42.0).sign() != 1.0) { return 10; }
 
-    if (Math::isNaN(1.0)) { return 11; }
-    if (!Math::isFinite(1.0)) { return 12; }
-    if (!Math::isFinite(-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0
-    )) {
+    if ((1.0).isNaN()) { return 11; }
+    if (!(1.0).isFinite()) { return 12; }
+    if (!(-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0).isFinite()) {
         return 13;
     }
 

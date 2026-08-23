@@ -16,7 +16,7 @@ class Box {
 fn main() : i32 {
     let b : Box = new Box();
     for (i of 0..1000) {
-        let s : string = "value_number_" + I64::toString(i as i64);
+        let s : string = "value_number_" + (i as i64).toString();
         b.set(s);
     }
     // b.s holds the last iteration's buffer; a per-iteration free would

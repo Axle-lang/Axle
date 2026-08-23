@@ -42,5 +42,5 @@ fn main() : void {
         }
         a = a + 1;
     }
-    Console::println(best_product);
+    println(best_product);
 }

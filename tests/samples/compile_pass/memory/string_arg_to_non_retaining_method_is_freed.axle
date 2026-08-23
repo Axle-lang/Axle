@@ -36,7 +36,7 @@ fn main() : i32 {
     // 100 strings of 7 bytes each ("1000000".."1000099").
     let i : i64 = 0;
     while (i < 100) {
-        let s : string = I64::toString(i + 1000000);
+        let s : string = (i + 1000000).toString();
         c.feed(s);
         i = i + 1;
     }
@@ -48,7 +48,7 @@ fn main() : i32 {
     let d : Counter = new Counter();
     let j : i64 = 0;
     while (j < 50) {
-        let t : string = I64::toString(j + 10);
+        let t : string = (j + 10).toString();
         d.feed(t);
         j = j + 1;
     }

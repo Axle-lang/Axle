@@ -20,20 +20,20 @@ const esc : string = "";
 
 /** Clear the whole screen and home the cursor. */
 fn clearScreen() : void {
-    Console::print(esc + "[2J" + esc + "[H");
+    print(esc + "[2J" + esc + "[H");
 }
 
 /** Home the cursor without clearing (overdraw the next frame). */
 fn cursorHome() : void {
-    Console::print(esc + "[H");
+    print(esc + "[H");
 }
 
 /** Hide the cursor for the duration of the game. */
 fn hideCursor() : void {
-    Console::print(esc + "[?25l");
+    print(esc + "[?25l");
 }
 
 /** Restore the cursor on exit. */
 fn showCursor() : void {
-    Console::print(esc + "[?25h");
+    print(esc + "[?25h");
 }

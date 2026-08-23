@@ -6,7 +6,7 @@
 // (asserted by the integration test `native_ir_inline.rs`). Runs to prove
 // the inlined bodies are behaviourally identical to the linked staticlib
 // ones (exit 0).
-use std::system::process;
+use std::sys::process;
 
 fn main() : i32 {
     let name : string = process::programName(); // runtime string, not foldable

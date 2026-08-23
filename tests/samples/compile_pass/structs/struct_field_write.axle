@@ -33,9 +33,9 @@ fn main() : i32 {
     if (p.x != 42) { exit(104); } // mutating the copy must not touch p
     if (q.x != 7) { exit(105); }  // copy received its own write
 
-    Console::println(p.x);
-    Console::println(p.y);
-    Console::println(q.x);
+    println(p.x);
+    println(p.y);
+    println(q.x);
 
     return 50;
 }

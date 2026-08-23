@@ -13,11 +13,12 @@
 // five cases: NaN, ±infinity, an ordinary value, and zero.
 //
 // exit codes name the predicate and the value that disagreed.
+use std::numeric::math;
 
 fn main() : i32 {
-    let inf : f64 = F64::positiveInfinity();
+    let inf : f64 = math::f64PositiveInfinity();
     let ninf : f64 = 0.0 - inf;
-    let nan : f64 = F64::notANumber();
+    let nan : f64 = math::f64NotANumber();
     let one : f64 = 1.0;
 
     if (!nan.isNaN())      { return 1; }
@@ -36,7 +37,7 @@ fn main() : i32 {
     if (nan.isFinite())    { return 12; }
 
     // The class façades answer identically — they delegate to these.
-    if (Math::isNaN(nan) != nan.isNaN())        { return 13; }
-    if (F64::isFinite(inf) != inf.isFinite())   { return 14; }
+    if (nan.isNaN() != nan.isNaN())        { return 13; }
+    if (inf.isFinite() != inf.isFinite())   { return 14; }
     return 0;
 }

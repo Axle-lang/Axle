@@ -11,5 +11,5 @@ fn main() : void {
 
     exchange(x, y);
 
-    Console::println("Multi-import test passed");
+    println("Multi-import test passed");
 }

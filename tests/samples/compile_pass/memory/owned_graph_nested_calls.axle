@@ -7,7 +7,7 @@
 // overwrites it. The stack analogue of `arena_nested_call_no_uaf.axle`:
 // per-frame confinement is *stronger* here (no shared arena to mis-rewind).
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

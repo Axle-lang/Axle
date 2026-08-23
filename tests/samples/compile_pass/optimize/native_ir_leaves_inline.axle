@@ -5,7 +5,7 @@
 // `available_externally` and must inline away at -O>=1 (asserted by the
 // integration test `native_ir_inline.rs`). Runs to prove the inlined bodies
 // are behaviourally identical to the linked staticlib ones (exit 0).
-use std::system::process;
+use std::sys::process;
 
 class Cell {
     n : i32;

@@ -49,7 +49,7 @@ fn test_import_multiple_modules() {
     // Test importing from multiple stdlib modules
     let result = analyze_code(
         "use std::io::println; \
-             use std::system::exit; \
+             use std::sys::exit; \
              fn main() : void { Console::println(\"test\"); exit(0); }",
     );
     assert!(result.is_ok());
@@ -176,7 +176,7 @@ fn test_import_with_variadic_function() {
 fn test_import_and_type_checking() {
     // Test that type checking works with imported functions
     let result = analyze_code(
-        "use std::system::exit; \
+        "use std::sys::exit; \
              fn main() : void { \
                exit(0); \
              }",
@@ -188,7 +188,7 @@ fn test_import_and_type_checking() {
 fn test_import_wrong_argument_count() {
     // Test that argument count checking works for imported functions
     let result = analyze_code(
-        "use std::system::exit; \
+        "use std::sys::exit; \
              fn main() : void { \
                exit(0, 1); \
              }",
@@ -201,7 +201,7 @@ fn test_import_wrong_argument_count() {
 fn test_import_wrong_argument_type() {
     // Test that type checking works for imported function arguments
     let result = analyze_code(
-        "use std::system::exit; \
+        "use std::sys::exit; \
              fn main() : void { \
                exit(\"string\"); \
              }",

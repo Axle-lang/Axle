@@ -49,7 +49,7 @@ fn main() : void {
                         && a != 1487) {
                         let concat : i64 = a;
                         concat = concat * 100000000 + b * 10000 + c;
-                        Console::println(concat);
+                        println(concat);
                         return;
                     }
                 }

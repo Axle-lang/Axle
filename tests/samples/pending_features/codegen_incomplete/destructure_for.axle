@@ -6,8 +6,8 @@ fn test_tuple_destructuring() {
 
     // Destructure each tuple in for-of loop
     for ([x, y] of pairs) {
-        Console::println(x);
-        Console::println(y);
+        println(x);
+        println(y);
     }
 }
 
@@ -15,7 +15,7 @@ fn test_simple_loop() {
     // Regular for-of without destructuring
     let nums: i64[3] = [10, 20, 30];
     for (n of nums) {
-        Console::println(n);
+        println(n);
     }
 }
 

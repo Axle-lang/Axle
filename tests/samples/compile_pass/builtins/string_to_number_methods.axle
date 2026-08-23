@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
 // Parsing reads off the text, because the text is what is being parsed.
 //
-// `I32::parse(s)` and `parseI32(s)` both name the *result* type first and
-// the subject second. `s.toI32()` puts the subject where every other
-// question about a string already goes — after the dot — so it completes,
+// A conversion named after its *result* puts the subject second and never
+// completes: nothing offers it after a dot. `s.toI32()` puts the subject
+// where every other question about a string already goes, so it completes,
 // and so it chains with the trimming and slicing beside it.
 //
 // The throwing contract is inherited from the stdlib function the method

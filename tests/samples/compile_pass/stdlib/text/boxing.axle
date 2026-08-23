@@ -1,29 +1,31 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/boxing — I32 / I64 / F64 / Bool
 // static-utility facades (parse / toString / constants).
+use std::numeric::math;
+use std::text::boxing;
 
 fn main() : i32 ! ParseException {
-    if (I32::parse("42") != 42) { return 1; }
-    if (I32::parseBase("ff", 16) != 255) { return 2; }
-    if (!I32::hex(255).equals("ff")) { return 3; }
-    if (!I32::bin(10).equals("1010")) { return 4; }
-    if (!I32::oct(8).equals("10")) { return 5; }
-    if (I32::max() != 2147483647) { return 6; }
-    if (I32::min() != -2147483648) { return 7; }
+    if ("42".toI32() != 42) { return 1; }
+    if (boxing::parseI32Base("ff", 16) != 255) { return 2; }
+    if (!(255).toHex().equals("ff")) { return 3; }
+    if (!(10).toBin().equals("1010")) { return 4; }
+    if (!(8).toOct().equals("10")) { return 5; }
+    if (math::i32Max() != 2147483647) { return 6; }
+    if (math::i32Min() != -2147483648) { return 7; }
 
-    if (I64::parse("9999999999") != 9999999999) {
+    if ("9999999999".toI64() != 9999999999) {
         return 8;
     }
-    if (!I64::hex(255).equals("ff")) { return 9; }
+    if (!(255).toHex().equals("ff")) { return 9; }
 
-    if (F64::parse("3.5") != 3.5) { return 10; }
-    if (F64::isNaN(0.0)) { return 11; }
-    if (!F64::isFinite(1.0)) { return 12; }
-    if (F64::isInfinite(1.0)) { return 13; }
+    if ("3.5".toF64() != 3.5) { return 10; }
+    if ((0.0).isNaN()) { return 11; }
+    if (!(1.0).isFinite()) { return 12; }
+    if ((1.0).isInfinite()) { return 13; }
 
-    if (!Bool::parse("true")) { return 14; }
-    if (Bool::parse("false")) { return 15; }
-    if (!Bool::toString(true).equals("true")) {
+    if (!"true".toBool()) { return 14; }
+    if ("false".toBool()) { return 15; }
+    if (!true.toString().equals("true")) {
         return 16;
     }
     return 0;

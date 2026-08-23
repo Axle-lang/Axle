@@ -23,9 +23,9 @@ const twoPi : f64 = 6.283185307;
 fn shade(lum : f64) : i32 {
     let l : f64 = lum;
     if (l > 1.0) { l = 1.0; }
-    let r : i32 = Math::floorToInt(40.0 + 215.0 * l) as i32;
-    let g : i32 = Math::floorToInt(20.0 + 180.0 * l * l) as i32;
-    let b : i32 = Math::floorToInt(25.0 + 90.0 * l * l * l) as i32;
+    let r : i32 = (40.0 + 215.0 * l).floorToInt() as i32;
+    let g : i32 = (20.0 + 180.0 * l * l).floorToInt() as i32;
+    let b : i32 = (25.0 + 90.0 * l * l * l).floorToInt() as i32;
     return rgb(r, g, b);
 }
 
@@ -47,10 +47,10 @@ fn clearFrame(pixels : i64, zbuf : i64, w : i32, h : i32) : void {
  * the pixel buffer, depth-tested against `zbuf`.
  */
 fn renderTorus(pixels : i64, zbuf : i64, w : i32, h : i32, a : f64, b : f64) : void {
-    let sA : f64 = Math::sin(a);
-    let cA : f64 = Math::cos(a);
-    let sB : f64 = Math::sin(b);
-    let cB : f64 = Math::cos(b);
+    let sA : f64 = a.sin();
+    let cA : f64 = a.cos();
+    let sB : f64 = b.sin();
+    let cB : f64 = b.cos();
     let r1 : f64 = tubeR;
     let r2 : f64 = ringR;
     let k2 : f64 = viewDist;
@@ -60,23 +60,23 @@ fn renderTorus(pixels : i64, zbuf : i64, w : i32, h : i32, a : f64, b : f64) : v
 
     let theta : f64 = 0.0;
     while (theta < twoPi) {
-        let ct : f64 = Math::cos(theta);
-        let st : f64 = Math::sin(theta);
+        let ct : f64 = theta.cos();
+        let st : f64 = theta.sin();
         let circleX : f64 = r2 + r1 * ct;
         let circleY : f64 = r1 * st;
 
         let phi : f64 = 0.0;
         while (phi < twoPi) {
-            let cp : f64 = Math::cos(phi);
-            let sp : f64 = Math::sin(phi);
+            let cp : f64 = phi.cos();
+            let sp : f64 = phi.sin();
 
             let x : f64 = circleX * (cB * cp + sA * sB * sp) - circleY * cA * sB;
             let y : f64 = circleX * (sB * cp - sA * cB * sp) + circleY * cA * cB;
             let z : f64 = k2 + cA * circleX * sp + circleY * sA;
             let ooz : f64 = 1.0 / z;
 
-            let px : i32 = Math::floorToInt(cx + scale * ooz * x) as i32;
-            let py : i32 = Math::floorToInt(cy - scale * ooz * y) as i32;
+            let px : i32 = (cx + scale * ooz * x).floorToInt() as i32;
+            let py : i32 = (cy - scale * ooz * y).floorToInt() as i32;
 
             let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
 

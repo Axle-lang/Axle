@@ -51,7 +51,7 @@ fn main() : i32 {
         d = d + 1;
     }
 
-    Console::println(best_d);
-    Console::println(best_len);
+    println(best_d);
+    println(best_len);
     return 0;
 }

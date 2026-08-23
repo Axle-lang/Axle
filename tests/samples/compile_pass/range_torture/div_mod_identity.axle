@@ -24,6 +24,6 @@ fn main() : i32 {
     if (bad != 0) {
         return 1;
     }
-    Console::println(bad);
+    println(bad);
     return 0;
 }

@@ -6,12 +6,12 @@
 fn main() : i32 {
     let name : string = `World`;
     let greeting : string = `Hello, ` + name + `!`;
-    Console::println(greeting);
+    println(greeting);
 
     // `${…}` interpolation inside a backtick behaves exactly as in a
     // double-quoted string: the embedded expression is evaluated and rendered.
     let n : i32 = 42;
-    Console::println(`the answer is ${n}`);
+    println(`the answer is ${n}`);
 
     return n;
 }

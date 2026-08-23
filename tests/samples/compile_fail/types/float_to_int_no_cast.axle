@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0001
 // Implicit float→int narrowing is rejected. The fix is a named
-// conversion (`Math::truncToInt(...)`); a bare `as i32` is also
+// conversion (`(...).truncToInt()`); a bare `as i32` is also
 // rejected now — see `float_as_int_forbidden.axle`.
 fn main() : void {
     let n : i32 = 3.14;

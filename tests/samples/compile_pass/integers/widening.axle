@@ -4,17 +4,17 @@
 
 fn main() : void {
     let a : i64 = 42;
-    Console::println("a expected 42:");
-    Console::println(a);
+    println("a expected 42:");
+    println(a);
 
     let b : i64 = 1000000000000; // too big for i32, must stay i64
-    Console::println("b expected 1000000000000:");
-    Console::println(b);
+    println("b expected 1000000000000:");
+    println(b);
 
     let c : i32 = 7;
     let d : i64 = c + 1; // i32 + i32 widens on assign
-    Console::println("d expected 8:");
-    Console::println(d);
+    println("d expected 8:");
+    println(d);
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

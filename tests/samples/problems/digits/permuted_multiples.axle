@@ -27,7 +27,7 @@ fn main() : void {
             && digit_signature(4 * x) == s
             && digit_signature(5 * x) == s
             && digit_signature(6 * x) == s) {
-            Console::println(x);
+            println(x);
             return;
         }
         x = x + 1;

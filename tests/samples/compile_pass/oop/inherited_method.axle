@@ -25,12 +25,12 @@ class Bot : Greeter {
 
 fn main() : void {
     let b : Bot = new Bot(123);
-    Console::println("b.value expected 123:");
-    Console::println(b.value);
+    println("b.value expected 123:");
+    println(b.value);
 
-    Console::println("b.handle() inherited from Greeter, expected 7:");
+    println("b.handle() inherited from Greeter, expected 7:");
     let h : i32 = b.handle();
-    Console::println(h);
+    println(h);
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

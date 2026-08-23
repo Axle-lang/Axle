@@ -2,7 +2,7 @@
 fn main() : void {
     let name : string = "World";
     let count : i32 = 42;
-    Console::println("Hello, World!");
+    println("Hello, World!");
     // Note: Full string interpolation requires runtime string functions
     // which are beyond MVP scope, but codegen infrastructure is ready
 }

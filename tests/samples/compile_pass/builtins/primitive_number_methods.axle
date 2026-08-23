@@ -1,14 +1,13 @@
 // EXPECTED_EXIT: 0
 // A number answers about itself.
 //
-// `Math::sqrt(Math::absF64(x))` reads outside-in and never chains; the
-// operation is *about* the value, so it belongs on the value. And the four
-// spellings the `Math` façade needed for one idea — `absI32`, `absI64`,
-// `absF32`, `absF64` — collapse into `abs`, resolved by the receiver's own
-// type rather than by a suffix the author has to keep in step with it.
+// A static utility class reads outside-in and never chains. The operation is
+// *about* the value, so it belongs on the value — and the four spellings one
+// idea needed, one per width, collapse into `abs`, resolved by the receiver's
+// own type rather than by a suffix the author keeps in step with it by hand.
 //
-// Each of these lowers to the same stdlib free function `Math::` delegates
-// to, with the receiver passed as argument 0 — one body, two spellings.
+// Each of these lowers to a stdlib free function with the receiver passed as
+// argument 0: the method is the surface, the free function is the body.
 //
 // exit codes name the operation that disagreed.
 

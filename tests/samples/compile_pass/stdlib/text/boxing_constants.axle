@@ -1,24 +1,26 @@
 // EXPECTED_EXIT: 0
 // std/boxing — I64/F64 constants + toString conversions not in boxing.axle.
+use std::numeric::math;
+use std::text::boxing;
 
 fn main() : i32 ! ParseException {
-    if (!I32::toString(42).equals("42")) { return 1; }
+    if (!(42).toString().equals("42")) { return 1; }
 
-    if (I64::parseBase("ff", 16) != 255) { return 2; }
-    if (!I64::bin(10).equals("1010")) { return 3; }
-    if (!I64::toString(255).equals("255")) {
+    if (boxing::parseI64Base("ff", 16) != 255) { return 2; }
+    if (!(10).toBin().equals("1010")) { return 3; }
+    if (!(255).toString().equals("255")) {
         return 4;
     }
-    if (I64::max() <= I64::min()) { return 5; }
+    if (math::i64Max() <= math::i64Min()) { return 5; }
 
-    if (!F64::toString(2.0).equals("2")) { return 6; }
-    if (F64::max() <= F64::min()) { return 7; }
-    if (!F64::isInfinite(F64::positiveInfinity())) {
+    if (!(2.0).toString().equals("2")) { return 6; }
+    if (math::f64Max() <= math::f64Min()) { return 7; }
+    if (!(math::f64PositiveInfinity()).isInfinite()) {
         return 8;
     }
-    if (!F64::isInfinite(F64::negativeInfinity())) {
+    if (!(math::f64NegativeInfinity()).isInfinite()) {
         return 9;
     }
-    if (!F64::isNaN(F64::notANumber())) { return 10; }
+    if (!(math::f64NotANumber()).isNaN()) { return 10; }
     return 0;
 }

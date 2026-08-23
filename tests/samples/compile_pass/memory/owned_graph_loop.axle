@@ -7,7 +7,7 @@
 // another's, or a missing init — would corrupt the sum. `argc()` keeps `n`
 // opaque to folding.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

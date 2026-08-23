@@ -48,7 +48,7 @@ fn main() : void {
     let h : i32 = screenH;
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        Console::println("SDL_Init failed");
+        println("SDL_Init failed");
         return;
     }
     let win : ptr = SDL_CreateWindow(
@@ -60,13 +60,13 @@ fn main() : void {
         SDL_WINDOW_SHOWN
     );
     if (isNull(win)) {
-        Console::println("SDL_CreateWindow failed");
+        println("SDL_CreateWindow failed");
         SDL_Quit();
         return;
     }
     let ren : ptr = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCEL_VSYNC);
     if (isNull(ren)) {
-        Console::println("SDL_CreateRenderer failed");
+        println("SDL_CreateRenderer failed");
         SDL_DestroyWindow(win);
         SDL_Quit();
         return;
@@ -79,14 +79,14 @@ fn main() : void {
         h
     );
     if (isNull(tex)) {
-        Console::println("SDL_CreateTexture failed");
+        println("SDL_CreateTexture failed");
         SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
         SDL_Quit();
         return;
     }
 
-    Console::println("Axle 3D window up — rendering a spinning torus.");
+    println("Axle 3D window up — rendering a spinning torus.");
 
     let pixels : i64 = allocBytes((w as i64) * (h as i64) * 4);
     let zbuf : i64 = allocBytes((w as i64) * (h as i64) * 8);

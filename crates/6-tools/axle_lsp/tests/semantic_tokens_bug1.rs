@@ -60,7 +60,7 @@ fn test_semantic_tokens_colour_cross_module_and_static_calls() {
     let src = scratch_src("colour");
     fs::write(src.join("config.axle"), "const tubeR : f64 = 1.0;\n").unwrap();
     let main = src.join("main.axle");
-    let main_text = "use std::math;\nuse crate::config::tubeR;\nfn main() : void {\n    let sA : f64 = Math::sin(tubeR);\n}\n";
+    let main_text = "use std::numeric::random;\nuse crate::config::tubeR;\nfn main() : void {\n    let sA : f64 = Random::nextF64() + tubeR;\n}\n";
     fs::write(&main, main_text).unwrap();
 
     let model = discover(&main);
@@ -81,25 +81,25 @@ fn test_semantic_tokens_colour_cross_module_and_static_calls() {
     let toks = decode(&semantic_tokens::tokens(&doc));
 
     // The bug emitted a VARIABLE token covering the whole `let` line
-    // (`let sA : f64 = Math::sin(tubeR);`). No token may span more than a
-    // single identifier; the longest legit identifier here is `tubeR` (5).
+    // (`let sA : f64 = Random::nextF64() + tubeR;`). No token may span more
+    // than a single identifier; the longest here is `nextF64` (7).
     for (_, _, len, _, _) in &toks {
         assert!(
-            *len <= 5,
+            *len <= 7,
             "a semantic token spans more than one identifier (len {len}) — the overlap bug: {toks:?}"
         );
     }
 
-    // `Math` colours as a CLASS, `sin` as a METHOD — the static stdlib call.
+    // `Random` colours as a CLASS, `nextF64` as a METHOD — the static call.
     assert!(
         toks.iter()
-            .any(|(_, _, l, ty, _)| *ty == TOK_CLASS && *l == 4),
-        "Math should be a CLASS token: {toks:?}"
+            .any(|(_, _, l, ty, _)| *ty == TOK_CLASS && *l == 6),
+        "Random should be a CLASS token: {toks:?}"
     );
     assert!(
         toks.iter()
-            .any(|(_, _, l, ty, _)| *ty == TOK_METHOD && *l == 3),
-        "sin should be a METHOD token: {toks:?}"
+            .any(|(_, _, l, ty, _)| *ty == TOK_METHOD && *l == 7),
+        "nextF64 should be a METHOD token: {toks:?}"
     );
     // The cross-module const use `tubeR` colours as a (read-only) VARIABLE,
     // not white. Modifier bit 2 (1<<2) is READONLY.

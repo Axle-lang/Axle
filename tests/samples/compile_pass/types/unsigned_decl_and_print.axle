@@ -41,9 +41,9 @@ fn main() : i32 {
     // so the comparison is against the value only the unsigned reading gives.
     if (d as f64 < 1.0e19) { return 8; }
 
-    Console::println(a);
-    Console::println(b);
-    Console::println(c);
-    Console::println(d);
+    println(a);
+    println(b);
+    println(c);
+    println(d);
     return 42;
 }

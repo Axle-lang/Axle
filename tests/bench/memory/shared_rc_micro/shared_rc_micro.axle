@@ -22,7 +22,7 @@
 // hand-rolls a non-atomic intrusive count and Rust uses `Rc<T>`, its own
 // non-atomic shared pointer, so all three measure the identical thing:
 // non-atomic retain/release churn under a genuine per-step allocation.
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Node {
     value : i64;
@@ -52,6 +52,6 @@ fn run(n : i64) : i64 {
 
 fn main() : i32 {
     let n : i64 = 5000000 + (argc() as i64);
-    Console::println(run(n));
+    println(run(n));
     return 0;
 }

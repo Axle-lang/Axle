@@ -20,7 +20,7 @@
 // per iteration. `run` marks the arena once on entry and rewinds once on
 // return, so the hot loop is 5M bumps.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Node {
     value : i64;
@@ -49,6 +49,6 @@ fn run(n : i64) : i64 {
 
 fn main() : i32 {
     let n : i64 = 5000000 + (argc() as i64);
-    Console::println(run(n));
+    println(run(n));
     return 0;
 }

@@ -33,7 +33,7 @@ fn main() : i32 {
     let arr : string[] = malloc<string>(4);
     let i : i64 = 0;
     while (i < 4) {
-        arr[i] = I64::toString(i + 100);
+        arr[i] = (i + 100).toString();
         i = i + 1;
     }
 

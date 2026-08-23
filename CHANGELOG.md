@@ -12,7 +12,90 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+- **The static utility classes are gone.** `Math`, `System`, `I32`, `I64`,
+  `F64` and `Bool` held no state — each was a namespace wearing a class, the
+  shape a language without free functions is forced into. Every member is now
+  either a method on the value it was about, or a free function of its module:
+
+  ```axle
+  Math::sqrt(Math::absF64(x))   →  x.abs().sqrt()
+  Math::maxI32(a, b)            →  a.max(b)
+  Math::pi()                    →  math::pi()          // no receiver to invent
+  I32::parse(s)                 →  s.toI32()
+  I64::toString(v)              →  v.toString()
+  I32::max()                    →  math::i32Max()      // the type's bound, not the binary op
+  System::now()                 →  now()               // already bare in the prelude
+  System::osName()              →  sys::osName()
+  Process::exit(0)              →  exit(0)
+  ```
+
+  `Random`, `Async`, `Float` and `Char` stay: the first two hold a stream, and
+  the last two serve `f32` and `char`, which the method dispatcher does not
+  admit yet.
+
+  `std::system` is now `std::sys` — `std::system::log` alone keeps its path.
+
+### Added
+- **`print`, `println`, `eprint`, `eprintln` are bare.** The most frequent
+  call in any program cost sixteen characters before it said anything.
+  `eprint` / `eprintln` are new and write to stderr. `Console::` still works.
+- **25 more methods on numbers.** The trigonometric and logarithmic family
+  (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`,
+  `exp`, `ln`, `log2`, `log10`, `cbrt`), the integer conversions
+  (`truncToInt`, `floorToInt`, `ceilToInt`), `sign`, `absChecked`, and radix
+  rendering (`toHex`, `toBin`, `toOct`).
+
+- **`pub use` re-exports.** A crate can hand a dependency's item on to its own
+  dependents under its own name:
+
+  ```axle
+  pub use corex::quadruple;          // facade offers it as its own
+  ```
+
+  A bare `use` still brings a name in without offering it — which is the
+  distinction `pub` draws everywhere else, and now here too.
+
+### Changed
+- **Releasing a dynamic array no longer carries an overflow guard.** The
+  teardown recomputes `capacity × sizeof(T) + header` — the exact size the
+  huge tier's `munmap` needs — and did so with a checked multiply, a checked
+  add and a panic block, on every release site. The capacity it reads was
+  written by an allocation that computed the same total and refused to wrap,
+  so the recomputation cannot overflow. A function with two returns emitted
+  three of these.
+
 ### Fixed
+- **A thrown exception named only inside a body compiles.** A class caught
+  where it is thrown, with no `!` clause anywhere, failed to resolve unless
+  some other part of the standard library happened to mention it first.
+
+- **Numbers and strings answer about themselves.** `Math::sqrt(Math::absF64(x))`
+  is `x.abs().sqrt()`, and the four spellings one idea needed — `absI32`,
+  `absI64`, `absF32`, `absF64` — are one `abs`, resolved by the receiver's own
+  type instead of by a suffix the author had to keep in step with it.
+
+  On `f64`: `sqrt` `pow` `floor` `ceil` `trunc` `round` `abs` `min` `max`
+  `isNaN` `isFinite`. On `i32` and `i64`: `abs` `min` `max`. On `string`:
+  `toI32` `toI64` `toF64` `toBool`, which throw `ParseException` exactly as
+  the `parseX` functions they call do.
+
+  The `Math::` statics still work and now delegate to the same
+  implementations, so there is one body per operation rather than two.
+
+- **A `use` path is checked against the module it names.** Only the last
+  segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
+  the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
+  `use std::totally::bogus::thing;` compiled — the program then failed at code
+  generation with an internal error, in a build that `axle check` had already
+  called clean. The symbol must now exist in the module named, or in one below
+  it, and the message names where it really lives (E0756).
+
+  A short path is a feature and not an accident: naming a group finds a symbol
+  its child module declares, so `use std::ffi::libc::malloc;` reaches
+  `std/ffi/libc/mem`. What no longer resolves is a path that names the wrong
+  group, or none at all.
+
 - **`malloc<T>(n)` is a `T[]`, and stays one.** A buffer whose size is decided
   at run time could not leave the line that allocated it: the local took the
   initialiser's representation instead of the `T[]` its own declaration
@@ -44,55 +127,6 @@ under **Breaking**.
   `mmap`'d region to `libc::free`.** An array past 2 MiB comes from the huge
   allocator and must be released through the matching one; the compiler's own
   scope-exit teardown already did, and an explicit `free(arr)` did not.
-
-### Changed
-- **Releasing a dynamic array no longer carries an overflow guard.** The
-  teardown recomputes `capacity × sizeof(T) + header` — the exact size the
-  huge tier's `munmap` needs — and did so with a checked multiply, a checked
-  add and a panic block, on every release site. The capacity it reads was
-  written by an allocation that computed the same total and refused to wrap,
-  so the recomputation cannot overflow. A function with two returns emitted
-  three of these.
-
-## [Unreleased]
-
-### Added
-- **`pub use` re-exports.** A crate can hand a dependency's item on to its own
-  dependents under its own name:
-
-  ```axle
-  pub use corex::quadruple;          // facade offers it as its own
-  ```
-
-  A bare `use` still brings a name in without offering it — which is the
-  distinction `pub` draws everywhere else, and now here too.
-
-### Fixed
-- **Numbers and strings answer about themselves.** `Math::sqrt(Math::absF64(x))`
-  is `x.abs().sqrt()`, and the four spellings one idea needed — `absI32`,
-  `absI64`, `absF32`, `absF64` — are one `abs`, resolved by the receiver's own
-  type instead of by a suffix the author had to keep in step with it.
-
-  On `f64`: `sqrt` `pow` `floor` `ceil` `trunc` `round` `abs` `min` `max`
-  `isNaN` `isFinite`. On `i32` and `i64`: `abs` `min` `max`. On `string`:
-  `toI32` `toI64` `toF64` `toBool`, which throw `ParseException` exactly as
-  the `parseX` functions they call do.
-
-  The `Math::` statics still work and now delegate to the same
-  implementations, so there is one body per operation rather than two.
-
-- **A `use` path is checked against the module it names.** Only the last
-  segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
-  the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
-  `use std::totally::bogus::thing;` compiled — the program then failed at code
-  generation with an internal error, in a build that `axle check` had already
-  called clean. The symbol must now exist in the module named, or in one below
-  it, and the message names where it really lives (E0756).
-
-  A short path is a feature and not an accident: naming a group finds a symbol
-  its child module declares, so `use std::ffi::libc::malloc;` reaches
-  `std/ffi/libc/mem`. What no longer resolves is a path that names the wrong
-  group, or none at all.
 
 ## [0.9.0] - 2026-08-23
 

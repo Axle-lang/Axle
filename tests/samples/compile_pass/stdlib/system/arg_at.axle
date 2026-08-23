@@ -5,7 +5,7 @@
 // -> bool — wrote the string to a pointer codegen never passed and
 // returned the raised-flag where codegen read the string pointer, so
 // every in-range index produced "(null)".
-use std::system::process::argAt;
+use std::sys::process::argAt;
 
 fn main() : i32 ! IndexOutOfBoundsException {
     // argv[0] (the binary path) is always present in the harness, so

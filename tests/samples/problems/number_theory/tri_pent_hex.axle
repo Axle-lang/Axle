@@ -34,7 +34,7 @@ fn main() : void {
     while (true) {
         let h : i64 = n * (2 * n - 1);
         if (is_pentagonal(h)) {
-            Console::println(h);
+            println(h);
             return;
         }
         n = n + 1;

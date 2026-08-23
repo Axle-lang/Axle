@@ -32,7 +32,7 @@ fn main() : i32 {
         s.add(seed % keyspace);
         i = i + 1;
     }
-    Console::println(s.size());
+    println(s.size());
 
     let checksum : i64 = 0;
     let j : i64 = 0;
@@ -45,7 +45,7 @@ fn main() : i32 {
         }
         j = j + 1;
     }
-    Console::println(checksum);
+    println(checksum);
 
     let seed_rm : i64 = 99999;
     let r : i64 = 0;
@@ -62,6 +62,6 @@ fn main() : i32 {
         s.add(seed_add % keyspace);
         p = p + 1;
     }
-    Console::println(s.size());
+    println(s.size());
     return 0;
 }

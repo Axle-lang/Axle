@@ -36,6 +36,6 @@ fn main() : i32 {
         n = n + 1;
     }
 
-    Console::println(sum);
+    println(sum);
     return 0;
 }

@@ -14,7 +14,7 @@ async fn safe() : i32 {
     } catch e : TimeoutException {
         return 2;
     } finally {
-        Console::println("cleanup");
+        println("cleanup");
     }
 }
 

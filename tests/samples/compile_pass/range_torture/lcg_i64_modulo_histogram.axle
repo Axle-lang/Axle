@@ -33,6 +33,6 @@ fn main() : i32 {
     if (total != 300000) {
         return 1;
     }
-    Console::println(total);
+    println(total);
     return 0;
 }

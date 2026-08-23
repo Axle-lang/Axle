@@ -1,12 +1,18 @@
 // EXPECT_ERROR: E0002
-// `floorToInt` is a static method of `Math`, not a free function, so it
-// cannot be brought into scope as a bare callable by `use`. The bare call
-// used to degrade to a `void` import (and a misleading cast error
-// downstream); sema now rejects it at the call site and points at the
-// `Math::floorToInt(...)` qualified form.
-use std::numeric::math::floorToInt;
+// A class member cannot be imported and called as a bare function.
+//
+// `add` is a method of `ArrayList`, so a `use` naming it binds something that
+// is not a callable free function. The bare call used to degrade to a `void`
+// import and a misleading error downstream; sema rejects it at the call site
+// now and names the owning class so the fix reads `list.add(x)`.
+//
+// The import itself is deliberately let through by the path check (E0756):
+// the module is right and the name is right, so a path error would send the
+// author looking for a module that is already correct. The call site is where
+// the real mistake is, and it words it better than a path error could.
+use std::collections::add;
 
 fn main() : i32 {
-    let r : i32 = floorToInt(3.5) as i32;
-    return r;
+    add(1);
+    return 0;
 }

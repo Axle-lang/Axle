@@ -41,5 +41,5 @@ fn main() : void {
         acc = acc ^ rotateLeft64(x, 17);
         acc = acc ^ bitReverse64(x);
     }
-    Console::println(acc);
+    println(acc);
 }

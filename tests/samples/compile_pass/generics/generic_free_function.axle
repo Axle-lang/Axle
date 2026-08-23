@@ -14,6 +14,6 @@ fn pick<T>(a : T, b : T) : T {
 
 fn main() : i32 {
     let s : string = id("hi");
-    Console::println(s);
+    println(s);
     return pick(id(42), 0); // id<i32>(42) -> 42 ; pick<i32>(42, 0) -> 42
 }

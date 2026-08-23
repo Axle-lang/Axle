@@ -23,7 +23,7 @@
 // of the host's cache rather than of this program.
 // EXPECTED_EXIT: 42
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 fn gather(n : i64, k : i64) : i64 {
     let table : i64[] = malloc<i64>(n);

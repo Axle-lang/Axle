@@ -59,10 +59,10 @@ class Frame {
     fn renderTorus(mut self, a : f64, b : f64) : void {
         let w : i32 = screenW;
         let h : i32 = screenH;
-        let sA : f64 = Math::sin(a);
-        let cA : f64 = Math::cos(a);
-        let sB : f64 = Math::sin(b);
-        let cB : f64 = Math::cos(b);
+        let sA : f64 = a.sin();
+        let cA : f64 = a.cos();
+        let sB : f64 = b.sin();
+        let cB : f64 = b.cos();
         let r1 : f64 = tubeR;
         let r2 : f64 = ringR;
         let k2 : f64 = viewDist;
@@ -71,15 +71,15 @@ class Frame {
 
         let theta : f64 = 0.0;
         while (theta < twoPi) {
-            let ct : f64 = Math::cos(theta);
-            let st : f64 = Math::sin(theta);
+            let ct : f64 = theta.cos();
+            let st : f64 = theta.sin();
             let circleX : f64 = r2 + r1 * ct;
             let circleY : f64 = r1 * st;
 
             let phi : f64 = 0.0;
             while (phi < twoPi) {
-                let cp : f64 = Math::cos(phi);
-                let sp : f64 = Math::sin(phi);
+                let cp : f64 = phi.cos();
+                let sp : f64 = phi.sin();
 
                 // Rotated 3D position of the surface point.
                 let x : f64 = circleX * (cB * cp + sA * sB * sp) - circleY * cA * sB;
@@ -87,8 +87,8 @@ class Frame {
                 let z : f64 = k2 + cA * circleX * sp + circleY * sA;
                 let ooz : f64 = 1.0 / z;
 
-                let xp : i32 = Math::floorToInt(centerX + kx * ooz * x) as i32;
-                let yp : i32 = Math::floorToInt(centerY - ky * ooz * y) as i32;
+                let xp : i32 = (centerX + kx * ooz * x).floorToInt() as i32;
+                let yp : i32 = (centerY - ky * ooz * y).floorToInt() as i32;
 
                 // Lambert brightness: surface normal · light.
                 let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
@@ -97,7 +97,7 @@ class Frame {
                     let idx : i32 = yp * w + xp;
                     if (ooz > self.zbuf[idx]) {
                         self.zbuf[idx] = ooz;
-                        let li : i32 = Math::floorToInt(lum * 8.0) as i32;
+                        let li : i32 = (lum * 8.0).floorToInt() as i32;
                         if (li < 0) { li = 0; }
                         if (li > 11) { li = 11; }
                         self.lum[idx] = li;
@@ -130,7 +130,7 @@ class Frame {
             y = y + 1;
         }
         cursorHome();
-        Console::print(sb.toString());
+        print(sb.toString());
         Console::flush();
     }
 }

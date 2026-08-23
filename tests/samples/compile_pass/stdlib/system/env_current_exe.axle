@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/env::currentExe — path to the running binary.
-use std::system::env::currentExe;
+use std::sys::env::currentExe;
 
 fn main() : i32 ! IOException {
     let exe : string = currentExe();

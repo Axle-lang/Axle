@@ -38,5 +38,5 @@ fn main() : void {
         }
         b = b + 1;
     }
-    Console::println(count);
+    println(count);
 }

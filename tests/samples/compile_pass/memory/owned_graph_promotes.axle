@@ -11,7 +11,7 @@
 // keeps `n` opaque to constant folding so the allocations survive to the
 // binary.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

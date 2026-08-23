@@ -12,7 +12,7 @@
 // a single field promote while another stayed heap would either double-free
 // or `libc::free` a stack pointer (exit None / SIGSEGV).
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

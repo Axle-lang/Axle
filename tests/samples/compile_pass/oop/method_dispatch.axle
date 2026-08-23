@@ -23,23 +23,23 @@ class Accumulator {
 fn main() : void {
     let acc : Accumulator = new Accumulator(3);
 
-    Console::println("after constructor(3), total expected 3:");
-    Console::println(acc.total);
+    println("after constructor(3), total expected 3:");
+    println(acc.total);
 
     // Return type of add() is i32; assigning into an i32 local must type-check.
     let step1 : i32 = acc.add(5);
-    Console::println("after add(5), step1 expected 8:");
-    Console::println(step1);
+    println("after add(5), step1 expected 8:");
+    println(step1);
 
     // Use the return value directly in arithmetic (proves it's really i32).
     let plus_ten : i32 = acc.times(2) + 10;
-    Console::println("times(2) + 10, expected 26:");
-    Console::println(plus_ten);
+    println("times(2) + 10, expected 26:");
+    println(plus_ten);
 
     // Void method round-trip.
     acc.reset();
-    Console::println("after reset(), total expected 0:");
-    Console::println(acc.total);
+    println("after reset(), total expected 0:");
+    println(acc.total);
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

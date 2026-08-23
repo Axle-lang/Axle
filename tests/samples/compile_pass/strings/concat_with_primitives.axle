@@ -2,7 +2,7 @@
 fn main() : void {
     let n : i32 = 42;
     let s : string = "answer: " + n;
-    Console::println("expected 'answer: 42':");
-    Console::println(s);
-    Console::println("Ended successfully");
+    println("expected 'answer: 42':");
+    println(s);
+    println("Ended successfully");
 }

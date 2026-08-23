@@ -9,9 +9,9 @@ fn risky() : void ! IOException {
 
 fn main() : i32 {
     try {
-        Console::println("body");
+        println("body");
     } catch e : Exception {
-        Console::println("caught");
+        println("caught");
     } finally {
         risky();
     }

@@ -5,5 +5,5 @@ class Cat : NonExistent {
 }
 
 fn main() : void {
-    Console::println("never");
+    println("never");
 }

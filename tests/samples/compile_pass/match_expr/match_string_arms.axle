@@ -31,7 +31,7 @@ fn main() : i32 {
 
     // The match value is a first-class string: bindable and printable.
     let label : string = classify(7);
-    Console::println(label);
+    println(label);
     if (label != "small") { exit(108); }
 
     return 0;

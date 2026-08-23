@@ -50,7 +50,7 @@ fn main() : i32 {
         n = n + 1;
     }
 
-    Console::println(count);
-    Console::println(total);
+    println(count);
+    println(total);
     return 0;
 }

@@ -14,7 +14,7 @@ fn main() : i32 {
     // Float→int needs a named conversion (`as` is rejected) — `round`
     // returns the nearest i64.
     let h : f64 = sqrt(pow(3.0, 2.0) + pow(4.0, 2.0));
-    if (Math::round(h) != 5) { return 1; }
+    if (h.round() != 5) { return 1; }
 
     // 2. libc heap round-trip through ptr
     unsafe {

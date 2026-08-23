@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 0
 // A user function whose return path is a native STATIC-METHOD owned string
-// (`I64::toString`, a `Method` target) must be classified
+// (`n.toString()`, a `Method` target) must be classified
 // `returns_owned_string`, so a caller's `let s = conv(i)` binding is freed.
 // Regression: the owning-producer predicate resolved only `Function`
 // targets, so `conv` was missed and every caller's binding leaked (the
 // divergence with `ffi_string_ownership`, now shared through
 // `hir_shared::string_facts::call_returns_owned_string`).
 fn conv(n : i64) : string {
-    return I64::toString(n);
+    return n.toString();
 }
 
 fn main() : i32 {

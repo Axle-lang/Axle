@@ -50,6 +50,6 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    Console::println(sum);
+    println(sum);
     return 0;
 }

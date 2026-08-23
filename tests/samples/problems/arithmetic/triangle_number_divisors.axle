@@ -29,7 +29,7 @@ fn main() : void {
             b = b / 2;
         }
         if (count_divisors(a) * count_divisors(b) > 500) {
-            Console::println((n * (n + 1)) / 2);
+            println((n * (n + 1)) / 2);
             return;
         }
         n = n + 1;

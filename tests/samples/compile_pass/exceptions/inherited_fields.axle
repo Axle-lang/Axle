@@ -26,5 +26,5 @@ class SpecialMessage : Message {
 fn main() : void {
     let s = new SpecialMessage(42, "axle");
     if (s.code != 42) { exit(1); }
-    Console::println(s.text);
+    println(s.text);
 }

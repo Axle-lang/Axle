@@ -31,9 +31,9 @@ fn main() : i32 {
         sum = sum + (l.get(i as i32) ?? 0);
         i = i + 1;
     }
-    Console::println(sum);
-    Console::println(l.get(0) ?? 0);
-    Console::println(l.get((n / 2) as i32) ?? 0);
-    Console::println(l.get((n - 1) as i32) ?? 0);
+    println(sum);
+    println(l.get(0) ?? 0);
+    println(l.get((n / 2) as i32) ?? 0);
+    println(l.get((n - 1) as i32) ?? 0);
     return 0;
 }
