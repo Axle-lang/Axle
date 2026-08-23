@@ -145,6 +145,12 @@ mod nonneg_param_interproc;
 #[path = "integration/hir_well_formed.rs"]
 mod hir_well_formed;
 
+/// The primitive-method table checked against the stdlib it names: the
+/// symbol exists, its return type is the one the table stamps on the call,
+/// and its arity leaves room for the receiver.
+#[path = "integration/primitive_method_table.rs"]
+mod primitive_method_table;
+
 #[path = "integration/stdlib_meta_roundtrip.rs"]
 mod stdlib_meta_roundtrip;
 

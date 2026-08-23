@@ -21,6 +21,129 @@
 // (there) rather than re-declared inline here.
 use std::ffi::libm;
 
+// ─── Primitive-method implementations ────────────────────────
+//
+// The numeric method surface (`x.sqrt()`, `n.abs()`, `a.min(b)`) resolves
+// through `axle_hir::primitive_methods`, whose entries name a **top-level
+// free function** — a class member is reached by the class path and cannot
+// be one of them. So the implementations live here and the `Math::` statics
+// below delegate to them, rather than the reverse: one body per operation,
+// two spellings over it.
+//
+// The `__` prefix is what keeps these out of the user namespace. A program
+// writing `sqrt(x)` still gets `E0002 Undefined function`, because that name
+// genuinely does not exist there — the method form is the only door.
+
+/** `x.sqrt()` — `NaN` for a negative `x`, `+inf` for `+inf`. */
+fn __f64Sqrt(x : f64) : f64 {
+    return libm::sqrt(x);
+}
+
+/** `x.pow(e)` — `pow(x, 0.0)` is `1.0` for every `x`, `NaN` included. */
+fn __f64Pow(base : f64, exponent : f64) : f64 {
+    return libm::pow(base, exponent);
+}
+
+/** `x.floor()` — the largest integral value not above `x`. */
+fn __f64Floor(x : f64) : f64 {
+    return libm::floor(x);
+}
+
+/** `x.ceil()` — the smallest integral value not below `x`. */
+fn __f64Ceil(x : f64) : f64 {
+    return libm::ceil(x);
+}
+
+/** `x.trunc()` — the integral part of `x`, toward zero. */
+fn __f64Trunc(x : f64) : f64 {
+    return libm::trunc(x);
+}
+
+/**
+ * `x.round()` — half away from zero, narrowed to `i64`.
+ *
+ * The boundary `as i64` lowers through the saturating `fptosi.sat`
+ * intrinsic, so an out-of-range magnitude clamps and `NaN` maps to `0`
+ * instead of being undefined.
+ */
+fn __f64Round(x : f64) : i64 {
+    return libm::round(x) as i64;
+}
+
+/** `x.abs()` — magnitude, `NaN` passed through unchanged. */
+fn __f64Abs(x : f64) : f64 {
+    if (x < 0.0) { return -x; }
+    return x;
+}
+
+/**
+ * `a.min(b)` — the smaller, and `b` when either is `NaN`.
+ *
+ * The NaN answer is the comparison's, not a choice made here: `a < b` is
+ * false whenever a NaN is involved, so the fallthrough returns `b`. Stated
+ * because the two orders are not interchangeable for a caller who cares.
+ */
+fn __f64Min(a : f64, b : f64) : f64 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)` — the larger, and `b` when either is `NaN`. */
+fn __f64Max(a : f64, b : f64) : f64 {
+    if (a > b) { return a; }
+    return b;
+}
+
+/** `x.isNaN()` — the one value that compares unequal to itself. */
+fn __f64IsNaN(x : f64) : bool {
+    return x != x;
+}
+
+/** `x.isFinite()` — neither a NaN nor an infinity. */
+fn __f64IsFinite(x : f64) : bool {
+    if (x != x) { return false; }
+    return (x - x) == 0.0;
+}
+
+/**
+ * `n.abs()` — wraps on `i32::MIN`, whose negation does not fit in `i32`.
+ * The checked form that reports the case instead is `Math::absCheckedI32`.
+ */
+fn __i32Abs(x : i32) : i32 {
+    if (x < 0) { return -x; }
+    return x;
+}
+
+/** `a.min(b)`. */
+fn __i32Min(a : i32, b : i32) : i32 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __i32Max(a : i32, b : i32) : i32 {
+    if (a > b) { return a; }
+    return b;
+}
+
+/** `n.abs()` — wraps on `i64::MIN`, like its `i32` twin. */
+fn __i64Abs(x : i64) : i64 {
+    if (x < 0) { return -x; }
+    return x;
+}
+
+/** `a.min(b)`. */
+fn __i64Min(a : i64, b : i64) : i64 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __i64Max(a : i64, b : i64) : i64 {
+    if (a > b) { return a; }
+    return b;
+}
+
 // ─── Math — static utility class ─────────────────────────────
 
 /**
@@ -54,8 +177,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absI32(x : i32) : i32 {
-        if (x < 0) { return -x; }
-        return x;
+        return __i32Abs(x);
     }
     /**
      * Absolute value of an `i64`. Wraps to a negative result on `i64::MIN`,
@@ -63,8 +185,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absI64(x : i64) : i64 {
-        if (x < 0) { return -x; }
-        return x;
+        return __i64Abs(x);
     }
     /**
      * Absolute value of an `f32`. `absF32(-0.0)` is `0.0`; `NaN` is
@@ -81,8 +202,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absF64(x : f64) : f64 {
-        if (x < 0.0) { return -x; }
-        return x;
+        return __f64Abs(x);
     }
 
     /**
@@ -120,8 +240,7 @@ class Math {
      * @param b  second operand
      */
     static fn minI32(a : i32, b : i32) : i32 {
-        if (a < b) { return a; }
-        return b;
+        return __i32Min(a, b);
     }
     /**
      * The larger of two `i32` values.
@@ -129,8 +248,7 @@ class Math {
      * @param b  second operand
      */
     static fn maxI32(a : i32, b : i32) : i32 {
-        if (a > b) { return a; }
-        return b;
+        return __i32Max(a, b);
     }
     /**
      * The smaller of two `i64` values.
@@ -138,8 +256,7 @@ class Math {
      * @param b  second operand
      */
     static fn minI64(a : i64, b : i64) : i64 {
-        if (a < b) { return a; }
-        return b;
+        return __i64Min(a, b);
     }
     /**
      * The larger of two `i64` values.
@@ -147,8 +264,7 @@ class Math {
      * @param b  second operand
      */
     static fn maxI64(a : i64, b : i64) : i64 {
-        if (a > b) { return a; }
-        return b;
+        return __i64Max(a, b);
     }
     /**
      * The smaller of two `f64` values. Comparison-based: if either operand
@@ -179,7 +295,7 @@ class Math {
      * @param exp   the exponent to raise `base` to
      */
     static fn pow(base : f64, exp : f64) : f64 {
-        return libm::pow(base, exp);
+        return __f64Pow(base, exp);
     }
     /**
      * Square root of `x`. `sqrt` of a negative number is `NaN`;
@@ -187,7 +303,7 @@ class Math {
      * @param x  value to take the square root of; `NaN` if negative
      */
     static fn sqrt(x : f64) : f64 {
-        return libm::sqrt(x);
+        return __f64Sqrt(x);
     }
     /**
      * Real cube root of `x`. Defined for all reals, including negatives.
@@ -328,21 +444,21 @@ class Math {
      * @param x  value to round down
      */
     static fn floor(x : f64) : f64 {
-        return libm::floor(x);
+        return __f64Floor(x);
     }
     /**
      * Smallest integral `f64` not less than `x` (rounds toward `+∞`).
      * @param x  value to round up
      */
     static fn ceil(x : f64) : f64 {
-        return libm::ceil(x);
+        return __f64Ceil(x);
     }
     /**
      * Integral part of `x` with the fractional part removed (rounds toward zero).
      * @param x  value to truncate
      */
     static fn trunc(x : f64) : f64 {
-        return libm::trunc(x);
+        return __f64Trunc(x);
     }
     /**
      * `round` returns `i64` (rounds half away from zero) while libm's
@@ -350,7 +466,7 @@ class Math {
      * @param x  value to round to the nearest integer
      */
     static fn round(x : f64) : i64 {
-        return libm::round(x) as i64;
+        return __f64Round(x);
     }
 
     // ─── Float → int conversions ──────────────────────────────
@@ -405,7 +521,7 @@ class Math {
      * @param x  value to classify
      */
     static fn isNaN(x : f64) : bool {
-        return x != x;
+        return __f64IsNaN(x);
     }
     /**
      * `isInfinite` uses the IEEE 754 identity `x - x == 0` iff `x`

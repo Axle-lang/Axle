@@ -42,7 +42,6 @@ pub mod mod_path;
 pub mod printf_spec;
 pub mod runtime_fn;
 pub mod runtime_symbol;
-pub mod stdlib_naming;
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by
 /// `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
@@ -56,6 +55,8 @@ pub mod stdlib_naming;
 /// Only the prefix is exposed as a constant — every other name is
 /// built at the call site via [`mangle`] / [`mangle_method`] so the
 /// rule has exactly one definition in the codebase.
+pub mod stdlib_math;
+pub mod stdlib_naming;
 pub mod stdlib_symbol;
 pub mod stdlib_text;
 pub mod symbol;
@@ -176,3 +177,49 @@ pub const JOIN_STEP_PENDING: i64 = 0;
 pub const JOIN_STEP_DONE: i64 = 1;
 /// See [`JOIN_STEP_PENDING`] — every child settled, at least one exceptionally.
 pub const JOIN_STEP_THREW: i64 = 2;
+
+/// Declare a table of stdlib FFI symbols, and the `ALL` slice over them.
+///
+/// The slice is built by the same expansion that declares the constants, so a
+/// symbol cannot be added without appearing in it. That is the whole point:
+/// the invariant these tables carry — every name is `__`-prefixed, and so is
+/// unreachable from user code — is only worth stating if the check cannot fall
+/// behind the list it checks. A hand-written array is a list of the symbols
+/// somebody remembered, which is indistinguishable from all of them right up
+/// until it is not.
+#[macro_export]
+macro_rules! declare_stdlib_symbols {
+    ($($(#[$meta:meta])* $name:ident = $symbol:literal),* $(,)?) => {
+        $($(#[$meta])* pub const $name: &str = $symbol;)*
+
+        /// Every symbol this module declares, in declaration order.
+        pub const ALL: &[&str] = &[$($name),*];
+
+        #[cfg(test)]
+        mod generated_symbol_tests {
+            /// Every constant carries the `__` internal prefix the stdlib
+            /// reserves for names user code cannot reach, so a program
+            /// spelling one directly surfaces as `E0002 Undefined function`
+            /// rather than binding a symbol nobody meant to publish.
+            #[test]
+            fn test_declared_symbols_all_carry_the_internal_prefix() {
+                for s in super::ALL {
+                    assert!(
+                        s.starts_with($crate::abi::stdlib_naming::INTERNAL_PREFIX),
+                        "symbol must use the internal prefix: {s}"
+                    );
+                }
+            }
+
+            /// Two names for one symbol would make the table's key ambiguous
+            /// and hide a copy-paste at the moment it is introduced.
+            #[test]
+            fn test_declared_symbols_are_distinct() {
+                let mut seen = std::collections::HashSet::new();
+                for s in super::ALL {
+                    assert!(seen.insert(*s), "duplicate symbol: {s}");
+                }
+            }
+        }
+    };
+}

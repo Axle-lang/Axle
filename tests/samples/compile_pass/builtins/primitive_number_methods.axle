@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A number answers about itself.
+//
+// `Math::sqrt(Math::absF64(x))` reads outside-in and never chains; the
+// operation is *about* the value, so it belongs on the value. And the four
+// spellings the `Math` façade needed for one idea — `absI32`, `absI64`,
+// `absF32`, `absF64` — collapse into `abs`, resolved by the receiver's own
+// type rather than by a suffix the author has to keep in step with it.
+//
+// Each of these lowers to the same stdlib free function `Math::` delegates
+// to, with the receiver passed as argument 0 — one body, two spellings.
+//
+// exit codes name the operation that disagreed.
+
+fn main() : i32 {
+    let x : f64 = 2.25;
+    if (x.sqrt() != 1.5) { return 1; }
+    if (x.floor() != 2.0) { return 2; }
+    if (x.ceil() != 3.0) { return 3; }
+    if (x.trunc() != 2.0) { return 4; }
+    if (x.round() != 2) { return 5; }
+    if (x.pow(2.0) != 5.0625) { return 6; }
+
+    let neg : f64 = 0.0 - 3.5;
+    if (neg.abs() != 3.5) { return 7; }
+    if (neg.min(1.0) != neg) { return 8; }
+    if (neg.max(1.0) != 1.0) { return 9; }
+
+    if (x.isNaN()) { return 10; }
+    if (!x.isFinite()) { return 11; }
+
+    let a : i32 = -7;
+    if (a.abs() != 7) { return 12; }
+    if (a.min(3) != -7) { return 13; }
+    if (a.max(3) != 3) { return 14; }
+
+    let n : i64 = -40;
+    if (n.abs() != 40) { return 15; }
+    if (n.min(2) != -40) { return 16; }
+    if (n.max(2) != 2) { return 17; }
+
+    // Chaining is the point: each step reads left to right, in the order it
+    // happens, which the nested-call form never did.
+    if (neg.abs().sqrt().floor() != 1.0) { return 18; }
+    return 0;
+}

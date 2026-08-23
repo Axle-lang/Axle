@@ -108,8 +108,10 @@ pub fn trait_box_shim(box_name: &str, method: &str) -> String {
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).
 pub const LLVM_SEP: &str = ".";
 
-/// Prefix shared by all synthetic/internal Axle names (`__ctor`, `__dtor`, …).
-pub const INTERNAL_PREFIX: &str = "__";
+/// Prefix marking a name the standard library keeps to itself. Re-exported
+/// from [`axle_common::abi::stdlib_naming`], which owns it: the symbol
+/// tables that enforce the prefix sit a layer below this one.
+pub use axle_common::abi::stdlib_naming::INTERNAL_PREFIX;
 
 /// Canonical parameter name for the implicit receiver of a class method.
 ///

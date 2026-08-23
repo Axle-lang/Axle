@@ -57,6 +57,19 @@ under **Breaking**.
 ## [Unreleased]
 
 ### Fixed
+- **Numbers and strings answer about themselves.** `Math::sqrt(Math::absF64(x))`
+  is `x.abs().sqrt()`, and the four spellings one idea needed — `absI32`,
+  `absI64`, `absF32`, `absF64` — are one `abs`, resolved by the receiver's own
+  type instead of by a suffix the author had to keep in step with it.
+
+  On `f64`: `sqrt` `pow` `floor` `ceil` `trunc` `round` `abs` `min` `max`
+  `isNaN` `isFinite`. On `i32` and `i64`: `abs` `min` `max`. On `string`:
+  `toI32` `toI64` `toF64` `toBool`, which throw `ParseException` exactly as
+  the `parseX` functions they call do.
+
+  The `Math::` statics still work and now delegate to the same
+  implementations, so there is one body per operation rather than two.
+
 - **A `use` path is checked against the module it names.** Only the last
   segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
   the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
