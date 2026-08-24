@@ -16,7 +16,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
@@ -28,7 +28,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 | [`errors/`](errors/) | Error code catalogue + style guide |
 | [`runtime/`](runtime/) | libaxle_runtime contract (console, lang, …) |
 | [`stdlib/`](stdlib/) | Per-module stdlib specs (collections, io, net, …) |
-| [`language.md`](language.md) + [`language/`](language/) | User-facing language spec — `language.md` is the index, one page per area under `language/` (declarations, types, classes, traits, enums, expressions, exceptions, concurrency, resources, interop, unimplemented) |
+| [`language.md`](language.md) + [`language/`](language/) | User-facing language spec — `language.md` is the index, one page per area under `language/` (declarations, types, modules & imports, classes, traits, enums, expressions, exceptions, concurrency, resources, interop, unimplemented) |
 
 ## Status convention
 
@@ -38,7 +38,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 20 crates. Two more — `axle_fuzz` and
+The workspace has 21 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets. Each crate carries its
 own README :
@@ -64,6 +64,7 @@ own README :
 | `axle_lsp` | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | `crates/6-tools/axle_bench/README.md` |
 | `axle_doc` | `crates/6-tools/axle_doc/README.md` |
+| `axle_doccheck` | `crates/6-tools/axle_doccheck/README.md` |
 | `axle_mcp` | `crates/6-tools/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |
 | `axle_fuzz_kernel` | `crates/axle_fuzz_kernel/README.md` |

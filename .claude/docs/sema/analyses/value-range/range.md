@@ -244,7 +244,7 @@ A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) / `[lo, hi]`
 (inclusive) each round — **only** when the loop body never writes `v`
 (`collect_binding_writes`), since a body reassignment would break the
 loop-control range assumption (mirrors the demotion in
-[`../lowering-stamps.md`](../lowering-stamps.md#index_signedness)). This is the
+[`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps)). This is the
 common `for i of 0..arr.len { arr[i] }` elision.
 
 ---

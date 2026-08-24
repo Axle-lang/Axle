@@ -1,0 +1,92 @@
+# Doc integrity — what keeps this tree true
+
+`.claude/docs/` is the design source of truth, which is a claim, not a
+property. A page is believed the way a compiler's own comments are believed —
+harder, in fact, because a reader opens the page instead of the source
+precisely when they do not yet know the source. So the tree carries the same
+apparatus the code does: a duty, a gate, and a measurement.
+
+## The duty — CONV-035
+
+Three obligations, one rule:
+
+1. **Read first.** Before touching an area, open its `README.md` then the
+   targeted sub-page. A page that contradicts the code is a bug in one of
+   them — settle which, and fix that one.
+2. **Update with the behaviour**, in the same commit. The page is timeless
+   (CONV-031): it states what *is*, never how it got there.
+3. **Move `docs/` and the CHANGELOG too** when the change is visible from the
+   language — syntax, stdlib surface, a CLI flag, a diagnostic a user reads.
+
+The ledger under `.claude/roadmap/` runs the other way and is not covered:
+fixing something it lists **deletes** the entry.
+
+## The gate — `axle_doccheck`
+
+[`crates/6-tools/axle_doccheck/`](../../../crates/6-tools/axle_doccheck/README.md)
+checks both trees on every `cargo test --workspace`.
+
+| Check | The claim it decides | The closed set that decides it |
+|---|---|---|
+| `dead-link` | the link lands | the filesystem |
+| `dead-anchor` | `page.md#heading` exists | the target page's headings |
+| `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
+| `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
+| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant` |
+
+**Every check decides against a closed set, and nothing else is checked.** A
+backticked Rust function name belongs to an open set, and 87% of the tree's
+backticked spans are ordinary English prose; a scanner that verified them
+would drown the real findings, and a gate that cries wolf gets a `|| true`
+appended within the month. The silence of this one means something because it
+refuses to guess.
+
+Two measured false positives shaped the implementation, and both are pinned by
+fixtures:
+
+- **Code is not prose.** Over raw page text, Axle's own array syntax reads as
+  markdown: `i32[100](42)` and `i8[N](v)` become links to `42` and `v`. Ten
+  such phantoms were the *entire* broken-link population of a tree that has
+  none. Fenced blocks and inline code spans are therefore blanked to spaces —
+  blanked, not deleted, so byte offsets stay aligned and line numbers stay
+  exact in both views.
+- **A fragment is not a claim.** `__axle_shared_free` opens with two
+  underscores and then spells a crate name exactly; `v.shuffle(i)` opens with
+  four characters that spell a shell script exactly. Matching mid-word produced
+  527 findings over a tree with no mistake in it. A token counts only when
+  nothing word-like touches either edge — and this very paragraph is why the
+  rule is worded that way rather than carved out per family: written as its own
+  code span, a fragment *is* a claim, and the gate is right to say so.
+
+Exceptions live in [`tools/doccheck.toml`](../../../tools/doccheck.toml), one
+entry per silenced finding, each carrying its `why`. **An entry that silences
+nothing is reported as stale and fails the run** — without that, the file
+becomes in six months the list nobody dares touch, which is how a guardian
+dies quietly.
+
+## The measurement — mesh and coverage
+
+`cargo run -p axle_doccheck -- --full` adds two readings that do not fail the
+run, because neither has a correct value that a machine can name. They are
+review material.
+
+**Mesh.** Pages unreachable from the index, orphans (nothing links to them),
+dead ends (they link nowhere), depth, and the hubs. A tree with no broken link
+can still be a bad tree: a page nobody can reach is invisible, and a page eight
+hops out is unreachable in practice. The hubs matter for the opposite reason —
+a wrong claim on the most-cited page propagates furthest, so that is where
+review time buys the most.
+
+**Coverage.** Which enumerable compiler entities — error codes, sema analyses
+and transforms, HIR variants, crates, watchdogs, stdlib modules — are named
+nowhere in this tree. The bar is deliberately weak: *named somewhere*, not
+*documented well*, because the strong reading is not mechanically decidable
+and a number nobody trusts is worse than no number. A zero is unambiguous, and
+is the only state worth acting on.
+
+## See also
+
+- [`pipeline.md`](pipeline.md) — the `tools/watchdogs/check_*.sh` suite, the
+  same apparatus applied to the code.
+- [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — CONV-035 and
+  CONV-036 in full.

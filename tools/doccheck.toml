@@ -1,0 +1,86 @@
+# Exceptions du watchdog de documentation (`cargo run -p axle_doccheck`).
+#
+# Une entrée tait UN constat précis, et porte la raison qui en fait une
+# exception plutôt qu'un oubli. Une entrée qui ne fait plus taire quoi que ce
+# soit est signalée comme périmée et fait échouer le run au même titre qu'une
+# référence cassée : c'est la seule chose qui empêche ce fichier de devenir la
+# liste que personne n'ose plus toucher.
+#
+#   rule  = la clé du check ("dead-link", "dead-anchor", "dead-line-ref",
+#           "dead-path", "unknown-symbol")
+#   value = le texte de la référence, à l'identique
+#   file  = (facultatif) restreint l'exception à une page
+#   why   = pourquoi cette référence a le droit de ne pas résoudre
+
+# ── Codes réservés : le catalogue les nomme POUR DIRE qu'ils n'existent pas ──
+#
+# `.claude/docs/errors/catalogue.md` tient une table des slots spécifiés mais
+# jamais alloués. Y nommer le code est le but de la table ; le résoudre contre
+# `code.rs` reviendrait à exiger qu'une famille documentée comme absente soit
+# présente.
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0520"
+why = "Slot réservé — famille de transition own/Shared<T>, spécifiée avec ses déclencheurs mais jamais allouée (catalogue.md, table des réservés)."
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0521"
+why = "Slot réservé — même famille que E0520."
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0522"
+why = "Slot réservé — même famille que E0520."
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0526"
+why = "Slot réservé — le cas d'alias de tableau dynamique, traité conservativement au lieu d'être diagnostiqué."
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0704"
+why = "Slot réservé — décrit dans la plage unimplemented-features, aucune variante ne le porte."
+
+[[allow]]
+rule = "unknown-symbol"
+value = "E0706"
+why = "Slot réservé — même plage que E0704."
+
+# ── Variante d'exemple ──
+
+[[allow]]
+rule = "unknown-symbol"
+value = "HirExprKind::Foo"
+file = ".claude/docs/codegen/pipeline/dispatch/contract.md"
+why = "Nom d'emprunt d'une variante hypothétique : la page explique ce qui se passe quand on ajoute une variante, `Foo` en tient lieu."
+
+# ── Les pages de référence stdlib sont générées, et hors du dépôt ──
+#
+# `docs/src/stdlib/reference/*.md` n'est pas suivi par git (`.gitignore`) : le
+# site rend ces modules depuis le JSON produit par `axle_doc`, et
+# `mdsvex.config.js` réécrit `../stdlib/reference/io.md` vers la route
+# `/reference/io`. La chaîne écrite est donc une CLÉ DE ROUTAGE, pas un chemin
+# de fichier — rien dans l'arbre versionné ne peut la résoudre.
+#
+# Limite assumée : ce watchdog ne peut pas vérifier qu'un slug de référence
+# existe côté site. Ce qui le garde honnête est ailleurs — `gen-docs.mjs`
+# régénère `nav.json` depuis les modules réels, et un slug mort n'y apparaît
+# pas.
+
+[[allow]]
+rule = "dead-link"
+value = "./stdlib/reference/*"
+why = "Clé de routage vers une page générée par axle_doc, non versionnée (voir la note ci-dessus)."
+
+[[allow]]
+rule = "dead-link"
+value = "./reference/*"
+why = "Même route, écrite depuis une page déjà sous docs/src/<section>/."
+
+[[allow]]
+rule = "dead-link"
+value = "../stdlib/reference/*"
+why = "Même route, écrite en relatif depuis une sous-section."

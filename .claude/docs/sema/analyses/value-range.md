@@ -8,7 +8,7 @@ anything; codegen reads a field and either emits the guard or does not.
 
 > Every stamp on this page is optimisation-only — an un-run pass leaves
 > every guard in place, which is correct, just unoptimised (see
-> [soundness](#soundness)).
+> [soundness](value-range/range.md#soundness)).
 
 ---
 

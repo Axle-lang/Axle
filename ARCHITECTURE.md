@@ -48,7 +48,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 Twenty crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
-L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_mcp
+L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
 L3  BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
@@ -87,6 +87,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
 | | [`axle_doc`](crates/6-tools/axle_doc/) | Stdlib doc-comment extractor → reference pages |
+| | [`axle_doccheck`](crates/6-tools/axle_doccheck/) | Documentation watchdog — every reference in `.claude/docs/` and `docs/` resolves, plus the mesh and coverage readings |
 | | [`axle_mcp`](crates/6-tools/axle_mcp/) | MCP server exposing tooling endpoints |
 | _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 

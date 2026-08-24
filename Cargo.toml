@@ -20,6 +20,7 @@ members = [
     "crates/6-tools/axle_lsp",
     "crates/6-tools/axle_bench",
     "crates/6-tools/axle_doc",
+    "crates/6-tools/axle_doccheck",
     "crates/6-tools/axle_mcp",
 ]
 # Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
@@ -58,6 +59,7 @@ axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0
 axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.9.0" }
 axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.9.0" }
 axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.9.0" }
+axle_doccheck      = { path = "crates/6-tools/axle_doccheck",      version = "0.9.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 # Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
@@ -88,6 +90,7 @@ libc = "0.2"
 polling = "3.11"
 crossbeam-channel = "0.5"
 regex = "1"
+toml = "0.9"
 # OS CSPRNG used to seed the global RNG once at startup. The same
 # seed feeds the HashMap/HashSet hash keying, so its quality is the
 # root lock on HashDoS resistance — it must come from the OS entropy

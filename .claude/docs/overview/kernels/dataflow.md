@@ -110,4 +110,4 @@ result. The kernel states this contract explicitly in every interface.
 - [`domains.md`](domains.md) — the `interval` and `relational` domains that ride these engines
 - [`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md) — range analysis example
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — ownership flow example
-- `crates/0-base/axle_sema_kernel/src/dataflow/mod.rs` — implementation
+- `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — implementation

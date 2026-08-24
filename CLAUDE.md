@@ -8,7 +8,7 @@ canonical files; this file points to them rather than restating them:
 
 | Question | Canonical source |
 |---|---|
-| *How is the compiler structured?* (pipeline, 20 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| *How is the compiler structured?* (pipeline, 21 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | *How do I write the code?* (CONV-001…036 + generic Rust hygiene, SSOT, error handling) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | *How do I get to a green PR?* (prerequisites, definition of done, workflow) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -45,6 +45,8 @@ crates/            The 20 workspace crates (+ axle_fuzz, outside the workspace).
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
                    CONVENTIONS.md §11.
+tools/doccheck.toml  The doc watchdog's allowlist — one entry per silenced
+                   finding, each with its justification (axle_doccheck).
 tests/samples/     Ground truth for what compiles / fails
                    (compile_pass / compile_fail / pending_features).
 tests/programs/    Larger end-to-end demo programs (games, http server).
@@ -100,6 +102,13 @@ The rule, concretely:
 The asymmetry is the whole argument: a page costs one paragraph to fix in the
 commit that invalidated it, and costs every later reader a wrong conclusion held
 with confidence. An absent page at least sends them to the source.
+
+`cargo run -p axle_doccheck` is the mechanical half of that duty: every link,
+`#anchor`, backticked repository path, `file.rs:120` citation and
+closed-namespace name in both trees must resolve, and `--full` adds the mesh
+and coverage readings. It runs with the workspace tests and in CI; the design
+and its two measured false positives are in
+[`.claude/docs/overview/doc-integrity.md`](.claude/docs/overview/doc-integrity.md).
 
 Open work lives in `.claude/roadmap/README.md` — fix bugs there rather than
 opening ad-hoc scratch docs.

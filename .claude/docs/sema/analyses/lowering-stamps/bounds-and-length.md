@@ -52,7 +52,7 @@ running program does not hold), so the scan lives in one place and rides
 `HirVisit`, whose descent cannot silently stop covering part of a body.
 
 *Which* expressions write is not the scan's own list: it reads
-`HirExprKind::write` (`axle_hir::expr::writes`), a match that names every
+`ExprWrite` (`axle_hir::expr::writes`), a match that names every
 variant with no wildcard arm. The enumeration sits there — rather than being
 restated by each consumer — because the failure it guards against is invisible
 at the point it happens: a per-caller `_ => None` reads as "writes nothing" and
