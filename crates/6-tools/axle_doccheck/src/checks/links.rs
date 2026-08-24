@@ -25,12 +25,16 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut examined = 0usize;
     for page in &scan.pages {
         for (offset, target) in links_of(page) {
-            examined += 1;
-            let line = page.line_of(offset);
-            let (path_part, anchor) = split_anchor(&target);
+            // An external URL is nothing this tool can decide, so it is not
+            // counted either: `examined` is the number of references the run
+            // actually settled, and inflating it would soften the one reading
+            // that tells a vacuous run from a clean one.
             if is_external(&target) {
                 continue;
             }
+            examined += 1;
+            let line = page.line_of(offset);
+            let (path_part, anchor) = split_anchor(&target);
             if path_part.is_empty() {
                 // A same-page anchor: `#some-heading`.
                 verify_anchor(scan, page, page, anchor, &target, line, &mut findings);
@@ -82,8 +86,8 @@ fn verify_anchor(
         .anchors
         .iter()
         .find(|a| a.contains(&wanted) || wanted.contains(a.as_str()))
-        .map(|a| format!("`{}` porte `#{a}`", dest.rel))
-        .unwrap_or_else(|| format!("`{}` ne porte aucun titre de ce nom", dest.rel));
+        .map(|a| format!("`{}` carries `#{a}`", dest.rel))
+        .unwrap_or_else(|| format!("`{}` carries no heading of that name", dest.rel));
     findings.push(Finding::new(Rule::DeadAnchor, &from.rel, line, wrote, near));
 }
 
@@ -155,8 +159,8 @@ fn suggest(scan: &Scan, target: &str) -> String {
         .iter()
         .find(|p| p.path.file_name().and_then(|n| n.to_str()) == Some(name));
     match hit {
-        Some(p) => format!("un fichier de ce nom existe : `{}`", p.rel),
-        None => "aucun fichier ni répertoire à cette cible".to_string(),
+        Some(p) => format!("a file of that name exists: `{}`", p.rel),
+        None => "no file and no directory at that target".to_string(),
     }
 }
 

@@ -1,66 +1,68 @@
-# `axle_doccheck` — le watchdog des arbres de documentation
+# `axle_doccheck` — the watchdog for the documentation trees
 
-`tools/watchdogs/check_*.sh` garde le code. Rien ne gardait les docs, alors
-qu'elles portent des affirmations qui pourrissent exactement comme du code :
-une page cite `crates/2-sema/axle_sema/src/hir_builder/passes/mod.rs:296`, le
-fichier est scindé, et la citation désigne désormais une ligne vide — sans que
-rien ne rougisse. C'est cette porte-là.
+`tools/watchdogs/check_*.sh` guards the code. Nothing guarded the docs, even
+though they carry claims that rot exactly the way code does: a page cites
+`crates/2-sema/axle_sema/src/hir_builder/passes/mod.rs:296`, the file is split,
+and the citation now points at an empty line — with nothing going red. This is
+that gate.
 
 ```bash
-cargo run -p axle_doccheck             # les trois checks, sortie non nulle si cassé
-cargo run -p axle_doccheck -- --full   # + maillage + couverture
-cargo run -p axle_doccheck -- --json   # pour la CI
+cargo run -p axle_doccheck             # the three checks, non-zero exit if broken
+cargo run -p axle_doccheck -- --full   # + mesh + coverage
+cargo run -p axle_doccheck -- --json   # for CI
 ```
 
-## Ce qu'il vérifie
+## What it checks
 
-| Check | Question | Domaine fermé qui la rend décidable |
+| Check | Question | Closed domain that makes it decidable |
 |---|---|---|
-| `dead-link` | le lien atterrit-il ? | le système de fichiers |
-| `dead-anchor` | `page.md#titre` existe-t-il ? | les titres de la page visée |
-| `dead-line-ref` | `fichier.rs:120` a-t-il 120 lignes ? | la longueur du fichier |
-| `dead-path` | ce chemin backtické existe-t-il ? | les racines `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | ce nom existe-t-il ? | `E0xxx`, `CONV-XXX`, `check_*.sh`, `axle_*`, `Hir*Kind::Variant` |
+| `dead-link` | does the link land? | the file system |
+| `dead-anchor` | does `page.md#heading` exist? | the headings of the target page |
+| `dead-line-ref` | does `file.rs:120` have 120 lines? | the file's length |
+| `dead-path` | does this backticked path exist? | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
+| `unknown-symbol` | does this name exist? | `E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant` |
 
-Et deux lectures de santé, qui **mesurent** sans faire échouer :
+Plus two health readings, which **measure** without failing the run:
 
-- `--mesh` — pages inatteignables depuis l'index, orphelines, culs-de-sac,
-  profondeur, et les hubs (là où une erreur se propage le plus loin).
-- `--coverage` — quelle part des entités énumérables du compilateur (codes
-  d'erreur, passes, variantes HIR, crates, watchdogs, modules stdlib) est
-  nommée quelque part dans `.claude/docs/`.
+- `--mesh` — pages unreachable from the index, orphans, dead ends, depth, and
+  the hubs (where an error propagates furthest).
+- `--coverage` — how much of the compiler's enumerable entities (error codes,
+  passes, HIR variants, crates, watchdogs, stdlib modules) is named somewhere
+  in `.claude/docs/`.
 
-## Les deux décisions de conception
+## The two design decisions
 
-**Le code n'est pas de la prose.** Le scanner de liens tourne sur la page
-*blanchie* de ses blocs et de ses spans de code. Sur le texte brut il signale
-les expressions Axle `i32[100](42)` et `i8[N](v)` — deux vraies lignes de
-`.claude/docs` — comme des liens vers `42` et `v`. Ces dix fantômes étaient
-toute la population de « liens cassés » d'un arbre qui n'en a aucun. Blanchir
-plutôt que supprimer garde les offsets, donc les numéros de ligne restent
-exacts dans les deux vues.
+**Code is not prose.** The link scanner runs over the page *blanked* of its
+code blocks and code spans. Over the raw text it reports the Axle expressions
+`i32[100](42)` and `i8[N](v)` — two real lines of `.claude/docs` — as links to
+`42` and `v`. Those ten phantoms were the entire "broken links" population of a
+tree that has none. Blanking rather than deleting preserves the offsets, so
+line numbers stay exact in both views.
 
-**Seuls les domaines fermés sont vérifiés.** Un nom n'est contrôlé que si
-l'ensemble des noms de sa forme est énumérable depuis les sources : les codes
-`E0xxx` viennent du catalogue, les watchdogs du répertoire, les crates des
-manifestes. Une fonction Rust backtickée, elle, appartient à un ensemble
-ouvert — et 87 % des spans backtickés du dépôt sont de la prose anglaise
-ordinaire. Un scanner qui les contrôlerait produirait un bruit tel que la porte
-finirait suffixée d'un `|| true`. Le silence de cet outil veut dire quelque
-chose parce qu'il refuse de deviner.
+**Only closed domains are checked.** A name is verified only when the set of
+names of its form is enumerable from the sources: the `E0xxx` codes come from
+the catalogue, the watchdogs from the directory, the HIR variants from their
+`enum`. A crate name is enumerable too, and yet it is not checked: its spelling
+is not — the runtime's ABI family shares it, and the memory pages write
+`axle_shared_free` for the exported symbol `__axle_shared_free`. A crate is
+verified through the paths that name it (`crates/2-sema/axle_sema/`), which is
+the stronger claim anyway. A backticked Rust function, on the other hand,
+belongs to an open set — and 87% of the repository's backticked spans are
+ordinary English prose. A scanner that checked those would produce noise enough
+that the gate would end up suffixed with `|| true`. This tool's silence means
+something because it refuses to guess.
 
-## Les exceptions
+## The exceptions
 
-`tools/doccheck.toml`. Une entrée par constat tu, chacune avec son `why` — et
-une entrée qui ne fait plus rien taire est signalée **périmée** et fait échouer
-le run. Sans ce dernier point, le fichier d'exceptions devient en six mois la
-liste que personne n'ose plus toucher, ce qui est la façon dont un gardien
-meurt.
+`tools/doccheck.toml`. One entry per silenced finding, each with its `why` —
+and an entry that no longer silences anything is reported **stale** and fails
+the run. Without that last point, the exception file becomes within six months
+the list nobody dares touch, which is how a guardian dies.
 
-## Les gardes
+## The guards
 
-`tests/fixtures.rs` fait tourner chaque check sur une arborescence qu'il
-**doit rejeter** et une qu'il **doit accepter**. Une porte jamais vue échouer
-n'est pas une porte : `check_no_burst_builder.sh` a rapporté OK au-dessus de 68
-violations pendant des mois. Les fixtures sont ce qui distingue « ce check n'a
-rien trouvé » de « ce check ne cherche rien ».
+`tests/fixtures.rs` runs each check over a tree it **must reject** and one it
+**must accept**. A gate never seen to fail is not a gate:
+`check_no_burst_builder.sh` reported OK over 68 violations for months. The
+fixtures are what distinguishes "this check found nothing" from "this check
+looks for nothing".

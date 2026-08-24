@@ -50,25 +50,37 @@ struct File {
 #[derive(Debug, Default)]
 pub struct Exceptions {
     entries: Vec<Entry>,
-    /// Entries whose `rule` names no check — reported rather than ignored,
-    /// because a misspelled rule silences nothing and looks like it does.
+    /// Entries whose `rule` names no check, and the parse error of a file that
+    /// could not be read at all — reported rather than ignored, because a
+    /// misspelled rule silences nothing and looks like it does, and an
+    /// unparseable file silences *everything* while looking like an empty one.
     unknown_rules: Vec<String>,
 }
 
 impl Exceptions {
     /// Load from `path`. A missing file is an empty allowlist, which is the
-    /// correct reading: no exceptions declared.
+    /// correct reading: no exceptions declared. A file that exists and does
+    /// not parse is not — the entries it meant to carry are gone, and only the
+    /// error says so.
     pub fn load(path: &Path) -> Self {
         let Ok(text) = std::fs::read_to_string(path) else {
             return Self::default();
         };
-        let parsed: File = toml::from_str(&text).unwrap_or_default();
+        let parsed: File = match toml::from_str(&text) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                return Self {
+                    entries: Vec::new(),
+                    unknown_rules: vec![format!("{} is unreadable — {e}", path.display())],
+                }
+            }
+        };
         let known: Vec<&str> = Rule::ALL.iter().map(|r| r.key()).collect();
         let unknown_rules = parsed
             .allow
             .iter()
             .filter(|e| !known.contains(&e.rule.as_str()))
-            .map(|e| format!("{} (règle inconnue « {} »)", e.value, e.rule))
+            .map(|e| format!("{} (unknown rule \"{}\")", e.value, e.rule))
             .collect();
         Self {
             entries: parsed.allow,
@@ -114,6 +126,9 @@ impl Exceptions {
         self.entries.len()
     }
 
+    /// No entry declared at all — which a tree with nothing to silence and a
+    /// tree whose allowlist failed to parse both reach, so [`Self::stale`] is
+    /// what tells them apart.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

@@ -110,8 +110,7 @@ fn split_code(raw: &str) -> (String, Vec<(usize, String)>) {
             continue;
         }
         let run = b[i..].iter().take_while(|&&c| c == b'`').count();
-        let at_line_start = i == 0 || b[i - 1] == b'\n';
-        if run >= 3 && at_line_start {
+        if run >= 3 && opens_a_line(b, i) {
             let end = fence_end(raw, i, run);
             blank(&mut prose, i, end);
             i = end;
@@ -129,6 +128,20 @@ fn split_code(raw: &str) -> (String, Vec<(usize, String)>) {
         }
     }
     (String::from_utf8_lossy(&prose).into_owned(), spans)
+}
+
+/// Is `at` the first non-blank byte of its line?
+///
+/// A fence may be indented — up to three spaces at top level, further inside a
+/// list item — and an indented fence is still a fence. Demanding column zero
+/// leaves its body standing in the prose, which is the single thing blanking
+/// exists to prevent: the body is where a link-shaped expression lives.
+fn opens_a_line(b: &[u8], at: usize) -> bool {
+    b[..at]
+        .iter()
+        .rev()
+        .take_while(|&&c| c != b'\n')
+        .all(|&c| c == b' ' || c == b'\t')
 }
 
 /// End offset of the fenced block opening at `open_at` with `run` backticks.

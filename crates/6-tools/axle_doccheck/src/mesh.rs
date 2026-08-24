@@ -100,23 +100,23 @@ impl Mesh {
 
     pub fn render(&self) -> String {
         let mut out = format!(
-            "── maillage ({}) ──\n  {} pages, {} liens\n  profondeur max depuis {} : {}\n",
+            "── mesh ({}) ──\n  {} pages, {} links\n  max depth from {} : {}\n",
             self.root, self.pages, self.edges, self.root, self.max_depth
         );
         for (label, set) in [
-            ("INATTEIGNABLES depuis l'index", &self.unreachable),
-            ("orphelines (rien ne les cite)", &self.orphans),
-            ("culs-de-sac (ne citent rien)", &self.dead_ends),
+            ("UNREACHABLE from the index", &self.unreachable),
+            ("orphans (nothing cites them)", &self.orphans),
+            ("dead ends (they cite nothing)", &self.dead_ends),
         ] {
             out.push_str(&format!("  {label} : {}\n", set.len()));
             for p in set.iter().take(6) {
                 out.push_str(&format!("      {p}\n"));
             }
             if set.len() > 6 {
-                out.push_str(&format!("      … et {} autres\n", set.len() - 6));
+                out.push_str(&format!("      … and {} more\n", set.len() - 6));
             }
         }
-        out.push_str("  hubs (les plus cités — où une erreur se propage le plus loin) :\n");
+        out.push_str("  hubs (most cited — where a wrong claim travels furthest) :\n");
         for (p, n) in &self.hubs {
             out.push_str(&format!("      {n:3}  {p}\n"));
         }

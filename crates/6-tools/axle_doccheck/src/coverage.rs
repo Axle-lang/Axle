@@ -73,28 +73,23 @@ impl Coverage {
             .collect::<Vec<_>>()
             .join("\n");
         let axes = vec![
-            Axis::measure("codes E0xxx", &universe.error_codes, &haystack),
-            Axis::measure("passes d'analyse sema", &universe.analyses, &haystack),
-            Axis::measure("transforms sema", &universe.transforms, &haystack),
+            Axis::measure("E0xxx codes", &universe.error_codes, &haystack),
+            Axis::measure("sema analysis passes", &universe.analyses, &haystack),
+            Axis::measure("sema transforms", &universe.transforms, &haystack),
             Axis::measure(
-                "variantes HirExpr/StmtKind",
+                "HirExpr/HirStmtKind variants",
                 &universe.hir_variants,
                 &haystack,
             ),
             Axis::measure("crates", &universe.crates, &haystack),
             Axis::measure("watchdogs", &universe.watchdogs, &haystack),
-            Axis::measure("modules stdlib", &universe.stdlib_modules, &haystack),
+            Axis::measure("stdlib modules", &universe.stdlib_modules, &haystack),
         ];
         Self { axes }
     }
 
-    /// Entities named nowhere, across every axis.
-    pub fn total_missing(&self) -> usize {
-        self.axes.iter().map(|a| a.missing.len()).sum()
-    }
-
     pub fn render(&self) -> String {
-        let mut out = String::from("── couverture (l'entité est-elle nommée quelque part ?) ──\n");
+        let mut out = String::from("── coverage (is the entity named anywhere?) ──\n");
         for a in &self.axes {
             out.push_str(&format!(
                 "  {:<28} {:>3}/{:<3} {:>5.1}%\n",
@@ -107,7 +102,7 @@ impl Coverage {
                 continue;
             }
             let shown: Vec<&str> = a.missing.iter().take(8).map(String::as_str).collect();
-            out.push_str(&format!("      absents : {}", shown.join(", ")));
+            out.push_str(&format!("      missing : {}", shown.join(", ")));
             if a.missing.len() > 8 {
                 out.push_str(&format!(" … (+{})", a.missing.len() - 8));
             }

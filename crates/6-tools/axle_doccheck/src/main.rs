@@ -13,7 +13,7 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(
     name = "axle_doccheck",
-    about = "Vérifie les références des arbres de documentation (.claude/docs et docs/)"
+    about = "Checks the references of the documentation trees (.claude/docs and docs/)"
 )]
 struct Cli {
     /// Repository root. Discovered by walking up from the working directory
@@ -55,7 +55,7 @@ fn main() -> ExitCode {
             .and_then(find_repo_root)
     }) else {
         eprintln!(
-            "axle_doccheck : dépôt introuvable (ni --repo, ni Cargo.toml + .claude/ au-dessus)"
+            "axle_doccheck: repository not found (no --repo, and no Cargo.toml + .claude/ above)"
         );
         return ExitCode::FAILURE;
     };
@@ -84,6 +84,6 @@ fn emit(report: &Report, json: bool) {
     }
     match serde_json::to_string_pretty(report) {
         Ok(text) => println!("{text}"),
-        Err(e) => eprintln!("axle_doccheck : sérialisation impossible — {e}"),
+        Err(e) => eprintln!("axle_doccheck: cannot serialise the report — {e}"),
     }
 }

@@ -51,7 +51,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                     &page.rel,
                     line,
                     span,
-                    "ce chemin n'existe pas dans le dépôt".to_string(),
+                    "no such path in the repository".to_string(),
                 ));
                 continue;
             }
@@ -71,7 +71,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                 &page.rel,
                 line,
                 span,
-                format!("`{path}` ne compte que {have} lignes"),
+                format!("`{path}` has only {have} lines"),
             ));
         }
     }

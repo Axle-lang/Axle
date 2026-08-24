@@ -1,4 +1,4 @@
-//! Backticked identifiers from the five closed namespaces.
+//! Backticked identifiers from the four closed namespaces.
 //!
 //! A page writing `` `E0756` `` or `` `check_no_unwrap.sh` `` or
 //! `` `HirExprKind::Call` `` is making a checkable claim, because the set of
@@ -7,7 +7,7 @@
 //! a checker that guessed would report the backticked prose that is ordinary
 //! English — 87% of all spans, measured — and be switched off within a week.
 //!
-//! So the token scanner recognises exactly the five shapes
+//! So the token scanner recognises exactly the four shapes
 //! [`crate::universe::Namespace`] enumerates, and everything else is left
 //! alone. The value of the gate is that its silence means something.
 
@@ -44,7 +44,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                     &page.rel,
                     page.line_of(*offset),
                     token,
-                    format!("rien de ce nom dans {}", known.namespace.home()),
+                    format!("nothing of that name in {}", known.namespace.home()),
                 ));
             }
         }
@@ -54,10 +54,12 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
 
 /// Does the match at `[start, end)` span a whole word of `span`?
 ///
-/// Both edges matter, and each was paid for by a real false positive.
-/// `v.shuffle(...)` contains `v.sh`, which has a watchdog's exact spelling;
-/// `__axle_exit` contains `axle_exit`, which has a crate's. A token is a claim
-/// only when nothing word-like touches it on either side.
+/// Both edges matter, and each is a shape the patterns match mid-word. The
+/// trailing edge: `v.shuffle(...)` contains `v.sh`, which has a watchdog's
+/// exact spelling. The leading edge: an `E0\d{3}` run is found anywhere in a
+/// longer word, so a spelling that merely ends in one would be scored as an
+/// error code. A token is a claim only when nothing word-like touches it on
+/// either side.
 fn is_whole_word(span: &str, start: usize, end: usize) -> bool {
     let before = span[..start].chars().next_back();
     let after = span[end..].chars().next();
@@ -65,7 +67,7 @@ fn is_whole_word(span: &str, start: usize, end: usize) -> bool {
     !before.is_some_and(word) && !after.is_some_and(word)
 }
 
-/// Exactly the five recognisable shapes, so a token that reaches
+/// Exactly the four recognisable shapes, so a token that reaches
 /// [`crate::universe::Universe::verdict`] is already a claim about a closed
 /// set rather than a word that happened to be in backticks.
 fn token_re() -> &'static Regex {

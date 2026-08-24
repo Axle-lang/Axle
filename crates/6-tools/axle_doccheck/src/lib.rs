@@ -100,6 +100,8 @@ pub fn run(cfg: &Config) -> Report {
     let scan = Scan::load(cfg);
     let mut report = Report {
         pages_scanned: scan.pages.len(),
+        universe_populated: scan.universe.is_populated(),
+        exceptions_declared: scan.exceptions.len(),
         ..Report::default()
     };
 

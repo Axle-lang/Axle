@@ -96,14 +96,34 @@ pub struct Report {
     /// surfaced rather than reading as a clean tree.
     pub pages_scanned: usize,
     pub references_checked: usize,
+    /// Did the closed namespaces come back with anything in them? A run whose
+    /// universe is empty decides every symbol against nothing, so its silence
+    /// means the opposite of what a reader takes it for.
+    pub universe_populated: bool,
+    /// Exception entries declared. Surfaced so a run over a tree with an
+    /// unreadable allowlist does not read the same as one with none.
+    pub exceptions_declared: usize,
 }
 
 impl Report {
     /// True when the run found nothing to fix. Stale exceptions count: they
     /// are the mechanism rotting, which is the failure this tool exists to
-    /// prevent one level up.
+    /// prevent one level up. So does a vacuous run — see
+    /// [`Self::proved_something`].
     pub fn is_clean(&self) -> bool {
-        self.findings.is_empty() && self.stale_exceptions.is_empty()
+        self.proved_something() && self.findings.is_empty() && self.stale_exceptions.is_empty()
+    }
+
+    /// Did this run decide anything at all?
+    ///
+    /// A gate that examined nothing prints exactly what a clean tree prints,
+    /// and the two are told apart only here: no page, no reference, or an
+    /// empty universe means the roots moved or the compiler's namespaces
+    /// stopped being findable — not that the docs are true. Renaming a
+    /// documentation tree is precisely how that happens, and it must fail the
+    /// run instead of passing it in silence.
+    pub fn proved_something(&self) -> bool {
+        self.pages_scanned > 0 && self.references_checked > 0 && self.universe_populated
     }
 
     /// Human-facing rendering, grouped by rule then by page.
@@ -111,15 +131,22 @@ impl Report {
         let mut out = String::new();
         let _ = writeln!(
             out,
-            "axle_doccheck — {} pages, {} références vérifiées",
-            self.pages_scanned, self.references_checked
+            "axle_doccheck — {} pages, {} references checked, {} exceptions",
+            self.pages_scanned, self.references_checked, self.exceptions_declared
         );
-        if self.pages_scanned == 0 {
+        if self.pages_scanned == 0 || self.references_checked == 0 {
             let _ = writeln!(
                 out,
-                "\n  AUCUNE PAGE SCANNÉE — ce run n'a rien prouvé. Vérifie les racines."
+                "\n  NOTHING SCANNED — this run proved nothing. Check the roots."
             );
             return out;
+        }
+        if !self.universe_populated {
+            let _ = writeln!(
+                out,
+                "\n  EMPTY UNIVERSE — the compiler's closed namespaces came back with \
+                 nothing, so no symbol was decided against anything."
+            );
         }
         for rule in Rule::ALL {
             let hits: Vec<&Finding> = self.findings.iter().filter(|f| f.rule == rule).collect();
@@ -129,7 +156,7 @@ impl Report {
             let _ = writeln!(out, "\n── {} ({}) ──", rule.key(), hits.len());
             for f in hits {
                 let _ = writeln!(out, "  {}:{}", f.file, f.line);
-                let _ = writeln!(out, "      écrit : {}", f.wrote);
+                let _ = writeln!(out, "      wrote : {}", f.wrote);
                 if !f.fix.is_empty() {
                     let _ = writeln!(out, "      fix   : {}", f.fix);
                 }
@@ -138,7 +165,7 @@ impl Report {
         if !self.stale_exceptions.is_empty() {
             let _ = writeln!(
                 out,
-                "\n── exceptions périmées ({}) ──\n  Chacune tait un problème qui n'existe plus : retire-la de tools/doccheck.toml.",
+                "\n── stale exceptions ({}) ──\n  Each silences a problem that no longer exists: drop it from tools/doccheck.toml.",
                 self.stale_exceptions.len()
             );
             for e in &self.stale_exceptions {
@@ -152,7 +179,7 @@ impl Report {
             let _ = write!(out, "\n{}", c.render());
         }
         if self.is_clean() {
-            let _ = writeln!(out, "\nOK — aucune référence cassée.");
+            let _ = writeln!(out, "\nOK — no broken reference.");
         }
         out
     }

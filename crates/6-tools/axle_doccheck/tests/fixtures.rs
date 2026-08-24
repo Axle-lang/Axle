@@ -31,6 +31,11 @@ impl Fixture {
         write(root, "Cargo.toml", "[workspace]\n");
         write(
             root,
+            "crates/2-sema/axle_sema/Cargo.toml",
+            "[package]\nname = \"axle_sema\"\n",
+        );
+        write(
+            root,
             ".claude/rules/CONVENTIONS.md",
             "### CONV-001 — a real rule\n",
         );
@@ -133,7 +138,58 @@ fn test_dead_link_ignores_an_expression_inside_a_fenced_block() {
     );
 }
 
+/// A fence is a fence wherever its line starts: inside a list item it is
+/// always indented. Anchoring the opener at column zero leaves the body
+/// standing in the prose, which is where the link-shaped expression lives.
+#[test]
+fn test_dead_link_ignores_an_expression_inside_an_indented_fenced_block() {
+    let f = Fixture::with_page(
+        "1. Example:\n\n   ```axle\n   let buf : i32[16] = i32[16](0);\n   ```\n",
+    );
+    assert!(
+        !f.rejects(Rule::DeadLink),
+        "an indented fenced block is blanked whole, exactly like a flush one"
+    );
+}
+
+/// Reference-style links are a second syntax reaching the same targets, and a
+/// checker that only understood the inline form would be silent over them.
+#[test]
+fn test_dead_link_rejects_a_reference_style_definition_that_does_not_exist() {
+    let f = Fixture::with_page("See [the page][p].\n\n[p]: nowhere.md\n");
+    assert!(
+        f.rejects(Rule::DeadLink),
+        "a reference definition is a link target like any other"
+    );
+}
+
+#[test]
+fn test_dead_link_accepts_a_reference_style_definition_that_exists() {
+    let f = Fixture::with_page("See [the page][p].\n\n[p]: other.md\n");
+    assert!(!f.rejects(Rule::DeadLink), "`other.md` is in the fixture");
+}
+
 // ── dead-anchor ─────────────────────────────────────────────────────
+
+/// A same-page anchor resolves against the writing page's own headings, and
+/// nothing else — the branch a target with an empty path half takes.
+#[test]
+fn test_dead_anchor_rejects_a_same_page_anchor_the_page_does_not_carry() {
+    let f = Fixture::with_page("# Title\n\nSee [above](#no-such-heading).\n");
+    assert!(
+        f.rejects(Rule::DeadAnchor),
+        "a same-page anchor with no matching heading must be reported"
+    );
+}
+
+#[test]
+fn test_dead_anchor_accepts_a_same_page_anchor_the_page_carries() {
+    let f = Fixture::with_page("# Title\n\nSee [above](#title).\n");
+    assert!(
+        !f.rejects(Rule::DeadAnchor),
+        "the page's own `# Title` slugs to `title`"
+    );
+}
 
 #[test]
 fn test_dead_anchor_rejects_a_heading_the_target_page_does_not_carry() {
@@ -332,6 +388,58 @@ fn test_an_exception_naming_an_unknown_rule_is_reported() {
     );
 }
 
+/// The trailing `*` form, which `tools/doccheck.toml` relies on for the
+/// generated stdlib reference routes. Untested, it is a syntax the live
+/// allowlist depends on and nothing pins.
+#[test]
+fn test_an_exception_glob_silences_the_class_it_names() {
+    let f = Fixture::with_page("See [a route](./generated/io.md).\n");
+    write(
+        f.dir.path(),
+        "tools/doccheck.toml",
+        "[[allow]]\nrule = \"dead-link\"\nvalue = \"./generated/*\"\nwhy = \"a test\"\n",
+    );
+    assert!(
+        !f.rejects(Rule::DeadLink),
+        "a prefix entry must silence every reference under it"
+    );
+}
+
+#[test]
+fn test_an_exception_glob_does_not_silence_outside_its_prefix() {
+    let f = Fixture::with_page("See [a route](./elsewhere/io.md).\n");
+    write(
+        f.dir.path(),
+        "tools/doccheck.toml",
+        "[[allow]]\nrule = \"dead-link\"\nvalue = \"./generated/*\"\nwhy = \"a test\"\n",
+    );
+    assert!(
+        f.rejects(Rule::DeadLink),
+        "a prefix entry must not reach a reference that does not carry it"
+    );
+}
+
+/// A file that exists and does not parse carries no entry at all, which is
+/// indistinguishable from an empty allowlist unless the failure is said out
+/// loud — and every finding it meant to silence comes back at once.
+#[test]
+fn test_an_unparseable_exception_file_is_reported() {
+    let f = Fixture::with_page("Nothing is broken here.\n");
+    write(
+        f.dir.path(),
+        "tools/doccheck.toml",
+        "[[allow]\nrule = broken\n",
+    );
+    let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
+    cfg.roots = vec![".claude/docs".to_string()];
+    let report = run(&cfg);
+    assert!(
+        !report.stale_exceptions.is_empty(),
+        "an allowlist that silences nothing because it did not parse must say so"
+    );
+    assert!(!report.is_clean(), "and it must fail the run");
+}
+
 // ── non-vacuity ─────────────────────────────────────────────────────
 
 #[test]
@@ -342,8 +450,39 @@ fn test_a_run_over_an_empty_tree_reports_scanning_nothing() {
     let report = run(&cfg);
     assert_eq!(report.pages_scanned, 0);
     assert!(
-        report.render().contains("AUCUNE PAGE SCANNÉE"),
+        report.render().contains("NOTHING SCANNED"),
         "a run that proved nothing must say so rather than reading as a clean tree"
+    );
+    assert!(
+        !report.is_clean(),
+        "a run that decided nothing must exit non-zero, or a renamed root turns \
+         the gate green by blinding it"
+    );
+}
+
+/// The other half of vacuity: pages were read, but the compiler's closed
+/// namespaces came back empty, so every symbol was decided against nothing.
+#[test]
+fn test_a_run_over_an_empty_universe_is_not_clean() {
+    let dir = TempDir::new().expect("a temporary directory is available to the test runner");
+    write(dir.path(), "Cargo.toml", "[workspace]\n");
+    write(dir.path(), ".claude/docs/other.md", "# Other\n");
+    write(
+        dir.path(),
+        ".claude/docs/README.md",
+        "See [the other page](other.md).\n",
+    );
+    let mut cfg = Config::for_repo(dir.path().to_path_buf());
+    cfg.roots = vec![".claude/docs".to_string()];
+    let report = run(&cfg);
+    assert!(report.pages_scanned > 0 && report.references_checked > 0);
+    assert!(
+        !report.universe_populated,
+        "no catalogue, no conventions file, no watchdog, no manifest"
+    );
+    assert!(
+        !report.is_clean(),
+        "a universe that came back empty proves nothing about any symbol"
     );
 }
 
