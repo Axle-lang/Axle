@@ -40,20 +40,25 @@ step that crosses zero, or the induction value would be poisoned.
 Two `for-of-range` patterns collapse into a single library call :
 
 ```axle
-// Constant fill — lowers to one `memset`.
-for (i of 0..n) { arr[i] = 0; }
+// Constant fill — collapses to one `memset`.
+fn fill(arr : i32[], n : i32) {
+    for i of 0..n { arr[i] = 0; }
+}
 
-// Element copy between distinct buffers — lowers to one `memcpy`.
-for (i of 0..n) { dst[i] = src[i]; }
+// Element copy between distinct buffers — collapses to one `memcpy`.
+fn copy(dst : i32[], src : i32[], n : i32) {
+    for i of 0..n { dst[i] = src[i]; }
+}
 ```
 
-The fill byte and byte count are pre-extracted at compile time
-and emitted as the matching LLVM intrinsic — `@llvm.memset.*` for
-the constant fill, `@llvm.memcpy.*` for the buffer-to-buffer
-copy. Small constant byte counts (≤ 64 bytes, fixed threshold)
-route through `@llvm.memcpy.inline.*` / `@llvm.memset.inline.*`
-so LLVM expands them inline as a fixed load+store sequence
-instead of calling libc `memcpy`.
+The collapse lands at **`-O2` and above**, where the emitted module
+carries `@llvm.memset.*` for the constant fill and `@llvm.memcpy.*`
+for the buffer-to-buffer copy. At `-O0` and `-O1` both loops reach
+the emitted IR as ordinary scalar loops — the increment / compare /
+branch / store sequence is still there, one turn per element. If you
+are reading `--emit=llvm` output and expecting a bulk call, check the
+optimisation level first: it is the usual reason the intrinsic is
+absent.
 
 Why it pays off is the shape of the emitted code. The hand-written
 loop runs the whole increment / compare / branch / store machinery
@@ -85,42 +90,29 @@ distinct pure expressions. Anything more general — strided
 writes, multiple stores per iteration, computed indices — stays
 as a scalar loop and the auto-vectoriser decides.
 
-One more gate matters for *which* buffers qualify: the receiver must
-be **pointer-backed** — a value that lowers to a single base pointer,
-which is what lets the loop become one `memset` / `memcpy` over a
-contiguous byte span. Heap-owned and `Shared<T>` buffers, arena
-references, and borrowed slices all satisfy this. A small fixed inline
-array (`let a : i32[64] = i32[64];`) that never leaves its scope is
-*not* pointer-backed — the compiler keeps it in a stack slot, and its
-element-wise loop stays scalar (LLVM's own back-end loop-idiom pass may
-still fold it at higher `-O`). So this rewrite is the one you rely on
-for the heap buffers behind the collections, not for a handful of
-locals on the stack.
-
-A `for (i of 0..N) { arr[i] = 0; }` that follows a fresh
-`T[N]` declaration is dropped entirely — the underlying `calloc`
-already zeroed the buffer, so the fill loop has no observable
-effect.
-
-The mirror rewrite also fires : a fresh `T[N]` that an
-immediately-following loop provably overwrites **in full** skips
-its zero-fill — the allocation downgrades from `calloc` to a plain
-`malloc`, because writing every element makes the initial zeroing
-unobservable. The match is deliberately narrow (canonical
-`for (i of 0..N)` head, top-level `arr[i] = …` store, no aliasing,
-no conditional store) : one false positive would expose
-uninitialised memory, so correctness gates the speed-up.
+The width of the recognised span matters for a reason that is worth
+stating plainly. Collapsing the loop replaces a per-iteration
+*bounds-checked* store with one bulk write that carries no guard at
+all, so the collapse is only sound when the whole written range is
+known to sit inside the destination buffer. A loop whose trip count
+sema cannot tie to a buffer of known size keeps its scalar form and
+its per-element check — the guard is what makes an out-of-range index
+trap through `axle_panic_oob` instead of scribbling past the
+allocation.
 
 ## Monotonic-break collapse
 
 ```axle
-let found = false;
-for (i of 0..n) {
-    if (!found) {
-        if (predicate(items[i])) {
-            found = true;
+fn anyMatch(items : i32[], n : i32) : bool {
+    let found = false;
+    for i of 0..n {
+        if (!found) {
+            if (items[i] > 0) {
+                found = true;
+            }
         }
     }
+    return found;
 }
 ```
 
@@ -130,10 +122,13 @@ iterations exit at the top instead of running the body's phi
 shuffles :
 
 ```axle
-let found = false;
-for (i of 0..n) {
-    if (found) { break; }                   // compiler-inserted
-    if (predicate(items[i])) { found = true; }
+fn anyMatch(items : i32[], n : i32) : bool {
+    let found = false;
+    for i of 0..n {
+        if (found) { break; }               // compiler-inserted
+        if (items[i] > 0) { found = true; }
+    }
+    return found;
 }
 ```
 
@@ -146,18 +141,22 @@ A `let` at the top level of a loop body whose initialiser doesn't
 depend on the iteration is computed once, in front of the loop :
 
 ```axle
-for (i of 0..n) {
-    let area = w * h;        // w and h never change in the loop
-    pixels[i] = area + i;
+fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
+    for i of 0..n {
+        let area = w * h;    // w and h never change in the loop
+        pixels[i] = area + i;
+    }
 }
 ```
 
 becomes :
 
 ```axle
-let area = w * h;
-for (i of 0..n) {
-    pixels[i] = area + i;
+fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
+    let area = w * h;
+    for i of 0..n {
+        pixels[i] = area + i;
+    }
 }
 ```
 
@@ -213,8 +212,11 @@ cannot; see [Bounds-check elimination](../optimisations/bounds-checks.md).
 ## `abs` idiom — absolute-value after modulo
 
 ```axle
-let v = e % c;        // c > 0 literal ; srem may yield a negative result
-if (v < 0) { v = -v; }
+fn slot(e : i32) : i32 {
+    let v = e % 16;   // a positive literal divisor ; srem may still go negative
+    if (v < 0) { v = -v; }
+    return v;
+}
 ```
 
 The "modulo then absolute-value" shape — common in LCG-style PRNGs
@@ -293,14 +295,18 @@ Within a single block, a pure-arithmetic subexpression that
 appears more than once is computed into a temporary and reused :
 
 ```axle
-let total = (r * 3) + (r * 3);   // r * 3 written twice
+fn total(r : i32) : i32 {
+    return (r * 3) + (r * 3);    // r * 3 written twice
+}
 ```
 
 becomes :
 
 ```axle
-let t = r * 3;                   // computed once
-let total = t + t;
+fn total(r : i32) : i32 {
+    let t = r * 3;               // computed once
+    return t + t;
+}
 ```
 
 A candidate must be a non-trivial pure-arithmetic tree over locals,
@@ -348,8 +354,10 @@ An element-wise loop whose every read and write goes through the
 same index —
 
 ```axle
-for (i of 0..n) {
-    c[i] = a[i] + b[i];
+fn addInto(c : i32[], a : i32[], b : i32[], n : i32) {
+    for i of 0..n {
+        c[i] = a[i] + b[i];
+    }
 }
 ```
 
@@ -391,8 +399,12 @@ shows up as pure SSA register traffic with no `alloca` in sight.
 The counting idiom reads a key, then writes it back:
 
 ```axle
-let c = counts.getOrDefault(w, 0);
-counts.put(w, c + 1);
+use std::collections::HashMap;
+
+fn bump(counts : HashMap<string, i32>, w : string) {
+    let c = counts.getOrDefault(w, 0);
+    counts.put(w, c + 1);
+}
 ```
 
 Written that way it hashes `w` twice, walks the probe chain twice, and compares
@@ -419,11 +431,13 @@ methods play the five parts — `probe`, `slot_read`, `slot_write`, `lookup`,
 `insert` — with `@upsert("…")` on each, and the compiler reads the declaration:
 
 ```axle
-@upsert("probe")      fn find(self, key : K) : i64
-@upsert("slot_read")  fn at(self, slot : i64, fallback : V) : V
-@upsert("slot_write") fn store(mut self, slot : i64, value : V) : void
-@upsert("lookup")     fn read(self, key : K, fallback : V) : V
-@upsert("insert")     fn write(mut self, key : K, value : V) : void
+class MyMap<K, V> {
+    @upsert("probe")      fn find(self, key : K) : i64 { … }
+    @upsert("slot_read")  fn at(self, slot : i64, fallback : V) : V { … }
+    @upsert("slot_write") fn store(mut self, slot : i64, value : V) : void { … }
+    @upsert("lookup")     fn read(self, key : K, fallback : V) : V { … }
+    @upsert("insert")     fn write(mut self, key : K, value : V) : void { … }
+}
 ```
 
 The standard library's `HashMap` earns the fusion because it declares these, and

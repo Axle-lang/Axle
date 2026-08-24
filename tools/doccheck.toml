@@ -77,10 +77,5 @@ why = "Clé de routage vers une page générée par axle_doc, non versionnée (v
 
 [[allow]]
 rule = "dead-link"
-value = "./reference/*"
-why = "Même route, écrite depuis une page déjà sous docs/src/<section>/."
-
-[[allow]]
-rule = "dead-link"
 value = "../stdlib/reference/*"
 why = "Même route, écrite en relatif depuis une sous-section."

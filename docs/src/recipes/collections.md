@@ -64,12 +64,17 @@ it right at the call, use the inline `catch` form — note the trailing
 still needs its terminator :
 
 ```axle
-list.set(1, 200) catch e {
-    Console::println("set: index out of range");
-};
-let removed : i32 = list.removeAt(0) catch e {
-    return -1;                    // the catch block supplies the value on the throw path
-};
+use std::collections::ArrayList;
+
+fn demo(list : ArrayList<i32>) : i32 {
+    list.set(1, 200) catch e {
+        println("set: index out of range");
+    };
+    let removed : i32 = list.removeAt(0) catch e {
+        return -1;                    // the catch block supplies the value on the throw path
+    };
+    return removed;
+}
 ```
 
 `get(i)` never throws — it returns `T | null` and yields `null` past the
@@ -78,6 +83,8 @@ end — so it needs neither a `!` clause nor a `catch`.
 ### Iteration
 
 ```axle
+use std::collections::ArrayList;
+
 fn sum(list : ArrayList<i64>) : i64 {
     let total : i64 = 0;
     let i : i32 = 0;
@@ -90,7 +97,7 @@ fn sum(list : ArrayList<i64>) : i64 {
 ```
 
 `for (x of list) { … }` syntax does not work over user collection
-types today — explicit index loops are the idiom.
+types — explicit index loops are the idiom.
 
 `list.get(i)` returns `T | null` and `?? 0` unwraps it, so read as
 written each access is a bounds check plus a nullable. You rarely pay
@@ -108,6 +115,8 @@ the safety, only the cost when it's provably redundant.
 ### Building from a range
 
 ```axle
+use std::collections::ArrayList;
+
 fn fibs(n : i32) : ArrayList<i64> {
     let out : ArrayList<i64> = new ArrayList<i64>();
     let a : i64 = 0;
@@ -127,6 +136,8 @@ fn fibs(n : i32) : ArrayList<i64> {
 No combinator API — write the loop :
 
 ```axle
+use std::collections::ArrayList;
+
 fn evens(list : ArrayList<i32>) : ArrayList<i32> {
     let out : ArrayList<i32> = new ArrayList<i32>();
     let i : i32 = 0;
@@ -164,17 +175,17 @@ fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(5); xs.add(1); xs.add(4); xs.add(2); xs.add(3);
     xs.sort();                              // [1, 2, 3, 4, 5]
-    Console::println(xs.get(0) ?? -1);      // 1
+    println(xs.get(0) ?? -1);      // 1
 
     let names : ArrayList<string> = new ArrayList<string>();
     names.add("cherry"); names.add("apple"); names.add("banana");
     names.sort();                           // apple, banana, cherry
-    Console::println(names.get(0) ?? "?");  // apple
+    println(names.get(0) ?? "?");  // apple
 
     let desc : ArrayList<i32> = new ArrayList<i32>();
     desc.add(1); desc.add(3); desc.add(2);
     desc.sortDescending();                  // [3, 2, 1]
-    Console::println(desc.get(0) ?? -1);    // 3
+    println(desc.get(0) ?? -1);    // 3
     return 0;
 }
 ```
@@ -196,6 +207,8 @@ Halve the `[lo, hi]` window each step; the midpoint is computed as
 `lo + (hi - lo) / 2` to avoid an `i32` overflow on large indices:
 
 ```axle
+use std::collections::ArrayList;
+
 fn binarySearch(xs : ArrayList<i32>, target : i32) : i32 {
     let lo : i32 = 0;
     let hi : i32 = xs.size() - 1;
@@ -259,12 +272,16 @@ is a distinct type (not a falsy `0`), so a stored `0` is always told
 apart from an absent key. Two idioms:
 
 ```axle
+use std::collections::HashMap;
+
 fn lookup(map : HashMap<string, i32>, key : string) : i32 {
     return map.get(key) ?? -1;                 // sentinel on miss
 }
 ```
 
 ```axle
+use std::collections::HashMap;
+
 fn describe(map : HashMap<string, i32>, key : string) : string {
     if (map.get(key) == null) { return "absent"; }
     return "present";
@@ -276,7 +293,11 @@ assertions need no `??` — `null != 90` is `true`, and an absent key
 never equals the value:
 
 ```axle
-if (map.get(key) != 90) { ... }
+use std::collections::HashMap;
+
+fn isNinety(map : HashMap<string, i32>, key : string) : bool {
+    return map.get(key) == 90;                 // false when the key is absent
+}
 ```
 
 `getOrDefault(key, default)` is the same single-probe miss-with-default
@@ -285,6 +306,8 @@ as `get(key) ?? default`, kept for symmetry with other languages.
 ### Counting word frequencies
 
 ```axle
+use std::collections::ArrayList;
+
 use std::collections::HashMap;
 
 fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
@@ -304,10 +327,18 @@ fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
 ```axle
 use std::collections::HashMap;
 
-class Session { token : string, /* … */ }
+class Session {
+    token : string,
+    constructor(token : string) {
+        self.token = token;
+    }
+}
 
-fn lookupSession(cache : HashMap<i64, Session>, id : i64) : bool {
-    return cache.containsKey(id);
+fn main() : i32 {
+    let cache : HashMap<i64, Session> = new HashMap<i64, Session>();
+    cache.put(7, new Session("abc"));
+    if (cache.containsKey(7)) { return 0; }
+    return 1;
 }
 ```
 
@@ -347,6 +378,9 @@ API surface :
 ### Deduplicating an `ArrayList`
 
 ```axle
+use std::collections::ArrayList;
+use std::collections::HashSet;
+
 fn unique(list : ArrayList<string>) : ArrayList<string> {
     let seen : HashSet<string> = new HashSet<string>();
     let out  : ArrayList<string> = new ArrayList<string>();
@@ -380,6 +414,8 @@ A collection of a user class type stores each element as a reference
 to the instance :
 
 ```axle
+use std::collections::ArrayList;
+
 class Task {
     id   : i32,
     body : string,
@@ -407,6 +443,8 @@ cleared, the entry is removed, or the list itself is dropped.
 ## Building a small index
 
 ```axle
+use std::collections::HashMap;
+
 class Index {
     byId   : HashMap<i64, string>,
     byName : HashMap<string, i64>,

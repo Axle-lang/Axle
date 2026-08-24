@@ -28,7 +28,7 @@ the exact exhaustiveness rule.
 
 ## Anatomy of a `match`
 
-```axle
+```text
 match scrutinee {
     pattern           => arm_body,
     pattern if guard  => arm_body,
@@ -64,9 +64,9 @@ its value — an arm may instead be a `{ block }` of statements:
 fn main() : i32 {
     let x : i32 = 2;
     match x {
-        1 => { Console::println("one"); }
-        2 => { Console::println("two"); }
-        _ => { Console::println("other"); }
+        1 => { println("one"); }
+        2 => { println("two"); }
+        _ => { println("other"); }
     }
     return 0;
 }
@@ -89,6 +89,7 @@ and ranges, any arm can carry a guard.
 convention the last arm:
 
 ```axle
+let x : i32 = 7;
 match x {
     0 => "none",
     1 => "one",
@@ -101,6 +102,9 @@ match x {
 An integer or boolean literal matches by equality:
 
 ```axle
+let code : i32 = 404;
+let flag : bool = true;
+
 match code {
     200 => "ok",           // arm bodies may be any type — here strings
     404 => "not found",
@@ -350,17 +354,34 @@ in general the compiler treats field patterns as tests), so a class or
 struct `match` still needs a `_` even when a field-binding arm is present.
 
 ```axle
-// bool: exhaustive with no `_`
-match ready { true => 1, false => 0 }
+enum Direction { North, East, South, West }
 
-// enum: exhaustive with no `_` when all variants are named
-match dir { North => 0, East => 1, South => 2, West => 3 }
+class Point {
+    x : i32;
+    y : i32;
+    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+}
 
-// i32: a bare binding is irrefutable → exhaustive
-match x { 0 => 0, n => n * 3 }
+fn main() : i32 {
+    let ready : bool = true;
+    let dir : Direction = Direction::North;
+    let x : i32 = 7;
+    let p : Point = new Point(0, 1);
 
-// class: field patterns are refutable → a `_` (or bare binding) is required
-match p { Point { x: 0 } => 1, _ => 0 }
+    // bool: exhaustive with no `_`
+    match ready { true => 1, false => 0 }
+
+    // enum: exhaustive with no `_` when all variants are named
+    match dir { North => 0, East => 1, South => 2, West => 3 }
+
+    // i32: a bare binding is irrefutable → exhaustive
+    match x { 0 => 0, n => n * 3 }
+
+    // class: field patterns are refutable → a `_` (or bare binding) is required
+    match p { Point { x: 0 } => 1, _ => 0 }
+
+    return 0;
+}
 ```
 
 ## When to reach for `match`

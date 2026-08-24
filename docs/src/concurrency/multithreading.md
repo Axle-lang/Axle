@@ -139,6 +139,20 @@ handle is not a portable `spawn` / `await` payload (E0729).
 ### Parallel image processing
 
 ```axle
+fn jpegCompress(pixels : i32[], width : i32, height : i32) : string {
+    return "jpeg:" + pixels.length + ":" + width + "x" + height;
+}
+
+fn loadFrames() : i32[][4] {
+    let f : i32[][4];
+    for (i of 0..4) { f[i] = malloc<i32>(1920 * 1080); }
+    return f;
+}
+
+fn writeFrame(encoded : string, index : i32) : void {
+    println(index + ": " + encoded);
+}
+
 fn encodeFrame(pixels : i32[], width : i32, height : i32) : string {
     // CPU-bound: runs on its own core, blocks freely
     return jpegCompress(pixels, width, height);
@@ -172,6 +186,14 @@ does not block.
 
 ```axle
 use std::net::HttpClient;
+
+fn processLocalData(tick : i32) : void {
+    println("tick " + tick);
+}
+
+fn save(body : string) : void {
+    println("saved " + body.length + " bytes");
+}
 
 fn longDownload(url : string) : string ! IOException {
     return HttpClient::get(url);      // blocks the worker thread
@@ -271,7 +293,7 @@ async fn greet(name : string) : string {
 fn main() : i32 {
     let f : Future<string> = greet("world");   // nothing ran yet
     let s : string = await f;                  // NOW it runs
-    Console::println(s);
+    println(s);
     return 0;
 }
 ```
@@ -398,7 +420,7 @@ fn main() : i32 {
     for (j of 0..4) {
         if (await checks[j]) { healthy = healthy + 1; }
     }
-    Console::println("Healthy: " + healthy + "/4");
+    println("Healthy: " + healthy + "/4");
     return 0;
 }
 ```
@@ -477,6 +499,8 @@ in time you get its value; if the deadline hits, the future is
 cancelled and `TimeoutException` is thrown:
 
 ```axle
+use std::net::HttpClient;
+
 async fn fetchWithFallback(url : string) : string {
     try {
         // `.timeout(ms)` already awaits with a deadline — no extra `await`.
@@ -495,6 +519,8 @@ A bare `try`/`catch` around an `await` works exactly like around a
 regular call:
 
 ```axle
+use std::net::HttpClient;
+
 async fn fetchSafe(url : string) : string {
     try {
         return await HttpClient::getAsync(url);
@@ -510,6 +536,12 @@ An `async fn` can `spawn` a `Task` for CPU work and `.join()` it
 across a suspension. The coroutine sleeps while the real thread runs:
 
 ```axle
+use std::net::HttpClient;
+
+fn lz4Compress(data : string) : string {
+    return "lz4:" + data.length;
+}
+
 fn compress(data : string) : string {
     return lz4Compress(data);        // CPU-bound, runs on its own core
 }
@@ -596,6 +628,14 @@ class Report { rows : i32, bytes : i64,
         self.rows = r;
         self.bytes = b;
     }
+}
+
+fn countRows(path : string) : i32 {
+    return path.length;
+}
+
+fn fileSize(path : string) : i64 {
+    return path.length as i64;
 }
 
 // Return a shared reference (portable) rather than a non-portable result.

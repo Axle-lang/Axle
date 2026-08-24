@@ -26,17 +26,18 @@ Knowing them up front makes the messages much easier to scan.
 ## Anatomy
 
 Every diagnostic has the same shape. Here is a **real** one, produced by
-reaching a static member with `.` instead of `::`:
+reaching a `static fn` with `.` instead of `::` (line 1 of the file
+declares `class Temp { static fn boiling() : f64 { return 100.0; } }`):
 
 ```
-[E0027] Error: static member `println` on `Console` must be reached with `::`, not `.`
-   ╭─[ main.axle:1:19 ]
+[E0027] Error: static member `boiling` on `Temp` must be reached with `::`, not `.`
+   ╭─[ main.axle:2:33 ]
    │
- 1 │ fn main() : i32 { Console.println("hi"); return 0; }
-   │                   ──────────┬──────────
-   │                             ╰──────────── static member `println` on `Console` must be reached with `::`, not `.`
+ 2 │ fn main() : i32 { let b : f64 = Temp.boiling(); return 0; }
+   │                                 ───────┬──────
+   │                                        ╰──────── static member `boiling` on `Temp` must be reached with `::`, not `.`
    │
-   │ Help: Write `Console::println(...)`. The `.` operator is for instance
+   │ Help: Write `Temp::boiling(...)`. The `.` operator is for instance
    │       members; class / utility statics use the `::` path.
 ───╯
 ```
@@ -46,7 +47,7 @@ Read it top to bottom:
 - **`[E0027] Error:`** — the **stable error code** and severity, then the
   one-line message. Plain language, no jargon (rules 1 & 5). The code
   (`E0027`) is what you search for; it never changes between releases.
-- **`╭─[ main.axle:1:19 ]`** — the **primary span**: file, line, column
+- **`╭─[ main.axle:2:33 ]`** — the **primary span**: file, line, column
   (rule 3). This is where to look first.
 - **The underline (`──┬──`) and its label** point at the exact source that
   triggered the error and restate the problem right where your eye already
@@ -192,17 +193,27 @@ the two classes should extend a real base (or nothing).
 
 ### E0027 — `.` used for a static member
 
-Static members — `static fn`, stdlib utility methods, enum
-variants, module names — are reached with `::`, not `.`:
+Static members — a `static fn`, an enum variant, a module name —
+are reached with `::`, not `.`:
 
 ```axle
-Console.println("hi");   // ✗ E0027
+class Temp { static fn boiling() : f64 { return 100.0; } }
+
+fn main() : i32 {
+    let b : f64 = Temp.boiling();   // ✗ E0027
+    return 0;
+}
 ```
 
 **Fix:** use `::` for the static access:
 
 ```axle
-Console::println("hi");  // ✓
+class Temp { static fn boiling() : f64 { return 100.0; } }
+
+fn main() : i32 {
+    let b : f64 = Temp::boiling();  // ✓
+    return 0;
+}
 ```
 
 The `.` operator is reserved for **instance** members
@@ -214,11 +225,23 @@ The `for … of` loop steps its induction variable by 1 in an
 integer register, so the range bounds must be integers:
 
 ```axle
-for (x of 0.0..2.0) { … }   // ✗ E0518 — floating-point range
+fn main() : i32 {
+    for (x of 0.0..2.0) { }   // ✗ E0518 — floating-point range
+    return 0;
+}
 ```
 
-**Fix:** iterate an integer range and convert inside the body if
-you need a float (`let f : f64 = i as f64;`).
+**Fix:** iterate an integer range and convert inside the body:
+
+```axle
+fn main() : i32 {
+    for (i of 0..2) {
+        let f : f64 = i as f64;
+        println(f.toString());
+    }
+    return 0;
+}
+```
 
 ### E0031 — `new shared` of a stdlib handle class
 
@@ -227,15 +250,31 @@ registry handles, not heap structs, so they can't be wrapped in a
 refcounted `Shared<…>`:
 
 ```axle
-let a = new shared AtomicI32(0);   // ✗ E0031
+use std::concurrent::AtomicI32;
+
+fn main() : i32 {
+    let a = new shared AtomicI32(0);   // ✗ E0031
+    return 0;
+}
 ```
 
 **Fix:** allocate it plainly and share it by passing the handle
 directly — handle methods are already thread-safe:
 
 ```axle
-let a = new AtomicI32(0);
-spawn worker(a);                   // pass the handle across threads
+use std::concurrent::AtomicI32;
+
+fn worker(a : AtomicI32) : void {
+    a.addAndGet(1);
+}
+
+fn main() : i32 {
+    let a = new AtomicI32(0);
+    let t = spawn worker(a);           // pass the handle across threads
+    t.join();
+    println(a.get().toString());
+    return 0;
+}
 ```
 
 (`Shared<UserClass>` of your own class is fine — the restriction is
@@ -250,7 +289,15 @@ handles, and boxable composites all round-trip; a raw `ptr`, a SIMD
 vector, a function value, or a nested `Task` / `Future` does not:
 
 ```axle
-let t = spawn computeVector();     // ✗ E0729 if it returns a SIMD vector
+fn computeVector() : f32x4 {
+    let one : f32 = 1.0;
+    return f32x4.splat(one);
+}
+
+fn main() : i32 {
+    let t = spawn computeVector();   // ✗ E0729 — a SIMD vector can't ride the handle
+    return 0;
+}
 ```
 
 **Fix:** box the value behind a heap pointer (or a small class) and

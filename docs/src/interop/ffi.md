@@ -50,9 +50,16 @@ contract by *convention*, not one the compiler can verify across the
 boundary. Get the signature wrong and nothing warns you; the mismatch
 surfaces as a crash or silent corruption at run time.
 
-The stdlib already binds libc memory routines (`malloc`, `free`,
-`memset`) and the libm transcendentals (`sqrt`, `sin`, `log`, …) —
-import them from `std::ffi::libc::*` instead of re-declaring them.
+The stdlib already binds the libc memory routines and the libm
+transcendentals — import them instead of re-declaring them. The libc
+bindings carry a `libc_` prefix, because `malloc` and `free` are Axle
+keywords: `use std::ffi::libc::libc_malloc;`, `libc_free`, `libc_memset`,
+`libc_memcpy`. The libm ones keep their C names:
+`use std::ffi::libm::sqrt;`, `sin`, `log`, …
+
+A `use` path is checked, and a wrong one is **E0756**. The path may be
+shortened to the item: `std::ffi::libc::libc_malloc` resolves the symbol
+in `std/ffi/libc/mem` without naming the `mem` module.
 
 ## `extern "C" fn` + `@link_name`
 
@@ -205,8 +212,18 @@ be measured — which is what lets the declaration replace a table of
 hand-written constants :
 
 ```axle
-wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
-let at = base + offsetof(MSG, message);
+extern "C" struct MSG {
+    hwnd    : i64;
+    message : u32;
+}
+
+fn field_address(base : i64) : i64 {
+    return base + offsetof(MSG, message);
+}
+
+fn record_size() : i32 {
+    return sizeof<MSG>() as i32;
+}
 ```
 
 `@packed` on top of the marker refuses the padding as well, for a wire format
@@ -254,9 +271,21 @@ capturing lambda and a bare function share one call shape. `extern "C"
 extern "C" fn qsort(base : ptr, n : i64, size : i64,
                     cmp : extern "C" (ptr, ptr) => i32) : void;
 
-fn cmpI32(a : ptr, b : ptr) : i32 { … }
+fn cmpI32(a : ptr, b : ptr) : i32 {
+    unsafe {
+        let x : i32 = *(a as ptr<i32>);
+        let y : i32 = *(b as ptr<i32>);
+        if (x < y) { return -1; }
+        if (x > y) { return 1; }
+        return 0;
+    }
+}
 
-unsafe { qsort((&xs[0]) as ptr, 4, 4, cmpI32); }
+fn main() : i32 {
+    let xs : i32[] = [4, 1, 3, 2];
+    unsafe { qsort((&xs[0]) as ptr, 4, 4, cmpI32); }
+    return xs[0] - 1;
+}
 ```
 
 A named `fn` degrades to the thin shape where one is expected, and so does
@@ -268,9 +297,14 @@ The reverse — a runtime address made callable — is a cast, and `unsafe`,
 because nothing about it can be checked :
 
 ```axle
-unsafe {
-    let draw : extern "C" (u32, i32, i32) => void =
-        GetProcAddress(gl, name) as extern "C" (u32, i32, i32) => void;
+extern "C" fn GetProcAddress(module : ptr, name : ptr<i8>) : ptr;
+
+fn loadDraw(gl : ptr, name : ptr<i8>) : void {
+    unsafe {
+        let draw : extern "C" (u32, i32, i32) => void =
+            GetProcAddress(gl, name) as extern "C" (u32, i32, i32) => void;
+        draw(0, 0, 0);
+    }
 }
 ```
 
@@ -311,9 +345,8 @@ through raw pointers, sums their squares, takes the square root through
 libm, and frees the block — a full round-trip across the FFI edge :
 
 ```axle
-use std::io::Console;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 use std::ffi::libm::sqrt;
 
 // Euclidean norm over a C-allocated f64 buffer.
@@ -341,7 +374,7 @@ fn main() : i32 {
         let p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
 
         let r : f64 = norm(base as ptr<f64>, 3);        // √(9+16+144)
-        Console::println("norm=" + r);                  // 13
+        println("norm=" + r);                           // prints norm=13
     }
     libc_free(raw);                            // one free per malloc
     return 0;
@@ -371,7 +404,11 @@ class StringUtil {
     }
 }
 
-let ok : bool = StringUtil::isAscii("hello");
+fn main() : i32 {
+    let ok : bool = StringUtil::isAscii("hello");
+    println(ok);
+    return 0;
+}
 ```
 
 Useful for free helpers that conceptually belong to a class. The
@@ -394,8 +431,12 @@ class Posix {
     }
 }
 
-// Reach the static through `::`:
-let p : i32 = Posix::pid();
+fn main() : i32 {
+    // Reach the static through `::`:
+    let p : i32 = Posix::pid();
+    println(p);
+    return 0;
+}
 ```
 
 ## Dangers at the boundary
@@ -446,7 +487,7 @@ need to re-declare them.
 
 | Module | Wraps |
 |---|---|
-| [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) | `malloc`, `calloc`, `realloc`, `free`, `memset`, `memcpy`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp` |
+| [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) | `libc_malloc`, `libc_calloc`, `libc_realloc`, `libc_free`, `libc_memset`, `libc_memcpy`, `libc_memmove`, `libc_memcmp`, `libc_strlen`, `libc_strcmp`, `libc_strncmp` |
 | [`std::ffi::libc::fs`](../stdlib/reference/ffi_libc_fs.md) | `fopen`, `fread`, `fwrite`, `fseek`, `ftell`, `fclose`, `rename`, `remove`, … (the C stdio set) |
 | [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md) | C-string helpers (`strlen`, copy from an Axle `string`) |
 | [`std::ffi::libm`](../stdlib/reference/ffi_libm.md) | `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, … (the libm transcendental set) |
@@ -455,16 +496,16 @@ Reach into them with a focused `use` :
 
 ```axle
 use std::ffi::libm::sqrt;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 ```
 
-The stdlib's own `std::numeric::math` layers Axle-friendly names on
-top: the ones with a natural receiver are methods on the value
-(`x.sqrt()`, `x.sin()`), the rest are module free functions
-(`math::hypot(x, y)`, `math::atan2(y, x)`). Prefer those for ordinary
-numeric work, and drop down to `std::ffi::libm` only when you need the
-raw FFI shape (e.g. for benchmarking).
+Ordinary numeric work does not need the FFI at all: the transcendentals
+are methods on the value itself — `x.sqrt()`, `x.sin()`, `x.ln()` — and
+the constants and two-argument forms are free functions of
+`std::numeric::math` (`math::pi()`, `math::atan2(y, x)`,
+`math::hypot(x, y)`). Drop down to `std::ffi::libm` only when you need
+the raw FFI shape (e.g. for benchmarking).
 
 ## See also
 

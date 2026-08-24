@@ -131,22 +131,22 @@ reciprocal multiply.
 
 ## Landed vs planned — honestly
 
-This machinery is under active development. What ships today is
-everything above. What is **not** wired yet, so you don't count on it:
+Everything above ships. The list below is what the compiler leaves
+conservative, so you don't count on it:
 
 - **General-integer and loop-induction `!range`.** The interval
-  analysis computes these bounds, but they aren't yet published as a
+  analysis computes these bounds, but does not publish them as a
   persistent per-load fact, so a general integer load carries no
   `!range` even when the compiler knows its bounds. (The `bool` /
   `char` / enum / type-id ranges above *are* stamped.)
 - **`!invariant.load` on your own immutable fields.** Proving a field
-  is never written after construction needs an alias analysis that
-  isn't built yet — a field reachable through an aliased pointer stays
-  writable — so only the runtime's own always-immutable loads (array
-  length, type-id) get it today.
-- **The `@fast` / `@strict` floating-point annotations** that would
-  select a non-default float mode are not yet parsed, so every
-  function currently uses the `contract` default.
+  is never written after construction needs an alias analysis the
+  compiler does not perform — a field reachable through an aliased
+  pointer stays writable — so only the runtime's own always-immutable
+  loads (array length, type-id) carry it.
+- **The `@fast` / `@strict` floating-point annotations.** An unknown
+  declaration annotation is carried through without effect, so writing
+  one changes nothing: every function uses the `contract` default.
 - **`noalias` on disjoint-proved borrowed parameters.** Two borrowed
   pointers that don't overlap could in principle be `noalias`, but
   proving it needs a whole-program aliasing analysis that's
@@ -154,7 +154,7 @@ everything above. What is **not** wired yet, so you don't count on it:
 
 In every one of these cases the compiler emits the *conservative* IR —
 correct, just not as aggressively optimised as it could eventually be.
-None of them is a correctness gap; each is a proof not yet built.
+None of them is a correctness gap; each is a proof the compiler does not attempt.
 
 ## See also
 

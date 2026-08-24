@@ -53,6 +53,10 @@ fn serve(port : i32) : void ! IOException {
     }
 }
 
+fn buildResponse(req : string) : string {
+    return "HTTP/1.1 200 OK\r\nContent-Length: " + req.length + "\r\n\r\n" + req;
+}
+
 async fn handleClient(peer : Socket) : void ! IOException {
     let req  : string = await peer.readAsync(4096);
     let resp : string = buildResponse(req);
@@ -194,7 +198,7 @@ fn main() : i32 ! IOException {
     // `async fn` (that is what E0721 restricts). Each await drives the loop.
     for (j of 0..3) {
         let ip : string = await futures[j];        // first IP, or "" on none
-        Console::println(ip);
+        println(ip);
     }
     return 0;
 }
@@ -255,6 +259,9 @@ fn main() : i32 ! IOException {
 `.timeout(ms)` works uniformly across all async I/O:
 
 ```axle
+use std::net::HttpClient;
+use std::net::dnsResolveAsync;
+
 async fn reliableResolve(host : string) : string {
     try {
         // `.timeout(ms)` IS the await-with-deadline — no extra `await`.
@@ -288,6 +295,8 @@ All async I/O errors are raised at the `await` site, so you handle
 them exactly like synchronous errors:
 
 ```axle
+use std::net::HttpClient;
+
 async fn safeGet(url : string) : string {
     try {
         return await HttpClient::getAsync(url);

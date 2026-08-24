@@ -99,11 +99,13 @@ auto-incremented otherwise). Variants may also **carry data** — scalar or
 ```axle
 enum Shape { Circle(i32), Rect(i32, i32), Empty }
 
-let s : Shape = Shape::Rect(4, 5);
-match s {
-    Shape::Circle(r) => r * r,
-    Shape::Rect(w, h) => w * h,      // binds the payload fields
-    Shape::Empty => 0,
+fn main() : i32 {
+    let s : Shape = Shape::Rect(4, 5);
+    return match s {
+        Shape::Circle(r) => r * r,
+        Shape::Rect(w, h) => w * h,      // binds the payload fields
+        Shape::Empty => 0,
+    };
 }
 ```
 
@@ -173,8 +175,8 @@ both support `${…}` interpolation:
 
 ```axle
 let name = "Ada";
-Console::println("hi ${name}");      // hi Ada
-Console::println(`hi ${name}`);      // identical; backticks also span newlines
+println("hi ${name}");      // hi Ada
+println(`hi ${name}`);      // identical; backticks also span newlines
 ```
 
 ## Variables
@@ -188,14 +190,18 @@ Two declaration forms:
   index (`x[0] = …`), or a deref (`*x = …`).
 
 ```axle
-let count : i32 = 0;                 // mutable
-count = 1;                           // ✓ allowed
-
 const MAX_LINES : i32 = 1000;        // immutable
-// MAX_LINES = 0;                    // ✗ E0004
-
-let name = "Alice";                  // type inferred → string
 const pi  = 3.14159;                 // type inferred → f64
+
+fn main() : i32 {
+    let count : i32 = 0;             // mutable
+    count = 1;                       // ✓ allowed
+    // MAX_LINES = 0;                // ✗ E0004
+
+    let name = "Alice";              // type inferred → string
+    println(name);
+    return count;
+}
 ```
 
 `let` declares a reassignable binding; there is no separate `mut`
@@ -237,20 +243,31 @@ the null-handling operators (`??`, `??=`), see
 ## Control flow
 
 ```axle
-if (x > 0) { … } else if (x == 0) { … } else { … }
+fn main() : i32 {
+    let x : i32 = 1;
+    let i : i32 = 0;
+    let n : i32 = 4;
+    let xs : i32[] = [1, 2, 3];
+    let cond : bool = false;
 
-while (i < n) { … i = i + 1; }
-do { … } while (cond);
+    if (x > 0) { println("pos"); } else if (x == 0) { println("zero"); } else { println("neg"); }
 
-for (idx of 0..n) { … }              // exclusive upper bound
-for (idx of 0..=n) { … }             // inclusive upper bound
-for (v of xs) { … }                  // straight over an array's elements
+    while (i < n) { i = i + 1; }
+    do { i = i - 1; } while (cond);
 
-match value {
-    0       => "zero",
-    1 | 2   => "small",
-    3..=10  => "medium",             // range pattern (inclusive)
-    _       => "other",              // `_` catches everything else
+    for (idx of 0..n) { println(idx.toString()); }   // exclusive upper bound
+    for (idx of 0..=n) { println(idx.toString()); }  // inclusive upper bound
+    for (v of xs) { println(v.toString()); }         // straight over an array's elements
+
+    let value : i32 = 2;
+    let label : string = match value {
+        0       => "zero",
+        1 | 2   => "small",
+        3..=10  => "medium",             // range pattern (inclusive)
+        _       => "other",              // `_` catches everything else
+    };
+    println(label);
+    return 0;
 }
 ```
 
@@ -313,18 +330,28 @@ The usual arithmetic (`+ - * / %`), comparison
 (`& | ^ ~ << >>`, integer operands) sets, plus:
 
 ```axle
-let x : i32 = 12;
-x += 5;            // every binary op has a compound form:
-x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>=
-x++;               // increment / decrement (prefix or postfix)
+class Box { v : i32; constructor(v : i32) { self.v = v; } }
 
-let s : Box | null = lookup();
-let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
-s ??= fallback();          // assign only when `s` is null
+fn lookup() : Box | null { return null; }
+fn fallback() : Box { return new Box(0); }
+fn check() : bool { return true; }
+fn retry() : bool { return false; }
 
-let ok : bool = true;
-ok &&= check();            // assign only when `ok` is true
-ok ||= retry();            // assign only when `ok` is false
+fn main() : i32 {
+    let x : i32 = 12;
+    x += 5;            // every binary op has a compound form:
+    x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>=
+    x++;               // increment / decrement (prefix or postfix)
+
+    let s : Box | null = lookup();
+    let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
+    s ??= fallback();          // assign only when `s` is null
+
+    let ok : bool = true;
+    ok &&= check();            // assign only when `ok` is true
+    ok ||= retry();            // assign only when `ok` is false
+    return x;
+}
 ```
 
 The three short-circuit compounds (`&&=` `||=` `??=`) keep their
@@ -340,12 +367,11 @@ binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
 `0o17`, `1_000_000`.
 
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
-an `enum` variant, and a module-qualified name are all reached
-through `::` — `Account::open("alice")`, `Color::Red`,
-`math::pi()`, `Random::nextI32()`. The `.` operator is for
-**instance** members (`account.deposit(5)`) and for the methods a
-primitive value carries (`x.sqrt()`, `n.toString()`); spelling a
-static member with `.` is rejected (E0027).
+a stdlib utility method, an `enum` variant, and a module-qualified
+name are all reached through `::` — `Account::open("alice")`,
+`Color::Red`, `Shared::wrap(p)`, `math::pi()`. The `.`
+operator is for **instance** members only (`account.deposit(5)`);
+spelling a static member with `.` is rejected (E0027).
 
 Two guard rails on the numeric operators:
 
@@ -370,9 +396,12 @@ fn divmod(a : i32, b : i32) : (i32, i32) {
     return (a / b, a % b);
 }
 
-let r = divmod(17, 5);
-let q = r.0;                         // 3 — elements are read by position
-let m = r.1;                         // 2
+fn main() : i32 {
+    let r = divmod(17, 5);
+    let q = r.0;                         // 3 — elements are read by position
+    let m = r.1;                         // 2
+    return q + m;
+}
 ```
 
 ### Taking one apart
@@ -381,8 +410,14 @@ let m = r.1;                         // 2
 side exactly once:
 
 ```axle
-let (quotient, remainder) = divmod(17, 5);
-const (lo, hi) = bounds();           // `const` binds the same way, immutably
+fn divmod(a : i32, b : i32) : (i32, i32) { return (a / b, a % b); }
+fn bounds() : (i32, i32) { return (0, 100); }
+
+fn main() : i32 {
+    let (quotient, remainder) = divmod(17, 5);
+    const (lo, hi) = bounds();           // `const` binds the same way, immutably
+    return quotient + remainder + lo + hi;
+}
 ```
 
 Every position is bound, or none is: a name list that does not cover the
@@ -404,8 +439,10 @@ fn clientSize() : (w: i32, h: i32) {
     return (1280, 720);
 }
 
-let size = clientSize();
-size.w                               // 1280 — the same element as size.0
+fn main() : i32 {
+    let size = clientSize();
+    return size.w;                       // 1280 — the same element as size.0
+}
 ```
 
 **A name is a reading aid over a position, not part of the type.**
@@ -415,11 +452,15 @@ return a pair of `i32` stay interchangeable without either repeating the
 other's names.
 
 ```axle
+fn clientSize() : (w: i32, h: i32) { return (1280, 720); }
+
 fn area(s : (i32, i32)) : i32 {      // takes the bare form …
     return s.0 * s.1;
 }
 
-area(clientSize());                  // … and a labelled one flows straight in
+fn main() : i32 {
+    return area(clientSize());       // … and a labelled one flows straight in
+}
 ```
 
 Reading a name no position of the type carries is **E0016**, and the
@@ -454,9 +495,14 @@ would keep its zero bytes rather than a value you chose. A field whose value
 comes from a binding of the same name may be written in shorthand:
 
 ```axle
-let x = 1;
-let y = 2;
-let p = Point { x, y };              // = Point { x: x, y: y }
+struct Point { x : i32; y : i32; }
+
+fn main() : i32 {
+    let x = 1;
+    let y = 2;
+    let p = Point { x, y };              // = Point { x: x, y: y }
+    return p.x + p.y;
+}
 ```
 
 A field can carry a **default**, and a literal can fill the rest from a base
@@ -470,8 +516,11 @@ struct Material {
     shine : f64;
 }
 
-let dull   = Material { shine: 1.0 };              // r/g/b default to 0.5
-let bright = Material { shine: 64.0, ..dull };     // the rest from `dull`
+fn main() : i32 {
+    let dull   = Material { shine: 1.0 };              // r/g/b default to 0.5
+    let bright = Material { shine: 64.0, ..dull };     // the rest from `dull`
+    return bright.shine.truncToInt() as i32;
+}
 ```
 
 The value comes from the first source that supplies it — the literal, then
@@ -543,10 +592,14 @@ declares the calling-convention contract. Borrowed (no keyword)
 is the default and the most common.
 
 ```axle
-fn read   (p : Point)        : i64  { … }    // borrowed — read-only
-fn modify (mut p : Point)    : void { … }    // mutable in place
-fn consume(own p : Point)    : void { … }    // takes ownership
-fn share  (p : Shared<Point>): void { … }    // refcounted handle
+struct Point { x : i64; y : i64; }
+
+fn read   (p : Point)        : i64  { return p.x; }    // borrowed — read-only
+fn modify (mut p : Point)    : void { p.x = p.x + 1; } // mutable in place
+fn consume(own p : Point)    : void { }                // takes ownership
+fn share  (p : Shared<Point>): void { }                // refcounted handle
+
+fn main() : i32 { return 0; }
 ```
 
 `mut` and `own` are prefix qualifiers — they don't change the
@@ -565,7 +618,22 @@ swapped. An argument may carry the name of the parameter it is written in
 front of, so the call site says what each value is:
 
 ```axle
-Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+struct Colour { r : f64; g : f64; b : f64; }
+
+class Texture {
+    px : i32;
+    constructor(px : i32) { self.px = px; }
+    static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
+        return new Texture(size * cells);
+    }
+}
+
+fn main() : i32 {
+    let orange = Colour { r: 1.0, g: 0.6, b: 0.1 };
+    let brown  = Colour { r: 0.4, g: 0.2, b: 0.1 };
+    let t = Texture::checker(size: 128, cells: 8, a: orange, b: brown);
+    return t.px;
+}
 ```
 
 The label is checked against the declaration and then removed — the call is
@@ -637,7 +705,7 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
-    xs.set(0, 99) catch e { Console::println("index out of range"); };   // ← trailing ;
+    xs.set(0, 99) catch e { println("index out of range"); };   // ← trailing ;
     xs.removeAt(5) catch e { return 1; };            // recovery may also exit the fn
     return xs.get(0) ?? -1;                          // get returns `T | null`, not a throw
 }
@@ -676,14 +744,21 @@ block runs on every exit path — normal, caught, rethrown, or an
 early `return`:
 
 ```axle
-try {
-    risky();
-} catch e : FileNotFoundException {
-    recover();
-} catch e : IOException | ParseException {   // bound as the common base
-    Console::println(e.message);
-} finally {
-    cleanup();                               // always runs
+fn risky() : void ! FileNotFoundException, IOException, ParseException { }
+fn recover() : void { }
+fn cleanup() : void { }
+
+fn main() : i32 {
+    try {
+        risky();
+    } catch e : FileNotFoundException {
+        recover();
+    } catch e : IOException | ParseException {   // bound as the common base
+        println(e.message);
+    } finally {
+        cleanup();                               // always runs
+    }
+    return 0;
 }
 ```
 
@@ -723,6 +798,9 @@ acquisition with a `defer` for its release.
 ## Concurrency
 
 ```axle
+fn heavyWork(x : i32) : i32 { return x * 2; }
+fn quickWork() : i32 { return 1; }
+
 fn main() : i32 {
     let t : Task<i32> = spawn heavyWork(42);   // runs on a new OS thread
     let other : i32 = quickWork();
@@ -772,16 +850,19 @@ use std::text;                                    // whole module — qualified 
 
 fn main() : i32 {
     let s : string = text::f64ToString(2.0);      // module::name
-    Console::println(s);
+    println(s);
     return 0;
 }
 ```
 
 > **Note** — a module-qualified name like `text::f64ToString` reaches a
-> free function the module exports. A class's own statics are reached
-> through the class (`Random::nextI32()`), and an operation with a
-> natural receiver is a method on the value itself (`x.sqrt()`, not
-> `math::sqrt`) — see [Operators — `::`](#operators).
+> free function the module exports. A `static fn` on a class is reached
+> through the class instead: `Account::open("alice")`, not
+> `account::open` (see [Operators — `::`](#operators)). Numeric work
+> splits the same way: the per-value operations are **methods** on the
+> primitive (`x.sqrt()`, `x.abs()`), while the constants and the
+> two-argument functions are free functions in `std::numeric::math`
+> (`math::pi()`, `math::atan2(y, x)`).
 
 Which form to reach for is a two-line rule:
 
@@ -790,11 +871,12 @@ Which form to reach for is a two-line rule:
 | a **type** (class / trait / exception) | the name — `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
 | a module's **free functions** | the module — `use std::text;` | `text::f64ToString(x)` |
 
-Import the **module**, not the individual function, when you want its
-free functions — `use std::text;` then `text::f64ToString(x)`, never
-`use std::text::f64ToString;`. One `use` line then covers every function
-the module exports, and each call carries the `module::` prefix that says
-where it came from. Importing a **type** by its bare name is the opposite
+Prefer importing the **module** when you want its free functions —
+`use std::text;` then `text::f64ToString(x)`. One `use` line then covers
+every function the module exports, and each call carries the `module::`
+prefix that says where it came from. Importing a single function by name
+(`use std::text::f64ToString;`, then a bare `f64ToString(x)`) is also
+accepted, and is the natural form when a file reaches for exactly one. Importing a **type** by its bare name is the opposite
 default (`use std::collections::ArrayList;`) — a type is used unqualified
 (`new ArrayList<i32>()`), so its own name is enough to place it.
 
@@ -845,12 +927,27 @@ direction is [Exporting to C](../interop/exporting.md).
 Two annotations attach to loops :
 
 ```axle
-@vectorize         for (i of 0..n) { out[i] = a[i] + b[i]; }
-@vectorize(width: 8)
-                   for (i of 0..n) { out[i] = a[i] * b[i]; }
-@vectorize(disable)
-                   for (i of 0..n) { state = mix(state, table[i]); }
-@unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
+fn mix(state : i32, v : i32) : i32 { return state ^ v; }
+
+fn main() : i32 {
+    let n : i32 = 64;
+    let count : i32 = 64;
+    let a : i32[] = malloc<i32>(n);
+    let b : i32[] = malloc<i32>(n);
+    let out : i32[] = malloc<i32>(n);
+    let xs : i32[] = malloc<i32>(count);
+    let table : i32[] = malloc<i32>(n);
+    let state : i32 = 0;
+    let accum : i32 = 0;
+
+    @vectorize         for (i of 0..n) { out[i] = a[i] + b[i]; }
+    @vectorize(width: 8)
+                       for (i of 0..n) { out[i] = a[i] * b[i]; }
+    @vectorize(disable)
+                       for (i of 0..n) { state = mix(state, table[i]); }
+    @unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
+    return accum + state;
+}
 ```
 
 See [SIMD and auto-vectorisation](../vectorisation/simd.md) for what each one

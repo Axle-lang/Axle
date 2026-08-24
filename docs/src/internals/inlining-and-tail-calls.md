@@ -203,7 +203,7 @@ LLVM treats `tail` as a permission, not a requirement. The
 optimiser is free to reuse the caller's frame for the tail jump,
 which collapses iterative recursion into a single-frame loop.
 The strict `musttail` variant — which requires LLVM to
-unconditionally tail-call — is not stamped today : it requires
+unconditionally tail-call — is not stamped : it requires
 matching ABIs and stack-frame discipline that the front-end
 doesn't yet verify, and an incorrect `musttail` is a
 verification failure that aborts compilation.

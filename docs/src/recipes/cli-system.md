@@ -8,8 +8,7 @@ tags: ["cli", "system", "process", "environment"]
 
 Build a command-line tool — read args and env, find user config
 paths, run child processes, log output. The bricks live in
-`std/sys` (a multi-module package), with the logger in
-`std/system/log`.
+`std/sys` (a multi-module package).
 
 ## Command-line arguments
 
@@ -111,11 +110,15 @@ per-OS without `if (sys::osName() == "Linux")` ladders.
 ```axle
 use std::sys::process;
 
-let pid    : i64 = process::pid();
-let parent : i64 = process::parentPid();
-let cwd    : string = process::cwd();
+fn main() : i32 ! IOException {
+    let pid    : i64 = process::pid();
+    let parent : i64 = process::parentPid();
+    let cwd    : string = process::cwd();
 
-process::chdir("/tmp");                         // throws IOException
+    process::chdir("/tmp");                     // throws IOException
+    println(pid.toString() + parent.toString() + cwd);
+    return 0;
+}
 ```
 
 ## OS info
@@ -123,11 +126,14 @@ process::chdir("/tmp");                         // throws IOException
 ```axle
 use std::sys;
 
-let name : string = sys::osName();                 // "Linux" / "Windows" / "macOS"
-let arch : string = sys::osArch();                 // "x86_64" / "aarch64"
-let nl   : string = sys::lineSeparator();          // "\n" or "\r\n"
-let sep  : string = sys::fileSeparator();          // "/" or "\\"
-let psep : string = sys::pathSeparator();          // ":" or ";"
+fn main() : i32 {
+    let name : string = sys::osName();            // "Linux" / "Windows" / "macOS"
+    let arch : string = sys::osArch();            // "x86_64" / "aarch64"
+    let nl   : string = sys::lineSeparator();     // "\n" or "\r\n"
+    let sep  : string = sys::fileSeparator();     // "/" or "\\"
+    let psep : string = sys::pathSeparator();     // ":" or ";"
+    return 0;
+}
 ```
 
 `lineSeparator()` is the platform-native newline — use it when
@@ -136,9 +142,11 @@ parsers, hardcode `"\n"` to avoid surprising consumers.
 
 ## Exit codes
 
-`exit` is a prelude name — no `use` line:
-
 ```axle
+fn sanityCheckFailed() : bool {
+    return false;
+}
+
 fn main() : i32 {
     if (sanityCheckFailed()) {
         exit(2);                                  // explicit exit code
@@ -151,20 +159,25 @@ fn main() : i32 {
 work ; the explicit form is needed when you want to bail from
 deep inside the call stack.
 
-`abort()` (reached with `use std::sys::process::abort;`) skips
+`process::abort()` (free function in `std::sys::process`) skips
 destructors and `defer` blocks — use only for unrecoverable
 corruption ; otherwise prefer `exit`.
 
 ## Sleeping / timing
 
-`sleep` and `nanoTime` are prelude names as well:
-
 ```axle
-sleep(500);                                        // milliseconds — blocks the thread
+fn work() : void {
+}
 
-let start : i64 = nanoTime();                      // monotonic
-work();
-let elapsed_ns : i64 = nanoTime() - start;
+fn main() : i32 {
+    sleep(500);                                   // milliseconds — blocks the thread
+
+    let start : i64 = nanoTime();                 // monotonic
+    work();
+    let elapsedNs : i64 = nanoTime() - start;
+    println(elapsedNs.toString());
+    return 0;
+}
 ```
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and
@@ -198,15 +211,22 @@ fn main() : i32 ! IOException {
 Drop `inheritIO()` if you want to capture instead :
 
 ```axle
-let p : Process = new ProcessBuilder("git")
-    .addArg("rev-parse")
-    .addArg("HEAD")
-    .start();
-defer p.close();
+use std::sys::process::Process;
+use std::sys::process::ProcessBuilder;
 
-let exitCode : i32 = p.waitFor();
-let sha : string = p.getStdout();
-let err : string = p.getStderr();
+fn main() : i32 ! IOException {
+    let p : Process = new ProcessBuilder("git")
+        .addArg("rev-parse")
+        .addArg("HEAD")
+        .start();
+    defer p.close();
+
+    let exitCode : i32 = p.waitFor();
+    let sha : string = p.getStdout();
+    let err : string = p.getStderr();
+    println(sha + err);
+    return exitCode;
+}
 ```
 
 The output is read after `waitFor()` ; long-running children
@@ -216,26 +236,39 @@ intended for small outputs (a few KB).
 ### Setting env / cwd
 
 ```axle
-let p : Process = new ProcessBuilder("./run.sh")
-    .setDirectory("/var/app")
-    .setEnv("CONFIG", "/etc/app.conf")
-    .setEnv("DEBUG", "1")
-    .start();
+use std::sys::process::Process;
+use std::sys::process::ProcessBuilder;
+
+fn main() : i32 ! IOException {
+    let p : Process = new ProcessBuilder("./run.sh")
+        .setDirectory("/var/app")
+        .setEnv("CONFIG", "/etc/app.conf")
+        .setEnv("DEBUG", "1")
+        .start();
+    defer p.close();
+    return p.waitFor();
+}
 ```
 
 `setDirectory` is the child's `cwd` ; the parent's `cwd` is
 unaffected. `setEnv` adds to the inherited environment — to start
-with a blank env, no API today (write the wrapper around your
+with a blank env, there is no API (write the wrapper around your
 specific use case).
 
 ### Terminating a child
 
 ```axle
-let p : Process = new ProcessBuilder("longRunning").start();
-defer p.close();
+use std::sys::process::Process;
+use std::sys::process::ProcessBuilder;
 
-if (p.isAlive()) {
-    p.destroy();                                 // forcible kill — SIGKILL on Unix
+fn main() : i32 ! IOException {
+    let p : Process = new ProcessBuilder("longRunning").start();
+    defer p.close();
+
+    if (p.isAlive()) {
+        p.destroy();                             // forcible kill — SIGKILL on Unix
+    }
+    return 0;
 }
 ```
 
@@ -288,11 +321,18 @@ not formatted.
 ### Conditional expensive logging
 
 ```axle
-if (log::isEnabled(LogLevel::DEBUG)) {
-    let sb : StringBuilder = new StringBuilder();
-    sb.append("dump: ");
-    // … expensive serialization …
-    log::debug(sb.toString());
+use std::system::log;
+use std::system::log::LogLevel;
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    if (log::isEnabled(LogLevel::DEBUG)) {
+        let sb : StringBuilder = new StringBuilder();
+        sb.append("dump: ");
+        // … expensive serialization …
+        log::debug(sb.toString());
+    }
+    return 0;
 }
 ```
 
@@ -308,12 +348,15 @@ A small key/value store for runtime config :
 ```axle
 use std::sys;
 
-if (sys::hasProperty("axle.profile")) {
-    let p : string = sys::getProperty("axle.profile");
-    // …
-}
+fn main() : i32 {
+    if (sys::hasProperty("axle.profile")) {
+        let p : string = sys::getProperty("axle.profile");
+        // …
+    }
 
-sys::setProperty("my.key", "value");
+    sys::setProperty("my.key", "value");
+    return 0;
+}
 ```
 
 These are process-local and not persisted — closer to env vars in
@@ -325,9 +368,9 @@ without colliding with the OS environment.
 ```axle
 use std::sys::process;
 use std::sys::cli;
+use std::sys::env;
 use std::system::log;
 use std::system::log::LogLevel;
-use std::sys::env;
 
 fn main() : i32 ! IOException, IndexOutOfBoundsException {
     if (cli::argParseFlag("help")) {

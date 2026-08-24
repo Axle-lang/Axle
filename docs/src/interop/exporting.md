@@ -14,8 +14,14 @@ that can dlopen an object and speak the C ABI.
 It is the same marker, and the **body** is what says which way it points:
 
 ```axle
-extern "C" fn abs(v : i32) : i32;              // no body  → import
-extern "C" fn axle_clamp(v : i32) : i32 { … }  // a body   → export
+// no body  → import: the linker resolves `abs` against libc
+extern "C" fn abs(v : i32) : i32;
+
+// a body   → export: this program defines the symbol `axle_clamp`
+extern "C" fn axle_clamp(v : i32) : i32 {
+    if (v < 0) { return 0; }
+    return v;
+}
 ```
 
 That is deliberate. The presence of a body is already the thing that

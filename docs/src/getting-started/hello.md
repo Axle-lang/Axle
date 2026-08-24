@@ -9,7 +9,7 @@ tags: ["getting-started", "tutorial", "hello-world"]
 ```axle
 // hello.axle
 fn main() : i32 {
-    Console::println("Hello, Axle!");
+    println("Hello, Axle!");
     return 0;
 }
 ```
@@ -26,17 +26,22 @@ Four things to read off that program:
   return type is the **process exit code**: `0` means success, non-zero
   signals an error to the shell. (The `axle new` scaffold uses
   `fn main() : void` instead — a program that always succeeds.)
-- **`Console::println(...)`** — prints a line to standard output.
-  `Console` is always in scope; no `use` needed for it.
-- **`::`** reaches a namespace member (here, the `println` on `Console`);
-  `.` is for instance members. More on that in the tour.
+- **`println(...)`** — prints a line to standard output. It is part of
+  the prelude, so it needs no `use`. The explicit form `Console::println(...)`
+  calls the same builtin; `Console` is one of the handful of classes that
+  are always in scope. (The `axle new` scaffold writes the explicit form.)
+- **`::`** reaches a namespace member — a static method on a class
+  (`Console::println`), a module function (`math::pi()`), an enum variant
+  (`Color::Red`). `.` is for instance members. More on that in the tour.
 - **No `free`, no garbage collector.** The compiler decides where each
   value lives and inserts its cleanup for you — see the
   [Memory model](../memory/memory.md).
 
-> **Tip** — `axle run hello.axle` compiles and runs in one step (it uses
-> LLVM's `lli`, which must be on your `PATH`). Use `axle build` when you
-> want a standalone binary to keep.
+> **Tip** — inside a project directory, `axle run` builds a native binary
+> and executes it in one step. On a bare `.axle` file `axle run` takes a
+> JIT path through LLVM's `lli`, which cannot resolve the Axle runtime's
+> symbols — for a single file, build it with `axle build` and run the
+> resulting binary.
 
 ## Inspect what the compiler produced
 
@@ -67,7 +72,7 @@ fn main() : i32 {
     for (j of 0..squares.size()) {
         sum = sum + (squares.get(j) ?? 0);   // in range — never null
     }
-    Console::println(sum);                   // 285
+    println(sum);                            // 285
     return 0;
 }
 ```
@@ -75,12 +80,12 @@ fn main() : i32 {
 `for (i of 0..n)` walks a range — the idiomatic loop in Axle. Index a
 collection over `0..xs.size()` rather than iterating it directly.
 
-`Console::println` is overloaded over `string` / `i32` / `i64` /
-`f64` / `bool`; the compiler picks the matching overload
-at the call site, no per-type variant name.
+`println` is overloaded over `string` / `i32` / `i64` / `f64` / `bool`;
+the compiler picks the matching overload at the call site, so there is no
+per-type variant name to remember.
 
 `ArrayList` lives in `std::collections` — see the
-[API reference](../stdlib/reference/collections.md) for the
+[API reference](../stdlib/reference/README.md) for the
 complete method list.
 
 ## Model data with `enum` and `match`
@@ -102,7 +107,7 @@ fn name(c : Color) : string {
 }
 
 fn main() : i32 {
-    Console::println(name(Color::Green));   // green
+    println(name(Color::Green));             // green
     return 0;
 }
 ```
