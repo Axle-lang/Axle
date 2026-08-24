@@ -35,7 +35,7 @@ completion as appropriate.
 
 | Variant | Trigger | Producer |
 |---|---|---|
-| `AfterDot { receiver_end }` | `<expr>.` | `member_items` — walks the receiver type for fields + methods (with inheritance through `base` + `traits`); primitive `string` receivers get the stdlib `stringX` method table |
+| `AfterDot { receiver_end }` | `<expr>.` | `member_items` — walks the receiver type for fields + methods (with inheritance through `base` + `traits`); primitive `string` and numeric receivers get the `axle_hir::primitive_methods` tables |
 | `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items` — enum variants (user enum), or stdlib-class method names |
 | `InImport { segments }` | line starts with `use ` | `import_items` — child modules at the typed prefix, then exports at the leaf level |
 | `AfterColon` | preceded by `:` (not `::`) | `type_position_items` — primitives + user types + stdlib types only; no statement keywords |
@@ -58,13 +58,18 @@ drives the producer:
   avoid cyclic graphs; `Struct` returns fields; `Trait` returns
   methods + inherited trait methods; `Enum` returns empty —
   variants are reached through `Enum::Variant`, not `e.Variant`).
-- `String` → hardcoded primitive-string method table (mirrors the
-  `stringX` free functions registered by sema's
-  `expr/dispatch/calls/primitives.rs`).
+- `String` → the `axle_hir::primitive_methods::STRING_METHODS` table —
+  the same SSOT sema dispatches against in
+  `expr/dispatch/calls/primitives.rs`, so what completes and what
+  type-checks cannot drift.
 - `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` → unwrap and
   recurse on the inner type.
 - Numeric scalars and `bool` (`i32` / `i64` / `f64` / `bool`) →
-  `toString()` — the member surface sema exposes on those primitives.
+  `NUMERIC_METHODS` filtered to that exact receiver type — the whole
+  numeric method surface (`sqrt` / `abs` / `min` / `isNaN` / `toHex` /
+  `toString` / …), not just `toString()`. The filter is exact-equality
+  on the receiver, matching sema's own keying, so `i32` never offers
+  an `f64` row.
 
 If the receiver expression isn't found (typical when the file is
 mid-edit and sema is failing), the handler returns `[]` rather than
@@ -74,7 +79,7 @@ guess. The known-limitation here is documented under "Status".
 
 The stdlib metadata stores module paths with `/` separators
 (`"std/io"`, `"std/core/bits"`); the source-language `use` syntax
-uses `::` separators (`use std::io::Console;`). The handler
+uses `::` separators (`use std::io::File;`). The handler
 translates between them in `import_items`.
 
 Given typed `segments = ["std", "core"]` (after `use std::core::|`):

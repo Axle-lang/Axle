@@ -9,20 +9,11 @@ receives `self` *itself*, not a field value like `self.meta`).
 
 `run_dataflow` (`flow.rs`) iterates to a fixpoint (`mod.rs` holds only `run` /
 `solve` and the ordering policy). Merge = **intersection** (`meet_states`,
-`Dbc::join`) — a fact survives only when proven on every path. A non-converged
-solve elides nothing (default-safe).
-
-Per-node transfer sequence (one round; repeats to convergence):
-
-```
-State ──▶ kills ──▶ barrier_reinjection ──▶ assume_edges ──▶ close_fields
-  ▲                                                               │
-  │                                                               ▼
-  └───────────────────── nonneg_injection ◀── close_masks ◀─────┘
-             (κ0 floor; whole-function property)
-```
-
-Two load-bearing steps:
+`Dbc::join`) — a fact survives only when proven on every path — so the result is
+trusted **only on convergence** (a non-converged solve elides nothing). The
+per-node transfer, in order: kills → barrier reinjection → assume edges →
+**`close_fields`** → nonneg injection → **`close_masks`**. Two of these are
+load-bearing:
 
 ## `close_fields`
 
@@ -156,7 +147,7 @@ id would silently revert to "not proven" (safe) or attach to an unrelated node
 `0 <= X < ContainerSize(recv)`. Composed with `size_ceiling` — the accessor's
 declared return width, so `ContainerSize(recv) <= 2^(w-1) - 1` — those give
 `0 <= X <= 2^(TP-1) - 1`: the truncation `X as TP` keeps its operand's value.
-`relational::width_stamp` (`width_stamp.rs`) writes that on the cast as
+`relational::width_stamp` writes that on the cast as
 `HirCastExpr::narrowing_fit = SignedValue`, and codegen emits `trunc nsw`, which
 lets LLVM fold the `sext (trunc x)` round trip a narrow API forces on its
 callers. Measured at `-O0`, with the stamp against without it: `dijkstra_heap`

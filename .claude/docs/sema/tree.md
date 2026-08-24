@@ -616,21 +616,23 @@ src/
     int_eval/                                  430  (2 fichiers)
       limits.rs                                  117
       mod.rs                                     313
-    passes/                                   2689  (8 fichiers)
-      field_layouts.rs                           240
-      global_const_eval.rs                       531
+    passes/                                   2891  (9 fichiers)
+      field_layouts.rs                           244
+      global_const_eval.rs                       537
       inheritance_check.rs                       269
       lower_decls.rs                             578
-      mod.rs                                     400
-      preregister_ids.rs                         354
-      preregister_signatures.rs                  249
+      mod.rs                                     214
+      preregister_ids.rs                         413
+      preregister_signatures.rs                  302
+      use_tree.rs                                266
       xcrate.rs                                   68
-    pipeline/                                  834  (5 fichiers)
-      checks_schedule.rs                         223
-      front.rs                                   160
-      mod.rs                                      11
-      orchestrate.rs                             399
+    pipeline/                                 1165  (6 fichiers)
+      checks_schedule.rs                         306
+      front.rs                                   199
+      mod.rs                                      14
+      orchestrate.rs                             440
       support.rs                                  41
+      whole_order.rs                             165
     stdlib_class/                             7161  (27 fichiers)
       body_remap.rs                              171
       free_function.rs                           211

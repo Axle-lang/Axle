@@ -298,8 +298,8 @@ each nested `string` producer into `let __strtmpN = …`, descending every
 **eagerly evaluated** operand — enumerated by `walk_hir_expr_mut`, with a
 hand-written exhaustive `defers_evaluation` naming only the forms whose operands
 may not run (short-circuit, `??`, ternary, match arms, lambda / async bodies). The
-polarity matters: the earlier whitelist of eager shapes omitted arithmetic, so
-`acc + I64::toString(j).length` was never bound and never freed. Two positions are
+polarity matters: a whitelist of eager shapes that omits arithmetic leaves
+`acc + j.toString().length` unbound, and so never freed. Two positions are
 deliberately left in place — a statement's root value and an **assignment's
 right-hand side**, both of which land in a place of their own; binding the latter
 also erased the shape `ffi_string_ownership::array_elems` matches on. The pass

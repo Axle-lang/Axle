@@ -36,7 +36,7 @@ Monotone integer operations on intervals:
 |---|---|
 | `add` / `sub` / `mul` / `neg` | min/max of endpoint combinations, saturating |
 | `and_mask(mask)` | `x & maskLit` with `mask >= 0` is `[0, mask]` (every set bit is within the mask). This is exactly what a power-of-two-sized hash table's `slot = h & (cap-1)` relies on: `h & (cap-1) ∈ [0, cap-1] ⊂ [0, cap)`. |
-| `rem_const(c)` | `x % c` for constant non-zero `c`: `[0, \|c\|-1]` when the dividend is proven non-negative, else the symmetric signed remainder `[-(\|c\|-1), \|c\|-1]`. |
+| `rem_const(c)` | `x % c` for constant non-zero `c`: `[0, \|c\|-1]` when the dividend is proven non-negative, else the symmetric signed remainder `[-(|c|-1), |c|-1]`. |
 
 ## Index fitness
 

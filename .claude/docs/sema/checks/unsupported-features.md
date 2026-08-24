@@ -30,7 +30,7 @@ at the spawn-site span when codegen could not lower the target:
 Two HIR shapes are intentionally **not** rejected by this check:
 
 - **`HirExprKind::Global`** — sema accepts top-level `let x = …` and reads from function bodies. The shape is well-formed and consumed by escape / ownership before codegen runs. If codegen still sees it, that is a codegen regression, not a user error.
-- **`HirCallTarget::Import`** — opaque link-time imports (`use std::foo::bar` for an unresolved `bar`) deliberately stay as `Import(_)` so the "use-then-link" workflow keeps working.
+- **`HirCallTarget::Import`** — a `use` leaf that resolves to no stdlib symbol stays an opaque link-time import (`Import(_)`), so the "use-then-link" workflow keeps working. A `std`-rooted path does not land here: [E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756) checks the written path against the library at the `use` line, so the shape reaching codegen comes from a root the library does not own.
 
 If either reaches codegen, the corresponding `GLOBAL_LEAKED_PAST_SEMA` / `IMPORT_CALL_LEAKED_PAST_SEMA` marker in `axle_codegen::error::msg::invariants` fires through `CodegenError::Internal`. The `E0702` slot is reserved in `axle_sema::error::code::ErrorCode` for a future "unresolved import" diagnostic but is **not** minted today; these leak markers are codegen-side mnemonics only.
 

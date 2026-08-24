@@ -123,4 +123,3 @@ parameter inferable from no argument is `E0603`.
 
 - [`traits.md`](traits.md) — trait declaration and conformance checking
 - [`dispatch.md`](dispatch.md) — structural conformance and instantiation-time grafting
-- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

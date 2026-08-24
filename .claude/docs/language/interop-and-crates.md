@@ -223,6 +223,24 @@ bare `add` / `Point` without colliding — a dependent disambiguates by the
 crate it imports from. Diagnostics: **E0036** when a dependency has no
 such item, **E0028** when the item exists but isn't `pub`.
 
+### Re-exporting with `pub use`
+
+`pub` on a `use` makes the imported name part of this crate's own offer. A
+crate can therefore hand on an item it does not declare — a façade crate whose
+whole export surface is re-exports is a valid library:
+
+```axle
+// facade/src/lib.axle
+pub use corex::quadruple;
+```
+
+A dependent then writes `use facade::quadruple;` and never names `corex`. The
+**alias** is what is exported (`pub use corex::add as plus;` offers `plus`),
+and a bare `use` exports nothing — it only brings a name into this file's
+scope. A `pub use` of a **global** hits the same E0035 limitation as any other
+cross-crate global. Full rules:
+[`modules-and-imports.md`](modules-and-imports.md#pub-use--re-exporting).
+
 `[workspace] members = ["app", "mathx"]` in a root manifest ties a set of
 member crates into one build. `axle build <dir>` compiles the whole crate
 graph (dependency-first, cycles rejected) into one binary; each
@@ -234,6 +252,7 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 
 - [`../language.md`](../language.md) — the language spec index
 - [`declarations.md`](declarations.md) — Declarations
+- [`modules-and-imports.md`](modules-and-imports.md) — `use`, module aliases, re-exports
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`

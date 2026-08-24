@@ -35,23 +35,10 @@ exception Timeout {
 }
 ```
 
-`exception X` **shares the body grammar of a class** — fields, a `constructor`,
-methods — but is not one: it lowers to `HirTypeDef::Exception`, a circuit
-separate from `HirTypeDef::Class`. With no `:` clause it roots at `Exception`;
-with one, at the named exception. A derived constructor forwards to its base
-with a `super(...)` statement.
-
-The separation is enforced in both directions: a `base` edge never crosses
-between the two circuits (`hir_checks::type_circuit`, **E0001**), so a plain
-`class` cannot subclass `Exception` and an `exception` cannot subclass a plain
-class. It is not a stylistic rule — the two lay their `__type_id` tag in
-different slots (an exception's trails the fields, a class's leads them), so a
-crossed edge would have the base's methods and the derived class addressing the
-same field one slot apart.
-
-An exception is also **non-generic**: `exception X<T>` is rejected outright
-rather than silently dropped, which would leave its fields referencing an
-unresolvable `TypeParam`.
+`exception X` desugars to a class deriving `Exception` (or the explicit
+`:` supertype). A plain `class` may **not** subclass `Exception` or any of its
+subclasses — sema rejects it (E0001) and points at the `exception` form. A
+derived constructor forwards to its base with a `super(...)` statement.
 
 **Throwing.** In throw position, a call on an exception type constructs and
 throws it — there is no `new` (`throw new X()` is rejected, E0001):

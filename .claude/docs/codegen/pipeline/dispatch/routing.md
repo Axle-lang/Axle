@@ -147,6 +147,31 @@ The kernel validates the argument count against the registered arity before
 handing off to the lowering; a mismatch or an unregistered id surfaces as a
 typed `internal_err`.
 
+`codegen_builtins` carries **22 rows**, one per wired builtin, and its `; N`
+length is compiler-checked — a new row that forgets to bump it reddens here.
+Adding a builtin is one row plus its lowering fn, plus the L1 `BUILTINS` spec
+sema reads for name / arity / return type.
+
+#### The print family
+
+Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
+`eprintln`. All four funnel into one lowering (`print::lower_print`)
+parameterised by an `append` flag and a `PrintStream`; the four dispatcher
+entries are thin free fns that fix those two, so the dispatcher's
+`fn(&mut C, &[A])` shape is satisfied without a runtime branch on the stream.
+
+`PrintStream::Stdout` selects the `axle_printf_*` family and
+`PrintStream::Stderr` the `axle_eprintf_*` one — two parallel spec tables in
+`axle_common::abi::printf_spec`, mirrored entry for entry. The destination is
+known at the call site, so the second family costs a dispatch row rather than a
+branch on every print.
+
+Each argument is normalised to the wrapper's ABI shape before the call: sub-`i32`
+integers `sext` to `i32`, `bool` (an `i1`) **zext**s so `true` prints `1` rather
+than the `-1` a `sext` would produce, `f32` `fpext`s to `f64`, and pointer kinds
+go through `ptrtoint i64`. Full surface:
+[`../../../runtime/console.md`](../../../runtime/console.md).
+
 #### Bit intrinsic lowerings
 
 The bit intrinsics each lower to one LLVM intrinsic the stdlib's `std/core/bits`
@@ -179,6 +204,20 @@ The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
 (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the single `f64` argument
 instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
 hot loop. Codegen reads the stamped fact, never the symbol name (CONV-001).
+
+### A primitive method is an ordinary `Function` call
+
+`x.sqrt()`, `n.abs()`, `s.toI32()` and the rest of the primitive-receiver
+surface resolve **entirely in sema**. The
+`axle_hir::primitive_methods` tables name a top-level stdlib free function and
+a return type; sema mints a plain `HirCallTarget::Function(fid)` with the
+receiver as argument 0.
+
+Codegen has nothing to add, and that is the invariant rather than an accident:
+`primitive_methods` appears nowhere in `axle_codegen`, and a call minted this
+way is indistinguishable from `__i32ToString(x)` written out by hand. A
+member-dispatch decision that reached codegen would be a shape decision taken
+here (CONV-001/002); the primitive path stops at sema so there is none to take.
 
 ### `Call(TraitMethod { trait_id, method_index })` — RTTI trait dispatch
 

@@ -4,10 +4,7 @@ Diagnostics that report a compiler bug rather than a user error, and the `Codege
 
 ## Internal invariants (E0001)
 
-When a compiler stage observes state an earlier pass should have prepared, it surfaces a **compiler-bug** diagnostic through the normal channel (all under the generic **E0001** code) rather than aborting the process.
-A tooling change that skips a pass shows up as a real error.
-These are *not* user-programming errors; each ends with "this is a compiler bug — please report it" (or, for the stdlib-metadata family, "rebuild the stdlib").
-They live in `error::msg::internal`:
+When a compiler stage observes state an earlier pass should have prepared, it surfaces a **compiler-bug** diagnostic through the normal channel (all under the generic **E0001** code) rather than aborting the process — so a tooling change that skips a pass shows up as a real error. These are *not* user-programming errors; each ends with "this is a compiler bug — please report it" (or, for the stdlib-metadata family, "rebuild the stdlib"). They live in `error::msg::internal`:
 
 | Factory | Surfaced when |
 |---|---|

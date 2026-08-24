@@ -23,56 +23,12 @@ Sema analysis ──▶ Decision ──▶ Stamp field on HIR node
 The passes are scheduled by `hir_analyses::run_all`
 (`crates/2-sema/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
 `hir_analyses/schedule.rs`, run in declared order by
-`axle_sema_kernel::pass::Pipeline` (the `requires` column names the
-intra-phase data dependencies; `Pipeline::try_new` rejects a violated
-order in every build profile, and every row declares a `PassTier`). Each row's `on_ran` hook flips its bit
+`axle_sema_kernel::pass::Schedule` (the `requires` column names the
+intra-phase data dependencies; `Schedule::try_new` rejects a violated
+order in every build profile). Each row's `on_ran` hook flips its bit
 on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
-
-## When a rewrite destroys a stamp — `hir_shared::facts`
-
-A stamp is derived from a shape. A pass that later rewrites that shape can leave
-the stamp describing a shape the rewrite has replaced, and the reader has no way
-to tell. `SemaFact` is the domain of facts observed to go stale:
-
-| Fact | Derived by | Destroyed by | What a stale one costs |
-|---|---|---|---|
-| `SemaFact::DropPlan` | `drop_insertion` — each cleanup's shape, chosen from the binding's type **and its originating allocation** | `escape_promote`, `ctor_inline`, `array_idioms`, and the narrow `const_fold` verdict below — every row that moves where a binding's storage lives | a `free` aimed at a frame address: `free(%arr)` on an `alloca [10 x i32]` |
-
-The mechanism is the kernel's: a row declares what it destroys
-(`ScheduledPass::invalidates`), the driver applies it, and the producer publishes
-through its row's `on_ran` — so there is no call an author can omit. What the
-kernel cannot supply is *which* facts exist, because they are Axle's and not the
-scheduler's. The list is not a taxonomy of everything sema derives; it is the set
-of things that have been seen to go stale, and it grows one incident at a time.
-
-**`Changed::Yes` means "apply my declared invalidation", not "did I rewrite
-anything".** `const_fold` rewrites arithmetic on nearly every program, so a
-general verdict would clear the drop plan on every compilation and report a
-staleness that never happened. Its verdict is the narrow one: `Yes` only when a
-fold made an allocation's element count or fill value constant — a `None → Some`
-transition on `as_int_literal`, read on the `ArrayRepeat` / `MallocArray` parent,
-which is the one place both sides of the change are visible. Those two operands
-and no others, because `alloc_routing` reads exactly them to pick the tier, and
-one of the tiers is `StackAlloca`, which needs no free.
-
-### It detects; it does not repair
-
-`apply` clears the fact's bit in `AnalysesRun` and nothing re-runs the producer.
-So where an invalidation lands decides what it costs:
-
-```
-rewrite BEFORE the producer ──▶ clears a bit the producer will set anyway
-                                 (a statement with no consequence)
-
-rewrite AFTER the last producer ─▶ bit reaches the end of sema false
-                                 ──▶ assert_analyses_ran names the fact, in debug
-```
-
-That asymmetry inverts the direction of conservativity against the kernel's
-`Changed`: nothing recomputes here, so over-declaring produces a false report
-rather than a wasted recomputation.
 
 ## Where a stamped fact lives — `axle_hir::facts`
 
@@ -109,7 +65,7 @@ emitted IR.
 
 | Stamp | Concern | Stamped by | Read by | Un-run default |
 |---|---|---|---|---|
-| `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `alloc::heap::lower_alloc`, `aggregates::array::alloc` | omit tier decision (error) |
+| `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `mem::allocation_strategy` | omit tier decision (error) |
 | `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::realloc_idiom` | codegen `mem::malloc_array` | no fold (lost optimization) |
 | `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` (conservative) |
 | `len_source` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` (no guard) |
@@ -125,7 +81,7 @@ emitted IR.
 | `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_unroll` | codegen `optimization::metadata` | `Unspecified` (no directive) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
 | `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::lower_body` | `false` (fall-through) |
-| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch` (via `HirProgram::catch_closure`) | query fallback: `[expected]` |
+| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `dispatch::catch_dispatch` | query fallback: `[expected]` |
 | `rtti_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::rtti_layout` | codegen `aggregates::alloc`, `dispatch::*` | all classes keep header (conservative) |
 | `field_inline` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_inline` | codegen `mem::field`, `aggregates::*` | inline nothing (declaration order) |
 | `field_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_layout` | codegen `ProgramCodegen::phys_field_index` | declaration order (unoptimised) |

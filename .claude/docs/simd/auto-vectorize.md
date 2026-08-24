@@ -120,7 +120,7 @@ Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 ## Auto-hint heuristics
 
 If the user doesn't write an annotation, sema's `hir_analyses::loop_unroll`
-([`../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll))
+([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
 stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
 at the latch and translates it to `!llvm.loop.*` metadata.
 
@@ -179,4 +179,4 @@ sema with **E0292** rather than silently downgraded.
 - [`builtins.md`](builtins.md) — manual SIMD
 - [`cpu-dispatch.md`](cpu-dispatch.md) — how the host's widest register is discovered at startup
 - [`target-features.md`](target-features.md) — the `SimdCapabilities` snapshot this pass reads
-- [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive stamp
+- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp

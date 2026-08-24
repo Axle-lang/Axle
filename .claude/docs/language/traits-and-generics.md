@@ -51,7 +51,7 @@ fn use_reader(r : Reader) : i32 {
   (`instantiate::when_materialise`); a non-satisfying instantiation leaves them
   out (a call is `E0015`).
 
-See [`../sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
+See [`sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
 
 ## `match type` — compile-time type switch
 

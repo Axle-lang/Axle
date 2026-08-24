@@ -63,20 +63,68 @@ and rendered inline (resolved by the parser, not the lexer):
 
 ```axle
 let n : i32 = 42;
-Console::println("the answer is ${n}");
-Console::println(`the answer is ${n}`);   // same result
+println("the answer is ${n}");
+println(`the answer is ${n}`);   // same result
 ```
 
 The only difference: a backtick literal additionally **spans newlines**, so a
 multi-line template keeps its line breaks verbatim.
 
+### Methods on primitive values
+
+A primitive answers about itself. `x.sqrt()`, `n.abs()`, `a.min(b)`,
+`s.toI32()`, `v.toHex()` are the ordinary way to reach these operations —
+no import, no qualifier, and the chain reads in the order it happens:
+`x.abs().sqrt()`.
+
+The receivers that admit methods are `string`, `i32`, `i64`, `f64` and
+`bool`. `f32`, `char` and the unsigned widths are not receivers; what they
+need is reached as a free function (`math::absF32(x)`) or through the
+`Float` / `Char` classes.
+
+| Receiver | Methods |
+|---|---|
+| `string` | `isEmpty` `isBlank` `substring` `substringFrom` `trim` `trimStart` `trimEnd` `toLowerCase` `toUpperCase` `startsWith` `endsWith` `contains` `indexOf` `lastIndexOf` `replace` `repeat` `concat` `reverse` `equals` `equalsIgnoreCase` `compareTo` `charAt` `charCodeAt` `byteAt` `padStart` `padEnd` `hashCode` `toI32` `toI64` `toF64` `toBool` — plus the `.length` property |
+| `f64` | `sqrt` `pow` `cbrt` `exp` `ln` `log2` `log10` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `floor` `ceil` `trunc` `round` `abs` `sign` `min` `max` `isNaN` `isFinite` `isInfinite` `truncToInt` `floorToInt` `ceilToInt` `toString` |
+| `i32` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toOct` `toString` |
+| `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toString` |
+| `bool` | `toString` |
+
+**The return type is the method's, not the receiver's.** `x.round()` on an
+`f64` yields `i64`; `x.isNaN()` yields `bool`; `n.toHex()` yields `string`.
+
+**A throwing method carries its contract to the call site.** `s.toI32()`
+throws `ParseException` and `n.absChecked()` throws `ArithmeticException`, so
+the caller needs a `try` or a matching `!` clause — exactly as for a
+written-out call.
+
+**The receiver decides the width**, so a name needs no width suffix — one
+`abs` covers `i32` and `i64`. It also means the receiver is where a width is
+chosen: `(1).max(99999999999)` reads its untyped literal
+receiver as an `i32` and truncates the argument. Type the receiver when the
+value needs the wider one — `let lo : i64 = 1; lo.max(99999999999)`.
+
+**A numeric literal receiver needs parentheses.** `1.0.sin()` lexes the
+second dot into the number; `(1.0).sin()` is the spelling.
+
+**What has no receiver to invent stays a free function** of `std::math`:
+`math::pi()`, `math::e()`, `math::tau()`, `math::atan2(y, x)`,
+`math::hypot(x, y)`, `math::sinCos(x)`, `math::absF32(x)`, and the type
+bounds — `math::i32Min()`, `math::i64Max()`, `math::f64PositiveInfinity()`,
+`math::f64NotANumber()`, … Those are functions rather than constants because
+Axle has no type-associated constant to hold them.
+
+The implementations these methods resolve to are `__`-prefixed and live
+outside the user namespace, so a bare `sqrt(x)` is **E0002** — that name
+genuinely does not exist there rather than being shadowed.
+
 ### Numeric conversions (`as`)
 `x as T` converts between numeric types: integer widen / narrow,
 int→float, and float widen / narrow. **A float→int conversion via `as`
 is rejected** (E0001) — it is lossy and its rounding / out-of-range
-behaviour must be named. Use an explicit conversion instead:
-`Math::round(x)` (nearest), `Math::truncToInt(x)` (toward zero),
-`Math::floorToInt(x)`, or `Math::ceilToInt(x)`. These return `i64` and
+behaviour must be named. Name it with a method on the value instead:
+`x.round()` (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`,
+or `x.ceilToInt()`. These return `i64` and
 are **total**: an out-of-range value saturates to the `i64` bound and
 `NaN` maps to `0` (the conversion lowers through the saturating
 `llvm.fptosi.sat` intrinsic — the single sanctioned float→int site).
@@ -158,6 +206,7 @@ confined".
 
 - [`../language.md`](../language.md) — the language spec index
 - [`declarations.md`](declarations.md) — Declarations
+- [`modules-and-imports.md`](modules-and-imports.md) — `use`, module aliases, re-exports
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching

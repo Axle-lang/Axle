@@ -73,7 +73,7 @@ gated by `class_is_throwable`).
 > coverage by **`TypeId`** (the thrown class's `base` id-chain via
 > `thrown_chains` / `is_covered_chain`), aligned with codegen's *capture*
 > by **TypeId** (`HirProgram::catch_closure`, see
-> [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
+> [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
 > Keying coverage on the id rather than the simple class name closes the
 > cross-module aliasing hole: two exception classes that share a simple name
 > across crates do not cover one another, so sema's verdict cannot diverge

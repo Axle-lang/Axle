@@ -115,8 +115,8 @@ Two consequences the regression samples lock down:
   up/downcasts (`dog as Animal*`) are never gated. Only the raw FFI
   `ptr<T>` is.
 - **Numeric casts** — `i32 as i64`, `f64 as i32` (the latter still routed
-  through the named `Math::*` conversions, E0001 via `as`) never touch
-  the pointer gate.
+  through the named conversion methods `x.round()` / `x.truncToInt()` / …,
+  E0001 via `as`) never touch the pointer gate.
 - **A `HeapOwned<T> → i64` cast is *not* E0707** — the gate keys on raw
   `HirType::Ptr` only, and a managed pointer (`new Cls()`, an `i8[N](v)`
   buffer, `&x`) is not one. The surrounding bounds/provenance story for

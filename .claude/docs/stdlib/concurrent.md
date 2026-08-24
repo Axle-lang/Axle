@@ -22,6 +22,11 @@
   The only declared member of `class Async` in `concurrent.axle`;
   `Async::all` is a compiler intrinsic with no declared signature (see
   [`../concurrency/join-all.md`](../concurrency/join-all.md) §4.2).
+  `Async` is a class under the surface convention
+  ([`surface-convention.md`](surface-convention.md)) because it carries a
+  stream: the per-thread executor whose registered futures every call
+  advances. A call demonstrably reaching that one loop is what the class
+  buys.
 - `await f1; await f2; …` advances **all** in-flight futures registered on
   this thread (Promise.all semantics fall out for free — a thousand 30 ms
   sleepers finish in ~30 ms on one thread).

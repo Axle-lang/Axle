@@ -14,7 +14,7 @@ matching IR sequence — no size/threshold inspection at lowering time:
 | `HugeCalloc` | `__axle_runtime_huge_calloc(count, sizeof T)` | none | `__axle_runtime_huge_free` |
 | `LibcMalloc` | `malloc(count * sizeof T)` (+ optional fill) | none | `libc::free` |
 | `HugeAlloc` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
-| `ArenaBump` | inline bump (`alloc::arena_alloc::emit_bump_check`) → `axle_arena_alloc_slow` on chunk-exhaustion | none | frame reclaim |
+| `ArenaBump` | inline bump → `axle_arena_alloc_slow` on chunk-exhaustion | none | frame reclaim |
 | `SharedAlloc` | `axle_shared_alloc` (16-byte refcount header) | yes | `axle_shared_free` |
 | `StdlibFfiHandle` | `__axle_stdlib_<Class>_new(args)` | depends on class | depends on class |
 

@@ -99,6 +99,40 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
     up was fine.
 
+16. **A method on a primitive receiver is an ordinary call by the time codegen
+    looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the
+    `axle_hir::primitive_methods` tables — the single source of truth shared
+    with the LSP's member completion — and lower to
+    `HirCallTarget::Function(fid)` on a stdlib free function with the receiver
+    as argument 0. Nothing in `axle_codegen` reads the table, and a call minted
+    this way is indistinguishable from `__i32ToString(x)` written by hand.
+
+    Three properties hold the tables to their word:
+
+    - **The target must be a top-level `__`-prefixed free function.** The
+      primitive path resolves through `stdlib_class::free_function::synthesize`,
+      which refuses a qualified `Class.method` key by construction — so a class
+      static can never be a target. The prefix is what keeps the helper out of
+      the user namespace: a bare `sqrt(x)` is still E0002.
+    - **The row's `ret` is stamped on the call verbatim**, never read back off
+      the resolved function. A row that lies would have sema and codegen type
+      one expression two ways with nothing going red, so
+      `axle_cli/tests/integration/primitive_method_table.rs` walks both tables
+      against the shipped metadata line by line — the symbol exists, it is a
+      free function, its return type *is* the declared one, its arity leaves
+      room for the receiver.
+    - **The row keys on exact receiver equality**, so `min` on `i32` and on
+      `i64` are two rows: `check_call_signature` widens each argument against
+      the resolved function's own signature, and one row cannot stand for two.
+      Which receivers are admitted at all (`string`, `i32`, `i64`, `f64`,
+      `bool`) is a gate spelled in `calls::method` and mirrored in
+      `axle_lsp::completion::members` — widening it is a decision per type, not
+      a line in the table.
+
+    A miss falls through to `E0015 method not found`, which is why a mistyped
+    symbol in a row reads to the author as "this method does not exist" about a
+    method that does.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

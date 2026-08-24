@@ -33,14 +33,7 @@ Pack each lane's MSB into the low `lanes` bits of an `i32`. Canonical
 post-comparison reducer for SwissTable probing.
 
 - **Arity**: 0 (receiver only — `v.movemask()`).
-- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a
-  float-lane receiver is rejected in sema with **E0718**
-  (`vector_op_requires_float`, reframed as integer-only) — codegen's MSB
-  pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. Above 32 lanes
-  the mask cannot fit the result `i32`, rejected with **E0727**
-  (`movemask_lanes_exceed_i32`). Float-lane support would need a sign-bit
-  bitcast to the integer-lane shape before the compare; the path is
-  intentionally deferred.
+- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_float`, reframed as integer-only) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. Above 32 lanes the mask cannot fit the result `i32`, rejected with **E0727** (`movemask_lanes_exceed_i32`). Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
 - **Result**: `i32`.
 - **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
 - **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
@@ -115,13 +108,7 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
     `shufflevector(v, undef, mask)` — a mono-vector permute; an index in
     `[lanes, 2·lanes)` would select the `undef` operand and poison that lane.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`
-  via `shape::check_shuffle_indices_arg`, which returns the folded lane
-  values instead of a bare bool. The dispatcher re-wraps those values into a
-  fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that
-  replaces the raw source array before the call is built — the mask that
-  reaches codegen is always a `VectorBuiltin` call, never the literal array
-  HIR.
+- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`, which returns the folded lane values instead of a bare bool. The dispatcher re-wraps those values into a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that replaces the raw source array before the call is built — the mask that reaches codegen is always a `VectorBuiltin` call, never the literal array HIR.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
   - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector at build time (inkwell's default `ConstantFolder`); a mask that still reaches codegen as anything other than a `VectorValue` is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
 

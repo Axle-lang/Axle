@@ -2,47 +2,126 @@
 
 ## `std/numeric/math`
 
-IEEE-754; a pure static-utility class. There are **no module-level free
-functions** — every operation is a `static fn` on `class Math`, called as
-`Math::sqrt(x)`, `Math::pi()`, … Constants are zero-arg static methods.
-Pure Axle: constants and pure-arithmetic helpers have Axle bodies,
-transcendentals delegate to libm through the shared `std/ffi/libm`
-binding module (`use std::ffi::libm;` — no inline externs),
-`absCheckedI32` / `absCheckedI64` throw `ArithmeticException` directly.
+IEEE-754 scalar numerics. No state, no allocation, and — apart from the
+checked magnitude — nothing thrown: an operation that would mathematically
+fail (`sqrt` of a negative, `ln` of zero) follows IEEE 754 and returns `NaN` /
+`±∞`.
 
-### `class Math` static methods
+There is **no `Math` class**. The module is the archetype of the surface
+convention ([`surface-convention.md`](surface-convention.md)): an operation
+about one value is a method on it, and only what has no receiver to invent
+stays a free function of the module.
 
-| static method | sig |
+### The method surface
+
+Every operation with a natural receiver resolves through the primitive-method
+tables (`axle_hir::primitive_methods::NUMERIC_METHODS`) onto a top-level
+`__`-prefixed free function declared here. The receiver's type is what
+disambiguates the width, so one idea carries one name: `n.abs()` answers for
+`i32` and `i64` alike, and `x.abs()` for `f64`.
+
+| Receiver | Methods | Result |
+|---|---|---|
+| `f64` | `sqrt` `cbrt` `pow` | `f64` |
+| `f64` | `exp` `ln` `log2` `log10` | `f64` |
+| `f64` | `sin` `cos` `tan` `asin` `acos` `atan` (radians) | `f64` |
+| `f64` | `sinh` `cosh` `tanh` | `f64` |
+| `f64` | `floor` `ceil` `trunc` | `f64` |
+| `f64` | `round` (half away from zero) | `i64` |
+| `f64` | `truncToInt` `floorToInt` `ceilToInt` | `i64` |
+| `f64` | `abs` `sign` `min` `max` | `f64` |
+| `f64` | `isNaN` `isFinite` `isInfinite` | `bool` |
+| `i32` / `i64` | `abs` `min` `max` | same width |
+| `i32` / `i64` | `absChecked` (raises on the type's minimum) | same width |
+| `i32` / `i64` | `toHex` `toBin` (`toOct` on `i32`) | `string` |
+
+`round` and the three `*ToInt` narrow to `i64` through an `as i64` boundary
+cast, which lowers via the saturating `fptosi.sat` intrinsic: an out-of-range
+magnitude clamps and `NaN` maps to `0` rather than being undefined.
+
+`min` / `max` on `f64` answer `b` when either operand is `NaN`. That is the
+comparison's answer, not a choice: `a < b` is false whenever a NaN is
+involved, so the fallthrough returns `b`. The two argument orders are not
+interchangeable for a caller who cares.
+
+`absChecked` throws `ArithmeticException` on the type's minimum, where the
+plain `abs` wraps. It carries no width suffix, for the same reason `abs` does
+not: the receiver's type is what disambiguates.
+
+### IEEE classification reads the encoding
+
+`isNaN` / `isFinite` / `isInfinite` are stated on the bit pattern, and that is
+a **correctness requirement**, not a micro-optimisation.
+
+Written in float arithmetic — `x != x` for a NaN, `(x - x) != 0.0` for an
+infinity — each predicate asks the FPU about values that `FpMode::Fast` tells
+LLVM do not exist. Under `nnan` / `ninf` the compiler is entitled to fold both
+comparisons to `false`, and a predicate whose entire job is to detect those
+values would then answer "no" for every input, with nothing going red. A
+classification written in float arithmetic is a bet on which relaxations never
+reach it, and `@fast` is a source annotation the user controls
+([`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
+
+Read off the encoding there is no float instruction to carry such a flag.
+Clearing the sign bit orders the pattern space against the infinity pattern
+(`0x7FF0000000000000`):
+
+| Magnitude vs. the infinity pattern | Classification |
 |---|---|
-| `pi` / `e` / `tau` | `() : f64` |
-| `absI32` / `absI64` | `(i32) : i32` / `(i64) : i64` |
-| `absCheckedI32` / `absCheckedI64` (overflow-strict; raise on `MIN`) | `(i32) : i32` / `(i64) : i64` |
-| `absF32` / `absF64` | `(f32) : f32` / `(f64) : f64` |
-| `minI32` / `maxI32` | `(i32, i32) : i32` |
-| `minI64` / `maxI64` | `(i64, i64) : i64` |
-| `minF64` / `maxF64` | `(f64, f64) : f64` |
-| `pow` | `(base : f64, exp : f64) : f64` |
-| `sqrt` / `cbrt` | `(f64) : f64` |
-| `exp` (`e^x`) | `(f64) : f64` |
-| `ln` / `log2` / `log10` | `(f64) : f64` |
-| `hypot` | `(f64, f64) : f64` |
-| `sin` / `cos` / `tan` / `asin` / `acos` / `atan` (radians) | `(f64) : f64` |
-| `atan2` | `(y, x) : f64` |
-| `sinCos` (returns `(sin x, cos x)`) | `(f64) : (f64, f64)` |
-| `sinh` / `cosh` / `tanh` | `(f64) : f64` |
-| `floor` / `ceil` / `trunc` | `(f64) : f64` |
-| `truncToInt` / `floorToInt` / `ceilToInt` | `(f64) : i64` |
-| `round` | `(f64) : i64` |
-| `sign` | `(f64) : f64` |
-| `isNaN` / `isInfinite` / `isFinite` | `(f64) : bool` |
+| below | finite |
+| equal | an infinity |
+| above | a NaN |
 
-Math holds no state, allocates nothing, and (apart from the two
-`absChecked*` methods) throws nothing — failing operations follow IEEE
-754 and return `NaN` / `±∞`. Unlike `Random` below, Math is **not** a
-facade over a set of free functions: there is no free-function layer to
-delegate to, so the watchdog `tools/watchdogs/check_facade_delegates.sh` (which
-fires only when a static facade re-declares a `extern "C" fn` its module
-already exposes as a free fn) is vacuously satisfied here.
+One mask and one comparison each — no branch, and no NaN pre-exclusion step,
+because the ordering already separates them. `sign`'s own self-compare and the
+`Float` façade's `f32` predicates route through the same three rather than
+re-deriving. `__f64Magnitude` is the single reinterpret: a stack slot read back
+as `ptr<i64>` inside an `unsafe` block, the inverse of `__f64FromBits`.
+
+Locked by
+`tests/samples/compile_pass/builtins/ieee_classification_reads_the_bits.axle`,
+which walks all five cases the three predicates separate (NaN, `+inf`, `-inf`,
+an ordinary value, zero).
+
+### The free functions
+
+What has no single natural receiver stays a free function, reached as
+`math::…` after `use std::numeric::math;`.
+
+| fn | sig | why not a method |
+|---|---|---|
+| `pi()` / `e()` / `tau()` | `() : f64` | a constant has no receiver |
+| `atan2(y, x)` | `(f64, f64) : f64` | two arguments, neither the subject |
+| `hypot(x, y)` | `(f64, f64) : f64` | same |
+| `sinCos(x)` | `(f64) : (f64, f64)` | a paired result, not an answer *about* `x` |
+| `absF32(x)` | `(f32) : f32` | `f32` is not a receiver the dispatcher admits |
+| `i32Min()` / `i32Max()` / `i64Min()` / `i64Max()` | `() : i32` / `: i64` | a type's bound, not a value's |
+| `f64Min()` (smallest positive normal) / `f64Max()` (largest finite) | `() : f64` | same |
+| `f64PositiveInfinity()` / `f64NegativeInfinity()` / `f64NotANumber()` | `() : f64` | same |
+
+The bounds are **free functions and not constants** because Axle has no
+type-associated constant to hold them. That is a language gap this module names
+rather than hides.
+
+They are free functions and not methods for a second reason, which the naming
+makes visible: `a.min(b)` is the binary operation on two values, and a type's
+minimum is a different question that no particular value answers. A
+zero-argument `min` sitting beside the binary one would be one word for two
+meanings; `math::i32Min()` cannot be mistaken for it, because a free function
+and a method are not reached the same way.
+
+The special `f64` values are materialised from their exact IEEE bit patterns
+through `__f64FromBits`, which lives here, with its only consumer.
+
+### Implementation
+
+Pure Axle. The transcendentals delegate to libm through the shared
+`std/ffi/libm` binding module (`use std::ffi::libm;` — no inline externs, see
+[`README.md`](README.md#ffi-layering)); the rest have Axle bodies.
+
+`check_facade_delegates.sh` is vacuously satisfied here: with no façade class
+there is nothing that could re-declare an `extern "C" fn` its module already
+exposes.
 
 ## `std/numeric/random`
 
@@ -58,6 +137,19 @@ Process-wide xoshiro256** RNG; seeded from `nanoTime()` on first use.
 | `nextBool` | `() : bool` |
 | `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` |
 
-### `class Random` (static facade)
+### `class Random`
 
-Same method names as the free fns; each method is a same-file pure-Axle delegation to the native free fn (`tools/watchdogs/check_facade_delegates.sh`), so every call routes through the single process-wide stream.
+A class with no user-visible field, and one of the two the surface convention
+keeps: it carries a **stream**. The process-wide PRNG's next value depends on
+every previous one, which is state between two calls even though it lives
+process-wide rather than per-instance. What the class buys is that every call
+demonstrably reaches the one stream.
+
+Same method names as the free fns; each method is a same-file pure-Axle
+delegation to the native free fn
+(`tools/watchdogs/check_facade_delegates.sh`).
+
+## See also
+
+- [`surface-convention.md`](surface-convention.md) — why `Math` is not a class
+- [`text.md`](text.md) — the radix and `f32` / `char` conversions that stay façades

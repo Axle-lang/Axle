@@ -34,7 +34,7 @@ narrowing is legal through an explicit `as` (`i64 as i32`, a
 an explicit `as` in user code (only stdlib may write it, lowered as saturating
 `fptosi.sat`). Integer truncation is total and defined — it drops the high
 bits — whereas float→int rounding / out-of-range behaviour is not, so it must
-be named through `Math::round` / `truncToInt` / … rather than spelled `as`.
+be named through `x.round()` / `x.truncToInt()` / … rather than spelled `as`.
 
 In `VariableInit` context the rule is the strict width ordering above
 (`numeric_rank(from) <= numeric_rank(to)`, with `f32 → f64` the only

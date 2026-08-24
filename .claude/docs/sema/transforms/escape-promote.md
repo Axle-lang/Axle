@@ -11,25 +11,15 @@ The pass that decides which `new T(...)` can live on the stack.
 - `mod.rs` — orchestration; builds the shared `OwnershipFacts`, runs the heap→stack pass then the arena sub-pass, and holds `peel_escape_receiver`
 - `arena/` — second sub-pass that promotes the `HeapAlloc`s the stack pass left behind (they frame-escape, so they cannot go on the stack, but stay confined to the current frame) to `ArenaAlloc`, inside functions that already use an arena. The rewrite swaps only the expression **kind** (`HeapAlloc` → `ArenaAlloc`); the node keeps its original `.ty = HeapOwned<T>` and is **never** retyped to `ArenaRef` — codegen dispatches on `kind`, not `ty`, mirroring the `StackPromoter` contract. Because the type is unchanged, the per-iteration loop / frame-escape analysis distinguishes a promotable allocation by its **origin** (the alloc site), not by its type. Layout: `arena/{mod, escape, frame_util, promote}.rs` (`escape.rs` = the exhaustive `FrameWalker` + `collect_frame_escape`; its container-edge fixpoint rides the kernel worklist `axle_sema_kernel::dataflow::propagate`).
 
-### An allocation behind a call (via `factory_inline`)
-
-This pass is intra-procedural, so `let a = make(i)` is opaque to it: the
-allocation lives in `make`, where being returned *is* an escape, and it stays
-`HeapAlloc` with a `malloc` / `free` per call.
-
-The pre-check `factory_inline` pass (runs just before `ctor_inline`) splices the
-returned allocation into the binding, so `let a = make(i)` becomes
-`let a = new Node(i)` — a site this pass already decides. What the caller then
-gets is its **own** verdict: a scope-local binding promotes, and one whose value
-is stored into a surviving buffer stays on the heap, exactly as if the user had
-written the allocation there. Measured: 362 ms → 3 ms at `-O1` on twenty million
-iterations. See [`factory-inline.md`](factory-inline.md).
-
 ### Owned object graph (via `ctor_inline`)
 
-A container that owns its children (`class Pair { a:Wrap; b:Wrap }`) allocates them inside its constructor with `self` as the store target. The children frame-escape the ctor and stay heap.
-
-The pre-check `ctor_inline` pass (runs just before) splices the constructor body into the `let p = new C(...)` site with `self` → the container local. So `p.a = new Wrap(...)` becomes a local-receiver store, which this pass already handles.
+A container that owns its children (`class Pair { a:Wrap; b:Wrap }`)
+allocates them inside its constructor, where the store target is `self` —
+so the children frame-escape the ctor and stay heap. The pre-check
+`ctor_inline` pass (runs just before this one) splices the constructor
+body in at the `let p = new C(...)` site with `self` → the container
+local, so `p.a = new Wrap(...)` is a local-receiver store this pass
+already handles.
 
 **The child's tier follows the container's.** A container that owns its
 children carries a synth destructor, so the arena sub-pass never promotes
@@ -60,8 +50,7 @@ pass and the arena sub-pass) implements this:
 
 ## When
 
-Pre-check, after `ctor_inline` (which runs after `factory_inline`, which runs
-after `array_idioms`), before safety walkers.
+Pre-check, after `ctor_inline` (which runs after `array_idioms`), before safety walkers.
 
 Two whole function classes are skipped: an **`async` body** (it suspends by returning — a stack/arena promotion would die at every suspend while the value lives on in the frame) and a **`carried_body`** stdlib generic (its drop statements were placed against the un-promoted shape at stdlib build time; promoting here would desync that cleanup).
 

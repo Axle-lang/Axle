@@ -5,21 +5,7 @@ Three stamps coordinate allocation-tier decisions and the fill-value shortcut.
 ## `alloc_routing`
 
 Decides the allocation tier for every alloc-shaped HIR node and
-stamps the variant. Allocation decision flow:
-
-```
-Size/count known at compile time?
-├─ yes ──▶ total_bytes <= STACK_ALLOC_BYTES_MAX? ──┬─ yes ──▶ StackAlloca
-│                                                   └─ no ──▶ total_bytes >= HUGE_PAGE_MIN_BYTES?
-│                                                              ├─ yes ──▶ HugeAlloc
-│                                                              └─ no ──▶ LibcCalloc
-└─ no ──▶ runtime_check = RequireNonNegative ──▶ count >= 0 proven by range?
-           ├─ yes ──▶ downgrade check to None
-           └─ no ──▶ keep RequireNonNegative
-                                                   ├─ arena scope? ──▶ ArenaBump
-                                                   ├─ shared<T>? ──▶ SharedAlloc
-                                                   └─ default ──▶ LibcMalloc (bounds-check on count)
-```
+stamps the variant.
 
 | Stamps onto | Field | Variants |
 |---|---|---|

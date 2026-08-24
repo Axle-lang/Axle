@@ -40,7 +40,12 @@ fn main() : void ! IOException { ... }
 
 without `use std::lang::IOException`. Sema must therefore synthesise a class reference on the fly.
 
-Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `prelude.toml::[builtin_classes]`.
+Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
+the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
+`Process`) plus `Console`. A class earns that slot by holding state; an
+operation about a single value is a method on the value
+([`../../language/types.md`](../../language/types.md#methods-on-primitive-values)),
+and one with no receiver to invent is a free function of its module.
 
 ## How it works
 
@@ -54,6 +59,31 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
    - Example: `exception HttpException : IOException { code: i32, … }` builds `[message, code]`, not dropping inherited `message`.
    - Inherited entries are attributed to the call-site span (the user reference triggering synthesis), not the parent's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
+
+### What triggers synthesis
+
+A stdlib name is materialised the first time the unit mentions it, from any of:
+
+- a type annotation or a `catch e : X` (`type_ref::lower_type_ref`);
+- a `!` error-set clause — every signature's clauses are resolved **before any
+  body is lowered**, which is why a throwable named on a signature is already
+  in the table by the time a body constructs it;
+- a `throw X(...)` whose class is named nowhere else. One caught where it is
+  thrown has no `!` clause anywhere, so the `throw` is the first mention in the
+  unit, and `new_expr` needs the type registered before it can build the
+  construction. `stmt::exceptions::lower_thrown` completes the lookup that
+  already proved the name was a class — idempotent for one already synthesised,
+  and unreachable for a name the metadata does not know;
+- a call resolving to a stdlib free function, including every
+  [primitive-receiver method](ast-to-hir-contract.md) — `x.sqrt()` pulls
+  `__f64Sqrt` in through `free_function::synthesize`, which refuses a qualified
+  `Class.method` key by construction, so the target of such a row can only ever
+  be a top-level free function.
+
+A guard for any of these must not depend on **who else** in the standard library
+happens to mention the name: a class with a method declaring `! X` pulls `X` in
+as a side effect, for free and for every user, which is enough to hide a hole in
+one of the paths above.
 
 ### Class shapes (handle / exception-heap / regular-heap)
 

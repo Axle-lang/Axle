@@ -59,7 +59,7 @@ covering `Type::Name`. The token-collector splits it rope-side on
 leaf token). See `TokenCollector::push_scoped_path`.
 
 **Static-path call split.** A static-path callee (`Console::print`,
-`Math::abs`) has a `callee_span` that covers the whole `Type::method`
+`Random::nextI32`) has a `callee_span` that covers the whole `Type::method`
 run, so painting it as a single `FUNCTION` / `METHOD` token would
 mis-colour the type head the same as the method leaf. `push_callee`
 therefore splits the span at the **last** `::` rope-side: the head gets

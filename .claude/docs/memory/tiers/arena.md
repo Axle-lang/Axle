@@ -1,6 +1,6 @@
 # Arena — thread-local bump allocator
 
-Bump allocator with a freelist, 64 KiB chunks by default (`CHUNK_SIZE`), thread-local. Designed for request-scoped workloads: an HTTP handler serves N requests by bumping in the same chunk, never hitting `malloc` after warm-up.
+Bump allocator with a freelist, 64 KiB chunks by default, thread-local. Designed for request-scoped workloads: an HTTP handler serves N requests by bumping in the same chunk, never hitting `malloc` after warm-up.
 
 ## Public ABI
 
@@ -163,11 +163,7 @@ normal `dtor + free` path. Measured on
 
 ## When codegen emits the mark and the rewind
 
-For any function reaching `HirExprKind::ArenaAlloc`:
-- **Entry block**: emit inlined mark (dominates every exit)
-- **Exit points**: emit inlined reset (or `axle_arena_reset_to_mark` if chunks/bigs freed)
-
-Both are inline, not FFI calls: the mark packs count/cursor; the reset restores with a bare `store`. Sema's `hir_analyses::arena_usage` stamps `HirFunction.uses_arena` via `HirVisit` walk. Codegen reads that flag and never re-walks the HIR — arena-free functions pay zero cost.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
@@ -176,44 +172,15 @@ Emit order at return:
 
 Unwind exits run the same chain (`ctx::cleanup::unwind_chain::run`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
 
-## Destructors on rewind — a registration, not a walk
+## ⚠ No destructors on rewind — by design
 
-A rewind is a **bulk free**: chunks return to the freelist as raw bytes, and the
-runtime has no record of what objects lived in them. So nothing about the
-*memory* can find a destructor to run, and a rewind that walked its objects
-would defeat the O(chunks) reclaim cost the tier exists for.
+A rewind is a **bulk free**: chunks return to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reclaim cost — but it means:
 
-What runs instead is a **list the allocation sites build**. When
-`hir_passes::escape::arena` promotes a class whose finalization is not
-`Trivial`, the site emits `axle_arena_push_finalizer(ptr, dtor)`; the rewind
-drains the list LIFO down to the frame's mark before reclaiming the chunks. One
-push per object that *carries* a destructor, nothing for the POD case — so the
-bulk-reclaim model holds, because the list holds only what needs it. The frame's
-finalizer count is a separate thread-local (`@axle_arena_final_len`) rather than
-another field of the saturated mark word, so a frame with no finalizer keeps its
-rewind-by-`store` and pays one `icmp`.
+- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. The arena-promotion pass (`hir_passes::escape::arena`) never promotes a class that carries a user destructor — such allocations stay on the heap and follow the normal `dtor + free` path, so the destructor still runs.
+- For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)).
+- Long-lived collections, anything threaded, anything with a non-trivial dtor → use `Shared<T>`, not the arena.
 
-The drain collects into a local vector *before* running anything, outside the
-thread-local borrow: a destructor may itself allocate in the arena, and running
-it while the list is borrowed would re-enter.
-
-What decides promotion is the taxonomy, not a single `has_dtor` bit:
-
-| `ClassFacts::finalization` | Meaning | Arena |
-|---|---|---|
-| `Trivial` | no destructor anywhere in the chain | promoted, no registration |
-| `FieldRelease` | synthesised: releases owned fields, runs no user code | promoted, registered |
-| `UserEffecting` | a `drop()` is reached through the chain — arbitrary effects | promoted, registered |
-
-The verdict is folded along the inheritance chain, so `class B : A` where `A`
-has a user `drop()` is `UserEffecting` even when `B`'s own destructor is
-synthesised. A class whose verdict allows promotion but which registers no
-destructor **function** is not promoted — there would be nothing to push, and
-refusing the tier is the direction that cannot skip an effect.
-
-`defer obj.close()` remains available and still flushes LIFO **before** the
-rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)); it is now
-a choice rather than the only way to get cleanup out of an arena.
+This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reclaim performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
 
 ## Scoping
 
@@ -262,17 +229,9 @@ scoping covers the dominant per-iteration allocation pattern.
 
 ## Chunk layout
 
-A chunk is the full 64 KiB backing allocation with **no in-band header** — metadata is out-of-band (`ArenaChunk { ptr, layout, legacy_cursor }`) so the entire chunk is usable.
+A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`, plus `@axle_arena_chunks_len` / `@axle_arena_bigs_len` (the live table counts the inlined mark packs and the inlined reset compares); the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
-**Fast-path cursors**: codegen emits thread-local globals for the inlined bump:
-- `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` (live chunk tracking)
-- `@axle_arena_chunks_len` / `@axle_arena_bigs_len` (count of chunks and big allocs)
-
-The legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
-
-**Optimization**: the fast path does not read those globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to register φs — a call-free loop is pure register arithmetic. LLVM cannot do this on its own because the globals' addresses reach `axle_arena_alloc_slow` and stores through arena pointers, forcing conservative alias analysis.
-
-**Data flow**: cursor bumps go one way (fast path → `sync_arena_cursor` flushes before calls); base/cap go the other (runtime writes them; `refill_chunk_slots` reloads after slow-path, reset, or calls). Base and cap are refilled as a pair — a base against a stale cap would allocate past chunk end.
+The fast path does not *read* those three globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to φs and a call-free allocation loop is register arithmetic with no thread-local traffic at all. LLVM cannot do this on its own at any level: the globals' addresses are handed to `axle_arena_alloc_slow`, and the loop stores through arena pointers, so alias analysis must assume a store may have written them. The cursor flows one way (the fast path bumps the slot; `sync_arena_cursor` flushes it to the global before every call, so a callee's mark sees the current position) and the chunk base / cap flow the other (the runtime is their only writer; `refill_chunk_slots` reloads them after the inlined slow path, after the cold reset branch, and after any call). Base and cap are created and refilled as a pair — a base cached against a cap that is not its own would allocate past the end of a chunk.
 
 Chunks are kept in a per-thread freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
 

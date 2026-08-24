@@ -217,6 +217,33 @@ to write. The three conditions are pinned from all three sides by
 `put_of_a_dying_name_hands_the_buffer_over.axle`, whose expected clone count is
 exact.
 
+## What `record_exports` snapshots (workspace only)
+
+After `register_names` and before `lower_bodies`, each crate's top-level items
+are snapshotted into a `CrateExports` table the *next* crate in the dependency
+order resolves against. The table is keyed by **name** and holds an **id**,
+never a declaration site — which is what lets a re-export work with no schema
+change. Private items are recorded as bare names too, so a dependent naming one
+gets E0028 ("exists but is not `pub`") rather than E0036.
+
+| Declaration | Recorded |
+|---|---|
+| `pub fn` | its `FunctionId`, under its own name |
+| `pub class` / `struct` / `enum` / `trait` / `type` alias | its `TypeId`, under its own name |
+| `pub` top-level global | its **name only** — `CrateExports` carries no global slot, so an actual `use dep::<name>` resolving to it surfaces E0035 at the import site |
+| `pub use dep::item;` | the leaf's id, under **the alias** |
+| bare `use` | nothing — bringing a name into this file's scope says nothing about what the crate hands on |
+
+A re-exported item is a foreign `FunctionId` sitting in the table exactly as a
+local one does, so `resolve_crate_item` and the cross-crate `use` path resolve
+the two identically.
+
+The ordering the re-export arm depends on is already in place:
+`register_names` (which runs `preregister_ids::on_use`) completes before
+`record_exports`, so a leaf that resolved at all resolves here too — and one
+that did not was reported at its own `use` line, re-exporting nothing being the
+right answer for it.
+
 ## Why pre-check vs post-check
 
 The trivial inliner can substitute a body that surfaces consume / borrow patterns the original `Call` never exposed. Inlining must therefore **follow** the safety walkers, otherwise the walkers would analyse against shapes the user did not write. Folding and escape promotion **precede** because they only narrow value shapes the walkers analyse against — they never invent new ownership edges.

@@ -41,7 +41,7 @@ class MyClass : Parent, Iface1, Iface2 {
   and may write fields). A method with **no** `self` receiver is a
   **static** (class-level) member, called on the type with `::`.
 - Static members with one-time init guard. **Static access uses `::`**, not
-  `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
+  `.`: `Random::nextI32()`, `Async::sleep(ms)`, `MyClass::staticMethod(…)`.
   A static member reached with `.` is **E0027** (the `.` operator is for
   instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
   form — they are type-constructor builtins, not class statics.

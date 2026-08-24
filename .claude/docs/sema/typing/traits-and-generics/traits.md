@@ -156,7 +156,6 @@ a `Closeable` is expected.
 
 ## See also
 
+- [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
 - [`dispatch.md`](dispatch.md) — trait dispatch tables and box coercion at call sites
 - [`generics.md`](generics.md) — bounds checking and structural conformance
-- [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
-- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

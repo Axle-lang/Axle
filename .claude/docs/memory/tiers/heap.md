@@ -27,24 +27,7 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ## `MallocArray` — dynamic-size arrays
 
-`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`.
-
-### Size and overflow guards
-
-The size computation `count x sizeof(elem) + header` carries two guards:
-
-| Check | Condition | Stamped by | Who emits | Reason |
-|---|---|---|---|---|
-| Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | Unsigned read would overflow to huge size |
-| Bounds | `result <= SIZE_MAX` | `malloc_check_downgrade` after `range` interval analysis | codegen | Proven ceiling `x sizeof(elem) + header` fits in i64 |
-
-Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `MallocRuntimeCheck::RequireNonNegative` conservatively; `malloc_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard). A non-negative literal (including `0`) carries `None` from the start.
-
-The overflow guard is never elided based on non-negativity alone — it needs a proven upper bound. Codegen reads the sema-stamped ceiling via `read::proven_count_ceiling` and `array_total_bytes` emits the bare product only when it fits; otherwise both `checked_mul` and `checked_add` are kept.
-
-The **teardown** computes the same total, from the capacity it reads back out of the buffer's own header, because the huge tier's `munmap` needs the exact original size. It emits the bare product unconditionally (`CountBound::HeaderRoundTrip`): a capacity is in a header only because a completed allocation put it there, and that allocation computed this same total with this same formula and trapped rather than wrap — so recomputing it cannot overflow. The three answers a caller can give are `Unproven` (keep the pair), `Ceiling(n)` (drop it if `n x sizeof(elem) + header` fits) and `HeaderRoundTrip` (drop it), and the decision is `CountBound`'s alone.
-
-When the constant total byte size ≥ 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc` (see [`huge-alloc.md`](huge-alloc.md)).
+`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`. For a dynamic `count` (or a negative literal), `hir_analyses::alloc_routing` stamps `MallocRuntimeCheck::RequireNonNegative` and codegen emits a runtime `count >= 0` guard (only a negative count is rejected — it would underflow to a huge unsigned size in LLVM's array malloc). A non-negative literal `count` (including `0`) carries `MallocRuntimeCheck::None` and the guard is elided. A *computed* count gets the same answer later: `alloc_routing` runs long before any interval analysis, so a literal is the only evidence in existence when it decides, and `hir_analyses::malloc_check_downgrade` re-asks the question after `range` has recorded the count's interval — write-monotone (it only ever writes `None`), so an un-run pass leaves every guard standing. The failure is not silent even if it were wrong: a negative count is read unsigned by the size computation, so the `count x sizeof(elem)` product overflows and traps. The two guards cover each other, which is why the overflow trap is not discharged on the strength of non-negativity — it needs a proven *upper* bound, and it has its own path for it: `read::proven_count_ceiling` hands codegen the ceiling `range` recorded for the count node, and `array_total_bytes` emits the bare product when `ceiling x sizeof(elem) + header` fits — the same `checked_mul` / `checked_add` the constant-count path already folds with, on the same element size, so the two cannot disagree about what fits. No ceiling, or a symbolic element size, keeps the checked pair. When the constant total byte size is ≥ 2 MiB the routing stamps `HirAllocStrategy::HugeAlloc`.
 
 ## Free path
 

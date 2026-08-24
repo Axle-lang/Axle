@@ -94,6 +94,27 @@ fn main() : void {
 }
 ```
 
+### Top-level constants
+
+A `const` / `let` written at file scope is a **top-level constant**:
+
+```axle
+const SCREEN_W : i32 = 960;
+const GRAVITY  : f64 = -9.81;
+const TITLE          = "axle";   // type inferred → string
+```
+
+The initialiser must be a compile-time constant — a literal, optionally
+negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720
+"must be initialised by a constant expression"**, and an initialiser whose
+type contradicts the annotation is **E0001**. Sema evaluates the value and
+codegen materialises it inline at each read (constants carry no runtime
+storage). A top-level constant is visible to any module that imports it
+(`use crate::config::SCREEN_W;`), so it is the idiomatic way to **export**
+shared tunables across a project — within one crate. Across a crate
+boundary a public global has no export slot, and the importing line reports
+**E0035** (see [Crates & workspaces](interop-and-crates.md#crates--workspaces)).
+
 ## Function declarations
 
 ```axle
@@ -134,7 +155,7 @@ a separate change, pinned by
 
 A label whose name matches no parameter of the callee is E0745 too. So is one
 written at a call whose declared parameters are not reachable — a builtin such
-as `Console::println`, whose variadic signature names nothing. A label is never
+as `println`, whose variadic signature names nothing. A label is never
 silently ignored: dropping one would leave a wrong label reading as a correct
 one, which is the failure the feature exists to prevent.
 
@@ -142,6 +163,7 @@ one, which is the failure the feature exists to prevent.
 
 - [`../language.md`](../language.md) — the language spec index
 - [`types.md`](types.md) — Types
+- [`modules-and-imports.md`](modules-and-imports.md) — `use`, module aliases, re-exports
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching

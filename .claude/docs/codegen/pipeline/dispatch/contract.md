@@ -16,21 +16,6 @@ Variants reaching codegen without a runtime lowering are handled as data, never
   `CastKind::Downcast` without RTTI, unsupported match patterns).
   `check_unsupported_in_codegen.sh` caps these sites — each is a feature
   sema should reject upstream with an E0xxx.
-- **Trait-dispatch drift** — a shape only a sema/codegen disagreement can
-  produce. Each returns a typed `internal_err` carrying a named message
-  constant from `error/msg/gate_violations.rs`, so the report names the
-  invariant that broke rather than the line that noticed:
-
-| Constant | Raised when |
-|---|---|
-| `TRAIT_DISPATCH_NO_IMPLEMENTORS` | `HirCallTarget::TraitMethod` arrives with an **empty dispatch table** — sema's `trait_dispatch_rows` and the type checker drifted |
-| `TRAIT_DISPATCH_NO_RECEIVER` | the call carries **no receiver argument** — sema must prepend the trait-typed receiver as the first HIR argument |
-| `TRAIT_DISPATCH_RECEIVER_NOT_PTR` | the receiver lowered to a **non-pointer** value — a trait-typed receiver must be an object pointer |
-
-The runtime no-match arm is the fourth case and is *not* an internal error: it
-prints `msg::TRAIT_DISPATCH_NO_MATCH_PANIC` at label `LL_TRAIT_DISPATCH_ABORT`
-and aborts, because a receiver whose concrete type matches no row is only
-discoverable once the program runs.
 
 ## CONV-002 whitelist — `match &x.kind` unpackers
 

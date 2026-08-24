@@ -161,4 +161,3 @@ synthesised members would need the class's own type arguments).
 - [`traits.md`](traits.md) — trait declaration, default bodies, and conformance
 - [`generics.md`](generics.md) — bounds checking and structural conformance
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
-- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

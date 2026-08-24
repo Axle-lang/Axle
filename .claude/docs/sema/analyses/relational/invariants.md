@@ -46,7 +46,7 @@ class was not declared in the current module. So an external
 `map.mask = 100000000` — which would drive the elided `keys[h & mask]` out of
 bounds while the engine trusts `mask == cap - 1` — cannot exist, and the class's
 own code is the *complete* set of writers — **with one caveat**: verification
-only models a same-class method it can analyse. A same-class **`async` / `extern "C"`
+only models a same-class method it can analyse. A same-class **`async` / `native`
 / generic-template** method is skipped by the fixpoint, so
 `externally_written_fields` treats its field rebinds exactly like a foreign
 store (an `async fn evict() { self.cap = 0; self.mask = -1 }` would otherwise
@@ -341,20 +341,6 @@ and the control's surviving traps are the correct answer.
 Measured and **not** landed: seeding `count >= 0` from `malloc<T>(count)` (sound
 — the emitted allocation aborts on a negative count) moves nothing here or on
 `dijkstra_heap`, because what the chain lacks is `>= 1`, not `>= 0`.
-
-## What keeps the inference honest
-
-| Guard | Kind | What it catches |
-|---|---|---|
-| `tests/samples/compile_pass/optimize/relational_container_internal_covered.axle` | **run**-corpus sample, returns 188 | a wrong elision surfaces as a wrong exit code, not merely a changed IR count |
-| `axle_sema/src/tests/relational_class_invariant_stamp.rs` | unit | the inferred invariant is stamped where the verifier expects it |
-| `axle_sema/src/tests/relational_write_shape.rs` | unit | the write-shape classification the external-write gate reads |
-| `relational_invariant.rs::test_addrof_of_a_class_field_drops_the_invariant` | unit | taking `&` on a class field retires the invariant that named it |
-
-The sample is in the **run** corpus rather than the compile corpus on purpose: an
-elision this tier gets wrong removes a bounds guard, and a removed guard is
-invisible to a test that only checks the program compiles. Running it and
-comparing the exit code is what turns a silent miscompile into a red test.
 
 ## See also
 
