@@ -73,10 +73,17 @@ fn __f64Round(x : f64) : i64 {
     return libm::round(x) as i64;
 }
 
-/** `x.abs()` — magnitude, `NaN` passed through unchanged. */
+/**
+ * `x.abs()` — magnitude, `NaN` passed through unchanged.
+ *
+ * Delegates rather than branching on the sign: `-0.0 < 0.0` is false, so a
+ * comparison returns `-0.0` where IEEE-754 requires `+0.0`. Equality hides
+ * the difference (`-0.0 == 0.0`), so the wrong sign leaks out silently
+ * through `toString`, reciprocals, `copysign` and `atan2`. `libm::fabs`
+ * lowers to `@llvm.fabs.f64` — correct on every zero, and one instruction.
+ */
 fn __f64Abs(x : f64) : f64 {
-    if (x < 0.0) { return -x; }
-    return x;
+    return libm::fabs(x);
 }
 
 /**
