@@ -774,6 +774,7 @@ mod protocol_sentinels {
         for m in [
             abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
             abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG,
+            abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG,
             abi::REFCOUNT_INC_OVERFLOW_MSG,
             abi::REFCOUNT_DEC_UNDERFLOW_MSG,
         ] {

@@ -42,6 +42,8 @@ pub mod mod_path;
 pub mod printf_spec;
 pub mod runtime_fn;
 pub mod runtime_symbol;
+pub mod stdlib_math;
+pub mod stdlib_naming;
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by
 /// `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
@@ -55,8 +57,6 @@ pub mod runtime_symbol;
 /// Only the prefix is exposed as a constant — every other name is
 /// built at the call site via [`mangle`] / [`mangle_method`] so the
 /// rule has exactly one definition in the codebase.
-pub mod stdlib_math;
-pub mod stdlib_naming;
 pub mod stdlib_symbol;
 pub mod stdlib_text;
 pub mod symbol;
@@ -106,6 +106,16 @@ pub const PTR_ALIGN_BYTES: u32 = 8;
 /// string the codegen size-overflow guard emits, so the wording lives once
 /// rather than as an inline literal at the emission site.
 pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow";
+
+/// Runtime-abort message baked into the produced binary when the allocator
+/// refuses a `malloc<T>(count)` array allocation — it answered null because
+/// the request, though well-formed, is larger than the machine can serve.
+///
+/// Distinct from the size-overflow and negative-count strings on purpose:
+/// those two name a request the program should never have made, while this
+/// one names a request the machine could not honour. Reading "out of memory"
+/// instead of "size overflow" is what tells the two apart at an abort site.
+pub const ARRAY_ALLOC_OUT_OF_MEMORY_MSG: &str = "array allocation: out of memory";
 
 /// Runtime-abort message baked into the produced binary when a
 /// `malloc<T>(count)` array allocation is requested with a **negative**

@@ -391,6 +391,39 @@ mod tests {
         );
     }
 
+    /// `eprint(c)` on a `char` must keep the `%c` directive its stdout twin
+    /// uses. `%c` and `%d` share the `axle_printf_d` wrapper, so a stderr
+    /// pairing keyed on the wrapper symbol alone cannot tell them apart and
+    /// renders every stderr `char` as its numeric code point — a wrong
+    /// program output with nothing red to show for it.
+    #[test]
+    fn eprint_char_keeps_the_char_directive() {
+        let c = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Char,
+            HirExprKind::CharLiteral('A'),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(
+                builtin_id(fn_name::EPRINT),
+                vec![c],
+                HirType::Unit,
+            )),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(r"%c\00"),
+            "eprint(char) must intern the `%c` format string, not `%d`:\n{ir}",
+        );
+    }
+
     /// Resolve a builtin's `BuiltinId` by name so the tests survive a
     /// reorder of the `BUILTINS` table (the numeric ids are append-only
     /// but not pinned here).

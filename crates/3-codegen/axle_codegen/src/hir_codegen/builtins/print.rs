@@ -75,27 +75,46 @@ pub(super) fn lower_print<'ctx, 'hir>(
 }
 
 /// Swap a stdout [`PrintfSpec`] for its stderr twin — same format string, a
-/// distinct `axle_eprintf_*` runtime entry point. Keyed on the wrapper
-/// symbol rather than re-deriving from the `HirType`, so `coerce_print_arg`'s
-/// exhaustive type match stays the one place that decides `%d` vs `%s` vs
-/// `%f`; this only decides which stream runs whatever it decided. A no-op
-/// for [`PrintStream::Stdout`].
-fn stream_spec(stream: PrintStream, spec: &'static PrintfSpec) -> &'static PrintfSpec {
+/// distinct `axle_eprintf_*` runtime entry point. Paired here rather than
+/// re-derived from the `HirType`, so `coerce_print_arg`'s exhaustive type
+/// match stays the one place that decides `%d` vs `%c` vs `%s` vs `%f`; this
+/// only decides which stream runs whatever it decided. A no-op for
+/// [`PrintStream::Stdout`].
+///
+/// The pairing is on the **whole spec**, not on its symbol: `%c` and `%d`
+/// share the `axle_printf_d` wrapper (a char is an i32 code point), so a
+/// symbol-keyed lookup cannot tell them apart and renders every stderr
+/// `char` as its numeric code. The format string is the half that carries
+/// the difference, so both halves are matched.
+///
+/// # Errors
+/// [`internal_err`] when `spec` is a stdout spec with no twin in the table —
+/// a construction bug (a new `printf_spec` row added on one side only).
+/// Refusing is the point: the alternatives are printing to the wrong stream
+/// or under the wrong directive, and both are silent.
+fn stream_spec(
+    stream: PrintStream,
+    spec: &'static PrintfSpec,
+) -> Result<&'static PrintfSpec, CodegenError> {
     use axle_common::abi::printf_spec::{
-        EPRINTF_D_SPEC, EPRINTF_F_SPEC, EPRINTF_LD_SPEC, EPRINTF_LU_SPEC, EPRINTF_S_SPEC,
-        PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC, PRINTF_S_SPEC,
+        EPRINTF_CHAR_SPEC, EPRINTF_D_SPEC, EPRINTF_F_SPEC, EPRINTF_LD_SPEC, EPRINTF_LU_SPEC,
+        EPRINTF_S_SPEC, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC,
+        PRINTF_LU_SPEC, PRINTF_S_SPEC,
     };
     if stream == PrintStream::Stdout {
-        return spec;
+        return Ok(spec);
     }
-    match spec.symbol {
-        s if s == PRINTF_S_SPEC.symbol => &EPRINTF_S_SPEC,
-        s if s == PRINTF_LD_SPEC.symbol => &EPRINTF_LD_SPEC,
-        s if s == PRINTF_LU_SPEC.symbol => &EPRINTF_LU_SPEC,
-        s if s == PRINTF_F_SPEC.symbol => &EPRINTF_F_SPEC,
-        // `PRINTF_D_SPEC` and `PRINTF_CHAR_SPEC` share the `axle_printf_d`
-        // symbol (char reuses the i32 wrapper) — both land here.
-        _ => &EPRINTF_D_SPEC,
+    match *spec {
+        PRINTF_S_SPEC => Ok(&EPRINTF_S_SPEC),
+        PRINTF_LD_SPEC => Ok(&EPRINTF_LD_SPEC),
+        PRINTF_LU_SPEC => Ok(&EPRINTF_LU_SPEC),
+        PRINTF_F_SPEC => Ok(&EPRINTF_F_SPEC),
+        PRINTF_CHAR_SPEC => Ok(&EPRINTF_CHAR_SPEC),
+        PRINTF_D_SPEC => Ok(&EPRINTF_D_SPEC),
+        _ => Err(internal_err(msg::printf_spec_has_no_stderr_twin(
+            spec.symbol,
+            spec.fmt,
+        ))),
     }
 }
 
@@ -145,7 +164,7 @@ fn emit_print_arg<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
     let (spec, call_val, absent) = coerce_print_arg(cg, value, &arg.ty)?;
-    let spec = stream_spec(stream, spec);
+    let spec = stream_spec(stream, spec)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     // Embed `\n` in the fmt string when this is the last arg of a
     // `println` call. `intern_cstring` builds a private global per
