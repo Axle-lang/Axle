@@ -20,8 +20,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   no static `HirParameter` list), or **any** argument of an `async` callee
   (moved into the heap coroutine frame the caller's `Future` owns). The
   decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
-  of a known synchronous callee does not retain
+  of a known synchronous callee does not retain, **unless the callee's body
+  writes it somewhere that outlives the call**
 - Stored in a struct field (assignment or `StructInit`)
+
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
@@ -118,6 +120,38 @@ the `ShareOwned` case). The owned children of a *non-escaping* inlined
 container never reach this arm as a `HeapAlloc`: the `owned_stack` step
 above already promoted them to `StackAlloc`. A child that reaches it
 therefore belongs to a container that escaped and correctly stays heap.
+
+
+### The declared convention is not the whole answer
+
+A parameter's declared `OwnershipKind` answers a different question from the
+one its callers ask. `own` describes the **right to release**; retention is
+about **what happens to the value**, and a callee can keep a borrowed argument
+without claiming any right over it:
+
+```axle
+class Box { data : i64[]; }
+fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
+```
+
+The HIR is unambiguous — `keep`'s entire body is `param#0.field#0 = param#1` —
+so `hir_shared::param_store_away` derives it, and `retains_arg` reads that
+table **before** the convention.
+
+The order matters because the two failures are not symmetric, and the doctrine
+demands that a defaulting rule name both. Answering *retained* when it is not
+costs a leak, plus an allocation the escape pass could have promoted.
+Answering *not retained* when it is costs a **double free**: the caller's
+teardown releases a block the callee's object still points at, and the crash
+lands in the caller on a line that did nothing wrong. So an unrecognised store
+shape widens the retained set rather than narrowing it — the scan matches its
+target by what it is *not* (a plain local or parameter slot) instead of
+enumerating the escaping shapes.
+
+Guard: `tests/samples/compile_pass/memory/array_argument_parked_in_a_field.axle`,
+which carries an `// EXPECTED_EXIT: 0` header so the harness *runs* it. The
+failure mode is a non-zero exit, not a wrong value, so a compile-only sample
+would have certified the bug.
 
 ## Why run before checks
 

@@ -48,13 +48,21 @@ pub(crate) struct OwnershipFacts {
     /// `HeapAlloc` passed there heap-resident. Stamped by the reclaim
     /// rewrite (`hir_builder::stdlib_class::instantiate::element_ownership`).
     container_move: Vec<Vec<ContainerMove>>,
+    /// `FunctionId.0` → param index → the callee writes this parameter into
+    /// a location that outlives the call (a field, an array element, a
+    /// global). Derived from the body by
+    /// [`super::param_store_away`], because the declared convention does not
+    /// answer it: a `borrowed` parameter stored into a field is retained in
+    /// fact while declaring that it is not.
+    store_away: Vec<Vec<bool>>,
 }
 
 impl OwnershipFacts {
     /// Build directly from the two core tables — for unit tests that
-    /// exercise a resolver without a whole `HirProgram`. Constructors and
-    /// async flags default empty (their predicates then answer the
-    /// no-record default).
+    /// exercise a resolver without a whole `HirProgram`. Constructors,
+    /// async flags and the store-away table default empty (their predicates
+    /// then answer the no-record default, which for `store_away` is "no
+    /// body was scanned", not "nothing escapes").
     #[cfg(test)]
     pub(crate) fn from_tables(
         param_ownership: Vec<Vec<OwnershipKind>>,
@@ -63,6 +71,7 @@ impl OwnershipFacts {
         Self {
             param_ownership,
             method_fids,
+            store_away: Vec::new(),
             ctor_ownership: Vec::new(),
             is_async: Vec::new(),
             container_move: Vec::new(),
@@ -109,6 +118,7 @@ impl OwnershipFacts {
             ctor_ownership,
             is_async,
             container_move,
+            store_away: super::param_store_away::build(program),
         }
     }
 
@@ -138,6 +148,19 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return true;
         };
+        // A parameter the callee parks in a field outlives the call whatever
+        // its declared convention says, and the caller must not release it.
+        // Read before the convention, because the convention would answer
+        // `false` — the anti-conservative direction, a double free.
+        if self
+            .store_away
+            .get(fid as usize)
+            .and_then(|p| p.get(i))
+            .copied()
+            .unwrap_or(false)
+        {
+            return true;
+        }
         match self
             .param_ownership
             .get(fid as usize)

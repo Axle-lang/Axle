@@ -45,6 +45,7 @@ pub(crate) mod int_transfers;
 pub(crate) mod local_writes;
 pub(crate) mod ownership_facts;
 pub(crate) mod param_capture;
+pub(crate) mod param_store_away;
 pub(crate) mod rc_coownership;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;

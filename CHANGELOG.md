@@ -80,6 +80,18 @@ under **Breaking**.
   three of these.
 
 ### Fixed
+- **A `T[]` argument a callee parks in a field is no longer freed twice.** A
+  parameter's declared convention answers the *right to release*, not what
+  happens to the value — so a `borrowed` array written into a field outlived
+  the call while the caller's teardown released it anyway:
+
+  ```axle
+  class Box { data : i64[]; }
+  fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
+  ```
+
+  The crash landed in the caller, on a line that did nothing wrong. Retention
+  is now read from the callee's body as well as its signature.
 - **A thrown exception named only inside a body compiles.** A class caught
   where it is thrown, with no `!` clause anywhere, failed to resolve unless
   some other part of the standard library happened to mention it first.

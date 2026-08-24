@@ -80,12 +80,12 @@ them. Anything unproven keeps the bare free, so the failure direction stays
 The qualifier on the store is the one that is easy to miss: an assignment is an
 expression, and its value is the pointer it just parked in the slot. Written as
 a block's tail — `fn f() : string { let pool = malloc<string>(4); pool[0] =
-I64::toString(n) }` — that pointer is also the caller's, and the per-slot walk
+n.toString() }` — that pointer is also the caller's, and the per-slot walk
 frees it out from under them. Only a store in *statement* position, whose value
 goes nowhere, clears the condition.
 
 It was worth 157.9 MB: a function filling a local `string[]` with
-`I64::toString(i)` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
+`i.toString()` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
 and 157.9 MB at 5 000 x 1 000 (at `-O0`; `-O3` deletes the dead allocation and
 the number vanishes). Both are ~1.8 MB, flat in the iteration count.
 
