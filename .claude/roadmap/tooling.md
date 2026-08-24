@@ -29,11 +29,12 @@ wrapping `Await`. Not fixable inside `axle_lsp`; tracked with the root cause in
 Client-side editor packagings, distinct from the server-side LSP work
 (see [`lsp-roadmap.md`](lsp-roadmap.md)).
 
-- **VSCode extension** — `editors/vscode/` with `package.json`,
-  TextMate grammar (`syntaxes/axle.tmLanguage.json`), and a thin
-  `extension.ts` that spawns the `axle-lsp` binary via
-  `vscode-languageclient`. Marketplace publishing once
-  syntax-coherence sweep (§15.5) stabilises the surface.
+- **VSCode extension — marketplace publishing.** `editors/vscode/`
+  ships the extension itself (`package.json`, the TextMate grammar
+  `syntaxes/axle.tmLanguage.json`, and `src/extension.ts` spawning the
+  `axle-lsp` binary via `vscode-languageclient`) and builds a `.vsix`.
+  What is left is publishing it, gated on the syntax-coherence sweep
+  (§15.5) stabilising the surface.
 - **JetBrains plugin** — IntelliJ Platform SDK plugin built on
   the platform's LSP API (≥ 2023.2). Covers IDEA, PyCharm,
   GoLand, RustRover transparently.
@@ -60,9 +61,15 @@ Client-side editor packagings, distinct from the server-side LSP work
 #### Debug info & assertions
 
 - [ ] `-g` / `--debug-info` — émettre DWARF (via
-      `inkwell::debug_info::DebugInfoBuilder`). (codegen emitter.)
-- [ ] `--no-strip` — ne pas strip les symboles du binaire final.
-      (codegen: the strip decision is in `binary/linker.rs`, not the CLI.)
+      `inkwell::debug_info::DebugInfoBuilder`, dont aucun appel n'existe
+      encore côté codegen : ni table ligne↔source, ni description de
+      types, ni portée de variable). Sans ça la symbolisation gdb /
+      lldb / `perf` n'a rien à lire. (codegen emitter.)
+- [ ] `--no-strip` — ne pas strip les symboles du binaire final. Le
+      mécanisme existe déjà mais n'a pas de surface CLI : la décision est
+      prise par `binary/linker/flags.rs::elf_strip_flag`, pilotée par la
+      sentinelle d'environnement `AXLE_DEBUG_INFO` que `axle profile`
+      pose. Reste à la remonter en drapeau.
 - [ ] Macro `debug_log(msg)` ou `@Debug` annotation no-op en release.
 - [ ] Syntaxe `assert(cond, msg)` native.
 - [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de
@@ -70,7 +77,6 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 #### Tests stress (fixtures missing)
 
-- `binary_emit/` end-to-end (compile + run + exit code check)
 - `concurrency/` race fixtures (multiple spawns sharing a local,
   memory-barrier observability)
 - `linker_timeout` mock (blocked on the timeout machinery).
@@ -84,7 +90,7 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 #### Workflow
 
-- The cross-pass invariants suite (23 tests) in
+- The cross-pass invariants suite (13 tests) in
   `crates/2-sema/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
@@ -93,14 +99,10 @@ Client-side editor packagings, distinct from the server-side LSP work
 Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 
 - **`tracing` migration.** Replace ad-hoc `eprintln!` in compiler
-  internals with `tracing` macros + `RUST_LOG`-filtered subscriber,
-  so users can selectively enable per-pass / per-crate diagnostic
-  output without recompiling.
-- **DWARF emission (real impl).** `-g` / `--debug-info` ships as a
-  CLI flag but the underlying `DebugInfoBuilder` calls are stubs —
-  source-line tables aren't emitted, types aren't described, no
-  variable scope info. Needed for gdb / lldb / `perf` symbolisation
-  to be useful at all.
+  internals (≈60 sites across `crates/`, outside tests) with `tracing`
+  macros + a `RUST_LOG`-filtered subscriber — `axle_lsp` already
+  depends on both — so users can selectively enable per-pass /
+  per-crate diagnostic output without recompiling.
 - **Hardware-counter collection wrapper.** §10 of the guide
   documents how to read `perf stat` (cache misses, branch
   mispredicts, TLB faults) but provides no tooling to auto-collect
@@ -111,8 +113,6 @@ Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 
 ### 16. Testing infrastructure
 
-Surfaced by the sprint-01 test-coverage review (folded here; the
-snapshot doc is retired).
 Beyond the resumption checklist in §12, three coverage gaps need
 dedicated infrastructure :
 
@@ -258,77 +258,44 @@ are all fixed. Remaining, genuinely unbuilt:
 
 ### 18. Multi-language benchmark infrastructure
 
-Phase C (the benchmark runner) is shipped in-tree as `crates/6-tools/axle_bench/`
-(`axle bench --compare cpp,rust`, `axle profile`), and a multi-language
-corpus already lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
-`arena_micro`, `simd_sort`, …) — `http_server` is a separate, dedicated
-cross-language harness under `tests/http_server/` (its own driver +
-runners), not part of this per-language-adapter corpus. The standalone
-phased plan
-was retired: Phases A and D–G assumed a 3-repo **GitLab** topology
-(`axle-dev` / `axle-benchmarks` / `axle-website`) that was not adopted —
-this repo ships the runner in-tree and uses GitHub Actions. The only live
-backlog is **Phase B's named comparable suite** (`matmul_128`,
-`primes_sieve`, `string_concat`, `fibonacci_recursive`, `nbody` + the
-`ownership_chain` / `exception_polling` / `arena_alloc` micros), which do
-not yet exist under those names. The greenfield sister-repo / website
-phases below are kept only as the original sketch — treat the GitLab/CI
-specifics as obsolete.
+The runner is in-tree as `crates/6-tools/axle_bench/`
+(`axle bench --compare cpp,rust`, `axle profile`); a multi-language
+corpus lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
+`arena_micro`, `simd_sort`, …); CI produces `web/bench-input/<name>.json`
+from it (`.github/workflows/bench.yml`, `.gitlab/ci/web.yml`) and the
+landing site renders it at `/benchmarks`. `http_server` is a separate,
+dedicated cross-language harness under `tests/http_server/` (its own
+driver + runners), not part of this per-language-adapter corpus.
 
-Each Phase-B entry is a three-language triple (`<name>.axle` + `.rs` +
-`.cpp` under `tests/bench/<category>/<name>/`) plus a `manifest.json`
-blurb, and is only landable once all three compile and agree on output —
-so it belongs to a session that can build and run, not a no-build infra
-pass. Do not commit a bench triple that has not been compiled and shown to
-produce identical results across languages (a broken bench is worse than a
-missing one: the runner reports it as a language-speed reading).
+What is left is the named suite, two dashboard pieces, and the ratchet.
 
-#### 18.1 Phase A — `axle-benchmarks` repository init
+#### 18.2 The named comparable suite
 
-New sister repo next to `axle-dev`. Directory layout
-(`benchmarks/<name>/<lang>/`), `bench.toml` per-benchmark
-convention (timeout, iterations, compile flags per language),
-shared `tools/run.sh` orchestrator, `docs/adding-a-benchmark.md`
-contributor guide, LICENSE.
+`matmul_128`, `primes_sieve`, `string_concat`, `fibonacci_recursive`,
+`nbody` (multi-language), plus the `ownership_chain` (move semantics),
+`exception_polling` (try/catch overhead) and `arena_alloc` (arena vs
+heap throughput) micros. None exists under those names.
 
-#### 18.2 Phase B — Initial benchmark suite
+Each entry is a three-language triple (`<name>.axle` + `.rs` + `.cpp`
+under `tests/bench/<category>/<name>/`) plus a `manifest.json` blurb, and
+is only landable once all three compile and agree on output — so it
+belongs to a session that can build and run, not a no-build infra pass.
+Do not commit a bench triple that has not been compiled and shown to
+produce identical results across languages (a broken bench is worse than
+a missing one: the runner reports it as a language-speed reading).
 
-Ten benchmarks split across the comparable / Axle-only / flame
-buckets :
+#### 18.4 Dashboard residuals
 
-- **Multi-language (5)** : `matmul_128`, `primes_sieve`,
-  `string_concat`, `fibonacci_recursive`, `nbody`. Axle / Rust /
-  Go / C / Zig / TypeScript-bun implementations.
-- **Axle-only (3)** : `ownership_chain` (move semantics
-  micro-bench), `exception_polling` (try/catch overhead),
-  `arena_alloc` (arena vs heap throughput).
-- **Flamegraph targets (2)** : selected from above for
-  per-release SVG generation.
+The `/benchmarks` route
+(`web/apps/landing/src/routes/benchmarks/`) renders the per-category
+tables from `web/bench-input/`. Still absent:
 
-#### 18.3 Phase D / E — CI pipeline
-
-- `axle-benchmarks/.gitlab-ci.yml` (or GH Actions equivalent) with
-  a **quick** mode (10 runs/lang, ≤ 10 min) on every push to
-  trigger the multi-project pipeline, and a **deep** mode (50
-  runs + perf-event capture + flamegraph SVG) gated to weekly /
-  nightly.
-- `axle-dev` ships a `publish_binary` job that pushes the
-  newly-built `axle` binary to the bench repo before the deep
-  run kicks off, so benchmarks track main without manual sync.
-
-#### 18.4 Phase F — `/performance` dashboard
-
-axle-website route consuming the latest bench output :
-
-- Grouped bar charts (compile time / exec time / binary size)
-  per benchmark × language.
-- uPlot or Chart.js for client-side rendering.
-- Lazy-load SVG flamegraphs (don't bundle MB of SVG into the
-  initial page).
-- Methodology section + hardware metadata header so numbers stay
+- Lazy-loaded SVG flamegraphs (don't bundle MB of SVG into the
+  initial page) — which also needs a per-release flamegraph target.
+- A methodology section + hardware-metadata header, so numbers stay
   interpretable across hardware refreshes.
 
-#### 18.5 Phase G — Long-tail
+#### 18.5 Long-tail
 
 - Ratchet : `cargo run -p axle_bench -- ratchet` fails CI if a
   benchmark regresses > N% vs the last published baseline.
@@ -339,13 +306,8 @@ axle-website route consuming the latest bench output :
 
 ### 23.1. Volumes de runner résiduels — le disque du VPS se remplit 🟠
 
-Trois fuites étaient **dans le dépôt** et sont fermées (voir le commit qui
-porte ce paragraphe) : `test:coverage` cachait `target/` sous une clé statique
-en `pull-push`, `fuzz:*` cachait `crates/axle_fuzz/target/` par cible **et** un
-corpus qui ne fait que croître, et quatre clés distinctes stockaient le même
-registre cargo. Ce qui reste est **côté runner**, hors de portée du dépôt.
-
-Le reste s'accumule à trois endroits, et aucun ne se vide tout seul :
+Ce qui reste est **côté runner**, hors de portée du dépôt, et s'accumule à
+quatre endroits dont aucun ne se vide tout seul :
 
 1. **Les couches des anciennes `$CI_REGISTRY_IMAGE/ci:latest`.** Le suspect
    principal. L'image CI est lourde (LLVM 21 + Rust + nightly + cargo-fuzz +

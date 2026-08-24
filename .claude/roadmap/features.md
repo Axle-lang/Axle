@@ -51,10 +51,11 @@ collections drifting native is the regression to undo.
   and emits `FreeArray` with the per-slot cleanup, balanced by a `RefcountInc`
   on each `arr[i] = shared` store). Still open:
   - **Huge / header-less `ArrayRepeat` owning-element buffers** keep the
-    cleanup-less `DropArray` and leak their elements — the unified
-    tier+header+per-element teardown (add `element_cleanup` to `DropArray` and a
-    tier-aware base free; no `HUGE_FREE` ABI const exists yet) is the remaining
-    L effort.
+    cleanup-less `DropArray` and leak their elements. `HirStmtKind::DropArray`
+    carries `{ ptr, has_header, free_size }` and no per-element disposition; the
+    unified tier+header+per-element teardown (add `element_cleanup` to
+    `DropArray` and a tier-aware base free over the existing
+    `abi::symbol::HUGE_FREE`) is the remaining L effort.
   - **Value-position block tail store** (`{ …; arr[i]=p }`) pops an empty scope
     in `finalize_block_tail` (`walker_ops`) — owning locals in a block-tail
     position are never flushed (pre-existing, any owning local).
@@ -98,16 +99,15 @@ hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
 runtime shim, declaring no `#[axle_native]` symbols of its own. Async
 socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
 acceptAsync`) lives in `native/net/async_io.rs`; there is no async
-*file* IO (`readFileAsync` / `writeFileAsync` are not implemented —
-correct any doc that claims otherwise: `native/mod.rs`'s group-layout
-comment was one such stale claim, fixed in this pass).
-Remaining native surface (~292 exports across 35 files) and why:
+*file* IO (`readFileAsync` / `writeFileAsync` are not implemented).
+Remaining native surface (~285 `#[axle_native]` exports across 29 files) and why:
 
 - `native/concurrent/` (threads, locks, channels, atomics, latches) —
   OS threads + parking_lot; stays native by design.
 - `native/net/` (socket, http, dns, inet, timeout) — syscalls; gated
   on the §3.4 syscall layer for cleanup, not migration.
-- `native/system/` (process, env, cli, log, sysinfo) — OS boundary.
+- `native/sys/` (process, env, cli, sys, sysinfo) and its sibling
+  `native/system/log.rs` — OS boundary.
 - `native/time/` (time, datetime) — clock syscalls + tz database.
 - `native/numeric/` (math shims, random) — libm transcendentals ride
   `ffi/libm.axle`; the RNG stream is native state.
@@ -118,9 +118,7 @@ Remaining native surface (~292 exports across 35 files) and why:
   neither dynamic alloc nor generics, just recursion (already
   supported, `functions/edge_mutual_recursion_even_odd.axle`). `regex`
   is **not** a parallel case and is permanent-native by design (matches
-  §15.6's verdict — an earlier draft of this entry called it "the next
-  candidate once dynamic raw alloc + generics land", which overstated
-  the gap and is corrected here): `native/text/regex.rs` wraps the Rust
+  §15.6's verdict): `native/text/regex.rs` wraps the Rust
   `regex` crate's full Thompson-NFA engine plus its Unicode
   property/case-folding tables — re-implementing that in Axle is not a
   bounded-buffer recursive-descent problem like JSON's validator, it is
@@ -178,13 +176,13 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `ArrayList<T>.sort(cmp : (T, T) => i32)` — sort with a **custom comparison
   passed inline as a non-capturing lambda** (TS-style `(a, b) => i32`), instead
   of the default `sort()` order, driving the `compare`-shaped introsort with the
-  user comparator. The method-overload machinery it needs now works on a generic
-  stdlib class (see the `sort()` / `sort(dir : Sort)` overloads shipped), and
-  non-capturing lambdas compile (the old "gated by E0700" note was stale — E0700
-  only gates *capturing* closures). Remaining work: thread the comparator through
-  a dedicated comparator introsort (the current introsort calls the `compare`
-  builtin directly). Only capturing-closure comparators still wait on the E0700
-  enabler.
+  user comparator. `ArrayList` ships `sort()` / `sortDescending()` /
+  `sort(dir : Sort)` and no function-typed overload. The method-overload
+  machinery it needs works on a generic stdlib class, and non-capturing lambdas
+  compile. Remaining work: thread the comparator through a dedicated comparator
+  introsort (the current introsort calls the `compare` builtin directly). A
+  comparator that captures `self` or nests a capturing closure still waits on
+  the E0700 enabler.
 
 #### 3.7 Pure-Axle (regular/heap) stdlib classes
 
@@ -203,8 +201,9 @@ A field-bearing stdlib class comes in two shapes, decided in
   symbol `stdlib.bc` exports. Methods need no special handling —
   `synthesise_native_fn` already emits the matching mangled extern, which the
   linker resolves against the compiled body. `StringBuilder`
-  (`axle/text/text.axle`) is the first such class (UTF-8 byte buffer; samples
-  `stringbuilder*.axle` cover basic / typed-append / chaining / UTF-8).
+  (`axle/text/text.axle`) is one such class (UTF-8 byte buffer; samples
+  `stringbuilder*.axle` cover basic / typed-append / chaining / UTF-8); the
+  `io/*` classes are the others.
 
 Two supporting points: (a) `axle_stdlib/build.rs::rewrite_stdlib_names`
 mangles a non-generic `Class::__ctor` (`::` separator) through `mangle_method`
@@ -245,20 +244,24 @@ The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
 
 Source (folded) : sprint-01 sema checks audit, item C9.
 
-The exhaustiveness checker covers `Bool` and plain enums: a match on an
-enum scrutinee names each uncovered variant (`match_not_exhaustive_enum`),
-and a `Nullable<Enum>` scrutinee counts `null` as an extra obligation
-(`match_expr::missing_enum_variants`). Residual: **enums-with-data**
-(gated on PROP-045 — patterns would bind payloads) and **sealed class
-hierarchies** for exhaustive catch arms (gated on RTTI dispatch + a
-sealed-set closure analysis).
+The exhaustiveness checker covers `Bool`, plain enums and enums with data: a
+match on an enum scrutinee names each uncovered variant
+(`match_not_exhaustive_enum`), a `Nullable<Enum>` scrutinee counts `null` as an
+extra obligation (`match_expr::missing_enum_variants`), and payload-binding
+`HirPattern::EnumVariant` arms count for coverage. Residual: **sealed class
+hierarchies** for exhaustive catch arms — `match_expr` declines class
+exhaustiveness outright, and there is no `sealed` keyword; it needs RTTI
+dispatch plus a sealed-set closure analysis.
 
 #### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
 
 Source (folded) : sprint-01 sema checks audit (sema A1).
 
 `AssignContext::CallArgument` and `AssignContext::Return` accept
-`i64 → i32` silently by design (`assignability/mod.rs:82-91`).
+`i64 → i32` silently by design — the catch-all
+`_ => from.is_numeric() && to.is_numeric()` arm in
+`assignability/rules.rs`, which sits below the cross-signedness and
+float→int refusals but above no narrowing rule of its own.
 Tightening the rules would break a lot of stdlib FFI signatures
 that currently pass `i64` where the extern "C" fn expects `i32`.
 Open as a **design discussion** rather than a code fix : audit
@@ -303,15 +306,6 @@ The type-system refonte wired the trait / generics surfaces (landed work in
 **Still deferred.** Owned-trait representation (single-free of an escaping boxed
 primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
 §5.11.5).
-
-2. **Default trait method bodies — cross-crate residual edge.** Wired for
-   static and dynamic dispatch (user-declared traits). Residual: **cross-crate
-   / stdlib traits** — the default *body* lives on the AST `TraitDecl`, not in
-   `stdlib_meta`, so a default on a trait loaded from metadata is not grafted
-   (`has_default` reconstructs as `false`). Carrying default bodies through the
-   blob is a larger schema change (serialise the lowered body, bump
-   `stdlib_metadata` version); deferred, not a blocker (no shipped stdlib trait
-   declares a default body).
 
 5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
    is wired at every primitive→trait slot. Residual: an escaping heap box
@@ -359,31 +353,18 @@ Open follow-ups:
   (FMA + `sum`/`max`/`min`) cover `f32x4/f32x8/f64x2/f64x4`; integer
   reductions lower through LLVM intrinsics directly (fine), but a V4
   (AVX-512) kernel tier is unexercised in CI.
-- **`@assume_no_alias` directive** — `@vectorize` / `@unroll` ship; a
-  user-pinned no-alias hint (→ `!alias.scope` metadata) is not parsed.
-  Ties into §6.3 A-2.
+- **Un no-alias posé par l'auteur sur une *boucle*** — `@vectorize` /
+  `@unroll` ship, et `@noalias` exists on a **parameter**
+  (`axle_parser::declarations::functions::match_param_noalias_annotation` →
+  `FunctionDecl.noalias`). What is not parsed is a loop-level hint feeding
+  `!alias.scope` metadata. Ties into §6.3 A-2.
 - **`auto_vectorize` coverage growth** — the pass is gated to affine
   same-index element-wise loops; its not-covered list lives in
   [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
-- **`array_idioms` × `uninit_alloc` redundant calloc** — `array_idioms`
-  (`run_pre_check`) canonicalises a non-zero exhaustive fill loop into an
-  `ArrayFill` before `uninit_alloc` (`run_post_check`) can flip the
-  preceding zero-`ArrayRepeat`'s `uninit_ok`. The follow-up is then an
-  `ArrayFill`, not a `ForOf`, so `uninit_alloc` no longer matches it and
-  the buffer keeps its calloc — a full `memset(0)` followed by the
-  `ArrayFill`'s `memset` over the same memory (one redundant traversal,
-  never a correctness fault). Recover it by folding `uninit_ok = true`
-  on the decl in the same step that emits an exhaustive `ArrayFill`
-  (a `flip_uninit_before_full_fill` peephole). Documented in the
-  `array_idioms` module `//!`; correctness locked by
-  `compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
 
 ---
 
 #### 11.2 Stdlib modules outstanding
-
-*Re-audited against the current tree — most bullets below predate the
-actual shipped surface. Corrected per-module:*
 
 - **IO — shipped, one gap remains.** `trait InputStream` / `OutputStream`
   (`axle/io/io.axle`) + concretes `File` / `FileInputStream` /
@@ -394,7 +375,7 @@ actual shipped surface. Corrected per-module:*
   works — the outstanding gap is narrower: **`BufferedInputStream` /
   `BufferedOutputStream`** (wrapping *any* `InputStream`/`OutputStream`,
   not just a file) need a trait-typed `own`/`shared` *field*, blocked per
-  the entry above (§2 "`own`/`shared` trait-typed fields are parse-only").
+  §2 "Un champ typé trait ne porte pas de propriété".
 - **Net layer — shipped except the enum.** `class InetAddress`,
   `HttpRequest`/`HttpResponse` builders + `HttpClient.send(req)` all ship
   (`axle/net/net.axle`). `HttpRequest.setMethod` still takes a free-form
@@ -411,13 +392,15 @@ actual shipped surface. Corrected per-module:*
   `i64` millis ship (`axle/time/datetime.axle`, Hinnant's algorithm, no
   chrono dep) — `DayOfWeek` stays deferred (§2, low value vs the 7-branch
   facade boilerplate). `ZonedDateTime` (timezone-aware) not started.
-- **`std/json` — validate is now pure Axle** (migrated off native,
-  `axle/text/json.axle` `__jsonParse*` recursive descent over byte
-  indexing; only `jsonF64ToString` stays native for exact IEEE-754
-  formatting). Still no value/type model (validate-only) — a `JsonValue`
-  tree needs the same dynamic-alloc + generics enablers as §3.2.
-- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`.
-- **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
+- **`std/json` — no value/type model.** `validate` is pure Axle
+  (`axle/text/json.axle` `__jsonParse*` recursive descent over byte indexing;
+  only `jsonF64ToString` stays native for exact IEEE-754 formatting), but a
+  `JsonValue` tree needs the same dynamic-alloc + generics enablers as §3.2.
+- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`. Une référence
+  pendante les attend déjà : `axle/text/checksum.axle` renvoie le lecteur vers
+  `std/crypto`.
+- **`Result<T, E>`** Rust-like — pas urgent (`T | null` et `T ! E` couvrent
+  80 %). Voir §15.1 : ce serait un renversement du modèle livré, pas un ajout.
 
 ### 20. Entiers non signés — surface stdlib manquante
 
@@ -425,19 +408,32 @@ Le langage est livré (types, opérateurs, casts, E0037/E0038, lanes SIMD,
 génériques). Ce qui manque est de la stdlib et de la perf :
 
 - **`parseU32` / `parseU64`** — n'existent pas.
-- **Formatage large** — radix, padding, `toString` avec base. Seul le décimal
-  est livré (`axle_printf_lu`).
-- **Constantes nommées** — pas de `u32::MAX`. Ça s'écrit `4294967295`, ou
-  `~(0 as u32)`.
-- **`nuw`** — `IntWrapFlags::NUW` est sans consommateur. Le brancher demande
-  une variante `NarrowingFit::UnsignedValue` et la preuve qui va avec.
-- **`relational::width_stamp`** — projette vers `NarrowingFit::SignedValue`, et
-  sur une source non signée codegen ignore donc le stamp. Un `nsw` perdu sur un
-  aller-retour `zext (trunc x)` : gain de perf, pas correction.
-- **Divergence de validation des voies SIMD** — `parse_simd_sugar` valide
-  `lanes ∈ {2,4,8,16,32,64}` là où `parse_simd_vec_name` valide
-  `total_bits ∈ {64,128,256,512}`, donc `i8x2` passe l'une et pas l'autre.
-  Antérieur aux `uN`.
+- **Formatage / parsing par base** — `axle/text/boxing.axle` livre la famille
+  complète (`__formatBinary` / `__formatHex` / `__formatOctal`, `parseI32Base` /
+  `parseI64Base`, base 2..=36) mais **signée seulement** : aucune variante non
+  signée, et la largeur / le remplissage restent des paramètres privés des
+  formateurs, non exposés.
+- **Constantes nommées** — `axle/numeric/math.axle` livre `i32Max()` / `i64Max()`
+  / `i32Min()` / `i64Min()` ; rien d'équivalent pour `u32` / `u64`. Le maximum
+  s'écrit `4294967295`, ou `~(0 as u32)`.
+- **`nuw`** — `IntWrapFlags::NUW`
+  (`axle_codegen_kernel/src/builder/flags.rs`) n'a de consommateur que ses
+  propres tests ; le seul site de production passe `NSW`
+  (`hir_codegen/expr/casts.rs`). Le `nuw` de l'induction de boucle passe par un
+  mécanisme parallèle (`InductionNuw` + `LLVMSetNUW`, `loops/range/latch.rs`).
+  Brancher le premier demande une variante `NarrowingFit::UnsignedValue` et la
+  preuve qui va avec.
+- **`relational::width_stamp`** — projette vers `NarrowingFit::SignedValue`
+  (`relational/width_stamp.rs`), l'unique variante non-`Unknown` de
+  `NarrowingFit` (`axle_hir/src/expr/signedness.rs`), et sur une source non
+  signée codegen ignore donc le stamp. Un `nsw` perdu sur un aller-retour
+  `zext (trunc x)` : gain de perf, pas correction.
+- **Divergence de validation des voies SIMD** — `parse_simd_sugar`
+  (`axle_parser/src/types.rs`) valide `lanes ∈ {2,4,8,16,32,64}` là où
+  `parse_simd_vec_name` (`axle_sema/src/hir_builder/types/names.rs`) valide
+  `total_bits ∈ {64,128,256,512}`, donc `i8x2` passe l'une et pas l'autre, et
+  `i64x64` l'inverse. Les deux découpent aussi le nom différemment
+  (`split_once('x')` contre `rsplit_once('x')`).
 
 ### 19. Multi-crate / workspaces — follow-ups
 
@@ -450,33 +446,31 @@ Open follow-ups (none blocking):
   builder. No regression today — cross-crate editor resolution simply
   isn't offered yet.
 - **Qualified cross-crate *type* without `use`** (`dep::Type` in type
-  position): only the `use dep::Type;` form resolves cross-crate types
-  today; the inline qualified-type path falls through to E0014. Wire it
-  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
-  root is a dep alias.
-- **E0026 (unknown crate alias)**: retired before landing — an unknown
-  `use foo::x` root falls back to the opaque-import path and a qualified
-  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
-  if the fall-through proves confusing in practice.
+  position): only the `use dep::Type;` form resolves cross-crate types.
+  The gap starts at the parser, not at sema — type position accepts a bare
+  identifier and `AxleType::Named` carries a single `name: String` with no path
+  segments (`axle_parser/src/types.rs`), so `resolve_named`
+  (`hir_builder/types/resolve_ctx.rs`) is never handed a path to resolve.
+  Wiring it means a path-shaped type in the AST first, then
+  `ctx.resolve_crate_item` when the root is a dep alias.
+- **Unknown crate alias — pas de diagnostic dédié** : un `use foo::x` dont la
+  racine est inconnue retombe sur le chemin d'import opaque, et un `foo::x()`
+  qualifié sur callee-not-callable. Le code `E0026` a depuis été repris par la
+  conformité de trait (`class_missing_trait_method`), donc réintroduire ce
+  diagnostic demande un code neuf.
 - **Stdlib `use` aliases are workspace-global** in a multi-crate build
   (the `base` view is shared): `use std::io::println as p` in crate A
   makes `p` visible in crate B too. Benign (same stdlib everywhere); make
   per-crate if it ever bites.
 - **git / registry dependencies**: `Dependency` is path-only; the enum is
   shaped for future `git`/registry sources + SemVer resolution.
-- **Java-style visibility deprecation**: `public`/`private`/`protected`
-  still parse (mapped to the same `Visibility`); migrate samples to `pub`
-  and eventually drop the Java keywords.
 
-> Ownership note (for the next pass): of the follow-ups above, the
-> resolution gaps — qualified cross-crate *type* without `use`, the
-> retired E0026, workspace-global stdlib `use` aliases — are **sema**
-> work (`axle_sema::types::resolve_named` / the IdTable `base`/`local`
-> split), not `axle_project`. The genuinely `axle_project`-side items are
-> the two design-heavy ones: `git`/registry `Dependency` sources (needs a
-> fetcher + SemVer resolver, not a bounded patch) and the Java-visibility
-> deprecation (parser + sample migration). No bounded `axle_project`-only
-> fix was outstanding in this pass.
+> Ownership note : les trous de résolution — type cross-crate qualifié sans
+> `use`, l'alias de crate inconnu, les alias `use` de stdlib globaux au
+> workspace — sont du travail **sema** (`axle_sema::types::resolve_named` / la
+> séparation `base`/`local` de l'`IdTable`), pas `axle_project`. Le seul item
+> côté `axle_project` est le lourd : les sources `git`/registry de `Dependency`
+> (un fetcher + un résolveur SemVer, pas un patch borné).
 
 ---
 
@@ -638,10 +632,10 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 - **Cancellation / drop of an unconsumed handle** — a never-awaited
   Future leaks its frame, a never-joined Task its join handle (same
   contract; documented).
-- **Sharpen `may_throw`'s conservative Await taint** — exception marshaling
-  across spawn threads now propagates (worker→joiner via the `StashedException`
-  join payload), so the residual is only the over-broad Await taint in the
-  `may_throw` analysis.
+- **Sharpen `may_throw`'s conservative Await taint** — an `await` taints its
+  enclosing function with more than the awaited future can actually raise.
+  Exception marshaling across spawn threads propagates on its own (worker→joiner
+  via the `StashedException` join payload), so the taint is the whole residual.
 - **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
   closure-capture infrastructure (§3.5).
 - **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
@@ -655,35 +649,22 @@ state machines (`hir_passes/async_lowering`, runtime pump in
   `inline_trivial` flag with inlining (a dedicated flag would decouple
   them).
 
-#### 15.5 Syntax coherence sweep (85 propositions)
+#### 15.5 Syntax coherence sweep — résidu
 
 Source : `.claude/audit/decisions/SYNTAX_COHERENCE_18_06_2026.md`
-§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
-concurrency-coherence pass: PROP-017 (the async surface is now real,
-not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
-PROP-068 (async lambda parsing) stays gated on closures. P0
-highlights :
+§9 catalogue. PROP-068 (async lambda parsing) stays gated on closures.
+Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
+`T | null`, cf.
+[`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md)
+§2.
 
-> Quatre propositions ont quitté cette liste le 2026-08-09, vérifiées contre l'arbre :
-> PROP-001 (`boolean` → `bool`), PROP-003 (retrait de la déclaration de fonction
-> type-first) et PROP-004 (retrait de `for-in`) sont **livrées** ; PROP-002 (`T?`) a été
-> **tranchée dans l'autre sens** — le nullable reste `T | null`, cf.
-> [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md) §2.
-> Les propositions restantes ci-dessous n'ont pas été re-vérifiées une par une.
+Ce qui reste ouvert du catalogue :
 
-- PROP-011 : ~~enforce `abstract class` not instantiable~~ — obsolete:
-  the `abstract` keyword was removed (E0022-E0025 retired); contracts
-  go through `trait`.
-- PROP-019 : remove `unset` keyword (no longer in spec).
-- PROP-021 : reject top-level globals (E0706).
-- PROP-024 : reject `string + null` strict.
-- PROP-040 : visibility for top-level fn/class/method.
-- PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
-  `|=`, `^=`, `??=`, `&&=`, `||=`).
-- PROP-049 : extend `?.` to call/index (SafeMethodCall,
-  SafeIndexAccess).
-- PROP-052 : parse `fn(T) -> R` type for first-class functions.
-- PROP-057 : module-qualified `use` (= §5.1 here).
+- PROP-049 : `?.` sur un **index**. `SafeMethodCall` et `SafeFieldAccess`
+  existent (`axle_ast::expression`, construits dans
+  `axle_parser::expressions::postfix`) ; `SafeIndexAccess` n'existe pas —
+  `Token::SafeNav` ne branche que sur `(` ou un identifiant.
+- Les autres propositions du catalogue n'ont pas été re-vérifiées une par une.
 
 Each proposition is independent unless marked otherwise ; the
 audit table includes the suggested prompt and tests to touch.
@@ -697,7 +678,7 @@ collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.3 here (per-module state: what is pure Axle, what stays native) and
 §3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
 `numeric/{math,random}`, `time/{time,datetime}`,
-`system/{cli,env,log,process,sysinfo,system}` — each migrates onto the
+`sys/{cli,env,process,sys,sysinfo}`, `system/log` — each migrates onto the
 §3.4 syscall layer when reached. Permanent-native (design decision, not
 pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
 `handles.rs` / runtime.

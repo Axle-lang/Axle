@@ -40,8 +40,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.0.2` | `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes | [`bugs.md`](bugs.md) |
-| `§0.0.3` | Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile | [`bugs.md`](bugs.md) |
 | `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
 | `§0.0.5` | `free(obj.champ)` hors de `drop()` libère deux fois | [`bugs.md`](bugs.md) |
 | `§0.0.6` | Un `use` non enraciné en `std` n'est vérifié par personne | [`bugs.md`](bugs.md) |
@@ -62,7 +60,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§3.5` | Long-term enabler: lambdas | [`features.md`](features.md) |
 | `§3.7` | Pure-Axle (regular/heap) stdlib classes | [`features.md`](features.md) |
 | `§4.1` | Handles cycle of life (P1) | [`bugs.md`](bugs.md) |
-| `§4.2` | Migration `handles::with(...)` → `with_or_*` | [`refactor.md`](refactor.md) |
 | `§5` | Sema work | [`features.md`](features.md) |
 | `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
 | `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
@@ -106,7 +103,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§15.2` | Incremental build / function-level cache | [`tooling.md`](tooling.md) |
 | `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | [`tooling.md`](tooling.md) |
 | `§15.4` | Async follow-ups — reactor, scheduler, lifted gates | [`features.md`](features.md) |
-| `§15.5` | Syntax coherence sweep (85 propositions) | [`features.md`](features.md) |
+| `§15.5` | Syntax coherence sweep — résidu | [`features.md`](features.md) |
 | `§15.6` | Stdlib Rust→Axle migration — detailed plan | [`features.md`](features.md) |
 | `§15.7` | LSP handler taxonomy (optional) | [`refactor.md`](refactor.md) |
 | `§15.8` | Sema↔codegen contract P0 violations | [`refactor.md`](refactor.md) |
@@ -120,11 +117,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§16.6` | Residue of the responsibility campaign | [`tooling.md`](tooling.md) |
 | `§17` | Documentation debt | [`docs.md`](docs.md) |
 | `§18` | Multi-language benchmark infrastructure | [`tooling.md`](tooling.md) |
-| `§18.1` | Phase A — `axle-benchmarks` repository init | [`tooling.md`](tooling.md) |
-| `§18.2` | Phase B — Initial benchmark suite | [`tooling.md`](tooling.md) |
-| `§18.3` | Phase D / E — CI pipeline | [`tooling.md`](tooling.md) |
-| `§18.4` | Phase F — `/performance` dashboard | [`tooling.md`](tooling.md) |
-| `§18.5` | Phase G — Long-tail | [`tooling.md`](tooling.md) |
+| `§18.2` | La suite comparable nommée | [`tooling.md`](tooling.md) |
+| `§18.4` | Résidus du tableau de bord | [`tooling.md`](tooling.md) |
+| `§18.5` | Longue traîne | [`tooling.md`](tooling.md) |
 | `§19` | Multi-crate / workspaces — follow-ups | [`features.md`](features.md) |
 | `§20` | Entiers non signés — surface stdlib manquante | [`features.md`](features.md) |
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
