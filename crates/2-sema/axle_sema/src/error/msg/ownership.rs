@@ -55,6 +55,12 @@ impl SemanticError {
     );
 
     def_error!(
+        free_of_borrowed_param(name: &str) = E0514,
+        "Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
+        hint = "Declare it `own {name} : …` to take the transfer, or let the owner free it."
+    );
+
+    def_error!(
         refcount_imbalance(name: &str, retains: usize, releases: usize) = E0508,
         "Refcount imbalance on '{name}': {retains} `__retain` vs {releases} `__release`",
         hint = "Match every `__retain` with exactly one `__release`."

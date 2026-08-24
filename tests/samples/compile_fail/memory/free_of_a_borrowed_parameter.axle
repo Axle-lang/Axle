@@ -1,0 +1,21 @@
+// E0514 — `free(p)` on a parameter the callee only borrowed.
+//
+// A borrowed parameter's buffer is still owned by the caller, whose own
+// teardown releases it at scope exit. The callee's `free` therefore does not
+// leak: it double-frees, and nothing at the call site can learn it happened —
+// the crash lands in the caller, on a line that did nothing wrong.
+//
+// `own xs : i64[]` is the spelling that both grants the right to release and
+// suppresses the caller's teardown; see `free_of_an_owned_parameter.axle` for
+// the accepted form.
+
+fn release(xs : i64[]) {
+    free(xs); // E0514
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 1;
+    release(a);
+    return 0;
+}

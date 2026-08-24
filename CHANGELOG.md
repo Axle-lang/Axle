@@ -13,6 +13,20 @@ under **Breaking**.
 ## [Unreleased]
 
 ### Breaking
+- **`free(p)` on a borrowed parameter is now rejected (E0514).** Since
+  `malloc<T>(n)` produces a real `T[]`, a buffer can be passed to a `T[]`
+  parameter — and a callee that released it double-freed, because the caller's
+  own teardown releases the same block at scope exit. The crash landed in the
+  caller, on a line that did nothing wrong.
+
+  ```axle
+  fn release(xs : i64[]) { free(xs); }        // E0514
+  fn release(own xs : i64[]) { free(xs); }    // accepted — `own` transfers the buffer
+  ```
+
+  `own` both grants the right to release and suppresses the caller's teardown,
+  so the fix is one keyword at the parameter.
+
 - **The static utility classes are gone.** `Math`, `System`, `I32`, `I64`,
   `F64` and `Bool` held no state — each was a namespace wearing a class, the
   shape a language without free functions is forced into. Every member is now

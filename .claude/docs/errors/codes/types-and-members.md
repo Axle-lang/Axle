@@ -1,6 +1,6 @@
 # Types, members, and declarations
 
-Type and shape mismatches, trait conformance, cross-crate visibility, class construction and member access, the inheritance graph, enum factories, and top-level constants.
+Type and shape mismatches, trait conformance, cross-crate visibility, import paths, class construction and member access, the inheritance graph, enum factories, and top-level constants.
 
 ## Type & shape (E0001-E0021)
 
@@ -58,7 +58,47 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0036 | The named item does not exist in the referenced dependency |
 | E0028 | The item exists in the dependency but is not `pub` |
-| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036) |
+| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036). A `pub use` naming a global inherits the same limitation |
+
+## Stdlib import paths (E0756)
+
+A `use` path names a module, and is checked against it. For a `std`-rooted
+path the symbol must be exported by the module the path names **exactly**, or
+by any module **below** it — the pair is what makes a short spelling a feature
+(`use std::ffi::libc::libc_malloc;` reaches `std/ffi/libc/mem`) and a wrong one an
+error.
+
+| Written | Verdict |
+|---|---|
+| `use std::ffi::libc::libc_malloc;` | resolves — the symbol is in a module below the group named |
+| `use std::io::libc_malloc;` | **E0756** — the module exists, the symbol exists, but not under this path |
+| `use std::totally::bogus::thing;` | **E0756** — nothing declares `thing` anywhere |
+
+Two messages, because the two mistakes take different advice:
+
+- **`import_not_under_path`** — the symbol exists elsewhere, so the hint names
+  its real home. Re-checking the spelling would be wrong advice: the name was
+  already right.
+- **`import_names_nothing`** — nothing exports the name, so nothing can be
+  suggested; the hint says it is a misspelling rather than a misplaced path.
+
+Three things are deliberately **not** rejected here:
+
+- **A non-`std` root.** Someone else's namespace is answered where it is
+  understood — a dependency alias against that crate's export table
+  (E0036 / E0028), a local module by the project resolver.
+- **An empty metadata blob.** A bootstrap or a harness built without the
+  library has no library for a symbol to be absent from, so refusing every
+  import would answer a question nothing asked.
+- **A class member imported as a free function** (`use std::collections::add;`).
+  The module is right and the name is right; the mistake is at the call site,
+  and **E0002** (`imported_name_is_method`) words it better — it names the
+  owning class and shows the `list.add(x)` form.
+
+The rule itself is `StdlibMetadata::resolve_import`, asked by
+`preregister_ids::stdlib_path_holds`; see
+[`../../sema/pipeline/pre-passes.md`](../../sema/pipeline/pre-passes.md).
+Samples: `tests/samples/compile_fail/import_errors/`.
 
 ## Signed / unsigned mixing (E0037)
 

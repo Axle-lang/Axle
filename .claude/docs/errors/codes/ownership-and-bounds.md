@@ -21,7 +21,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 
 **Retired** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so the diagnostic was never emitted. The slot is reservable for a future opt-in strict-mode bounds check.
 
-## Ownership flow lattice (E0501-E0513)
+## Ownership flow lattice (E0501-E0514)
 
 | Code | Trigger |
 |---|---|
@@ -32,6 +32,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
 | E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md). |
+| E0514 | `free(p)` where `p` is a **parameter the callee only borrowed**. Raised by the flow walker's `Free` arm (`hir_checks/ownership/flow/walk/stmt.rs`), which reads the current function's parameter table for the one fact that makes a release legitimate: the binding was transferred. The failure it closes is asymmetric and worth stating — a borrowed buffer is still owned by the caller, whose teardown releases it too, so the callee's `free` does not leak, it **double-frees**, and the crash lands in the caller on a line that did nothing wrong. `own p : T[]` both grants the right and suppresses the caller's teardown, so the fix is one keyword. Guards: `tests/samples/compile_fail/memory/free_of_a_borrowed_parameter.axle` (rejected) and `tests/samples/compile_pass/memory/free_of_an_owned_parameter.axle` (accepted, and run — a double free would surface as a non-zero exit rather than a failed assertion). |
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
 

@@ -3,9 +3,12 @@
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_scoped_block};
+use crate::error::SemanticError;
 use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
 /// Statement-level walker.
@@ -33,6 +36,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
             if let Some(key) = target.as_place().and_then(key_of) {
+                reject_free_of_borrowed_param(t, key, stmt.span);
                 state.set(key, BindingState::Dropped { at: stmt.span });
             }
         }
@@ -195,4 +199,25 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::DropArray { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::Error => {} // sema diagnostic already emitted
     }
+}
+
+/// A `free(p)` on a parameter is a release, and a release is a right the
+/// callee has only when the binding was **transferred** to it.
+///
+/// The asymmetry is what makes this worth a diagnostic rather than a
+/// conservative rule: a borrowed parameter's buffer is still owned by the
+/// caller, whose own teardown releases it at scope exit. The callee's `free`
+/// therefore does not leak — it double-frees, and the caller has no way to
+/// learn it happened. `own p : T[]` is the spelling that both grants the
+/// right and suppresses the caller's teardown, so the fix is one keyword.
+fn reject_free_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
+    let BindingKey::Param(id) = key else { return };
+    let Some(p) = t.params.iter().find(|p| p.id.0 == id) else {
+        return;
+    };
+    if p.ownership == OwnershipKind::Owned {
+        return;
+    }
+    t.errors
+        .push(SemanticError::free_of_borrowed_param(&p.name, span));
 }

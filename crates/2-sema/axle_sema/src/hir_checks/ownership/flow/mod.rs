@@ -80,6 +80,7 @@ pub(super) fn check_function(
         program,
         local_names: &local_names,
         param_names: &param_names,
+        params: &f.params,
         retain_counts: HashMap::new(),
         release_counts: HashMap::new(),
         errors,

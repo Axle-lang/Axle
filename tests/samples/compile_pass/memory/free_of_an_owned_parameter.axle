@@ -1,0 +1,18 @@
+// The accepted half of E0514: `own` transfers the buffer, so the callee holds
+// the right to release it and the caller's teardown does not also run.
+//
+// Compiles AND runs — a double free here would surface as a non-zero exit
+// rather than as a failed assertion, which is why the sample returns a value
+// computed after the release rather than merely building.
+
+fn release(own xs : i64[]) {
+    free(xs);
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    let seen : i64 = a[0];
+    release(a);
+    return seen as i32 - 7;
+}
