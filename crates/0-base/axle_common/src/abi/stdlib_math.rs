@@ -6,12 +6,11 @@
 //! name to the symbol through these constants, and lowers the call with the
 //! receiver as argument 0.
 //!
-//! **Why a free function and not `Math::sqrt`.** The primitive path resolves
-//! its target through `stdlib_class::synthesize`, which refuses a qualified
-//! key (`Math.sqrt`) by construction — a class member is reached by the class
-//! path. So each entry names a real top-level function, exactly as the string
-//! surface's `__stringLength` does. The `Math::` statics delegate to these,
-//! rather than the reverse, so the implementation exists once.
+//! **Why a free function and not a class member.** The primitive path resolves
+//! its target through `stdlib_class::free_function::synthesize`, which refuses
+//! a qualified key (`Class.method`) by construction — a class member is reached
+//! by the class path. So each entry names a real top-level function, exactly as
+//! the string surface's `__stringLength` does.
 //!
 //! **Why `__`.** The prefix is what keeps the symbol out of the user
 //! namespace: a program writing `sqrt(x)` gets `E0002 Undefined function`,
@@ -39,17 +38,18 @@ declare_stdlib_symbols! {
     // ── f64: magnitude and ordering ─────────────────────────────
     /// `x.abs()`.
     F64_ABS = "__f64Abs",
-    /// `a.min(b)` — NaN-propagating like the `Math` façade it backs.
+    /// `a.min(b)` — answers `b` when either side is a NaN, the comparison
+    /// being false in both directions.
     F64_MIN = "__f64Min",
     /// `a.max(b)`.
     F64_MAX = "__f64Max",
 
     // ── f64: classification ─────────────────────────────────────
-    /// `x.isNaN()` — the one comparison a NaN fails against itself.
+    /// `x.isNaN()` — exponent saturated, mantissa not zero.
     F64_IS_NAN = "__f64IsNaN",
     /// `x.isFinite()` — neither NaN nor an infinity.
     F64_IS_FINITE = "__f64IsFinite",
-    /// `x.isInfinite()` — an infinity, NaN excluded first.
+    /// `x.isInfinite()` — exponent saturated, mantissa zero, either sign.
     F64_IS_INFINITE = "__f64IsInfinite",
 
     // ── i32 / i64: magnitude and ordering ───────────────────────

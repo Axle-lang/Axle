@@ -3,7 +3,9 @@
 
 use crate::document::Document;
 use crate::render;
-use axle_hir::{naming, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
+use axle_hir::{
+    naming, primitive_methods, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId,
+};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
@@ -93,9 +95,12 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
             &mut out,
             snippets,
         ),
-        // Numeric / bool receivers route `.toString()` via the same SSOT
-        // sema dispatches against, filtered to this receiver type.
-        HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool => collect_primitive_methods(
+        // A numeric receiver offers whatever the shared table holds for it,
+        // filtered by exact receiver equality — the same rows sema dispatches
+        // against. The arm is reached only for a receiver the table admits
+        // (`primitive_methods::admits_receiver`), which is the guard that keeps
+        // completion from falling behind the surface the compiler resolves.
+        ty if primitive_methods::admits_receiver(ty) => collect_primitive_methods(
             axle_hir::primitive_methods::NUMERIC_METHODS
                 .iter()
                 .filter(|e| &e.receiver == ty)

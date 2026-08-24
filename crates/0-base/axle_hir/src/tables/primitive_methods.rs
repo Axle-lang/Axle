@@ -83,10 +83,9 @@ pub struct NumericMethod {
 /// Keyed on **exact** receiver equality, so `min` on `i32` and on `i64` are
 /// two rows: the resolved stdlib function's own signature is what
 /// `check_call_signature` widens the argument against, and one row cannot
-/// stand for two signatures. That is also why `f32` and the unsigned widths
-/// are absent — they need their own rows *and* an entry in the receiver gate
-/// (`hir_builder::…::calls::method`), which is a decision per type rather
-/// than a line here.
+/// stand for two signatures. `f32` and the unsigned widths are absent because
+/// no row names them: [`admits_receiver`] derives admission from this table,
+/// so adding the rows is the whole edit — there is no second gate to update.
 pub const NUMERIC_METHODS: &[NumericMethod] = &[
     // f64 — roots and powers.
     n(HirType::F64, "sqrt", math_sym::F64_SQRT, HirType::F64),
@@ -223,6 +222,45 @@ const fn n(
     }
 }
 
+/// Is `receiver` a type the primitive-method surface answers for at all?
+///
+/// The tables are shared so sema and the LSP cannot disagree about *what* a
+/// receiver offers; this answers the question one step earlier — *whether* a
+/// receiver is offered to them — and is shared for the same reason. Spelled
+/// twice, the two copies drift in one direction only and silently: sema
+/// resolves a method the LSP has stopped completing, which reads to the author
+/// as the method not existing.
+///
+/// Answers for the type **as written**: a `Nullable` is not admitted, and the
+/// peeling is the caller's, deliberately, because the two callers want
+/// opposite things from `T | null`. Sema peels first — `T | null` and `T` are
+/// the same pointer or scalar to the dispatcher, so `s?.toI32()` must resolve.
+/// The LSP does not, and relies on the `false`: its `Nullable` arm sits after
+/// this guard and would be unreachable if the guard swallowed the type,
+/// leaving `s?.` completing nothing. Peeling here would satisfy the name and
+/// break that caller.
+pub fn admits_receiver(receiver: &HirType) -> bool {
+    matches!(receiver, HirType::String) || NUMERIC_METHODS.iter().any(|e| &e.receiver == receiver)
+}
+
+/// The method spelling a primitive-surface symbol came from, or `None` for a
+/// symbol this surface does not mint.
+///
+/// A diagnostic reports the callee it resolved, and for a primitive method
+/// that callee is `__stringToI32` — a name the author is *forbidden* to type
+/// (E0002 reserves the `__` prefix) about a call they spelled `s.toI32()`.
+/// The lookup goes through the table rather than through the spelling, so a
+/// renamed symbol keeps naming the right method instead of falling back to
+/// itself.
+pub fn method_name_for_symbol(symbol: &str) -> Option<&'static str> {
+    STRING_METHODS
+        .iter()
+        .map(|e| (e.symbol, e.name))
+        .chain(NUMERIC_METHODS.iter().map(|e| (e.symbol, e.name)))
+        .find(|(sym, _)| *sym == symbol)
+        .map(|(_, name)| name)
+}
+
 /// The `(symbol, return type)` a `string` method lowers to, or `None` if
 /// `method` is not part of the primitive-string surface.
 pub fn string_method(method: &str) -> Option<(&'static str, HirType)> {
@@ -243,6 +281,31 @@ pub fn numeric_method(receiver: &HirType, method: &str) -> Option<(&'static str,
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// The contract stated on [`admits_receiver`]: it answers for the type as
+    /// written. The LSP's `Nullable` arm sits *after* the guard that calls
+    /// this, so a `true` here would make that arm unreachable and leave a
+    /// nullable receiver completing nothing — the failure is silent in both
+    /// directions, which is why it is pinned rather than commented.
+    #[test]
+    fn test_admits_receiver_refuses_a_nullable_without_peeling() {
+        assert!(admits_receiver(&HirType::String));
+        assert!(!admits_receiver(&HirType::Nullable(Box::new(
+            HirType::String
+        ))));
+        assert!(admits_receiver(&HirType::I64));
+        assert!(!admits_receiver(&HirType::Nullable(Box::new(HirType::I64))));
+    }
+
+    /// A receiver no row names is not offered — the property that makes
+    /// adding a row the whole edit for a new width.
+    #[test]
+    fn test_admits_receiver_refuses_a_width_no_row_names() {
+        assert!(!admits_receiver(&HirType::F32));
+        assert!(!admits_receiver(&HirType::U32));
+    }
+
     use super::{numeric_method, string_method, NUMERIC_METHODS, STRING_METHODS};
     use crate::HirType;
 

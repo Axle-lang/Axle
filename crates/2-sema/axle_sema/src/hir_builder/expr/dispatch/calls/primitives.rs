@@ -53,7 +53,8 @@ pub(super) fn try_string_method(
 }
 
 /// Try to lower `receiver.method(args)` for numeric / bool receivers
-/// (`i32`, `i64`, `f64`, `bool`). Currently covers `toString()`. Same
+/// (`i32`, `i64`, `f64`, `bool`) — the magnitude, ordering, rounding,
+/// transcendental, classification and rendering surface. Same
 /// shape as [`try_string_method`] — caller falls through to the
 /// regular `method_not_found` diagnostic on miss.
 pub(super) fn try_numeric_method(
