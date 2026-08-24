@@ -503,7 +503,7 @@ reproduced with a minimal program through `axle build` + run):
   **unverified this pass** (no build); a class→trait-field repro
   (`class C : Trait; class W { f : Trait; ctor(own c : Trait){ self.f = c; }
   fn m(self){ return self.f.method(); } }`, drop-counter / exit-code) should
-  settle it — @debugger / @tests.
+  settle it — @debugger.
   **Landed (this pass — needs `cargo build -p axle_sema` + corpus verification,
   I could not build):** `hir_checks::trait_field_gate` rejects a trait field
   whose trait has a genuine **non-box class implementer** with **E0709**,
