@@ -306,9 +306,6 @@ mod tests {
         assert!(!admits_receiver(&HirType::U32));
     }
 
-    use super::{numeric_method, string_method, NUMERIC_METHODS, STRING_METHODS};
-    use crate::HirType;
-
     /// The table is keyed on exact receiver equality, which is the whole
     /// reason `min` needs one row per width: a single row would bind one
     /// stdlib signature and silently widen the other receiver into it.
@@ -361,8 +358,9 @@ mod tests {
     }
 
     /// `x.cbrt()` / `x.ln()` / `x.sin()` and the rest of the transcendentals
-    /// resolve now that they carry a table row — this is the regression a
-    /// missing row degrades into `E0015 method not found` for.
+    /// resolve because each carries a table row. A row that goes missing does
+    /// not fail loudly: the call degrades into `E0015 method not found`, which
+    /// reads to the author as the method never having existed.
     #[test]
     fn test_numeric_method_transcendentals_resolve_on_f64() {
         for name in [
@@ -423,8 +421,8 @@ mod tests {
         }
         assert!(
             numeric_method(&HirType::I64, "toOct").is_none(),
-            "i64 never had an octal formatter on the boxing facade; this \
-             migration ports the existing surface, it does not extend it"
+            "the octal formatter is an i32-only row; the i64 receiver has \
+             no `toOct` symbol to resolve to"
         );
     }
 

@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// `Float::isNaN` / `isInfinite` / `isFinite` (`f32`) classify by reading the
+// IEEE-754 encoding, not by asking the FPU.
+//
+// The arithmetic forms — `v != v` for a NaN, `(v - v) != 0.0` for an infinity
+// — ask about values that `FpMode::Fast` tells LLVM do not exist: under
+// `nnan` / `ninf` the compiler may fold both to `false`, and a predicate whose
+// whole job is to detect those values would then answer "no" for every input,
+// with nothing red to show for it. There is no float instruction here to carry
+// such a flag. The `f64` twins in `std::numeric::math` were moved onto the
+// encoding for the same reason; this is that fix at the narrower width.
+
+use std::text::boxing::Float;
+
+fn main() : i32 {
+    let inf : f32 = Float::positiveInfinity();
+    let neg_inf : f32 = Float::negativeInfinity();
+    let nan : f32 = Float::notANumber();
+
+    if (!Float::isNaN(nan)) { return 1; }
+    if (Float::isNaN(inf)) { return 2; }
+    if (Float::isNaN(0.0)) { return 3; }
+
+    if (!Float::isInfinite(inf)) { return 4; }
+    if (!Float::isInfinite(neg_inf)) { return 5; }
+    if (Float::isInfinite(nan)) { return 6; }
+    if (Float::isInfinite(1.5)) { return 7; }
+
+    if (!Float::isFinite(0.0)) { return 8; }
+    if (!Float::isFinite(-1.5)) { return 9; }
+    if (!Float::isFinite(Float::max())) { return 10; }
+    if (Float::isFinite(inf)) { return 11; }
+    if (Float::isFinite(nan)) { return 12; }
+
+    // Negative zero is finite, is not NaN, and is not an infinity — the sign
+    // bit is cleared before the comparison, so it cannot be read as one.
+    let negative_zero : f32 = -0.0;
+    if (!Float::isFinite(negative_zero)) { return 13; }
+    if (Float::isNaN(negative_zero)) { return 14; }
+
+    // The same three, under relaxed floating-point — the only place the
+    // arithmetic forms would fold. Without this half the sample passes
+    // whether or not `Float`'s predicates read the encoding.
+    if (classify_under_fast(nan, inf) != 0) { return 15; }
+    return 0;
+}
+
+/// `Float`'s predicates under `@fast`.
+///
+/// `nnan` / `ninf` are function attributes: an arithmetic predicate keeps
+/// working everywhere except inside a function carrying them, which is why an
+/// ordinary caller cannot detect the difference.
+@fast
+fn classify_under_fast(nan : f32, inf : f32) : i32 {
+    if (!Float::isNaN(nan))       { return 1; }
+    if (!Float::isInfinite(inf))  { return 2; }
+    if (Float::isFinite(nan))     { return 3; }
+    if (Float::isFinite(inf))     { return 4; }
+    return 0;
+}

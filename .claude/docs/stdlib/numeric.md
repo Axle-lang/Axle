@@ -73,10 +73,27 @@ Clearing the sign bit orders the pattern space against the infinity pattern
 | above | a NaN |
 
 One mask and one comparison each — no branch, and no NaN pre-exclusion step,
-because the ordering already separates them. `sign`'s own self-compare and the
-`Float` façade's `f32` predicates route through the same three rather than
-re-deriving. `__f64Magnitude` is the single reinterpret: a stack slot read back
-as `ptr<i64>` inside an `unsafe` block, the inverse of `__f64FromBits`.
+because the ordering already separates them. `__f64Magnitude` is the single
+reinterpret: a stack slot read back as `ptr<i64>` inside an `unsafe` block, the
+inverse of `__f64FromBits`. `sign` reads `__f64IsNaN` rather than a
+self-compare, for the same reason.
+
+**The mechanism lives in `std/numeric/ieee`, at both widths.** That module
+carries `__f64Magnitude` / `__f64FromBits` and the three `f64` predicates
+alongside their `f32` twins (`__f32Magnitude`, `__f32FromBits`,
+`__f32IsNaN` / `__f32IsFinite` / `__f32IsInfinite`), plus the two infinity
+patterns they order against. The reinterpret, the mask and the ordering
+argument above are width-independent, so they are written once: split across
+the two modules that consume them — `std/numeric/math` for `f64`, the `Float`
+façade of `std/text/boxing` for `f32` — the argument is restated per width and
+a correction lands on one copy. `math.axle` reaches them with
+`use std::numeric::ieee::{…}`; the primitive-method surface reaches
+`__f64IsNaN` and friends by Axle name, so which module declares them is not
+something the compiler side keys on.
+
+The two `*_INFINITY_BITS` constants are module-private: a `const` does not
+export across modules (E0756), and a caller reads the ordering through the
+predicates rather than against the pattern.
 
 Locked by
 `tests/samples/compile_pass/builtins/ieee_classification_reads_the_bits.axle`,
@@ -111,7 +128,7 @@ meanings; `math::i32Min()` cannot be mistaken for it, because a free function
 and a method are not reached the same way.
 
 The special `f64` values are materialised from their exact IEEE bit patterns
-through `__f64FromBits`, which lives here, with its only consumer.
+through `__f64FromBits`, imported from `std/numeric/ieee`.
 
 ### Implementation
 

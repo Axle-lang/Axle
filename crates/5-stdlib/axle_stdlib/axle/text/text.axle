@@ -908,9 +908,10 @@ fn __boolToString(v : bool) : string {
 
 /**
  * Decimal text of a signed 64-bit value — the public entry point onto
- * the module's shared decimal formatter, so callers outside this
- * module (e.g. the `I32` / `I64` facades) reuse one implementation
- * instead of recreating it.
+ * the module's shared decimal formatter, so a caller outside this module
+ * reuses one implementation instead of recreating it. `n.toString()` is
+ * the spelling most code reaches for; this is the same formatter under a
+ * name a module can `use`.
  *
  * @param v    `i64` to render in base 10
  */
@@ -920,9 +921,9 @@ fn i64ToString(v : i64) : string {
 
 /**
  * IEEE-754 round-trip text of `v` — the public entry point onto the
- * native `__f64ToString` shortest-round-trip formatter, so callers
- * outside this module (e.g. the `F64` facade) can format a float
- * without touching the reserved `__`-prefixed primitive.
+ * native `__f64ToString` shortest-round-trip formatter, so a caller
+ * outside this module can format a float without touching the reserved
+ * `__`-prefixed primitive, which `E0002` forbids it to name.
  *
  * @param v    `f64` to render
  */

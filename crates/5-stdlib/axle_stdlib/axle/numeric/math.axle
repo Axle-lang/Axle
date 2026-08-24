@@ -25,6 +25,11 @@
 use std::ffi::libm;
 // The checked-magnitude pair throws it, so the module names it.
 use std::lang::ArithmeticException;
+// The IEEE classification predicates and the bit-pattern bounds below are
+// stated on the encoding; `std/numeric/ieee` carries that mechanism at both
+// widths, so the argument for reading bits rather than computing is written
+// once.
+use std::numeric::ieee::{__f64FromBits, __f64IsNaN};
 
 // ─── Primitive-method implementations ────────────────────────
 //
@@ -102,53 +107,6 @@ fn __f64Min(a : f64, b : f64) : f64 {
 fn __f64Max(a : f64, b : f64) : f64 {
     if (a > b) { return a; }
     return b;
-}
-
-// ─── IEEE-754 classification, read off the bits ──────────────
-//
-// The three predicates below are stated on the encoding and not on float
-// arithmetic, and that is a correctness requirement rather than a style
-// preference. The arithmetic forms — `x != x` for a NaN, `(x - x) != 0.0`
-// for an infinity — ask the FPU about values that `FpMode::Fast` tells LLVM
-// do not exist: under `nnan` / `ninf` the compiler is entitled to fold both
-// to `false`, and a predicate whose whole job is to detect those values
-// would answer "no" for every input, silently.
-//
-// There is no float instruction here to carry such a flag. `bits & ~sign`
-// orders the encoding: everything below the infinity pattern is finite,
-// the pattern itself is an infinity, everything above is a NaN. One mask
-// and one comparison each, no branch, no exclusion step.
-
-/// The magnitude of `±inf` — exponent all ones, mantissa zero. Every finite
-/// magnitude is below it and every NaN is above, which is the whole ordering
-/// the three predicates read.
-const F64_INFINITY_BITS : i64 = 0x7FF0000000000000;
-
-/** The `[ sign | exponent | mantissa ]` pattern of `x`, sign bit cleared. */
-fn __f64Magnitude(x : f64) : i64 {
-    let slot : f64 = x;
-    // The stack slot's address read back as `ptr<i64>` is the reinterpret —
-    // the inverse of `__f64FromBits` below, which mints the numeric bounds
-    // (`math::f64PositiveInfinity()` and friends) from the same patterns.
-    unsafe {
-        let view : ptr<i64> = (&slot) as ptr<i64>;
-        return *view & 0x7FFFFFFFFFFFFFFF;
-    }
-}
-
-/** `x.isNaN()` — exponent all ones and a mantissa that is not zero. */
-fn __f64IsNaN(x : f64) : bool {
-    return __f64Magnitude(x) > F64_INFINITY_BITS;
-}
-
-/** `x.isFinite()` — anything the exponent does not saturate. */
-fn __f64IsFinite(x : f64) : bool {
-    return __f64Magnitude(x) < F64_INFINITY_BITS;
-}
-
-/** `x.isInfinite()` — exponent all ones, mantissa zero, either sign. */
-fn __f64IsInfinite(x : f64) : bool {
-    return __f64Magnitude(x) == F64_INFINITY_BITS;
 }
 
 /**
@@ -325,24 +283,6 @@ fn __f64CeilToInt(x : f64) : i64 {
     return __f64Ceil(x) as i64;
 }
 
-// ─── Bit reinterpret — the special f64 constants ─────────────
-
-/**
- * Reinterpret the 64-bit pattern `bits` as an `f64` (no value conversion).
- * The bits live in a stack local; reading its address back as `ptr<f64>`
- * is the reinterpret — the only way to bit-cast `i64 → f64` without a
- * dedicated intrinsic. No heap, no copy — the compiler owns the slot.
- *
- * @param bits     raw 64-bit IEEE-754 pattern to reinterpret as `f64`
- */
-fn __f64FromBits(bits : i64) : f64 {
-    let slot : i64 = bits;
-    unsafe {
-        let view : ptr<f64> = (&slot) as ptr<f64>;
-        return *view;
-    }
-}
-
 // ─── Module-level free functions ──────────────────────────────
 //
 // No natural single receiver (a constant, a two-argument operation with no
@@ -409,7 +349,16 @@ fn sinCos(x : f64) : (f64, f64) {
 
 /**
  * Absolute value of an `f32`. `absF32(-0.0)` is `0.0`; `NaN` is returned
- * unchanged. `f32` is not part of the primitive-receiver gate
+ * unchanged.
+ *
+ * Widens and delegates rather than branching on the sign, for the reason
+ * [`__f64Abs`] states: `-0.0 < 0.0` is false, so a comparison returns `-0.0`
+ * where IEEE-754 requires `+0.0`, and `-0.0 == 0.0` hides it until the sign
+ * leaks out through `toString`, a reciprocal, `copysign` or `atan2`. Both
+ * conversions are exact — every `f32` is an `f64`, and the magnitude of an
+ * `f32` is an `f32` — so the round trip changes nothing but the sign bit.
+ *
+ * `f32` is not part of the primitive-receiver gate
  * (`hir_builder::…::calls::method`), so — unlike `f64.abs()` — this stays a
  * free function rather than a method; admitting `f32` there is a receiver-
  * gate decision, not a stdlib one.
@@ -417,8 +366,7 @@ fn sinCos(x : f64) : (f64, f64) {
  * @param x  value whose magnitude is taken
  */
 fn absF32(x : f32) : f32 {
-    if (x < 0.0) { return -x; }
-    return x;
+    return libm::fabs(x as f64) as f32;
 }
 
 // ─── Type bounds ───────────────────────────────────────────────

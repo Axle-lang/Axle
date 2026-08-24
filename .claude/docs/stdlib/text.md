@@ -108,6 +108,14 @@ The radix (binary / hex / octal) rendering has a method form —
 |---|---|---|
 | `parseI32Base(s, base)` / `parseI64Base(s, base)` (radix 2..=36) | `(string, i32) : i32` / `(string, i32) : i64` | `ParseException` |
 
+Text too large for the type throws rather than wrapping. Axle's `+` and `*`
+wrap, so the shared `__parseRadix` accumulator runs **negative** — `i64::MIN`
+has no positive counterpart, so the negative side is the only one that holds
+every input either sign can produce — and is tested against its limit before
+each multiply and before each subtraction. `parseI32Base`'s own range check
+cannot stand in for that: by the time it looks, a wrapped value is already
+inside the range it checks.
+
 ### `class Float`
 
 The `f32` sibling of the `f64` method surface — a class **only because the
@@ -117,10 +125,12 @@ form to collapse into until that gate widens, which is a sema decision (a
 `primitive_methods` row *and* an arm in the gate).
 
 Parsing / formatting round-trip through the `f64` primitives (narrowing and
-widening between `f32` and `f64` is a lossless-both-ways `as` cast); the
-special constants are materialised from their exact 32-bit patterns via
-`__f32FromBits`; the three predicates delegate to the `f64` bit-pattern
-classification rather than re-deriving
+widening between `f32` and `f64` is a lossless-both-ways `as` cast). The
+special constants and the three predicates are the IEEE encoding read at the
+narrow width, and the façade only delegates: `__f32FromBits`, `__f32IsNaN`,
+`__f32IsFinite` and `__f32IsInfinite` all live in `std/numeric/ieee` beside
+their `f64` twins, imported here with `use std::numeric::ieee::{…}`. Why the
+encoding and not `v != v` is argued once, there
 ([`numeric.md`](numeric.md#ieee-classification-reads-the-encoding)).
 
 | Method | Signature | Throws |

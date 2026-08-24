@@ -23,6 +23,9 @@
 use std::core::bytes::{putByte, bytePtrFromAddr};
 use std::text::{stringFromBytes, parseF64, f64ToString, StringBuilder};
 use std::lang::ParseException;
+// `Float`'s classification predicates and special constants are stated on the
+// IEEE encoding; `std/numeric/ieee` carries that mechanism at both widths.
+use std::numeric::ieee::{__f32IsNaN, __f32IsFinite, __f32IsInfinite, __f32FromBits};
 
 // ─── Radix formatting helpers (pure Axle) ─────────────────────
 //
@@ -193,6 +196,12 @@ fn __i64ToBin(v : i64) : string {
  * (case-insensitive) for values 10..35. Accumulates in `i64` so
  * [`parseI32Base`] can range-check the wide result before narrowing.
  *
+ * Text too long for an `i64` throws rather than wrapping. Axle's `+` and
+ * `*` wrap, so an unguarded `acc * base + d` turns `"99999999999999999999"`
+ * into an arbitrary in-range number — and `parseI32Base`'s own range check
+ * then approves it, because by the time it looks the value is already
+ * inside the range. A parse that cannot represent its input must say so.
+ *
  * @param s        text to parse, optional leading `+` / `-` then digits
  * @param base     radix, `2`..=`36`
  */
@@ -226,6 +235,20 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         throw ParseException("no digits after sign");
     }
 
+    // The accumulator runs NEGATIVE, and the guard is why. The representable
+    // range is asymmetric — `i64::MIN` has no positive counterpart — so an
+    // accumulator holding the magnitude has no value to compare
+    // `"-9223372036854775808"` against, while the negative side holds every
+    // input either sign can produce. `limit` is the most negative value this
+    // parse may reach, and the two tests below are the exact pair that keeps
+    // the accumulator inside it across the multiply and the subtraction.
+    const I64_MIN : i64 = (-9223372036854775807) - 1;
+    const NEG_I64_MAX : i64 = -9223372036854775807;
+    let limit : i64 = NEG_I64_MAX;
+    if (neg) { limit = I64_MIN; }
+    let radix : i64 = base as i64;
+    let mult_min : i64 = limit / radix;
+
     let acc : i64 = 0;
     while (i < len) {
         let c : i32 = s.byteAt(i) & BYTE_MASK;
@@ -241,11 +264,20 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         if (d < 0 || d >= base) {
             throw ParseException("invalid digit for radix");
         }
-        acc = (acc * (base as i64)) + (d as i64);
+        // Tested before each step rather than after: once the product has
+        // wrapped there is nothing left in `acc` to detect it with.
+        if (acc < mult_min) {
+            throw ParseException("value out of i64 range");
+        }
+        acc = acc * radix;
+        if (acc < limit + (d as i64)) {
+            throw ParseException("value out of i64 range");
+        }
+        acc = acc - (d as i64);
         i = i + 1;
     }
-    if (neg) { acc = -acc; }
-    return acc;
+    if (neg) { return acc; }
+    return -acc;
 }
 
 /**
@@ -274,22 +306,6 @@ fn parseI32Base(s : string, base : i32) : i32 ! ParseException {
  */
 fn parseI64Base(s : string, base : i32) : i64 ! ParseException {
     return __parseRadix(s, base);
-}
-
-/**
- * Reinterpret the 32-bit pattern `bits` as an `f32` — the same
- * technique `std::numeric::math`'s `__f64FromBits` uses at the wider
- * width, applied here at the narrower one (`f32` and `i32` are both
- * 4-byte stack slots).
- *
- * @param bits     raw 32-bit IEEE-754 pattern to reinterpret as `f32`
- */
-fn __f32FromBits(bits : i32) : f32 {
-    let slot : i32 = bits;
-    unsafe {
-        let view : ptr<f32> = (&slot) as ptr<f32>;
-        return *view;
-    }
 }
 
 /**
@@ -383,36 +399,31 @@ class Float {
     }
 
     /**
-     * `true` when `v` is NaN — the one value not equal to itself.
+     * `true` when `v` is NaN — exponent all ones and a mantissa that is not
+     * zero. Read off the encoding, for the reason `std/numeric/ieee` states.
      *
      * @param v    `f32` to classify
      */
     static fn isNaN(v : f32) : bool {
-        return v != v;
+        return __f32IsNaN(v);
     }
 
     /**
-     * `true` for ±infinity: not NaN, yet `v - v` is NaN (≠ 0).
+     * `true` for ±infinity — exponent all ones, mantissa zero, either sign.
      *
      * @param v    `f32` to classify
      */
     static fn isInfinite(v : f32) : bool {
-        if (v != v) {
-            return false; // exclude NaN
-        }
-        return (v - v) != 0.0;
+        return __f32IsInfinite(v);
     }
 
     /**
-     * `true` for a finite value: not NaN and `v - v` is exactly 0.
+     * `true` for a finite value — anything the exponent does not saturate.
      *
      * @param v    `f32` to classify
      */
     static fn isFinite(v : f32) : bool {
-        if (v != v) {
-            return false; // NaN is not finite
-        }
-        return (v - v) == 0.0;
+        return __f32IsFinite(v);
     }
 
     /** Smallest positive normal `f32`. */

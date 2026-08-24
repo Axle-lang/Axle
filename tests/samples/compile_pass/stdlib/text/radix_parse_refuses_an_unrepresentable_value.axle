@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// `parseI32Base` / `parseI64Base` refuse text too large for the type instead
+// of returning an arbitrary value.
+//
+// Axle's `+` and `*` wrap, so the accumulator's `acc * base + digit` turned
+// "ffffffffffffffff" into -1 and "99999999999999999999" into
+// 7766279631452241919 — both silently, both from a call whose whole contract
+// is to report what it cannot represent. `parseI32Base`'s own `[i32::MIN,
+// i32::MAX]` range check could not catch it either: by the time it looks, the
+// wrapped value is already inside the range, so "10000000000000000" base 16
+// returned 0.
+//
+// The accumulator now runs negative — `i64::MIN` has no positive counterpart,
+// so the negative side is the only one that holds every input either sign can
+// produce — and is tested against its limit before each multiply and before
+// each subtraction.
+
+use std::text::boxing::parseI32Base;
+use std::text::boxing::parseI64Base;
+
+/// The parsed value, or `-777` when the parse refused it.
+fn wide(s : string, base : i32) : i64 {
+    try {
+        return parseI64Base(s, base);
+    } catch e : ParseException {
+        return -777;
+    }
+}
+
+/// The parsed value, or `-777` when the parse refused it.
+fn narrow(s : string, base : i32) : i32 {
+    try {
+        return parseI32Base(s, base);
+    } catch e : ParseException {
+        return -777;
+    }
+}
+
+fn main() : i32 {
+    // Overflow refused, not wrapped.
+    if (wide("ffffffffffffffff", 16) != -777) { return 1; }
+    if (wide("99999999999999999999", 10) != -777) { return 2; }
+    if (narrow("10000000000000000", 16) != -777) { return 3; }
+    if (narrow("2147483648", 10) != -777) { return 4; }
+
+    // The extremes themselves still parse exactly — a guard that rejected
+    // them would be the same bug with the sign flipped.
+    if (wide("9223372036854775807", 10) != 9223372036854775807) { return 5; }
+    if (wide("-9223372036854775808", 10) != (-9223372036854775807) - 1) { return 6; }
+    if (narrow("2147483647", 10) != 2147483647) { return 7; }
+    if (narrow("-2147483648", 10) != (-2147483647) - 1) { return 8; }
+
+    // And ordinary values are unchanged.
+    if (wide("ff", 16) != 255) { return 9; }
+    if (narrow("-101", 2) != -5) { return 10; }
+    return 0;
+}

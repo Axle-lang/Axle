@@ -1,10 +1,19 @@
 //! FFI symbol names for the numeric primitive-receiver method surface
 //! (`x.sqrt()`, `n.abs()`, `a.min(b)`, `f.floor()`).
 //!
-//! `axle/numeric/math.axle` declares each as a top-level `__`-prefixed free
-//! function; sema's `expr::dispatch::calls::primitives` maps the Axle method
-//! name to the symbol through these constants, and lowers the call with the
-//! receiver as argument 0.
+//! The stdlib declares each as a top-level `__`-prefixed free function —
+//! `axle/numeric/math.axle` for most of them, `axle/numeric/ieee.axle` for the
+//! three classification predicates, `axle/text/boxing.axle` for the radix
+//! renderers and `axle/text/text.axle` for the string parsers. Sema's
+//! `expr::dispatch::calls::primitives` maps the Axle method name to the symbol
+//! through these constants and lowers the call with the receiver as argument 0.
+//!
+//! **The constants are Axle names, not mangled symbols.** `lower_to_free_fn`
+//! resolves one through `ctx.naming.ids.lookup_function`, and
+//! `stdlib_class::free_function::synthesize` finds the declaring module by
+//! walking every module for a function of that name — so moving a declaration
+//! between stdlib modules moves the FFI mangling
+//! (`__axle_stdlib_<stem>_<name>`) on both sides at once and is invisible here.
 //!
 //! **Why a free function and not a class member.** The primitive path resolves
 //! its target through `stdlib_class::free_function::synthesize`, which refuses
