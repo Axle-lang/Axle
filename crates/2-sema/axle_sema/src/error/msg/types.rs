@@ -156,9 +156,9 @@ impl SemanticError {
         float_to_int_cast_forbidden(from: &str, to: &str) = E0001,
         "cannot cast `{from}` to `{to}` with `as`: a float-to-int conversion \
          is lossy and its rounding / out-of-range behaviour must be explicit",
-        hint = "Use an explicit conversion: `Math::round(x)` (nearest), \
-                `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`, \
-                or `Math::ceilToInt(x)`."
+        hint = "Use an explicit conversion: `x.round()` (nearest), \
+                `x.truncToInt()` (toward zero), `x.floorToInt()`, or \
+                `x.ceilToInt()`."
     );
 
     def_error!(
@@ -167,8 +167,8 @@ impl SemanticError {
          float-to-int conversion is lossy and its rounding / out-of-range \
          behaviour must be named, just as the surface `as` cast requires",
         hint = "Use an explicit conversion at the call / return site: \
-                `Math::round(x)` (nearest), `Math::truncToInt(x)` (toward \
-                zero), `Math::floorToInt(x)`, or `Math::ceilToInt(x)`."
+                `x.round()` (nearest), `x.truncToInt()` (toward zero), \
+                `x.floorToInt()`, or `x.ceilToInt()`."
     );
 
     def_error!(

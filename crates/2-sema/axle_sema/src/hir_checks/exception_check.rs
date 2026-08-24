@@ -226,7 +226,7 @@ impl<'a> ExceptionVisitor<'a> {
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
                     .push(SemanticError::unhandled_exception_from_call(
-                        callee_name,
+                        user_facing_callee(callee_name),
                         &name,
                         span,
                     ));
@@ -438,6 +438,16 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => Some(name.clone()),
     }
+}
+
+/// The name to show for a resolved callee.
+///
+/// A primitive method resolves to the `__`-prefixed free function it lowers
+/// to, and reporting that name tells the author about a symbol they are
+/// forbidden to type (E0002 reserves the prefix) instead of about the call
+/// they wrote. The table that minted the symbol is asked for the spelling.
+fn user_facing_callee(resolved: &str) -> &str {
+    axle_hir::primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
 }
 
 #[cfg(test)]

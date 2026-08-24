@@ -80,6 +80,15 @@ under **Breaking**.
   three of these.
 
 ### Fixed
+- **`(-0.0).abs()` returns `+0.0`.** The sign branch tested `x < 0.0`, which is
+  false for negative zero, so `abs` handed the operand back unchanged. `==`
+  cannot see it (`-0.0 == 0.0`), so the wrong sign leaked out through
+  `toString`, reciprocals, `copysign` and `atan2`.
+- **Two diagnostics no longer name things you cannot write.** The float→int
+  conversion errors suggested `Math::round(x)`, a class that no longer exists;
+  they now suggest `x.round()`. And an uncaught exception from a primitive
+  method reported the internal symbol it lowers to — `call to __stringToI32` —
+  about a call spelled `s.toI32()`; it reports `toI32`.
 - **A `T[]` argument a callee parks in a field is no longer freed twice.** A
   parameter's declared convention answers the *right to release*, not what
   happens to the value — so a `borrowed` array written into a field outlived
