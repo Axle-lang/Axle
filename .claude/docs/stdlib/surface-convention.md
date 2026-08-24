@@ -2,9 +2,10 @@
 
 Every name the standard library exposes is placed by one rule, asked as three
 questions in order. The rule is not a style preference: it decides whether a
-caller writes `x.abs().sqrt()` or `Math::sqrt(Math::absF64(x))`, and the second
-spelling reads outside-in, never chains, and needs one name per operand width
-for an idea the compiler already types.
+caller writes `x.abs().sqrt()` or the shape this page rejects — a fieldless
+`Math` class forcing `Math::sqrt(Math::absF64(x))`. That second spelling reads
+outside-in, never chains, and needs one name per operand width for an idea the
+compiler already types.
 
 The compiler's own `method`-vs-`free-fn` rule (CONV-010/011) asks the same
 question about `ProgramCodegen` and `LowerCtx`. This page is that question

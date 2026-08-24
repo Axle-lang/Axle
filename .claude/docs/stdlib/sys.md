@@ -1,26 +1,29 @@
-# `std/system` + sub-modules
+# `std/sys` + sub-modules
 
-## `std/system`
+The logger is the one member of this group that keeps a `std/system` path:
+`std/system/log`.
+
+## `std/sys`
 
 ### Free functions
+
+Free functions only — the group has no class-form façade. `exit`, `sleep`,
+`now` and `nanoTime` are prelude entries reachable bare; the string-returning
+helpers need `use std::sys::…;`.
 
 | fn | sig |
 |---|---|
 | `now()` / `nanoTime()` | `() : i64` |
 | `osName()` / `osArch()` / `osVersion()` | `() : string` |
 | `lineSeparator()` / `fileSeparator()` / `pathSeparator()` | `() : string` |
-| `exit(code)` | `(i32) : void` |
+| `exit(code)` — the one spelling of process termination | `(i32) : void` |
 | `sleep(ms)` | `(i64) : void` |
 | `gc()` (no-op) | `() : void` |
 | `getProperty(key)` | `(string) : string` |
 | `hasProperty(key)` | `(string) : bool` |
 | `setProperty(key, value)` | `(string, string) : void` |
 
-### `class System` (static facade)
-
-Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `extern "C" fn` inside the façade — enforced by `tools/watchdogs/check_facade_delegates.sh`).
-
-## `std/system/process`
+## `std/sys/process`
 
 ### Free functions
 
@@ -35,7 +38,6 @@ Same names as the free fns; each method is a same-file pure-Axle delegation to t
 | `hasEnv(key)` | `(string) : bool` | — |
 | `setEnv(key, value)` / `unsetEnv(key)` | `(string, string) : void` / `(string) : void` | — |
 | `pid()` / `parentPid()` | `() : i64` | — |
-| `exit(code)` (alias `System::exit`) | `(i32) : void` | — |
 | `abort()` (SIGABRT) | `() : void` | — |
 
 ### `class ProcessBuilder`
@@ -60,7 +62,7 @@ Same names as the free fns; each method is a same-file pure-Axle delegation to t
 | `getStdout` / `getStderr` | `() : string` | — |
 | `close` (kills child if still running, then releases handle) | `() : void` | `IOException` |
 
-## `std/system/cli`
+## `std/sys/cli`
 
 Minimal argv parser.
 
@@ -71,7 +73,7 @@ Minimal argv parser.
 | `argHasOption(name)` | `(string) : bool` |
 | `argFirstPositional()` (-1 if none) | `() : i32` |
 
-## `std/system/env`
+## `std/sys/env`
 
 OS-standard dirs. XDG / Apple / Win conventions.
 
@@ -90,16 +92,16 @@ Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-thres
 | `trace(message)` / `debug` / `info` / `warn` / `error` | `(string) : void` |
 | `isEnabled(level)` | `(LogLevel) : bool` |
 
-## `std/system/sysinfo`
+## `std/sys/sysinfo`
 
 | fn | sig | throws |
 |---|---|---|
 | `cpuCount()` | `() : i32` | — |
 | `pageSize()` | `() : i64` | — |
 | `hostname()` / `username()` ("" if unknown) | `() : string` | — |
-| `exePath()` (non-throwing; "" on failure — see `std/system/env::currentExe` for the throwing form) | `() : string` | — |
+| `exePath()` (non-throwing; "" on failure — see `std/sys/env::currentExe` for the throwing form) | `() : string` | — |
 | `totalMemory()` / `availableMemory()` | `() : i64` | `UnsupportedOperationException` |
 
-> `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/process::getEnv`), returning `""` when none is set. The other entries are native shims.
+> `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/sys/process::getEnv`), returning `""` when none is set. The other entries are native shims.
 
 > `totalMemory` / `availableMemory` raise `UnsupportedOperationException` rather than silently returning 0 (no platform-agnostic syscall path without a sysinfo crate dep).

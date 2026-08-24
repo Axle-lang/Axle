@@ -34,7 +34,8 @@ section covers it.
 | `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
-| `::` (static / module access — `Math::sqrt`, `Color::Red`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `::` (static / module access — `Random::nextI32`, `math::pi`, `Color::Red`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| Methods on primitive values (`x.sqrt()`, `n.abs()`, `s.toI32()`) | [Standard library overview → How the library is shaped](../stdlib/overview.md#how-the-library-is-shaped) · [Numeric and time](../recipes/numeric-time.md#math-basics) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
@@ -134,7 +135,8 @@ section covers it.
 | Strings, parsing, JSON, regex, hashing | [`std/text`](../stdlib/reference/text.md) and submodules | [Strings and text](../recipes/strings-text.md) |
 | File I/O, paths | [`std/io`](../stdlib/reference/io.md), [`std/io/path`](../stdlib/reference/io_path.md) | [Files and I/O](../recipes/io-files.md) |
 | TCP / HTTP / DNS | [`std/net`](../stdlib/reference/net.md), [`std/net/dns`](../stdlib/reference/net_dns.md) | — |
-| Process, env, sysinfo, args, log | [`std/system`](../stdlib/reference/system.md) and submodules | [CLI tools and system](../recipes/cli-system.md) |
+| Process, env, sysinfo, args | [`std/sys`](../stdlib/reference/sys.md) and submodules | [CLI tools and system](../recipes/cli-system.md) |
+| Leveled logging | [`std/system/log`](../stdlib/reference/system_log.md) | [CLI tools and system](../recipes/cli-system.md#logging) |
 | Locks / atomics / channels | [`std/concurrent`](../stdlib/reference/concurrent.md) | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libm`](../stdlib/reference/ffi_libm.md), [`std/ffi/libc/mem`](../stdlib/reference/ffi_libc_mem.md) | [FFI](../interop/ffi.md) |
 | `Console` typed I/O | [`std/lang`](../stdlib/reference/lang.md) | every recipe uses it |

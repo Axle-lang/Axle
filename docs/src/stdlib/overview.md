@@ -31,11 +31,25 @@ tells you how to call a symbol before you open its reference page.
   — and keep calling through the module: `log::setLevel(LogLevel::INFO)`.
   The type is imported; the functions never are.
 
-- **Façade classes** — a class with only *static* methods and no
-  instance state, reached through `::`. `Math::sqrt(2.0)`,
-  `System::now()`, `Random::seed(42)`. Several façades (`Math`,
-  `Console`) are auto-imported and need no `use`. A façade is just a
-  namespace for related operations — there is nothing to construct.
+- **Methods on primitive values** — an operation *about* a number, a
+  boolean or a `string` reads off the value itself, with no import at
+  all: `x.sqrt()`, `n.abs()`, `a.max(b)`, `n.toString()`,
+  `s.toI32()`, `s.trim()`. The receiver's type picks the
+  implementation, so `n.abs()` on an `i32` and `x.abs()` on an `f64`
+  are different functions under one spelling. The surface covers
+  `i32`, `i64`, `f64`, `bool` and `string`.
+
+- **Façade classes** — a class with only *static* methods, reached
+  through `::`. `Random::seed(42)`, `Char::isDigit(c)`,
+  `Float::toString(v)`. A class earns that shape one of two ways: it
+  **holds state between calls** — `Random` owns a process-wide PRNG
+  stream, `Async` the executor loop it drives — or it **serves a type
+  the method surface has no receiver for**: `Float` speaks for `f32`
+  and `Char` for `char`, the two primitives the method dispatcher does
+  not admit. Operations on the widths it *does* admit are methods on
+  the value instead (`x.sqrt()`, not a façade call). `Console`,
+  `Random`, `Async`, `Float` and `Char` are auto-imported and need no
+  `use`; none of them has anything to construct.
 
 - **Handle-backed classes** — a class wrapping a native resource behind
   a single `handle : i64` field: file streams, `Pattern`, `Process`,
@@ -73,16 +87,18 @@ you open its reference page :
 
 | You see… | It is a… | Reach it with |
 |---|---|---|
+| `value.method(args)` on a number / `bool` / `string` | primitive method | call it; nothing to import |
 | `mod::fn(args)` after `use std::mod;` | free function | bind the module, call through `mod::` |
-| `Class::method(args)`, nothing constructed | façade (static-only class) | call through `::`; some (`Math`, `Console`) are auto-imported |
+| `Class::method(args)`, nothing constructed | façade (static-only class) | call through `::`; the surviving ones (`Console`, `Random`, `Async`, `Float`, `Char`) are auto-imported |
 | `new Class(args)` then `.method(…)` | instance class | `new` to build; if it holds a handle, pair with `defer close()` |
 
 The rule of thumb: **capitalised name + `::` = façade or constructor**
 (a type), **lowercase name + `::` = module** (a namespace of free
-functions). A façade groups related operations behind a type with no
-state to construct ; a module groups free functions behind an import.
-Both read as `Name::thing`, and the case of `Name` is what tells them
-apart.
+functions). A façade groups operations that share a stream or speak for
+a type no receiver can carry ; a module groups free functions behind an
+import. Both read as `Name::thing`, and the case of `Name` is what tells
+them apart. Anything that has a natural receiver is neither — it is a
+method on the value, reached with `.`.
 
 ## Short module paths
 
@@ -93,10 +109,10 @@ name the same module, pick whichever reads better:
 |---|---|
 | `use std::math;` | `use std::numeric::math;` |
 | `use std::random;` | `use std::numeric::random;` |
-| `use std::process;` | `use std::system::process;` |
-| `use std::env;` | `use std::system::env;` |
-| `use std::sysinfo;` | `use std::system::sysinfo;` |
-| `use std::cli;` | `use std::system::cli;` |
+| `use std::process;` | `use std::sys::process;` |
+| `use std::env;` | `use std::sys::env;` |
+| `use std::sysinfo;` | `use std::sys::sysinfo;` |
+| `use std::cli;` | `use std::sys::cli;` |
 | `use std::log;` | `use std::system::log;` |
 | `use std::regex;` | `use std::text::regex;` |
 | `use std::boxing;` | `use std::text::boxing;` |
@@ -110,12 +126,13 @@ name the same module, pick whichever reads better:
 | [`std/core`](./reference/README.md)         | Tiny pure helpers (`ascii`, `bits`, `bytes`, `checks`, `util`) | — |
 | [`std/lang`](./reference/lang.md)         | The exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …), auto-imported. (`Console` is a separate prelude class from the runtime, not this module.) | [Error handling](../errors/error-handling.md) |
 | [`std/collections`](./reference/collections.md)  | `ArrayList<T>` (T = i32 / i64 / f64 / string) / `HashSet<T>` (T = i32 / i64 / string), `HashMap<K,V>` (K = i32 / i64 / string, V = i32 / i64 / f64 / string) | [Collections](../recipes/collections.md) |
-| [`std/numeric`](./reference/numeric_math.md)      | `Math` constants & functions, `Random` PRNG               | [Numeric and time](../recipes/numeric-time.md) |
+| [`std/numeric`](./reference/numeric_math.md)      | Math constants, the implementations behind `x.sqrt()` & friends, `Random` PRNG | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/text`](./reference/text.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
 | [`std/io`](./reference/io.md)           | File I/O, path manipulation                               | [Files and I/O](../recipes/io-files.md) |
 | [`std/net`](./reference/net.md)          | TCP sockets, HTTP client, DNS resolution                  | — |
 | [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
-| [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
+| [`std/sys`](./reference/sys.md)       | Clocks, OS info, exit / sleep, process / env / sysinfo / CLI args | [CLI tools and system](../recipes/cli-system.md) |
+| [`std/system/log`](./reference/system_log.md)   | Leveled stderr logger                                     | [CLI tools and system](../recipes/cli-system.md) |
 | [`std/concurrent`](./reference/concurrent.md)   | Locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`libc_malloc`, `libc_free`, `sqrt`, …) | [FFI](../interop/ffi.md) |
 

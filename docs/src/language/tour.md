@@ -340,18 +340,19 @@ binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
 `0o17`, `1_000_000`.
 
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
-a stdlib utility method, an `enum` variant, and a module-qualified
-name are all reached through `::` — `Math::sqrt(2.0)`,
-`Account::open("alice")`, `Color::Red`, `math::sqrt(x)`. The `.`
-operator is for **instance** members only (`account.deposit(5)`);
-spelling a static member with `.` is rejected (E0027).
+an `enum` variant, and a module-qualified name are all reached
+through `::` — `Account::open("alice")`, `Color::Red`,
+`math::pi()`, `Random::nextI32()`. The `.` operator is for
+**instance** members (`account.deposit(5)`) and for the methods a
+primitive value carries (`x.sqrt()`, `n.toString()`); spelling a
+static member with `.` is rejected (E0027).
 
 Two guard rails on the numeric operators:
 
 - A float→int conversion via `as` is **rejected at compile time** —
-  it is lossy, so its rounding must be named. Use `Math::round(x)`
-  (nearest), `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`
-  or `Math::ceilToInt(x)` instead; each returns an `i64` and saturates
+  it is lossy, so its rounding must be named. Use `x.round()`
+  (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`
+  or `x.ceilToInt()` instead; each returns an `i64` and saturates
   an out-of-range value (`NaN` maps to `0`).
 - Division by zero is an **error**, never an `Inf` / `NaN` producer.
   A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
@@ -777,9 +778,10 @@ fn main() : i32 {
 ```
 
 > **Note** — a module-qualified name like `text::f64ToString` reaches a
-> free function the module exports. Class utilities are reached through
-> the class instead: `Math::sqrt(2.0)`, not `math::sqrt` (see
-> [Operators — `::`](#operators)).
+> free function the module exports. A class's own statics are reached
+> through the class (`Random::nextI32()`), and an operation with a
+> natural receiver is a method on the value itself (`x.sqrt()`, not
+> `math::sqrt`) — see [Operators — `::`](#operators).
 
 Which form to reach for is a two-line rule:
 
@@ -807,7 +809,7 @@ User modules follow the same pattern with the `crate::` root
 [Projects and dependencies](../getting-started/projects.md).
 
 An imported **function** can be renamed with `as`
-(`use std::system::exit as quit;` — then call `quit(0)`). Glob imports
+(`use std::sys::exit as quit;` — then call `quit(0)`). Glob imports
 (`use std::collections::*`) are not supported — list each imported name
 explicitly.
 

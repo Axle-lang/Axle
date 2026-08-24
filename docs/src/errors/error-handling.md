@@ -214,7 +214,7 @@ other family. There is **no unchecked exemption**.
 > (e.g. `ArrayList.set` / `ArrayList.removeAt`, `argAt`, `substring`), not
 > by `a[i]`; `NullPointerException` and `ArithmeticException` are declared
 > classes the language never raises on its own — only your code or a
-> stdlib method (e.g. `Math::absCheckedI32`) that `throw`s them produces
+> stdlib method (e.g. `n.absChecked()`) that `throw`s them produces
 > them. For a bug you never want to surface as a recoverable failure,
 > [abort the process](#aborting-on-a-bug) deliberately with `panicMsg`.
 
@@ -721,7 +721,7 @@ fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
     if (x < 0.0) {
         throw IllegalArgumentException("squareRoot of negative");
     }
-    return Math::sqrt(x);
+    return x.sqrt();
 }
 ```
 

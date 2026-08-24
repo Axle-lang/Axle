@@ -11,66 +11,100 @@ Math helpers, random numbers, dates and durations — backed by
 
 ## Math basics
 
-`Math` is an auto-imported facade — every operation is a static
-method reached through `Math::`, no `use` needed.
+An operation *about* a number is a **method on that number** — no
+`use` line, and the receiver's type picks the implementation:
 
 ```axle
-let pi : f64 = Math::pi();                       // 3.141592653589793
-let e  : f64 = Math::e();                        // 2.718281828459045
-
-let s : f64 = Math::sqrt(2.0);                   // 1.4142…
-let p : f64 = Math::pow(2.0, 10.0);              // 1024.0
-let c : f64 = Math::cbrt(27.0);                  // 3.0
-let h : f64 = Math::hypot(3.0, 4.0);             // 5.0
+let s : f64 = (2.0).sqrt();                      // 1.4142…
+let p : f64 = (2.0).pow(10.0);                   // 1024.0
+let c : f64 = (27.0).cbrt();                     // 3.0
+let a : i32 = (-5).abs();                        // 5
 ```
 
-The full helper set (all static methods on the `Math` class) :
+What has no single natural receiver — a constant, a symmetric
+two-argument operation, a type bound — is a free function of
+`std/numeric/math`, reached module-qualified:
 
-| Group | Methods (on `Math`) |
+```axle
+use std::numeric::math;
+
+let pi : f64 = math::pi();                       // 3.141592653589793
+let e  : f64 = math::e();                        // 2.718281828459045
+let h  : f64 = math::hypot(3.0, 4.0);            // 5.0
+let ang : f64 = math::atan2(1.0, 1.0);           // 0.7853… (45°)
+```
+
+The method surface, by receiver :
+
+| Group | Receiver | Methods |
+|---|---|---|
+| Absolute | `i32`, `i64`, `f64` | `abs` (+ `absChecked` on `i32` / `i64`, which throws on the type's minimum) |
+| Min / Max | `i32`, `i64`, `f64` | `min(other)`, `max(other)` |
+| Powers / roots | `f64` | `sqrt`, `pow(exponent)`, `cbrt`, `exp` |
+| Logs | `f64` | `ln`, `log2`, `log10` |
+| Trig | `f64` | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
+| Hyperbolic | `f64` | `sinh`, `cosh`, `tanh` |
+| Rounding (→ `f64`) | `f64` | `floor`, `ceil`, `trunc` |
+| Rounding (→ `i64`) | `f64` | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
+| Sign / classify | `f64` | `sign`, `isNaN`, `isInfinite`, `isFinite` |
+| Rendering | `i32`, `i64`, `f64`, `bool` | `toString` (+ `toHex` / `toBin` on `i32` and `i64`, `toOct` on `i32`) |
+
+The free-function surface, after `use std::numeric::math;` :
+
+| Group | Functions |
 |---|---|
-| Constants | `pi`, `e`, `tau` |
-| Absolute | `absI32`, `absI64`, `absF32`, `absF64` (+ `absCheckedI32` / `absCheckedI64` which throw on the minimum value) |
-| Min / Max | `minI32`, `maxI32`, `minI64`, `maxI64`, `minF64`, `maxF64` |
-| Powers / roots | `pow`, `sqrt`, `cbrt`, `exp`, `hypot` |
-| Logs | `ln`, `log2`, `log10` |
-| Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` |
-| Hyperbolic | `sinh`, `cosh`, `tanh` |
-| Rounding (→ `f64`) | `floor`, `ceil`, `trunc` |
-| Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
-| Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
+| Constants | `pi()`, `e()`, `tau()` |
+| Two-argument geometry | `atan2(y, x)`, `hypot(x, y)`, `sinCos(x)` |
+| `f32` magnitude | `absF32(x)` — `f32` carries no method surface |
+| Type bounds | `i32Min()` / `i32Max()`, `i64Min()` / `i64Max()`, `f64Min()` / `f64Max()`, `f64PositiveInfinity()`, `f64NegativeInfinity()`, `f64NotANumber()` |
 
-### Calling style
+`math::i32Max()` is the **bound** of the type; `a.max(b)` is the
+binary operation. The two never collide — one is a free function, the
+other a method.
 
-Every operation is a static method on the `Math` facade, reached
-through `::` :
+### The receiver decides the width
+
+`min` / `max` / `abs` resolve on the receiver's type, and an integer
+literal is `i32` unless it overflows. A literal receiver therefore
+picks the `i32` form and truncates a wider argument, with nothing
+reported :
 
 ```axle
-let r : f64 = Math::sqrt(2.0);
+use std::numeric::math;
+
+fn ceilingOf(x : i64) : i64 {
+    let one : i64 = 1;
+    return one.max(x);                           // i64 throughout
+}
 ```
 
-The `Math` facade is auto-imported, so no `use` line is needed.
+Type the receiver whenever the width matters. `(1).max(x)` compiles
+too — as the `i32` operation, with `x` truncated into it.
 
 ### Integer absolute value, two flavours
 
 ```axle
-let a : i32 = Math::absI32(-5);                  // 5 — wraps on the i32 minimum
-let b : i32 = Math::absCheckedI32(-5);           // 5 — throws on the i32 minimum
+fn magnitudes(n : i32) : i32 ! ArithmeticException {
+    let a : i32 = n.abs();                       // wraps on the i32 minimum
+    let b : i32 = n.absChecked();                // throws on the i32 minimum
+    return a + b;
+}
 ```
 
-`absI32` of the minimum `i32` returns it unchanged (the
-two's-complement edge case). `absCheckedI32` throws
+`abs()` of the minimum `i32` returns it unchanged (the
+two's-complement edge case). `absChecked()` throws
 `ArithmeticException` instead — use it when you can't tolerate
-silent overflow. `absCheckedI64` is the `i64` twin.
+silent overflow. Both exist on `i64` with the same names.
 
 ## NaN / Infinity handling
 
 ```axle
-let x : f64 = Math::sqrt(-1.0);                  // NaN
+let x : f64 = (-1.0).sqrt();                     // NaN
 
-if (Math::isNaN(x)) {
+if (x.isNaN()) {
     // NaN propagates through every arithmetic op
 }
-if (Math::isInfinite(Math::exp(1000.0))) { /* … */ }
+if ((1000.0).exp().isInfinite()) { /* … */ }
 ```
 
 A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at
@@ -83,9 +117,9 @@ is `false` for NaN, so the usual `==` operator can mislead.
 ### `sign(x)` is float-typed
 
 ```axle
-let s : f64 = Math::sign(-3.5);                  // -1.0
-let z : f64 = Math::sign(0.0);                   // 0.0
-let n : f64 = Math::sign(Math::sqrt(-1.0));      // NaN in, NaN out
+let s : f64 = (-3.5).sign();                     // -1.0
+let z : f64 = (0.0).sign();                      // 0.0
+let n : f64 = (-1.0).sqrt().sign();              // NaN in, NaN out
 ```
 
 The float result lets you fold the sign into computations without
@@ -136,14 +170,14 @@ fn pickRandom(items : ArrayList<string>) : string
 
 ## Time — wall clock
 
-```axle
-use std::system::System;
+`now` and `nanoTime` are in the prelude — bare names, no `use`:
 
-let nowMs : i64 = System::now();                   // Unix epoch milliseconds
-let nowNs : i64 = System::nanoTime();              // monotonic nanoseconds — not wall-clock !
+```axle
+let nowMs : i64 = now();                           // Unix epoch milliseconds
+let nowNs : i64 = nanoTime();                      // monotonic nanoseconds — not wall-clock !
 ```
 
-Use `System::now()` for "what's the date" and `System::nanoTime()`
+Use `now()` for "what's the date" and `nanoTime()`
 for "how long did this take" — they're different counters with
 different guarantees.
 
@@ -151,9 +185,9 @@ different guarantees.
 
 ```axle
 fn timeIt() : i64 {
-    let start : i64 = System::nanoTime();
+    let start : i64 = nanoTime();
     doWork();
-    let end : i64 = System::nanoTime();
+    let end : i64 = nanoTime();
     return end - start;                           // nanoseconds elapsed
 }
 ```
@@ -197,7 +231,7 @@ let dt : LocalDateTime = LocalDateTime::fromComponents(
 ```axle
 use std::time::datetime;
 
-let ms  : i64 = System::now();
+let ms  : i64 = now();
 let iso : string = datetime::formatIso8601(ms);   // "2026-05-10T14:23:45.123Z"
 let d   : string = datetime::formatDate(ms);      // "2026-05-10"
 let t   : string = datetime::formatTime(ms);      // "14:23:45"
@@ -277,16 +311,16 @@ constructing a `LocalDateTime`.
 
 ## Durations / sleep
 
-```axle
-use std::system::System;
+`sleep` is in the prelude too:
 
+```axle
 fn rateLimited() : void {
     doWork();
-    System::sleep(1000);                          // 1 second
+    sleep(1000);                                  // 1 second
 }
 ```
 
-`System::sleep(ms)` is millisecond-resolution. For sub-millisecond
+`sleep(ms)` is millisecond-resolution. For sub-millisecond
 delays use `nanoTime` busy-wait (rare ; usually a sign the
 algorithm is wrong).
 
@@ -294,16 +328,16 @@ algorithm is wrong).
 
 ```axle
 fn pollUntil(deadlineMs : i64) : bool {
-    while (System::now() < deadlineMs) {
+    while (now() < deadlineMs) {
         if (check()) { return true; }
-        System::sleep(50);
+        sleep(50);
     }
     return false;
 }
 
 fn main() : i32 {
-    let now : i64 = System::now();
-    let ok  : bool = pollUntil(now + 5000);   // 5-second deadline
+    let startMs : i64 = now();
+    let ok  : bool = pollUntil(startMs + 5000);   // 5-second deadline
     if (ok) { return 0; }
     return 1;
 }
@@ -315,19 +349,19 @@ fn main() : i32 {
 let a : i32 = 42;
 let b : i64 = a as i64;                          // widening — always safe
 let c : f64 = a as f64;                          // i32 → f64 — exact for |a| < 2^53
-let d : i32 = Math::truncToInt(3.9) as i32;       // 3 — truncate toward zero
-let e : i32 = Math::truncToInt(-3.9) as i32;      // -3
+let d : i32 = (3.9).truncToInt() as i32;         // 3 — truncate toward zero
+let e : i32 = (-3.9).truncToInt() as i32;        // -3
 ```
 
 `as` converts between integer widths and to `f64`, but **not** from a
 float to an integer — that rounding decision must be explicit. Use
-`Math::truncToInt` to truncate toward zero, or `Math::round` /
-`Math::floorToInt` / `Math::ceilToInt` to round :
+`truncToInt()` to truncate toward zero, or `round()` /
+`floorToInt()` / `ceilToInt()` to round :
 
 ```axle
-let t : i32 = Math::truncToInt(3.9) as i32;       // 3 — toward zero
-let r : i64 = Math::round(3.5);                   // 4
-let q : i64 = Math::round(2.5);                   // 3 — halves round away from zero
+let t : i32 = (3.9).truncToInt() as i32;         // 3 — toward zero
+let r : i64 = (3.5).round();                     // 4
+let q : i64 = (2.5).round();                     // 3 — halves round away from zero
 ```
 
 ## Overflow semantics
@@ -340,7 +374,7 @@ let q : i64 = Math::round(2.5);                   // 3 — halves round away fro
 | division by a **literal** zero | rejected at compile time |
 | division by a runtime zero | aborts with a runtime error — guard the divisor yourself |
 | `f64` arithmetic | follows IEEE-754 (`Infinity`, `NaN`) |
-| `truncToInt(x)` for `x` outside `i64` range | saturates to the nearest representable `i64` |
+| `x.truncToInt()` for `x` outside `i64` range | saturates to the nearest representable `i64` |
 
 ```axle
 fn add(a : i32, b : i32) : i32 {
@@ -369,7 +403,7 @@ fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {
 
 ```axle
 fn clamp(x : f64, lo : f64, hi : f64) : f64 {
-    return Math::minF64(Math::maxF64(x, lo), hi);
+    return x.max(lo).min(hi);
 }
 
 let v : f64 = clamp(input, 0.0, 1.0);
@@ -412,5 +446,5 @@ fn nextPow2(n : i32) : i32 {
 - [`std/numeric` reference](../stdlib/reference/numeric_math.md)
 - [`std/numeric/random` reference](../stdlib/reference/numeric_random.md)
 - [`std/time/datetime` reference](../stdlib/reference/time_datetime.md)
-- [`std/system` reference](../stdlib/reference/system.md) — `now`, `sleep`, `nanoTime`
+- [`std/sys` reference](../stdlib/reference/sys.md) — `now`, `sleep`, `nanoTime`
 - [Concept index](../language/concept-index.md) — every numeric / time concept cross-linked

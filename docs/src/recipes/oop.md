@@ -31,7 +31,7 @@ class Point {
     fn distanceTo(self, other : Point) : f64 {
         let dx : f64 = self.x - other.x;
         let dy : f64 = self.y - other.y;
-        return Math::sqrt(dx * dx + dy * dy);
+        return (dx * dx + dy * dy).sqrt();
     }
 }
 
@@ -39,7 +39,7 @@ fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);
     let b : Point = new Point(3.0, 4.0);
     let d : f64   = a.distanceTo(b);            // 5.0
-    return Math::truncToInt(d) as i32;
+    return d.truncToInt() as i32;
 }
 ```
 
@@ -55,6 +55,8 @@ Notes :
 ## Inheritance
 
 ```axle
+use std::numeric::math;
+
 class Shape {
     name : string,
     constructor(name : string) {
@@ -75,7 +77,7 @@ class Circle : Shape {
     }
 
     fn area(self) : f64 {
-        return Math::pi() * self.radius * self.radius;
+        return math::pi() * self.radius * self.radius;
     }
 }
 

@@ -459,10 +459,12 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 ```
 
-The stdlib's own `std::numeric::math` provides Axle-friendly names
-(`Math::sqrt(x)`, `Math::sin(x)`) layered on top — prefer those for
-ordinary numeric work. Drop down to `std::ffi::libm` only
-when you need the raw FFI shape (e.g. for benchmarking).
+The stdlib's own `std::numeric::math` layers Axle-friendly names on
+top: the ones with a natural receiver are methods on the value
+(`x.sqrt()`, `x.sin()`), the rest are module free functions
+(`math::hypot(x, y)`, `math::atan2(y, x)`). Prefer those for ordinary
+numeric work, and drop down to `std::ffi::libm` only when you need the
+raw FFI shape (e.g. for benchmarking).
 
 ## See also
 

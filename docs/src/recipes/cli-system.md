@@ -1,6 +1,6 @@
 ---
 title: "CLI tools and system access"
-description: "Build command-line tools in Axle: read args and env, resolve user config paths, spawn child processes and log output with the std/system package."
+description: "Build command-line tools in Axle: read args and env, resolve user config paths, spawn child processes and log output with the std/sys package."
 tags: ["cli", "system", "process", "environment"]
 ---
 
@@ -8,12 +8,13 @@ tags: ["cli", "system", "process", "environment"]
 
 Build a command-line tool — read args and env, find user config
 paths, run child processes, log output. The bricks live in
-`std/system` (a multi-module package).
+`std/sys` (a multi-module package), with the logger in
+`std/system/log`.
 
 ## Command-line arguments
 
 ```axle
-use std::system::process;
+use std::sys::process;
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let n : i32 = process::argc();
@@ -38,10 +39,10 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
 ### Flag and option parsing
 
-`std/system/cli` ships small helpers for ad-hoc CLI parsing :
+`std/sys/cli` ships small helpers for ad-hoc CLI parsing :
 
 ```axle
-use std::system::cli;
+use std::sys::cli;
 
 fn main() : i32 {
     if (cli::argParseFlag("verbose")) {
@@ -67,7 +68,7 @@ raw vector).
 ## Environment variables
 
 ```axle
-use std::system::process;
+use std::sys::process;
 
 fn main() : i32 {
     let term : string = process::getEnv("TERM");        // "" if absent
@@ -89,7 +90,7 @@ fn main() : i32 {
 ## Standard paths
 
 ```axle
-use std::system::env;
+use std::sys::env;
 
 fn main() : i32 ! IOException {
     let home   : string = env::homeDir();         // /home/user, C:\Users\user, /Users/user
@@ -103,12 +104,12 @@ fn main() : i32 ! IOException {
 ```
 
 Use these instead of hardcoded paths — they Do The Right Thing
-per-OS without `if (System::osName() == "Linux")` ladders.
+per-OS without `if (sys::osName() == "Linux")` ladders.
 
 ## Process introspection
 
 ```axle
-use std::system::process;
+use std::sys::process;
 
 let pid    : i64 = process::pid();
 let parent : i64 = process::parentPid();
@@ -120,13 +121,13 @@ process::chdir("/tmp");                         // throws IOException
 ## OS info
 
 ```axle
-use std::system::System;
+use std::sys;
 
-let name : string = System::osName();              // "Linux" / "Windows" / "macOS"
-let arch : string = System::osArch();              // "x86_64" / "aarch64"
-let nl   : string = System::lineSeparator();       // "\n" or "\r\n"
-let sep  : string = System::fileSeparator();       // "/" or "\\"
-let psep : string = System::pathSeparator();       // ":" or ";"
+let name : string = sys::osName();                 // "Linux" / "Windows" / "macOS"
+let arch : string = sys::osArch();                 // "x86_64" / "aarch64"
+let nl   : string = sys::lineSeparator();          // "\n" or "\r\n"
+let sep  : string = sys::fileSeparator();          // "/" or "\\"
+let psep : string = sys::pathSeparator();          // ":" or ";"
 ```
 
 `lineSeparator()` is the platform-native newline — use it when
@@ -135,35 +136,35 @@ parsers, hardcode `"\n"` to avoid surprising consumers.
 
 ## Exit codes
 
-```axle
-use std::system::System;
+`exit` is a prelude name — no `use` line:
 
+```axle
 fn main() : i32 {
     if (sanityCheckFailed()) {
-        System::exit(2);                          // explicit exit code
+        exit(2);                                  // explicit exit code
     }
     return 0;
 }
 ```
 
-`fn main` returning a non-zero `i32` and `System::exit(code)` both
+`fn main` returning a non-zero `i32` and `exit(code)` both
 work ; the explicit form is needed when you want to bail from
 deep inside the call stack.
 
-`process::abort()` (free function in `std::system::process`) skips
+`abort()` (reached with `use std::sys::process::abort;`) skips
 destructors and `defer` blocks — use only for unrecoverable
 corruption ; otherwise prefer `exit`.
 
 ## Sleeping / timing
 
+`sleep` and `nanoTime` are prelude names as well:
+
 ```axle
-use std::system::System;
+sleep(500);                                        // milliseconds — blocks the thread
 
-System::sleep(500);                                // milliseconds — blocks the thread
-
-let start : i64 = System::nanoTime();              // monotonic
+let start : i64 = nanoTime();                      // monotonic
 work();
-let elapsed_ns : i64 = System::nanoTime() - start;
+let elapsed_ns : i64 = nanoTime() - start;
 ```
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and
@@ -172,8 +173,8 @@ wall-clock formatting.
 ## Running a child process
 
 ```axle
-use std::system::process::ProcessBuilder;
-use std::system::process::Process;
+use std::sys::process::ProcessBuilder;
+use std::sys::process::Process;
 
 fn main() : i32 ! IOException {
     let pb : ProcessBuilder = new ProcessBuilder("ls")
@@ -305,14 +306,14 @@ explicit `log::isEnabled` check.
 A small key/value store for runtime config :
 
 ```axle
-use std::system::System;
+use std::sys;
 
-if (System::hasProperty("axle.profile")) {
-    let p : string = System::getProperty("axle.profile");
+if (sys::hasProperty("axle.profile")) {
+    let p : string = sys::getProperty("axle.profile");
     // …
 }
 
-System::setProperty("my.key", "value");
+sys::setProperty("my.key", "value");
 ```
 
 These are process-local and not persisted — closer to env vars in
@@ -322,11 +323,11 @@ without colliding with the OS environment.
 ## Putting it together — small CLI skeleton
 
 ```axle
-use std::system::process;
-use std::system::cli;
+use std::sys::process;
+use std::sys::cli;
 use std::system::log;
 use std::system::log::LogLevel;
-use std::system::env;
+use std::sys::env;
 
 fn main() : i32 ! IOException, IndexOutOfBoundsException {
     if (cli::argParseFlag("help")) {
@@ -366,10 +367,10 @@ fn runCommand(name : string) : i32 {
 
 ## See also
 
-- [`std/system` reference](../stdlib/reference/system.md)
-- [`std/system/cli`](../stdlib/reference/system_cli.md) — flag parsing
-- [`std/system/env`](../stdlib/reference/system_env.md) — standard dirs
-- [`std/system/process`](../stdlib/reference/system_process.md) — pid / argv / chdir
+- [`std/sys` reference](../stdlib/reference/sys.md)
+- [`std/sys/cli`](../stdlib/reference/sys_cli.md) — flag parsing
+- [`std/sys/env`](../stdlib/reference/sys_env.md) — standard dirs
+- [`std/sys/process`](../stdlib/reference/sys_process.md) — pid / argv / chdir
 - [`std/system/log`](../stdlib/reference/system_log.md) — logging
 - [Error handling](../errors/error-handling.md) — `IOException` patterns
 - [Files and I/O](./io-files.md) — file ops to combine with paths
