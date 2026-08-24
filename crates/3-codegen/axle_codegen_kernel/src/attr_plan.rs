@@ -126,28 +126,6 @@ impl FnAttrPlan {
     }
 }
 
-/// Attach `plan` to `llvm_fn`. The one site in the attribute path that
-/// touches inkwell.
-///
-/// Nothing is attached for an empty plan — the default plan is "state
-/// nothing", not "state the defaults".
-///
-/// **The whole plan is screened before the first attribute is attached.**
-/// The plan is data and it is complete, so every operand LLVM could reject
-/// is knowable up front; checking each one at its own attachment site would
-/// leave a half-attributed function behind on the first refusal, and a
-/// function carrying *some* of a rejected attribute set is a state no caller
-/// can reason about. Validating first makes the operation atomic, which is
-/// what the module doc claims for it.
-///
-/// Slot coherence needs no check: [`FnAttrPlan::param`] is the only way to
-/// reach a [`ParamAttrPlan`], and it merges into the existing entry for a
-/// slot rather than appending a competing one.
-///
-/// # Errors
-/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
-/// when an `align` operand is not a non-zero power of two within LLVM's
-/// range. In both cases the function is left exactly as it was found.
 /// The refusal when a would-be allocator does not return a pointer.
 pub const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
     "allocator attributes need a pointer-returning callee";
@@ -221,6 +199,28 @@ pub fn apply_allocator_attrs<'ctx>(
     apply_fn_plan(context, llvm_fn, &allocator_plan())
 }
 
+/// Attach `plan` to `llvm_fn`. The one site in the attribute path that
+/// touches inkwell.
+///
+/// Nothing is attached for an empty plan — the default plan is "state
+/// nothing", not "state the defaults".
+///
+/// **The whole plan is screened before the first attribute is attached.**
+/// The plan is data and it is complete, so every operand LLVM could reject
+/// is knowable up front; checking each one at its own attachment site would
+/// leave a half-attributed function behind on the first refusal, and a
+/// function carrying *some* of a rejected attribute set is a state no caller
+/// can reason about. Validating first makes the operation atomic, which is
+/// what the module doc claims for it.
+///
+/// Slot coherence needs no check: [`FnAttrPlan::param`] is the only way to
+/// reach a [`ParamAttrPlan`], and it merges into the existing entry for a
+/// slot rather than appending a competing one.
+///
+/// # Errors
+/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
+/// when an `align` operand is not a non-zero power of two within LLVM's
+/// range. In both cases the function is left exactly as it was found.
 pub fn apply_fn_plan<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,

@@ -161,3 +161,150 @@ fn test_the_wrappers_report_their_own_scope_and_size() {
     function.clear();
     assert!(block.is_empty() && function.is_empty());
 }
+
+/// A block-scoped cache refilled after a rotation must be dropped again by
+/// the next one. The invalidation is a repeatable operation, not a one-shot
+/// latch: a `rotate` that remembered "already flushed" would leave the
+/// second block's entries readable in the third block, which is the exact
+/// stale-value miscompile the module exists to prevent.
+#[test]
+fn test_repeated_rotations_flush_each_refill_independently() {
+    let mut caches = Caches::default();
+
+    for round in 1..=3u32 {
+        caches.seed();
+        let mut set = caches.set();
+        assert_eq!(
+            set.live_entries(),
+            3,
+            "round {round}: the seed must land before the rotation"
+        );
+        set.rotate_for_new_block();
+        assert_eq!(
+            set.live_entries(),
+            1,
+            "round {round}: only the function-scoped entry survives, every time"
+        );
+    }
+}
+
+/// `clear_all` after `rotate_for_new_block` must still find something to
+/// drop: the function-scoped entry outlived the block change by design, and
+/// it is precisely the entry an alias-leaking event invalidates. Asserting
+/// the *sequence* is what distinguishes the two invalidations — run alone,
+/// either one leaves a set that reads empty.
+#[test]
+fn test_clear_all_after_a_rotation_drops_the_surviving_function_scope() {
+    let mut caches = Caches::default();
+    caches.seed();
+
+    let mut set = caches.set();
+    set.rotate_for_new_block();
+    assert_eq!(
+        set.live_entries(),
+        1,
+        "test setup: the function-scoped entry must have survived the rotation"
+    );
+    set.clear_all();
+    assert_eq!(
+        set.live_entries(),
+        0,
+        "clear_all must reach the scope rotate_for_new_block deliberately spares"
+    );
+}
+
+/// Both invalidations run twice in a row over an already-empty set. A second
+/// call must be a no-op, not a panic or a resurrection — the back-end calls
+/// them at every block change, including changes that emitted nothing.
+#[test]
+fn test_invalidating_an_already_empty_set_is_a_no_op() {
+    let mut caches = Caches::default();
+    caches.seed();
+    let mut set = caches.set();
+
+    set.clear_all();
+    set.clear_all();
+    set.rotate_for_new_block();
+    set.rotate_for_new_block();
+    assert_eq!(set.live_entries(), 0);
+    assert_eq!(
+        set.registered(),
+        3,
+        "membership is a property of the registration, not of the contents: an \
+         emptied cache is still registered"
+    );
+}
+
+/// Every `Clearable` container the module implements, driven through the
+/// wrappers. The four impls are independent `clear` / `len` pairs, and the
+/// suite otherwise exercises only two of them — an `Option` whose `clear`
+/// forgot to write `None`, or a `HashSet` whose `entry_count` returned
+/// capacity, would count entries that are gone and never be noticed.
+#[test]
+fn test_every_clearable_container_reports_and_drops_its_own_entries() {
+    use std::collections::HashSet;
+
+    let mut map: BlockScoped<HashMap<u32, u64>> = BlockScoped::default();
+    let mut set: BlockScoped<HashSet<u32>> = BlockScoped::default();
+    let mut list: BlockScoped<Vec<u32>> = BlockScoped::default();
+    let mut slot: FnScoped<Option<u32>> = FnScoped::default();
+    let mut dense: FnScoped<DenseMap<u64>> = FnScoped::default();
+
+    map.insert(1, 1);
+    set.insert(1);
+    set.insert(2);
+    list.extend([1, 2, 3]);
+    *slot = Some(4);
+    dense.insert(5, 5);
+
+    {
+        let mut registry = ScopedCacheSet::new();
+        registry
+            .add(&mut map)
+            .add(&mut set)
+            .add(&mut list)
+            .add(&mut slot)
+            .add(&mut dense);
+        assert_eq!(
+            registry.live_entries(),
+            1 + 2 + 3 + 1 + 1,
+            "each container must report its own element count, not its capacity \
+             and not a boolean"
+        );
+        registry.clear_all();
+        assert_eq!(registry.live_entries(), 0);
+    }
+
+    // Counted-as-zero and actually-empty are different claims, so the
+    // containers are re-read directly rather than through the sum.
+    assert!(map.is_empty() && set.is_empty() && list.is_empty() && dense.is_empty());
+    assert_eq!(
+        *slot, None,
+        "an Option cache must clear to None, not to Some"
+    );
+}
+
+/// `is_empty` is a default method over `len`, so a container reporting a
+/// non-zero count while holding nothing (or the reverse) makes the two
+/// disagree. They are asserted against each other at the boundary — zero
+/// entries and one entry — because that is where a `>` written for a `>=`
+/// separates them.
+#[test]
+fn test_is_empty_agrees_with_len_at_the_zero_and_one_boundary() {
+    let mut list: BlockScoped<Vec<u32>> = BlockScoped::default();
+
+    assert_eq!(ScopedCache::len(&list), 0);
+    assert!(list.is_empty(), "zero entries is empty");
+
+    list.push(1);
+    assert_eq!(ScopedCache::len(&list), 1);
+    assert!(!list.is_empty(), "one entry is not empty");
+
+    list.push(2);
+    assert_eq!(ScopedCache::len(&list), 2);
+    assert!(!list.is_empty());
+
+    ScopedCache::clear(&mut list);
+    assert_eq!(ScopedCache::len(&list), 0);
+    assert!(list.is_empty());
+}

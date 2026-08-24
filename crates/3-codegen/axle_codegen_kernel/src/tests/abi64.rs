@@ -278,3 +278,99 @@ fn test_abi64_out_of_domain_widths_are_shape_errors_in_both_directions() {
         );
     }
 }
+
+/// The integer width domain, swept across its whole boundary: the narrowest
+/// carrier (1), an odd width no type has (7), the byte, one below the slot
+/// (63) and the slot itself (64) must all round-trip; 65 and 127 — the
+/// widths *just* past the ceiling — must be refused.
+///
+/// The out-of-domain half is what the existing `bits: 128` case cannot
+/// establish: a bound written `bits > 127` or `bits >= 128` rejects 128 and
+/// accepts 65, and the accepted 65 would then be sign-extended into a
+/// **narrowing** the encoding calls a widening.
+#[test]
+fn test_abi64_integer_widths_round_trip_up_to_the_slot_and_are_refused_past_it() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+
+    for bits in [1u32, 7, 8, 63, 64] {
+        // The all-ones pattern of `bits` bits: the witness that separates a
+        // sign-extending widen from a zero-extending one at every width.
+        let raw = i64t.const_int(u64::MAX >> (64 - bits), false);
+        for encoding in [
+            Abi64Encoding::SignedInt { bits },
+            Abi64Encoding::UnsignedInt { bits },
+        ] {
+            let narrowed = fb
+                .narrow_from_abi64(raw, encoding, "n")
+                .unwrap_or_else(|e| panic!("{encoding:?} must narrow, got {e:?}"));
+            let widened = fb
+                .widen_to_abi64(narrowed, encoding, "w")
+                .unwrap_or_else(|e| panic!("{encoding:?} must widen, got {e:?}"));
+            let want = match encoding {
+                // Sign-extending an all-ones `bits`-wide value fills the slot.
+                Abi64Encoding::SignedInt { .. } => u64::MAX,
+                _ => u64::MAX >> (64 - bits),
+            };
+            assert_eq!(
+                widened.get_zero_extended_constant(),
+                Some(want),
+                "{encoding:?} must round-trip its own all-ones witness"
+            );
+        }
+    }
+
+    let value = i64t.const_zero().into();
+    let raw = i64t.const_zero();
+    for bits in [65u32, 127] {
+        for encoding in [
+            Abi64Encoding::SignedInt { bits },
+            Abi64Encoding::UnsignedInt { bits },
+        ] {
+            assert!(
+                matches!(
+                    fb.widen_to_abi64(value, encoding, "bad"),
+                    Err(IrError::Shape { .. })
+                ),
+                "{encoding:?} is past the slot's ceiling and must be refused on widen"
+            );
+            assert!(
+                matches!(
+                    fb.narrow_from_abi64(raw, encoding, "bad"),
+                    Err(IrError::Shape { .. })
+                ),
+                "{encoding:?} is past the slot's ceiling and must be refused on narrow"
+            );
+        }
+    }
+}
+
+/// `Boxed` transports an address, so its widen must refuse a non-pointer for
+/// the same reason `Pointer` does. The two share an arm, and a refactor that
+/// split them could leave `Boxed` unguarded — where the value silently
+/// becomes an address the consumer dereferences.
+#[test]
+fn test_abi64_boxed_widen_refuses_a_non_pointer_value() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let int = ctx.i64_type().const_int(1, false).into();
+    assert!(
+        matches!(
+            fb.widen_to_abi64(int, Abi64Encoding::Boxed, "bad"),
+            Err(IrError::Shape { .. })
+        ),
+        "a Boxed encoding transports a box address, not an integer"
+    );
+    let float = ctx.f64_type().const_float(1.0).into();
+    assert!(
+        matches!(
+            fb.widen_to_abi64(float, Abi64Encoding::Boxed, "bad"),
+            Err(IrError::Shape { .. })
+        ),
+        "a Boxed encoding transports a box address, not a float"
+    );
+}
