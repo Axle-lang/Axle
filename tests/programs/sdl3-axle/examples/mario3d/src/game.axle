@@ -4,17 +4,7 @@
 // and the side-scrolling camera. Coins and enemies are kept in raw
 // parallel buffers; everything is pixel-space.
 
-use sdl::allocBytes;
-use sdl::getF64;
-use sdl::setF64;
-use sdl::readU8;
-use sdl::SC_A;
-use sdl::SC_D;
-use sdl::SC_W;
-use sdl::SC_LEFT;
-use sdl::SC_RIGHT;
-use sdl::SC_UP;
-use sdl::SC_SPACE;
+use sdl3::{Events, Scancode};
 use level::Level;
 use player::Player;
 use config::screenW;
@@ -56,16 +46,16 @@ class World {
     goalW      : f64;
     goalH      : f64;
 
-    cx     : i64;
-    cy     : i64;
+    cx     : f64[];
+    cy     : f64[];
     cAlive : i32[];
     nCoins : i32;
 
-    eX       : i64;
-    eY       : i64;
-    eDir     : i64;
-    eMinX    : i64;
-    eMaxX    : i64;
+    eX       : f64[];
+    eY       : f64[];
+    eDir     : f64[];
+    eMinX    : f64[];
+    eMaxX    : f64[];
     eAlive   : i32[];
     nEnemies : i32;
 
@@ -79,16 +69,16 @@ class World {
         self.jumpBuffer = 0;
         self.coyote = 0;
 
-        self.cx = allocBytes((maxCoins as i64) * 8);
-        self.cy = allocBytes((maxCoins as i64) * 8);
+        self.cx = malloc<f64>(maxCoins);
+        self.cy = malloc<f64>(maxCoins);
         self.cAlive = malloc<i32>(maxCoins);
         self.nCoins = 0;
 
-        self.eX = allocBytes((maxEnemies as i64) * 8);
-        self.eY = allocBytes((maxEnemies as i64) * 8);
-        self.eDir = allocBytes((maxEnemies as i64) * 8);
-        self.eMinX = allocBytes((maxEnemies as i64) * 8);
-        self.eMaxX = allocBytes((maxEnemies as i64) * 8);
+        self.eX = malloc<f64>(maxEnemies);
+        self.eY = malloc<f64>(maxEnemies);
+        self.eDir = malloc<f64>(maxEnemies);
+        self.eMinX = malloc<f64>(maxEnemies);
+        self.eMaxX = malloc<f64>(maxEnemies);
         self.eAlive = malloc<i32>(maxEnemies);
         self.nEnemies = 0;
 
@@ -132,8 +122,8 @@ class World {
     /** Add a live coin at world position `(px, py)`. */
     fn addCoin(mut self, px : f64, py : f64) : void {
         let i : i32 = self.nCoins;
-        setF64(self.cx, i, px);
-        setF64(self.cy, i, py);
+        self.cx[i] = px;
+        self.cy[i] = py;
         self.cAlive[i] = 1;
         self.nCoins = i + 1;
     }
@@ -141,32 +131,29 @@ class World {
     /** Add a goomba at `px` patrolling between `lo` and `hi`. */
     fn addEnemy(mut self, px : f64, groundTop : f64, lo : f64, hi : f64) : void {
         let i : i32 = self.nEnemies;
-        setF64(self.eX, i, px);
-        setF64(self.eY, i, groundTop - enemyH);
-        setF64(self.eDir, i, 1.0);
-        setF64(self.eMinX, i, lo);
-        setF64(self.eMaxX, i, hi);
+        self.eX[i] = px;
+        self.eY[i] = groundTop - enemyH;
+        self.eDir[i] = 1.0;
+        self.eMinX[i] = lo;
+        self.eMaxX[i] = hi;
         self.eAlive[i] = 1;
         self.nEnemies = i + 1;
     }
 
     // ── Update ──────────────────────────────────────────────────
-    fn update(mut self, kb : i64) : void {
+    fn update(mut self, events : Events) : void {
         if (self.state != GameState::Playing) { return; }
 
         let dir : f64 = 0.0;
-        if (self.keyDown(kb, SC_D) || self.keyDown(kb, SC_RIGHT)) {
+        if (events.isKeyDown(Scancode::D) || events.isKeyDown(Scancode::Right)) {
             dir = 1.0;
         }
-        if (self.keyDown(kb, SC_A) || self.keyDown(kb, SC_LEFT)) {
+        if (events.isKeyDown(Scancode::A) || events.isKeyDown(Scancode::Left)) {
             dir = dir - 1.0;
         }
         self.player.accelerate(dir);
 
-        let jumpHeld : bool = self.keyDown(
-            kb,
-            SC_SPACE
-        ) || self.keyDown(kb, SC_W) || self.keyDown(kb, SC_UP);
+        let jumpHeld : bool = events.isKeyDown(Scancode::Space) || events.isKeyDown(Scancode::W) || events.isKeyDown(Scancode::Up);
         if (jumpHeld) {
             self.jumpBuffer = jumpBufferFrames;
         }
@@ -206,25 +193,21 @@ class World {
     }
 
     /** Whether scancode `sc` is currently held in keyboard state `kb`. */
-    fn keyDown(self, kb : i64, sc : i32) : bool {
-        return readU8(kb, sc as i64) != 0;
-    }
-
     /** Advance each live enemy along its patrol, reversing at the bounds. */
-    fn updateEnemies(self) : void {
+    fn updateEnemies(mut self) : void {
         let i : i32 = 0;
         while (i < self.nEnemies) {
             if (self.eAlive[i] == 1) {
-                let x : f64 = getF64(self.eX, i) + getF64(self.eDir, i) * enemySpeed;
-                if (x > getF64(self.eMaxX, i)) {
-                    x = getF64(self.eMaxX, i);
-                    setF64(self.eDir, i, -1.0);
+                let x : f64 = self.eX[i] + self.eDir[i] * enemySpeed;
+                if (x > self.eMaxX[i]) {
+                    x = self.eMaxX[i];
+                    self.eDir[i] = -1.0;
                 }
-                if (x < getF64(self.eMinX, i)) {
-                    x = getF64(self.eMinX, i);
-                    setF64(self.eDir, i, 1.0);
+                if (x < self.eMinX[i]) {
+                    x = self.eMinX[i];
+                    self.eDir[i] = 1.0;
                 }
-                setF64(self.eX, i, x);
+                self.eX[i] = x;
             }
             i = i + 1;
         }
@@ -235,8 +218,8 @@ class World {
         let i : i32 = 0;
         while (i < self.nEnemies) {
             if (self.eAlive[i] == 1) {
-                let ex : f64 = getF64(self.eX, i);
-                let ey : f64 = getF64(self.eY, i);
+                let ex : f64 = self.eX[i];
+                let ey : f64 = self.eY[i];
                 if (self.player.overlapsRect(ex, ey, enemyW, enemyH)) {
                     let feet : f64 = self.player.y + playerH;
                     if (self.player.vy > 0.0 && feet < ey + enemyH * 0.6) {
@@ -258,8 +241,8 @@ class World {
         while (i < self.nCoins) {
             if (self.cAlive[i] == 1) {
                 if (self.player.overlapsRect(
-                    getF64(self.cx, i),
-                    getF64(self.cy, i),
+                    self.cx[i],
+                    self.cy[i],
                     coinSize,
                     coinSize
                 )) {

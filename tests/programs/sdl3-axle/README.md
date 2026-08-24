@@ -3,8 +3,9 @@
 A window, an event queue, a clock, 3D maths and a complete software 3D
 renderer — written in Axle, calling nothing but Win32. **Not a binding.**
 There is no `SDL2.dll` to copy, no vcpkg, no `[link] libs = ["SDL2"]`.
-The other programs in `tests/programs/` drive SDL2 written in C; this one
-replaces it.
+Nothing under `tests/programs/` drives SDL any more: this replaced it, and
+the two programs that used to bind SDL2 through raw FFI now sit in
+`examples/` beside the rest.
 
 The scope is what a 3D game needs, which is roughly what SDL3 covers
 minus audio and gamepads: initialisation, a window, input, timing,
@@ -149,8 +150,18 @@ src/
   render/   device (trait)  color  vertex  mesh  texture  camera
             soft/{target, present, raster, shade, device_soft}
   io/       file  bmp
-examples/   hello_window  spinning_cube
+examples/   hello_window  spinning_cube  donut3d  mario3d  math_check  proc_check
 ```
+
+**The examples come in two kinds, and the split is the point.**
+`spinning_cube` drives the 3D pipeline — camera, meshes, textures, lights,
+the rasteriser. `donut3d` and `mario3d` drive none of it: both own their
+renderer and take `SoftDevice::pixels()`, an `i32[]`, filling the window's
+framebuffer themselves. A program that already has a renderer should not have
+to adopt one to get a window, so the library stays a framebuffer underneath
+and says so by shipping two programs that use it that way. `hello_window` is
+the smallest thing that opens and closes cleanly; `math_check` and
+`proc_check` assert rather than draw, so they can run with no display.
 
 **Objects vs values.** What has identity and a lifetime is a class:
 `Sdl`, `Window`, `Events`, `Clock`, `SoftDevice`, `Mesh`, `Texture`,
