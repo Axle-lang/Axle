@@ -181,6 +181,107 @@ En attendant, `EscapePromote` et `CtorInline` restent `Lower` avec ce raisonneme
 compilés et exécutés aux deux niveaux. Reclasser sans scinder rougit ce test dans
 les deux sens : treize samples si le chemin tas fuit, onze s'il double-free.
 
+### 0.0.5. `free(obj.champ)` hors de `drop()` libère deux fois 🔴
+
+```axle
+class Box { data : i64[]; }
+fn main() : i32 {
+    let bx = new Box();
+    bx.data = malloc<i64>(4);
+    free(bx.data);     // EXIT=127, de -O0 à -O3
+    return 0;
+}
+```
+
+`free_stmt` (`hir_passes/drop_insertion/handle_stmt.rs`) épluche sa cible avec
+`peel_to_local`, qui rend `None` pour un accès de champ : le `Free` est émis tel
+quel, et `ExplicitFreeCollector` — qui n'accepte qu'un `Local` nu — ne désamorce
+donc pas la destruction synthétisée de `Box`. L'IR porte deux
+`__axle_runtime_huge_free` sur la même base.
+
+Trois graphies partagent la panne, et une seule est sûre : `free(bx.data)`
+depuis l'extérieur et `fn release(self) { free(self.data); }` libèrent deux
+fois ; `drop() { free(self.data); }` est correctement supprimé. C'est
+l'orthographe, pas la propriété, qui décide — exactement le mode de dérive que
+la doctrine nomme (« dérive un fait de la propriété, jamais de la graphie »).
+
+**Antérieur au retypage de `malloc<T>(n)`** : vérifié `EXIT=127` au commit de
+base pour `i64` comme pour `i8`. Le passage au type tableau n'a pas créé la
+panne, il l'a généralisée — la forme `i8`-only était la seule à passer avant.
+
+Deux issues cohérentes : faire éplucher à `free_stmt` une lvalue de champ et
+désenregistrer la destruction synthétisée de ce champ, ou rejeter le `free` avec
+un diagnostic qui nomme `drop()`. La seconde est symétrique de E0514 (libérer ce
+qu'on ne possède pas) et se garde de la même façon.
+
+---
+
+### 0.0.6. Un `use` non enraciné en `std` n'est vérifié par personne 🟠
+
+E0756 ne teste que les chemins dont la racine est `std`
+(`preregister_ids.rs::stdlib_path_holds`). Tout le reste traverse sema sans un
+mot et casse au build sur une erreur interne :
+
+```
+$ axle check t.axle          # use totally::bogus::notAThing;
+✓ Check successful
+$ axle build t.axle
+error[CODEGEN]: Unsupported feature: call target not yet implemented: Discriminant(7)
+```
+
+Même chose pour un `use crate::utils::helper;` mal orthographié — et
+`use crate::…` est la graphie ordinaire dans `tests/programs/` et dans la doc
+publique des projets. Le commentaire de `stdlib_path_holds` affirme qu'« un
+module local est vérifié par le résolveur de projet » : rien ne le fait. Tant que
+ce n'est pas vrai, cette phrase doit disparaître — une justification qui nomme un
+mécanisme inexistant est pire que pas de justification.
+
+---
+
+### 0.0.7. `resolve_import` calcule le bon module et le jette 🟠
+
+`std/io` déclare `trait InputStream`, `std/net` déclare `class InputStream`.
+`use std::io::InputStream;` franchit E0756 — le symbole existe bien sous le
+chemin écrit — puis `register_import_binding` lie **celui de `net`**, parce que
+la liaison est indexée sur le seul nom de la feuille. Le programme échoue plus
+loin sur `[E0006] Wrong number of arguments`, en désignant une ligne correcte.
+
+Le chemin est désormais validé et reste jeté avant de pouvoir sélectionner.
+Correctif : passer le `Some(module_path)` de `resolve_import` à
+`register_import_binding` et indexer la liaison sur `(module, nom)`. Précédent
+pour la version courte : `enum_module_count` rejette déjà cette ambiguïté pour
+les enums.
+
+---
+
+### 0.0.8. Un builtin de prélude nu masque une fonction utilisateur du même nom 🟠
+
+```axle
+fn println(x : i32) { print("USER:"); print(x); print("
+"); }
+fn main() : i32 { println(7); return 0; }   // affiche `7` — le corps utilisateur est mort
+```
+
+`resolve_callable` (`hir_builder/ctx/callable.rs`) interroge
+`bare_callable_builtin` **avant** `lookup_function`. Les méthodes de classe, les
+locales et les `use` du même nom ne sont pas touchés : seul le cas de la
+fonction de haut niveau capture. Deux issues : ordonner `lookup_function`
+d'abord, ou rejeter la déclaration en collision avec un diagnostic. Le silence
+est la seule option à écarter.
+
+---
+
+### 0.0.9. Un builtin `void` se lie à une locale typée 🟠
+
+`let n : i32 = println("x");` construit — `n` reçoit le placeholder unit — et
+`let s : string = println();` s'échappe en erreur interne de codegen
+(`axle_printf_s already declared as "i32 (ptr, i8)"`). Deux défauts empilés :
+sema accepte `Unit → string`, et la panne qui remonte est interne. Correctif :
+typer `HirType::Unit` un appel de builtin à `ret: None`, et laisser
+l'assignabilité le rejeter avec le message qui existe déjà.
+
+---
+
 ### 0.0. Kernel L0 / `hir_shared` — résidus ouverts
 
 Ce qui survit de la refonte « mécanique générique en couche L0 » :

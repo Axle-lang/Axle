@@ -43,6 +43,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0.2` | `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes | [`bugs.md`](bugs.md) |
 | `§0.0.3` | Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile | [`bugs.md`](bugs.md) |
 | `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
+| `§0.0.5` | `free(obj.champ)` hors de `drop()` libère deux fois | [`bugs.md`](bugs.md) |
+| `§0.0.6` | Un `use` non enraciné en `std` n'est vérifié par personne | [`bugs.md`](bugs.md) |
+| `§0.0.7` | `resolve_import` calcule le bon module et le jette | [`bugs.md`](bugs.md) |
+| `§0.0.8` | Un builtin de prélude nu masque une fonction utilisateur | [`bugs.md`](bugs.md) |
+| `§0.0.9` | Un builtin `void` se lie à une locale typée | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
