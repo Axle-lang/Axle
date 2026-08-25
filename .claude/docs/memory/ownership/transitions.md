@@ -82,6 +82,14 @@ There is **no** restore-increment on the contended branch: `try_unwrap` consumes
 
 **Alias safety**: storing a `HeapOwned` object into a field (`outer.inner = new Inner()`) is sound because the escape pass force-marks the object as frame-escaping (`is_heap_owned_object` → `mark_frame`), converting it to a real heap alloc. The source local is moved out and excluded from drop-insertion (`moved_out` skip), so exactly one `free` fires through the container's dtor.
 
+**Constructor arguments.** `new Class(args)` is a callee like any other: a value parameter the constructor parks in a field outlives the call, and from then on the object's teardown releases it. `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` for every allocation node (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`) and moves the source local out, so the scope-exit release does not race the teardown. All four tiers answer alike, because the question is what the constructor does with the argument, not where the object it builds happens to live.
+
+A strong-refcounted argument is **co-owned rather than moved**: the field store raises a `RefcountInc` and the source keeps its own scope-exit dec, balanced against the teardown's — the same exclusion the `EnumCtor` payload makes.
+
+The reading matters only for a constructor that is *not* spliced into its caller. `ctor_inline` splices a constructor that is a straight line of `self.field = rhs`, one per field, and nothing else; it then turns the field store into an ordinary `Assign` to a `Field` lvalue — a shape the move collector already recognises. A constructor carrying any other statement — an `if`, a loop — fails that clause, so a real allocation node survives with its arguments, and that is the shape the constructor reading answers about (`tests/samples/compile_pass/memory/array_argument_parked_in_a_constructor_field.axle`).
+
+That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::collectors`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
+
 ## See also
 
 - [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 detail

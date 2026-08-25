@@ -56,6 +56,25 @@ The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
 Deallocator mismatches (freeing mmap with `libc::free`) are impossible by construction. The huge tier only triggers on constant counts, so `byte_size` is always a compile-time constant.
 
+### The mismatch in the other direction — `is_mmap_block`
+
+The size the caller hands back is not evidence of which allocator served the
+request. A huge *size* reaches `__axle_runtime_huge_free` holding a libc pointer
+in two ordinary situations: a dynamic-count `T[]`, whose tier no stamp could
+carry, is released at whatever total its header records; and an `mmap` that
+failed under memory pressure fell back to `libc::malloc` inside the alloc path
+itself. `munmap`ping such a block hands the kernel a length it never mapped.
+
+So the release side reads the **pointer**, not the size. `is_mmap_block(addr,
+size)` (`axle_runtime::mem::memory`) is the single discriminator: a block is a
+mapping only when its size clears `HUGE_PAGE_MIN_BYTES` *and* its base is
+`HUGE_PAGE_MIN_BYTES`-aligned. Only `mmap_aligned` produces such a base — every
+libc pointer sits past the allocator's chunk header, a few bytes off a page
+boundary. Which way it errs: requiring both terms means the surviving mistake
+would be `libc::free`ing an `mmap` base found under the threshold, and the alloc
+path takes the `mmap` branch only at or above that same threshold, so no such
+block exists.
+
 ## ABI symbols
 
 | Symbol | Runtime impl | `axle_common::abi::symbol` const |

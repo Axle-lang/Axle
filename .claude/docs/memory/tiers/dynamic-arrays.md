@@ -5,9 +5,12 @@ buffer of `count` `T` slots. It is the building block under every
 pure-Axle collection (SwissTable `HashMap`, `ArrayList`, …) — fully
 manual, fully predictable, no auto-promotion.
 
-The liberation path is `libc::free(arr)`. For POD element types that
-is the whole cleanup; for `Shared<U>` or destructor-bearing element
-types a per-element walk runs first (see §"Element cleanup walk"). Which shape
+The liberation path is `__axle_runtime_huge_free(base, n)` on the byte size
+recomputed from the buffer's own `[capacity|length]` header — the tier of a
+`T[]` slot is known only at runtime, and that entry point `munmap`s a huge
+buffer and `libc::free`s a small one (see §"Element cleanup walk" below, and [`heap.md`](heap.md) §"Free path"). For POD
+element types that is the whole cleanup; for `Shared<U>` or destructor-bearing
+element types a per-element walk runs first (see §"Element cleanup walk"). Which shape
 each element gets is classified once by `drop_insertion`'s
 `Walker::classify_array_element`; the refcount slot path is codegen's
 `alloc::refcount::emit_dec_is_last`.
