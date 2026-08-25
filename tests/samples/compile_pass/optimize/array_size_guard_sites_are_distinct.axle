@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// One module, two byte-size computations of the same formula, in two
+// different functions — so the question "is the checked pair emitted?" can
+// only be answered by naming the function that emitted it.
+//
+// `Bag`'s constructor allocates `malloc<i64>(n)` from a count nothing bounds
+// (it comes off a native string primitive, which is refused as a return
+// summary by construction), so `CountBound::Unproven` keeps
+// `@llvm.umul.with.overflow.i64` and its trap. `Bag`'s synthesised destructor
+// releases the same buffer by reading the capacity back out of the
+// `[capacity|length]` header and recomputing `capacity * 8 + 16` for
+// `__axle_runtime_huge_free` — and that recomputation is `HeaderRoundTrip`, a
+// total a completed allocation already proved fits, so it emits a bare
+// `mul`/`add`.
+//
+// Counting checked multiplies across the module cannot tell those apart: the
+// count matches whether the guard sits at the allocation or at the teardown,
+// and a regression that moved it would keep the tally. The IR guard beside
+// this sample splits the module at its `define` boundaries and asks which
+// function each instruction sits in.
+//
+// `"@".byteAt(0)` is 64, so the buffer is 65 slots; the sample runs and exits
+// 0 either way. The signal is in the IR.
+
+class Bag {
+    buf : i64[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i64>(n);
+    }
+}
+
+fn main() : i32 {
+    let n : i64 = "@".byteAt(0);
+    let b : Bag = new Bag(n + 1);
+    b.buf[0] = 10;
+    b.buf[1] = 20;
+    if (b.buf[0] + b.buf[1] != 30) { return 1; }
+    return 0;
+}

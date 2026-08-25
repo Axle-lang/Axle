@@ -10,8 +10,9 @@
 
 use crate::parallel::{parallel_map, worker_count};
 use crate::support::{
-    collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code, live_log,
-    normalize_exit_code, outcome_matches_expected, outcome_summary, workspace_root,
+    collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code,
+    expected_stderr, live_log, normalize_exit_code, outcome_matches_expected, outcome_summary,
+    workspace_root,
 };
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
 use std::fs;
@@ -23,6 +24,8 @@ struct ExitTarget {
     source: String,
     source_path: String,
     expected: i32,
+    /// Substring stderr must carry, when the sample names one.
+    expected_stderr: Option<String>,
 }
 
 /// Per-sample run watchdog ceiling. A deadlocking spawn/await/
@@ -58,6 +61,17 @@ enum ExitOutcome {
 /// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
 /// watchdog, and classify the result. Pure per-sample work — safe to
 /// call from any worker thread.
+/// Does stderr carry what the sample said it would?
+///
+/// A sample that names no text asserts nothing here — most do not need to.
+/// The ones that do are those whose exit code is shared with another guard.
+fn stderr_matches(t: &ExitTarget, stderr: &[u8]) -> bool {
+    match &t.expected_stderr {
+        None => true,
+        Some(want) => String::from_utf8_lossy(stderr).contains(want.as_str()),
+    }
+}
+
 fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     use std::process::{Command, Stdio};
 
@@ -107,7 +121,7 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
 
     if timed_out {
         ExitOutcome::Timeout { compile_ms, run_ms }
-    } else if actual == Some(t.expected) {
+    } else if actual == Some(t.expected) && stderr_matches(t, &stderr) {
         ExitOutcome::Pass { compile_ms, run_ms }
     } else {
         ExitOutcome::WrongExit {
@@ -137,6 +151,7 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
             targets.push(ExitTarget {
                 name: relative.to_string_lossy().to_string(),
                 source_path: path.to_string_lossy().to_string(),
+                expected_stderr: expected_stderr(&source),
                 source,
                 expected,
             });

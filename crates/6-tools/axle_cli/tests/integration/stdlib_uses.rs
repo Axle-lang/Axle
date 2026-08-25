@@ -172,7 +172,7 @@ kind = \"lib\"
 name = \"facade\"
 kind = \"lib\"
 
-         [dependencies]
+[dependencies]
 corex = { path = \"../corex\" }
 ",
     )
@@ -193,7 +193,7 @@ corex = { path = \"../corex\" }
 name = \"app\"
 
 [dependencies]
-         facade = { path = \"../facade\" }
+facade = { path = \"../facade\" }
 corex = { path = \"../corex\" }
 ",
     )

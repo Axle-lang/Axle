@@ -12,6 +12,10 @@
 // such a fold to ride. This sample is what says the three still separate the
 // five cases: NaN, ±infinity, an ordinary value, and zero.
 //
+// The fold only happens under `@fast`, so the sample calls the predicates
+// from such a function too — without that half, this sample passes whether or
+// not the predicates read the encoding, and certifies a fix it never exercised.
+//
 // exit codes name the predicate and the value that disagreed.
 use std::numeric::math;
 
@@ -36,8 +40,28 @@ fn main() : i32 {
     if (ninf.isFinite())   { return 11; }
     if (nan.isFinite())    { return 12; }
 
-    // The class façades answer identically — they delegate to these.
-    if (nan.isNaN() != nan.isNaN())        { return 13; }
-    if (inf.isFinite() != inf.isFinite())   { return 14; }
+    // And the same three answers from inside a `@fast` function, which is
+    // the half that would go undetected. Calling them from an ordinary
+    // function proves nothing about the fold: `nnan` / `ninf` are function
+    // attributes, so an arithmetic predicate keeps working everywhere except
+    // exactly here.
+    if (classify_under_fast(nan, inf, ninf) != 0) { return 13; }
+    return 0;
+}
+
+/// The predicates under relaxed floating-point.
+///
+/// `@fast` tells LLVM that no NaN and no infinity occur, which is the licence
+/// that folds `x != x` and `(x - x) != 0.0` to `false`. A predicate written on
+/// the encoding carries no float instruction for those flags to ride, so it
+/// keeps answering; one written on arithmetic answers "no" for every input,
+/// silently, and only here.
+@fast
+fn classify_under_fast(nan : f64, inf : f64, ninf : f64) : i32 {
+    if (!nan.isNaN())      { return 1; }
+    if (!inf.isInfinite()) { return 2; }
+    if (!ninf.isInfinite()) { return 3; }
+    if (nan.isFinite())    { return 4; }
+    if (inf.isFinite())    { return 5; }
     return 0;
 }

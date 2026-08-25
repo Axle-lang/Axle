@@ -121,6 +121,9 @@ mod relational_growfactor_ir;
 #[path = "integration/malloc_count_guard_ir.rs"]
 mod malloc_count_guard_ir;
 
+#[path = "integration/array_size_guard_site_ir.rs"]
+mod array_size_guard_site_ir;
+
 #[path = "integration/return_summary_tail_ir.rs"]
 mod return_summary_tail_ir;
 
