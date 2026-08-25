@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | `grow_fixpoint` | forward | bounded working set | membership predicate | `HashSet<u32>` (all members) |
 | `propagate` | backward | sparse traversal | successor relation | reachability set |
-| `worklist` | forward | iteration cap | transfer + lattice | state + convergence flag |
+| `solve_forward` (`worklist`) | forward | proved budget `nodes·(h+1)+1` | `BuiltCfg` + `ForwardPlan` | `Solved` — fixpoint / truncated / non-monotone |
 | `iterate_to_fixpoint` | forward | iteration cap or fixpoint | step function | (state, round count, converged?) |
 | `forward_dataflow` | forward | height + 1 rounds | CFG (built via `graph::build`, edges added by `add_edge`) + meet + transfer | final state |
 | `forward_dataflow_converged` | forward | height + 1 rounds | CFG + meet + transfer | (state, converged?) |
@@ -61,6 +61,34 @@ The outcome is load-bearing — the solver carries a proved iteration bound, and
 run that hits the cap returns "not converged" instead of a partial answer that
 reads like a converged one. A consumer that treats an unconverged lattice as a
 proof is exactly how an elision gets emitted on a fact nothing established.
+`Solved::trusted` hands the state back for `Converged` and for nothing else, so
+the unsafe reading is not expressible rather than merely discouraged.
+
+### `arriving_at` — the in-state, asked through the solve's own merge
+
+A forward solve returns out-states; most must-analyses read the state *entering*
+a node ("was this slot uniquely owned when control reached the store"). That
+merge is `arriving_at(cfg, plan, out, node)`, not a recomputation at the call
+site, because the two drift on a case that is not exotic: a body whose first
+construct is a loop puts the header at the entry, and the latch then gives that
+header a predecessor. A caller reading "no predecessors" as "this is the entry"
+drops the entry facts exactly there. `BuiltCfg::seeds` is the graph's own answer
+to which nodes control enters at, and `arriving_at` is where it is applied.
+
+### The bottom of a domain is a decision, not a name
+
+`ForwardPlan::init` seeds every node and MUST be the lattice ⊥, because the
+ascent check (`prev ⊑ next`, run in every build profile) is what turns the
+budget into a bound. Seeding above ⊥ makes the first transfer *descend*, and the
+solver reports `NonMonotone` — correctly, and about the seed rather than about
+the domain.
+
+`drop_insertion::local_flow` is the worked example. Its three slot states order
+as `Unique ⊑ Bottom ⊑ Aliased` — by **how much each forbids**, not by their
+names — so ⊥ is `Unique`, the only state that admits a reclaim, and climbing
+means losing the right to reclaim. Its merge is the `max` of that order, and its
+transfer sets each touched slot to a constant, so both are monotone and the
+solve converges within `nodes · (2·slots + 1) + 1` re-evaluations.
 
 ## `nodes_on_cycle` — recursion detector
 
@@ -121,7 +149,10 @@ the solve. A monotone lattice of height `h` converges within `h + 1` rounds.
 
 The same solve with convergence flag surfaced, and the variant that applies a
 caller-supplied widening at loop headers so a lattice of unbounded height still
-terminates.
+terminates. A **new** consumer should reach for `solve_forward` instead: it
+re-evaluates only what a change reached, its budget is a proved bound rather
+than a caller-chosen round count, and its outcome type refuses a truncated
+ascent instead of returning it behind a flag.
 
 ## `refine_greatest_fixpoint` — candidate refinement
 

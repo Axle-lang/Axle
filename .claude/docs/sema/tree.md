@@ -19,7 +19,7 @@ any single file:
 
 ## Volumetrics
 
-568 `.rs` files, 171 292 lines, of which ~40 % sit in inline `#[cfg(test)]`
+568 `.rs` files, 171 353 lines, of which ~40 % sit in inline `#[cfg(test)]`
 modules and dedicated test files — measured with the watchdogs' own
 `test_region_lines`, so the reading matches what `check_file_lengths.sh`
 counts as production.
@@ -28,7 +28,7 @@ counts as production.
 |---|---:|---:|---|
 | `hir_analyses/` | 50 266 | 162 | Derive-and-stamp passes. Supplies the 53-row analyses table. |
 | `hir_builder/` | 46 573 | 184 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_passes/` | 45 813 | 106 | HIR-rewriting passes. Supplies the two transform tables, five rows of the check table, one row of the analyses table, and four hand-placed steps. |
+| `hir_passes/` | 45 874 | 106 | HIR-rewriting passes. Supplies the two transform tables, five rows of the check table, one row of the analyses table, and four hand-placed steps. |
 | `hir_checks/` | 11 550 | 41 | Diagnostic-only walkers. Supplies 14 rows of the check table and 2 post-analyses steps. |
 | `tests/` (in `src/`) | 5 837 | 24 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `hir_shared/` | 4 828 | 18 | Facts several phases read (the call graph, ownership, reclaim, string, unwind sites, the one HIR→CFG descent). |
@@ -770,7 +770,7 @@ src/
           expr.rs                            421
           mod.rs                              94
           stmt.rs                            223
-  hir_passes/                              45813  (106 fichiers)
+  hir_passes/                              45874  (106 fichiers)
     abs_idiom.rs                             330
     addr_taken.rs                            125
     const_fold.rs                            755
@@ -817,14 +817,14 @@ src/
     ctor_inline/                             786  (2 fichiers)
       mod.rs                                 710
       substitute.rs                           76
-    drop_insertion/                         6705  (12 fichiers)
+    drop_insertion/                         6766  (12 fichiers)
       classify.rs                             68
       collectors.rs                          887
       emit_dec.rs                            476
       handle_decl.rs                         381
       handle_stmt.rs                         572
       local_cfg.rs                           348
-      local_flow.rs                          369
+      local_flow.rs                          430
       local_reclaim.rs                       587
       mod.rs                                1997
       returns_fresh.rs                       281
