@@ -15,10 +15,18 @@ function. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
 mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
 
+Which body a call site enters is not resolved here. It comes from
+`hir_shared::call_graph` — the one resolution six passes read — which
+classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
+of judging one. This pass then applies its own policy to that classification,
+and the policy is stated at the arm rather than implied by the resolution: an
+unknown callee taints, because the taint only ever adds a poll while assuming
+non-throwing drops one and lets an exception cross the call unhandled.
+
 A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
 `StackAlloc` / `SharedAlloc` / `ArenaAlloc`), never a
-`HirCallTarget::Constructor`, so the body scanner treats the allocation
-as a call edge to `Foo`'s constructor (resolved through `ctor_of`).
+`HirCallTarget::Constructor`, so the shared resolution recovers a call edge to
+`Foo`'s constructor from the allocation node (by `ctor_of`).
 Without that edge a function whose only throwing site is a constructor
 invocation would stay out of the set, the caller would skip its
 post-call poll, and the constructor's exception would be swallowed. A
@@ -43,6 +51,19 @@ function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
 own copy from the same pure `trait_dispatch_rows::build_table` — one copy of
 the resolution, so the two cannot disagree about which bodies are reachable.
+
+The sharpest illustration of why the classification reports rather than
+decides is the stdlib handle ctor. `HashMap` / `File` register their
+constructor as the synthesised FFI `_new()` under the mangled symbol, so the
+class misses the `ctor_of` index by construction and the edge comes back
+`CallEdge::UnresolvedCtor { stdlib_handle: true }`. `may_throw` trusts it —
+`_new` is synthesised `throws`-free, and tainting would force a dead exception
+poll on every `new HashMap()` caller. `hir_analyses/nofree.rs` distrusts the
+**same edge**: trusting a handle `_new` to be free-free would stamp its caller
+`nofree` on an unverified property of foreign code, and LLVM could then hoist a
+load across a free. One edge, two opposite answers, each named at its arm —
+which is exactly what a shared resolution that decided for both would have made
+impossible.
 
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
@@ -141,12 +162,37 @@ both of which the fixpoint closes:
   always-inliner then pulls `spin`'s loop into `a`, where the surviving
   `willreturn` deletes it and falls through to `unreachable`.
 
-A call whose target does not resolve to a **user** function is opaque — a
-native/FFI declaration, a trait-dispatched or indirect target, a builtin, or a
-`new Foo()` constructor edge — and denies both proofs. This mirrors the
-rule LLVM applies when inferring `willreturn` itself. Compiler-inserted
-destructor edges are not modelled, so an infinite loop in a `__dtor`
-would escape the gate.
+A target is classified by whether a **body** is reachable for it, not merely
+by whether it resolves. A user function is proven only when the fixpoint proves
+it. A body-less leaf — an `extern "C"` declaration, a `Builtin` /
+`VectorBuiltin` intrinsic — is assumed to return: both are leaves the compiler
+ships and controls, and denying them would forfeit `willreturn` on essentially
+every function in a real program while closing no reachable hazard. An unknown
+target — a vtable slot, a function pointer, a cross-module import, or a class
+with no registered constructor — could reach any body at all and denies both
+proofs.
+
+Two families of call edge are inserted by sema/codegen rather than written as a
+`Call` node, and both are gated:
+
+- a **constructor edge** — `new Foo()` lowers to an allocation expression and
+  `super(...)` to a statement, both running a real ctor body. The allocation's
+  `Foo::__ctor` and the base ctor are resolved through the shared
+  `hir_shared::call_graph` index and fed to the fixpoint like any callee, so a
+  program that only *allocates* keeps its proof instead of forfeiting it to a
+  phantom opaque edge;
+- a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
+  `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
+  field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.
+  They resolve against `termination/call_edges.rs`'s class → dtor index — this
+  pass' alone, since no other analysis gates on a dtor edge — and are fed to the
+  fixpoint the same way.
+
+The dtor router is **not** compiler-exhaustive, and says so at its own site: a
+new teardown `HirStmtKind` emitting a `__dtor` will not break the build and its
+edge would escape the gate. The dual guard is the conservative default
+everywhere else — an unresolved edge denies the proof — so the failure mode of
+a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
 Codegen attaches `willreturn` (from `will_return`) and `mustprogress`

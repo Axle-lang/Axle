@@ -29,17 +29,26 @@ to converge) simply keeps every trap.
 
 ### One reader, several sources — `nonneg_facts`
 
-Three analyses answer "is this value `>= 0`?", each in its own arithmetic:
+Four analyses answer "is this value `>= 0`?", each from a different premise:
 `index_signedness` from a literal seed no write disturbs, this pass from a
-converged interval, and `relational` from a difference fixpoint. They do not
-agree on the cases their arithmetics differ on, and a consumer that picks one
-gets a different answer from a consumer that picks another.
+converged interval, `relational` from a definition fixpoint over the shared
+operator table, and the bare **integer literal** several passes test at their
+call sites. Left to their own arithmetics they do not agree on the edges, and a
+consumer that picks one gets a different answer from a consumer that picks
+another.
 
 `hir_analyses::nonneg_facts` makes that structural: every source **deposits**
-what it proved, and every consumer asks `axle_sema_kernel::bounds` instead of
-re-deciding. The verdict becomes a lookup, so two sources cannot drift on the
-edges — and adding a fourth prover cannot change an existing consumer's answer
-by accident.
+what it proved under its own `SourceTag`, and every consumer asks
+`axle_sema_kernel::bounds` instead of re-deciding. The verdict becomes a lookup,
+so two sources cannot drift on the edges — and adding a fifth prover cannot
+change an existing consumer's answer by accident.
+
+The literal is deposited too, through `nonneg_facts::literal_proves_nonneg`,
+even though `n >= 0` looks like a question no one could get wrong. What differed
+between the three copies of it was not the comparison but its *surroundings*:
+one peeled a widening cast before asking and two did not. Routing the question
+to the reader leaves the peel where it belongs — a premise the caller owns and
+states — and leaves exactly one answer to the question itself.
 
 ### Second output: `nonneg_values` → `assume` + unsigned div/rem
 
@@ -105,14 +114,24 @@ literal, and indexes nothing. Neither recogniser sees it, so keying on
 either would delete a fact that demonstrably folds a guard. The criterion
 is the weaker one: the parameter appears in a comparison, an index, or a
 divisor position — directly, or forwarded to a call position that does
-(a fixpoint, because the property composes through a wrapper).
+(a fixpoint, because the property composes through a wrapper). The
+forwarding half runs as a least fixpoint over `(function, parameter)` nodes —
+`hir_shared::call_graph::ParamIndex`, the same flattening
+`param_store_away` addresses its interprocedural saturation by, driven by the
+kernel's `dataflow::propagate` — so each node settles once rather than the
+whole program being re-walked per round.
 
 **Which way conservative runs.** The stamp is a *negative* set, and that
 is deliberate. A withheld fact costs a real bounds elision and shows up as
 a slower binary, never as a failure — nothing downstream reports it. So an
 empty set reproduces the emit-everything behaviour exactly, and every
 unresolved callee keeps its `assume`: indirect, trait-dispatched, builtin,
-constructor, or native with no body to read.
+constructor, or native with no body to read. The **constructor** is the one
+the shared `hir_shared::call_graph` does resolve and this pass still declines:
+`directly_tested` indexes a ctor's parameters against its own body, while an
+allocation node's arguments are shifted by the implicit receiver, so reading a
+ctor row would compare argument `i` against parameter `i` and withhold a bound
+on the strength of a misaligned row.
 
 Measured over the 41 `tests/bench` programs: **97 → 67** `llvm.assume`
 calls in the raw module, with the `-O3` `axle_panic_oob` count unchanged

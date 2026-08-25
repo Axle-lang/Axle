@@ -9,7 +9,7 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 
 | Page | Covers |
 |---|---|
-| [`kernels/pass-scheduler.md`](kernels/pass-scheduler.md) | `Schedule` entry invariant, declared-order execution, `try_new` validation |
+| [`kernels/pass-scheduler.md`](kernels/pass-scheduler.md) | `Pipeline` entry invariant, declared-order execution, `try_new` validation |
 | [`kernels/dataflow.md`](kernels/dataflow.md) | The fixpoint engines: `grow_fixpoint`, `propagate`, `worklist`, `nodes_on_cycle`, `iterate_to_fixpoint`, `forward_dataflow` family, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, `Diamond` φ-join, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |

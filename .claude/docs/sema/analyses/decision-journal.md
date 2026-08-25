@@ -163,7 +163,7 @@ a debugging aid, which must never claim an effect that did not happen.
 
 ### A pass outside a schedule
 
-`Schedule::run_observed` reports the passes it drives. A transform the AST → HIR
+`Pipeline::run_observed` reports the passes it drives. A transform the AST → HIR
 orchestrator calls directly has no schedule around it, and reaches the journal
 as a timing row with no verdict — which `axle_trace` prints as *not observed*,
 the reading reserved for a lowering phase. Those leaves (`synth-destructors`,
