@@ -54,6 +54,7 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
 /// `axle_hir` so `assignability` and `HirProgram` share one
 /// implementation (and one depth cap) instead of two drifting copies.
 pub use axle_hir::program::class_implements;
+use axle_hir::program::{base_chain_of, trait_chain_reaches};
 
 /// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
 /// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
@@ -98,34 +99,16 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
             types.get(sub.0 as usize).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
         ) {
-            return axle_hir::program::trait_chain_reaches(types, sub, sup);
+            return trait_chain_reaches(types, sub, sup);
         }
         return class_implements(types, sub, sup);
     }
-    let mut cur = sub;
-    for _ in 0..MAX_INHERITANCE_DEPTH {
-        // TypeId is the index into `types`, so a direct `[i].1` is
-        // O(1) — no need for the linear `find` that would cost
-        // O(N × D) on a chain of depth D.
-        let Some(def) = types.get(cur.0 as usize).map(|(_, d)| d) else {
-            return false;
-        };
-        match def {
-            HirTypeDef::Class {
-                base: Some(base), ..
-            }
-            | HirTypeDef::Exception {
-                base: Some(base), ..
-            } => {
-                if *base == sup {
-                    return true;
-                }
-                cur = *base;
-            }
-            _ => return false,
-        }
-    }
-    false
+    // `skip(1)` because the chain starts at `sub`, and `sub == sup` was
+    // answered above: what remains is whether an *ancestor* is `sup`.
+    base_chain_of(types, sub)
+        .into_iter()
+        .skip(1)
+        .any(|ancestor| ancestor == sup)
 }
 
 /// The language-level situation in which two types must line up.

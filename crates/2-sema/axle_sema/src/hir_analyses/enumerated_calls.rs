@@ -166,7 +166,14 @@ fn overridden_methods(program: &HirProgram) -> HashSet<FunctionId> {
         let HirTypeDef::Class { base: Some(_), .. } = def else {
             continue;
         };
-        for anc in ancestors(program, *id) {
+        // A chain the walk could not finish proves nothing about the levels it
+        // never reached, and this set is read as "these are overridden" — an
+        // absence licenses treating a method as completely enumerated, which
+        // seeds a bound. Skip the class rather than answer from a prefix.
+        let Some(chain) = ancestors(program, *id) else {
+            continue;
+        };
+        for anc in chain {
             for (name, fid) in class_methods(program, *id) {
                 for (anc_name, anc_fid) in class_methods(program, anc) {
                     if name == anc_name {
@@ -180,19 +187,14 @@ fn overridden_methods(program: &HirProgram) -> HashSet<FunctionId> {
     out
 }
 
-/// The chain of base classes above `class`, nearest first. Bounded by the
-/// inheritance-depth limit, so a cycle in a malformed table cannot spin.
-fn ancestors(program: &HirProgram, class: TypeId) -> Vec<TypeId> {
-    let mut out = Vec::new();
-    let mut cur = class;
-    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-        let HirTypeDef::Class { base: Some(b), .. } = program.type_def(cur) else {
-            break;
-        };
-        out.push(*b);
-        cur = *b;
-    }
-    out
+/// The chain of base classes above `class`, nearest first.
+///
+/// `base_chain` rather than a local walk: it is bounded by the same
+/// inheritance-depth limit, and it recognises `Exception` as well as `Class` —
+/// the hand-rolled version stopped at the first exception and reported it as a
+/// root, which is a shorter ancestor list than the program has.
+fn ancestors(program: &HirProgram, class: TypeId) -> Option<Vec<TypeId>> {
+    program.all_ancestors(class)
 }
 
 /// `(method name, id)` for each method `class` declares.

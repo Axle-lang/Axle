@@ -26,6 +26,7 @@
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function;
+use crate::hir_builder::type_def::supertypes::value_traits;
 use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
@@ -181,7 +182,7 @@ fn fill_default_bodies(
     if pending.is_empty() {
         return;
     }
-    let impl_traits = implemented_traits(decl.implements, traits);
+    let impl_traits = value_traits(decl.implements, traits);
     for (fid, method_name) in pending {
         let ast_method = impl_traits
             .iter()
@@ -213,7 +214,7 @@ fn defaulted_grafts<'a>(
 ) -> Vec<&'a TraitMethod> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<&'a TraitMethod> = Vec::new();
-    for tdecl in implemented_traits(decl.implements, traits) {
+    for tdecl in value_traits(decl.implements, traits) {
         for m in &tdecl.methods {
             if m.default_body.is_none() {
                 continue;
@@ -233,29 +234,4 @@ fn defaulted_grafts<'a>(
 /// wins over a trait default.
 fn type_provides_method(methods: &[FunctionDecl], method: &str) -> bool {
     methods.iter().any(|m| m.name == method)
-}
-
-/// The transitive set of trait declarations a value type implements, resolved
-/// by name through the AST trait map (order-independent — reads no trait HIR).
-fn implemented_traits<'a>(
-    implements: &[String],
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitDecl> {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<&'a TraitDecl> = Vec::new();
-    let mut stack: Vec<String> = implements.to_vec();
-    while let Some(name) = stack.pop() {
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        if let Some(tdecl) = traits.get(name.as_str()) {
-            out.push(tdecl);
-            for st in &tdecl.supertraits {
-                if let Some(sn) = super::as_named(st) {
-                    stack.push(sn.to_string());
-                }
-            }
-        }
-    }
-    out
 }

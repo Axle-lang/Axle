@@ -97,18 +97,26 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
         ),
         // A numeric receiver offers whatever the shared table holds for it,
         // filtered by exact receiver equality — the same rows sema dispatches
-        // against. The arm is reached only for a receiver the table admits
-        // (`primitive_methods::admits_receiver`), which is the guard that keeps
-        // completion from falling behind the surface the compiler resolves.
-        ty if primitive_methods::admits_receiver(ty) => collect_primitive_methods(
-            axle_hir::primitive_methods::NUMERIC_METHODS
-                .iter()
-                .filter(|e| &e.receiver == ty)
-                .map(|e| (e.name, &e.ret)),
-            hir,
-            &mut out,
-            snippets,
-        ),
+        // against, so completion never falls behind the surface the compiler
+        // resolves. The guard reads the very table the filter then walks:
+        // a predicate that admitted a receiver this table has no row for
+        // (`primitive_methods::admits_receiver` also admits `string`) would
+        // make the arm's position load-bearing, and an empty completion reads
+        // to the author as "this method does not exist".
+        ty if primitive_methods::NUMERIC_METHODS
+            .iter()
+            .any(|e| &e.receiver == ty) =>
+        {
+            collect_primitive_methods(
+                primitive_methods::NUMERIC_METHODS
+                    .iter()
+                    .filter(|e| &e.receiver == ty)
+                    .map(|e| (e.name, &e.ret)),
+                hir,
+                &mut out,
+                snippets,
+            )
+        }
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
             return items_for_type(inner, hir, snippets)
         }

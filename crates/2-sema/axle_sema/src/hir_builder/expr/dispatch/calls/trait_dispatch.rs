@@ -22,6 +22,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 /// Lower `receiver.method(args)` against the trait contract of
 /// `iface_id`. Resolves `method` by name through `iface_id`'s contract and
@@ -100,29 +101,42 @@ pub(super) fn trait_method_call(
 /// abandon a *wide* `extends` closure (more direct parents than
 /// `MAX_INHERITANCE_DEPTH`) mid-way and miss a method declared on a
 /// late-visited super-trait — a spurious E0030 on a valid call.
+///
+/// **The visit order is the answer, not a way of computing it.** It is what
+/// makes the nearest declaration win, and the returned `method_index` is an
+/// index into *that* trait's dispatch row — so resolving `m` against `Base`
+/// when `Sub` redeclares it does not merely pick another body, it indexes
+/// another row. `axle_sema_kernel::dataflow::propagate` computes the same
+/// closure and returns a `HashSet`, which has no order to offer; the walk here
+/// is [`walk_ordered`] with [`Order::Breadth`], the entry point that exists
+/// because that difference is load-bearing.
+/// `test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract`
+/// is the guard, and it reads `(Base, 1)` where `(Sub, 0)` is due once the
+/// order is gone. `collect_trait_closure` is not the shared answer either: it
+/// is LIFO, a different winner in the same diamond.
+///
+/// The closure is walked whole rather than abandoned at the first match. It is
+/// a trait's `extends` graph — units of nodes — and stopping early would mean
+/// re-spelling the traversal here to carry the exit, which is the thing this
+/// call is here to avoid.
 fn resolve_in_trait_closure(
     ctx: &LowerCtx,
     start: TypeId,
     method: &str,
 ) -> Option<(TypeId, u32, HirTraitMethod)> {
-    let mut queue = std::collections::VecDeque::from([start]);
-    let mut seen = std::collections::HashSet::new();
-    while let Some(iface_id) = queue.pop_front() {
-        if !seen.insert(iface_id) {
-            continue;
+    let order = walk_ordered([start], Order::Breadth, |iface_id| {
+        match ctx.program.type_def(iface_id) {
+            HirTypeDef::Trait { extends, .. } => extends.clone(),
+            _ => Vec::new(),
         }
-        let HirTypeDef::Trait {
-            methods, extends, ..
-        } = ctx.program.type_def(iface_id)
-        else {
-            continue;
+    });
+    order.into_iter().find_map(|iface_id| {
+        let HirTypeDef::Trait { methods, .. } = ctx.program.type_def(iface_id) else {
+            return None;
         };
-        if let Some(idx) = methods.iter().position(|m| m.name == method) {
-            return Some((iface_id, idx as u32, methods[idx].clone()));
-        }
-        queue.extend(extends.iter().copied());
-    }
-    None
+        let idx = methods.iter().position(|m| m.name == method)?;
+        Some((iface_id, idx as u32, methods[idx].clone()))
+    })
 }
 
 /// Arity + per-argument assignability check of `user_args` against the
@@ -165,5 +179,110 @@ fn check_contract_args(
         // the regular-call boundary applies. Without it the parameter
         // receives a raw scalar (a silent miscompile).
         super::wrap_nullable_param(ctx.node_ids(), arg, pty);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{HirExprKind, HirProgram, HirTypeDef, TypeId};
+
+    /// The `TypeId` of the trait named `name`.
+    fn trait_id(hir: &HirProgram, name: &str) -> TypeId {
+        hir.types
+            .iter()
+            .find_map(|(id, def)| match def {
+                HirTypeDef::Trait { name: n, .. } if n == name => Some(*id),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("trait `{name}` not found"))
+    }
+
+    /// The `(trait_id, method_index)` of the single `TraitMethod` call in the
+    /// free function whose name ends in `suffix`.
+    fn dispatched_slot(hir: &HirProgram, suffix: &str) -> (TypeId, u32) {
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with(suffix))
+            .unwrap_or_else(|| panic!("function `{suffix}` not found"));
+        let mut found = Vec::new();
+        for st in &f.body.stmts {
+            if let axle_hir::HirStmtKind::Return(Some(e)) = &st.kind {
+                if let HirExprKind::Call(c) = &e.kind {
+                    if let axle_hir::HirCallTarget::TraitMethod {
+                        trait_id,
+                        method_index,
+                    } = c.target
+                    {
+                        found.push((trait_id, method_index));
+                    }
+                }
+            }
+        }
+        assert_eq!(found.len(), 1, "expected one trait dispatch, got {found:?}");
+        found[0]
+    }
+
+    /// A redeclared method resolves against the receiver's **own** contract,
+    /// not the supertrait's.
+    ///
+    /// `resolve_in_trait_closure` is breadth-first *from the receiver's trait*,
+    /// so the nearest declaration wins and the emitted
+    /// `TraitMethod { trait_id, method_index }` names the trait whose
+    /// `trait_dispatch_rows` row actually carries the slot. The two traits give
+    /// `m` different indices here (`Base` puts it second, `Sub` first), so a
+    /// walk that lost the "start first" ordering — a set-returning reachability
+    /// engine has no ordering to lose it from — would emit `(Base, 1)` and
+    /// index the wrong dispatch row.
+    #[test]
+    fn test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract() {
+        let src = "trait Base {
+    fn a(self) : i32;
+    fn m(self) : i32;
+}
+trait Sub : Base {
+    fn m(self) : i32;
+}
+class C : Sub {
+    constructor() {}
+    fn a(self) : i32 { return 1; }
+    fn m(self) : i32 { return 2; }
+}
+fn callThroughSub(s : Sub) : i32 { return s.m(); }
+";
+        let hir = crate::tests::analyze_code(src).expect("redeclaring program compiles");
+        assert_eq!(
+            dispatched_slot(&hir, "callThroughSub"),
+            (trait_id(&hir, "Sub"), 0),
+            "the receiver's own contract declares `m` and must own the slot"
+        );
+    }
+
+    /// The counterpart: a method the receiver's contract does **not** declare
+    /// resolves through `extends` onto the trait that does, keeping that
+    /// trait's index.
+    #[test]
+    fn test_trait_dispatch_inherited_method_resolves_against_the_declaring_supertrait() {
+        let src = "trait Base {
+    fn a(self) : i32;
+    fn m(self) : i32;
+}
+trait Sub : Base {
+    fn b(self) : i32;
+}
+class C : Sub {
+    constructor() {}
+    fn a(self) : i32 { return 1; }
+    fn b(self) : i32 { return 2; }
+    fn m(self) : i32 { return 3; }
+}
+fn callThroughSub(s : Sub) : i32 { return s.m(); }
+";
+        let hir = crate::tests::analyze_code(src).expect("inheriting program compiles");
+        assert_eq!(
+            dispatched_slot(&hir, "callThroughSub"),
+            (trait_id(&hir, "Base"), 1),
+            "`m` is declared second on `Base`, and that is the row it indexes"
+        );
     }
 }

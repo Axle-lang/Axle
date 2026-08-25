@@ -17,6 +17,7 @@ mod enum_;
 pub(in crate::hir_builder) mod layout;
 mod layout_decl;
 mod struct_;
+mod supertypes;
 mod trait_def;
 mod trait_default;
 mod trait_default_value;
