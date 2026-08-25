@@ -23,6 +23,7 @@
 //! `crate::hir_codegen::mem::index::*` etc. is equally valid when
 //! one specific helper is needed.
 
+mod array_alloc_guards;
 mod array_size;
 mod field;
 mod index;

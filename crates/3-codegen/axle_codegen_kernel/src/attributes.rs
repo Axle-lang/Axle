@@ -42,6 +42,8 @@ const SPELL_ALLOCSIZE: &str = "allocsize";
 const SPELL_MEMORY: &str = "memory";
 /// LLVM spelling of the integer-valued `dereferenceable` param attribute.
 const SPELL_DEREFERENCEABLE: &str = "dereferenceable";
+/// LLVM spelling of the allocator form: `n` live bytes, or null.
+const SPELL_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
 /// LLVM spelling of the integer-valued `align` param attribute.
 const SPELL_ALIGN: &str = "align";
 
@@ -372,6 +374,33 @@ pub fn apply_return_dereferenceable<'ctx>(
     llvm_fn.add_attribute(
         AttributeLoc::Return,
         valued_attr(context, SPELL_DEREFERENCEABLE, n),
+    );
+}
+
+/// Attach `align(n)` to the **return** of a direct call site — an allocator's
+/// result, where the alignment is the caller's element alignment rather than
+/// anything the callee declared.
+pub fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSiteValue<'ctx>, n: u32) {
+    site.add_attribute(
+        AttributeLoc::Return,
+        valued_attr(context, SPELL_ALIGN, u64::from(n)),
+    );
+}
+
+/// Attach `dereferenceable_or_null(n)` to the **return** of a direct call site:
+/// the libc contract, where the result addresses `n` live bytes or is null.
+///
+/// The `_or_null` form and not [`apply_return_dereferenceable`]: an allocator
+/// may refuse, and claiming the plain form would let a speculated load through
+/// on the refusal path.
+pub fn apply_call_return_dereferenceable_or_null<'ctx>(
+    context: &'ctx Context,
+    site: CallSiteValue<'ctx>,
+    n: u64,
+) {
+    site.add_attribute(
+        AttributeLoc::Return,
+        valued_attr(context, SPELL_DEREFERENCEABLE_OR_NULL, n),
     );
 }
 

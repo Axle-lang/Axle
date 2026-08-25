@@ -25,11 +25,9 @@
 //! codegen emits the guard.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::{
-    attach_alloc_align, attach_dereferenceable, elem_align_bytes,
-};
+use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
-use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::mem::array_alloc_guards;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
@@ -84,7 +82,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     // Guard at the source width: after widening a negative count would
     // read as a huge positive value and slip past the `SLT 0` test.
     if matches!(runtime_check, MallocRuntimeCheck::RequireNonNegative) {
-        emit_array_size_guard(cg, count_raw)?;
+        array_alloc_guards::emit_count_guard(cg, count_raw)?;
     }
     // The proven ceiling is read here, the one place that still holds the count's
     // HIR node; everything downstream takes the bound.
@@ -203,6 +201,14 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // slot is null, making that walk a null-safe no-op (CONV-001: the
     // decision is `alloc_routing`'s, codegen only transcribes the flag). The
     // header bytes are zeroed too, then overwritten by `write_array_header`.
+    // Both writes below — the optional zero-fill and the `[cap|len]` header —
+    // store through `base` unconditionally, so an allocator that answered null
+    // would turn them into stores to address zero. `base` cannot be null:
+    // `ProgramCodegen::emit_checked_alloc` is what produced it, and it branches
+    // to an abort before yielding a pointer. LLVM cannot fold that compare away
+    // — `dereferenceable_or_null(N)` states precisely that the result may be
+    // null — which is the point: the check exists because the optimiser is
+    // right that null is reachable.
     if zero_data {
         let zero = cg.context.i8_type().const_zero();
         cg.ir().memset(base, 8, zero, total)?;
@@ -262,17 +268,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     let realloc_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let realloc = cg.declare_runtime_fn(axle_common::abi::symbol::REALLOC, realloc_ty)?;
-    let site = cg.ir().call(
-        realloc,
-        &[old_base.into(), total.into()],
-        labels::LL_MALLOC_ARR,
-    )?;
-    attach_alloc_align(cg, site, align);
-    Ok(expect_ptr(
-        llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-        msg::REALLOC_RETURNED_NO_POINTER,
-    )?)
+    cg.emit_checked_alloc(realloc, &[old_base.into(), total.into()], align, None)
 }
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
@@ -300,23 +296,15 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             let i64_ty = cg.context.i64_type();
             let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
             let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
-            let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
-            // The huge buffer is a fresh, container-owned allocation
-            // (`noalias` comes from the `__axle_runtime_huge_alloc` decl):
-            // give the optimiser the element alignment, and — the huge tier
-            // is only stamped for a constant total — the
-            // `dereferenceable_or_null(N)` byte count, so loads through the
-            // buffer can be hoisted / vectorised. Parity with the const
-            // malloc/calloc array paths.
-            attach_alloc_align(cg, site, align);
-            if let Some(bytes) = total.get_zero_extended_constant() {
-                attach_dereferenceable(cg, site, bytes);
-            }
-            Ok(expect_ptr(
-                llvm_helpers::call_site_basic(site)
-                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-                "huge-alloc runtime fn returns the buffer pointer",
-            )?)
+            // The huge tier is only stamped for a constant total, so the byte
+            // count is knowable and worth stating: loads through the buffer can
+            // then be hoisted and vectorised.
+            cg.emit_checked_alloc(
+                huge,
+                &[total.into()],
+                align,
+                total.get_zero_extended_constant(),
+            )
         }
         HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
         // Calloc / shared tiers own a valid allocator but not for an
@@ -393,36 +381,4 @@ pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
     user_ptr: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)
-}
-
-/// Emit `if (count < 0) { axle_panic_msg(...); unreachable; }` and
-/// leave the builder positioned in the `ok` continuation block so the
-/// caller can keep emitting the malloc.
-///
-/// A zero count is *not* rejected: it is a valid empty allocation
-/// (`header + 0` bytes, a header-only buffer). Only a negative count
-/// traps — it underflows the unsigned byte-size product to a huge
-/// value.
-///
-/// The shared `emit_runtime_guard` helper owns the panic_bb /
-/// ok_bb / cond_branch / position_at_end dance — this site only
-/// builds the `count < 0` condition.
-fn emit_array_size_guard<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    count_v: inkwell::values::IntValue<'ctx>,
-) -> Result<(), CodegenError> {
-    use crate::hir_codegen::runtime_call::emit_runtime_guard;
-
-    let zero = count_v.get_type().const_zero();
-    let bad = cg
-        .ir()
-        .int_compare(IntPredicate::SLT, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
-    emit_runtime_guard(
-        cg,
-        bad,
-        labels::LL_ARR_SIZE_PANIC,
-        labels::LL_ARR_SIZE_OK,
-        labels::LL_ARR_SIZE_ABORT,
-        axle_common::abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG,
-    )
 }

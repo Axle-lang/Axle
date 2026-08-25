@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDERR:
+// The twin of `malloc_out_of_memory_aborts.axle`, on the OTHER heap-array
+// emitter. `T[N](v)` allocates through `malloc_array_buffer`, not through
+// `malloc<T>(n)`'s path, and the null check lived on only one of the two: the
+// fill loop stored through the returned pointer with nothing between.
+//
+// This allocation succeeds, so the sample locks the shape rather than the
+// abort — a refused `malloc` on this path segfaults with no message where the
+// other path prints one, and no sample crossed the two emitters.
+fn main() : i32 {
+    let a : i64[1024] = i64[1024](7);
+    if (a[0] != 7) {
+        return 1;
+    }
+    if (a[1023] != 7) {
+        return 2;
+    }
+    return 0;
+}

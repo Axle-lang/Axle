@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 1
+// `malloc_check_downgrade` drops the `count >= 0` guard on the strength of an
+// interval `range` proved — and a remainder is where an interval arithmetic
+// most easily proves the wrong thing.
+//
+// `x % 1024` is bounded by the modulus in magnitude, so a domain that reasons
+// about `%` by its divisor alone concludes `[0, 1023]` and the guard goes. But
+// Axle's remainder takes the sign of its *dividend*: at `x = -5` the value is
+// `-5`, not `1019`. A count of `-5` on a one-byte element reaches the size
+// arithmetic as `u64::MAX - 4`, whose `+ 16` header total wraps back into
+// range — so the overflow trap has nothing to report either, and nothing at
+// all stands between this call and a `malloc` of ~18 exabytes.
+//
+// Exit 1 is the `count >= 0` guard still standing. A domain that widened `%`
+// to its unsigned reading would drop it and the program would segfault on the
+// null header store. The dividend crosses a function boundary so the
+// remainder, not the literal, is what any proof would have to come from.
+
+fn sized(x : i64) : i32 {
+    let a : i8[] = malloc<i8>(x % 1024);
+    a[0] = 7;
+    let v : i32 = a[0] as i32;
+    free(a);
+    return v;
+}
+
+fn main() : i32 {
+    let negative : i64 = 0 - 5;
+    return sized(negative);
+}

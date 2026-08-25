@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: size overflow
+// The `+ ARRAY_HEADER_SIZE` step of the byte-size arithmetic carries its own
+// overflow trap, and this is the eight-value window where only that step
+// overflows.
+//
+// For a 2-byte element, `count * 2` fits `u64` for every `i64` count — the
+// largest, `i64::MAX * 2`, is `u64::MAX - 1`. So `@llvm.umul.with.overflow.i64`
+// reports nothing and the multiply half of the guard is satisfied. Adding the
+// 16-byte `[capacity|length]` header is what wraps: the total exceeds `u64::MAX`
+// for every count above `(u64::MAX - 16) / 2 == 9223372036854775799`.
+//
+// A compiler that trapped on the multiply alone would allocate a 14-byte buffer
+// here and record a capacity of 9223372036854775800 in its header — the exact
+// under-allocation the pair exists to prevent. Exit 1 is
+// `@llvm.uadd.with.overflow.i64` firing; the `or` of the two overflow bits is
+// what routes it to the same abort.
+
+fn sized(n : i64) : i32 {
+    let a : i16[] = malloc<i16>(n);
+    a[0] = 7;
+    let v : i32 = a[0] as i32;
+    free(a);
+    return v;
+}
+
+fn main() : i32 {
+    // One past the largest count whose `2n + 16` still fits `u64`.
+    return sized(9223372036854775800);
+}
