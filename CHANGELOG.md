@@ -50,6 +50,26 @@ under **Breaking**.
 
   `std::system` is now `std::sys` — `std::system::log` alone keeps its path.
 
+- **A `use` path is checked against the module it names.** Only the last
+  segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
+  the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
+  `use std::totally::bogus::thing;` compiled — the program then failed at code
+  generation with an internal error, in a build that `axle check` had already
+  called clean. The symbol must now exist in the module named, or in one below
+  it, and the message names where it really lives (E0756).
+
+  A short path is a feature and not an accident: naming a group finds a symbol
+  its child module declares, so `use std::ffi::libc::malloc;` reaches
+  `std/ffi/libc/mem`. What no longer resolves is a path that names the wrong
+  group, or none at all.
+
+- **`.length` on a single heap object no longer compiles.** The property
+  answered for anything an index expression accepts, which includes every
+  pointer to one object: `cell.length` compiled and loaded the eight bytes
+  sitting *below* the object as if a length header were there. Nothing faulted
+  — the read simply answered whatever the allocator had left in front of the
+  block. The receiver must now be an array type (E0016 otherwise).
+
 ### Added
 - **`print`, `println`, `eprint`, `eprintln` are bare.** The most frequent
   call in any program cost sixteen characters before it said anything.
@@ -80,10 +100,95 @@ under **Breaking**.
   three of these.
 
 ### Fixed
-- **`(-0.0).abs()` returns `+0.0`.** The sign branch tested `x < 0.0`, which is
-  false for negative zero, so `abs` handed the operand back unchanged. `==`
-  cannot see it (`-0.0 == 0.0`), so the wrong sign leaked out through
-  `toString`, reciprocals, `copysign` and `atan2`.
+- **A loop that indexes only under a condition no longer traps on a bound it
+  never reaches.** A counted loop whose `arr[i]` guard is loop-invariant has it
+  replaced by a single check before the loop; that check speaks about the whole
+  range `[0, n)`, and the pass was resting it on accesses that ran only on some
+  iterations. A program indexing a short array under a guard was then aborted
+  for an index it never formed:
+
+  ```axle
+  for (i of 0..100) {
+      if (i < 3) { total = total + a[i]; }   // a.length == 4 — no fault here
+  }
+  ```
+
+  It now returns, as it always should have. The check is only hoisted when some
+  access to that array runs on every iteration — in which case a bound past the
+  length reaches the offending index anyway, and the abort is moved rather than
+  invented. Three shapes reached it: an access under an `if`, one in an inner
+  loop that may run zero times, and one in a body the loop leaves on its first
+  pass (`for (i of 0..n) { return a[i]; }` reaches only `a[0]`, whatever `n`
+  says).
+
+- **A loop that constructs an object now keeps its bounds checks.** A
+  constructor is an ordinary call, and a call can reach an array through an
+  alias and reallocate it — so a loop whose body ran one could have its array
+  replaced underneath and its per-iteration guards elided against the *old*
+  length:
+
+  ```axle
+  for (i of 0..n) {
+      let s : Shrink = new Shrink(b);   // replaces b.data with a shorter array
+      total = total + b.data[i];        // read past the end, no trap
+  }
+  ```
+
+  The read went eight bytes past the block with nothing to stop it. The same
+  omission covered a `super(…)` and the compiler-inserted teardown that runs a
+  destructor, all of which run user code without appearing as a call.
+- **A class hierarchy that loops no longer hangs the compiler.** `class A
+  extends B` / `class B extends A` is reported as E0032, but the report does
+  not cut the link — and `new A(1)` on a class that declares no constructor
+  sends the arity check up a chain with no end. The build never returned, with
+  the diagnostic already written. It now finishes and prints it.
+- **A value parked in a field by a callee is no longer released twice.** A
+  parameter written into a field outlives the call whatever its declared
+  convention says, and the caller was still freeing it at scope exit while the
+  object's teardown freed it too. The crash landed in the caller, on a line
+  that did nothing wrong. Four shapes were affected: a constructor storing an
+  argument (`new Holder(buf)` — the commonest), a value reaching the field
+  through a local binding or a cast rather than bare, a parameter merely
+  *forwarded* to a callee that keeps it (`fn make(xs) { return new Holder(xs); }`
+  — no function in that program stores anything the caller can see), and any
+  constructor with control flow (a straight-line one was inlined into the
+  caller, which happened to hide the bug).
+
+  A fourth shape went with them: a value handed to a callee the compiler
+  cannot *name* — a trait method, a function value, a cross-module import.
+  Reading "the callee does not keep this" off a body nothing examined is the
+  same claim as reading it off a body that does not, and it freed the buffer
+  the callee had just parked in a field.
+- **An array allocation the machine cannot serve now aborts with a message.**
+  `malloc<T>(n)` never checked the allocator's answer, so a request too large
+  to satisfy — well-formed, neither negative nor overflowing — returned null and
+  the buffer header was written through it: a segfault with no diagnostic, at a
+  place that did not name the allocation. It now aborts with
+  `array allocation: out of memory`, like the negative-count and size-overflow
+  cases already did.
+- **`(-0.0).abs()` returns `+0.0`, and so does `math::absF32(-0.0)`.** The sign
+  branch tested `x < 0.0`, which is false for negative zero, so `abs` handed
+  the operand back unchanged. `==` cannot see it (`-0.0 == 0.0`), so the wrong
+  sign leaked out through `toString`, reciprocals, `copysign` and `atan2`.
+- **`parseI32Base` / `parseI64Base` refuse a value they cannot represent.**
+  The accumulator wrapped instead of throwing, so `parseI64Base("ffffffffffffffff", 16)`
+  answered `-1` and `parseI32Base("10000000000000000", 16)` answered `0` — the
+  `i32` range check could not catch it either, because by the time it looked
+  the wrapped value was already inside the range. Both now throw
+  `ParseException`; `i32::MIN`, `i32::MAX`, `i64::MIN` and `i64::MAX` still
+  parse exactly.
+- **`Float::isNaN` / `isInfinite` / `isFinite` (`f32`) read the encoding.**
+  They asked the FPU — `v != v`, `(v - v) != 0.0` — about values a `@fast`
+  function tells the optimiser do not exist, so under those flags a predicate
+  whose whole job is to detect them could answer "no" for every input. The
+  `f64` twins were already on the encoding; the `f32` ones now are too.
+- **Printing a `char` prints the character.** `print`, `println`, `eprint` and
+  `eprintln` all wrote the literal text `%c` and dropped the value: the runtime
+  formatter understood `%s`, `%d` and `%f` but had no `%c` directive, so the
+  directive was copied out as ordinary text. On the stderr side a second fault
+  compounded it — `%c` and `%d` reach one runtime wrapper, and the stderr family
+  was paired to its stdout twin by that shared wrapper name, so even a working
+  formatter would have rendered a stderr `char` as its numeric code point.
 - **Two diagnostics no longer name things you cannot write.** The float→int
   conversion errors suggested `Math::round(x)`, a class that no longer exists;
   they now suggest `x.round()`. And an uncaught exception from a primitive
@@ -115,22 +220,6 @@ under **Breaking**.
   `toI32` `toI64` `toF64` `toBool`, which throw `ParseException` exactly as
   the `parseX` functions they call do.
 
-  The `Math::` statics still work and now delegate to the same
-  implementations, so there is one body per operation rather than two.
-
-- **A `use` path is checked against the module it names.** Only the last
-  segment of a stdlib import was ever read: `use std::io::libc_malloc;` bound
-  the same symbol as `use std::ffi::libc::mem::libc_malloc;`, and
-  `use std::totally::bogus::thing;` compiled — the program then failed at code
-  generation with an internal error, in a build that `axle check` had already
-  called clean. The symbol must now exist in the module named, or in one below
-  it, and the message names where it really lives (E0756).
-
-  A short path is a feature and not an accident: naming a group finds a symbol
-  its child module declares, so `use std::ffi::libc::malloc;` reaches
-  `std/ffi/libc/mem`. What no longer resolves is a path that names the wrong
-  group, or none at all.
-
 - **`malloc<T>(n)` is a `T[]`, and stays one.** A buffer whose size is decided
   at run time could not leave the line that allocated it: the local took the
   initialiser's representation instead of the `T[]` its own declaration
@@ -150,13 +239,6 @@ under **Breaking**.
   as for a literal one, and a `malloc<T>(n)` buffer passes into a `T[]`
   parameter, comes back from a `T[]` return, and iterates with `for … of` —
   for every `T`, where only `i8` had an exception before.
-
-- **`.length` on a single heap object no longer compiles.** The property
-  answered for anything an index expression accepts, which includes every
-  pointer to one object: `cell.length` compiled and loaded the eight bytes
-  sitting *below* the object as if a length header were there. Nothing faulted
-  — the read simply answered whatever the allocator had left in front of the
-  block. The receiver must now be an array type (E0016 otherwise).
 
 - **A hand-written `free()` of a large dynamic array no longer hands an
   `mmap`'d region to `libc::free`.** An array past 2 MiB comes from the huge
