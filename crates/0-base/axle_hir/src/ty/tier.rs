@@ -58,14 +58,14 @@ impl HirExpr {
     /// a new allocation `HirExprKind` variant breaks this match at compile
     /// time — a missed edge would silently swallow a throwing constructor's
     /// exception in `may_throw`.
-    fn as_allocation(&self) -> Option<(Tier, TypeId)> {
+    fn as_allocation(&self) -> Option<(Tier, TypeId, &[HirExpr])> {
         match &self.kind {
-            HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty)),
-            HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty)),
+            HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty, &a.args)),
+            HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty, &a.args)),
             // Not an allocation: it addresses storage that already exists.
             HirExprKind::Prefetch(_) => None,
-            HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty)),
-            HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty)),
+            HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty, &a.args)),
+            HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty, &a.args)),
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
@@ -137,14 +137,26 @@ impl HirExpr {
     /// `Some(tier)` when `self` is an allocation expression — the fresh
     /// allocation's storage tier. `None` for every other expression kind.
     pub fn alloc_tier(&self) -> Option<Tier> {
-        self.as_allocation().map(|(tier, _)| tier)
+        self.as_allocation().map(|(tier, ..)| tier)
     }
 
     /// `Some(ty)` when `self` is a `new`-allocation whose constructor may
     /// run — the allocated type, across all four storage tiers. `None` for
     /// every other expression.
     pub fn allocation_ctor_type(&self) -> Option<TypeId> {
-        self.as_allocation().map(|(_, ty)| ty)
+        self.as_allocation().map(|(_, ty, _)| ty)
+    }
+
+    /// The value arguments a `new`-allocation hands to its constructor, across
+    /// all four storage tiers. `None` for every other expression.
+    ///
+    /// Beside [`HirExpr::allocation_ctor_type`] rather than spelled at each
+    /// caller, and for the same reason: a pass that resolves the constructor
+    /// edge from one list of allocation variants and reads the arguments from
+    /// another has two lists to keep in step, and a fifth tier added to only
+    /// one of them resolves an edge whose arguments are then silently empty.
+    pub fn allocation_args(&self) -> Option<&[HirExpr]> {
+        self.as_allocation().map(|(_, _, args)| args)
     }
 }
 
