@@ -26,7 +26,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CmpOp, FunctionId, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef, MethodId, TypeId,
+    HirStmtKind, MethodId, TypeId,
 };
 
 use crate::hir_analyses::relational::decompose::is_self;
@@ -233,13 +233,98 @@ fn bare_term(e: &HirExpr) -> Option<Term> {
     }
 }
 
-/// Resolve `Method { class, method }` to the callee's `FunctionId` via the
-/// class's method table — `None` for another class or an unresolved id.
+/// Resolve `Method { class, method }` to the callee's `FunctionId`.
+///
+/// [`HirProgram::resolve_method`] is the one table reading — it answers for
+/// every method-bearing definition (class, exception, struct, enum), and a walk
+/// that answered for only one of them would drop the call sites declared on the
+/// others. Dropping a site is not conservative here: [`Discharge::check_call`]
+/// lowers `all_ok` only for the sites it *sees*, so an invisible call passing
+/// `0` leaves a `>= 1` floor certified and the bounds check it discharges gone.
 fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> Option<FunctionId> {
-    program.types.iter().find_map(|(id, def)| match def {
-        HirTypeDef::Class { methods, .. } if *id == class => {
-            methods.get(method.0 as usize).copied()
-        }
-        _ => None,
-    })
+    program.resolve_method(class, method).map(|f| f.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_method_fid;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef, MethodId};
+
+    /// A program holding one class and one exception, each with a single
+    /// method, plus a spare function so the two method ids differ.
+    fn fixture() -> (HirProgram, axle_hir::TypeId, axle_hir::TypeId) {
+        let mut p = HirProgram::new();
+        let filler = p.push_function(HirFunction {
+            name: "filler".into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        });
+        let class_m = p.push_function(HirFunction {
+            name: "Box.grow".into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        });
+        let exc_m = p.push_function(HirFunction {
+            name: "Boom.grow".into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        });
+        let _ = filler;
+        let class = p.push_type(HirTypeDef::Class {
+            name: "Box".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![class_m],
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        let exception = p.push_type(HirTypeDef::Exception {
+            name: "Boom".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![exc_m],
+            checked: false,
+            span: Span::dummy(),
+        });
+        (p, class, exception)
+    }
+
+    /// The nominal path: a class's method table answers.
+    #[test]
+    fn test_resolve_method_fid_class_method_resolves_to_its_function() {
+        let (p, class, _) = fixture();
+        let fid = resolve_method_fid(&p, class, MethodId::new(0));
+        assert_eq!(fid.map(|f| p.function(f).name.as_str()), Some("Box.grow"));
+    }
+
+    /// An **exception** carries a method table too, and a `Method` call whose
+    /// class is one must resolve — a walk that answered only for
+    /// `HirTypeDef::Class` returned `None` here, and a call site this discharge
+    /// cannot see is a call site whose argument never lowers `all_ok`. That is
+    /// the anti-conservative direction: a `>= 1` floor certified from the
+    /// visible sites alone, and the bounds check it discharges gone.
+    #[test]
+    fn test_resolve_method_fid_exception_method_resolves_to_its_function() {
+        let (p, _, exception) = fixture();
+        let fid = resolve_method_fid(&p, exception, MethodId::new(0));
+        assert_eq!(
+            fid.map(|f| p.function(f).name.as_str()),
+            Some("Boom.grow"),
+            "an exception's method table must answer like a class's"
+        );
+    }
+
+    /// The error case: a method index the table does not carry resolves to
+    /// nothing rather than to a neighbouring slot.
+    #[test]
+    fn test_resolve_method_fid_out_of_range_method_resolves_to_none() {
+        let (p, class, _) = fixture();
+        assert!(resolve_method_fid(&p, class, MethodId::new(7)).is_none());
+    }
 }

@@ -8,6 +8,8 @@
 use super::Cfg;
 use crate::hir_analyses::relational::cfg_types::Payload;
 use crate::hir_analyses::relational::record::Rec;
+use axle_sema_kernel::dataflow::propagate;
+use std::collections::HashMap;
 
 impl Cfg<'_> {
     /// The exit nodes (returns / throws + fallthrough tail).
@@ -104,26 +106,28 @@ impl Cfg<'_> {
         }
         // Propagate across binding↔binding equalities (a `let i = size` seed, a
         // rebind `i = parent`): if one side carries a bound, so does the other.
-        // Bounded by the binding count, terminates when no new key is added.
-        loop {
-            let mut added = false;
-            for p in self.payloads() {
-                for &(dk, _) in &p.assume {
-                    if bindings.contains(&dk.hi) && bindings.contains(&dk.lo) {
-                        if out.contains(&dk.hi) && out.insert(dk.lo) {
-                            added = true;
-                        }
-                        if out.contains(&dk.lo) && out.insert(dk.hi) {
-                            added = true;
-                        }
-                    }
+        // The equalities are symmetric, so each one is two edges.
+        let mut edges: HashMap<u32, Vec<u32>> = HashMap::new();
+        for p in self.payloads() {
+            for &(dk, _) in &p.assume {
+                if bindings.contains(&dk.hi) && bindings.contains(&dk.lo) {
+                    edges.entry(dk.hi).or_default().push(dk.lo);
+                    edges.entry(dk.lo).or_default().push(dk.hi);
                 }
             }
-            if !added {
-                break;
-            }
         }
-        out.into_iter().collect()
+        // The kernel's reachability engine runs the closure. It carries no
+        // budget — each key is enqueued once — so the result is never a
+        // truncated ascent the caller would have to distrust.
+        //
+        // A key absent from `edges` stands in no binding↔binding equality, so
+        // the empty list is the answer and not a default. Were it ever a
+        // default, it would err by **dropping** a key from the pin set: the
+        // loop-header merge would then lose a transitive `parent < len`, and
+        // the access keeps its bounds check. Lost elision, never lost guard.
+        propagate(out, |k| edges.get(&k).cloned().unwrap_or_default())
+            .into_iter()
+            .collect()
     }
 
     pub(in crate::hir_analyses::relational) fn accesses(&self) -> &[Rec] {

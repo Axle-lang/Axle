@@ -16,6 +16,7 @@ use axle_hir::{
     refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
     HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_analyses::relational::fault_lower::recognise::{mentions_local, self_field};
 use crate::hir_analyses::relational::fault_lower::splice::{call_fid, substitute};
@@ -202,19 +203,40 @@ fn walk_tail(
 }
 
 /// Replace every `Local(l)` by its recorded definition, repeatedly, so a chain of
-/// bindings collapses. Bounded by the binding count, so it cannot loop even if a
-/// definition were (impossibly) self-referential.
+/// bindings collapses.
+///
+/// The convergence loop and its budget are the kernel's
+/// ([`iterate_to_fixpoint`]); the state is the running count of substitution
+/// rounds, so a round that changes nothing leaves it equal and *is* the
+/// fixpoint. The cap is one round per binding plus one, which no chain of
+/// distinct bindings can outrun — a self-referential definition, impossible
+/// here, would be what exhausts it.
+///
+/// **A cap exhausted without convergence is not a failure to react to.** The
+/// expression keeps whatever `Local`s remain unsubstituted, and the caller reads
+/// a residual `Local` as a term it cannot resolve — the same reading it gives a
+/// binding that was never recorded. Nothing downstream treats a partially
+/// inlined tree as a proof, so the outcome flag is deliberately not consulted.
 fn inline_locals(e: &mut HirExpr, lets: &HashMap<u32, HirExpr>) {
-    for _ in 0..=lets.len() {
+    // A `lets` table with more than `u32::MAX` bindings cannot arise from a
+    // function body, and the saturation errs generously anyway: too large a cap
+    // costs rounds that substitute nothing, while too small a one leaves a
+    // `Local` standing and the retarget declines. Neither drops a guard.
+    let cap = u32::try_from(lets.len())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1);
+    iterate_to_fixpoint(0usize, cap, |&rounds| {
         let mut pass = InlineLocals {
             lets,
             changed: false,
         };
         pass.visit_expr(e);
-        if !pass.changed {
-            return;
+        if pass.changed {
+            rounds + 1
+        } else {
+            rounds
         }
-    }
+    });
 }
 
 /// One substitution pass over an expression tree: every `Local(l)` with a
@@ -299,5 +321,52 @@ impl Lower<'_> {
         }
         refresh_subtree_ids(&mut store, self.ids);
         Some(store)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirType, LocalId};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    /// A chain `c = b`, `b = a`, `a = 7` collapses all the way to the literal.
+    ///
+    /// The guard on the round budget: the substitution must be repeated until
+    /// nothing changes, not applied once. Reddens on a cap that stops early —
+    /// the expression keeps a `Local` the discharge cannot resolve, and the
+    /// retarget it feeds silently stops firing rather than firing wrongly.
+    #[test]
+    fn test_inline_locals_collapses_a_three_link_binding_chain() {
+        let mut lets: HashMap<u32, HirExpr> = HashMap::new();
+        lets.insert(3, local(2));
+        lets.insert(2, local(1));
+        lets.insert(1, expr(HirExprKind::IntLiteral(7)));
+
+        let mut e = local(3);
+        inline_locals(&mut e, &lets);
+        assert!(
+            matches!(&e.kind, HirExprKind::IntLiteral(7)),
+            "a three-link chain must collapse to its literal, got {:?}",
+            e.kind
+        );
+    }
+
+    /// A binding nothing records is left alone — the substitution is driven by
+    /// the recorded definitions, and an unknown local stays an unknown local.
+    #[test]
+    fn test_inline_locals_leaves_an_unrecorded_local_untouched() {
+        let lets: HashMap<u32, HirExpr> = HashMap::new();
+        let mut e = local(4);
+        inline_locals(&mut e, &lets);
+        assert!(matches!(&e.kind, HirExprKind::Local(l) if l.0 == 4));
     }
 }

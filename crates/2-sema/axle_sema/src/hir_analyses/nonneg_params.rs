@@ -48,13 +48,19 @@
 //!
 //! # Fixpoint depth
 //!
-//! One tour: seeds are computed from the seed-independent `range` facts of the
-//! first pass and applied once. This is monotone-safe — no seed is ever
-//! assumed optimistically, so a recursive or mutually-recursive call whose
-//! argument the first pass did not prove non-negative simply leaves the
-//! parameter unseeded (correct, unoptimised). A second tour could only seed
-//! *more*, never invalidate a first-tour seed; the euler-class kernels this
-//! targets converge in one.
+//! Seeding is repeated until a tour adds neither a non-negativity mark nor a
+//! return summary, under a hard tour budget — both the convergence test and
+//! the budget belong to [`axle_sema_kernel::dataflow::iterate_to_fixpoint`],
+//! not to a loop written here. Each tour carries a proven fact one call **hop**
+//! further, so the budget bounds call-chain depth rather than correctness.
+//!
+//! Repeating is monotone-safe — no seed is ever assumed optimistically, so a
+//! recursive or mutually-recursive call whose argument no tour proved
+//! non-negative simply leaves the parameter unseeded (correct, unoptimised),
+//! and a later tour can only seed *more*, never invalidate an earlier seed.
+//! That is also why an exhausted budget calls for no reaction: it means the
+//! walk stopped one hop short of a further optimisation, never that a seed
+//! already applied is in doubt.
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::range;
@@ -64,6 +70,7 @@ use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
     HirReturnBound, ParamId,
 };
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
 use std::collections::HashMap;
 
@@ -80,7 +87,7 @@ use std::collections::HashMap;
 /// (`main → concoct → brew → stir` is three) — and against the cost, which is one
 /// extra `range` interpretation of the *newly seeded* functions per tour and
 /// nothing at all once the fixpoint is reached.
-const MAX_SEED_TOURS: usize = 8;
+const MAX_SEED_TOURS: u32 = 8;
 
 /// Seed parameters from their call sites, repeatedly.
 ///
@@ -105,40 +112,62 @@ pub(crate) fn run(program: &mut HirProgram) {
     // The call graph does not change across tours, so the completeness answer is
     // computed once and re-read.
     let enumerated = EnumeratedCalls::build(program);
-    for _ in 0..MAX_SEED_TOURS {
-        let seeds = compute_param_seeds(program, &enumerated);
-        let returns = program.fn_return_bounds.clone();
-        if seeds.is_empty() && returns.is_empty() {
-            // Nothing to seed and nothing to consume: a later tour would recompute
-            // the same emptiness.
-            return;
-        }
-        // Compute the seeds fully (an immutable borrow) before touching bodies,
-        // so the per-function re-interpretation can take `&mut` on each function
-        // in turn. Node-ids are program-globally unique, so unioning the
-        // per-function marks is a flat merge.
-        let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
-        for fid in bodies_to_reinterpret(program, &seeds, &returns) {
-            let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
-            if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-                new_marks
-                    .extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
-            }
-        }
-        // A tour that discovers nothing new is the fixpoint: every later tour
-        // would recompute the same seeds from the same facts.
-        let before = program.nonneg_values.len();
-        program.nonneg_values.extend(new_marks);
-        let summaries_before = program.fn_return_bounds.len();
-        return_summary::publish(program);
-        // The fixpoint is a tour that adds neither a mark nor a summary; either one
-        // alone can unlock the other on the next tour, so both are tested.
-        if program.nonneg_values.len() == before
-            && program.fn_return_bounds.len() == summaries_before
-        {
-            return;
+    // The convergence test and the tour budget both belong to the kernel: the
+    // state is the pair of table sizes, and the fixpoint is a tour that adds
+    // neither a mark nor a summary. Either one alone can unlock the other on the
+    // next tour, which is why the state is a pair and not a single count.
+    //
+    // **A cap exhausted without convergence is sound and needs no reaction.**
+    // Growth here is monotone — a seed is applied only on proof, and
+    // `nonneg_values` only ever grows — so an unconverged run has simply stopped
+    // one hop short: every seed it did apply is still proven, and the divisions
+    // it did not reach keep their signed lowering and their guards. The flag
+    // therefore reports lost optimisation, never lost correctness, and the run
+    // does not branch on it.
+    let init = state_of(program);
+    iterate_to_fixpoint(init, MAX_SEED_TOURS, |_| {
+        seed_one_tour(program, &enumerated);
+        state_of(program)
+    });
+}
+
+/// The convergence state of [`run`]: how many non-negativity marks and how many
+/// return summaries the program carries. A tour that grows neither has nothing
+/// left to derive from the facts it can see.
+fn state_of(program: &HirProgram) -> (usize, usize) {
+    (program.nonneg_values.len(), program.fn_return_bounds.len())
+}
+
+/// One seeding tour: compute every parameter seed from the current facts,
+/// re-interpret the bodies that can consume one, and publish the return
+/// summaries the next tour reads.
+fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
+    let seeds = compute_param_seeds(program, enumerated);
+    let returns = program.fn_return_bounds.clone();
+    if seeds.is_empty() && returns.is_empty() {
+        // Nothing to seed and nothing to consume: leaving the state untouched
+        // is what tells the engine this is the fixpoint.
+        return;
+    }
+    // Compute the seeds fully (an immutable borrow) before touching bodies,
+    // so the per-function re-interpretation can take `&mut` on each function
+    // in turn. Node-ids are program-globally unique, so unioning the
+    // per-function marks is a flat merge.
+    let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
+    for fid in bodies_to_reinterpret(program, &seeds, &returns) {
+        // A function with no row is a function no parameter seed was proven
+        // for — `bodies_to_reinterpret` also yields the callers of a summarised
+        // callee, which need no seed of their own. The empty map is therefore
+        // the fact, and it is the conservative fact either way: an
+        // unseeded parameter reads as ⊤, the division keeps its signed
+        // lowering and both its guards, and only the optimisation is lost.
+        let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
+        if let Some(f) = program.functions.get_mut(fid.0 as usize) {
+            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
         }
     }
+    program.nonneg_values.extend(new_marks);
+    return_summary::publish(program);
 }
 
 /// Which bodies this tour re-interprets: the ones with a parameter seed, plus the
@@ -537,6 +566,71 @@ mod tests {
                 .copied(),
             Some(Interval::range(10, 40))
         );
+    }
+
+    /// **The guard on the tour loop.** A fact must travel more than one call
+    /// hop: `main → concoct → brew → stir` threads a proven-non-negative value
+    /// down three levels, and only the deepest `%` says whether the loop ran
+    /// more than once. With a single tour `stir`'s divisor operands stay
+    /// unproven and it keeps a signed `srem` with both its guards.
+    ///
+    /// Reddens on a budget of one, on a convergence test that stops before the
+    /// facts stop growing, and on a `state_of` that cannot see a tour's growth.
+    #[test]
+    fn test_run_carries_a_proven_argument_three_call_hops_deep() {
+        const SRC: &str = r#"
+fn stir(v : i64) : i64 {
+    return v % 7;
+}
+
+fn brew(v : i64) : i64 {
+    return stir(v / 3);
+}
+
+fn concoct(v : i64) : i64 {
+    return brew(v);
+}
+
+fn main() : void {
+    Console::println(concoct(50));
+}
+"#;
+        let program = crate::tests::analyze_code(SRC).expect("the chain must lower cleanly");
+        // `stir` is trivial, so `inline_trivial` folds it into `brew`: the `%`
+        // that reaches codegen is the one in `brew`'s body, two hops from the
+        // literal `main` passes. Its dividend is `brew`'s parameter, which no
+        // intraprocedural reading bounds — only a second seeding tour does.
+        let brew = program
+            .functions
+            .iter()
+            .find(|f| f.name == "brew" || f.name.ends_with("brew"))
+            .expect("`brew` must be lowered");
+        let modulo = find_mod(&brew.body).expect("`brew`'s body carries the folded `%`");
+        assert!(
+            program.nonneg_values.contains_key(&modulo),
+            "the seed must travel past the first call hop to reach `brew`"
+        );
+    }
+
+    /// The `HirNodeId` of the first `Mod` dividend in `body`, or `None`.
+    #[cfg(test)]
+    fn find_mod(body: &axle_hir::HirBlock) -> Option<HirNodeId> {
+        struct W(Option<HirNodeId>);
+        impl HirVisit for W {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if self.0.is_none() {
+                    if let HirExprKind::ArithBinary(b) = &e.kind {
+                        if matches!(b.op, axle_hir::ArithOp::Mod) {
+                            self.0 = Some(b.lhs.id);
+                        }
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut w = W(None);
+        walk_hir_block(&mut w, body);
+        w.0
     }
 
     /// A library compilation (no `main`) seeds nothing — external callers are
