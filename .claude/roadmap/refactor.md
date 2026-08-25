@@ -243,3 +243,29 @@ du type — n'ont plus rien à répondre :
   de plus ; la question à trancher d'abord est si `.length` *doit* se plier,
   car `bounds-and-length.md` sépare délibérément « la longueur que la garde
   pèse » de « la valeur que le programme observe ».
+
+### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg_descent` 🟢
+
+`hir_shared::cfg_descent` porte la descente structurée partagée, et deux passes
+la pilotent : `drop_insertion::local_cfg` et
+`loop_bounds_hoist::every_iteration`. Deux autres pilotent encore le
+`StructuredBuilder` du kernel elles-mêmes —
+`hir_analyses::bounds_redundancy::scan` et `hir_analyses::relational::cfg` — et
+elles **divergent déjà** : ni l'une ni l'autre ne modélise `throw`, `try`,
+`do`/`while` ou un `for` à la C, et la relationnelle fait traverser douze
+statements de nettoyage inchangés. Trois lectures du même langage.
+
+Ce qui les retient n'est pas le câblage, c'est leur forme en **deux temps** :
+chacune parcourt le même corps deux fois — une passe qui *enregistre*, une qui
+*estampille* — et apparie les deux par numéro de séquence, en s'appuyant sur le
+fait que le n-ième accès du second parcours est le n-ième du premier. Le
+`Descend` partagé ne contrôle pas cet ordre : il appelle `node(Part)` par nœud,
+et c'est le rappel du consommateur qui descend dans les expressions.
+
+Les migrer demande donc de traiter d'abord l'appariement, pas la descente :
+soit un identifiant porté par le nœud plutôt que déduit de l'ordre, soit une
+descente unique qui rend un `BuiltCfg` mutable que la seconde phase réécrit.
+Et le faire « à comportement identique » veut dire garder leur jeu de refus tel
+quel via `Descend::admits` — l'élargir changerait quelles fonctions reçoivent
+une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
+propres mesures et pas en effet de bord d'un partage.

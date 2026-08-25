@@ -125,8 +125,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
+| `§21.10` | `solve_forward` sans consommateur : le domaine des slots n'est pas un treillis | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.3` | Deux recouvrements de longueur devenus redondants (gather_prefetch, len_source) | [`refactor.md`](refactor.md) |
+| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par leur appariement en deux temps | [`refactor.md`](refactor.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée

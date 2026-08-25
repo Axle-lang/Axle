@@ -628,6 +628,69 @@ structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
 qui existe déjà et produit `equals` ; ou lower une comparaison
 champ-à-champ. La première est la petite, et elle rend le message vrai.
 
+### 21.10. `solve_forward` reste sans consommateur : le domaine des slots n'est pas un treillis 🟠
+
+Le préalable est levé — `hir_shared::cfg_descent` construit un `BuiltCfg`, et
+deux passes le pilotent (`drop_insertion::local_cfg`,
+`loop_bounds_hoist::every_iteration`). Ce qui retient `solve_forward` n'est plus
+l'absence de graphe : c'est son domaine.
+
+`worklist::solve_forward` exige un domaine **monotone**. Celui de
+`local_flow` ne l'est pas, et `meet_slot` le montre :
+
+| paire | résultat | direction |
+|---|---|---|
+| `Unique ⊓ Aliased` | `Aliased` | **monte** — un alias sur un chemin alias au merge |
+| `Bottom ⊓ Unique` | `Bottom` | **descend** — indéfini sur un chemin ⇒ non récupérable |
+
+Les deux lectures sont voulues, mais ensemble elles ne forment pas un ordre.
+Mesuré, pas supposé : câbler `solve_forward` répond `NonMonotone` sur une
+chaîne de deux nœuds, et le solveur refuse de rendre un état — correctement.
+
+**La piste, et elle est structurelle.** `Bottom` mêle deux questions : *ce slot
+est-il défini ici ?* et *sa valeur est-elle unique ?* Portée ailleurs, la
+première laisse `Unique ⊑ Aliased`, qui est un ordre. Le dépôt a déjà la forme
+pour ça — un fait stampé sur le HIR plutôt que redérivé dans un treillis (le
+contrat fondateur, CONV-001…004) : un champ par local disant à quel point il
+est défini, ou une pré-passe d'affectation définie dont ce solveur lirait le
+résultat au lieu de le recalculer avec sa propre valeur de fond.
+
+Le gain n'est pas cosmétique. `forward_dataflow_converged` rend un état plus un
+drapeau ; `Solved` rend un état **ou rien**, et un `Capped` lu comme une preuve
+est exactement ce qui émet un reclaim sur un chemin qui tient encore la valeur.
+Ce que la passe fait aujourd'hui à la main (`if !fx.converged { return None }`)
+deviendrait la seule lecture possible.
+
+`PostDomTree` n'est plus du lot : `loop_bounds_hoist` lui demande « cet accès
+tourne-t-il à **chaque** itération », et la réponse manquait — un `arr[i]` sous
+un `if` justifiait un précontrôle qui abandonnait un programme sans faute.
+
+Restent `DomFrontier` et `LoopForest`, et pour eux le constat n'est pas un
+blocage mais une **absence de question**. Cherchée, pas supposée :
+
+* `DomFrontier` place les φ, et Axle laisse `mem2reg` faire la SSA. Son autre
+  lecture — « où un fait prouvé en `b` cesse de valoir » — est celle de
+  `bounds_dom`, qui la tient syntaxiquement sur une *région* d'expressions, un
+  grain plus fin que le bloc ; la traduire en frontière de dominance perdrait de
+  la précision au lieu d'en gagner.
+* `LoopForest` donne le **corps** d'une boucle et `irreducible_edges()` comme
+  issue de secours. Axle est structuré : le corps est le sous-arbre HIR, exact
+  et gratuit, et aucune arête irréductible ne peut naître d'un langage sans
+  `goto`. Les quatre lecteurs plausibles n'en veulent rien — `licm` ne hisse
+  qu'un `let` de premier niveau et tranche la spéculation par la
+  non-trappabilité (`load_hoist::contains_trapping_load`), pas par
+  l'appartenance au corps ; `loop_invariant_divisor` est une porte de
+  *performance* (c'est le LICM de LLVM qui hisse, et un mauvais verdict ne peut
+  pas rendre le programme faux) ; `bounds_redundancy` épingle sa variable
+  d'indice comme jamais écrite de toute la fonction, ce qui rend l'itération
+  sans objet ; et `loop_bounds_hoist` pose désormais sa question à
+  `PostDomTree`.
+
+Les câbler tiendrait de la décoration, et une décoration dans un moteur de
+sûreté est pire qu'un vide : elle donne à lire une garantie que personne
+n'exerce. Ils restent en place, testés, en attendant un lecteur qui ait
+réellement leur question.
+
 ### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
 `bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate
@@ -654,4 +717,3 @@ Trois successeurs proposés en amont, à trancher :
 Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable,
 `wincode` est la réponse et le chantier tient dans un commit ; si c'est
 visible, `rkyv` justifie le sien.
-
