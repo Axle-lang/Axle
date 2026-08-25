@@ -7,7 +7,7 @@
 
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, Span, SyntheticReason};
 use std::collections::{HashMap, HashSet};
 
 /// Typed key for the binding state map.
@@ -38,10 +38,118 @@ pub(super) enum BindingState {
     },
 }
 
+/// The per-binding algebra: what two branches meeting on one binding
+/// answer.
+///
+/// Two branches meeting is a join, and stating it as one makes the operation
+/// **total by construction**: every pair has an answer, so there is no
+/// unreachable pair to assert about and no release-mode fallback to pick. Each
+/// arm destructures the span it keeps out of its own pattern, which is what
+/// leaves nothing to default — an arm reading the span through an `Option`
+/// would need a state to invent for a `None` its pattern already rules out,
+/// and the tempting one (`LiveBorrow`) resurrects a consumed binding.
+///
+/// **Commutative and associative**, both checked exhaustively: the walker folds
+/// a branch's arms in no stated order and the fixpoint compares rounds with
+/// `==`, so an order-dependent answer never settles. The span comparison
+/// carries that property — see [`earliest`].
+///
+/// The order runs from most to least permission: `LiveOwned ⊑ LiveBorrow ⊑
 impl BindingState {
-    pub(super) fn is_readable(self) -> bool {
-        matches!(self, BindingState::LiveOwned | BindingState::LiveBorrow)
+    fn join(&self, other: &Self) -> Self {
+        use BindingState::*;
+        // The span kept is the **earliest** of those present, in every arm.
+        // Doing it per-arm instead is what makes a fold over three branches
+        // depend on its association: `(a ∨ b) ∨ c` would keep one move's span
+        // and `a ∨ (b ∨ c)` another, and the double-move diagnostic would name
+        // whichever the walker happened to reach last.
+        match (*self, *other) {
+            // A drop on either side wins: a use-after-free is already an error
+            // on that path, and letting a live branch pull the join back down
+            // would hide it behind whichever branch the reader looked at.
+            //
+            // The span kept is the earliest **drop**, not the earliest span of
+            // any kind: this one names the `drop()` a use-after-free diagnostic
+            // points at, where a `Consumed` span names a move. Mixing them
+            // would report a move as the release. Restricted this way the arm
+            // is still associative, because a drop on any side always wins and
+            // the drops among themselves reduce to their earliest.
+            (Dropped { at: a }, Dropped { at: b }) => Dropped {
+                at: earliest(Some(a), Some(b)).unwrap_or(a),
+            },
+            (Dropped { at }, _) | (_, Dropped { at }) => Dropped { at },
+            // Consumed on one path, still readable on the other — the case
+            // this lattice exists for. The readable states are enumerated
+            // rather than tested by a guard, so adding a third one breaks this
+            // match instead of silently falling through to a weaker arm.
+            //
+            // Each arm names the span it keeps in the *pattern*, so there is
+            // no `None` case to invent a state for. The three that stood here
+            // fell back to `LiveBorrow` — the one answer that resurrects a
+            // consumed binding and lets the next use through undiagnosed — for
+            // a case the arm's own pattern already rules out.
+            (Consumed { at }, LiveOwned | LiveBorrow)
+            | (LiveOwned | LiveBorrow, Consumed { at }) => MaybeConsumed { at },
+            (MaybeConsumed { at }, other) | (other, MaybeConsumed { at }) => MaybeConsumed {
+                at: earliest(Some(at), other.span()).unwrap_or(at),
+            },
+            // Consumed on both paths: the binding is gone whichever way
+            // control went, and the earliest span is the first move.
+            (Consumed { at: a }, Consumed { at: b }) => Consumed {
+                at: earliest(Some(a), Some(b)).unwrap_or(a),
+            },
+            (LiveOwned, LiveOwned) => LiveOwned,
+            // An owned and a borrowed view of one binding meet as borrowed:
+            // the weaker claim, so the next consume is what reports.
+            (LiveBorrow, _) | (_, LiveBorrow) => LiveBorrow,
+        }
     }
+
+    /// The span this state carries, when it carries one.
+    fn span(self) -> Option<Span> {
+        match self {
+            BindingState::LiveOwned | BindingState::LiveBorrow => None,
+            BindingState::Consumed { at }
+            | BindingState::Dropped { at }
+            | BindingState::MaybeConsumed { at } => Some(at),
+        }
+    }
+}
+
+/// The earlier of two optional spans — the one a diagnostic should name.
+///
+/// **Total, because the join has to be commutative.** [`State::meet`] folds a
+/// branch's arms in no order and the fixpoint compares rounds with `==`, so a
+/// comparison answering "not less than" both ways makes the fold return
+/// whichever arm came first. `b.start() < a.start()` does exactly that for two
+/// spans starting at the same byte — and `Span::Source(s)` and
+/// `Span::Inherited { from: s, .. }` do tie, while not being equal.
+///
+/// `source` leads the key because `start` is an offset *within* a file:
+/// comparing across files by it alone answers about nothing. Across files the
+/// order is arbitrary but stable, which is what the fold needs; within one, it
+/// is source order.
+fn earliest(a: Option<Span>, b: Option<Span>) -> Option<Span> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if order_key(b) < order_key(a) { b } else { a }),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
+}
+
+/// A total order over `Span`, injective: same key means same span.
+///
+/// The variant rank is spelled here rather than derived on `Span`, where an
+/// `Ord` would read at every call site as "earlier in the source". It is a
+/// tie-break and nothing more.
+fn order_key(s: Span) -> (SourceId, u32, u32, u8, Option<SyntheticReason>) {
+    let p = s.primary();
+    let (rank, reason) = match s {
+        Span::Source(_) => (0, None),
+        Span::Inherited { reason, .. } => (1, Some(reason)),
+        Span::RuntimeSynth { .. } => (2, None),
+    };
+    (p.source, p.start, p.end, rank, reason)
 }
 
 #[derive(Default, Clone, PartialEq, Eq)]
@@ -74,9 +182,20 @@ impl State {
         }
     }
 
-    /// Branch-join meet. For every key present in either side, decide
-    /// the merged state per the lattice. Bindings only present on one
-    /// side keep their state.
+    /// Branch join over every key present on either side.
+    ///
+    /// The per-binding algebra is [`BindingState`]'s [`Lattice`]; what stays
+    /// here is the **policy on absence**, and it is the reason this domain does
+    /// not ride the kernel's `MapLattice`.
+    ///
+    /// `MapLattice` reads an absent key as ⊤ — unconstrained — so its join
+    /// *drops* a key that only one side carries. Here an absent key means the
+    /// binding does not exist on that path, and the side that has one keeps it.
+    /// Dropping it instead would erase a binding consumed on one branch only,
+    /// and the double-move it sets up would go undiagnosed.
+    ///
+    /// The two conventions are opposite and both are right for their domain.
+    /// The kernel says so itself: its map has no representable ⊥.
     pub(super) fn meet(&self, other: &State) -> State {
         let mut out = State::default();
         let keys = self
@@ -87,55 +206,11 @@ impl State {
             .collect::<HashSet<_>>();
         for k in keys {
             let merged = match (self.get(k), other.get(k)) {
+                (Some(a), Some(b)) => a.join(&b),
+                // Present on one path only: the binding exists there, and the
+                // join has nothing to weaken it against.
+                (Some(v), None) | (None, Some(v)) => v,
                 (None, None) => continue,
-                (Some(a), Some(b)) if a == b => a,
-                // Consume on one side + readable on the other → MaybeConsumed.
-                (Some(BindingState::Consumed { at }), Some(b)) if b.is_readable() => {
-                    BindingState::MaybeConsumed { at }
-                }
-                (Some(a), Some(BindingState::Consumed { at })) if a.is_readable() => {
-                    BindingState::MaybeConsumed { at }
-                }
-                // Drop on one side + anything else → Dropped takes
-                // precedence (use-after-free already a known error).
-                (Some(BindingState::Dropped { at }), _)
-                | (_, Some(BindingState::Dropped { at })) => BindingState::Dropped { at },
-                // MaybeConsumed sticks.
-                (Some(BindingState::MaybeConsumed { at }), _)
-                | (_, Some(BindingState::MaybeConsumed { at })) => {
-                    BindingState::MaybeConsumed { at }
-                }
-                // Consumed on both branches (e.g. `if c { take(own w) }
-                // else { take(own w) }`): the binding is moved on every
-                // path, so it stays `Consumed`. Keep the earliest span so
-                // the double-move diagnostic points at the first move.
-                (
-                    Some(BindingState::Consumed { at: a }),
-                    Some(BindingState::Consumed { at: b }),
-                ) => {
-                    let at = if b.start() < a.start() { b } else { a };
-                    BindingState::Consumed { at }
-                }
-                // One side missing, take the other.
-                (None, Some(b)) => b,
-                (Some(a), None) => a,
-                // Both readable but distinct subtype — the only
-                // construction-reachable pair is (LiveOwned,
-                // LiveBorrow). Fall back to the conservative
-                // `LiveBorrow` in release so a stray corruption
-                // surfaces as E0504 on the next consume, not an
-                // internal panic.
-                (Some(a), Some(b)) => {
-                    debug_assert!(
-                        matches!(
-                            (a, b),
-                            (BindingState::LiveOwned, BindingState::LiveBorrow)
-                                | (BindingState::LiveBorrow, BindingState::LiveOwned)
-                        ),
-                        "ownership lattice meet hit an unreachable pair: {a:?} × {b:?}"
-                    );
-                    BindingState::LiveBorrow
-                }
             };
             out.set(k, merged);
         }
@@ -178,6 +253,11 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_diagnostics::SourceSpan;
+
+    fn at(start: u32) -> Span {
+        Span::new(start, start + 1)
+    }
 
     /// Both branches consume the same binding at distinct call sites.
     /// The join must stay `Consumed` (not panic on the catch-all, not
@@ -205,5 +285,191 @@ mod tests {
             Some(BindingState::Consumed { at }) => assert_eq!(at.start(), 10),
             other => panic!("expected Consumed after both-branch move, got {other:?}"),
         }
+    }
+
+    /// The whole point of the join: one branch consumed, the other did not.
+    /// Answering `Consumed` would report a move the other path never made;
+    /// answering a live state would let the next use through silently.
+    #[test]
+    fn test_join_of_a_consumed_and_a_readable_binding_is_maybe_consumed() {
+        let consumed = BindingState::Consumed { at: at(10) };
+        for live in [BindingState::LiveOwned, BindingState::LiveBorrow] {
+            assert_eq!(
+                consumed.join(&live),
+                BindingState::MaybeConsumed { at: at(10) },
+                "consume on one path, {live:?} on the other"
+            );
+            assert_eq!(
+                live.join(&consumed),
+                BindingState::MaybeConsumed { at: at(10) }
+            );
+        }
+    }
+
+    /// Consumed on both paths keeps the **earliest** span, whichever order the
+    /// branches are joined in — the double-move diagnostic points at the first
+    /// move, not at whichever branch the walker happened to visit last.
+    #[test]
+    fn test_join_of_two_consumes_keeps_the_earliest_span_either_way_round() {
+        let early = BindingState::Consumed { at: at(3) };
+        let late = BindingState::Consumed { at: at(50) };
+        assert_eq!(early.join(&late), BindingState::Consumed { at: at(3) });
+        assert_eq!(late.join(&early), BindingState::Consumed { at: at(3) });
+    }
+
+    /// `Dropped` absorbs everything: a use-after-free is already an error on
+    /// that path, and letting a live branch pull the join back down would hide
+    /// it behind whichever branch the reader looked at.
+    #[test]
+    fn test_join_with_a_dropped_binding_stays_dropped() {
+        let dropped = BindingState::Dropped { at: at(7) };
+        for other in [
+            BindingState::LiveOwned,
+            BindingState::LiveBorrow,
+            BindingState::Consumed { at: at(1) },
+            BindingState::MaybeConsumed { at: at(2) },
+        ] {
+            assert_eq!(dropped.join(&other), BindingState::Dropped { at: at(7) });
+            assert!(matches!(other.join(&dropped), BindingState::Dropped { .. }));
+        }
+    }
+
+    /// An owned and a borrowed view meet as borrowed — the weaker claim, so
+    /// the next consume is what reports rather than this join.
+    #[test]
+    fn test_join_of_owned_and_borrowed_is_borrowed() {
+        assert_eq!(
+            BindingState::LiveOwned.join(&BindingState::LiveBorrow),
+            BindingState::LiveBorrow
+        );
+        assert_eq!(
+            BindingState::LiveBorrow.join(&BindingState::LiveOwned),
+            BindingState::LiveBorrow
+        );
+    }
+
+    /// Total by construction: every pair has an answer, and joining is
+    /// commutative and idempotent over the whole domain. The hand-written
+    /// form needed a `debug_assert!` for a pair it believed unreachable plus a
+    /// release-mode fallback — a claim that only held in one build profile.
+    #[test]
+    fn test_join_is_commutative_and_idempotent_over_every_pair() {
+        // Every span here used to start at a distinct byte, which is the one
+        // shape a `start`-only comparison cannot get wrong — so the guard
+        // certified a commutativity that did not hold. The last four states tie
+        // on `start` with an earlier one and differ from it: two spans of
+        // different *kinds* over the same bytes, and two of the same kind over
+        // bytes that start together and end apart.
+        let src = SourceSpan::new(SourceId::ANONYMOUS, 4, 5);
+        let all = [
+            BindingState::LiveOwned,
+            BindingState::LiveBorrow,
+            BindingState::Consumed { at: at(4) },
+            BindingState::Dropped { at: at(5) },
+            BindingState::MaybeConsumed { at: at(6) },
+            BindingState::Consumed {
+                at: Span::Inherited {
+                    from: src,
+                    reason: SyntheticReason::Wrap,
+                },
+            },
+            BindingState::Dropped {
+                at: Span::RuntimeSynth { function: src },
+            },
+            BindingState::Consumed {
+                at: Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 4, 9)),
+            },
+            BindingState::MaybeConsumed {
+                at: Span::Inherited {
+                    from: SourceSpan::new(SourceId::ANONYMOUS, 6, 7),
+                    reason: SyntheticReason::Wrap,
+                },
+            },
+        ];
+        for a in all {
+            assert_eq!(a.join(&a), a, "{a:?} joined with itself");
+            for b in all {
+                assert_eq!(a.join(&b), b.join(&a), "{a:?} vs {b:?}");
+                // Associativity too: `meet` folds a branch's arms with no
+                // stated order, so `(a ∨ b) ∨ c` and `a ∨ (b ∨ c)` must agree
+                // for every triple, not merely for the pairs.
+                for c in all {
+                    assert_eq!(
+                        a.join(&b).join(&c),
+                        a.join(&b.join(&c)),
+                        "{a:?}, {b:?}, {c:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The policy this domain keeps for itself, and the reason it does not
+    /// ride `MapLattice`: a binding present on one path only survives the
+    /// join. Dropping it — which is what an absent-means-⊤ map does — would
+    /// erase a consume that happened on one branch, and the double-move it
+    /// sets up would go undiagnosed.
+    #[test]
+    fn test_meet_keeps_a_binding_present_on_one_branch_only() {
+        let key = BindingKey::Local(1);
+        let mut consumed_side = State::default();
+        consumed_side.set(key, BindingState::Consumed { at: at(9) });
+
+        let joined = consumed_side.meet(&State::default());
+        assert_eq!(
+            joined.get(key),
+            Some(BindingState::Consumed { at: at(9) }),
+            "the branch that has the binding keeps it"
+        );
+        assert_eq!(
+            State::default().meet(&consumed_side).get(key),
+            joined.get(key)
+        );
+    }
+
+    /// Three branches, and the span must not depend on how the fold
+    /// associates. A `match` with three arms folds pairwise in whatever order
+    /// the walker reaches them, so a join that keeps "its own" span rather
+    /// than the earliest makes the double-move diagnostic name the last
+    /// branch visited instead of the first move.
+    #[test]
+    fn test_join_is_associative_over_the_span_it_keeps() {
+        let all = [
+            BindingState::LiveOwned,
+            BindingState::LiveBorrow,
+            BindingState::Consumed { at: at(10) },
+            BindingState::Consumed { at: at(90) },
+            BindingState::Dropped { at: at(50) },
+            BindingState::MaybeConsumed { at: at(30) },
+        ];
+        for a in all {
+            for b in all {
+                for c in all {
+                    assert_eq!(
+                        a.join(&b).join(&c),
+                        a.join(&b.join(&c)),
+                        "association changed the answer for {a:?} / {b:?} / {c:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The concrete case behind the property: two moves and a live branch.
+    /// Whichever way the three fold, the diagnostic points at the *first*
+    /// move.
+    #[test]
+    fn test_join_of_two_moves_and_a_live_branch_keeps_the_first_move() {
+        let early = BindingState::Consumed { at: at(10) };
+        let late = BindingState::Consumed { at: at(90) };
+        let live = BindingState::LiveOwned;
+        assert_eq!(
+            early.join(&late).join(&live),
+            BindingState::MaybeConsumed { at: at(10) }
+        );
+        assert_eq!(
+            early.join(&late.join(&live)),
+            BindingState::MaybeConsumed { at: at(10) }
+        );
     }
 }

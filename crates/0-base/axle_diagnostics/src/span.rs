@@ -82,7 +82,14 @@ impl SourceSpan {
 /// `Source` span. Each variant maps to a specific lowering pattern;
 /// adding a new variant here forces the relevant lowering site
 /// to be revisited.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+///
+/// `Ord` is derived so a `Span` can be given a total order for a **tie-break**
+/// — two spans over the same bytes have to compare somehow, or a fold over
+/// them is not commutative. The order between two reasons carries no meaning
+/// of its own; nothing should read `a < b` as a statement about them.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum SyntheticReason {
     /// Wrapper that has no surface form but holds a child span
     /// (`HeapAlloc { ty, args }` wraps a `User(t)`).
