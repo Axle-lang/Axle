@@ -1,0 +1,9 @@
+[package]
+name = "axle_sema_kernel"
+version = "0.0.0"
+edition = "2021"
+
+# How this repository introduces OS-specific code — and a dependency table a
+# window opened on `^[dependencies]` never sees.
+[target.'cfg(windows)'.dependencies]
+axle_hir = { path = "../../0-base/axle_hir" }

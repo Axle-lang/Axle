@@ -23,10 +23,22 @@ L0_CRATES=(
     axle_codegen_kernel
 )
 
-# Forbidden identifiers: the Axle domain crates and their signature
-# types. A kernel crate that names any of these has leaked policy into
-# mechanism.
-FORBIDDEN='axle_hir|axle_ast|axle_sema|axle_parser|axle_lexer|HirProgram|HirExpr|HirStmt|HirType|AxleType'
+# Forbidden identifiers: the Axle domain crates and their signature types.
+# A kernel crate that names any of these has leaked policy into mechanism.
+#
+# `Hir[A-Za-z]*` rather than a list of exact names, and no closing `\b`. The
+# earlier pattern anchored both ends of every name, so `\bHirExpr\b` did NOT
+# match `HirExprKind` — `K` is a word character. Across sema and codegen the
+# uncaught spellings are the DOMINANT ones (`HirExprKind` 5886 against
+# `HirExpr` 3823; `HirStmtKind` 3088 against `HirStmt` 1968), and
+# `HirFunction`, `HirBlock` and `HirLocal` were not listed at all. The gate was
+# proving R-09 over the one name whose bare form happened to fire.
+#
+# `axle_codegen` joins the crate list because the manifest check below already
+# refuses it, and the two halves disagreeing about what R-09 forbids is drift
+# of its own.
+FORBIDDEN_CRATES='axle_(hir|ast|sema|parser|lexer|codegen|runtime|stdlib|project|cli|lsp)'
+FORBIDDEN='axle_hir|axle_ast|axle_sema|axle_parser|axle_lexer|axle_codegen|Hir[A-Za-z]*|AxleType'
 
 EXIT=0
 MATCHED_CRATES=0
@@ -43,9 +55,27 @@ for crate in "${L0_CRATES[@]}"; do
 
     # Cargo.toml dependency check: only axle_common (+ inkwell for the
     # codegen kernel) may appear.
+    #
+    # EVERY dependency table, and the table-header spelling too. Cargo writes
+    # the same edge four ways — `[dependencies]`, `[dev-dependencies]`,
+    # `[build-dependencies]` and `[target.'cfg(windows)'.dependencies]` — and
+    # it also accepts `[dependencies.axle_hir]`, where the crate is the table's
+    # NAME and never starts a line inside it. A window opened only on
+    # `^[dependencies]` reads all of those as absent, and the platform-table
+    # form is exactly how this repository introduces OS-specific code (see
+    # check_windows_cross.sh).
     if [[ -f "$manifest" ]]; then
-        bad_dep=$(awk '/^\[dependencies\]/{p=1;next} /^\[/{p=0} p' "$manifest" \
-            | grep -E '^[[:space:]]*axle_(hir|ast|sema|parser|lexer|codegen|runtime|stdlib|project|cli|lsp)\b' || true)
+        bad_dep=$(awk -v crates="$FORBIDDEN_CRATES" '
+            /^[[:space:]]*\[/ {
+                in_deps = ($0 ~ /dependencies\][[:space:]]*$/)
+                if ($0 ~ ("dependencies\\." crates "\\]")) {
+                    print
+                    in_deps = 0
+                }
+                next
+            }
+            in_deps && $0 ~ ("^[[:space:]]*" crates "[[:space:]]*=") { print }
+        ' "$manifest" || true)
         if [[ -n "$bad_dep" ]]; then
             echo "[L0 PURITY] ${crate}/Cargo.toml depends on a non-L0/L1 crate:"
             echo "$bad_dep"
