@@ -97,6 +97,43 @@ store does **not** clear it — base pointer, index and length are all unchanged
 by it. Only compile-time-length receivers participate, so the guard length is
 provably identical at both sites.
 
+**Preheader hoist (`loop_bounds_hoist`).** A counted loop's `arr[i]` guard is
+loop-invariant: if `n <= arr.length` holds once at entry then every `i` in
+`[0, n)` is in bounds. The pass replaces the per-iteration guard with that one
+precheck before the loop.
+
+It is the only tier that **emits** a check rather than removing one, so it is
+also the only one where a wrong answer aborts a correct program instead of
+losing an optimisation. The precheck is stronger than the guards it replaces —
+it speaks about every index in the range, where a guard only ever spoke about
+the index actually reached — and those two readings differ exactly when some
+index in the range is never reached. The premise that closes the gap is that
+**some `arr[i]` runs on every iteration**: then a bound past the length reaches
+the offending index in the original too, and the precheck moves the abort to the
+preheader rather than inventing it.
+
+That premise has three parts, and each is its own way to get it wrong:
+
+1. **The access runs on every iteration** — post-dominance of the loop body's
+   entry, answered on the graph the shared descent builds
+   (`crates/2-sema/axle_sema/src/hir_shared/cfg_descent.rs`) with the kernel's
+   `PostDomTree`.
+2. **The loop reaches every index in the range** — post-dominance answers "on
+   every iteration that happens", which a `return` or a `throw` in the body
+   satisfies while the loop runs once. Both are refused outright.
+3. **The access is not conditional inside its own statement** — a statement that
+   always runs may still evaluate only part of itself, so an access behind a
+   short-circuit, a ternary or a match arm is refused one level down.
+
+A body the descent cannot model contributes no premise, so the loop keeps its
+guards.
+
+Separately from the premise, the hoist needs the array's length to be
+loop-invariant, and "the body holds no `Call` node" does not establish that: a
+constructor, a `super(…)`, and the destructor a cleanup statement invokes are
+each an ordinary call that can reach the array through an alias, and none of
+them is spelled as one.
+
 **Relational (`relational`).** A forward *must*-dataflow over the kernel
 difference-bound domain composes cross-variable guards that a per-value interval
 cannot: `i < n` and `n ≤ a.length` compose to `i < a.length` on a
@@ -129,9 +166,12 @@ sites. Full design: [`../analyses/relational.md`](../analyses/relational.md).
   range, because `check_index_access` never inspects the header. Recovering
   those is tiers 1–4's whole purpose, and anything they cannot prove keeps its
   guard.
-- **Only `Checked → Elided`.** No tier can introduce a guard, so a bug in one
-  loses an optimisation rather than admitting an out-of-bounds access. An un-run
-  or gated-out pass is therefore always safe.
+- **Tiers 1–4 only ever write `Checked → Elided`.** None of them can introduce a
+  guard, so a bug in one loses an optimisation rather than admitting an
+  out-of-bounds access, and an un-run or gated-out pass is safe by construction.
+  Tier 5 is the exception and is the one to read carefully: it emits a
+  preheader precheck, so its failure mode is a trap on a correct program, not a
+  missing trap on an incorrect one.
 - **Dominance is path-local.** Any conditional node resets the dominator set, so
   a guard inside an `if` never covers one after it. This is deliberate: proving
   otherwise needs the merge reasoning tiers 1 and 4 provide.

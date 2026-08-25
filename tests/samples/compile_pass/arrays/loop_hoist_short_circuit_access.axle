@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 6
+// The same premise, one level down: an access can be conditional inside a
+// statement that itself runs every iteration.
+//
+// The `if` condition is evaluated on every iteration, but `a[i]` sits on the
+// right of a `&&` and is reached only while `i < 3`. A hoist justified by it
+// would precheck `100 <= 4` and abort a program that never forms an index
+// above 2.
+fn sum_short_circuit(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        if (i < 3 && a[i] > 0) {
+            total = total + a[i];
+        }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return sum_short_circuit(a, 100);
+}

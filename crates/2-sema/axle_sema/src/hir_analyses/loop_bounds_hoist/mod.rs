@@ -22,6 +22,11 @@
 //! Every gate below is a proof obligation; a loop is hoisted only when all
 //! hold (else it keeps every per-iteration guard):
 //!
+//!   * **Some access runs on every iteration** — the precheck speaks about
+//!     every `i` in `[0, n)`, where the guard it replaces only ever spoke
+//!     about the index actually reached. Unless one `arr[i]` runs each
+//!     iteration, a bound past the length is a trap the compiler invents
+//!     rather than lifts ([`every_iteration`]).
 //!   * **`i >= 0` at every access** — the lower bound is a non-negative
 //!     literal (`for` range start / `while` init) and `i` only ever moves
 //!     up by a positive step, so `i >= L >= 0`.
@@ -31,11 +36,17 @@
 //!   * **Bound loop-invariant** — the bound is re-evaluated each iteration
 //!     but prechecked once, so it must reference no place the body
 //!     reassigns and contain no call (else it could grow past `length`).
-//!   * **Array length loop-invariant** — the body is **call-free** (a
-//!     callee / `spawn` / `await` could reallocate through an alias — the
-//!     concurrency escape too), the array is never reassigned / `&`-taken,
-//!     is not declared inside the body, and is not a **shared** object's
-//!     field ([`keys::field_base`]). An element store `arr[i] = …` is fine.
+//!   * **Array length loop-invariant** — the body runs no user code that
+//!     could reallocate through an alias, the array is never reassigned /
+//!     `&`-taken, is not declared inside the body, and is not a **shared**
+//!     object's field ([`keys::field_base`]). An element store `arr[i] = …`
+//!     is fine. "Runs no user code" is wider than "holds no `Call` node": a
+//!     constructor, a `super(…)`, a destructor a cleanup statement invokes,
+//!     and a release that hands a block back to the allocator all reach as
+//!     far as a named call and none of them is spelled as one
+//!     ([`scan::BodyScan`]). `spawn` / `await` are excluded for the
+//!     neighbouring reason — another thread could reallocate at the
+//!     suspension point.
 //!
 //! A pure builtin / SIMD call (`sortKey`, `compare`) is exempt from the
 //! call gate — it computes over values and reaches no array binding.
@@ -46,6 +57,7 @@
 //! *can* observe guarded. Like its siblings it only ever writes `Elided`.
 
 mod bound_invariance;
+mod every_iteration;
 mod forof;
 mod keys;
 mod scan;

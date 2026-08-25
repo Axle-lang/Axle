@@ -98,10 +98,16 @@ pub(super) fn collect_transition_consumed(body: &HirBlock) -> HashSet<LocalId> {
 /// `let m = make(); m.use();` binding stays freeable here. An unknown
 /// callee (constructor / builtin / lambda / import — no param list) is
 /// conservatively treated as a move, which at worst leaks (memory-safe).
-pub(super) fn collect_moved_out(body: &HirBlock, facts: &OwnershipFacts) -> HashSet<LocalId> {
+pub(super) fn collect_moved_out(
+    body: &HirBlock,
+    facts: &OwnershipFacts,
+    teardown: TeardownFacts<'_>,
+) -> HashSet<LocalId> {
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
         facts,
+        teardown,
+        declaring: None,
     };
     v.visit_block(body);
     v.moved
@@ -258,12 +264,107 @@ impl HirVisit for ExplicitFreeCollector {
     }
 }
 
+/// The two facts that decide whether an object's teardown will actually run,
+/// read from the same tables `classify::stack_dtor_class` reads so the move
+/// set and the teardown registration cannot disagree.
+#[derive(Clone, Copy)]
+pub(super) struct TeardownFacts<'a> {
+    /// Classes that have a destructor registered. A class without one releases
+    /// no field, so nothing takes over an argument parked in it.
+    pub(super) destructors: &'a HashSet<TypeId>,
+    /// Locals the body writes after their declaration. A teardown is
+    /// registered against the *local*, and `classify` withholds it for a
+    /// rebound one — so nothing releases what that object holds either.
+    pub(super) rebound_locals: &'a HashSet<u32>,
+}
+
 struct MovedOutCollector<'a> {
     moved: HashSet<LocalId>,
     facts: &'a OwnershipFacts,
+    teardown: TeardownFacts<'a>,
+    /// The local this allocation is being bound to, when the site is a
+    /// declaration's initialiser.
+    declaring: Option<u32>,
+}
+
+impl MovedOutCollector<'_> {
+    /// Note the arguments of a `new Class(args)` site that the constructor
+    /// keeps past the call.
+    ///
+    /// A strong-refcounted argument is **co-owned, not moved**: storing it in
+    /// a field raises a `RefcountInc` (`refcount_balance`) and the source
+    /// local keeps its own scope-exit dec, balanced against the object's
+    /// teardown dec. Marking it moved would suppress the source dec and leak
+    /// the block — the same exclusion the `EnumCtor` payload arm makes, and
+    /// for the same reason.
+    /// Will something release what this object keeps?
+    ///
+    /// Moving an argument out hands its release to the object's teardown, so
+    /// the reading is not "does the constructor keep it" alone — it is "does
+    /// the constructor keep it **and** will a teardown later release what it
+    /// kept". Answering yes when no teardown runs suppresses the source
+    /// release and leaks; answering no when one does runs both and double
+    /// frees. Neither direction is safe by default, which is why this asks the
+    /// same two questions `classify` asks rather than defaulting either way.
+    fn teardown_will_run(&self, class: TypeId) -> bool {
+        if !self.teardown.destructors.contains(&class) {
+            return false;
+        }
+        // A site that is not a declaration's initialiser (a temporary handed
+        // straight to a call) keeps the move: its object is not a binding this
+        // scope releases, so the source local must not release it either.
+        self.declaring
+            .is_none_or(|l| !self.teardown.rebound_locals.contains(&l))
+    }
+
+    fn note_ctor_args(&mut self, class: TypeId, args: &[HirExpr]) {
+        if !self.teardown_will_run(class) {
+            return;
+        }
+        for (i, a) in args.iter().enumerate() {
+            let HirExprKind::Local(id) = a.kind else {
+                continue;
+            };
+            if a.ty.is_strong_refcounted() {
+                continue;
+            }
+            if self.facts.ctor_retains_arg(class.0, i) {
+                self.moved.insert(id);
+            }
+        }
+    }
 }
 
 impl HirVisit for MovedOutCollector<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            let outer = self.declaring.replace(d.local.0);
+            walk_hir_stmt(self, stmt);
+            self.declaring = outer;
+            return;
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    /// Rebinding a local (`h = new Holder(..)`) allocates into the same slot a
+    /// declaration would, so the site must answer the teardown question about
+    /// that local too. Mirrors [`Self::visit_stmt`]; the default `visit_expr`
+    /// contract (walk, then fire the post hook) is reproduced by hand because
+    /// overriding it takes ownership of both halves.
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Assign(a) = &expr.kind {
+            if let HirLValue::Local(id) = &a.target {
+                let outer = self.declaring.replace(id.0);
+                walk_hir_expr(self, expr);
+                self.declaring = outer;
+                self.visit_expr_post(expr);
+                return;
+            }
+        }
+        walk_hir_expr(self, expr);
+        self.visit_expr_post(expr);
+    }
+
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         match &expr.kind {
             // A prefetch reads no value, writes nothing, allocates nothing and
@@ -292,6 +393,20 @@ impl HirVisit for MovedOutCollector<'_> {
                     }
                 }
             }
+            // `new Class(args)` at any tier. The constructor is a callee like
+            // any other: a value parameter it parks in a field outlives the
+            // call, and from then on the object's teardown releases it. A
+            // scope-exit free of the source local too would double-free — the
+            // same reasoning as the `own`-argument move above, asked of the
+            // constructor rather than of a free function.
+            //
+            // All four tiers answer alike because the question is what the
+            // constructor does with the argument, not where the object it
+            // builds happens to live; each tier releases its owned fields.
+            HirExprKind::HeapAlloc(a)
+            | HirExprKind::StackAlloc(a)
+            | HirExprKind::SharedAlloc(a) => self.note_ctor_args(a.ty, &a.args),
+            HirExprKind::ArenaAlloc(a) => self.note_ctor_args(a.ty, &a.args),
             HirExprKind::Spawn(inner) => {
                 if let HirExprKind::Local(id) = inner.kind {
                     self.moved.insert(id);
@@ -374,10 +489,6 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_)
             | HirExprKind::MallocArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
@@ -585,5 +696,192 @@ mod exit_escape_tests {
         let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let escaping = collect_exit_escaping_locals(&local(7), &facts);
         assert!(escaping.contains(&LocalId::new(7)));
+    }
+}
+
+#[cfg(test)]
+mod ctor_arg_tests {
+    use super::*;
+
+    /// The source of `tests/samples/compile_pass/memory/
+    /// array_argument_parked_in_a_constructor_field.axle`, minus its header.
+    const PARKED_IN_A_CTOR_FIELD: &str = "class Holder {
+    data : i64[];
+    n : i64;
+
+    constructor(xs : i64[], k : i64) {
+        if (k > 0) {
+            self.data = xs;
+            self.n = k;
+        } else {
+            self.data = xs;
+            self.n = 0;
+        }
+    }
+}
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    let h = new Holder(a, 3);
+    return h.data[0] as i32 - 7;
+}
+";
+
+    /// Every allocation node the body carries, as `(class, argument count)`.
+    #[derive(Default)]
+    struct AllocShapes {
+        seen: Vec<(TypeId, usize)>,
+    }
+
+    impl HirVisit for AllocShapes {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            match &expr.kind {
+                HirExprKind::HeapAlloc(a)
+                | HirExprKind::StackAlloc(a)
+                | HirExprKind::SharedAlloc(a) => self.seen.push((a.ty, a.args.len())),
+                HirExprKind::ArenaAlloc(a) => self.seen.push((a.ty, a.args.len())),
+                _ => {}
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// The local bound to the first `malloc<T>(..)` initialiser in `body`.
+    #[derive(Default)]
+    struct FirstMallocBinding {
+        local: Option<LocalId>,
+    }
+
+    impl HirVisit for FirstMallocBinding {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+                if self.local.is_none()
+                    && matches!(
+                        d.init.as_ref().map(|i| &i.kind),
+                        Some(HirExprKind::MallocArray(_))
+                    )
+                {
+                    self.local = Some(d.local);
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    /// The sample's guard is only a guard while its constructor survives as a
+    /// real allocation node. A straight-line constructor is spliced into the
+    /// caller, which turns the field store into an ordinary `Assign` the move
+    /// collector already recognises — the sample would then still exit 0 while
+    /// exercising none of the constructor reading, and the loss would be
+    /// silent. This assertion is the tripwire on that: `main` must still carry
+    /// a `new Holder(..)` node with its two arguments attached.
+    #[test]
+    fn test_the_ctor_sample_still_reaches_codegen_as_an_allocation_with_arguments() {
+        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
+            .expect("the guard program must compile");
+        let main = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the guard program declares `main`");
+        let mut shapes = AllocShapes::default();
+        shapes.visit_block(&main.body);
+        assert!(
+            shapes.seen.iter().any(|&(_, argc)| argc == 2),
+            "`new Holder(a, 3)` was spliced away — the sample no longer \
+             exercises the constructor reading: {:?}",
+            shapes.seen
+        );
+    }
+
+    /// The reading itself: the buffer handed to the constructor is moved out,
+    /// so no scope-exit `free_array` races `Holder`'s teardown. Without the
+    /// `ctor_retains_arg` consult the set is empty here and the sample's
+    /// binary double-frees.
+    #[test]
+    fn test_collect_moved_out_moves_a_buffer_parked_by_a_constructor() {
+        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
+            .expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+        let main = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the guard program declares `main`");
+        let mut binding = FirstMallocBinding::default();
+        binding.visit_block(&main.body);
+        let buf = binding.local.expect("`a` is bound to a `malloc<i64>(4)`");
+        assert!(
+            moved_out_of(&hir, main, &facts).contains(&buf),
+            "the constructor parks `a` in `self.data`, so `a` is moved out"
+        );
+    }
+
+    /// The other direction, and the one that leaks rather than double-frees:
+    /// a rebound local gets no teardown registration (`classify` withholds it),
+    /// so nothing releases what its object kept. Moving the argument out here
+    /// would suppress the source release and strand the buffer.
+    ///
+    /// Both buffers must stay in the caller's hands: `a`'s object is rebound
+    /// away, and `b`'s is bound by an assignment rather than a declaration —
+    /// the same slot, reached by the other spelling.
+    #[test]
+    fn test_collect_moved_out_keeps_a_buffer_whose_object_is_rebound() {
+        let src = "class Holder {
+    data : i64[];
+    n : i64;
+
+    constructor(xs : i64[], k : i64) {
+        if (k > 0) {
+            self.data = xs;
+            self.n = k;
+        } else {
+            self.data = xs;
+            self.n = 0;
+        }
+    }
+}
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(2);
+    let b : i64[] = malloc<i64>(2);
+    let h = new Holder(a, 1);
+    h = new Holder(b, 1);
+    return h.data[0] as i32;
+}
+";
+        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+        let main = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the guard program declares `main`");
+        assert!(
+            moved_out_of(&hir, main, &facts).is_empty(),
+            "no teardown runs for a rebound object, so neither buffer is moved"
+        );
+    }
+
+    /// `collect_moved_out` over one function, with the teardown facts resolved
+    /// from the program exactly as `run` resolves them.
+    fn moved_out_of(
+        program: &axle_hir::HirProgram,
+        f: &axle_hir::HirFunction,
+        facts: &OwnershipFacts,
+    ) -> HashSet<LocalId> {
+        let destructors: HashSet<TypeId> = axle_hir::TypeIndices::compute(program)
+            .destructors
+            .keys()
+            .copied()
+            .collect();
+        let rebound_locals = crate::hir_shared::local_writes::written_locals(&f.body);
+        collect_moved_out(
+            &f.body,
+            facts,
+            TeardownFacts {
+                destructors: &destructors,
+                rebound_locals: &rebound_locals,
+            },
+        )
     }
 }

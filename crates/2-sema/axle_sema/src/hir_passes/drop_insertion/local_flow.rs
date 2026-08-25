@@ -31,6 +31,7 @@ use super::local_cfg::{build_cfg, NodeEffect};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_common::limits;
 use axle_hir::{HirFunction, HirNodeId};
+use axle_sema_kernel::dataflow::forward_dataflow_converged;
 
 /// Per-slot ownership state at a program point.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,12 +80,14 @@ pub(super) fn flow_sensitive_sites(
         .enumerate()
         .map(|(i, id)| (*id, i))
         .collect();
-    let (preds, effects) = build_cfg(f, &cand_index, facts)?;
+    let cfg = build_cfg(f, &cand_index, facts)?;
+    let preds = cfg.preds();
+    let effects = cfg.nodes();
 
     let k = candidates.len();
     // A solve that ran out of rounds proves nothing, so it contributes no
     // site and the caller keeps its flow-insensitive floor alone.
-    Some(solve_sites(&preds, &effects, k, round_cap(preds.len(), k)).unwrap_or_default())
+    Some(solve_sites(preds, effects, k, round_cap(preds.len(), k)).unwrap_or_default())
 }
 
 /// The round budget for a body of `nodes` CFG nodes over `slots` candidate
@@ -106,6 +109,19 @@ fn round_cap(nodes: usize, slots: usize) -> u32 {
 /// Emitting a reclaim there frees a value another binding still points at — a
 /// use-after-free — whereas emitting none costs a reclaim the floor would have
 /// missed. So the state is discarded rather than consumed behind a flag.
+/// # Why `forward_dataflow_converged` and not `worklist::solve_forward`
+///
+/// The kernel's worklist solver requires a monotone domain, and this one is
+/// not: `meet_slot` sends `Unique ⊓ Aliased` **up** to `Aliased` and
+/// `Bottom ⊓ Unique` **down** to `Bottom`. Both readings are deliberate — a
+/// value aliased on any path is aliased at the merge, and a slot undefined on
+/// some path is not reclaimable — but together they are not one order, so the
+/// solver reports `NonMonotone` and declines to hand back a state. Measured,
+/// not assumed: wiring it answers `NonMonotone` on a two-node chain.
+///
+/// Making the domain a lattice is a change to what this pass proves, with its
+/// own guards; until then the round-based solver is the one whose contract
+/// this domain meets.
 fn solve_sites(
     preds: &[Vec<usize>],
     effects: &[NodeEffect],
@@ -113,7 +129,7 @@ fn solve_sites(
     max_rounds: u32,
 ) -> Option<HashSet<HirNodeId>> {
     // Solve the lattice: entry = all Bottom, bottom seed = all Bottom.
-    let fx = axle_sema_kernel::dataflow::forward_dataflow_converged(
+    let fx = forward_dataflow_converged(
         preds,
         vec![Slot::Bottom; k],
         vec![Slot::Bottom; k],

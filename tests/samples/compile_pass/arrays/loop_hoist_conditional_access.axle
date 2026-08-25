@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 6
+// A precheck may only be hoisted on an access that runs EVERY iteration.
+//
+// `a[i]` here runs only while `i < 3`, so no index above 2 is ever formed
+// and nothing is out of bounds — the program must return 1+2+3 = 6. The
+// preheader precheck `n <= a.length` would read `100 <= 4` and abort a
+// program that has no fault: a trap invented by the compiler rather than
+// lifted by it (which is what `loop_hoist_bound_traps.axle` locks).
+//
+// The premise is post-dominance of the body entry, so the guard has to
+// survive the shape a naive "is it nested?" test would miss as well —
+// `sum_after_maybe_return` below indexes at the body's top level, but a
+// preceding `return` means the access does not run on every iteration.
+fn sum_prefix(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        if (i < 3) {
+            total = total + a[i];
+        }
+    }
+    return total;
+}
+
+fn sum_after_maybe_return(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        if (i == 3) {
+            return total;
+        }
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    let guarded : i32 = sum_prefix(a, 100);
+    let early : i32 = sum_after_maybe_return(a, 100);
+    // 6 and 6 — the second stops at i == 3 having summed 1+2+3.
+    if (guarded != early) {
+        return 99;
+    }
+    return guarded;
+}

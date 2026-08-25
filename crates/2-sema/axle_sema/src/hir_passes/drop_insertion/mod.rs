@@ -103,7 +103,7 @@ use std::collections::{HashMap, HashSet};
 use collectors::{
     collect_exit_escaping_locals, collect_explicit_freed, collect_explicit_handle_closes,
     collect_locals, collect_moved_out, collect_owning_enums, collect_transition_consumed,
-    PlaceRoot,
+    PlaceRoot, TeardownFacts,
 };
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
@@ -479,7 +479,17 @@ fn rewrite_function(
     // local already given away (an `own` argument, a store into an
     // outliving place, a `spawn` operand) must not have its superseded
     // value reclaimed — the new holder is still reading it.
-    let moved_out = collect_moved_out(&f.body, tables.facts);
+    // Computed here rather than at the Walker literal below: the move set
+    // reads the same fact, so both see one answer.
+    let rebound_locals = crate::hir_shared::local_writes::written_locals(&f.body);
+    let moved_out = collect_moved_out(
+        &f.body,
+        tables.facts,
+        TeardownFacts {
+            destructors: tables.destructors,
+            rebound_locals: &rebound_locals,
+        },
+    );
     let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
     let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
     let mut walker = Walker {
@@ -502,7 +512,7 @@ fn rewrite_function(
         // Locals the body writes after their declaration. A `StackDtor` is
         // registered against a *local*, and codegen runs it over whatever that
         // local holds at scope exit — see `stack_alloc_class_with_dtor`.
-        rebound_locals: crate::hir_shared::local_writes::written_locals(&f.body),
+        rebound_locals,
         // Seeded past every existing id so a hoisted return temp (the
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.

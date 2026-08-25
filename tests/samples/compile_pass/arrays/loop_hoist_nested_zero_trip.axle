@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 42
+// A third shape of the same premise: the access is at the top level of the
+// INNER loop's body, and the inner loop may run zero times.
+//
+// With `m == 0` no index is ever formed, so nothing is out of bounds and the
+// program must return 42. The access cannot justify a precheck on the outer
+// loop — `n <= a.length` would read `100 <= 4` and abort — and it cannot
+// justify one on the inner loop either, since the inner bound is `m`.
+//
+// It is the shape that separates post-dominance from nesting depth in the
+// other direction from `loop_hoist_conditional_access.axle`: nothing here is
+// under an `if`, and the access still does not run on every outer iteration.
+fn f(a : i32[], n : i32, m : i32) : i32 {
+    let t : i32 = 0;
+    for (i of 0..n) {
+        for (j of 0..m) {
+            t = t + a[i];
+        }
+    }
+    return t;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return f(a, 100, 0) + 42;
+}

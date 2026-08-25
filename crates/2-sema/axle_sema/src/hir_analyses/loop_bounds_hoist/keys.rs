@@ -10,6 +10,8 @@
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use std::collections::HashSet;
 
+use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
+
 /// The place identity of a candidate array.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ArrayKey {
@@ -81,11 +83,13 @@ pub(super) fn field_base(receiver: &HirExpr) -> Option<FieldBase> {
 /// peeled: `129 as i8` is `-127`, unreadable from the pre-cast literal.
 pub(super) fn nonneg_literal(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
-        HirExprKind::IntLiteral(v) if *v >= 0 => Some(*v),
+        // The widening peel is this caller's own premise — a value-preserving
+        // cast — applied *before* the question. The question itself goes to the
+        // one reader, so "is this literal >= 0" has a single answer in sema.
         HirExprKind::Cast(c) if matches!(c.kind, axle_hir::CastKind::IntWidening) => {
             nonneg_literal(&c.expr)
         }
-        _ => None,
+        _ => literal_proves_nonneg(expr),
     }
 }
 
