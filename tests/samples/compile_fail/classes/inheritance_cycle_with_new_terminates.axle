@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0032
+// An inheritance cycle is diagnosed — and the compiler must still terminate.
+//
+// E0032 reports the cycle but does NOT cut the `base` link, and lowering runs
+// over the program anyway. So every walk of the base chain must be bounded by
+// construction, not by trusting that a cyclic hierarchy never reaches it.
+//
+// `new A(1)` is what makes this sample bite: `A` declares no constructor, so
+// the arity check probes the ancestors for an inherited one and walks the
+// chain that has no end. Unbounded, this hangs the compiler with a diagnostic
+// already in hand — no crash, no output, just a build that never returns.
+
+class A : B {
+    x : i64;
+}
+
+class B : A {
+    y : i64;
+}
+
+fn main() : void {
+    let a = new A(1);
+}

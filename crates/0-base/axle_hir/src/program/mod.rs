@@ -45,6 +45,7 @@ pub use fingerprint::hash_program;
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
+pub use hierarchy::{base_chain_of, base_chain_walk, class_base_of};
 pub use node_id_alloc::NodeIdAllocator;
 pub use node_id_uniqueness::duplicate_node_ids;
 pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches};

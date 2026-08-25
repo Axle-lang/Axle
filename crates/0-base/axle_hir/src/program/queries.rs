@@ -6,6 +6,7 @@ use super::HirProgram;
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -99,13 +100,11 @@ impl HirProgram {
     /// Return the direct base-class `TypeId` of a class type, if any.
     /// Returns `None` for non-class types and root classes.
     pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
-        match self.types.get(id.0 as usize)?.1 {
-            HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => base,
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
+        // Delegates rather than repeating the match: a new `HirTypeDef`
+        // variant that carries a base must be recognised by *both* the
+        // program-shaped and the slice-shaped reader, and two copies of one
+        // exhaustive match are two chances to update only one.
+        super::class_base_of(&self.types, id)
     }
 
     /// Span of the source-declaration identifier for `id` (the
@@ -188,7 +187,7 @@ impl HirProgram {
     /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
     /// `class_extends(id, id) == false`.
     pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
-        self.base_chain(id).skip(1).any(|c| c == ancestor)
+        self.ancestors(id).any(|c| c == ancestor)
     }
 
     /// `true` iff `class_id` (or any of its base classes) implements
@@ -377,17 +376,18 @@ pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target
 /// full, where a depth-counter cap would abandon it mid-way and silently
 /// drop contract methods (a false-negative E0026, a missing dispatch row).
 pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
-    let mut stack = vec![start];
-    while let Some(i) = stack.pop() {
-        if let HirTypeDef::Trait { extends, .. } = program.type_def(i) {
-            // Skip before re-pushing parents: this is the cycle guard —
-            // without it a back-edge re-queues an already-visited trait
-            // and the loop never terminates.
-            if out.contains(&i) {
-                continue;
-            }
+    // LIFO, which is the order this closure's readers resolve a name in: the
+    // last-named supertype wins. `walk_ordered` owns the visited set that ends
+    // a cycle; the `contains` below is the *other* dedup — `out` accumulates
+    // across calls, one per implemented trait, and a trait reached from two of
+    // them belongs in the list once.
+    let order = walk_ordered([start], Order::Depth, |i| match program.type_def(i) {
+        HirTypeDef::Trait { extends, .. } => extends.clone(),
+        _ => Vec::new(),
+    });
+    for i in order {
+        if matches!(program.type_def(i), HirTypeDef::Trait { .. }) && !out.contains(&i) {
             out.push(i);
-            stack.extend_from_slice(extends);
         }
     }
 }

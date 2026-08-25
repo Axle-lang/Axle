@@ -69,34 +69,28 @@ pub(super) fn check_ctor_signature_on(
 /// table under `CTOR_NAME` (exception roots synthesise a real `__ctor`
 /// there, so a user exception resolves the base `Exception` ctor).
 fn inherited_ctor_user_param_types(ctx: &LowerCtx, class_id: TypeId) -> Option<Vec<HirType>> {
-    let (_, def) = ctx.program.types.get(class_id.0 as usize)?;
-    let mut probe = match def {
-        axle_hir::HirTypeDef::Class { base, .. } | axle_hir::HirTypeDef::Exception { base, .. } => {
-            *base
-        }
-        _ => None,
-    };
-    while let Some(c) = probe {
+    // `base_chain` rather than a hand-rolled walk: a cyclic hierarchy is
+    // diagnosed by E0032 but the `base` link is **not** cut, and lowering runs
+    // over the program anyway — so an unbounded probe here hangs the compiler
+    // instead of reporting anything. The chain is capped at
+    // `MAX_INHERITANCE_DEPTH` and resolves each parent through a bounds-checked
+    // lookup, which ends it on a stray id rather than panicking.
+    //
+    // `skip(1)` because the chain starts at `class_id` itself and the question
+    // is what the *ancestors* declare: a class with its own ctor never reaches
+    // this path.
+    for ancestor in ctx.program.all_ancestors(class_id)? {
         if let Some(entry) = ctx
             .naming
             .sigs
             .method_tables
-            .get(&c)
+            .get(&ancestor)
             .and_then(|t| t.get(naming::CTOR_NAME))
             .and_then(|v| v.first())
         {
             let func = ctx.program.functions.get(entry.function.0 as usize)?;
             return Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect());
         }
-        probe = ctx
-            .program
-            .types
-            .get(c.0 as usize)
-            .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Class { base, .. }
-                | axle_hir::HirTypeDef::Exception { base, .. } => *base,
-                _ => None,
-            });
     }
     None
 }

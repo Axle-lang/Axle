@@ -10,7 +10,6 @@ use crate::hir_builder::expr;
 use crate::hir_builder::expr::dispatch::calls;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
-use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
@@ -171,32 +170,15 @@ fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_
     // lowering (where `super(...)` is reached) still runs on the malformed
     // program — without the cap this loop spins forever instead of bottoming
     // out on the already-rejected cycle.
-    let mut probe = Some(base);
-    let mut depth = 0;
-    while let Some(c) = probe {
-        if depth > MAX_INHERITANCE_DEPTH {
-            return None;
-        }
-        depth += 1;
-        if let Some(table) = ctx.naming.sigs.method_tables.get(&c) {
-            if let Some(entry) = table
-                .get(axle_hir::naming::CTOR_NAME)
-                .and_then(|v| v.first())
-            {
-                return Some(entry.function);
-            }
-        }
-        probe = ctx
-            .program
-            .types
-            .get(c.0 as usize)
-            .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Class { base, .. }
-                | axle_hir::HirTypeDef::Exception { base, .. } => *base,
-                _ => None,
-            });
-    }
-    None
+    ctx.program.base_chain(base).find_map(|c| {
+        ctx.naming
+            .sigs
+            .method_tables
+            .get(&c)?
+            .get(axle_hir::naming::CTOR_NAME)?
+            .first()
+            .map(|entry| entry.function)
+    })
 }
 
 #[cfg(test)]
