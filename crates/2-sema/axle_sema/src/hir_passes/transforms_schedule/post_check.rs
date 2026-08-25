@@ -42,16 +42,21 @@ pub(super) fn post_check_schedule(
         // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
         // `peephole` ever sees those shapes, and at -O0 LLVM runs no
         // instcombine to catch them, so they reach the emitted IR.
-        // Same pass, same declaration: position does not change what a pass can
-        // break. Running after the plan is drawn, a run that freezes a count
-        // leaves `drop_plan` false and the debug invariant names it.
+        // Same pass, **not** the same declaration, and the difference is the
+        // position. Before the checks, freezing an allocation's count is free —
+        // no plan exists to invalidate. Here the plan is drawn, and a frozen
+        // count can move the buffer to the frame while a `FreeArray` already
+        // stands for it. So this run leaves every tier-deciding operand alone
+        // and destroys nothing; what it is here for — the `x + 0` and `2 + 3`
+        // that `inline_trivial` creates after the pre-check fold is over — is
+        // untouched by that refusal.
         xform_input(
             "const_fold_cleanup",
             PassTier::Optimise,
-            drops_plan(),
+            FactSet::NONE,
             &["inline_trivial"],
             |t, _| t.const_fold,
-            |p, i| const_fold::fold_program(p, i.const_propagate_let),
+            |p, i| const_fold::fold_program_preserving_allocations(p, i.const_propagate_let),
         ),
         xform_req(
             "peephole_cleanup",
