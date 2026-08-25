@@ -10,10 +10,26 @@
 //! get re-derived independently per pass, a silent drift channel. It holds
 //! the single source each pass reads down into instead of cloning sideways.
 //!
-//! Modules:
+//! Modules — the list is the folder, and a module missing from it is a shared
+//! fact nobody knows is shared:
+//! - [`call_graph`] — the one call-site → body resolution, and the graph built
+//!   from it. The class → constructor index, the positional method lookup, the
+//!   implicit ctor edge a `new T(...)` node carries with its receiver shift,
+//!   the `FunctionId` → node position map, and the `(function, parameter)` node
+//!   index the two parameter-flow fixpoints address by. It **reports** a
+//!   resolution miss rather than judging one, because the conservative
+//!   direction belongs to the fact being proven and not to the graph.
+//! - [`cfg_descent`] — the one HIR body → control-flow-graph descent, generic
+//!   over the payload a caller hangs on each node.
 //! - [`ownership_facts`] — [`ownership_facts::OwnershipFacts`]: the one
 //!   call-target → `FunctionId` resolver + per-parameter `own` ownership
 //!   table, built once from the program.
+//! - [`param_store_away`] — the body-derived "does this callee park this
+//!   parameter somewhere that outlives the call" table, read by
+//!   [`ownership_facts::OwnershipFacts`] **before** the declared convention:
+//!   `own` is the right to release, not a statement about what happens to the
+//!   value, and a borrowed parameter written into a field is retained in fact
+//!   while declaring that it is not.
 //! - [`param_capture`] — [`param_capture::captured_params`]: the one
 //!   escape / capture walk, read by the `Consumes`/`Borrows` refcount
 //!   convention (check phase) and the `readonly`/`writeonly`/`nocapture`
@@ -36,10 +52,18 @@
 //!   spoil, and the hook the pass driver applies for a row that says it spoils
 //!   one. The kernel owns the machinery; the facts are Axle's.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
+//! - [`reclaim_facts`] — the move predicates shared by the field reclaim and
+//!   the flow-sensitive local one, so a value read as moved by one and live by
+//!   the other cannot be released twice.
+//! - [`int_transfers`] — the one mapping from an Axle integer operator to its
+//!   kernel interval transfer, so two passes cannot disagree about what an
+//!   operation does to a proven bound.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
 
+pub(crate) mod call_graph;
+pub(crate) mod cfg_descent;
 pub(crate) mod facts;
 pub(crate) mod int_transfers;
 pub(crate) mod local_writes;

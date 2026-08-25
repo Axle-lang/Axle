@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 11
+// A parameter forwarded to a callee the compiler cannot NAME is retained too.
+//
+// `mid` hands `xs` to `s.take(...)`, a trait slot: the interprocedural
+// retention pass cannot say which body runs, so it cannot read that body's
+// verdict. Recording no forwarding edge there answers `false` — "the callee
+// does not keep this" — off a body it never saw, and `main` then releases at
+// scope exit the very buffer `Box.data` now owns and its teardown frees.
+//
+// The compiler must instead widen: a site whose callee it cannot name marks
+// the arguments retained where they stand. The program prints nothing and
+// returns `b.data[0]`, which is 11 — a double free shows up as a wrong exit
+// code, and on a heap-checking libc as an abort.
+trait Sink {
+    fn take(mut self, xs : i64[]);
+}
+
+class Box : Sink {
+    data : i64[];
+    constructor() {
+        self.data = malloc<i64>(1);
+    }
+    fn take(mut self, xs : i64[]) {
+        self.data = xs;
+    }
+}
+
+fn mid(s : Sink, xs : i64[]) {
+    s.take(xs);
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 11;
+    let b : Box = new Box();
+    mid(b, a);
+    return b.data[0] as i32;
+}

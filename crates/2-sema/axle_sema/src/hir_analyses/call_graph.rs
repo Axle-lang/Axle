@@ -16,10 +16,12 @@
 //! sites, so they cannot trigger the error and are omitted (mirrors the
 //! call-edge resolution in [`super::may_throw`]).
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use std::collections::HashSet;
+
+use axle_hir::{FunctionId, HirProgram};
 use axle_sema_kernel::dataflow;
-use std::collections::{HashMap, HashSet};
+
+use crate::hir_shared::call_graph::from_hir;
 
 /// The functions that lie on a direct-call cycle. A function in this set
 /// must never be stamped [`axle_hir::InlineHint::Always`].
@@ -31,81 +33,35 @@ use std::collections::{HashMap, HashSet};
 /// recursion guard is expressed as "which nodes lie on a cycle", not
 /// re-rolled here.
 pub(super) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
-    let ctor_lookup = program.ctor_fid_by_class();
-
-    // Node index ↔ FunctionId. Ids are minted densely by `push_function`,
-    // but the map is explicit so a sparse table can never misalign the
-    // adjacency lists (kernel edges are node indices `< functions.len()`).
-    let index_of: HashMap<FunctionId, usize> = program
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f.id, i))
-        .collect();
-
-    let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); program.functions.len()];
-    for (i, f) in program.functions.iter().enumerate() {
-        let mut scanner = EdgeScanner {
-            program,
-            ctor_lookup: &ctor_lookup,
-            callees: HashSet::new(),
-        };
-        walk_hir_block(&mut scanner, &f.body);
-        for callee in scanner.callees {
-            if let Some(&j) = index_of.get(&callee) {
-                adjacency[i].push(j);
-            }
+    // The graph is the kernel's: it mints every node, validates every id that
+    // enters an edge, and refuses a bad one without modifying itself. What is
+    // written here is only the translation R-09 keeps on the Axle side.
+    //
+    // A refused edge would be a call the cycle search never sees, which reads
+    // exactly like a function that is not recursive — so the build result is
+    // propagated rather than defaulted. `None` means "could not answer", and
+    // the caller keeps whatever it does for an unanswered question.
+    let sites = match from_hir::build(program, from_hir::TraitPolicy::Opaque) {
+        Ok(sites) => sites,
+        Err(_) => {
+            // An empty set says "nothing is recursive", and this set gates
+            // `alwaysinline`: `inline_decision` would stamp `Always` on a
+            // function that is part of a static call cycle, which is a hard
+            // LLVM error rather than a missed optimisation.
+            //
+            // Every function is reported recursive instead. That forfeits
+            // inlining program-wide, which is the direction a lost graph must
+            // fail in.
+            return program.functions.iter().map(|f| f.id).collect();
         }
-    }
+    };
 
-    dataflow::nodes_on_cycle(&adjacency)
+    // `succ()` and `nodes()` are the kernel's own accessors: no wrapper sits
+    // between this pass and the graph it reasons about.
+    dataflow::nodes_on_cycle(&sites.graph.succ())
         .into_iter()
-        .map(|i| program.functions[i].id)
+        .filter_map(|i| sites.graph.nodes().get(i).copied())
         .collect()
-}
-
-/// One body walk collecting the concrete `call`-edge callee ids. Only
-/// `visit_expr` is overridden — the default `visit_stmt` already descends
-/// into statement expressions, so every call in the body is seen.
-struct EdgeScanner<'a> {
-    program: &'a HirProgram,
-    ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
-    callees: HashSet<FunctionId>,
-}
-
-impl<'a> HirVisit for EdgeScanner<'a> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        // `new Foo(args)` lowers to an allocation expression, not a
-        // `Constructor` call target, so the ctor edge is recovered from
-        // the allocation's type (lock-step set in `allocation_ctor_type`).
-        if let Some(ty) = expr.allocation_ctor_type() {
-            if let Some(fid) = self.ctor_lookup.get(&ty) {
-                self.callees.insert(*fid);
-            }
-        }
-        if let HirExprKind::Call(call) = &expr.kind {
-            match &call.target {
-                HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
-                    if let Some(fid) = self.program.resolve_call_fid(&call.target) {
-                        self.callees.insert(fid);
-                    }
-                }
-                HirCallTarget::Constructor(tid) => {
-                    if let Some(fid) = self.ctor_lookup.get(tid) {
-                        self.callees.insert(*fid);
-                    }
-                }
-                // Indirect / intrinsic targets: never an `alwaysinline`
-                // call site, so they cannot trigger the recursion error.
-                HirCallTarget::TraitMethod { .. }
-                | HirCallTarget::Builtin(_)
-                | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Indirect(_)
-                | HirCallTarget::Import(_) => {}
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
 }
 
 #[cfg(test)]
@@ -113,8 +69,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType,
     };
 
     /// Build a free function whose body is `return <call to `callee`>;`
