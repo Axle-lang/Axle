@@ -209,6 +209,13 @@ impl HirVisitMut for Rewrite<'_, '_> {
                                 *index = self.plan.entry_idx;
                                 if let HirExprKind::MallocArray(m) = &mut a.value.kind {
                                     m.elem = HirType::User(self.plan.entry_ty);
+                                    // The node's own type moves with its
+                                    // payload. Both carry the element, and a
+                                    // node whose type names `K` while its
+                                    // payload allocates `Entry` answers the
+                                    // stride question two different ways
+                                    // depending on which half a reader asks.
+                                    a.value.ty = self.entry_array();
                                 }
                                 out.push(stmt);
                                 continue;
