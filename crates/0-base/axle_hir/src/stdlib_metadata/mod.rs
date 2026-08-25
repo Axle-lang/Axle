@@ -346,7 +346,7 @@ impl StdlibMetadata {
     pub fn symbol_home(&self, name: &str) -> Option<&str> {
         self.modules
             .iter()
-            .find(|m| self.module_exports(&m.path, name))
+            .find(|m| exports_named(m, name))
             .map(|m| m.path.as_str())
     }
 
@@ -822,8 +822,9 @@ mod tests {
         assert_eq!(meta.resolve_import("std", "malloc"), Some("std/libc/mem"));
     }
 
-    /// The refusal the whole rule exists for: a real symbol named under a group
-    /// that does not hold it. Before the path was consulted, this resolved.
+    /// The refusal the whole rule exists for: a real symbol named under a
+    /// group that does not hold it. Resolving on the leaf name alone would
+    /// accept it, which is why the written path is part of the question.
     #[test]
     fn test_resolve_import_wrong_group_is_refused() {
         let mut meta = StdlibMetadata::empty();

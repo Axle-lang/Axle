@@ -37,18 +37,18 @@ pub(super) type UseBinding = (String, String);
 /// `use std::io::malloc;` still names a group that does not hold it. Keeping
 /// the path is what lets [`on_use`](super::preregister_ids) ask.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SymbolImport {
+pub(in crate::hir_builder) struct SymbolImport {
     /// The name bound in the importing scope — the `as` alias, or the leaf.
-    pub(crate) alias: String,
+    pub(in crate::hir_builder) alias: String,
     /// The stdlib symbol the alias names.
-    pub(crate) name: String,
+    pub(in crate::hir_builder) name: String,
     /// The module path as the author wrote it, slash-joined
     /// (`std/ffi/libc/mem`). Empty for a leaf with no prefix at all.
-    pub(crate) written_module: String,
+    pub(in crate::hir_builder) written_module: String,
 }
 
 /// Returns the symbol leaves and the module aliases of one `use` tree.
-pub(crate) fn classify_use_bindings(
+pub(in crate::hir_builder) fn classify_use_bindings(
     decl_path: &[axle_ast::declaration::PathSegment],
     tree: &axle_ast::declaration::UseTree,
     stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,

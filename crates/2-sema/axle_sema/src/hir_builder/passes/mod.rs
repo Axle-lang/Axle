@@ -34,8 +34,8 @@ mod xcrate;
 
 pub(super) use field_layouts::preregister_field_layouts;
 pub(super) use inheritance_check::check_inheritance;
-pub(crate) use use_tree::{classify_use_bindings, SymbolImport};
-pub(crate) use xcrate::collect_use_leaves;
+pub(super) use use_tree::{classify_use_bindings, SymbolImport};
+pub(super) use xcrate::collect_use_leaves;
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;
@@ -209,6 +209,3 @@ pub(super) fn register_import_binding(
     }
     ids.insert_import(alias.to_string(), orig.to_string());
 }
-
-// ── `synthesize_imports` stays in `mod.rs` — it's not visitor-based
-//    and the logic is tight enough to live beside `build_with_ctx`.
