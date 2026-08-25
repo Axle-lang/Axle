@@ -383,7 +383,12 @@ pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<
     // them belongs in the list once.
     let order = walk_ordered([start], Order::Depth, |i| match program.type_def(i) {
         HirTypeDef::Trait { extends, .. } => extends.clone(),
-        _ => Vec::new(),
+        // Only a trait carries `extends`; every other definition ends the walk.
+        HirTypeDef::Struct { .. }
+        | HirTypeDef::Class { .. }
+        | HirTypeDef::Exception { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => Vec::new(),
     });
     for i in order {
         if matches!(program.type_def(i), HirTypeDef::Trait { .. }) && !out.contains(&i) {

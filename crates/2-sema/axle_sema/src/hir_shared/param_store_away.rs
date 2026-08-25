@@ -1,68 +1,36 @@
 //! Which parameters a callee **stores somewhere that outlives the call**.
 //!
-//! `OwnershipFacts::retains_arg` answered retention from one fact: the
-//! declared convention. `own` retains, `borrowed` and `mut` do not — which is
-//! true of the *right to release* and false of what actually happens to the
-//! value. A callee that writes a borrowed parameter into a field keeps it,
-//! says nothing, and the caller's teardown releases a buffer the callee's
-//! object still points at:
+//! `OwnershipFacts::retains_arg` used to answer from the declared convention
+//! alone: `own` retains, `borrowed` does not. That is true of the *right to
+//! release* and false of what happens to the value — a callee writing a
+//! borrowed parameter into a field keeps it, says nothing, and the caller's
+//! teardown releases a buffer the object still points at:
 //!
 //! ```axle
 //! class Box { data : i64[]; }
 //! fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 //! ```
 //!
-//! The HIR is unambiguous about it — `keep`'s whole body is
-//! `param#0.field#0 = param#1` — so the fact is derivable, and this module
-//! derives it.
+//! # Which way it runs conservative
 //!
-//! **Which way this runs conservative.** Answering `true` makes the caller
-//! keep the value alive: at worst a leak, and at worst a heap-resident
-//! allocation the escape pass could have promoted. Answering `false` makes
-//! the caller release a block the callee still holds: a double free, landing
-//! in the caller on a line that did nothing wrong. The two failures are not
-//! symmetric, so an unrecognised store shape must widen the set, never
-//! narrow it — hence the store target below is matched by *what it is not*
-//! (a plain local) rather than by an enumeration of the escaping shapes.
+//! `true` costs a leak at worst. `false` makes the caller release a block the
+//! callee still holds — a double free, landing in the caller on a line that did
+//! nothing wrong. The two are not symmetric, so **anything unrecognised widens
+//! the set**: the store target is matched by what it is *not* (a plain local)
+//! rather than by an enumeration of the escaping shapes, both halves of a store
+//! are followed (a value reaches a field through a binding or a cast as often
+//! as bare), and a callee this pass cannot **name** — a vtable slot, a function
+//! value, a cross-module import — marks its arguments retained where they
+//! stand. Only a compiler intrinsic is dropped, because it enters no Axle body.
 //!
-//! **A callee this pass cannot name is one of those shapes.** The law applies
-//! to the forwarding edge exactly as it does to the store: a vtable slot, a
-//! call through a function value, a cross-module import and a resolution that
-//! missed all mean "some body runs and this pass has not read it", and
-//! recording no edge answers `false` about it. So a site whose callee has no
-//! name marks its arguments retained where they stand. A compiler intrinsic is
-//! the one exception, and for a reason rather than by omission: it is lowered
-//! inline and enters no Axle body at all.
+//! # Two stages
 //!
-//! **Both halves of a store are widened, not just the target.** A value
-//! reaches its field through a binding or a cast as often as it reaches it
-//! bare:
-//!
-//! ```axle
-//! fn keep(bx : Box, xs : i64[]) { let t = xs; bx.data = t; }
-//! ```
-//!
-//! Demanding a bare `Param` on the value side answers `false` here, which is
-//! the direction that double-frees. So the value is resolved through the
-//! forms that *carry* it — a frame slot bound to it, any wrapper that names
-//! the same place, any branch a conditional can yield it from — and every
-//! parameter that reaches the store is marked. The two carrier families are
-//! not spelled out here: the wrappers come from `alias::peel_transparent` and
-//! the branches from `ControlFlowRef::for_each_branch`, both closed matches,
-//! so a new HIR variant is classified once rather than silently omitted from
-//! a hand-kept list.
-//!
-//! What is deliberately **not** followed is a value merely *derived* from a
-//! parameter: `bx.len = xs.length` stores a number, not the buffer, and
-//! marking `xs` there would pin every buffer whose length is recorded. The
-//! line is identity, not provenance: a form that yields the same value is
-//! followed, a form that computes a new one is not.
-//!
-//! Frame slots — a local *or* a parameter the body writes to — are resolved to
-//! a fixed point rather than in statement order, because a store can be walked
-//! before the binding it reads (a loop body, a branch). The sets only grow and
-//! are bounded by `parameters × slots`, so the iteration terminates; in
-//! practice a second pass settles it.
+//! Each body settles what it can alone and records the argument positions it
+//! forwards a parameter into; those forwardings are edges over
+//! `(function, parameter)` pairs, flattened to node numbers by `ParamIndex` so
+//! the kernel driver never learns what a node stands for (R-09), and the fact
+//! is saturated along them by `dataflow::propagate`. The edge runs from the
+//! callee's parameter to the caller's, because inheritance flows that way.
 
 use crate::hir_passes::alias;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -141,17 +109,13 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
         // makes `to` inherit from `from`, so `succ` below is the inheritance
         // direction.
         //
-        // `ParamIndex` is addressed by *position*, and `forwards` names its
-        // callee by `FunctionId` — the two agree only because ids are minted
-        // densely, so the conversion is spelled through `FunctionIndex` rather
-        // than assumed. Every refusal below is dropped, and the direction is
-        // the uncomfortable one: a lost edge is a retention this table never
-        // learns, which is what double-frees. None can happen — the callee was
-        // resolved against this program, and both ends come from
-        // `ParamIndex::of`, which refuses an out-of-range slot before the edge
-        // is offered — and they are written out so that if one ever could, it
-        // is a visible decision rather than an index landing on another
-        // parameter.
+        // `add_edge(from, to)` makes `to` inherit from `from`, so `succ` is the
+        // inheritance direction. `ParamIndex` is addressed by position and
+        // `forwards` names its callee by id, so the conversion goes through
+        // `FunctionIndex` rather than resting on ids being dense. The refusals
+        // below are unreachable — the callee resolved against this program and
+        // both ends come from `ParamIndex::of` — and are written out because a
+        // dropped edge is a retention nobody learns, which double-frees.
         for &Forward {
             callee,
             callee_param,
@@ -188,12 +152,9 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
 
 /// A frame slot a value can be parked in on its way to the store.
 ///
-/// Named rather than a bare `u32`, because a `LocalId` and a `ParamId` index
-/// two disjoint spaces and one map keyed on the raw integer would merge them —
-/// answering about local 3 what was proven about parameter 3. The payloads are
-/// the id types for the same reason one level down (CONV-016): a variant that
-/// held `u32` would let the two be swapped at a construction site, which is
-/// the same merge with the enum still in place.
+/// A `LocalId` and a `ParamId` index disjoint spaces, and a map keyed on the
+/// raw integer merges them — answering about local 3 what was proven about
+/// parameter 3. The payloads are the id types for the same reason (CONV-016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Slot {
     /// A `let` binding of the callee.
@@ -202,14 +163,11 @@ enum Slot {
     Param(ParamId),
 }
 
-/// One forwarding edge: a parameter of *this* body reaching a parameter of a
-/// callee.
+/// One forwarding edge: a parameter of *this* body reaching a callee's.
 ///
-/// A named group rather than a `(FunctionId, usize, u32)`: two of the three are
-/// parameter positions in different functions, and the only thing separating
-/// them in a tuple is their order (CONV-014). `callee_param` is a position in
-/// the callee's list and `ours` is an id of this body's, which is exactly the
-/// pair a reader would otherwise have to keep straight from the field order.
+/// Named rather than a `(FunctionId, usize, u32)`: two of the three are
+/// parameter positions in different functions, told apart in a tuple only by
+/// their order (CONV-014).
 #[derive(Debug, Clone, Copy)]
 struct Forward {
     /// The body the argument reaches.
@@ -289,14 +247,11 @@ impl<'a> Scan<'a> {
 
     /// Mark one of *this* body's parameters as retained past the call.
     ///
-    /// A `param` the row cannot hold is dropped, and that is the direction the
-    /// module header calls a double free: the parameter stays `false`, the
-    /// caller reads "not retained" and releases a block the callee kept. It
-    /// cannot happen — `stored` is sized `f.params.len()` and every `ParamId`
-    /// reaching here came from a `HirExprKind::Param` inside that same body —
-    /// and the bound is still checked rather than indexed, because the failure
-    /// it would otherwise produce is a panic in a pass that has no diagnostic
-    /// to raise (CONV-023).
+    /// Dropping an out-of-range `param` would leave it `false` — the
+    /// double-free direction. Unreachable: `stored` is sized `f.params.len()`
+    /// and every id here came from a `Param` in that same body. Checked rather
+    /// than indexed because the alternative is a panic in a pass with no
+    /// diagnostic to raise (CONV-023).
     fn mark_stored(&mut self, param: ParamId) {
         if let Some(slot) = self.stored.get_mut(param.0 as usize) {
             if !*slot {
@@ -310,15 +265,11 @@ impl<'a> Scan<'a> {
     /// without changing it. A form that computes a new value from a parameter
     /// yields nothing: what is stored there is not the parameter.
     ///
-    /// Neither family of carrier is enumerated here. The wrappers that name
-    /// the same place — a cast, `&a`, `*p`, a value-position block — come from
-    /// [`alias::peel_transparent`], whose match is total, so a new wrapper has
-    /// to be classified there rather than falling into this function's
-    /// default. The value-out branches of a conditional come from
-    /// `ControlFlowRef::for_each_branch`, closed over the five control-flow
-    /// variants. Spelling either set by hand is what leaves a `match` in value
-    /// position unfollowed, and an unfollowed carrier answers `false` — the
-    /// direction that double-frees.
+    /// Neither family of carrier is spelled here: the transparent wrappers come
+    /// from [`alias::peel_transparent`] and the value-out branches from
+    /// `ControlFlowRef::for_each_branch`, both total. A hand-kept list is what
+    /// leaves a `match` in value position unfollowed, and an unfollowed carrier
+    /// answers `false` — the direction that double-frees.
     fn params_carried_by(&self, value: &HirExpr, out: &mut BTreeSet<ParamId>) {
         let value = alias::peel_transparent(value);
         match &value.kind {
