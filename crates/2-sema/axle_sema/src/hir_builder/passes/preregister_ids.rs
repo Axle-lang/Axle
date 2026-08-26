@@ -364,17 +364,28 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
 
 /// Does the module path the author wrote actually hold `name`?
 ///
-/// Only a `std`-rooted path is answered here. Every other root is somebody
-/// else's namespace, checked where it is understood: a dependency alias by
-/// `xcrate::register_xcrate_use` (`crate_item_not_found`), a local module by
-/// the project resolver. A leaf with no prefix names nothing to check.
+/// Only a `std`-rooted path is answered. A dependency alias is checked where it
+/// is understood, by `xcrate::register_xcrate_use` (`crate_item_not_found`).
+///
+/// **Nothing checks a `crate::`-rooted or bare path here**, and no project
+/// resolver does it either. What such a path binds is caught later and
+/// elsewhere: a single-crate build concatenates its modules, so the leaf name
+/// either resolves to a real declaration or resolves nowhere — and a call to a
+/// name that resolves nowhere is E0002 at the call site
+/// (`calls::free_function`). An *unused* import of a name that exists nowhere
+/// is still silent; that is a gap, not a mechanism.
 ///
 /// The rule is [`axle_hir::stdlib_metadata::StdlibMetadata::resolve_import`]:
 /// the module named exactly, or any module below it. *Below* is what makes a
 /// short path a feature — `use std::libc::malloc;` reaches `std/libc/mem` —
-/// and the pair together is what makes a wrong path an error, which it was
-/// not before: the path was read and thrown away, so `use std::io::malloc;`
-/// bound the same symbol as `use std::libc::malloc;` and nothing said so.
+/// and the pair together is what makes a wrong path an error.
+///
+/// The module it resolves to is *also* what decides which declaration a `use`
+/// means when two modules declare the same name — `std/io`'s
+/// `trait InputStream` against `std/net`'s class of that name. That selection
+/// is made where the declaration is materialised
+/// (`synthesis::synthesize_imports`), from the same written path, so this
+/// function answers only the yes/no it is asked.
 fn stdlib_path_holds(ctx: &mut LowerCtx, written_module: &str, name: &str, span: Span) -> bool {
     if written_module.split('/').next() != Some(mod_path::STD_ROOT) {
         return true;

@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0002
+// A `use` whose path holds nothing is reported where the name is called.
+//
+// Only `std`-rooted paths are checked at the `use` line (E0756). Every other
+// root used to bind an "opaque link-time import" and lower to a sentinel
+// `HirCallTarget::Import`, whose own comment claimed every consumer rejected
+// it. Codegen did — with
+// `Unsupported feature: call target not yet implemented: Discriminant(7)`. So
+// `axle check` reported success and `axle build` died on an internal error
+// naming a discriminant, on a program whose only fault was a misspelling.
+//
+// A codegen `Unsupported` is a feature sema should have refused (CONV-001),
+// and E0002 is that refusal: the name resolves nowhere, so it is undefined.
+use totally::bogus::notAThing;
+
+fn main() : i32 {
+    notAThing();
+    return 0;
+}

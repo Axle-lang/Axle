@@ -86,26 +86,18 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.check_spawn_target(inner, expr.span);
                 walk_hir_expr(self, inner);
             }
-            // `HirExprKind::Global` and `HirCallTarget::Import` are
-            // intentionally NOT rejected here:
+            // `HirExprKind::Global` is intentionally NOT rejected here: sema
+            // accepts top-level `let x = …` and reads from function bodies;
+            // codegen's lowering for them is queued but the sema-level shape is
+            // well-formed and used by other passes (escape, ownership) before
+            // codegen is even invoked. If codegen is invoked and finds one
+            // still in the HIR, it surfaces `GLOBAL_LEAKED_PAST_SEMA`.
             //
-            // - Globals: sema accepts top-level `let x = …` and
-            //   reads from function bodies; codegen's lowering for
-            //   them is queued but the sema-level shape is
-            //   well-formed and used by other passes (escape,
-            //   ownership) before codegen is even invoked.
-            // - Imports: opaque link-time imports
-            //   (`use std::foo::bar` for unresolved bar) deliberately
-            //   stay as `HirCallTarget::Import(_)`; sema treats them
-            //   as deferred, and rejecting here would break the
-            //   "use-then-link" workflow.
-            //
-            // If codegen is invoked and finds these shapes still in
-            // the HIR, it surfaces a focused internal error
-            // (`GLOBAL_LEAKED_PAST_SEMA` /
-            // `IMPORT_CALL_LEAKED_PAST_SEMA`) — same path as the
-            // other E07xx leak markers, but the rejection is
-            // codegen-scoped, not sema-scoped.
+            // `HirCallTarget::Import` needs no arm because lowering no longer
+            // builds one: a `use` whose path holds nothing callable is E0002 at
+            // the call site (`calls::free_function`). The variant survives as
+            // the HIR's shape for an unresolved import, and codegen's arm for
+            // it as a backstop, but nothing in this pipeline produces it.
             _ => walk_hir_expr(self, expr),
         }
     }

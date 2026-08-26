@@ -72,6 +72,20 @@ impl std::fmt::Display for MetaDecodeError {
 
 impl std::error::Error for MetaDecodeError {}
 
+/// What kind of declaration a stdlib module holds under a name.
+///
+/// Only the kinds a *type reference* can resolve to: a free function is
+/// reached by call, never by this question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StdlibKind {
+    /// A `class` — synthesised as a `HeapOwned(User(id))` reference type.
+    Class,
+    /// A `trait` — a contract, not an allocation.
+    Trait,
+    /// A `struct`, `enum` or `type` alias.
+    Type,
+}
+
 /// Does `module` declare `name` in any of the four namespaces a `use` leaf can
 /// land in? Asked as one question because the syntax asks it as one: nothing
 /// in `use std::io::File;` says whether `File` is a class, a type, a trait or
@@ -318,6 +332,31 @@ impl StdlibMetadata {
             child = child.or(Some(m.path.as_str()));
         }
         child
+    }
+
+    /// What `module` declares `name` as — exactly that module, no walk.
+    ///
+    /// The question an import answers and a library-wide search cannot.
+    /// `std/io` declares `trait InputStream` and `std/net` a `class` of the
+    /// same name; asked of the library, the first module wins and the path the
+    /// author wrote is thrown away. Asked of the module their `use` resolved
+    /// to, there is one answer.
+    ///
+    /// Order within a module is `class`, `trait`, `type` — a single module
+    /// declaring one name twice is a stdlib build error, not a case to
+    /// arbitrate here.
+    pub fn declared_kind_in(&self, module: &str, name: &str) -> Option<StdlibKind> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        if m.hir.classes.iter().any(|c| c.name == name) {
+            return Some(StdlibKind::Class);
+        }
+        if m.hir.traits.iter().any(|t| t.name == name) {
+            return Some(StdlibKind::Trait);
+        }
+        if m.hir.types.iter().any(|t| t.name == name) {
+            return Some(StdlibKind::Type);
+        }
+        None
     }
 
     /// Does anything under `written` export `name` as a **class member** —

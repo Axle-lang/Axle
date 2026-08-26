@@ -226,12 +226,16 @@ fn resolve_identifier_target(
     match ctx.resolve_callable(name) {
         CallableResolution::Builtin(id) => IdentTarget::Target(HirCallTarget::Builtin(id)),
         CallableResolution::Function(id) => IdentTarget::Target(HirCallTarget::Function(id)),
-        CallableResolution::OpaqueImport => {
-            // Sentinel id: every consumer (codegen, LSP, exception_check,
-            // may_throw) matches `HirCallTarget::Import(_)` with the
-            // wildcard and rejects the call, so this sentinel id is never
-            // observed.
-            IdentTarget::Target(HirCallTarget::Import(axle_hir::ImportId::new(0)))
+        // A name that resolves nowhere is reported at the call the author
+        // wrote — including one a `use` bound from a path holding nothing.
+        // Lowering it to a sentinel `HirCallTarget::Import` instead would defer
+        // a resolution nothing later performs: `check` would pass and codegen
+        // would refuse the target it cannot lower. A codegen `Unsupported` is a
+        // feature sema should have refused (CONV-001), and this is the refusal.
+        CallableResolution::Unknown => {
+            ctx.err(SemanticError::undefined_function(name, callee_span));
+            ctx.walk_args_for_errors(args);
+            IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
         }
         CallableResolution::MethodImport { class, method } => {
             ctx.err(SemanticError::imported_name_is_method(
@@ -239,11 +243,6 @@ fn resolve_identifier_target(
                 &class,
                 callee_span,
             ));
-            ctx.walk_args_for_errors(args);
-            IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
-        }
-        CallableResolution::Unknown => {
-            ctx.err(SemanticError::undefined_function(name, callee_span));
             ctx.walk_args_for_errors(args);
             IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
         }
