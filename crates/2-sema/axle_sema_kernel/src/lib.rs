@@ -82,6 +82,16 @@
 //!   justification an engine reports beside its answer, so a caller can tell an
 //!   exhausted hop budget from a fact nothing bounds from a store that
 //!   contradicts itself — three refusals a bare `false` collapses into one.
+//! - [`ownership`] — the exactly-once release discipline:
+//!   [`ownership::Backings`] collapses every name that reaches one piece of
+//!   storage onto a single [`ownership::BackingId`], and
+//!   [`ownership::ReleaseLedger`] files at most one release against each,
+//!   carrying the plan its allocation determined. A second filing is
+//!   **refused** ([`ownership::Claim::Held`]) rather than created, and storage
+//!   released outside the ledger is withheld from filing whichever order the
+//!   two facts are discovered in — so a double free stops being a defect a
+//!   producer must remember to avoid and becomes a state the structure cannot
+//!   hold.
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
 //!   nested scope, inner bindings shadow outer, clear-across-all-frames on
@@ -98,6 +108,7 @@ pub mod error;
 pub mod graph;
 pub mod interval;
 pub mod layout;
+pub mod ownership;
 pub mod pass;
 pub mod provenance;
 pub mod relational;
