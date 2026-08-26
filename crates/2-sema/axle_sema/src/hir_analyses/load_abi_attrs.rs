@@ -75,22 +75,27 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[derive(Default)]
 struct LoadAbiAttrsPass {
-    /// Set while descending a statement that **reclaims** what a field holds.
+    /// Set while descending a statement whose field loads read the **slot as it
+    /// is** — including the zero a fresh instance carries.
     ///
     /// The ownership guarantee `HirType::is_nonnull_pointer` states is about a
-    /// *constructed* object. A reclaim reads the field precisely because it may
-    /// still hold the zero a struct is initialised with — `synth_dtor::field_cleanup`
-    /// builds that load to hand the value to `free`, which is legal on null and is
-    /// the proof that the value can be null there.
+    /// *constructed* object. These statements read the field precisely because
+    /// it may still hold the zero `zero_init` wrote: `synth_dtor::field_cleanup`
+    /// builds that load to hand the value to `free`, which is legal on null and
+    /// is the proof that the value can be null there. A refcount operation on a
+    /// field is the same read — `refcount_balance`'s inc at an alias of
+    /// `obj.shared`, and the synthesised destructor's dec of it.
     ///
-    /// Stamping `!nonnull` on it puts two contradictory claims in one basic block.
-    /// Nothing notices until a redundancy pass forwards the zero-init store into
-    /// the load: LLVM then sees `null` carrying `!nonnull`, concludes the path is
-    /// undefined, and deletes the function — reproduced by
+    /// Stamping `!nonnull` on it puts two contradictory claims in one basic
+    /// block. Nothing notices until a redundancy pass forwards the zero-init
+    /// store into the load: LLVM then sees `null` carrying `!nonnull`, concludes
+    /// the path is undefined, and deletes the function — reproduced by
     /// `optimize/safe_field_narrow_nonnull.axle` and
-    /// `control_flow/match_nested_struct.axle` under `early-cse`, and reachable
-    /// through GVN inside `default<O2>`.
-    in_reclaim: bool,
+    /// `control_flow/match_nested_struct.axle` under `early-cse`, reachable
+    /// through GVN inside `default<O2>`, and by
+    /// `memory/unset_shared_field_is_torn_down_once.axle` for the refcount
+    /// shape, which folded `main` to a bare `unreachable` at every level.
+    reads_raw_slot: bool,
 }
 
 impl HirVisitMut for LoadAbiAttrsPass {
@@ -99,7 +104,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
     /// kept everywhere it holds — this removes the metadata from the loads the
     /// compiler synthesises for reclaim, not from the ones the program wrote.
     fn visit_stmt(&mut self, stmt: &mut axle_hir::HirStmt) {
-        let reclaims = matches!(
+        let raw = matches!(
             stmt.kind,
             HirStmtKind::Free(_)
                 | HirStmtKind::FreeArray { .. }
@@ -108,15 +113,15 @@ impl HirVisitMut for LoadAbiAttrsPass {
                 | HirStmtKind::DropOwnedObject { .. }
                 | HirStmtKind::DropArray { .. }
                 | HirStmtKind::DropEnumPayload { .. }
-        );
-        let outer = self.in_reclaim;
-        self.in_reclaim = outer || reclaims;
+        ) || refcount_statement(stmt);
+        let outer = self.reads_raw_slot;
+        self.reads_raw_slot = outer || raw;
         axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
-        self.in_reclaim = outer;
+        self.reads_raw_slot = outer;
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if self.in_reclaim {
+        if self.reads_raw_slot {
             walk_hir_expr_mut(self, expr);
             return;
         }
@@ -143,6 +148,22 @@ impl HirVisitMut for LoadAbiAttrsPass {
         }
         walk_hir_expr_mut(self, expr);
     }
+}
+
+/// Whether `stmt` is a bare refcount operation — the shape a compiler-inserted
+/// inc / dec / weak-dec takes, an `Expression` wrapping the operator.
+///
+/// Split out because these are the reclaim-shaped reads the statement-kind match
+/// above cannot see: they carry no statement kind of their own, and the field
+/// load inside one reads a slot `zero_init` may have left at zero.
+fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
+    let HirStmtKind::Expression(e) = &stmt.kind else {
+        return false;
+    };
+    matches!(
+        e.kind,
+        HirExprKind::RefcountInc { .. } | HirExprKind::RefcountDec { .. } | HirExprKind::WeakDec(_)
+    )
 }
 
 #[cfg(test)]

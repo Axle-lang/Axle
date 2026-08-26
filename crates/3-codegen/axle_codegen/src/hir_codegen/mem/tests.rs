@@ -176,6 +176,7 @@ fn heap_alloc_invokes_registered_constructor() {
             args: vec![int(7)],
             strategy: axle_hir::HirAllocStrategy::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }),
     );
     let make = HirFunction {

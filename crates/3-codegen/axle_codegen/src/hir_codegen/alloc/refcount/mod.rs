@@ -38,8 +38,6 @@
 //! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
 //! the inline path is the only one codegen emits.
 
-mod nullability;
-
 use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -55,7 +53,7 @@ use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
 
-pub(in crate::hir_codegen) use nullability::PointerNullability;
+pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
@@ -155,6 +153,7 @@ fn emit_dec_plain<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -167,7 +166,6 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
         }
     }
     let ptr = val.expect_pointer("refcount_inc")?;
-    let nullability = PointerNullability::of(&inner.ty);
     emit_refcount_inc_ptr(cg, atomicity, ptr, nullability)?;
     Ok(val)
 }
@@ -202,7 +200,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
             cg.ir().position(do_bb);
             Some(cont_bb)
         }
-        PointerNullability::ProvenNonNull => None,
+        PointerNullability::NonNull => None,
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
@@ -241,6 +239,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_id: Option<TypeId>,
     atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -253,7 +252,6 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
         }
     }
     let ptr = val.expect_pointer("refcount_dec")?;
-    let nullability = PointerNullability::of(&inner.ty);
     emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity, nullability)?;
     Ok(val)
 }
@@ -296,7 +294,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
             cg.ir().position(do_bb);
             Some((null_bb, cont_bb))
         }
-        PointerNullability::ProvenNonNull => None,
+        PointerNullability::NonNull => None,
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;

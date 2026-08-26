@@ -136,7 +136,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // count just reached zero (this was the last live strong reference).
     // `inner`'s static type drives the null-check elision the same way the
     // `RefcountDec` node's operand does.
-    let nullability = super::refcount::PointerNullability::of(&inner.ty);
+    let nullability = super::refcount::PointerNullability::of_operand(inner);
     let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
     let function = cg.current_function()?;

@@ -387,6 +387,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],

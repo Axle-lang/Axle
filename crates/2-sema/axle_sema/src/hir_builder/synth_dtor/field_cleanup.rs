@@ -145,6 +145,14 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                 span,
                 HirType::Unit,
                 HirExprKind::RefcountDec {
+                    // Guarded, whatever the field type says. A `Shared<T>` field
+                    // the constructor leaves unwritten is zeroed — hence null —
+                    // by `zero_init`, and a non-nullable field type denies it.
+                    // This is the same reading `DropObject` below applies with
+                    // `nullable: true`, and the array walk with its per-slot
+                    // null skip; it was the one release of the four that did
+                    // not, so an unset `Shared` field faulted at every teardown.
+                    nullability: axle_hir::PointerNullability::MaybeNull,
                     class_id: field.ty.peel_class_id(),
                     inner: Box::new(field_expr),
                     atomicity: Default::default(),

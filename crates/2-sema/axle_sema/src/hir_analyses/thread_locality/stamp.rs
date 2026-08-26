@@ -314,6 +314,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::RefcountDec {
+                nullability: Default::default(),
                 class_id: Some(node),
                 atomicity: RefcountAtomicity::default(),
                 inner: Box::new(HirExpr::new(
@@ -534,6 +535,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: node,
                 args: Vec::new(),

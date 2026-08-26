@@ -643,12 +643,18 @@ impl HirType {
     pub fn is_freeable(&self) -> bool {
         match self {
             HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
             | HirType::Array { .. }
             | HirType::Ptr(_) => true,
-            HirType::HeapWeak(_)
+            // A refcounted block is released by `axle_shared_free` when the
+            // strong count reaches zero, never by `libc::free` — so a manual
+            // `free` on one asks for a release of a block the value does not
+            // own, and leaves the count and the header behind. `HeapWeak` was
+            // already excluded for exactly that reason; this is the other half
+            // of the same rule.
+            HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -1056,22 +1062,29 @@ mod tests {
         }
     }
 
-    /// `is_freeable` gates the user `free(...)` statement. A `HeapWeak`
-    /// (a `Weak<T>` produced by `Shared.downgrade()`) is a non-null
-    /// pointer (`is_pointer_like == true`) but must **never** be
-    /// freeable: freeing through a non-owning weak view is the
-    /// double-free / decrement-imbalance the `HeapWeak` / `HeapShared`
-    /// split exists to forbid. This test is the type-model half of the
-    /// gate; the `compile_fail` sample is the end-to-end half.
+    /// `is_freeable` gates the user `free(...)` statement, and **neither half
+    /// of a refcounted pair passes it**.
+    ///
+    /// The block is released by `axle_shared_free` when the strong count
+    /// reaches zero. `libc::free` on it — through the strong handle or the weak
+    /// view — returns a block the value does not own and leaves the count and
+    /// the `{strong, weak}` header behind. Both are pointer-like, which is
+    /// exactly why the test says so: pointer-like is the property that made the
+    /// strong half look freeable while the weak one was excluded.
+    ///
+    /// This is the type-model half of the gate; the two `compile_fail` samples
+    /// (`free_of_a_shared_rejected`, `s08_free_weak_rejected`) are the
+    /// end-to-end half.
     #[test]
-    fn is_freeable_excludes_heap_weak() {
+    fn is_freeable_excludes_both_halves_of_a_refcounted_pair() {
         let owned = HirType::HeapOwned(Box::new(HirType::I32));
         let shared = HirType::HeapShared(Box::new(HirType::I32));
         let weak = HirType::HeapWeak(Box::new(HirType::I32));
-        // Owning / shared pointers are freeable.
+        // An owning pointer is the shape `free` exists for.
         assert!(owned.is_freeable());
-        assert!(shared.is_freeable());
-        // A weak view is pointer-like but NOT freeable.
+        // Both refcounted shapes are pointer-like and neither is freeable.
+        assert!(shared.is_pointer_like());
+        assert!(!shared.is_freeable());
         assert!(weak.is_pointer_like());
         assert!(!weak.is_freeable());
     }

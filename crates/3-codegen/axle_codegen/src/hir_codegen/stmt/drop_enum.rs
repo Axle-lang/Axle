@@ -137,10 +137,17 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 EnumPayloadDrop::SharedDec => {
                     // Strong drop of the co-owned `Shared<T>` payload: the
                     // `refcount_balance` inc raised at the `EnumCtor` pairs with
-                    // this dec. The class id (for atomicity + the last-drop dtor)
-                    // and the static nullability are read off the field type —
-                    // this is a node-less site, so atomicity resolves through
-                    // `refcount_atomicity` exactly like the array-slot walk.
+                    // this dec. The class id (for atomicity + the last-drop
+                    // dtor) is read off the field type — this is a node-less
+                    // site, so atomicity resolves through `refcount_atomicity`
+                    // exactly like the array-slot walk.
+                    //
+                    // The payload slot is guarded, whatever the field type says.
+                    // An enum living in a zero-initialised class field
+                    // (`ZeroInitPolicy::Required`) reads back tag 0 with a zero
+                    // payload, so the first variant's `Shared<T>` is null and
+                    // the type denies it — the same reading the array walk
+                    // applies to unwritten capacity.
                     let class = field_ty.peel_class_id();
                     let atomicity = cg.refcount_atomicity(class);
                     let dtor_class = class.filter(|c| read::class::destructor(cg, *c).is_some());
@@ -149,7 +156,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                         sv,
                         dtor_class,
                         atomicity,
-                        PointerNullability::of(field_ty),
+                        PointerNullability::MaybeNull,
                     )?;
                 }
                 EnumPayloadDrop::WeakDec => {
