@@ -10,6 +10,7 @@ use super::ctx::LowerCtx;
 use super::passes;
 use super::stdlib_class;
 use axle_ast::{declaration::DeclarationKind, Program};
+use axle_hir::stdlib_metadata::StdlibKind;
 
 /// Walk every `use` directive in `ast` and synthesise the stdlib
 /// type / free-function signatures the user referenced.
@@ -27,7 +28,29 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
             let stdlib = ctx.stdlib_meta.clone();
             let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
             for import in &symbols {
-                stdlib_class::synthesize(ctx, &import.name, decl.span);
+                // The module the author wrote decides which declaration this
+                // is. `std/io` declares `trait InputStream` and `std/net` a
+                // `class` of that name; synthesising a class unconditionally
+                // bound `net`'s, and the program failed several lines later on
+                // an arity that was correct for the type it never asked for.
+                let kind = stdlib
+                    .resolve_import(&import.written_module, &import.name)
+                    .and_then(|module| stdlib.declared_kind_in(module, &import.name));
+                match kind {
+                    Some(StdlibKind::Trait) => {
+                        stdlib_class::synthesize_trait(ctx, &import.name, decl.span);
+                    }
+                    Some(StdlibKind::Type) => {
+                        stdlib_class::synthesize_enum(ctx, &import.name, decl.span);
+                    }
+                    // A class under the written path, a free function, or a
+                    // path this does not answer for (a dependency alias, a
+                    // local module) — the class synthesiser is the one that
+                    // declines quietly when the name is not a class.
+                    Some(StdlibKind::Class) | None => {
+                        stdlib_class::synthesize(ctx, &import.name, decl.span);
+                    }
+                }
             }
             for (alias, prefix) in &modules {
                 stdlib_class::synthesize_module_namespace(ctx, alias, prefix, decl.span);
@@ -97,6 +120,11 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
         if local_names.contains(name.as_str()) {
             continue;
         }
+        // A name reached only through a *signature* has no written path to
+        // consult, so the library-wide probe is the only answer available and
+        // "first module wins" is its documented rule. A name the file
+        // **imported** was already materialised by `synthesize_imports`, under
+        // the kind its own `use` named.
         if ctx.stdlib_meta.find_class_any_module(&name).is_none() {
             continue;
         }

@@ -184,6 +184,7 @@ mod tests {
     fn test_return_plain_new_into_shared_reports_e0034() {
         let report_id = TypeId::new(3);
         let alloc = axle_hir::HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),
@@ -216,6 +217,7 @@ mod tests {
         let report_id = TypeId::new(3);
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(report_id)));
         let alloc = axle_hir::HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),

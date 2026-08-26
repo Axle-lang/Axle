@@ -48,11 +48,38 @@ pass and the arena sub-pass) implements this:
   pointer. A child that itself owns heap, a user-dtor class, a
   multi-write field, or an escaping container keeps the heap path.
 
+## Two passes, because they answer two things
+
+`escape_analyse` writes the **fact**; `escape_promote` acts on it.
+
+| Row | Tier | Answers |
+|---|---|---|
+| `escape_analyse` | `Lower` | does this allocation outlive its scope? Stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body. |
+| `escape_promote` | `Lower` | should a confined one live on the stack instead? Rewrites the kind. |
+
+Written as one pass, the rewrite *was* the fact: a surviving `HeapAlloc` meant
+"escaped" only where the promotion had run, and meant nothing where it had not.
+`drop_insertion` had to guess, and both guesses are wrong — registering a
+scope-exit release for every survivor double-frees eleven samples, registering
+none leaks thirteen. The promotion declines two whole function classes, so this
+was not hypothetical: an **`async` body** (it suspends by returning, and a stack
+slot dies at every suspend while the value lives on in the frame) and a
+**`carried_body`** stdlib generic (its drop statements were placed against the
+un-promoted shape at stdlib build time). The analysis covers both.
+
+### Why the promotion is still `Lower`
+
+Not because anything reads its output as a fact — nothing does any more — but
+because of **where it sits**. It must precede `drop_insertion`, which plans
+cleanups against the final shape, and every position before `drop_insertion`
+also precedes a verifier. `check_order`'s first tier rule refuses an optional
+pass there, and rightly: a rewrite the verifiers read would make a diagnostic
+depend on the optimisation level. `ctor_inline` and `factory_inline` sit in the
+same stretch and carry the same verdict for the same reason.
+
 ## When
 
 Pre-check, after `ctor_inline` (which runs after `array_idioms`), before safety walkers.
-
-Two whole function classes are skipped: an **`async` body** (it suspends by returning — a stack/arena promotion would die at every suspend while the value lives on in the frame) and a **`carried_body`** stdlib generic (its drop statements were placed against the un-promoted shape at stdlib build time; promoting here would desync that cleanup).
 
 ## Algorithm
 
@@ -80,10 +107,16 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escap
 
 Borrowed (default) / `mut` parameters do **not** cause escape.
 
-Collects a `HashSet<HirNodeId>` of escaped allocs.
+Collects a `HashSet<HirNodeId>` of escaped allocs, which `EscapeStamper` then
+writes onto the nodes as `AllocEscape::Escapes` / `AllocEscape::Confined`. The
+set never leaves the pass — a set keyed on node ids does not survive the
+inlining and instantiation that renumber what they copy, which is why the
+verdict rides the node like `CtorDisposition` beside it.
 
-### Phase 2: StackPromoter
-Mutates the HIR. For each `HeapAlloc` **not** escaped, rewrites to `StackAlloc`. `HirAllocation` payload preserved verbatim.
+### Phase 2: StackPromoter (optional in principle, positional in practice)
+Mutates the HIR. For each `HeapAlloc` the stamp calls `Confined`, rewrites to
+`StackAlloc`. The `HirAllocation` payload — the stamp included — is preserved
+verbatim, so the verdict is still readable after the rewrite.
 
 ## Limits
 

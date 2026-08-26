@@ -90,6 +90,7 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
             args: vec![inner],
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }),
     };
     true

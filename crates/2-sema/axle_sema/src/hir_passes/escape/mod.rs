@@ -48,6 +48,7 @@ mod owned_util;
 pub(crate) mod positions;
 mod promoter;
 mod seal;
+mod stamp;
 #[cfg(test)]
 mod tests;
 
@@ -59,6 +60,7 @@ use axle_hir::{HirProgram, HirVisitMut};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use collector::collect_escaped_block;
 use promoter::StackPromoter;
+use stamp::EscapeStamper;
 
 /// Peel a field / element read to the container it projects out of, when the
 /// read's value could dangle if the container were freed: `obj.field` /
@@ -97,6 +99,28 @@ pub(super) fn peel_escape_receiver(expr: &axle_hir::HirExpr) -> Option<&axle_hir
 /// Called from `build_with_ctx` after the full HIR is built.
 /// Splits `program` so `stdlib_handle_classes` can be borrowed
 /// while function / lambda bodies are iterated mutably.
+/// **Mandatory.** Stamp every allocation and closure with whether it outlives
+/// the scope that made it ([`axle_hir::AllocEscape`]).
+///
+/// Runs over every body, including the ones [`promote_stack_allocations`]
+/// declines to rewrite: the fact is what `drop_insertion` reads to decide who
+/// owes a release, and an unanswered site leaves it choosing between a leak and
+/// a double free with nothing to choose on. See [`stamp`].
+pub(crate) fn stamp_escapes(program: &mut HirProgram) {
+    let facts = OwnershipFacts::build(program);
+    let HirProgram {
+        functions, lambdas, ..
+    } = &mut *program;
+    for function in functions.iter_mut() {
+        let escaped = collect_escaped_block(&function.body, &facts);
+        EscapeStamper::new(escaped).visit_block(&mut function.body);
+    }
+    for lambda in lambdas.iter_mut() {
+        let escaped = collect_escaped_block(&lambda.body, &facts);
+        EscapeStamper::new(escaped).visit_block(&mut lambda.body);
+    }
+}
+
 pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
 
@@ -111,7 +135,8 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             // An async body suspends by returning: a stack/arena
             // promotion would die at every suspend-return while the
             // value lives on in the frame. Skip the whole class of
-            // bugs — async values stay on the owned heap.
+            // bugs — async values stay on the owned heap. The *stamp* is
+            // still there, so `drop_insertion` is not left guessing.
             if function.is_async {
                 continue;
             }
@@ -124,12 +149,10 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             if function.carried_body {
                 continue;
             }
-            let escaped = collect_escaped_block(&function.body, &facts);
-            StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
+            StackPromoter::new(stdlib_handle_classes).visit_block(&mut function.body);
         }
         for lambda in lambdas.iter_mut() {
-            let escaped = collect_escaped_block(&lambda.body, &facts);
-            StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
+            StackPromoter::new(stdlib_handle_classes).visit_block(&mut lambda.body);
         }
     }
 

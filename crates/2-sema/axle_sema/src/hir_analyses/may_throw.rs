@@ -446,6 +446,7 @@ mod tests {
             Span::dummy(),
             HirType::User(class),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],

@@ -211,6 +211,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -224,6 +225,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -237,6 +239,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountDec {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -474,6 +477,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -487,6 +491,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountDec {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),

@@ -262,6 +262,7 @@ mod tests {
         let b = body(vec![
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
+                escape: Default::default(),
                 fid: axle_hir::FunctionId::new(1),
                 captures: vec![Capture {
                     source: CaptureSource::Local(LocalId::new(ID)),
@@ -281,6 +282,7 @@ mod tests {
         let b = body(vec![
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
+                escape: Default::default(),
                 fid: axle_hir::FunctionId::new(1),
                 captures: vec![Capture {
                     source: CaptureSource::Local(LocalId::new(ID + 1)),

@@ -83,7 +83,9 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             // `escape::promoter::StackPromoter`), so its static type always
             // proves non-null here too.
             let nullability =
-                crate::hir_codegen::alloc::refcount::PointerNullability::of(&capture.ty);
+                crate::hir_codegen::alloc::refcount::PointerNullability::of_direct_type(
+                    &capture.ty,
+                );
             crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(
                 cg,
                 atomicity,
@@ -207,7 +209,9 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                     // up in `owned_fields` (see `drop_insertion::closure_env_drop`),
                     // so this field's static type always proves non-null.
                     let nullability =
-                        crate::hir_codegen::alloc::refcount::PointerNullability::of(field_ty);
+                        crate::hir_codegen::alloc::refcount::PointerNullability::of_direct_type(
+                            field_ty,
+                        );
                     crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop(
                         cg,
                         shared,

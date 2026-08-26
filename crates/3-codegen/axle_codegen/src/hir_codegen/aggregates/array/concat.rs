@@ -101,7 +101,11 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     let inc = CopyInc {
         class: copy_inc,
         atomicity,
-        nullability: PointerNullability::of(&elem_hir),
+        // A source slot can be null even when the element type is a
+        // non-nullable `Shared<U>`: sema's `zero_data` zeroes an owning
+        // buffer's capacity. The teardown walk guards on the same reading
+        // (`array_free`), and so does the copy that reads those slots.
+        nullability: PointerNullability::MaybeNull,
     };
 
     // 1. Pre-evaluate every operand once, in source order.

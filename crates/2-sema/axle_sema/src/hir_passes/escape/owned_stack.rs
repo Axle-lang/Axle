@@ -268,6 +268,7 @@ mod tests {
 
     fn alloc(id: u32, ty: TypeId, stack: bool) -> HirExpr {
         let payload = HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty,
             args: vec![],

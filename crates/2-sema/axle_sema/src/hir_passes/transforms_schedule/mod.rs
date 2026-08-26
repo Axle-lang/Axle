@@ -302,6 +302,7 @@ mod tests {
                 "array_idioms",
                 "factory_inline",
                 "ctor_inline",
+                "escape_analyse",
                 "escape_promote",
             ]
         );

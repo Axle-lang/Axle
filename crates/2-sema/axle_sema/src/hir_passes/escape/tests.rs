@@ -1,7 +1,7 @@
 //! Unit tests for escape analysis — covers `EscapeCollector`
 //! marking rules + `StackPromoter` rewrite contract.
 
-use super::promote_stack_allocations;
+use super::{promote_stack_allocations, stamp_escapes};
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
@@ -18,6 +18,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(ty))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty,
             args: vec![],
@@ -40,6 +41,17 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
     prog
 }
 
+/// The two halves in the order the pipeline runs them.
+///
+/// The promotion reads a stamp it does not write. Calling it alone is a
+/// configuration the schedule refuses (`escape_promote` requires
+/// `escape_analyse`), and a test that did so would be measuring the default
+/// verdict rather than the pass.
+fn analyse_then_promote(prog: &mut axle_hir::HirProgram) {
+    stamp_escapes(prog);
+    promote_stack_allocations(prog);
+}
+
 #[test]
 fn non_returned_heap_alloc_becomes_stack_alloc() {
     let ty = TypeId::new(0);
@@ -50,7 +62,7 @@ fn non_returned_heap_alloc_becomes_stack_alloc() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     if let HirStmtKind::Expression(e) = &stmt.kind {
         assert!(
@@ -72,7 +84,7 @@ fn returned_heap_alloc_stays_heap_alloc() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     if let HirStmtKind::Return(Some(e)) = &stmt.kind {
         assert!(
@@ -105,7 +117,7 @@ fn call_arg_heap_alloc_stays_heap_alloc() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     if let HirStmtKind::Expression(e) = &stmt.kind {
         if let HirExprKind::Call(c) = &e.kind {
@@ -165,7 +177,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
         ..Default::default()
     });
 
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     let HirStmtKind::Expression(e) = &stmt.kind else {
         panic!("expected Expression stmt");
@@ -210,6 +222,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(pair))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty: pair,
             args: vec![inner],
@@ -280,7 +293,7 @@ fn ctor_arg0_kind(prog: &HirProgram) -> &HirExprKind {
 #[test]
 fn borrow_ctor_arg_becomes_stack_alloc() {
     let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Borrowed);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let kind = ctor_arg0_kind(&prog);
     assert!(
         matches!(kind, HirExprKind::StackAlloc(_)),
@@ -296,7 +309,7 @@ fn borrow_ctor_arg_becomes_stack_alloc() {
 #[test]
 fn own_ctor_arg_stays_heap_alloc() {
     let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Owned);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let kind = ctor_arg0_kind(&prog);
     assert!(
         matches!(kind, HirExprKind::HeapAlloc(_)),
@@ -354,7 +367,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
         ..Default::default()
     });
 
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     let HirStmtKind::Expression(e) = &stmt.kind else {
         panic!("expected Expression stmt");
@@ -412,7 +425,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         ..Default::default()
     });
 
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     let HirStmtKind::Expression(e) = &stmt.kind else {
         panic!("expected Expression stmt");
@@ -469,7 +482,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     let HirStmtKind::Expression(e) = &stmt.kind else {
         panic!("expected Expression stmt");
@@ -511,7 +524,7 @@ fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let stmt = &prog.functions[0].body.stmts[0];
     let HirStmtKind::Expression(e) = &stmt.kind else {
         panic!("expected Expression stmt");
@@ -561,7 +574,7 @@ fn assign_to_local_lvalue_does_not_force_heap() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     // The local doesn't escape, so both allocs should promote to stack.
     let body = &prog.functions[0].body;
     let HirStmtKind::VariableDecl(v) = &body.stmts[0].kind else {
@@ -658,7 +671,7 @@ fn reassign_laundered_heap_alloc_escapes() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected VariableDecl for p");
     };
@@ -701,7 +714,7 @@ fn returned_heap_alloc_via_match_arm_stays_heap_alloc() {
     );
     let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::Return(Some(m)), sp())], sp());
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected Return stmt");
     };
@@ -744,7 +757,7 @@ fn returned_heap_alloc_via_null_coalesce_stays_heap_alloc() {
         sp(),
     );
     let mut prog = make_program_with_body(body);
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected Return stmt");
     };
@@ -799,7 +812,7 @@ fn loop_body_alloc_kind_after_promotion(tail: Vec<HirStmt>) -> HirExprKind {
         sp(),
     );
     let mut prog = make_program_with_body(HirBlock::new(vec![decl_prev, loop_stmt], sp()));
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::While(w) = &prog.functions[0].body.stmts[1].kind else {
         panic!("expected the While statement");
     };
@@ -862,7 +875,7 @@ fn loop_local_alloc_without_outer_reassign_still_promotes() {
 /// The single-statement body's allocation kind after the tier passes ran.
 fn single_stmt_alloc_kind(stmt: HirStmt, extract: fn(&HirStmt) -> &HirExpr) -> HirExprKind {
     let mut prog = make_program_with_body(HirBlock::new(vec![stmt], sp()));
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     extract(&prog.functions[0].body.stmts[0]).kind.clone()
 }
 
@@ -1133,7 +1146,7 @@ fn test_escape_async_function_body_is_not_promoted() {
         span: sp(),
         ..Default::default()
     });
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected Expression stmt");
     };
@@ -1167,7 +1180,7 @@ fn test_escape_carried_body_is_not_promoted() {
         span: sp(),
         ..Default::default()
     });
-    promote_stack_allocations(&mut prog);
+    analyse_then_promote(&mut prog);
     let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected Expression stmt");
     };

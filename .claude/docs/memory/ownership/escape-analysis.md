@@ -238,6 +238,20 @@ would have certified the bug.
 
 If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.
 
+That position is also what keeps the promotion mandatory. It is an
+optimisation — skipping it costs an allocation on the heap and nothing else —
+but every position before `drop_insertion` precedes a verifier, and an optional
+pass there would make a diagnostic depend on the optimisation level.
+
+**The fact is separate from the rewrite.** `escape_analyse` stamps
+[`AllocEscape`] on every allocation and closure, in every body — including the
+`async` and `carried_body` ones the promotion declines. `drop_insertion` reads
+the stamp, so who owes a release is the same answer at every level. Reading the
+surviving `HeapAlloc` shape instead is what left an owned local in an `async`
+body with no destructor.
+
+[`AllocEscape`]: ../../sema/transforms/escape-promote.md
+
 The exact ordering lives in `hir_passes/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
 
 ## Downstream

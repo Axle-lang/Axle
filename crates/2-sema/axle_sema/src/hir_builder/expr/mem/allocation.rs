@@ -136,6 +136,7 @@ fn lower_named_alloc(
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),
                     unwind: Default::default(),
+                    escape: Default::default(),
                 }),
             )
         }
@@ -161,6 +162,7 @@ fn lower_named_alloc(
                         args: hir_args,
                         strategy: HirAllocStrategy::default(),
                         unwind: Default::default(),
+                        escape: Default::default(),
                     }),
                 );
             }
@@ -174,6 +176,7 @@ fn lower_named_alloc(
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),
                     unwind: Default::default(),
+                    escape: Default::default(),
                 }),
             )
         }

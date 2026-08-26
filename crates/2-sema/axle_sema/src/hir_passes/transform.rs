@@ -20,6 +20,7 @@ use axle_sema_kernel::pass::PassTier;
 pub enum Transform {
     ConstFold,
     Peephole,
+    EscapeAnalyse,
     EscapePromote,
     InlineTrivial,
     CtorInline,
@@ -40,9 +41,10 @@ pub enum Transform {
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 17] = [
+    pub const ALL: [Transform; 18] = [
         Transform::ConstFold,
         Transform::Peephole,
+        Transform::EscapeAnalyse,
         Transform::EscapePromote,
         Transform::InlineTrivial,
         Transform::CtorInline,
@@ -98,20 +100,28 @@ impl Transform {
             // alias or a field store — measured, not supposed. Neither reading is
             // available, because the fact is not on the program: the escape walk
             // computes it and the promoter consumes it. Splitting the pass — a
-            // mandatory analysis that stamps which allocations escape, an
-            // optional promotion that rewrites the rest — is what makes this
-            // optional, and until then it runs at every level.
+            // Stamps `AllocEscape` on every allocation and closure. Mandatory:
+            // `drop_insertion` reads it to decide who owes a release, and
+            // without it a surviving `HeapAlloc` says nothing — registering a
+            // release for every one double-frees eleven samples, registering
+            // none leaks thirteen.
+            Transform::EscapeAnalyse => PassTier::Lower,
+            // Rewrites the confined ones off the heap. It no longer carries the
+            // *fact* — `escape_analyse` above does, and `drop_insertion` reads
+            // that — so what keeps it mandatory is only its **position**: it
+            // must precede `drop_insertion`, which plans cleanups against the
+            // final shape, and every position before `drop_insertion` also
+            // precedes a verifier. An optional pass there would make a
+            // diagnostic depend on the optimisation level, which is exactly what
+            // `check_order`'s first tier rule refuses.
             Transform::EscapePromote => PassTier::Lower,
-            // Feeds `escape_promote` the intra-function pattern it promotes, so
-            // it is mandatory for exactly as long as that one is.
+            // Feeds `escape_promote` the intra-function pattern it promotes, and
+            // sits in the same pre-verifier stretch, so the same position
+            // argument holds for it.
             Transform::CtorInline => PassTier::Lower,
             // Same verdict as `CtorInline`, and for the same reason: it feeds
-            // `escape_promote` the intra-function shape that pass promotes,
-            // so it is mandatory for exactly as long as that one is. Without
-            // it the allocation stays behind the call and the program is still
-            // correct — but `escape_promote` would then be promoting a
-            // different set of sites at `-O0` than at `-O1`, and no report can
-            // say that happened.
+            // `escape_promote` the intra-function shape that pass promotes, and
+            // rewrites what the verifiers after it read.
             Transform::FactoryInline => PassTier::Lower,
             // Everything else refines: its absence leaves the conservative
             // default that the field carried before the pass existed.
@@ -145,6 +155,7 @@ impl Transform {
         match self {
             Transform::ConstFold => "const_fold",
             Transform::Peephole => "peephole",
+            Transform::EscapeAnalyse => "escape_analyse",
             Transform::EscapePromote => "escape_promote",
             Transform::InlineTrivial => "inline_trivial",
             Transform::CtorInline => "ctor_inline",

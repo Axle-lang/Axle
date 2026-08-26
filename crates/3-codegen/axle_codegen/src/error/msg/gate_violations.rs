@@ -23,9 +23,6 @@ pub const LAMBDA_LEAKED_PAST_SEMA: &str =
 pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
     "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0701";
-pub const IMPORT_CALL_LEAKED_PAST_SEMA: &str =
-    "HirCallTarget::Import reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0702";
 pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::TryResources reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0703";

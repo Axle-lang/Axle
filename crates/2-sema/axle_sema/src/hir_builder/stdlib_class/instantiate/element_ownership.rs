@@ -226,6 +226,7 @@ impl IncWalker<'_> {
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
+                nullability: Default::default(),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),

@@ -563,6 +563,7 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::RefcountDec {
+                nullability: Default::default(),
                 class_id: None,
                 inner: Box::new(local(2)),
                 atomicity: Default::default(),

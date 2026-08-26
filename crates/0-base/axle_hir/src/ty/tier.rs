@@ -237,6 +237,7 @@ mod tests {
                 args: vec![],
                 strategy: crate::HirAllocStrategy::default(),
                 unwind: Default::default(),
+                escape: Default::default(),
             }),
         )
     }

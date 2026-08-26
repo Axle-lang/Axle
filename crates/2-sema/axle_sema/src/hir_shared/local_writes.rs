@@ -178,6 +178,7 @@ mod tests {
 
         let closure = expr(
             HirExprKind::Closure(HirClosure {
+                escape: Default::default(),
                 fid: axle_hir::FunctionId::new(0),
                 captures: vec![Capture {
                     source: CaptureSource::Local(captured),

@@ -174,6 +174,7 @@ mod tests {
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: Vec::new(),

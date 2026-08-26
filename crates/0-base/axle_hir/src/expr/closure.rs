@@ -123,4 +123,14 @@ pub struct HirClosure {
     pub captures: Vec<Capture>,
     /// Where the environment struct is stored.
     pub env_tier: EnvTier,
+    /// Whether the environment outlives the frame that created it — stamped by
+    /// `axle_sema::hir_passes::escape`'s mandatory analysis, read by its
+    /// optional promotion when it decides [`EnvTier`].
+    ///
+    /// Separate from `env_tier` because they answer different questions: this is
+    /// the *fact*, the tier is the *decision* taken on it. Reading the tier as
+    /// the fact makes a skipped promotion indistinguishable from a proven
+    /// escape. Not persisted — the analysis runs per compilation.
+    #[serde(skip)]
+    pub escape: crate::facts::AllocEscape,
 }

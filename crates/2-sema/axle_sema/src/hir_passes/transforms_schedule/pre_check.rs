@@ -89,18 +89,38 @@ pub(super) fn pre_check_schedule(
         ),
         // The inliner itself moves to the post-check half so its
         // substituted bodies don't bypass the ownership / flow checks.
+        //
+        // The escape work is two rows because it is two things. The stamp is
+        // the fact `drop_insertion` reads and runs at every level; the
+        // promotion acts on it and does not. Written as one row, the fact was
+        // only ever available when the optimisation ran.
         XformEntry {
             // Publishes the proof `drop_insertion` reads. Through the row's hook
             // so a gated-out run cannot leave the fact claimed.
-            on_ran: |p: &mut HirProgram| p.analyses_run.escape_promotion = true,
+            on_ran: |p: &mut HirProgram| p.analyses_run.escape_analysis = true,
             ..xform_req(
-                "escape_promote",
+                "escape_analyse",
                 PassTier::Lower,
                 drops_plan(),
+                // The edge belongs to the **stamp**, not to the promotion that
+                // used to carry it: `ctor_inline` splices the
+                // `p.field = new Child(...)` stores, and a verdict taken before
+                // them is a verdict about a different program. Both rows are
+                // `Lower`, so the tier rules admit the dependency — and stating
+                // it is what lets `Pipeline::try_new` validate the position
+                // instead of it surviving as an order in a `Vec`.
                 &["ctor_inline"],
-                |t, _| t.escape_promote,
-                escape::promote_stack_allocations,
+                |t, _| t.escape_analyse,
+                escape::stamp_escapes,
             )
         },
+        xform_req(
+            "escape_promote",
+            PassTier::Lower,
+            drops_plan(),
+            &["escape_analyse"],
+            |t, _| t.escape_promote,
+            escape::promote_stack_allocations,
+        ),
     ])
 }

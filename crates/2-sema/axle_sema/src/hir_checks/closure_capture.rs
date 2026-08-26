@@ -100,6 +100,7 @@ mod tests {
                 abi: axle_hir::FnAbi::Axle,
             }),
             HirExprKind::Closure(HirClosure {
+                escape: Default::default(),
                 fid: FunctionId::new(0),
                 captures: vec![Capture {
                     source: CaptureSource::Local(LocalId::new(0)),
