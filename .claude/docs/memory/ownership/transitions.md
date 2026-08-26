@@ -30,7 +30,7 @@ The flow lattice (`hir_checks::ownership::flow`) handles the two transition vari
 
 | Variant | Flow-lattice effect |
 |---|---|
-| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (tracked by `drop_insertion`'s `transition_consumed` set, which excludes it from scope-exit cleanup). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
+| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (`collect_transition_consumed` withholds the backing in `drop_insertion`'s release ledger, so no scope-exit cleanup can be filed against it — including the strong-refcount dec, the one release a *move* would have left in place). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
 | `TryUnwrapShared` (`Shared::try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.

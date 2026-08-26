@@ -152,6 +152,7 @@ section covers it.
 | `E0517` | `for … of` iterable that is neither a range nor an array | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0740` | A reference field construction may leave unassigned, or a class with no constructor to assign it | [Structs & value semantics](./tour.md#structs--value-semantics) |
 | `E0743`–`E0744` | `Struct { … }` literal omitting a field, or naming one twice | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0746`–`E0747` | Default on a class field; `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |

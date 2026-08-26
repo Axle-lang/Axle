@@ -528,6 +528,32 @@ The value comes from the first source that supplies it — the literal, then
 come out of it. Class fields take no default: a class is built by its
 constructor, so assign it there.
 
+And the constructor must *actually* assign the fields that need it. A field
+whose type is a reference — `Shared<T>`, `Weak<T>`, an owned object, an array,
+a `string` — cannot hold "nothing": an unassigned one starts as a null pointer
+that its type says can never be null, and the object's teardown dereferences it.
+So a constructor that leaves such a field unwritten on a path that completes is
+E0740, and so is a class that declares one of those fields with **no**
+constructor at all:
+
+```axle
+class Holder {
+    r : Shared<Leaf>,      // E0740 — nothing ever assigns it
+}
+
+class Holder {
+    r : Shared<Leaf> | null,   // ✓ genuinely optional, and the null is checked
+}
+
+class Holder {
+    r : Shared<Leaf>,
+    constructor(r : Shared<Leaf>) { self.r = r; }   // ✓ always assigned
+}
+```
+
+Numbers, booleans and `T | null` fields are exempt: their zero value is a value
+the type already admits.
+
 The choice between the two is **value semantics vs identity**. A
 `struct` *is its fields* — copying it copies the data, and two copies
 with equal fields are interchangeable (think a 2-D point, an RGB colour,

@@ -105,34 +105,27 @@ The size test weighs `len(table) × sizeof(elem)`, so the minted access must
 carry a `HirLenSource` — codegen reads a stamp, never a shape (CONV-001).
 
 The stamp is copied off the real access the hint shadows: same receiver, same
-buffer, same truth. A receiver whose type says `T[]` — which a `malloc<T>(n)`
-binding's does — arrives stamped `Header` and needs nothing more. The fallback
-below is for one that does not: **a table big enough for a prefetch to pay is a
-table whose count is not a literal**, so it carries no
-`HirLocal::static_buf_count` and `hir_analyses::len_source` — which runs later
-and completes the stamp *from* that count — has nothing to complete.
+buffer, same truth — and off nothing else. A `malloc<T>(n)` binding is typed
+`T[]`, so its index receiver arrives stamped `Header`, or `Const(n)` when the
+count is literal: the two describe the same buffer, the constant is the more
+precise description and folds the whole size test at compile time, and it is the
+same answer `HirLocal::static_buf_count` carries for that site — so the length
+the guard weighs and the one the GEP shape is picked from cannot come out
+different. Codegen reads that one field for both, through
+`IndexAccess::hinted`.
 
-So `recognise::Buffers` recovers a length from the **declaring initialiser**: a
-local declared by `malloc<T>(count)` always carries the `[capacity | length]`
-header, because `alloc_routing::decide_malloc_array` routes such a site to
-`LibcMalloc` or `HugeAlloc` and to nothing else, and both allocate
-`payload + ARRAY_HEADER_SIZE`. A local the body **re-binds** is excluded — the
-declaration is evidence about the binding it initialised, not about a name.
+`Unknown` is a **refusal**, not a cue to look elsewhere. A table whose length
+nothing establishes has nothing to weigh against the host's cache, and an index
+array whose length nothing establishes has no bound to clamp the lookahead into;
+the tempting fallback — recover a length from the declaring statement — is a
+second answer to "how long is this buffer", and a second answer is a second
+chance to disagree with the guard that weighs it.
 
-A *literal* count answers `Const(n)` rather than `Header`: the two describe the
-same buffer, the constant is the more precise description and folds the whole
-size test at compile time, and it is the same answer `HirLocal::static_buf_count`
-carries for that site — so the length the guard weighs and the one the GEP shape
-is picked from cannot come out different. Codegen reads that one field for both,
-through `IndexAccess::hinted`.
-
-That recovery is deliberately narrower than `len_source`'s and is **not a second
-opinion about bounds**: nothing here can remove a guard or widen one. The only
-thing it decides is whether a hint fires, and its refusal is "no hint".
-
-A stack or arena tier reachable from a `malloc<T>(…)` site is what would break
-it — the header read would be the eight bytes below a frame slot. That is why
-the premise is written down beside the code that rests on it.
+There was such a recovery, for the era when `malloc<T>(n)` was typed
+`HeapOwned<T>` and carried no length in its type. Measured over the whole corpus,
+the samples, the three in-tree programs and eighty bench sources, it fired
+**zero** times, and the prefetch counts in the emitted IR are identical without
+it.
 
 ## Only what the body runs anyway
 

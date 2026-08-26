@@ -17,7 +17,7 @@ environment must not outlive the frame that created it.
 | E0734 | A capturing closure flows into `spawn` or is held live across `await` — its environment could outlive the creating frame. Raised by `hir_checks::closure_capture`, run after the double-await check (`checks_schedule.rs`). |
 
 **Reserved / referenced but never minted** :
-- **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema accepts a `use` leaf that resolves to no stdlib symbol as a deferred link-time import. A `std`-rooted path is checked at the `use` line instead ([E0756](types-and-members.md#stdlib-import-paths-e0756)). Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.
+- **E0702** — reserved, unassigned. It was held open for a `HirCallTarget::Import` codegen leak, on the reading that a `use` leaf resolving to no stdlib symbol became a deferred link-time import. It does not: a call to such a name is **E0002** at the call site, and lowering builds no `Import` target at all. A `std`-rooted path is still checked at the `use` line ([E0756](types-and-members.md#stdlib-import-paths-e0756)).
 - **E0706** — retired. It was reserved for `HirExprKind::Global` reaching codegen while top-level globals were unlowered; codegen materialises top-level constants directly (a constant initialiser is required — see E0720 below), so the leak marker is gone.
 
 ## Array spread & concat (E0735-E0737)

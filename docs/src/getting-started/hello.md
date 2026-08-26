@@ -30,6 +30,8 @@ Four things to read off that program:
   the prelude, so it needs no `use`. The explicit form `Console::println(...)`
   calls the same builtin; `Console` is one of the handful of classes that
   are always in scope. (The `axle new` scaffold writes the explicit form.)
+  Declaring your own `fn println(...)` shadows the prelude word — your
+  function is what a bare `println(...)` calls from then on.
 - **`::`** reaches a namespace member — a static method on a class
   (`Console::println`), a module function (`math::pi()`), an enum variant
   (`Color::Red`). `.` is for instance members. More on that in the tour.

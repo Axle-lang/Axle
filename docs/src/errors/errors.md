@@ -94,6 +94,7 @@ The catalogue is organised by concern, not by phase:
 | `E0517`         | `for … of` iterable that is neither a `Range<T>` nor an array                     |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
+| `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
 | `E0745`         | An argument label that does not match the parameter it is written in front of     |
 | `E0746`–`E0747` | A default on a **class** field, or a `..base` spread of the wrong struct type    |

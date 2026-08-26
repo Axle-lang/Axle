@@ -218,32 +218,6 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   priority: it traverses a resolved inheritance index, not HIR expr
   shape.
 
-### 22.3. Deux recouvrements de longueur devenus redondants, à retirer une fois mesurés 🟢
-
-`malloc<T>(n)` a désormais le type `T[]`, donc son récepteur d'index est
-stampé `HirLenSource::Header` dès l'abaissement. Deux mécanismes construits
-pour l'époque où il était typé `HeapOwned<T>` — et qui répondaient à la place
-du type — n'ont plus rien à répondre :
-
-- **`hir_passes::gather_prefetch::buffers::Buffers`** recouvre la longueur
-  depuis l'initialiseur déclarant, et son `len_of` ne consulte cette table que
-  lorsque le stamp réel vaut `Unknown`. Sa `DeclScan` ne collecte que des
-  déclarations `MallocArray`, dont le récepteur est maintenant toujours
-  `Header` : la branche paraît morte. Le retrait est une suppression d'une
-  centaine de lignes plus le champ `bufs` de la passe — à faire seulement
-  après avoir montré, sur les samples `gather_prefetch_*`, que le hint tire
-  exactement autant sans elle. Un hint qui cesse de tirer est une perte
-  silencieuse, ce que le corpus ne rougit pas.
-
-- **`hir_analyses::len_source::run`** complète le stamp pour
-  `HirExprKind::Index` et `HirLValue::Index`, jamais pour
-  `HirExprKind::ArrayLen`. Sur un même buffer à compte littéral, `a[i]` peut
-  donc valoir `Const(n)` pendant que `a.length` reste une lecture d'en-tête —
-  deux précisions différentes pour une même longueur. Le remède est une visite
-  de plus ; la question à trancher d'abord est si `.length` *doit* se plier,
-  car `bounds-and-length.md` sépare délibérément « la longueur que la garde
-  pèse » de « la valeur que le programme observe ».
-
 ### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg_descent` 🟢
 
 `hir_shared::cfg_descent` porte la descente structurée partagée, et deux passes
@@ -255,17 +229,35 @@ elles **divergent déjà** : ni l'une ni l'autre ne modélise `throw`, `try`,
 `do`/`while` ou un `for` à la C, et la relationnelle fait traverser douze
 statements de nettoyage inchangés. Trois lectures du même langage.
 
-Ce qui les retient n'est pas le câblage, c'est leur forme en **deux temps** :
-chacune parcourt le même corps deux fois — une passe qui *enregistre*, une qui
-*estampille* — et apparie les deux par numéro de séquence, en s'appuyant sur le
-fait que le n-ième accès du second parcours est le n-ième du premier. Le
-`Descend` partagé ne contrôle pas cet ordre : il appelle `node(Part)` par nœud,
-et c'est le rappel du consommateur qui descend dans les expressions.
+**Ce qui les retient n'est pas le même obstacle**, et ce n'est pas non plus le
+câblage. Vérifié dans les deux fichiers :
 
-Les migrer demande donc de traiter d'abord l'appariement, pas la descente :
-soit un identifiant porté par le nœud plutôt que déduit de l'ordre, soit une
-descente unique qui rend un `BuiltCfg` mutable que la seconde phase réécrit.
+- **`bounds_redundancy::scan` est bien en deux temps.** Il parcourt le corps
+  deux fois — un parcours qui *enregistre* chaque accès indexé, un qui
+  *estampille* la `BoundsCheckPolicy` de ceux que la dominance a élus — et
+  apparie les deux par **numéro de séquence**, en s'appuyant sur le fait que le
+  n-ième accès du second parcours est le n-ième du premier. `descend` ne rend
+  qu'un `BuiltCfg` sur un corps **immuable** : il n'a pas de seconde phase
+  mutable, et la donner en dupliquant l'ordre d'évaluation dans un jumeau
+  `DescendMut` recrée la divergence qu'on retire. Il faut un seul ordre décrit
+  une fois, consommé dans les deux sens.
+
+- **`relational::cfg` n'est *pas* en deux temps** — son propre `//!` le dit :
+  « the payload is assembled first and the builder mints the node for it, so no
+  id is ever computed here », il n'y a pas de seconde liste à tenir en phase. Ce
+  qui le retient est le **vocabulaire de `Part`** : la relationnelle a besoin de
+  nœuds d'hypothèse *polarisés* (`if (i < n)` prouve `i < n` dans une branche et
+  `i ≥ n` dans l'autre, cf. `cfg::wire::assume_payload(cond, truth)`), et
+  `cfg_descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
+  de branche toutes sous le même `Part::Synthetic` opaque. Un consommateur ne
+  peut pas distinguer « l'arme vraie de cette condition » d'« une jonction ».
+  L'ouvrir demande une variante qui nomme la garde et sa polarité (`Part::Guard
+  { cond, truth }`), ce qui est une extension petite et bien définie — et c'est
+  le prérequis réel de cette migration-là.
+
 Et le faire « à comportement identique » veut dire garder leur jeu de refus tel
 quel via `Descend::admits` — l'élargir changerait quelles fonctions reçoivent
 une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
-propres mesures et pas en effet de bord d'un partage.
+propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
+existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
+qui doivent rendre le **même** nombre de gardes élidées avant et après.

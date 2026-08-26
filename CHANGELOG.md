@@ -70,6 +70,29 @@ under **Breaking**.
   — the read simply answered whatever the allocator had left in front of the
   block. The receiver must now be an array type (E0016 otherwise).
 
+- **A class must have a constructor for the reference fields it declares
+  (E0740).** A field typed `Shared<T>`, `Weak<T>`, an owned object, an array or
+  a `string` cannot hold "nothing": left unassigned it starts as a null pointer
+  its type says can never be null, and the object's teardown dereferences it.
+  E0740 already rejected a constructor that skipped such a field on one path;
+  it now also rejects the degenerate case — a class that declares one and has
+  **no** constructor at all:
+
+  ```axle
+  class Holder { r : Shared<Leaf>, n : i64 }              // E0740
+  class Holder { r : Shared<Leaf> | null, n : i64 }       // ✓ genuinely optional
+  class Holder {
+      r : Shared<Leaf>, n : i64,
+      constructor(r : Shared<Leaf>) { self.r = r; self.n = 0; }   // ✓
+  }
+  ```
+
+  This ends the "construct it empty, fill it later" idiom for reference fields.
+  The migration is one of the two forms above: a constructor that assigns it,
+  or `T | null` when the field really is optional. Numbers, booleans and
+  already-nullable fields are unaffected — their zero is a value their type
+  admits. Classes with a base class are still exempt, as they were.
+
 ### Added
 - **`print`, `println`, `eprint`, `eprintln` are bare.** The most frequent
   call in any program cost sixteen characters before it said anything.
@@ -100,6 +123,213 @@ under **Breaking**.
   three of these.
 
 ### Fixed
+- **A class with an unset `Shared<T>` field no longer deletes your program.**
+  A field the constructor never writes — and a class with no constructor writes
+  none — is zeroed, so a `Shared<T>` field holds a null its non-nullable type
+  denies. The load feeding its teardown carried `!nonnull`, LLVM concluded the
+  path was undefined and folded `main` to nothing:
+
+  ```axle
+  class Holder { r : Shared<Leaf>; n : i64; }
+  let h = new Holder();   // the program ceased to exist, at every -O level
+  ```
+
+  The teardown is now guarded and the load no longer lies. The class itself is
+  now rejected at compile time (see **Breaking**), so the null never gets made
+  in the first place.
+
+- **An object handed back from an `own` parameter is no longer leaked.** `own`
+  transfers the object in, so a function that returns it straight back leaves
+  the caller its only owner — and nobody released it:
+
+  ```axle
+  fn hand_back(own n : Node) : Node { return n; }
+
+  let b = hand_back(make(1));   // `b` was never torn down
+  ```
+
+  Whether the caller owns what a call returns is now read from the parameter's
+  convention as well as from "was it allocated here". Builder chaining is
+  unchanged: `return self` hands back the caller's own object, and that binding
+  still owes nothing. The array shape never had the fault.
+
+- **Giving an `own` parameter a second name and then handing it on no longer
+  frees it twice.** `own` also means the callee *may* pass the storage along —
+  to `free`, to another `own` callee, back to the caller, into a container — and
+  a `let c = xs;` in front of any of those claimed a release of what had already
+  been given away:
+
+  ```axle
+  fn take(own xs : i64[]) : i64 {
+      let c = xs;
+      let v = c[0];
+      free(xs);          // crashed here, at every optimisation level
+      return v;
+  }
+  ```
+
+  The same second name on an `own` **object** had the opposite fault — it was
+  never released at all, so the object leaked where the identical shape on an
+  array did not. Both are now decided by the parameter's convention rather than
+  by which declaration path its type happened to take.
+
+- **An `own` parameter is released even when the callee never names it.**
+  `own` hands the storage over — the caller stops releasing it — but the callee
+  only ever released what it had *bound*, so a parameter the body reads and
+  never binds was freed by nobody:
+
+  ```axle
+  fn take(own xs : i64[]) : i64 { return xs[0]; }   // the buffer leaked
+  fn take(own xs : i64[]) : i64 { let b = xs; return b[0]; }   // this one did not
+  ```
+
+  Both forms now release it once. A body that hands the value on — `free(xs)`,
+  `return xs`, a forward to another `own` callee, a store into a container — is
+  unchanged: whoever received it still owes the one release.
+
+- **Freeing a buffer through a second name no longer frees it twice.** Two names
+  reach one buffer, so `free` through either of them speaks for both — and the
+  scope-exit release of the first was emitted anyway:
+
+  ```axle
+  let a = malloc<i64>(4);
+  let b = a;
+  free(b);              // crashed at the end of the scope, every -O level
+  ```
+
+  The same shape through a callee (`sink(own b)`), through two hops
+  (`let c = b;`), and on an owned object rather than a buffer are all covered by
+  the one fix.
+
+- **An abandoned container buffer is no longer released from the wrong scope.**
+  `self.buf = malloc(...)` hands the buffer it replaced to a local that still
+  reads it — but the release belongs to *that local's* block. Offered to a
+  reader whose block had already closed, it fired in the wrong scope, and on the
+  path where that block never ran it fired over a slot nothing had written:
+
+  ```axle
+  if (flag) { let seen = self.buf; }
+  self.buf = malloc<i64>(4);      // crashed here at -O0
+  ```
+
+- **Giving a borrowed array parameter a second name no longer frees it twice.**
+  A `T[]` parameter is the caller's buffer, and naming it inside the callee did
+  not change that — but the release the callee registered for the new name did:
+
+  ```axle
+  fn sum(xs : i64[]) : i64 {
+      let b = xs;            // crashed the CALLER, at its next scope exit
+      let t : i64 = 0;
+      for (i of 0..4) { t = t + b[i]; }
+      return t;
+  }
+  ```
+
+  `own` is unchanged: there the callee is the owner and still releases the
+  buffer exactly once. Reading the parameter directly (`xs[i]`, no `let`) was
+  never affected.
+
+- **A constructor that only calls `super(...)` no longer loses the base's
+  fields.** Reading an inherited field gave the right answer at `-O0` and
+  `-O1`, and zero from `-O2` up:
+
+  ```axle
+  class Base { tag : i64; constructor(tag : i64) { self.tag = tag; } }
+  class Mid : Base { mark : i64; constructor(tag : i64) { super(tag); } }
+
+  let m = new Mid(7);
+  m.tag              // 7 at -O0/-O1, 0 at -O2/-O3
+  ```
+
+  `super(...)` is a call whose receiver is not written down: the compiler
+  synthesises the `self` pointer at the call site, so a constructor that
+  delegates and stores nothing of its own contains no mention of `self` at all.
+  The parameter analysis read that as a constructor which writes nothing,
+  marked the pointer read-only, and LLVM took it at its word — answering every
+  later read of an inherited field with the zero-initialiser.
+
+- **`free()` on a `Shared<T>` is rejected (E0001).** A refcounted block is
+  released by its count when the last reference leaves scope, so `libc::free` on
+  one returns a block the value does not own. `Weak<T>` was already refused for
+  that reason; the strong half was not.
+
+- **An owned object that stays on the heap now gets its destructor.** Whether a
+  `new T()` local is this scope's to release was read off its *shape* — a
+  surviving heap allocation meant "someone else frees it" — and that reading is
+  only true where the stack-promotion optimisation ran. It declines two whole
+  classes of body, `async` functions among them, so a `drop()` there silently
+  never fired:
+
+  ```axle
+  async fn work() : void {
+      let g = new Guard();   // its drop() did not run
+  }
+  ```
+
+  The escape verdict is now recorded on the allocation itself, so the answer is
+  the same whatever the optimisation level.
+
+- **A `use` now binds the declaration the module you named actually holds.**
+  `std/io` declares `trait InputStream` and `std/net` a `class` of the same
+  name; the path was resolved and then dropped, so `use std::io::InputStream;`
+  bound `net`'s class and the program failed several lines later on
+  `[E0006] Wrong number of arguments`, pointing at a line that was right.
+
+- **A `use` whose path holds nothing is reported, instead of failing the
+  build.** Only `std`-rooted paths are checked at the `use` line (E0756); every
+  other root bound an "opaque link-time import" that nothing later resolved, so
+  `axle check` reported success and `axle build` died on
+  `Unsupported feature: call target not yet implemented`. Calling such a name is
+  now **E0002** at the call. (An *unused* import of a name that exists nowhere
+  is still silent.)
+
+- **A function you declare now wins over the prelude word of the same name.**
+  `fn println(x : i32)` used to declare a body nothing ever called: the prelude
+  answered first and your code was dead, silently. Class methods, locals and
+  `use` aliases were never shadowed this way, so the surprise was not even
+  consistent. An import still names the library's — `use std::io::println as p;`
+  says which one it means.
+
+- **A `void` call no longer initialises a typed variable.** `let n : i32 =
+  println("x");` type-checked, and `let s : string = println();` got as far as
+  an internal codegen error. Both are now **E0001** at the initialiser.
+
+- **Releasing a container's field by hand no longer double-frees it.** A
+  destructor is written once per *class*, so it cannot know that one instance's
+  field was already released — `free(bx.data)` and `bx`'s own teardown both
+  aimed at the same block, and the program aborted. Freeing a place now clears
+  it, and the teardown finds nothing left.
+
+  ```axle
+  class Box { data : i64[]; }
+  let bx = new Box();
+  bx.data = malloc<i64>(4);
+  free(bx.data);            // was EXIT=127 from -O0 to -O3
+  ```
+
+  Which of the three spellings was safe used to depend on how the free was
+  *written*: `drop() { free(self.data); }` worked, while freeing from outside or
+  from an ordinary method did not. All three are now correct, including through
+  a local that reaches the same storage (`let a = bx.data; free(a);`).
+
+- **Two ways of giving one allocation a second name no longer free it twice.**
+  A release is now filed against the *storage* rather than against the binding
+  that names it, so how many names reach a buffer stops deciding how many times
+  it is freed. Two shapes that crashed now run:
+
+  ```axle
+  let a = h.buf;          // two locals read one field…
+  let b = h.buf;
+  h.buf = malloc<i64>(4); // …the field abandons that buffer: one of them frees it
+
+  let a = make(); let c = make();
+  a = c;                  // one object, two names: freed once (a's leaks)
+  ```
+
+  The second case is what reassigning a single owner without a reclaim always
+  costs — the overwritten object leaks, which is memory-safe and the direction
+  the pass runs.
+
 - **A loop that indexes only under a condition no longer traps on a bound it
   never reaches.** A counted loop whose `arr[i]` guard is loop-invariant has it
   replaced by a single check before the loop; that check speaks about the whole

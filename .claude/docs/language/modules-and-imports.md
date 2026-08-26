@@ -74,15 +74,38 @@ pointing at a module.
 **Exact wins over below**, so a symbol declared in an umbrella module is never
 shadowed by a same-named one in a child.
 
+**And the module you name is the declaration you get.** `std/io` declares
+`trait InputStream`; `std/net` declares a `class` of the same name. A search of
+the library answers with whichever module comes first, so the path is what tells
+them apart:
+
+```axle
+use std::io::InputStream;         // the trait  — read(self) : i32
+use std::net::InputStream;        // the class  — read(self, max : i32) : string
+```
+
+The selection happens where the declaration is materialised, from the same
+written path the check above reads. Keeping the leaf name alone does not fail at
+the `use`: it binds the other declaration, and the program fails several lines
+later on an argument count that is right for the type it never asked for.
+
 The module form goes through the same check: a leaf that matches no module and
 no module prefix is classified as a symbol, so `use std::nowhere;` asks whether
 anything under `std` exports `nowhere` and reports E0756 when nothing does.
 
-**Only `std` is checked here.** Every other root is somebody else's namespace and
-is answered where it is understood — a dependency alias against that crate's
-export table (E0036 / E0028), a local module by the project resolver. A build
-carrying no library metadata at all checks nothing: there is no library for a
-symbol to be absent from.
+**Only `std` is checked here.** A dependency alias is answered where it is
+understood, against that crate's export table (E0036 / E0028). A build carrying
+no library metadata at all checks nothing: there is no library for a symbol to
+be absent from.
+
+A `crate::`-rooted or bare path is checked at **neither** end of the `use` —
+there is no project resolver doing it. What such an import binds is settled by
+use: a single-crate build concatenates its modules, so the leaf either names a
+real declaration or names nothing, and calling a name that names nothing is
+**E0002** at the call. There is no deferred link-time resolution to fall back
+on: treating the binding as one makes `axle check` report success and
+`axle build` fail on a target codegen cannot lower. An *unused* import of a name
+that exists nowhere is still silent.
 
 **A class member imported as a free function is let through on purpose.**
 `use std::collections::add;` names a real module and a real name — `add` is a
@@ -170,6 +193,12 @@ A small **prelude** is auto-visible in every file:
 Everything else is library and needs an import: collections, I/O streams, net,
 regex, time, the concurrency primitives. The prelude is the language's
 vocabulary, not the library's index.
+
+**A file's own function wins over the prelude word.** A top-level
+`fn println(x : i32)` is what a bare `println(21)` calls; the prelude is the
+fallback, not the first answer. An import says which one it means, so
+`use std::io::println as p;` still names the library's. The reserved
+`__`-prefixed spellings are neither — user code naming one is rejected.
 
 Methods on primitive values (`x.sqrt()`, `n.abs()`, `s.toI32()`) need no import
 either — they are part of the type's surface. See

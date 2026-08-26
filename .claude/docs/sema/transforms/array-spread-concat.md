@@ -152,7 +152,7 @@ same reasoning applies here. Hint: wrap elements in `Shared<U>`.
 | AST→HIR | `axle_sema` | new `HirExprKind::ArrayConcat { segments, strategy, copy_inc }` + `HirArraySegment`; `collections::array_init_with_target` routes spreads; `route_add` / array-method dispatch route concat |
 | Check | `axle_sema` | E0735 (spread outside literal), E0736 (operand not an array), E0737 (non-copyable owned element); E0001 reused (element heterogeneity) |
 | Analyse | `axle_sema::hir_analyses::alloc_routing` | `decide_array_concat` stamps `strategy` (header-bearing heap; tier is runtime for a spread) |
-| Drop | `axle_sema::hir_passes::drop_insertion` | recognise `ArrayConcat` as an owned dynamic-array producer → register in `owned_array_locals`, free once via `FreeArray`/`DropArray` |
+| Drop | `axle_sema::hir_passes::drop_insertion` | recognise `ArrayConcat` as an owned dynamic-array producer → file its release against the backing, freed once via `FreeArray`/`DropArray` |
 | Codegen | `axle_codegen` | new `aggregates::array::concat` lowerer, reads `copy_inc`; dispatcher arm |
 | Runtime/ABI | — | none (reuses `mem::malloc_array_core` + `ARRAY_HEADER_SIZE`, `axle_common::abi`) |
 | Stdlib | — | none (Phase A is a core-language feature) |
@@ -329,7 +329,7 @@ owned-dynamic-array producer — the same class as `HeapArrayInit` /
 `MallocArray`:
 
 - Add `ArrayConcat` to the predicate that marks a `let` initialiser as an
-  owned dynamic array (register the local in `owned_array_locals`,
+  owned dynamic array (file the local's release in the ledger,
   demote/track for a single scope-exit free).
 - The scope-exit cleanup is the existing `FreeArray { element_cleanup }` /
   `DropArray`, with `ArrayElementCleanup::classify` run on the **element

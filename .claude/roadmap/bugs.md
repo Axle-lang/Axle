@@ -9,159 +9,105 @@
 
 ---
 
-### 0.0.4. `drop_insertion` n'émet rien pour un local de classe resté sur le tas 🔴
-
-Un `let g : Guard = new Guard(...)` dont l'allocation **n'a pas** été promue sur
-la pile ne reçoit ni son appel de destructeur ni son `free` : le `drop()` de
-l'utilisateur ne tire jamais, en silence, et l'objet fuit. Le diff HIR fait deux
-lignes, sur `tests/samples/compile_pass/memory/drop_user_destructor.axle` :
-
-```
-avec escape_promote     let g = stack Guard(...)  +  stack_dtor[class#19](local#2)
-sans escape_promote     let g = new Guard(...)    +  (rien)
-```
-
-Le sample sort `1` (« missing drop ») au lieu de `0`. Dix samples frères
-(refcount / teardown de `ArrayList` / `HashMap` / `HashSet` partagés,
-`base_dtor_runs_for_subclass`, l'unwind `l3d_unwind_cleanup_releases_owned_local`)
-échouent de la même façon.
-
-**Aucune des deux lectures n'est disponible.** L'absence de promotion ne veut
-dire ni « échappée » (la fuite ci-dessus) ni « non échappée » : enregistrer un
-nettoyage pour tout `HeapAlloc` survivant quand la promotion n'a pas tourné
-double-free **onze** samples — `spawn_nested_class_field`, les trois `arena_*`,
-`for_of_outer_local_alias_cross_iteration`, `arraylist_class_elements_distinct`,
-`stack_dtor_realias_no_double_free`, `promote_object_into_spawn_stays_heap`. Ce
-sont des allocations qui s'échappent réellement, par des chemins que les skips
-`moved_out` / `explicit_freed` ne couvrent pas. La raison est que le fait n'est
-pas sur le programme : `escape::promote_stack_allocations`
-(`hir_passes/escape/mod.rs`) calcule l'ensemble échappé dans une variable locale
-et le promoteur le consomme sur place.
-
-**Le correctif** est de scinder la passe : une **analyse obligatoire** qui
-estampille quelles allocations s'échappent, et une **promotion optionnelle** qui
-réécrit les autres. `drop_insertion` lit alors l'estampille au lieu de
-`Walker::escape_unproven` (dérivé de `analyses_run.escape_promotion`, donc de
-« la promotion a-t-elle tourné », pas de « ce local échappe-t-il »), et
-`EscapePromote` / `CtorInline` deviennent honnêtement `Optimise` au lieu du
-`Lower` que `Transform::tier` (`hir_passes/transform.rs`) leur donne avec ce
-raisonnement écrit au verdict. C'est un refactor de `hir_passes::escape`
-(collector / promoter / arena), pas une retouche.
-
-Tant que le fait manque, la configuration sans promotion n'est pas une
-configuration : `Transform::is_mandatory` la fait refuser aux deux frontières
-qui acceptent un « tourne sans X » — `TransformsToggle::try_disable` côté typé,
-`axle_matrix` côté texte — et `drop_insertion::run` refuse un programme qui
-l'atteindrait quand même, plutôt que de choisir en silence l'un des deux torts.
-Reclasser sans scinder rougit
-`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs` dans les
-deux sens : treize samples si le chemin tas fuit, onze s'il double-free.
-
-### 0.0.5. `free(obj.champ)` hors de `drop()` libère deux fois 🔴
+### 0.0.18. `Backings::union` modélise la déclaration, pas la réaffectation 🟠
 
 ```axle
-class Box { data : i64[]; }
-fn main() : i32 {
-    let bx = new Box();
-    bx.data = malloc<i64>(4);
-    free(bx.data);     // EXIT=127, de -O0 à -O3
-    return 0;
-}
+let a = malloc<i64>(4);
+let b = a;                 // b ~ a, backing B0
+let c = malloc<i64>(4);
+a = c;                     // union(a, c) : B0 tout entier absorbé par B_c
+                           // --alloc-stats : allocs=2 frees=1
 ```
 
-`free_stmt` (`hir_passes/drop_insertion/handle_stmt.rs`) épluche sa cible avec
-`peel_to_local` (`drop_insertion/collectors.rs`), qui rend `None` pour un accès
-de champ : le `Free` est émis tel quel, et `ExplicitFreeCollector` — qui
-n'accepte qu'un `Local` nu — ne désamorce donc pas la destruction synthétisée de
-`Box`. L'IR porte deux `__axle_runtime_huge_free` sur la même base.
+`alias(a, c)` fait `parent[root(a)] = root(c)` : **tous** les noms déjà effondrés
+sur `a` migrent avec lui. Pour `let b = a` c'est exactement ce qu'il faut ; pour
+`a = c` non — `b` désigne toujours l'ancien tampon en machine, et le registre le
+nomme désormais `B_c`. Le dépôt de `B0` est supprimé (`superseded`), personne ne
+libère plus l'ancien tampon, et toute question ultérieure sur `b` reçoit la
+réponse de `c`.
 
-Trois graphies partagent la panne, et une seule est sûre : `free(bx.data)`
-depuis l'extérieur et `fn release(self) { free(self.data); }` libèrent deux
-fois ; `drop() { free(self.data); }` est correctement supprimé. C'est
-l'orthographe, pas la propriété, qui décide — exactement le mode de dérive que
-la doctrine nomme (« dérive un fait de la propriété, jamais de la graphie »).
+Mesuré : fuite, jamais un double free — le tampon abandonné n'a plus *aucun*
+releveur. C'est la direction sûre, et c'est pourquoi ce n'est pas 🔴.
 
-E0514 ne couvre pas le cas : son seul émetteur
-(`hir_checks/ownership/flow/walk/stmt.rs`) abandonne dès que la clé n'est pas un
-**paramètre**, et `key_of` ne reconnaît que `PlaceRef::Local` / `PlaceRef::Param`
-— une place de champ est ignorée en silence. Aucun sample ne libère un champ
-hors de `drop()`.
-
-Deux issues cohérentes : faire éplucher à `free_stmt` une lvalue de champ et
-désenregistrer la destruction synthétisée de ce champ, ou rejeter le `free` avec
-un diagnostic qui nomme `drop()`. La seconde est symétrique de E0514 (libérer ce
-qu'on ne possède pas) et se garde de la même façon.
+Le kernel a besoin d'une opération de plus : `repoint(name, of)`, qui détache
+`name` comme `rebind` puis le rattache à `root(of)` **sans** emporter son ancien
+ensemble. `union` reste la déclaration, `repoint` devient la réaffectation. Les
+tests du kernel valident aujourd'hui la sémantique déclaration ; aucun ne pose la
+question de la réaffectation avec un alias antérieur.
 
 ---
 
-### 0.0.6. Un `use` non enraciné en `std` n'est vérifié par personne 🟠
+### 0.0.19. Codegen dérive la nullité d'un opérande au lieu de la lire 🟢
 
-E0756 ne teste que les chemins dont la racine est `std`
-(`preregister_ids.rs::stdlib_path_holds`). Tout le reste traverse sema sans un
-mot et casse au build sur une erreur interne :
+`transitions.rs:139` appelle `PointerNullability::of_operand(inner)` — un
+`fn(&HirExpr) -> fait` **dans codegen**, la signature que CONV-001 interdit. Il
+échappe à `check_no_hir_walker_in_codegen.sh` parce que la fonction est
+*hébergée* en L0 : le gate mesure où le helper est déclaré, pas d'où il est
+appelé.
 
-```
-$ axle check t.axle          # use totally::bogus::notAThing;
-✓ Check successful
-$ axle build t.axle
-error[CODEGEN]: Unsupported feature: call target not yet implemented: Discriminant(7)
-```
+Le fait décide si un `RefcountDec` garde son garde nul — la même question que
+`RefcountInc`/`RefcountDec` portent maintenant en champ estampillé. Deux
+réponses possibles à « ce pointeur peut-il être nul », dont une prise à
+l'émission.
 
-Même chose pour un `use crate::utils::helper;` mal orthographié — et
-`use crate::…` est la graphie ordinaire dans `tests/programs/` et dans la doc
-publique des projets. Le commentaire de `stdlib_path_holds` affirme qu'« un
-module local est vérifié par le résolveur de projet » : rien ne le fait. Tant que
-ce n'est pas vrai, cette phrase doit disparaître — une justification qui nomme un
-mécanisme inexistant est pire que pas de justification.
+Correctif : `TryUnwrapShared` porte le champ, stampé par la passe qui construit
+le nœud, et `emit_try_unwrap` le lit. La variante est un tuple
+(`TryUnwrapShared(Box<HirExpr>)`), donc le changement touche ~14 sites de match ;
+c'est mécanique mais ce n'est pas une ligne.
 
----
-
-### 0.0.7. `resolve_import` calcule le bon module et le jette 🟠
-
-`std/io` déclare `trait InputStream`, `std/net` déclare `class InputStream`.
-`use std::io::InputStream;` franchit E0756 — le symbole existe bien sous le
-chemin écrit — puis `register_import_binding` lie **celui de `net`**, parce que
-la liaison est indexée sur le seul nom de la feuille. Le programme échoue plus
-loin sur `[E0006] Wrong number of arguments`, en désignant une ligne correcte.
-
-Le chemin est validé (§0.0.6) mais jeté avant de pouvoir sélectionner.
-Correctif : passer le `Some(module_path)` de `resolve_import` à
-`register_import_binding` et indexer la liaison sur `(module, nom)`. Précédent
-pour la version courte : `enum_module_count` rejette déjà cette ambiguïté pour
-les enums.
+Pesticide à ajouter avec : un gate sur **l'appel** et non sur la déclaration —
+tout appel depuis `axle_codegen` d'une fonction `axle_hir` prenant `&HirExpr`.
+`of_direct_type(&HirType)` reste légitime : un type est une donnée que codegen
+doit lire pour choisir ses types LLVM.
 
 ---
 
-### 0.0.8. Un builtin de prélude nu masque une fonction utilisateur du même nom 🟠
+### 0.0.20. `dtor_elided_containers` est une rétention qui vit hors du registre 🟢
+
+`HirProgram::dtor_elided_containers: HashSet<(FunctionId, LocalId)>` est écrit
+par `escape::owned_stack` et lu par `handle_decl` comme un pur « ne dépose pas de
+`StackDtor` pour ce local ». C'est un `Withheld` sous un autre nom, dans une
+table de programme clavetée sur des ids — la forme contre laquelle CLAUDE.md met
+en garde.
+
+L'ironie est que le fait voisin a été corrigé de la bonne manière dans le même
+travail : `AllocEscape` est passé d'une déduction sur la forme à un **stamp sur
+le nœud**, précisément parce qu'un ensemble clé sur des ids perd son entrée dès
+qu'une passe recopie le sous-arbre. `dtor_elided_containers` est le même fait,
+écrit par la même passe, laissé sous l'ancienne forme.
+
+R-09 interdit `LocalId` dans le kernel, donc la cible n'est pas `ReleaseLedger` :
+c'est un champ sur `HirLocal` (ou sur le `StackAlloc`), lu par `handle_decl`.
+
+---
+
+### 0.0.10. Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée 🟢
+
+`expr catch e { … }` en position de valeur se désucre en un bloc à temporaire :
+`{ let __catch_tmp : T; try { __catch_tmp = … } catch { __catch_tmp = … }; __catch_tmp }`.
+`finalize_handler` (`hir_builder/expr/ctrl/catch_expr.rs`) accepte une queue de
+gestionnaire typée `void` — c'est ce qui laisse passer `catch e { exit(101); }`,
+la graphie légitime : un tel gestionnaire ne rend rien **et ne revient pas**.
+
+Mais la divergence n'est pas prouvée. Au lowering, `exit` est une fonction
+stdlib ordinaire et l'analyse de terminaison tourne bien plus tard. Donc
 
 ```axle
-fn println(x : i32) { print("USER:"); print(x); print("
-"); }
-fn main() : i32 { println(7); return 0; }   // affiche `7` — le corps utilisateur est mort
+let p : Port = new Port(-1) catch e { print("recovering
+"); };
+p.close();
 ```
 
-`resolve_callable` (`hir_builder/ctx/callable.rs`) interroge
-`bare_callable_builtin` **avant** `lookup_function`. Les méthodes de classe, les
-locales et les `use` du même nom ne sont pas touchés : seul le cas de la
-fonction de haut niveau capture. Deux issues : ordonner `lookup_function`
-d'abord, ou rejeter la déclaration en collision avec un diagnostic. Le silence
-est la seule option à écarter.
+construit, tourne, et `p` tient ce que le slot contenait — non initialisé. Ça
+n'a rien cassé au corpus parce que le `close()` d'un handle nul ne fait rien,
+mais la liaison est fausse.
 
----
-
-### 0.0.9. Un builtin `void` se lie à une locale typée 🟠
-
-`let n : i32 = println("x");` construit, et `let s : string = println();`
-s'échappe en erreur interne de codegen
-(`axle_printf_s already declared as "i32 (ptr, i8)"`).
-
-L'appel est pourtant bien typé : `return_type_for` rend `None` pour un builtin à
-`ret: None` et le site de lowering le replie sur `HirType::Unit`
-(`hir_builder/expr/dispatch/calls/return_ty.rs`). Ce qui laisse passer, c'est
-l'assignabilité : `(AssignContext::VariableInit, Unit, _) => Some(true)`
-(`assignability/rules.rs`) fait absorber une **source** `Unit` par n'importe quel
-slot. Correctif : refuser la source `Unit` en `VariableInit` comme `Return` la
-refuse déjà en cible, et laisser le message qui existe le dire.
+Deux issues : demander la divergence au site (il faudrait un fait de
+terminaison disponible au lowering — il ne l'est pas), ou déplacer la
+vérification dans un `hir_checks` tardif, après `termination`, qui refuse une
+queue `void` non divergente avec le message `catch_expr_no_value` qui existe
+déjà. La seconde est la petite, et elle rend vraie la phrase que le message
+prononce.
 
 ---
 

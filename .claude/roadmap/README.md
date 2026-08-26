@@ -40,12 +40,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
-| `§0.0.5` | `free(obj.champ)` hors de `drop()` libère deux fois | [`bugs.md`](bugs.md) |
-| `§0.0.6` | Un `use` non enraciné en `std` n'est vérifié par personne | [`bugs.md`](bugs.md) |
-| `§0.0.7` | `resolve_import` calcule le bon module et le jette | [`bugs.md`](bugs.md) |
-| `§0.0.8` | Un builtin de prélude nu masque une fonction utilisateur | [`bugs.md`](bugs.md) |
-| `§0.0.9` | Un builtin `void` se lie à une locale typée | [`bugs.md`](bugs.md) |
+| `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
+| `§0.0.18` | `Backings::union` modélise la déclaration, pas la réaffectation | [`bugs.md`](bugs.md) |
+| `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
+| `§0.0.20` | `dtor_elided_containers` est une rétention hors du registre | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
@@ -126,8 +124,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
-| `§22.3` | Deux recouvrements de longueur devenus redondants (gather_prefetch, len_source) | [`refactor.md`](refactor.md) |
-| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par leur appariement en deux temps | [`refactor.md`](refactor.md) |
+| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée

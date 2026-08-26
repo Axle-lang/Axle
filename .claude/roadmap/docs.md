@@ -26,12 +26,5 @@ nothing checks the citations in this ledger.
   model" bullet — `! E` return sets, `?` propagation, inline `catch`, E0005 non-
   silence) and the E-code catalogue covers the diagnostics. The pending doc work
   is a dedicated `expr!`-capture-into-`Result` subsection, gated on §15.1.
-- `simd/auto-vectorize.md` points at [`README.md`](README.md) for what the
-  pass does *not* cover (float negation, non-additive `min`/`max`
-  reductions, shifted-index stencils, widening maps), but the ledger
-  holds no such list — the enumeration lives in the page itself. Either
-  the page owns the list and drops the pointer, or the pointer resolves
-  to a real section; today it resolves to a file that answers something
-  else.
 
 ---
