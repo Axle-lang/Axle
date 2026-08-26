@@ -13,6 +13,13 @@
 
 class Box {
     data : i64[];
+
+    /// A reference field is assigned before construction completes, so the
+    /// object never carries a null the type denies (E0740). `keep` below then
+    /// overwrites it, which is what the sample is about.
+    constructor(data : i64[]) {
+        self.data = data;
+    }
 }
 
 fn keep(bx : Box, xs : i64[]) {
@@ -20,7 +27,7 @@ fn keep(bx : Box, xs : i64[]) {
 }
 
 fn main() : i32 {
-    let bx = new Box();
+    let bx = new Box(malloc<i64>(1));
     let a : i64[] = malloc<i64>(4);
     a[0] = 5;
     keep(bx, a);

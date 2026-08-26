@@ -45,49 +45,64 @@
 //! cleaned up: the caller passed in an existing reference and
 //! keeps ownership.
 //!
-//! Aliasing: this is a conservative cleanup, not a full alias analysis.
-//! The single-owner backings — a `T[]` / heap array buffer, an owning
-//! (`string`-payload) enum value, and a `Weak<T>` slot — would each be
-//! released twice if a `let a = b` / `a = c` alias kept its own cleanup.
-//! `OriginMap` does not track these (an array-buffer init `MallocArray` /
-//! `ArrayRepeat`, an inline enum value, and a weak slot are not alloc
-//! nodes it recognises), so their aliasing rides one notion only —
-//! `peel_to_local` resolving the init to its backing local, claimed once
-//! in `owned_array_locals` / `owned_enum_locals` / `owned_weak_locals`. A
-//! later alias (declaration `let a = b` or reassignment `a = c`, the
-//! latter defused for every nested `Assign`, not just the statement root)
-//! of an already-owned backing reuses the existing cleanup, so exactly
-//! one release fires per backing. `Weak<T>` is collapsed this way because
-//! its `WeakDec` has no `WeakInc` counterpart in the HIR, so
-//! `refcount_balance` cannot raise the weak count at an alias the way it
-//! does for a strong `Shared`. `HeapShared<T>` / `Nullable<HeapShared<T>>`
-//! are the opposite — each alias is a distinct strong-refcount slot,
-//! balanced one-for-one by `refcount_balance`'s `RefcountInc`, so every
-//! alias keeps its own scope-exit dec.
+//! ## One backing, one release
+//!
+//! This is a conservative cleanup, not a full alias analysis, and its whole
+//! anti-double-free discipline is one sentence: a release is filed against the
+//! **storage**, not against the binding that names it. [`release`] states the
+//! vocabulary — which names exist, what a release looks like — and
+//! [`axle_sema_kernel::ownership::ReleaseLedger`] holds the arity: aliases
+//! collapse onto one backing, and a second filing is **refused** rather than
+//! created.
+//!
+//! Six single-owner shapes ride it — a dynamic `T[]`, a headerless heap array
+//! buffer, an owning (`string`-payload) enum value, a `Weak<T>` slot, a stdlib
+//! handle's registry index, a stack object's destructor. They used to keep a
+//! set each plus a pairwise test each, restated in prose beside every branch;
+//! a seventh would have been one consultation short of correct, and nothing
+//! would have gone red. `Weak<T>` is here rather than with the refcounted
+//! bindings because its `WeakDec` has no `WeakInc` counterpart in the HIR, so
+//! `refcount_balance` cannot raise the weak count at an alias the way it does
+//! for a strong `Shared`.
+//!
+//! `HeapShared<T>` / `Nullable<HeapShared<T>>` are deliberately **off** the
+//! ledger: each alias is a distinct strong-refcount slot, balanced one-for-one
+//! by `refcount_balance`'s `RefcountInc`, so every alias keeps its own
+//! scope-exit dec. Their discipline is exactly-*balanced*, not
+//! exactly-*once*. That is also why a withholding carries a **reason**: a
+//! `Shared` passed to a callee is borrowed and keeps its dec, while one
+//! consumed by an `own ↔ Shared` transition loses it.
 //!
 //! ## Submodules
 //!
+//! - [`release`] — [`release::Backed`] (the names that reach storage),
+//!   [`release::ReleasePlan`] (what a release is), [`release::Withheld`] (why
+//!   one is not owed) and `file_release`, the one door a registration goes
+//!   through.
 //! - [`handle_stmt`] — the per-`HirStmtKind` dispatcher.
 //! - [`handle_decl`] — the per-binding ownership reasoning a
-//!   `VariableDecl` contributes (which cleanup shape, the anti-double-free
-//!   skips), routed to from `handle_stmt`.
+//!   `VariableDecl` contributes (which cleanup shape), routed to from
+//!   `handle_stmt`.
 //! - [`emit_dec`] — picks `StackDtor` / `FreeArray` / `DropArray` /
 //!   `DropOwnedObject` / `WeakDec` / `RefcountDec` for a single owning
 //!   binding at scope exit.
-//! - [`collectors`] — the pre-walk `HirVisit` passes (`collect_locals`,
-//!   `collect_transition_consumed`, `collect_moved_out`,
-//!   `collect_explicit_freed`).
+//! - [`collectors`] — the pre-walk `HirVisit` passes that fill the
+//!   withholdings (`collect_locals`, `collect_transition_consumed`,
+//!   `collect_moved_out`, `collect_explicit_freed`).
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
 
 mod classify;
 mod collectors;
 mod emit_dec;
+mod explicit_free;
 mod handle_decl;
 mod handle_stmt;
 mod local_cfg;
 mod local_flow;
 mod local_reclaim;
+mod own_params;
+mod release;
 mod returns_fresh;
 mod terminates;
 mod walker_ops;
@@ -106,12 +121,16 @@ use collectors::{
     PlaceRoot, TeardownFacts,
 };
 
-use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
+use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
+use release::{Backed, FieldReaders, ReleasePlan, Withheld};
+use returns_fresh::ReturnedStorage;
 
 use crate::error::SemanticError;
 use crate::hir_passes::LocalMinter;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
+use axle_sema_kernel::ownership::ReleaseLedger;
+
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
@@ -266,15 +285,15 @@ fn drop_owned_object_nullable(ty: &HirType) -> Option<bool> {
 }
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
-    // `escape_promote` is `PassTier::Lower` and every boundary refuses a request
+    // `escape_analyse` is `PassTier::Lower` and every boundary refuses a request
     // to leave a mandatory pass out, so a false bit is a schedule that ran wrong,
-    // not a configuration. Nothing to accommodate it with either: without the
-    // promotion, reading a surviving `HeapAlloc` as escaped leaks thirteen samples
-    // and reading it as still owned double-frees eleven. The walk below falls back
-    // to the leak side, the safer of the two wrongs, behind this error.
-    if !program.analyses_run.escape_promotion {
+    // not a configuration. Nothing to accommodate it with either: with no stamp,
+    // reading a surviving `HeapAlloc` as escaped leaks thirteen samples and
+    // reading it as still owned double-frees eleven. The walk below falls back to
+    // the leak side, the safer of the two wrongs, behind this error.
+    if !program.analyses_run.escape_analysis {
         errors.push(SemanticError::pass_schedule_invalid(
-            "drop_insertion: escape promotion did not run, so a surviving `HeapAlloc` carries no proof to read",
+            "drop_insertion: the escape analysis did not run, so no allocation carries a verdict to read",
             Span::new(0, 0),
         ));
     }
@@ -303,12 +322,12 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // teardown below consumes — one proof, two readers. Stamped for every
     // function (positional with `compute`'s output) before the rewrite loop
     // skips destructors / carried bodies.
-    for (f, &fresh) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
+    for (f, &storage) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
         // A proven `true` carries the rule it was proved under — every return
         // path yields an allocation made on that path — so a transformation
         // that re-routes the returns drops the claim instead of inheriting it.
         // A `false` is the conservative default, which no rule established.
-        f.returns_fresh_alloc = if fresh {
+        f.returns_fresh_alloc = if storage.is_fresh_alloc() {
             axle_hir::Stamped::new(
                 true,
                 axle_hir::PassId::DropInsertion,
@@ -416,7 +435,7 @@ struct ProgramTables<'a> {
     destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
-    returns_owned_fresh: &'a [bool],
+    returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
     returns_owned_closure: &'a [Option<ClosureEnvDrop>],
     /// `(function, local)` of every inlined stack container whose owned graph
@@ -459,6 +478,66 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
         .collect()
 }
 
+/// The ledger a function starts its walk with: empty of claims, and already
+/// carrying every backing this scope will **not** release.
+///
+/// The three facts are collected by pre-walks, before any claim exists, and
+/// withholding is order-independent — a claim filed later on a withheld
+/// backing comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so the
+/// walk needs no skip test of its own:
+///
+/// * **moved out** — passed as an `own` argument, stored into an outliving
+///   place, spawned. The new holder releases it;
+/// * **explicitly released** — `free(local)`, or a handle the author
+///   `close()`s by hand. A second `handles::release` on the same `i64`
+///   reconstructs a `Box`, so it is a double free rather than a no-op;
+/// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
+///   reclaim the operand's storage in their own lowering;
+/// * **held by the caller** — every parameter whose convention is not `own`.
+///   `Borrowed` and `Mutable` both read "caller retains ownership", so storage
+///   reached through one is released at the call site and must not be released
+///   here as well. An `own` parameter is deliberately left undeclared: this
+///   scope *is* its owner, so a binding that reaches it claims the release and
+///   is granted it.
+fn withheld_ledger(
+    f: &HirFunction,
+    moved_out: &HashSet<LocalId>,
+    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+) -> ReleaseLedger<Backed, ReleasePlan, Withheld> {
+    let mut ledger = ReleaseLedger::new();
+    let by_hand =
+        collect_explicit_freed(&f.body)
+            .into_iter()
+            .chain(collect_explicit_handle_closes(
+                &f.body,
+                handle_teardown_methods,
+            ));
+    let released = moved_out
+        .iter()
+        .copied()
+        .map(|l| (l, Withheld::MovedOut))
+        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
+        .chain(
+            collect_transition_consumed(&f.body)
+                .into_iter()
+                .map(|l| (l, Withheld::TransitionConsumed)),
+        );
+    // Every displacement is discarded deliberately here and below: this runs
+    // *before* the walk, so no name is on the emission stack yet and there is
+    // nothing a revoked filing could strand. During the walk the answer is the
+    // opposite one — see `release::Walker::honour`.
+    for (local, reason) in released {
+        let _ = ledger.withhold(Backed::Local(local), reason);
+    }
+    // The caller's names, filed before any claim so the order the two facts are
+    // discovered in does not matter — a `let b = xs` reached later collapses
+    // onto a backing that is already spoken for.
+    for p in f.params.iter().filter(|p| !p.ownership.retains_argument()) {
+        let _ = ledger.withhold(Backed::Param(p.id), Withheld::CallerOwned);
+    }
+    ledger
+}
+
 fn rewrite_function(
     f: &mut HirFunction,
     ids: &mut NodeIdAllocator,
@@ -492,23 +571,24 @@ fn rewrite_function(
     );
     let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
     let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
+    // Read off the source, before the entry bindings below exist — which is
+    // what makes "the body hands this parameter on" a statement about what the
+    // author wrote.
+    let owned_params = own_params::owned_param_verdicts(f);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
+        next_scope_serial: 0,
+        self_param: f.receiver_param(),
+        adopted_params: HashSet::new(),
         local_tys,
         errors,
         fn_span: f.span,
         dtor_elided_containers,
         loop_scope_depth: Vec::new(),
-        owned_array_locals: HashSet::new(),
         field_aliases: HashMap::new(),
-        owned_weak_locals: HashSet::new(),
-        owned_handle_locals: HashSet::new(),
         handle_teardowns: tables.handle_teardowns,
         destructors: tables.destructors,
-        owning_enums: tables.owning_enums,
-        owned_enum_locals: HashSet::new(),
-        stack_dtor_classes: HashMap::new(),
         // Locals the body writes after their declaration. A `StackDtor` is
         // registered against a *local*, and codegen runs it over whatever that
         // local holds at scope exit — see `stack_alloc_class_with_dtor`.
@@ -516,33 +596,26 @@ fn rewrite_function(
         // Seeded past every existing id so a hoisted return temp (the
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.
+        owning_enums: tables.owning_enums,
         minter: LocalMinter::for_function(f),
-        transition_consumed: collect_transition_consumed(&f.body),
-        moved_out,
-        // A handle the user `close()`s by hand has already surrendered its
-        // registry slot; fold those locals into `explicit_freed` so the
-        // handle-declaration gate skips its redundant scope-exit auto-close
-        // (a second `handles::release` on the same `i64` is a double-free).
-        explicit_freed: {
-            let mut freed = collect_explicit_freed(&f.body);
-            freed.extend(collect_explicit_handle_closes(
-                &f.body,
-                tables.handle_teardown_methods,
-            ));
-            freed
-        },
-        array_drops: HashMap::new(),
-        buffer_plans: HashMap::new(),
-        owned_closure_env_locals: HashSet::new(),
-        owned_closure_env_drops: HashMap::new(),
+        releases: withheld_ledger(f, &moved_out, tables.handle_teardown_methods),
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
-        escape_unproven: f.is_async,
     };
+    // Every `own` parameter's verdict, filed against its backing before the
+    // walk: a withholding for one the body hands on, a claim plus its entry
+    // binding for one this scope solely owns. The binding is a declaration like
+    // any other, so the ordinary path files the release and the ordinary scope
+    // stack emits it at every exit — returns, fall-through and the unwind edge
+    // alike.
+    let entry = walker.file_owned_params(&owned_params);
+    if !entry.is_empty() {
+        f.body.stmts.splice(0..0, entry);
+    }
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
@@ -551,11 +624,27 @@ fn rewrite_function(
 
 pub(super) struct Walker<'a> {
     pub(super) ids: &'a mut NodeIdAllocator,
-    /// Stack of per-block bindings flagged for cleanup. Each entry
-    /// stores the local id alone — the type is resolved at emit time
-    /// through `local_tys`, and array-buffer aliasing through
-    /// `owned_array_locals`.
-    pub(super) scopes: Vec<Vec<LocalId>>,
+    /// The receiver's parameter id, when this function has one — what makes
+    /// `self` resolve to the same [`Backed::Param`] name as the parameter it
+    /// is. `None` for a free function, where `SelfExpr` cannot appear.
+    pub(super) self_param: Option<axle_hir::ParamId>,
+    /// The entry bindings minted for [`sole_owned_params`] — the locals whose
+    /// initialiser is a bare `own` parameter this scope is the sole owner of.
+    /// `register_owned_object_cleanup` reads it: an object reaching it through
+    /// one of these carries a provenance the initialiser's *shape* cannot show,
+    /// a bare parameter being neither an allocation nor a call.
+    pub(super) adopted_params: HashSet<LocalId>,
+    /// Stack of per-block bindings flagged for cleanup, in emission order.
+    ///
+    /// Each entry stores the local id alone: the release *shape* is resolved at
+    /// emit time from `local_tys` and the plan the ledger holds, and whether the
+    /// entry still owes anything at all is the ledger's answer too. Nothing is
+    /// pushed here except through `register_cleanup*`, and nothing leaves except
+    /// through `drop_scope_entry` — the doors that keep this order and the
+    /// ledger saying the same thing about who releases what.
+    pub(super) scopes: Vec<CleanupScope>,
+    /// The serial the next pushed block takes. See [`CleanupScope::serial`].
+    pub(super) next_scope_serial: u32,
     /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
     /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
     /// rather than a linear scan per dec (O(n²) over a function's decs).
@@ -572,36 +661,11 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
-    /// Heap-array buffer locals (`T[N](v)` / `malloc<T>(n)` and dynamic
-    /// `T[]`) registered for a scope-exit free. `OriginMap` does not
-    /// track array-buffer inits (`MallocArray` / `ArrayRepeat` are not
-    /// alloc nodes it recognises), so this set — keyed on the backing
-    /// local via `peel_to_local` — is the single notion both the
-    /// declaration alias (`let a = b`) and the reassignment defuse
-    /// (`a = c`) consult, so a shared buffer is freed exactly once.
-    pub(super) owned_array_locals: HashSet<LocalId>,
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` abandons that buffer, so the alias is promoted to
     /// its sole owner and freed at scope exit (`promote_field_aliases`).
-    pub(super) field_aliases: HashMap<(PlaceRoot, u32), Vec<LocalId>>,
-    /// `Weak<T>` (`HeapWeak`) buffer locals registered for a scope-exit
-    /// `WeakDec`. A weak reference has a `WeakDec` but no `WeakInc`
-    /// counterpart in the HIR, so `refcount_balance` cannot balance an
-    /// alias the way it balances a strong `Shared`. The weak slot is
-    /// therefore collapsed exactly like an array buffer: `let w2 = w1`
-    /// shares the same weak slot and is freed once. Keyed on the backing
-    /// local via `peel_to_local`, the single notion both the declaration
-    /// alias and the reassignment defuse consult.
-    pub(super) owned_weak_locals: HashSet<LocalId>,
-    /// Handle-class locals (`HirType::User(id)`, `id` a key of
-    /// [`Self::handle_teardowns`]) registered for a single scope-exit
-    /// `CloseStdlibHandle`. A handle is a shared scalar `i64`, so — exactly
-    /// like [`Self::owned_weak_locals`] — the collapse is keyed on the
-    /// backing local via `peel_to_local`: `let m2 = m` reuses `m`'s teardown
-    /// (no second `close`), and a reassignment `m = other` between two handle
-    /// owners drops `m`'s teardown, so the shared handle is `close`d exactly
-    /// once (a second `handles::release` on the same `i64` is a double-free).
-    pub(super) owned_handle_locals: HashSet<LocalId>,
+    pub(in crate::hir_passes::drop_insertion) field_aliases:
+        HashMap<(PlaceRoot, u32), FieldReaders>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`.
     /// A `let` of a handle class in this map registers a scope-exit
     /// `CloseStdlibHandle`; one absent from it is left un-closed (a leak,
@@ -614,13 +678,6 @@ pub(super) struct Walker<'a> {
     /// `DtorThenFree(class)` (for `User<class>` elements with
     /// `~class()`).
     pub(super) destructors: &'a HashSet<TypeId>,
-    /// Bindings whose initializer is a `StackAlloc` of a class that
-    /// owns a destructor. Their scope-exit cleanup emits
-    /// `HirStmtKind::StackDtor { class, ptr }` rather than the
-    /// default `RefcountDec` — there's no refcount header on a stack
-    /// allocation, just the user-defined dtor that must run before
-    /// the frame pops.
-    pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
     /// `LocalId.0` of every local the body assigns to after its declaration.
     ///
     /// A scope-exit destructor is registered against a **local**, but codegen
@@ -631,51 +688,30 @@ pub(super) struct Walker<'a> {
     pub(super) rebound_locals: std::collections::HashSet<u32>,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
-    /// skips registering these into [`Self::stack_dtor_classes`].
+    /// files no `StackDtor` release for these.
     pub(super) dtor_elided_containers: HashSet<LocalId>,
+    /// Enum `TypeId`s with at least one owning (`string`) payload field. A
+    /// local of such an enum owes a scope-exit `DropEnumPayload`.
+    pub(super) owning_enums: &'a HashSet<TypeId>,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`rewrite_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.
     pub(super) minter: LocalMinter,
-    /// Locals consumed by an `own ↔ Shared<T>` transition
-    /// (`Shared::wrap(x)` / `Shared::try_unwrap(s)`). The transition
-    /// codegen reclaims the operand's storage itself (free / refcount
-    /// drop), so these bindings must NOT also get a scope-exit
-    /// `RefcountDec` / `Free` — that would double-free. Conservative:
-    /// a binding consumed on any path is excluded on every path, which
-    /// at worst leaks (memory-safe) on a path that did not consume it.
-    pub(super) transition_consumed: HashSet<LocalId>,
-    /// Locals moved out of the scope: passed as a direct argument to a
-    /// call, stored into a field, or spawned. Their new owner frees
-    /// them, so a `Shared.try_unwrap` recovery in this set must NOT also
-    /// get a scope-exit `DropOwnedObject` — that would double-free.
-    /// Conservative (a borrowed-arg pass counts too): at worst leaks.
-    pub(super) moved_out: HashSet<LocalId>,
-    /// Locals released by an explicit `free(local)`. A heap array local
-    /// in this set must NOT also get a scope-exit `DropArray` — that
-    /// would double-free (`handle_stmt` does not consume `Free`).
-    pub(super) explicit_freed: HashSet<LocalId>,
-    /// Heap array-buffer locals registered for a scope-exit `DropArray`,
-    /// with their tier-aware drop plan (header + libc/huge size). Filled
-    /// in `handle_stmt`, read by `emit_dec`.
-    pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
-    /// Every heap array-buffer local's drop plan, whatever the scope-exit
-    /// gate decided — the superset [`Self::array_drops`] is filtered out of.
+    /// **One backing, one release.** Every single-owner cleanup this pass
+    /// emits is filed here against the storage it releases rather than against
+    /// the binding that names it, so an alias — a re-bind, a reassignment, a
+    /// field projection parked in a local — collapses onto the same backing and
+    /// its second filing is refused instead of created (`release::file_release`).
     ///
-    /// Kept apart because the two answer different questions. `array_drops`
-    /// asks *does this scope owe a release*, and an explicitly freed binding
-    /// answers no. This asks *what shape is the allocation behind this local*,
-    /// and the answer is the same whoever performs the release — which is what
-    /// a user's `free(a)` needs, since it must aim at `ptr - ARRAY_HEADER_SIZE`
-    /// and use the tier's own deallocator exactly as the scope-exit drop would.
-    pub(super) buffer_plans: HashMap<LocalId, ArrayBufferDrop>,
-    /// Enum `TypeId`s with at least one owning (`string`) payload field.
-    /// A local of such an enum gets a scope-exit `DropEnumPayload`.
-    pub(super) owning_enums: &'a HashSet<TypeId>,
-    /// Owning-enum locals registered for cleanup — the registry the
-    /// `let b = a` alias / reassignment defuse consults so the inline
-    /// value's owned fields are freed exactly once.
-    pub(super) owned_enum_locals: HashSet<LocalId>,
+    /// It also carries what this scope will **not** release: a moved-out, an
+    /// explicitly freed, and a transition-consumed binding are withheld before
+    /// the walk begins, so the claim a declaration files comes back
+    /// `Claim::Withheld` with no skip test of its own.
+    ///
+    /// `HeapShared<T>` is deliberately absent — its discipline is
+    /// exactly-*balanced*, not exactly-*once*; see the `release` module.
+    pub(in crate::hir_passes::drop_insertion) releases:
+        ReleaseLedger<Backed, ReleasePlan, Withheld>,
     /// Shared callee argument-ownership facts (resolution + per-param
     /// ownership), also used by the escape passes. Lets the `Return`
     /// handler tell a borrowed argument (which the callee cannot hand
@@ -683,27 +719,18 @@ pub(super) struct Walker<'a> {
     /// `Call`-init method receiver to its `FunctionId` so
     /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
     pub(super) facts: &'a OwnershipFacts,
-    /// `returns_owned_fresh[fid.0]` — `true` when that function provably
-    /// returns a freshly-allocated owned object on every path. Gates the
-    /// `Call`-init `DropOwnedObject` registration so a returned alias
-    /// (`return this` builder chaining) is never double-freed.
-    pub(super) returns_owned_fresh: &'a [bool],
+    /// `returns_owned_fresh[fid.0]` — what a call to that function leaves the
+    /// caller holding. Gates the `Call`-init `DropOwnedObject` registration so a
+    /// returned alias (`return this` builder chaining) is never double-freed.
+    /// Only the *sole ownership* half is read here; the stronger `FreshAlloc`
+    /// half is codegen's, and is what stamps `noalias`.
+    pub(super) returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — `Some(layout)` when that function
     /// returns a fresh heap-env closure on every path. Gates the `Call`-init
     /// `DropClosureEnv` registration for a `let g = make(...)` binding so the
     /// caller frees the environment once at scope exit, and carries the
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
-    /// Closure-env locals registered for a scope-exit `DropClosureEnv` — a
-    /// `let g = make(...)` binding whose init is a fresh heap-env closure.
-    /// The `let b = g` alias / `moved_out` / `explicit_freed` defuses keep
-    /// the single owner freeing the environment exactly once.
-    pub(super) owned_closure_env_locals: HashSet<LocalId>,
-    /// The env-teardown layout for each `owned_closure_env_locals` entry —
-    /// the field types codegen GEPs and the co-owned `Shared<T>` fields the
-    /// `DropClosureEnv` decrements before freeing the buffer. Keyed by the
-    /// owning local so `mk_dec_stmt` stamps the exact fields to release.
-    pub(super) owned_closure_env_drops: HashMap<LocalId, ClosureEnvDrop>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; drained into
@@ -720,21 +747,23 @@ pub(super) struct Walker<'a> {
     /// ([`local_reclaim::flow_extra_sites`], solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
-    /// `true` while rewriting an `async fn`. `hir_passes::escape`'s
-    /// stack/arena promotion is skipped for the *whole body* of such a
-    /// function (a promotion would die at every suspend-return — see
-    /// `escape::promote_stack_allocations`), so a `new T()` that would
-    /// normally become a non-escaping `StackAlloc` stays a plain `HeapAlloc`
-    /// here regardless of whether it truly escapes, so this flag is what lets
-    /// `register_owned_object_cleanup` tell the two situations apart instead
-    /// of reading every un-promoted `HeapAlloc` as escaped and leaking it.
-    ///
-    /// Named for the property, not for either of its two causes. An `async fn`
-    /// body is one — `promote_stack_allocations` skips it wholesale, since a
-    /// promotion would die at every suspend-return. The other is the promotion not
-    /// having run at all, which [`run`] refuses at its entry, so the flag reduces
-    /// to the async cause by refusal rather than by assumption.
-    pub(super) escape_unproven: bool,
+}
+
+/// One block's cleanup frame: which bindings it releases, and **which block it
+/// is**.
+///
+/// The identity is the load-bearing half. A cleanup can be registered from
+/// somewhere other than the declaration — a field store hands an abandoned
+/// buffer to the local that still reads it — and the release then belongs to
+/// *that local's* block, not to the one the store sits in. Depth alone cannot
+/// say so: a sibling block reopens at the same depth, and registering there
+/// releases a binding on a path that never wrote it.
+pub(super) struct CleanupScope {
+    /// Unique for the lifetime of one function walk, so "is that block still
+    /// open" is a lookup rather than an assumption.
+    pub(super) serial: u32,
+    /// The bindings this block releases at exit, in registration order.
+    pub(super) entries: Vec<LocalId>,
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -750,7 +779,11 @@ impl HirStmtRewrite for Walker<'_> {
     /// (a trailing dec after `return` / `throw` / `break` / `continue`
     /// would be unreachable IR).
     fn rewrite_block(&mut self, block: &mut HirBlock) {
-        self.scopes.push(Vec::new());
+        self.scopes.push(CleanupScope {
+            serial: self.next_scope_serial,
+            entries: Vec::new(),
+        });
+        self.next_scope_serial += 1;
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = std::mem::take(&mut block.stmts);
@@ -807,9 +840,9 @@ mod tests {
         }
     }
 
-    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local that
-    /// `handle_variable_decl` registers in `owned_array_locals` (the
-    /// `is_heap_array` branch), so its scope exit emits a `FreeArray`.
+    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local, the shape
+    /// `handle_variable_decl` files unconditionally, so its scope exit emits a
+    /// `FreeArray`.
     fn array_local_decl(id: u32) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -875,7 +908,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -901,6 +934,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -957,7 +991,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(function_yielding_owned_local());
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_refcount_decs(&prog.functions[0].body),
@@ -1004,6 +1038,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -1083,7 +1118,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_decs_deep(&prog.functions[0].body),
@@ -1166,7 +1201,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1210,7 +1245,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1240,7 +1275,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_free_arrays(&prog.functions[0].body),
@@ -1318,7 +1353,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1348,7 +1383,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1404,7 +1439,7 @@ mod tests {
             ..Default::default()
         });
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
@@ -1497,7 +1532,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1529,7 +1564,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1559,7 +1594,7 @@ mod tests {
         };
         let mut prog = prog_with_handle_class(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1588,7 +1623,7 @@ mod tests {
         prog.add_stdlib_handle_class(TypeId::new(5));
         prog.push_function(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_close_handles(&prog.functions[0].body),
@@ -1611,6 +1646,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -1631,7 +1667,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
             *prog.functions[0].returns_fresh_alloc,
@@ -1676,7 +1712,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
             !*prog.functions[0].returns_fresh_alloc,
@@ -1708,6 +1744,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -1813,23 +1850,22 @@ mod tests {
         assert!(a.unwind.is_empty());
     }
 
-    /// A bare `new T()` local inside an `async fn` never got scope-exit
-    /// cleanup registered before the `is_async` branch in
-    /// `register_owned_object_cleanup`: escape's
-    /// `promote_stack_allocations` skips the whole body of an `is_async`
-    /// function (a promotion would die at every suspend-return), so the
-    /// local NEVER becomes `StackAlloc` — the shape
-    /// `register_owned_object_cleanup` otherwise reads as "already
-    /// escaped, some other owner frees it" (true only when escape's
-    /// promotion actually ran). Proves the async-body branch closes that
-    /// gap: the fall-through gets a `DropOwnedObject`.
+    /// A confined `new T()` local inside an `async fn` gets its scope-exit
+    /// cleanup.
+    ///
+    /// The body is the one the promotion always declines — a stack slot dies at
+    /// every suspend-return — so the local NEVER becomes `StackAlloc`. Reading
+    /// the surviving shape as "already escaped, some other owner frees it" is
+    /// therefore a leak here, every time. The stamp is what makes the answer
+    /// the same in a body the promotion covers and one it does not.
     #[test]
-    fn test_async_fn_bare_heap_alloc_registers_scope_exit_cleanup() {
+    fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
         let alloc = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: axle_hir::AllocEscape::Confined,
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -1865,7 +1901,7 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(f);
         let mut errors = Vec::new();
-        run_promoted(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         let has_drop = prog.functions[0]
             .body
@@ -1880,65 +1916,89 @@ mod tests {
         );
     }
 
-    /// The same shape in a sync body **that escape promotion covered** must NOT
-    /// be registered: there the surviving `HeapAlloc` really does mean escaped,
-    /// and registering it too would double-free under its new owner.
-    ///
-    /// The program says so explicitly — `analyses_run.escape_promotion = true` —
-    /// and that line is the point of the test: a synthetic `HirProgram` has the
-    /// flag false, so a fixture leaving it implicit asserts its conclusion against
-    /// a program that denies the premise.
+    /// A **stamped-escaping** allocation is not registered: some other owner
+    /// frees it, and registering it too would double-free.
     #[test]
-    fn test_sync_fn_bare_heap_alloc_is_presumed_escaped_when_promotion_ran() {
-        let mut prog = bare_heap_alloc_program();
-        // The precondition the "presumed escaped" reading rests on.
-        prog.analyses_run.escape_promotion = true;
+    fn test_sync_fn_escaping_heap_alloc_is_not_registered() {
+        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Escapes);
         let mut errors = Vec::new();
-        run(&mut prog, &mut errors);
+        run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
             !has_drop_owned_object(&prog),
-            "with escape promotion run, a surviving HeapAlloc means escaped and              must stay unregistered — registering it double-frees under its new              owner: {:?}",
+            "an escaping allocation is released by whoever it escaped to: {:?}",
             prog.functions[0].body.stmts
         );
     }
 
-    /// And the same shape with promotion **not** run must be *refused*.
+    /// A **stamped-confined** allocation is registered, in the very same shape.
     ///
-    /// Both readings are wrong once the promotion is absent ("escaped" leaks
+    /// The two halves differ in the stamp and in nothing else — same body, same
+    /// `HeapAlloc`, same optimisation level. That is the whole repair: the shape
+    /// stopped being the fact. Reading it instead leaks thirteen samples
+    /// wherever the promotion did not rewrite a confined allocation.
+    #[test]
+    fn test_sync_fn_confined_heap_alloc_is_registered() {
+        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Confined);
+        let mut errors = Vec::new();
+        run_analysed(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert!(
+            has_drop_owned_object(&prog),
+            "a confined allocation is this scope's to release, promoted or not: {:?}",
+            prog.functions[0].body.stmts
+        );
+    }
+
+    /// An **unstamped** allocation is refused.
+    ///
+    /// Both readings are wrong once nothing has answered ("escaped" leaks
     /// thirteen samples, "still owned" double-frees eleven), so the pass says so
-    /// instead of picking one. The pair is what
-    /// carries the reading — the half above alone cannot separate "reads the fact"
-    /// from "never registers", and this one cannot separate it from "always
+    /// instead of picking one. The three tests together carry the reading: the
+    /// first two alone cannot separate "reads the stamp" from "reads something
+    /// correlated with it", and this one cannot separate it from "always
     /// refuses".
     #[test]
-    fn test_sync_fn_bare_heap_alloc_is_refused_when_promotion_did_not_run() {
-        // `escape_promotion` left false: the promotion did not run, so nothing the
-        // shape says can be believed.
-        let mut prog = bare_heap_alloc_program();
+    fn test_sync_fn_unstamped_heap_alloc_is_refused() {
+        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Unproven);
+        let mut errors = Vec::new();
+        run_analysed(&mut prog, &mut errors);
+        assert_eq!(
+            errors.len(),
+            1,
+            "an allocation nothing answered for must be reported, not compiled: {errors:?}"
+        );
+        assert!(
+            !has_drop_owned_object(&prog),
+            "the reported fallback is the leak side, the safer of the two wrongs: {:?}",
+            prog.functions[0].body.stmts
+        );
+    }
+
+    /// The pass is refused outright when the analysis never ran — a schedule
+    /// fault, distinct from one allocation nobody answered for.
+    #[test]
+    fn test_drop_insertion_is_refused_when_the_escape_analysis_did_not_run() {
+        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Confined);
         let mut errors = Vec::new();
         run(&mut prog, &mut errors);
         assert_eq!(
             errors.len(),
             1,
-            "a program the promotion never covered must be reported, not compiled: {errors:?}"
-        );
-        assert!(
-            !has_drop_owned_object(&prog),
-            "the reported fallback is the leak side, the safer of the two wrongs —              registering a release here is the double-free side: {:?}",
-            prog.functions[0].body.stmts
+            "a program the analysis never covered must be reported: {errors:?}"
         );
     }
 
     /// A sync function whose one local is a bare surviving `new T()` — the shape
-    /// the pair above is about. Built once, so the two halves differ in exactly
-    /// one thing: whether the promotion ran.
-    fn bare_heap_alloc_program() -> HirProgram {
+    /// the tests above are about. Built once and parameterised on the verdict,
+    /// so they differ in exactly that.
+    fn bare_heap_alloc_program(escape: axle_hir::AllocEscape) -> HirProgram {
         let alloc = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape,
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -1978,12 +2038,12 @@ mod tests {
 
     /// Whether the first function carries a scope-exit `DropOwnedObject`.
     /// Run the pass on a fixture that *states* the precondition the real pipeline
-    /// establishes: `escape_promote` is mandatory, so every program reaching
-    /// `drop_insertion` has the bit set. A hand-built one has it false — the single
-    /// configuration the pass refuses — so leaving it implicit tests a pipeline
-    /// that cannot happen.
-    fn run_promoted(prog: &mut HirProgram, errors: &mut Vec<SemanticError>) {
-        prog.analyses_run.escape_promotion = true;
+    /// establishes: `escape_analyse` is mandatory, so every program reaching
+    /// `drop_insertion` has the bit set. A hand-built one has it false — one of
+    /// the two configurations the pass refuses — so leaving it implicit tests a
+    /// pipeline that cannot happen.
+    fn run_analysed(prog: &mut HirProgram, errors: &mut Vec<SemanticError>) {
+        prog.analyses_run.escape_analysis = true;
         run(prog, errors);
     }
 

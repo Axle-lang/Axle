@@ -232,6 +232,7 @@ mod router {
 
     fn alloc_payload() -> HirAllocation {
         HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty: TypeId::new(1),
             args: vec![],

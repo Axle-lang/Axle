@@ -14,12 +14,13 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
+use super::release::Backed;
 use crate::hir_passes::alias;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, MethodId, TypeId,
+    HirType, HirTypeDef, LocalId, MethodId, ParamId, TypeId,
 };
 use std::collections::HashSet;
 
@@ -537,17 +538,39 @@ impl HirVisit for MovedOutCollector<'_> {
     }
 }
 
-/// The bound local an expression ultimately reads, when it names one
-/// (`a = c`, `a = c as T`, `a = *&c`, `a = { …; c }`). Anything else — an
-/// allocation, a call, a field read — returns `None`.
+/// The **name** an expression ultimately reads, when it names one
+/// (`a = c`, `a = xs`, `a = self`, `a = c as T`, `a = *&c`, `a = { …; c }`).
+/// Anything else — an allocation, a call, a field read — returns `None`.
+///
+/// A parameter is a name here, not a gap. Storage a parameter reaches was
+/// allocated by the caller, and whether this scope may release it is a fact the
+/// caller's convention settles — but only if the parameter has a name for that
+/// fact to be filed against. While it had none, `let b = xs` reached nothing to
+/// collapse onto, the ledger read `b` as a fresh owner, and the buffer was freed
+/// once here and once by the caller. `self` is a parameter too, which is why the
+/// receiver id is threaded in rather than the `SelfExpr` arm answering `None`;
+/// [`crate::hir_shared::param_capture::place_root`] resolves the same two
+/// spellings to the same two names.
 ///
 /// The wrapper set is [`alias::peel_transparent`], shared with the two
 /// sibling classifiers below so all three answer over the same notion of
 /// "the same place". Missing a wrapper here makes an aliasing binding look
 /// like a fresh owner and registers a second teardown on one allocation.
-pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
+pub(super) fn peel_to_backed(expr: &HirExpr, self_param: Option<ParamId>) -> Option<Backed> {
     match &alias::peel_transparent(expr).kind {
-        HirExprKind::Local(id) => Some(*id),
+        HirExprKind::Local(id) => Some(Backed::Local(*id)),
+        HirExprKind::Param(id) => Some(Backed::Param(*id)),
+        HirExprKind::SelfExpr => self_param.map(Backed::Param),
+        _ => None,
+    }
+}
+
+/// [`peel_to_backed`] narrowed to a local — the question a consumer keyed by
+/// `LocalId` asks. One peeler underneath, so the wrapper set cannot differ
+/// between "which name is this" and "which local is this".
+pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
+    match peel_to_backed(expr, None) {
+        Some(Backed::Local(id)) => Some(id),
         _ => None,
     }
 }
@@ -883,5 +906,97 @@ fn main() : i32 {
                 rebound_locals: &rebound_locals,
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod peel_tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirType};
+
+    fn ex(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I64)),
+            kind,
+        )
+    }
+
+    /// A local reads as itself — the case that always worked.
+    #[test]
+    fn test_peel_to_backed_names_a_local() {
+        let e = ex(HirExprKind::Local(LocalId::new(3)));
+        assert_eq!(
+            peel_to_backed(&e, None),
+            Some(Backed::Local(LocalId::new(3)))
+        );
+    }
+
+    /// A parameter is a name, not a gap. While it answered `None`, a
+    /// `let b = xs` re-bind found no backing to collapse onto and was granted a
+    /// release of the caller's buffer.
+    #[test]
+    fn test_peel_to_backed_names_a_parameter() {
+        let e = ex(HirExprKind::Param(ParamId::new(0)));
+        assert_eq!(
+            peel_to_backed(&e, None),
+            Some(Backed::Param(ParamId::new(0)))
+        );
+    }
+
+    /// `self` is a parameter, and resolves to the same name the receiver id
+    /// denotes — the two spellings must not reach two backings.
+    #[test]
+    fn test_peel_to_backed_resolves_self_to_the_receiver_parameter() {
+        let e = ex(HirExprKind::SelfExpr);
+        let recv = ParamId::new(0);
+        assert_eq!(peel_to_backed(&e, Some(recv)), Some(Backed::Param(recv)));
+        assert_eq!(
+            peel_to_backed(&e, None),
+            None,
+            "with no receiver there is no parameter for `self` to be"
+        );
+    }
+
+    /// The wrappers are peeled for a parameter exactly as for a local, since
+    /// both go through one peeler — `let b = xs as T` aliases too.
+    #[test]
+    fn test_peel_to_backed_peels_a_cast_over_a_parameter() {
+        let inner = ex(HirExprKind::Param(ParamId::new(1)));
+        let cast = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+            expr: Box::new(inner),
+            to: HirType::I64,
+            kind: axle_hir::CastKind::Reinterpret,
+            narrowing_fit: Default::default(),
+            signedness: Default::default(),
+        }));
+        assert_eq!(
+            peel_to_backed(&cast, None),
+            Some(Backed::Param(ParamId::new(1)))
+        );
+    }
+
+    /// An allocation is nobody's alias — it must stay `None`, or every fresh
+    /// buffer would collapse onto whatever name came before it.
+    #[test]
+    fn test_peel_to_backed_refuses_a_non_place() {
+        let e = ex(HirExprKind::NullLiteral);
+        assert_eq!(peel_to_backed(&e, None), None);
+    }
+
+    /// `peel_to_local` is the same peeler narrowed: a parameter is a name, but
+    /// not a *local* one, so the `LocalId`-keyed consumers still see `None`.
+    #[test]
+    fn test_peel_to_local_narrows_away_a_parameter() {
+        assert_eq!(
+            peel_to_local(&ex(HirExprKind::Param(ParamId::new(0)))),
+            None
+        );
+        assert_eq!(
+            peel_to_local(&ex(HirExprKind::Local(LocalId::new(5)))),
+            Some(LocalId::new(5))
+        );
     }
 }

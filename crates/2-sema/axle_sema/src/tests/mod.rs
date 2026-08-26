@@ -60,9 +60,11 @@ pub(super) fn analyze_code_strict(source: &str) -> SemanticResult<HirProgram> {
 mod core;
 mod enumerated_calls;
 mod error_cases;
+mod escape_stamp;
 mod extern_layout;
 mod field_inline;
 mod invariants;
+mod param_alias_release;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;
 mod relational_consume;
@@ -71,4 +73,5 @@ mod relational_invariant;
 mod relational_whole_program;
 mod relational_write_shape;
 mod strict_errors;
+mod super_call_self_attrs;
 mod workspace;

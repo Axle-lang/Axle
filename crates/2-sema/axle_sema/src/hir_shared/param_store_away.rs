@@ -7,7 +7,7 @@
 //! teardown releases a buffer the object still points at:
 //!
 //! ```axle
-//! class Box { data : i64[]; }
+//! class Box { data : i64[]; constructor(data : i64[]) { self.data = data; } }
 //! fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 //! ```
 //!
@@ -475,6 +475,7 @@ mod tests {
     fn test_build_marks_a_parameter_a_real_body_parks_in_a_field() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
     bx.data = xs;
@@ -520,6 +521,7 @@ fn main() : void {
     fn test_build_marks_a_parameter_parked_through_a_local_binding() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
     let t : i64[] = xs;
@@ -540,6 +542,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     fn test_build_follows_a_chain_of_local_bindings() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
     let a : i64[] = xs;
@@ -584,6 +587,7 @@ fn record(bx : Box, xs : i64[]) : void {
     fn test_build_marks_a_parameter_parked_through_a_match_arm() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[], k : i64) : void {
     bx.data = match (k) {
@@ -607,6 +611,7 @@ fn keep(bx : Box, xs : i64[], k : i64) : void {
     fn test_build_marks_a_parameter_parked_through_a_reassigned_parameter() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[], ys : i64[]) : void {
     ys = xs;
@@ -663,6 +668,7 @@ fn main() : void {
     fn test_build_marks_a_parameter_forwarded_along_a_chain_of_callees() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn park(bx : Box, xs : i64[]) : void {
     bx.data = xs;
@@ -720,6 +726,7 @@ fn outer(ys : i64[]) : i64 {
     fn test_build_settles_on_a_recursive_callee() {
         let src = "class Box {
     data : i64[];
+    constructor(data : i64[]) { self.data = data; }
 }
 fn park(bx : Box, xs : i64[], n : i64) : void {
     if (n <= 0) {

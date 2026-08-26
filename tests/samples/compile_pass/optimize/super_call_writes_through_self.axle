@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A constructor whose only statement is `super(...)` still writes through
+// `self` — the base constructor does it.
+//
+// `super(args)` is a call whose receiver is not written down: `HirSuperCall`
+// carries the arguments only, and codegen synthesises the `self` pointer at
+// the call site. The parameter-capture walk classifies *occurrences* of a
+// parameter, so it read `Mid::__ctor` as a body that never touches `self`,
+// and `param_ref_attrs` stamped `readonly` on the very pointer `Base::__ctor`
+// stores `tag` through. LLVM believed it: at `-O2` the load of `x.tag` was
+// answered with the zero-initialiser instead of 7.
+//
+// The failure only appears once the LLVM pipeline runs, so the guard is the
+// exit code at every level, not the IR: `-O0` and `-O1` were right all along.
+//
+// Three levels, because the middle constructor delegating with nothing of its
+// own is the exact shape that read as clean, and the top one adds a `super`
+// whose arguments are computed — the receiver is implicit either way.
+
+class Base {
+    tag : i64;
+
+    constructor(tag : i64) {
+        self.tag = tag;
+    }
+}
+
+/// Delegates and stores nothing of its own — no occurrence of `self` in the
+/// body at all.
+class Mid : Base {
+    mark : i64;
+
+    constructor(tag : i64) {
+        super(tag);
+    }
+}
+
+class Top : Mid {
+    extra : i64;
+
+    constructor(tag : i64) {
+        super(tag * 2);
+        self.extra = tag;
+    }
+}
+
+fn round(turn : i64) : i64 {
+    let m = new Mid(turn);
+    let t = new Top(turn);
+    // `m.tag` and `t.tag` are the base's field, reached through two and three
+    // levels of delegation; `t.extra` is written by the derived constructor
+    // itself and is the control — it never went wrong.
+    return m.tag + t.tag + t.extra;
+}
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 200) {
+        if (round(i) != 4 * i) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

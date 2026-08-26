@@ -1,0 +1,85 @@
+// EXPECTED_EXIT: 0
+// A borrowed `T[]` parameter given a second name inside the callee is still
+// the caller's buffer.
+//
+// `let b = xs;` is an alias, and the release ledger collapses aliases onto one
+// backing — but only over names it has. A parameter had none: the peeler
+// answered `None` for anything that was not a local, so the declaration found
+// no source to join, `b` was granted a release of its own, and the buffer was
+// freed once here and once by the caller at its scope exit. The crash landed in
+// the caller, on a line that did nothing wrong.
+//
+// The fix is the vocabulary, not a skip: a parameter is a name
+// (`Backed::Param`), and every parameter whose convention is not `own` —
+// `Borrowed` and `Mutable` both read "caller retains ownership" — is withheld
+// before the walk begins. A second name reaching it then collapses onto storage
+// that is already spoken for, whichever order the two facts turn up in.
+//
+// The `own` half is the control: there the callee *is* the owner, so exactly one
+// release is owed and it is owed here. Withholding both would leak instead of
+// crashing, so it is the double-free direction this half pins.
+//
+// 200 turns, because a double free is a crash only once the allocator notices.
+
+fn fill(a : i64[]) : void {
+    let i : i64 = 0;
+    while (i < 4) {
+        a[i] = i;
+        i = i + 1;
+    }
+}
+
+/// One hop: the parameter's storage gets a second name.
+fn sum_borrowed(xs : i64[]) : i64 {
+    let b = xs;
+    let t : i64 = 0;
+    for (i of 0..4) {
+        t = t + b[i];
+    }
+    return t;
+}
+
+/// Two hops: `c` aliases `b`, which aliases the parameter. The collapse has to
+/// be transitive, or the third name claims what the first two could not.
+fn sum_borrowed_twice(xs : i64[]) : i64 {
+    let b = xs;
+    let c = b;
+    let t : i64 = 0;
+    for (i of 0..4) {
+        t = t + c[i];
+    }
+    return t;
+}
+
+/// The control: `own` transfers, so this scope owes the one release.
+fn sum_owned(own xs : i64[]) : i64 {
+    let b = xs;
+    let t : i64 = 0;
+    for (i of 0..4) {
+        t = t + b[i];
+    }
+    return t;
+}
+
+fn round() : i64 {
+    let a : i64[] = malloc<i64>(4);
+    fill(a);
+    let one = sum_borrowed(a);
+    let two = sum_borrowed_twice(a);
+
+    // A second buffer, handed over for good.
+    let owned : i64[] = malloc<i64>(4);
+    fill(owned);
+    return one + two + sum_owned(owned);
+}
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 200) {
+        if (round() != 18) {
+            return 1;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

@@ -166,8 +166,9 @@ impl Scan<'_> {
         // Not a unique fresh owner, OR a huge-tier (mmap) allocation the
         // reclaim's libc-tier free would corrupt: either disqualifies the
         // local. The huge case is the load-bearing one — `mk_dec_stmt` reuses
-        // the declaration's `array_drops` tier plan, so a reassignment that
-        // crosses the huge boundary would be freed with the wrong allocator.
+        // the tier plan the ledger holds for the declaration, so a reassignment
+        // that crosses the huge boundary would be freed with the wrong
+        // allocator.
         if !is_fresh_owned_alloc(value) || is_huge_tier_alloc(value) {
             self.non_fresh_def.insert(local);
         }
@@ -474,6 +475,7 @@ mod tests {
         // constructor-argument escape scan excludes `s`.
         let capturing = expr(
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![local(0)],

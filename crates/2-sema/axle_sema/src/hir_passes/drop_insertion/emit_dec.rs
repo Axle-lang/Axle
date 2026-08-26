@@ -45,11 +45,8 @@ impl Walker<'_> {
         // stack env is reclaimed with the frame), so the tier is always
         // `Heap`. The stamped layout names each co-owned `Shared<T>` field
         // whose strong count the teardown drops before freeing the buffer.
-        if self.owned_closure_env_locals.contains(&local) {
-            let drop = self.owned_closure_env_drops.get(&local).cloned();
-            let (field_tys, owned_fields) = drop
-                .map(|d| (d.field_tys, d.owned_fields))
-                .unwrap_or_default();
+        if let Some(layout) = self.closure_env_layout(local) {
+            let (field_tys, owned_fields) = (layout.field_tys, layout.owned_fields);
             return HirStmt::new(
                 HirStmtKind::DropClosureEnv {
                     env_local: local,
@@ -66,23 +63,21 @@ impl Walker<'_> {
         // `HirProgram::stdlib_handle_teardowns` (keyed by the class TypeId) and
         // is copied onto the statement so codegen needs no second lookup —
         // it lowers `CloseStdlibHandle` to a single `close` FFI call.
-        if self.owned_handle_locals.contains(&local) {
-            if let HirType::User(handle_id) = &local_ty {
-                if let Some(&teardown) = self.handle_teardowns.get(handle_id) {
-                    return HirStmt::new(
-                        HirStmtKind::CloseStdlibHandle {
-                            handle: inner,
-                            teardown,
-                        },
-                        span,
-                    );
-                }
+        if let HirType::User(handle_id) = &local_ty {
+            if let Some(&teardown) = self.handle_teardowns.get(handle_id) {
+                return HirStmt::new(
+                    HirStmtKind::CloseStdlibHandle {
+                        handle: inner,
+                        teardown,
+                    },
+                    span,
+                );
             }
         }
         // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
-        if let Some(plan) = self.array_drops.get(&local).copied() {
+        if let Some(plan) = self.buffer_plan(local) {
             // An owning-element array (`Shared<U>[]`, owned-class-with-dtor
             // `[]`) must dec / dtor each live slot before the buffer is freed.
             // Such a local is typed `HeapOwned<elem>`; peel one level to the
@@ -131,8 +126,8 @@ impl Walker<'_> {
                 span,
             );
         }
-        if let Some(&class) = self.stack_dtor_classes.get(&local) {
-            // A binding ends up in `stack_dtor_classes` only when
+        if let Some(class) = self.stack_dtor_class(local) {
+            // A binding carries `ReleasePlan::StackDtor` only when
             // its init is `HirExprKind::StackAlloc(...)` of a user
             // class with a registered destructor — never a heap
             // array. The invariant is documented in
@@ -198,6 +193,7 @@ impl Walker<'_> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
+                nullability: axle_hir::PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -236,7 +232,7 @@ mod tests {
         destructors: HashSet<TypeId>,
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
-        returns_owned_fresh: Vec<bool>,
+        returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<TypeId, axle_hir::FunctionId>,
@@ -260,37 +256,28 @@ mod tests {
         fn walker(&mut self, local_tys: Vec<(LocalId, HirType)>) -> Walker<'_> {
             Walker {
                 ids: &mut self.ids,
+                self_param: None,
+                next_scope_serial: 0,
+                adopted_params: HashSet::new(),
                 scopes: Vec::new(),
                 local_tys: local_tys.into_iter().collect(),
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
-                owned_array_locals: HashSet::new(),
                 field_aliases: HashMap::new(),
-                owned_weak_locals: HashSet::new(),
-                owned_handle_locals: HashSet::new(),
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
-                stack_dtor_classes: HashMap::new(),
                 rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
-                transition_consumed: HashSet::new(),
-                moved_out: HashSet::new(),
-                explicit_freed: HashSet::new(),
-                array_drops: HashMap::new(),
-                buffer_plans: HashMap::new(),
-                owned_closure_env_locals: HashSet::new(),
-                owned_closure_env_drops: HashMap::new(),
+                releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
-                owned_enum_locals: HashSet::new(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
-                escape_unproven: false,
             }
         }
     }
@@ -407,6 +394,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -454,7 +442,7 @@ mod tests {
         let mut errors = Vec::new();
         // `escape_promote` is mandatory, so a real program carries the bit; a
         // hand-built one must say so or the pass refuses it.
-        prog.analyses_run.escape_promotion = true;
+        prog.analyses_run.escape_analysis = true;
         crate::hir_passes::drop_insertion::run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         let dec_count = prog.functions[0]

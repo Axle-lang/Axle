@@ -24,6 +24,23 @@
 //! parameter reaching the generic descent is captured by the backstop arm, so
 //! an unmodelled leak defaults to *captured* — never to a false clean bit.
 //!
+//! ## A call whose receiver is not written down
+//!
+//! `super(args)` is a call, and the receiver it passes is `self`. But
+//! [`HirSuperCall`](axle_hir::HirSuperCall) carries the *arguments only* —
+//! codegen synthesises the `self` pointer at the call site — so there is no
+//! occurrence of the parameter for an occurrence-classifying walk to see. A
+//! constructor whose whole body is `super(x);` therefore read as one that never
+//! touches `self`, and `param_ref_attrs` stamped `readonly` on the pointer the
+//! base constructor writes `self.tag` through. LLVM then answered a later
+//! `f.tag` with the zero-initialiser: `-O0` and `-O1` printed 7, `-O2` printed
+//! 0, for the same program.
+//!
+//! The statement arm captures the receiver directly, because the fact is
+//! *"the pointer reaches a callee"* and not *"a `SelfExpr` node appears in an
+//! argument list"*. The `Call` expression arm is the same rule where the
+//! argument list happens to spell it.
+//!
 //! ## Address-of is an escape of the *place*, not a read of it
 //!
 //! `&p`, `&p.f` and `&p[i]` all mint a pointer carrying `p`'s provenance and
@@ -41,8 +58,11 @@
 //! function is a method / constructor). Exit: the set of `ParamId.0` whose
 //! pointer escapes the frame.
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+mod walk;
+
+use self::walk::ParamCaptureWalk;
+use axle_hir::visitor::HirVisit;
+use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
 use std::collections::HashSet;
 
 /// Whether handing a parameter to argument slot `i` of `target` is a
@@ -59,6 +79,41 @@ use std::collections::HashSet;
 /// is the consumer's to make and to justify, because it is the consumer that
 /// pays for a wrong one.
 pub(crate) type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
+
+/// What a consumer can prove about two positions the default walk refuses to
+/// let go of.
+///
+/// Both default to the strict answer, and both are a *proof obligation on the
+/// consumer*: the walk is the sound over-approximation every clean bit rests
+/// on, so relaxing a position is only correct when the consumer has a structure
+/// that makes the relaxed case safe by construction.
+#[derive(Clone, Copy)]
+pub(crate) struct CapturePolicy<'a> {
+    /// Whether handing a parameter to argument slot `i` of `target` is a
+    /// read-through. Defaults to "no": the callee might keep it.
+    pub(crate) arg_is_read_through: ArgIsReadThrough<'a>,
+    /// Whether `let b = p` — a declaration whose initialiser is the bare
+    /// parameter — is an **alias** rather than an escape.
+    ///
+    /// Defaults to `false`, which is what `nocapture` and the `Shared<T>`
+    /// refcount convention need: a second name is a second holder there.
+    /// `drop_insertion` sets it, and its proof is the release ledger — a name
+    /// reaching another name's storage is `alias`d onto that backing, and a
+    /// backing carries at most one release. A re-bind there cannot *become* a
+    /// second releaser, so counting it as an escape does not protect anything;
+    /// it only hides the parameter from the one producer that could have filed
+    /// the release at all.
+    pub(crate) decl_rebind_is_alias: bool,
+}
+
+impl Default for CapturePolicy<'_> {
+    fn default() -> Self {
+        Self {
+            arg_is_read_through: &|_, _| false,
+            decl_rebind_is_alias: false,
+        }
+    }
+}
 
 /// The parameter a **place** expression is rooted at, peeling the projection
 /// chain (`p.a.b[i]` roots to `p`) and the identity-preserving casts.
@@ -92,7 +147,7 @@ pub(crate) fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
 /// `self_id` is the receiver parameter id when the enclosing function is a
 /// method / constructor, so a bare `SelfExpr` roots like a `Param`.
 pub(crate) fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
-    captured_params_with(body, self_id, &|_, _| false)
+    captured_params_policy(body, self_id, CapturePolicy::default())
 }
 
 /// [`captured_params`] with a caller-supplied verdict on call arguments — the
@@ -107,231 +162,30 @@ pub(crate) fn captured_params_with(
     self_id: Option<u32>,
     arg_is_read_through: ArgIsReadThrough<'_>,
 ) -> HashSet<u32> {
+    captured_params_policy(
+        body,
+        self_id,
+        CapturePolicy {
+            arg_is_read_through,
+            ..CapturePolicy::default()
+        },
+    )
+}
+
+/// [`captured_params`] under a full [`CapturePolicy`] — the one entry point the
+/// other two are spellings of, so every relaxation is visible in one place.
+pub(crate) fn captured_params_policy(
+    body: &HirBlock,
+    self_id: Option<u32>,
+    policy: CapturePolicy<'_>,
+) -> HashSet<u32> {
     let mut walk = ParamCaptureWalk {
         captured: HashSet::new(),
         self_id,
-        arg_is_read_through,
+        policy,
     };
     walk.visit_block(body);
     walk.captured
-}
-
-/// One body walk collecting the parameter ids whose reference escapes — the
-/// sole copy of the capture / escape enumeration the two consumer passes read.
-struct ParamCaptureWalk<'a> {
-    /// `ParamId.0` of every parameter whose reference escapes the frame.
-    captured: HashSet<u32>,
-    /// The receiver parameter id (`self`) when this is a method /
-    /// constructor, so a bare `SelfExpr` roots like `Param`.
-    self_id: Option<u32>,
-    /// The consumer's verdict on a call argument — see [`ArgIsReadThrough`].
-    arg_is_read_through: ArgIsReadThrough<'a>,
-}
-
-impl ParamCaptureWalk<'_> {
-    /// `e` is used in a load-through / comparison position: dereferencing or
-    /// comparing the pointer does not leak it. A bare (or cast) parameter
-    /// receiver is absorbed; any other shape descends so a nested leak in a
-    /// computed receiver is still seen.
-    fn read_use(&mut self, e: &HirExpr) {
-        match &e.kind {
-            HirExprKind::Param(_) | HirExprKind::SelfExpr => {}
-            HirExprKind::Cast(c) => self.read_use(&c.expr),
-            _ => self.visit_expr(e),
-        }
-    }
-}
-
-impl HirVisit for ParamCaptureWalk<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        use HirExprKind as K;
-        match &expr.kind {
-            // Descent is per-arm here, so the hint has to ask for it. This walk
-            // is the over-approximation backstop `nocapture` rests on, and an
-            // unvisited subtree is not an over-approximation — it is a
-            // parameter use nobody classified.
-            HirExprKind::Prefetch(_) => walk_hir_expr(self, expr),
-            // A bare reference reaching the generic path leaks the pointer
-            // through a non-read position → captured (the backstop that
-            // keeps the over-approximation sound).
-            K::Param(id) => {
-                self.captured.insert(id.0);
-            }
-            K::SelfExpr => {
-                if let Some(s) = self.self_id {
-                    self.captured.insert(s);
-                }
-            }
-            // Load-through positions: the receiver's pointee is read, not
-            // captured. `read_use` absorbs a bare receiver / descends a
-            // computed one.
-            K::Field(f) | K::SafeField(f) => self.read_use(&f.receiver),
-            K::Index(i) => {
-                self.read_use(&i.receiver);
-                self.read_use(&i.idx);
-            }
-            K::Deref(inner) => self.read_use(inner),
-            K::ArrayLen(l) => self.read_use(&l.receiver),
-            K::TupleAccess { base, .. } => self.read_use(base),
-            K::ArithBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::CmpBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::LogicBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::BitBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::RangeBinary(r) => {
-                self.read_use(&r.lo);
-                self.read_use(&r.hi);
-            }
-            K::Unary(u) => self.read_use(&u.operand),
-            K::TypeCheck(t) => self.read_use(&t.expr),
-            // A capturing closure moves its captured bindings into an
-            // environment; a captured PARAMETER's reference escapes the
-            // frame. A captured local is irrelevant to parameter facts.
-            K::Closure(c) => {
-                for cap in &c.captures {
-                    match cap.source {
-                        axle_hir::CaptureSource::Param(pid) => {
-                            self.captured.insert(pid.0);
-                        }
-                        axle_hir::CaptureSource::SelfRecv => {
-                            if let Some(s) = self.self_id {
-                                self.captured.insert(s);
-                            }
-                        }
-                        axle_hir::CaptureSource::Local(_) => {}
-                    }
-                }
-            }
-            // Leaves carrying no parameter reference: a `Lambda` / `FnValue`
-            // is a hoisted-body reference with no enclosing parameter, and
-            // an `EnvCapture` reads the closure environment inside the
-            // hoisted body — never a parameter of the analysed function.
-            K::IntLiteral(_)
-            | K::LayoutQuery(_)
-            | K::FloatLiteral(_)
-            | K::BoolLiteral(_)
-            | K::CharLiteral(_)
-            | K::StringLiteral(_)
-            | K::NullLiteral
-            | K::Local(_)
-            | K::Global(_)
-            | K::ScopedPath { .. }
-            | K::Lambda(_)
-            | K::FnValue(_)
-            | K::EnvCapture(_)
-            | K::Error => {}
-            // Every other form is a leaking value position (a store target
-            // roots through `visit_lvalue`, and every value operand descends
-            // here): a bare / cast parameter in any child is captured by the
-            // arms above. Enumerated (no wildcard) so a NEW variant — a new
-            // leak shape especially — breaks the build and forces a
-            // conscious read-vs-leak decision (CONV-003).
-            // A call argument captures unless the consumer's policy proves
-            // otherwise for that exact slot. Only the cleared arguments are
-            // read through; every other one descends into the generic path
-            // and is captured there as before.
-            //
-            // An indirect call carries its callee as an expression, and that
-            // expression is not an argument — it is descended into separately,
-            // exactly as `walk_hir_expr` does, so a parameter *called through*
-            // still reaches the backstop. Hand-rolling this arm without it is
-            // how the one escape route a call node has besides its arguments
-            // stops being seen.
-            K::Call(c) => {
-                if let HirCallTarget::Indirect(callee) = &c.target {
-                    self.visit_expr(callee);
-                }
-                for (i, arg) in c.args.iter().enumerate() {
-                    if (self.arg_is_read_through)(&c.target, i) {
-                        self.read_use(arg);
-                    } else {
-                        self.visit_expr(arg);
-                    }
-                }
-            }
-            // `&p.f` / `&p[i]` mints an INTERIOR pointer carrying the
-            // parameter's provenance and hands it out. It is not a
-            // load-through: nothing is read here, an address is produced, and
-            // whoever receives it may write through it or retain it past the
-            // call. Intercepting before the generic descent is the point — the
-            // `Field` / `Index` arms below would absorb the receiver as a read
-            // and leave the parameter provably clean, which it is not.
-            K::AddrOf(inner) => {
-                if let Some(p) = place_root(inner, self.self_id) {
-                    self.captured.insert(p);
-                }
-                // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
-                // parameter reference in a leaking position.
-                walk_hir_expr(self, expr);
-            }
-            K::EnumCtor { .. }
-            | K::StackAlloc(_)
-            | K::ArenaAlloc(_)
-            | K::HeapAlloc(_)
-            | K::SharedAlloc(_)
-            | K::MallocArray(_)
-            | K::StructInit(_)
-            | K::ArrayInit(_)
-            | K::HeapArrayInit { .. }
-            | K::ArrayRepeat { .. }
-            | K::ArrayConcat { .. }
-            | K::TupleInit(_)
-            | K::StringConcat { .. }
-            | K::Block(_)
-            | K::AsyncBlock(_)
-            | K::Ternary(_)
-            | K::Match(_)
-            | K::MatchType(_)
-            | K::NullCoalesce(_)
-            | K::Assign(_)
-            | K::Compound(_)
-            | K::IncDec(_)
-            | K::Cast(_)
-            | K::RefcountInc { .. }
-            | K::RefcountDec { .. }
-            | K::ShareOwned(_)
-            | K::TryUnwrapShared(_)
-            | K::Downgrade(_)
-            | K::UpgradeWeak(_)
-            | K::WeakDec(_)
-            | K::Spawn(_)
-            | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
-            | K::AwaitTimeout(_)
-            | K::CoroCreate(_)
-            | K::JoinCreate(_) => walk_hir_expr(self, expr),
-        }
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        // A store *through* a parameter (`p.f = …`, `p[i] = …`, `*p = …`)
-        // reads the pointer to compute the address but does not capture it —
-        // treat the write base as a read receiver. A bare local / param slot
-        // rebind writes through no pointee. The stored VALUE descends
-        // separately (via the `Assign` value in `walk_hir_expr`), so a
-        // parameter *stored into* a place is still captured by `visit_expr`.
-        match lvalue {
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
-            HirLValue::Field { receiver, .. } => self.read_use(receiver),
-            HirLValue::Index { receiver, idx, .. } => {
-                self.read_use(receiver);
-                self.read_use(idx);
-            }
-            HirLValue::Deref(inner) => self.read_use(inner),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -340,7 +194,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
-        HirNodeId, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, ParamId, TypeId,
     };
 
     fn sp() -> Span {
@@ -386,6 +240,47 @@ mod tests {
 
     fn captured(stmts: Vec<HirStmt>, self_id: Option<u32>) -> HashSet<u32> {
         captured_params(&HirBlock::new(stmts, sp()), self_id)
+    }
+
+    /// [`captured`] under the `drop_insertion` policy: a declaration whose
+    /// initialiser is the bare parameter is an alias, not an escape.
+    fn rebind_alias(stmts: Vec<HirStmt>, self_id: Option<u32>) -> HashSet<u32> {
+        captured_params_policy(
+            &HirBlock::new(stmts, sp()),
+            self_id,
+            CapturePolicy {
+                decl_rebind_is_alias: true,
+                ..CapturePolicy::default()
+            },
+        )
+    }
+
+    fn self_expr() -> HirExpr {
+        ex(HirExprKind::SelfExpr)
+    }
+
+    fn cast(inner: HirExpr) -> HirExpr {
+        ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+            expr: Box::new(inner),
+            to: ptr_ty(),
+            kind: axle_hir::CastKind::Reinterpret,
+            narrowing_fit: Default::default(),
+            signedness: Default::default(),
+        }))
+    }
+
+    /// `let l{id} = init;`
+    fn decl(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: axle_hir::LocalId::new(id),
+                name: format!("l{id}"),
+                ty: ptr_ty(),
+                init: Some(init),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            sp(),
+        )
     }
 
     /// Returning a bare parameter hands its pointer to the caller → captured.
@@ -489,10 +384,117 @@ mod tests {
         assert!(cap.contains(&1));
     }
 
+    /// Under the default policy `let b = p` is a capture: a second holder is
+    /// exactly what `nocapture` and the refcount convention must assume.
+    #[test]
+    fn test_captured_params_decl_rebind_captures_by_default() {
+        assert!(captured(vec![decl(0, param(0))], None).contains(&0));
+    }
+
+    /// Under `decl_rebind_is_alias` it is not — the consumer's ledger collapses
+    /// the second name onto the same backing, so it cannot become a second
+    /// releaser.
+    #[test]
+    fn test_captured_params_decl_rebind_is_an_alias_under_the_policy() {
+        assert!(!rebind_alias(vec![decl(0, param(0))], None).contains(&0));
+    }
+
+    /// The relaxation peels the identity-preserving casts, exactly as
+    /// `place_root` and `peel_to_backed` do — `let b = p as T` is the same
+    /// re-bind spelled differently.
+    #[test]
+    fn test_captured_params_decl_rebind_peels_a_cast() {
+        assert!(!rebind_alias(vec![decl(0, cast(param(0)))], None).contains(&0));
+    }
+
+    /// `self` is a parameter, so `let b = self` is the same re-bind.
+    #[test]
+    fn test_captured_params_decl_rebind_covers_the_receiver() {
+        assert!(!rebind_alias(vec![decl(0, self_expr())], Some(4)).contains(&4));
+    }
+
+    /// The relaxation is the *bare* parameter only. `let b = p.f` reads through
+    /// it (never a capture either way), and `let b = f(p)` hands it to a callee
+    /// — which the relaxed policy must still see.
+    #[test]
+    fn test_captured_params_decl_of_a_call_over_a_param_still_captures() {
+        let cap = rebind_alias(vec![decl(0, call_with(vec![param(0)]))], None);
+        assert!(
+            cap.contains(&0),
+            "an initialiser that hands the parameter to a callee is not a re-bind"
+        );
+    }
+
+    /// And a give-away anywhere else in the body is still seen: relaxing the
+    /// declaration must not stop the walk.
+    #[test]
+    fn test_captured_params_rebind_then_giveaway_is_still_captured() {
+        let body = vec![decl(0, param(0)), expr_stmt(call_with(vec![param(0)]))];
+        assert!(
+            rebind_alias(body, None).contains(&0),
+            "the re-bind is absorbed, the call after it is not"
+        );
+    }
+
+    /// A declaration whose initialiser is not a parameter at all is untouched
+    /// by the policy — including one that leaks a *different* parameter.
+    #[test]
+    fn test_captured_params_rebind_policy_leaves_an_unrelated_leak_alone() {
+        let cap = rebind_alias(vec![decl(0, addr_of(param(1)))], None);
+        assert!(cap.contains(&1), "`let b = &p1` still takes p1's address");
+    }
+
     /// A plain read of the element (`p[i]`, no address taken) stays clean —
     /// the fix must not turn every indexed read into a capture.
     #[test]
     fn test_captured_params_element_read_without_address_is_clean() {
         assert!(!captured(vec![expr_stmt(index(param(0), param(1)))], None).contains(&0));
+    }
+
+    /// `super(args)` captures the receiver even though no `SelfExpr` appears
+    /// anywhere in the statement — the pointer is handed to the base
+    /// constructor, and the argument list is only where that is *written*.
+    #[test]
+    fn test_captured_params_super_call_marks_the_receiver_captured() {
+        let stmt = HirStmt::new(
+            HirStmtKind::SuperCall(HirSuperCall {
+                args: vec![],
+                base_ctor: Some(FunctionId::new(1)),
+            }),
+            sp(),
+        );
+        assert!(
+            captured(vec![stmt], Some(7)).contains(&7),
+            "the base constructor writes through the receiver it was never handed in the HIR"
+        );
+    }
+
+    /// And it captures the receiver only — an unrelated parameter that never
+    /// appears is untouched, so the arm cannot be passing by marking everything.
+    #[test]
+    fn test_captured_params_super_call_leaves_an_unrelated_param_clean() {
+        let stmt = HirStmt::new(
+            HirStmtKind::SuperCall(HirSuperCall {
+                args: vec![],
+                base_ctor: None,
+            }),
+            sp(),
+        );
+        let cap = captured(vec![stmt], Some(7));
+        assert!(!cap.contains(&0), "no argument named parameter 0");
+    }
+
+    /// The arguments are still walked: a parameter passed to `super(...)`
+    /// reaches a call-argument position of its own.
+    #[test]
+    fn test_captured_params_super_call_descends_into_its_arguments() {
+        let stmt = HirStmt::new(
+            HirStmtKind::SuperCall(HirSuperCall {
+                args: vec![param(3)],
+                base_ctor: Some(FunctionId::new(1)),
+            }),
+            sp(),
+        );
+        assert!(captured(vec![stmt], Some(7)).contains(&3));
     }
 }

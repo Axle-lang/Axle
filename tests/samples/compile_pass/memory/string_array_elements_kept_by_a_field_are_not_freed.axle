@@ -19,7 +19,7 @@
 class Keeper {
     pub s : string;
 
-    fn new(mut self) {
+    constructor() {
         self.s = "";
     }
 

@@ -531,6 +531,7 @@ mod tests {
         let alloc = expr(
             HirType::heap_owned_class(wrapper),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: wrapper,
                 args: vec![field_read(class)],
@@ -607,6 +608,7 @@ mod tests {
         let fresh = expr(
             HirType::heap_owned_class(class),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: Vec::new(),

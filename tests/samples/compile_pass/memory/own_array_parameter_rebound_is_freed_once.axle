@@ -1,0 +1,119 @@
+// EXPECTED_EXIT: 0
+// An `own` parameter given a second name, then handed on anyway.
+//
+// `own` transfers, so the caller stops releasing the buffer and the callee owes
+// it — unless the callee hands it on in turn. Both halves of that were filed
+// against a `LocalId`, and a parameter has none: nothing recorded the hand-off,
+// so `let c = xs;` was granted a release of storage `free(xs)` had already
+// returned to the allocator. Exit 127, at every optimisation level.
+//
+// The verdict is now written into the release ledger against the parameter's own
+// backing before the walk begins, so the re-bind collapses onto it and gets that
+// answer instead of a release nobody refused.
+//
+// Six hand-offs. Four name the **parameter** — a hand-written `free`, a forward
+// to another `own` callee, a return, a store into a container — each preceded by
+// the re-bind that used to double-free. Two name the **alias** instead, which is
+// the other half of the same collapse: there the ledger revokes the entry
+// binding's filing, and the emission order has to hear it. `kept` is the
+// control: nothing is handed on there, so the release IS owed here, and taking
+// it away would leak rather than crash.
+//
+// 200 turns, because a double free is a crash only once the allocator notices.
+
+class Holder {
+    buf : i64[];
+
+    constructor(buf : i64[]) {
+        self.buf = buf;
+    }
+}
+
+fn sink(own ys : i64[]) : i64 {
+    let d = ys;
+    return d[0];
+}
+
+/// Re-bound, then freed by hand. The shape that exited 127.
+fn by_hand(own xs : i64[]) : i64 {
+    let c = xs;
+    let v = c[0];
+    free(xs);
+    return v;
+}
+
+/// Re-bound, then forwarded to another `own` callee, which owes the release.
+fn forwarded(own xs : i64[]) : i64 {
+    let c = xs;
+    let v = c[0];
+    return sink(xs) + v - v;
+}
+
+/// Re-bound, then handed back — the caller owes it.
+fn handed_back(own xs : i64[]) : i64[] {
+    let c = xs;
+    let v = c[0];
+    if (v < 0) {
+        return c;
+    }
+    return xs;
+}
+
+/// Re-bound, then parked in a container, whose teardown owes it.
+fn parked(own xs : i64[]) : i64 {
+    let c = xs;
+    let v = c[0];
+    let h = new Holder(xs);
+    return h.buf[0] + v - v;
+}
+
+/// Freed through the **alias** rather than the parameter. The four above hand
+/// the parameter on by naming it; here the second name is the one that speaks,
+/// and the collapse is what has to carry the fact back to the first.
+fn by_hand_via_alias(own xs : i64[]) : i64 {
+    let c = xs;
+    let v = c[0];
+    free(c);
+    return v;
+}
+
+/// Forwarded through the alias, same reason.
+fn forwarded_via_alias(own xs : i64[]) : i64 {
+    let c = xs;
+    return sink(c);
+}
+
+/// The control: handed on nowhere, so this scope owes the one release.
+fn kept(own xs : i64[]) : i64 {
+    let c = xs;
+    return c[0];
+}
+
+fn fresh(v : i64) : i64[] {
+    let a = malloc<i64>(4);
+    a[0] = v;
+    return a;
+}
+
+fn round(turn : i64) : i64 {
+    let a = by_hand(fresh(turn));
+    let b = forwarded(fresh(turn));
+    let back = handed_back(fresh(turn));
+    let c = back[0];
+    let d = parked(fresh(turn));
+    let e = kept(fresh(turn));
+    let f = by_hand_via_alias(fresh(turn));
+    let g = forwarded_via_alias(fresh(turn));
+    return a + b + c + d + e + f + g;
+}
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 200) {
+        if (round(i) != 7 * i) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

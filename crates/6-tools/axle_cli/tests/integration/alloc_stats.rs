@@ -11,6 +11,11 @@
 //! which is what makes the instrumentation free rather than merely cheap. A
 //! counter that reported unconditionally would pass the first test while making
 //! every ordinary program pay for it.
+//!
+//! The counter is also the only guard a **leak** has. A missing release changes
+//! no answer and crashes nothing, so the sample corpus — which asserts exit
+//! codes — passes over it without a word. The `own`-parameter tests at the
+//! bottom are here for that reason and no other.
 
 use super::support::workspace_root;
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -55,6 +60,11 @@ fn main() : i32 {
 
 /// Build `CHURN` with the given flag and return `(exit code, stderr)`.
 fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
+    build_source_and_run(CHURN, alloc_stats, tag)
+}
+
+/// Build `source` with the given flag and return `(exit code, stderr)`.
+fn build_source_and_run(source: &str, alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
     let out_dir = std::env::temp_dir().join("axle_alloc_stats");
     let _ = std::fs::create_dir_all(&out_dir);
     let nonce = std::time::SystemTime::now()
@@ -73,7 +83,7 @@ fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
     };
     let src_name = workspace_root().join("tests/alloc_stats_churn.axle");
     compile_to_binary_with_opts(
-        CHURN,
+        source,
         &src_name.to_string_lossy(),
         &exe.to_string_lossy(),
         opts,
@@ -146,5 +156,204 @@ fn test_plain_build_reports_nothing() {
     assert!(
         !stderr.contains("axle-alloc-stats"),
         "an ordinary build must not pay for, or print, the tally:\n{stderr}"
+    );
+}
+
+/// The tally of a program built with the flag, or a panic naming what it said.
+fn tally(source: &str, tag: &str) -> (u64, u64) {
+    let (code, stderr) = build_source_and_run(source, true, tag);
+    assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
+    let report = stderr
+        .lines()
+        .find(|l| l.starts_with("axle-alloc-stats: allocs="))
+        .unwrap_or_else(|| {
+            panic!(
+                "{tag}: no tally on stderr:
+{stderr}"
+            )
+        });
+    (field(report, "allocs"), field(report, "frees"))
+}
+
+/// `own` transfers, so the callee owes the release — and owes it whether or not
+/// it ever writes the parameter down.
+///
+/// The caller drops its own release at an `own` argument; the callee only ever
+/// owed one through a *local*, so a parameter the body never binds was released
+/// by nobody. Both shapes the ledger releases are here, because both measured
+/// `frees=0`: a `T[]` buffer and an owned object.
+///
+/// Nothing about this shows up in an exit code, which is why it is asserted on
+/// the counter.
+#[test]
+fn test_alloc_stats_own_parameter_is_released_by_the_callee() {
+    const OWN_ARRAY: &str = r#"
+fn take(own xs : i64[]) : i64 { return xs[0]; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = malloc<i64>(4);
+        a[0] = k;
+        if (take(a) != k) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    const OWN_OBJECT: &str = r#"
+class Box { v : i64; constructor(v : i64) { self.v = v; } }
+
+fn make(v : i64) : Box { return new Box(v); }
+fn take(own b : Box) : i64 { return b.v; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let b = make(k);
+        if (take(b) != k) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    // The same two shapes with the parameter given a name, and with two names.
+    // The buffer half was correct there and the object half was not — the array
+    // declaration path claims unconditionally, the object one claims on a
+    // *provenance* a bare parameter is none of. Same fact, two answers, because
+    // it was being read off the initialiser's shape.
+    const REBOUND_ARRAY: &str = r#"
+fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = malloc<i64>(4);
+        a[0] = k;
+        if (take(a) != k) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    const REBOUND_OBJECT: &str = r#"
+class Box { v : i64; constructor(v : i64) { self.v = v; } }
+
+fn make(v : i64) : Box { return new Box(v); }
+fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let b = make(k);
+        if (take(b) != k) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    for (tag, src) in [
+        ("own_array", OWN_ARRAY),
+        ("own_object", OWN_OBJECT),
+        ("rebound_array", REBOUND_ARRAY),
+        ("rebound_object", REBOUND_OBJECT),
+    ] {
+        let (allocs, frees) = tally(src, tag);
+        assert!(allocs >= 20, "{tag}: the loop allocates, got {allocs}");
+        assert_eq!(frees, allocs, "{tag}: every allocation is released");
+    }
+}
+
+/// The other direction: a body that hands the parameter on must **not** release
+/// it too.
+///
+/// Four give-aways, each one the position a different producer recognises: a
+/// hand-written `free`, a return, a forward to another `own` callee, and a store
+/// into a container. Every one of them balanced before the callee owed anything;
+/// what this test pins is that it still balances now that it does. A second
+/// release would show as `frees > allocs` — and, on a real allocator, as a
+/// crash.
+///
+/// Each is written with the re-bind in front of it, because the re-bind is what
+/// used to claim the release the hand-off had already given away
+/// (`let c = xs; free(xs);` exited 127). The hand-off is filed against the
+/// parameter's backing now, so the re-bind collapses onto it and gets that
+/// answer instead.
+#[test]
+fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
+    const GIVEN_AWAY: &str = r#"
+class Holder { buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
+
+fn sink(own xs : i64[]) : i64 { let b = xs; return b[0]; }
+fn by_hand(own xs : i64[]) : i64 { let c = xs; let v = c[0]; free(xs); return v; }
+fn handed_back(own xs : i64[]) : i64[] { let c = xs; if (c[0] < 0) { return c; } return xs; }
+fn forwarded(own xs : i64[]) : i64 { let c = xs; let v = c[0]; return sink(xs) + v - v; }
+fn parked(own xs : i64[]) : i64 { let c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }
+
+fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        if (by_hand(fresh(k)) != k) { return 1; }
+        let back = handed_back(fresh(k));
+        if (back[0] != k) { return 2; }
+        if (forwarded(fresh(k)) != k) { return 3; }
+        if (parked(fresh(k)) != k) { return 4; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(GIVEN_AWAY, "given_away");
+    assert!(allocs >= 80, "four buffers per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "each buffer is released exactly once, by whoever it was handed to"
+    );
+}
+
+/// **An `own` parameter handed back is released by the caller that binds it.**
+///
+/// The third provenance of sole ownership, and the one that was not being read:
+/// `own` transferred the object in, the callee hands it straight back, and the
+/// caller binding the result is again its only owner. Reading only "was it
+/// allocated here" left the object leaking on both sides at once — the caller
+/// saw a call it could not prove fresh, the callee saw a parameter it had given
+/// away.
+///
+/// The `chained` half is the refusal that must survive: `return self` is builder
+/// chaining, the receiver belongs to the caller, and a release at the binding of
+/// the result would be its second. It balances either way, so what it guards is
+/// the direction the counter cannot show — which is why the sample corpus runs
+/// it too.
+#[test]
+fn test_alloc_stats_object_handed_back_from_an_own_param_is_released() {
+    const HANDED_BACK: &str = r#"
+class Node { v : i64; constructor(v : i64) { self.v = v; } drop() { } }
+
+fn make(v : i64) : Node { return new Node(v); }
+fn hand_back(own n : Node) : Node { return n; }
+fn hand_back_rebound(own n : Node) : Node { let c = n; if (c.v < 0) { return c; } return n; }
+fn chained(own n : Node) : i64 { let c = n; return c.v; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = hand_back(make(k));
+        if (a.v != k) { return 1; }
+        let b = hand_back_rebound(make(k));
+        if (b.v != k) { return 2; }
+        if (chained(make(k)) != k) { return 3; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(HANDED_BACK, "handed_back");
+    assert!(allocs >= 60, "three objects per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "each object is released exactly once, by whoever ended up holding it"
     );
 }

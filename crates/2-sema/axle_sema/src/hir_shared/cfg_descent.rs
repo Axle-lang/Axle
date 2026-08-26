@@ -39,8 +39,11 @@
 //! wired as straight-line code.
 //!
 //! `bounds_redundancy::scan` and `relational::cfg` still drive the builder
-//! themselves, over narrower statement sets; what holds them back is their
-//! two-phase pairing, filed as `§22.4` in the refactor ledger.
+//! themselves, over narrower statement sets, and each is held back by a
+//! different thing: the first walks the body twice and pairs the walks by
+//! sequence number, which needs a second phase this descent does not offer; the
+//! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
+//! only one opaque `Synthetic`. Filed as `§22.4` in the refactor ledger.
 
 use axle_hir::{
     HirBlock, HirElse, HirExpr, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind,

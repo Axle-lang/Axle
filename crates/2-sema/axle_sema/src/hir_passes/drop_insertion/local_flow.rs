@@ -340,6 +340,7 @@ mod tests {
         let capturing = ex(
             11,
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],

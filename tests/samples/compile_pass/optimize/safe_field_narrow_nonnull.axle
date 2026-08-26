@@ -17,11 +17,14 @@ class Leaf {
 
 class Node {
     pub leaf : Leaf;
+
+    constructor(own leaf : Leaf) {
+        self.leaf = leaf;
+    }
 }
 
 fn main() : i32 {
-    let node : Node = new Node();
-    node.leaf = new Leaf();
+    let node : Node = new Node(new Leaf());
     node.leaf.n = 42;
 
     // `node?.leaf` narrows to `node.leaf`; the receiver is provably
