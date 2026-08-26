@@ -169,7 +169,18 @@ fn finalize_handler(
     span: Span,
 ) -> HirBlock {
     if let Some(result) = hb.result {
+        // A `void` tail yields no value at all — `exit(101)`, a `void` call —
+        // and is accepted rather than measured against the guarded type: what
+        // makes such a handler well-formed is that it does not return, and
+        // `__catch_tmp` is never read on that path. The divergence is not
+        // provable here (`exit` is an ordinary stdlib function, and the
+        // termination analysis runs long after lowering), so the obligation
+        // stays with the author. Stated rather than inherited: it used to ride
+        // on `VariableInit` absorbing a `Unit` source, which is the rule that
+        // also let `let n : i32 = println("x");` build.
+        let yields_nothing = matches!(result.ty, HirType::Unit);
         if !matches!(result.ty, HirType::Error)
+            && !yields_nothing
             && !ctx.is_assignable_in(&result.ty, result_ty, AssignContext::VariableInit)
         {
             let expected = ctx.pretty_type(result_ty);

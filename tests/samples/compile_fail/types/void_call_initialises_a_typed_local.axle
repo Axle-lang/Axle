@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// A `void` call has no value, so it initialises nothing.
+//
+// `VariableInit` used to absorb a `Unit` **source** into any slot at all, on
+// the reading that a `Unit` there meant an error had already fired. It does
+// not: `HirType::Error` carries its own unconditional absorption, so the rule
+// was only ever letting a real `void` through. `let s : string = println();`
+// then escaped sema entirely and died in codegen with
+// `axle_printf_s already declared as "i32 (ptr, i8)"` — an internal error, on
+// a line the author could not have read as wrong.
+fn main() : i32 {
+    let n : i32 = println("x");
+    return n;
+}

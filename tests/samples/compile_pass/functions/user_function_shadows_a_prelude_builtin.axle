@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A top-level function outranks the bare prelude builtin of the same name.
+//
+// The resolution cascade asked `bare_callable_builtin` before `lookup_function`,
+// so `fn println(x : i32)` declared a body nothing ever called: every call site
+// went to the builtin and the author's code was dead, silently. Class methods,
+// locals and `use` aliases were never shadowed this way — only a top-level
+// function — so the surprise was not even consistent.
+//
+// The internal `__`-prefixed spelling still wins outright: it is reserved, and
+// user code naming it is rejected upstream. An import alias also still names
+// the library's function — `use std::io::println as p;` says which one it means.
+//
+// exit codes:
+//  1 — the user body did not run (the builtin answered instead)
+
+fn println(x : i32) : i32 {
+    return x * 2;
+}
+
+fn main() : i32 {
+    if (println(21) != 42) {
+        return 1;
+    }
+    return 0;
+}

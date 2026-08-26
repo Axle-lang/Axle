@@ -82,6 +82,30 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 
 `assignability/rules.rs` holds the main dispatcher.
 
+### `void` per context
+
+`Unit` is not a value, and each context says so its own way
+(`rules.rs::unit_verdict`). The table is the whole policy:
+
+| Context | `void` as source | `void` as target |
+|---|---|---|
+| `VariableInit` | **refused** — a `void` call initialises nothing | settled by the `from == to` fast path |
+| `CallArgument`, `MatchArm` | absorbed | absorbed |
+| `Return` | absorbed (a `void` fn's bare `return`) | refused, so `fn f(): void { return 42; }` is diagnosed |
+| `TernaryBranch` | no absorb — each branch must be real | no absorb |
+
+The `VariableInit` row used to read "absorbed", on the stated grounds that a
+`Unit` there meant a diagnostic had already fired. It did not: `HirType::Error`
+carries its own unconditional absorption higher up, so the rule only ever let a
+genuine `void` through — `let n : i32 = println("x")` built, and
+`let s : string = println()` escaped sema into a codegen internal error.
+
+One site read the old row as its own policy and now states one:
+`catch_expr::finalize_handler` accepts a `void`-typed handler tail
+(`… catch e { exit(101); }`) because such a handler yields nothing and is
+expected not to return. The divergence is not provable at lowering, so the
+obligation stays with the author — a residual the ledger names.
+
 ## Numeric promotion
 
 When a binary operator receives two different numeric types

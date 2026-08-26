@@ -241,9 +241,14 @@ fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
 fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
     use HirType::Unit;
     match (ctx, from, to) {
-        // VariableInit: Unit-source absorbs, Unit-target is left to
-        // exact-match path (handled by the early `from == to` guard).
-        (AssignContext::VariableInit, Unit, _) => Some(true),
+        // VariableInit: a `void` source is refused, the mirror of the `Return`
+        // rule below. `let n : i32 = println("x");` built, and
+        // `let s : string = println();` escaped into a codegen internal error
+        // (`axle_printf_s already declared as "i32 (ptr, i8)"`) — because a
+        // `Unit` *source* was absorbed by any slot at all. Error recovery does
+        // not need it: `HirType::Error` has its own unconditional absorption
+        // above, and `Unit → Unit` is settled by the `from == to` fast path.
+        (AssignContext::VariableInit, Unit, _) => Some(false),
 
         // CallArgument / MatchArm: Unit both directions absorbs.
         (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),
