@@ -11,7 +11,7 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
-use super::buffers::{declared_in, declared_inside, Buffers};
+use super::declared::{declared_in, declared_inside};
 use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
 
 /// One recognised gather, with everything the rewrite needs.
@@ -65,10 +65,9 @@ pub(super) struct Gather {
 /// that is the read the author most likely meant. A body with no candidate at
 /// all is a different answer from one whose candidate fell a premise short, and
 /// the two send a reader to different places.
-pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Result<Gather, Blocker> {
+pub(super) fn find(body: &HirBlock, induction: LocalId) -> Result<Gather, Blocker> {
     let mut scan = Scan {
         induction,
-        bufs,
         // The hint is prepended to `body`, and the search walks all of `body`
         // — nested blocks included. A receiver declared *within* it is
         // therefore not in scope at the position the hint takes.
@@ -84,15 +83,14 @@ pub(super) fn find(body: &HirBlock, induction: LocalId, bufs: &Buffers) -> Resul
     }
 }
 
-struct Scan<'a> {
+struct Scan {
     induction: LocalId,
-    bufs: &'a Buffers,
     body_locals: HashSet<u32>,
     found: Option<Gather>,
     refused: Option<Blocker>,
 }
 
-impl HirVisit for Scan<'_> {
+impl HirVisit for Scan {
     /// Descend only through the statements the body runs on its **own** path.
     ///
     /// The hint is placed at `body.stmts[0]`, so a gather the body reaches only
@@ -120,7 +118,7 @@ impl HirVisit for Scan<'_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found.is_none() {
-            match gather_at(expr, self.induction, self.bufs, &self.body_locals) {
+            match gather_at(expr, self.induction, &self.body_locals) {
                 Some(Ok(g)) => self.found = Some(g),
                 Some(Err(b)) => self.refused = self.refused.or(Some(b)),
                 None => {}
@@ -175,7 +173,6 @@ fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
 fn gather_at(
     expr: &HirExpr,
     induction: LocalId,
-    bufs: &Buffers,
     body_locals: &HashSet<u32>,
 ) -> Option<Result<Gather, Blocker>> {
     let HirExprKind::Index(outer) = &expr.kind else {
@@ -186,7 +183,7 @@ fn gather_at(
     if !matches!(outer.receiver.kind, HirExprKind::Local(_)) {
         return None;
     }
-    Some(qualify(outer, induction, bufs, body_locals))
+    Some(qualify(outer, induction, body_locals))
 }
 
 /// The premises a candidate read must supply, in the order a reader would ask
@@ -194,7 +191,6 @@ fn gather_at(
 fn qualify(
     outer: &axle_hir::HirIndexExpr,
     induction: LocalId,
-    bufs: &Buffers,
     body_locals: &HashSet<u32>,
 ) -> Result<Gather, Blocker> {
     // Scattered — an affine walk is already prefetched by the hardware, so the
@@ -252,12 +248,12 @@ fn qualify(
         return Err(Blocker::ReceiverDeclaredInsideTheLoop);
     }
 
-    let base_len = bufs
-        .len_of(&outer.receiver, outer.len_source)
-        .ok_or(Blocker::BufferLengthNotEstablished)?;
-    let inner_len = bufs
-        .len_of(&inner.receiver, inner.len_source)
-        .ok_or(Blocker::BufferLengthNotEstablished)?;
+    // The length each receiver carries, read off the stamp and nowhere else.
+    // `Unknown` is a refusal: a table with no length has nothing to weigh
+    // against the host's cache, and an index array with no length has no bound
+    // to clamp the lookahead into.
+    let base_len = established(outer.len_source).ok_or(Blocker::BufferLengthNotEstablished)?;
+    let inner_len = established(inner.len_source).ok_or(Blocker::BufferLengthNotEstablished)?;
 
     Ok(Gather {
         base: (*outer.receiver).clone(),
@@ -315,5 +311,22 @@ fn rematerialisable(e: &HirExpr) -> bool {
         // shape costs a hint, where admitting one costs whatever running it a
         // second time costs — up to a second allocation or a second store.
         _ => false,
+    }
+}
+
+/// The length a receiver's stamp establishes, `None` when it establishes none.
+///
+/// One reading, from the stamp `hir_analyses::len_source` left on the access.
+/// A `malloc<T>(n)` binding is typed `T[]`, so its index receiver is stamped
+/// `Header` — or `Const(n)` when the count is literal, which is the more
+/// precise description of the same buffer and folds the size test at compile
+/// time. Nothing recovers a length the stamp does not carry: a second answer to
+/// "how long is this buffer" is a second chance to disagree with the guard that
+/// weighs it.
+fn established(stamped: HirLenSource) -> Option<HirLenSource> {
+    match stamped {
+        HirLenSource::Const(n) => Some(HirLenSource::Const(n)),
+        HirLenSource::Header => Some(HirLenSource::Header),
+        HirLenSource::Unknown => None,
     }
 }

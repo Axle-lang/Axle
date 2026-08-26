@@ -74,7 +74,7 @@
 //! access it shadows. Codegen reads that stamp rather than asking the receiver
 //! what kind of array it is.
 
-mod buffers;
+mod declared;
 mod recognise;
 #[cfg(test)]
 mod tests;
@@ -89,7 +89,6 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
     NodeIdAllocator, ScalarSignedness,
 };
-use buffers::Buffers;
 use recognise::Gather;
 
 /// Insert a lookahead prefetch ahead of every recognised gather.
@@ -99,11 +98,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         // Collected once per function, before the walk: the declarations the
         // lengths are recovered from are the body's own, and the walk is about
         // to rewrite that body.
-        let bufs = Buffers::of(&f.body);
-        let mut pass = Prefetcher {
-            ids: &mut ids,
-            bufs,
-        };
+        let mut pass = Prefetcher { ids: &mut ids };
         pass.visit_block(&mut f.body);
     }
     program.restore_node_id_allocator(ids);
@@ -111,7 +106,6 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 struct Prefetcher<'a> {
     ids: &'a mut NodeIdAllocator,
-    bufs: Buffers,
 }
 
 impl NodeBuilder for Prefetcher<'_> {
@@ -184,7 +178,7 @@ impl Prefetcher<'_> {
         body: &HirBlock,
         induction: LocalId,
     ) -> Result<HirStmt, Blocker> {
-        let found = recognise::find(body, induction, &self.bufs)?;
+        let found = recognise::find(body, induction)?;
         let span = found.base.span;
 
         let ahead = self.clamped_lookahead(&found, span);
