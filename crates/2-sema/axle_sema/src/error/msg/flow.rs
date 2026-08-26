@@ -63,8 +63,10 @@ impl SemanticError {
     def_error!(
         free_not_pointer(found: &str) = E0001,
         "`free(...)` expects a pointer-like operand, got {found}",
-        hint = "free() releases a heap allocation — pass the value of \
-                a `new T()` / `malloc(…)` expression, not a primitive."
+        hint = "free() releases a heap allocation you own — the value of a \
+                `new T()` / `malloc(…)` expression. A `Shared<T>` / `Weak<T>` is \
+                released by its refcount when the last reference leaves scope; \
+                there is nothing to write."
     );
 
     def_error!(
@@ -271,6 +273,15 @@ impl SemanticError {
         hint = "Assign `self.{field} = …` on every branch before the \
                 constructor returns (or declare the field `T | null` if it is \
                 genuinely optional)."
+    );
+
+    def_error!(
+        class_field_never_initialised(class: &str, field: &str, ty: &str) = E0740,
+        "`{class}` declares no constructor, so `{class}.{field} : {ty}` is never \
+         assigned — a non-nullable heap field left unset is zero-initialised to \
+         null, and its teardown dereferences that null",
+        hint = "Give `{class}` a constructor that assigns `self.{field} = …` \
+                (or declare the field `T | null` if it is genuinely optional)."
     );
 
     def_error!(

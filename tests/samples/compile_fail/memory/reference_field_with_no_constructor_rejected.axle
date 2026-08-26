@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0740
+// A class that declares a reference field and no constructor to fill it.
+//
+// `zero_init` zeroes an instance whose constructor does not write every field,
+// and a class with **no** constructor writes none. So `r` is null — a null the
+// type `Shared<Leaf>` denies — and every reader is wrong about it: the
+// synthesised destructor decrements a null header, and the load feeding that
+// decrement carried `!nonnull`, which LLVM reads as a proof the path cannot
+// happen. It answered by deleting `main` outright.
+//
+// E0740 already refused a *constructor* that leaves such a field unassigned on
+// a path that completes construction. This is the same rule's degenerate case:
+// no constructor is not zero paths to check, it is one path that assigns
+// nothing. Guarding each reader instead would chase the null around the
+// compiler rather than keep it out of the object.
+//
+// The sibling `compile_fail/ownership/…` rules answer the other half of the
+// same question — a *local* must be definitely assigned (E0010), and now so
+// must a field.
+class Leaf {
+    v : i64;
+}
+
+class Holder {
+    r : Shared<Leaf>;   // E0740 — nothing ever assigns it
+    n : i64;
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    h.n = 1;
+    return 0;
+}
