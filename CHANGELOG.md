@@ -10,7 +10,30 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.10.0] - 2026-08-26
+
+**One backing, one release.** The compiler has always written your `free` for
+you; this is the release where it stopped being able to write two.
+
+Cleanup insertion is many independent producers each deciding, on its own
+evidence, that some storage owes a release: a scope exit, a field teardown, a
+reassignment, a `free` you wrote, a move into a callee. A double free is two of
+them deciding it about the *same* storage — and the defence used to be a skip
+list per pair of producers, which fails the same way every time: a new shape is
+one consultation short of correct, and nothing says so.
+
+The registry underneath now files every release against the **storage** rather
+than against the name that reaches it. Two names for one buffer collapse onto one
+entry, and a second filing is refused instead of created. Eight ways a program
+could reach a double free or a leak closed with it, each with a program in the
+corpus that runs 200 turns and crashes without the fix — a re-bound array
+parameter, a hand-written `free` through a second name, an `own` parameter the
+callee never wrote down, an object handed back from one, a container's abandoned
+buffer, a `free` of a field, a delegating constructor, an unset reference field
+that made LLVM delete `main`.
+
+Two of them are visible in what the language accepts, so read **Breaking** first.
+
 
 ### Breaking
 - **`free(p)` on a borrowed parameter is now rejected (E0514).** Since
