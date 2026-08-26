@@ -550,9 +550,9 @@ fn malloc_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
     )
 }
 
-/// A gather over two `malloc`-declared locals, typed the way one reads **after**
-/// lowering: `HeapOwned<i64>`, whose length source is `Unknown`.
-fn heap_gather() -> HirExpr {
+/// A gather over two receivers whose length **nothing establishes** — a table
+/// reached as a parameter, through a field, or through a raw pointer.
+fn unstamped_gather() -> HirExpr {
     let inner = index_with_len(
         local(INDEX, HirType::HeapOwned(Box::new(HirType::I64))),
         local(IND, HirType::I64),
@@ -567,21 +567,46 @@ fn heap_gather() -> HirExpr {
     )
 }
 
-/// The shape the feature exists for, and the one that would otherwise get
-/// nothing.
+/// A gather over two `malloc`-declared locals, typed and stamped the way sema
+/// hands them over: a `T[]` receiver whose length is its `[capacity | length]`
+/// header.
+fn headered_gather() -> HirExpr {
+    let inner = index_with_len(
+        local(INDEX, dyn_array()),
+        local(IND, HirType::I64),
+        HirType::I64,
+        HirLenSource::Header,
+    );
+    index_with_len(
+        local(TABLE, dyn_array()),
+        inner,
+        HirType::I64,
+        HirLenSource::Header,
+    )
+}
+
+/// `i64[]` — what `malloc<i64>(n)` is typed.
+fn dyn_array() -> HirType {
+    HirType::Array {
+        size: axle_hir::ArraySize::Dynamic,
+        elem: Box::new(HirType::I64),
+    }
+}
+
+/// The shape the feature exists for: a table whose count is not a literal, so
+/// it carries no `static_buf_count` and its length is the header's.
 ///
-/// A table worth a prefetch is a table whose count is not a literal, so it
-/// carries no `static_buf_count`, so `len_source` has nothing to complete and
-/// the access reaches this pass stamped `Unknown`. The length is recovered from
-/// the declaring `malloc`, which always carries the `[capacity | length]`
-/// header. Without that recovery the pass fires on nothing a real program writes.
+/// The hint reads that off the stamp `hir_analyses::len_source` left on the
+/// access, and off nothing else. A second answer to "how long is this buffer" —
+/// recovered from the declaring statement, say — is a second chance to disagree
+/// with the guard that weighs it.
 #[test]
-fn test_gather_prefetch_recovers_the_length_from_a_dynamic_malloc_declaration() {
+fn test_gather_prefetch_hints_a_header_stamped_dynamic_table() {
     let n = local(9, HirType::I64);
     let out = rewritten(vec![
         malloc_decl(TABLE, "table", n.clone()),
         malloc_decl(INDEX, "index", n),
-        loop_over(heap_gather()),
+        loop_over(headered_gather()),
     ]);
     assert_eq!(out.len(), 2, "the hint is prepended: {out:?}");
     let (outer, inner) = hinted_access(&out);
@@ -593,38 +618,24 @@ fn test_gather_prefetch_recovers_the_length_from_a_dynamic_malloc_declaration() 
     assert_eq!(inner.len_source, HirLenSource::Header);
 }
 
-/// The same gather with no declaration in sight — a table reached as a
-/// parameter, a field, or through a raw pointer. Nothing here says the buffer
-/// carries a header, and a header load from one that does not reads the eight
-/// bytes below it, so the gather is left alone.
+/// A gather whose receivers carry no length. Nothing says the buffer has a
+/// header, and a header load from one that does not reads the eight bytes below
+/// it, so the gather is left alone — a `malloc` declaration standing beside it
+/// does not change that answer.
 #[test]
-fn test_gather_prefetch_refuses_an_undeclared_heap_table() {
-    refused(heap_gather());
-}
-
-/// A re-bound local may name a buffer the declaration never allocated — an
-/// arena block or a raw pointer, neither of which carries a header. The
-/// declaration is only evidence about the binding it initialised.
-#[test]
-fn test_gather_prefetch_refuses_a_rebound_malloc_local() {
+fn test_gather_prefetch_refuses_a_receiver_whose_length_is_unstamped() {
+    refused(unstamped_gather());
     let n = local(9, HirType::I64);
-    let rebind = HirStmt::new(
-        HirStmtKind::Expression(ex(
-            HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(TABLE)),
-                value: Box::new(local(8, HirType::HeapOwned(Box::new(HirType::I64)))),
-            }),
-        )),
-        sp(),
-    );
     let out = rewritten(vec![
         malloc_decl(TABLE, "table", n.clone()),
         malloc_decl(INDEX, "index", n),
-        rebind,
-        loop_over(heap_gather()),
+        loop_over(unstamped_gather()),
     ]);
-    assert_eq!(out.len(), 1, "a re-bound table is not evidence: {out:?}");
+    assert_eq!(
+        out.len(),
+        1,
+        "the stamp is the only reading of a length: {out:?}"
+    );
 }
 
 // ── the journal ─────────────────────────────────────────────────────────────
@@ -723,7 +734,7 @@ fn test_journal_names_the_premise_each_refusal_is_missing() {
         Blocker::IndexElementNotInteger
     );
     assert_eq!(
-        refusal(vec![loop_over(heap_gather())]),
+        refusal(vec![loop_over(unstamped_gather())]),
         Blocker::BufferLengthNotEstablished
     );
 

@@ -35,6 +35,6 @@ fn main() : i32 {
         c = c + 1;
     }
 
-    Console::println(ways[target]);
+    println(ways[target]);
     return 0;
 }

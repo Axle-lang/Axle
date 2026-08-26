@@ -229,6 +229,34 @@ extern "C" fn parseF64(s : string) : f64 ! ParseException; // IEEE-754
  */
 extern "C" fn parseBool(s : string) : bool ! ParseException;
 
+// ─── Primitive-method implementations: string -> number ──────
+//
+// `s.toI32()` resolves through `axle_hir::primitive_methods`, whose entries
+// name a top-level free function. `parseI32` is one already — these thin
+// wrappers exist so that every entry of that table names a `__`-prefixed
+// symbol without exception, which is what lets the table's guard state the
+// rule as a rule. The public `parseX` names stay exactly as they are.
+
+/** `s.toI32()` — @throws ParseException when the text is not a 32-bit integer. */
+fn __stringToI32(s : string) : i32 ! ParseException {
+    return parseI32(s);
+}
+
+/** `s.toI64()` — @throws ParseException when the text is not a 64-bit integer. */
+fn __stringToI64(s : string) : i64 ! ParseException {
+    return parseI64(s);
+}
+
+/** `s.toF64()` — @throws ParseException when the text is not a float literal. */
+fn __stringToF64(s : string) : f64 ! ParseException {
+    return parseF64(s);
+}
+
+/** `s.toBool()` — @throws ParseException for anything but `"true"` / `"false"`. */
+fn __stringToBool(s : string) : bool ! ParseException {
+    return parseBool(s);
+}
+
 /**
  * IEEE-754 shortest round-trip text of `v` (the value `parseF64` inverts).
  *
@@ -880,9 +908,10 @@ fn __boolToString(v : bool) : string {
 
 /**
  * Decimal text of a signed 64-bit value — the public entry point onto
- * the module's shared decimal formatter, so callers outside this
- * module (e.g. the `I32` / `I64` facades) reuse one implementation
- * instead of recreating it.
+ * the module's shared decimal formatter, so a caller outside this module
+ * reuses one implementation instead of recreating it. `n.toString()` is
+ * the spelling most code reaches for; this is the same formatter under a
+ * name a module can `use`.
  *
  * @param v    `i64` to render in base 10
  */
@@ -892,9 +921,9 @@ fn i64ToString(v : i64) : string {
 
 /**
  * IEEE-754 round-trip text of `v` — the public entry point onto the
- * native `__f64ToString` shortest-round-trip formatter, so callers
- * outside this module (e.g. the `F64` facade) can format a float
- * without touching the reserved `__`-prefixed primitive.
+ * native `__f64ToString` shortest-round-trip formatter, so a caller
+ * outside this module can format a float without touching the reserved
+ * `__`-prefixed primitive, which `E0002` forbids it to name.
  *
  * @param v    `f64` to render
  */

@@ -15,12 +15,12 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | `<T: A+B>` **shipped** (verified at instantiation, E0601); the `where` *clause* and `where T: … { … }` conditional method group are **design-only** — shipped spelling is the `when` block. |
 | Compile-time type switch | `match type T { … }` | **Shipped** (sema-resolved). Works in a generic *class method* and in a **free** generic `fn` (pin `T` via turbofish when it is not inferrable from the value arguments — `tests/samples/compile_pass/generics/turbofish_match_type.axle`). |
 | Generated boilerplate | `@derive(Eq, Ord, Hashable, ToString, Clone)` | **Shipped** (parser-synthesised). |
-| Trait objects | `dyn Trait` | **Shipped** as a clarity marker over RTTI dispatch; the real fat-pointer (`dyn Trait[]` heterogeneous boxing) is **design-only** (tracked in [`../roadmap/README.md`](../roadmap/README.md)). |
+| Trait objects | `dyn Trait` | **Shipped** as a clarity marker over RTTI dispatch; the real fat-pointer (`dyn Trait[]` heterogeneous boxing) is **design-only** (tracked in [`.claude/roadmap/README.md`](../roadmap/README.md)). |
 | Trait home impls | `impl Self { Type => … }` table | **Shipped** for single-method traits; dispatch on a concrete/primitive receiver works. |
-| Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own (blocked on an ownership gap; tracked in [`../roadmap/README.md`](../roadmap/README.md)). |
+| Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own (blocked on an ownership gap; tracked in [`.claude/roadmap/README.md`](../roadmap/README.md)). |
 | Externally-extensible contract | `open trait` | **Design-only.** |
-| Closures | `(x) => expr` lambdas | **Shipped** for the non-async surface. A non-capturing lambda hoists to a plain top-level function (a first-class `HirExprKind::FnValue`); a lambda capturing by-value scalars (Stage 1) or a `Shared<T>` handle (Stage 2, co-owned into the environment) hoists to a real closure (`HirExprKind::Closure`, a fat `{ code, env }` value codegen lowers in `hir_codegen::closures`). An `async (params) => body` lambda, one referencing `self`, or a nested capturing closure still reject with E0700; a capture that writes back (E0733) or escapes a `spawn` / outlives an `await` (E0734) is also rejected. A few residual capture sites (built-in comparator callbacks) are tracked in [`../roadmap/README.md`](../roadmap/README.md). |
-| Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` passes the ABI gate; the borrow/refcount discipline and the element teardown remain open. See [`../plans/owned-collections.md`](../plans/owned-collections.md). |
+| Closures | `(x) => expr` lambdas | **Shipped** for the non-async surface. A non-capturing lambda hoists to a plain top-level function (a first-class `HirExprKind::FnValue`); a lambda capturing by-value scalars (Stage 1) or a `Shared<T>` handle (Stage 2, co-owned into the environment) hoists to a real closure (`HirExprKind::Closure`, a fat `{ code, env }` value codegen lowers in `hir_codegen::closures`). An `async (params) => body` lambda, one referencing `self`, or a nested capturing closure still reject with E0700; a capture that writes back (E0733) or escapes a `spawn` / outlives an `await` (E0734) is also rejected. A few residual capture sites (built-in comparator callbacks) are tracked in [`.claude/roadmap/README.md`](../roadmap/README.md). |
+| Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` passes the ABI gate; the borrow/refcount discipline and the element teardown remain open. See [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). |
 
 ## Shipped, and documented in detail
 
@@ -40,5 +40,5 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 
 `extension`, `open trait`, real `dyn` fat-pointer dispatch, an `async`
 lambda, the `where` clause, and owned/`Shared`-element collections. Each is tracked in
-[`../roadmap/README.md`](../roadmap/README.md) with its blockers;
+[`.claude/roadmap/README.md`](../roadmap/README.md) with its blockers;
 the larger ones have a turnkey plan under [`.claude/plans/`](../plans/).

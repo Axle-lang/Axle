@@ -475,3 +475,97 @@ fn prop_grow_worklist_matches_the_rescanning_loop_over_declared_dependency_graph
         "at least one graph produced a non-empty set, so the comparison is not vacuous"
     );
 }
+
+/// A body whose **first** construct is a loop: the header is where control
+/// enters the graph *and* the target of the latch, so its predecessor list
+/// does not say it is an entry.
+fn loop_first() -> BuiltCfg<&'static str> {
+    let mut b: StructuredBuilder<&'static str> = StructuredBuilder::new();
+    let opening = b
+        .open_loop(
+            &Frontier::entry(),
+            LoopPlan {
+                header: "header",
+                guard_true: "assume c",
+                guard_false: "assume !c",
+                exit_join: "join",
+            },
+        )
+        .expect("live");
+    let body = b
+        .step(&opening.body, Shape::Leaf { payload: "body" })
+        .expect("live")
+        .frontier();
+    let after = b
+        .close_loop_with(opening.handle, &body)
+        .expect("depths match");
+    b.record_exits(&after);
+    b.finish()
+}
+
+/// The index of the single node carrying `payload`.
+fn node_at(g: &BuiltCfg<&'static str>, payload: &str) -> usize {
+    g.nodes()
+        .iter()
+        .position(|n| *n == payload)
+        .expect("the builder recorded this payload")
+}
+
+#[test]
+fn test_arriving_at_reads_the_entry_seed_the_adjacency_does_not_carry() {
+    // The header is a seed with a latch predecessor, and the latch carries a
+    // state strictly below the entry facts. Reading the merge off the
+    // predecessor list alone therefore loses the entry facts at exactly the
+    // node a loop invariant is proven at.
+    let g = loop_first();
+    let header = node_at(&g, "header");
+    let body = node_at(&g, "body");
+    let plan = ForwardPlan {
+        entry: Count(3),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        // The body resets the state — a constant transfer, monotone, so the
+        // solve is well-formed and the latch carries ⊥ rather than the header's
+        // own value.
+        transfer: move |node: usize, s: &Count| if node == body { Count(0) } else { *s },
+        spec: spec(CAP, None),
+    };
+    let out = solve_forward(&g, &plan).trusted().expect("converges");
+
+    assert_eq!(
+        arriving_at(&g, &plan, &out, header),
+        Count(3),
+        "the entry facts must reach the header the latch gave a predecessor"
+    );
+    assert_eq!(
+        crate::dataflow::in_state(g.preds(), &out, &plan.entry, header),
+        Count(0),
+        "the adjacency-only reading is the one that loses them — the reason \
+         a consumer must not re-derive this merge"
+    );
+}
+
+#[test]
+fn test_arriving_at_agrees_with_the_adjacency_reading_where_both_are_defined() {
+    // On a plain chain the two questions coincide, so the helper is not a
+    // different answer — it is the same one, asked where the adjacency alone
+    // cannot give it.
+    let g = chain(4);
+    let plan = ForwardPlan {
+        entry: Count(2),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| *s,
+        spec: spec(CAP, None),
+    };
+    let out = solve_forward(&g, &plan).trusted().expect("converges");
+    for node in 0..g.node_count() {
+        assert_eq!(
+            arriving_at(&g, &plan, &out, node),
+            crate::dataflow::in_state(g.preds(), &out, &plan.entry, node),
+            "node {node}"
+        );
+    }
+}

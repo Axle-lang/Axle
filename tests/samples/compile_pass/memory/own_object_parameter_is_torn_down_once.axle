@@ -1,0 +1,157 @@
+// EXPECTED_EXIT: 0
+// The object half of the same question, which took a different answer for a
+// different reason.
+//
+// A `T[]` parameter re-bound to a local got its release, because the array
+// declaration path claims unconditionally. An owned *object* did not: that path
+// claims on a **provenance** — an allocation, a call returning a fresh object, a
+// classified buffer — and a bare parameter is none of them. So `let c = n;` on
+// an `own` object leaked while the identical shape on an `own i64[]` did not,
+// and the difference was which declaration branch the type happened to take.
+//
+// The verdict now comes from the convention rather than from the initialiser's
+// shape, and it is filed against the parameter's own backing, so both types get
+// the same answer for the same reason.
+//
+// A destructor makes the release observable, which a leak alone is not: the cell
+// counts objects built minus objects torn down. A missing teardown leaves it
+// above zero, a doubled one drives it below — and this sample checks both bounds
+// every turn, so neither can hide behind the other.
+//
+// `handed_back` is the third provenance: `own` transferred the object in, the
+// callee hands it straight back, and the caller binding the result is its only
+// owner. Reading only "was it freshly allocated here" left that object leaking
+// on both sides at once — the caller saw a call it could not prove fresh, the
+// callee saw a parameter it had given away.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Node {
+    v : i64;
+    cell : i64;
+
+    constructor(v : i64, c : i64) {
+        self.v = v;
+        self.cell = c;
+        unsafe {
+            let p : ptr<i32> = c as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p - 1;
+        }
+    }
+}
+
+fn make(v : i64, cell : i64) : Node {
+    return new Node(v, cell);
+}
+
+/// Read through only — no name of its own. This one was never torn down.
+fn bare(own n : Node) : i64 {
+    return n.v;
+}
+
+/// Re-bound. Never torn down either, where the array shape was released.
+fn rebound(own n : Node) : i64 {
+    let c = n;
+    return c.v;
+}
+
+/// Re-bound twice: the collapse has to be transitive, or the third name claims
+/// what the first two could not.
+fn rebound_twice(own n : Node) : i64 {
+    let c = n;
+    let d = c;
+    return d.v;
+}
+
+/// Handed straight back. The caller owes the teardown; this scope owes nothing,
+/// and the direction that double-frees is the hand-off going unrecorded.
+fn handed_back(own n : Node) : Node {
+    return n;
+}
+
+/// Handed back through a second name, so the transfer has to survive the
+/// re-bind — and both return paths have to agree, or one poisons the verdict.
+fn handed_back_rebound(own n : Node) : Node {
+    let c = n;
+    if (c.v < 0) {
+        return c;
+    }
+    return n;
+}
+
+/// Handed to another `own` callee through the **alias**. The object path files
+/// on a provenance a bare parameter is none of, so `c` used to stay outside the
+/// ledger entirely: the hand-off recorded against the parameter never reached
+/// it, and both names tore the object down.
+fn sink(own n : Node) : i64 {
+    return n.v;
+}
+
+fn forwarded_via_alias(own n : Node) : i64 {
+    let c = n;
+    return sink(c);
+}
+
+fn live(cell : i64) : i32 {
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    return seen;
+}
+
+fn round(turn : i64, cell : i64) : i64 {
+    let a = bare(make(turn, cell));
+    let b = rebound(make(turn, cell));
+    let c = rebound_twice(make(turn, cell));
+    let back = handed_back(make(turn, cell));
+    let again = handed_back_rebound(make(turn, cell));
+    let fwd = forwarded_via_alias(make(turn, cell));
+    return a + b + c + back.v + again.v + fwd;
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    let i : i64 = 0;
+    while (i < 200) {
+        if (round(i, cell) != 6 * i) {
+            unsafe { libc_free(cell as ptr); }
+            return 1;
+        }
+        // Six objects built this turn: four torn down by the callee they were
+        // handed to, two by this frame, which received them back. A
+        // missing teardown leaves the count above zero, a doubled one drives it
+        // below — and both bounds are checked, so neither hides behind the
+        // other.
+        let n = live(cell);
+        if (n > 0) {
+            unsafe { libc_free(cell as ptr); }
+            return 2;
+        }
+        if (n < 0) {
+            unsafe { libc_free(cell as ptr); }
+            return 3;
+        }
+        i = i + 1;
+    }
+
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    return 0;
+}

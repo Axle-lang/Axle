@@ -1,0 +1,134 @@
+/**
+ * std/ieee — IEEE-754 encoding primitives, at both widths.
+ *
+ * Everything here reads or mints a float's `[ sign | exponent | mantissa ]`
+ * pattern rather than computing with the value. Two operations, each in
+ * both widths: `__fNMagnitude` reads the encoding out with the sign bit
+ * cleared, `__fNFromBits` mints a float from an exact pattern. The
+ * classification predicates and the special constants of `std/numeric/math`
+ * (`f64`) and of `std/text/boxing`'s `Float` facade (`f32`) are the callers.
+ *
+ * **Why the encoding and not the arithmetic.** The classification predicates
+ * are stated on the bits, and that is a correctness requirement rather than
+ * a style preference. The arithmetic forms — `x != x` for a NaN,
+ * `(x - x) != 0.0` for an infinity — ask the FPU about values that
+ * `FpMode::Fast` tells LLVM do not exist: under `nnan` / `ninf` the compiler
+ * is entitled to fold both to `false`, and a predicate whose whole job is to
+ * detect those values would answer "no" for every input, silently. There is
+ * no float instruction here to carry such a flag.
+ *
+ * `bits & ~sign` orders the encoding: everything below the infinity pattern
+ * is finite, the pattern itself is an infinity, everything above is a NaN.
+ * One mask and one comparison each, no branch, no exclusion step.
+ *
+ * **Why one module for both widths.** The two widths are the same mechanism
+ * at two sizes — the reinterpret, the mask, and the ordering argument above
+ * are width-independent. Split across the modules that consume them, the
+ * argument is restated once per width, and a correction lands on one copy.
+ */
+
+// ─── f64 ──────────────────────────────────────────────────────
+
+/// The magnitude of `f64` `±inf` — exponent all ones, mantissa zero. Every
+/// finite magnitude is below it and every NaN is above, which is the whole
+/// ordering the three predicates read.
+const F64_INFINITY_BITS : i64 = 0x7FF0000000000000;
+
+/**
+ * The `[ sign | exponent | mantissa ]` pattern of `x`, sign bit cleared —
+ * the inverse of [`__f64FromBits`].
+ *
+ * The stack slot's address read back as `ptr<i64>` is the reinterpret: the
+ * only way to bit-cast `f64 → i64` without a dedicated intrinsic. No heap,
+ * no copy — the compiler owns the slot.
+ *
+ * @param x    value whose encoding is read
+ */
+fn __f64Magnitude(x : f64) : i64 {
+    let slot : f64 = x;
+    unsafe {
+        let view : ptr<i64> = (&slot) as ptr<i64>;
+        return *view & 0x7FFFFFFFFFFFFFFF;
+    }
+}
+
+/**
+ * Reinterpret the 64-bit pattern `bits` as an `f64` (no value conversion) —
+ * the inverse of [`__f64Magnitude`], and what mints the numeric bounds
+ * (`math::f64PositiveInfinity()` and friends) from their exact patterns.
+ *
+ * @param bits     raw 64-bit IEEE-754 pattern to reinterpret as `f64`
+ */
+fn __f64FromBits(bits : i64) : f64 {
+    let slot : i64 = bits;
+    unsafe {
+        let view : ptr<f64> = (&slot) as ptr<f64>;
+        return *view;
+    }
+}
+
+/** `x.isNaN()` — exponent all ones and a mantissa that is not zero. */
+fn __f64IsNaN(x : f64) : bool {
+    return __f64Magnitude(x) > F64_INFINITY_BITS;
+}
+
+/** `x.isFinite()` — anything the exponent does not saturate. */
+fn __f64IsFinite(x : f64) : bool {
+    return __f64Magnitude(x) < F64_INFINITY_BITS;
+}
+
+/** `x.isInfinite()` — exponent all ones, mantissa zero, either sign. */
+fn __f64IsInfinite(x : f64) : bool {
+    return __f64Magnitude(x) == F64_INFINITY_BITS;
+}
+
+// ─── f32 ──────────────────────────────────────────────────────
+
+/// The magnitude of `f32` `±inf` — the same ordering as
+/// [`F64_INFINITY_BITS`], at the narrower width. Module-private, like its
+/// `f64` counterpart: a caller reads the ordering through the predicates.
+const F32_INFINITY_BITS : i32 = 0x7F800000;
+
+/**
+ * The `[ sign | exponent | mantissa ]` pattern of `v`, sign bit cleared —
+ * the inverse of [`__f32FromBits`], and the `f32` twin of
+ * [`__f64Magnitude`] (`f32` and `i32` are both 4-byte stack slots).
+ *
+ * @param v    value whose encoding is read
+ */
+fn __f32Magnitude(v : f32) : i32 {
+    let slot : f32 = v;
+    unsafe {
+        let view : ptr<i32> = (&slot) as ptr<i32>;
+        return *view & 0x7FFFFFFF;
+    }
+}
+
+/**
+ * Reinterpret the 32-bit pattern `bits` as an `f32` — the `f32` twin of
+ * [`__f64FromBits`], and what mints the `Float` facade's special constants.
+ *
+ * @param bits     raw 32-bit IEEE-754 pattern to reinterpret as `f32`
+ */
+fn __f32FromBits(bits : i32) : f32 {
+    let slot : i32 = bits;
+    unsafe {
+        let view : ptr<f32> = (&slot) as ptr<f32>;
+        return *view;
+    }
+}
+
+/** `v.isNaN()` — exponent all ones and a mantissa that is not zero. */
+fn __f32IsNaN(v : f32) : bool {
+    return __f32Magnitude(v) > F32_INFINITY_BITS;
+}
+
+/** `v.isFinite()` — anything the exponent does not saturate. */
+fn __f32IsFinite(v : f32) : bool {
+    return __f32Magnitude(v) < F32_INFINITY_BITS;
+}
+
+/** `v.isInfinite()` — exponent all ones, mantissa zero, either sign. */
+fn __f32IsInfinite(v : f32) : bool {
+    return __f32Magnitude(v) == F32_INFINITY_BITS;
+}

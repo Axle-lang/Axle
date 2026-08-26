@@ -136,13 +136,6 @@ impl Parser {
             _ => return Err(self.error(&messages::expected_declaration(&self.peek()))),
         };
 
-        // `pub` only names an exportable item; `use` defines none.
-        if visibility == Visibility::Public {
-            if let DeclarationKind::Use(_) = &kind {
-                return Err(self.error(messages::ERR_PUB_ON_USE));
-            }
-        }
-
         let mut kind = kind;
         self.expand_derives(&mut kind, &annotations, start)?;
         // A declaration's annotations are copied onto the item itself, so a
@@ -217,7 +210,7 @@ impl Parser {
 #[cfg(test)]
 mod visibility_tests {
     use crate::Parser;
-    use axle_ast::Visibility;
+    use axle_ast::{DeclarationKind, Visibility};
     use axle_lexer::tokenize;
 
     fn parse_one(src: &str) -> Result<axle_ast::Declaration, ()> {
@@ -269,11 +262,21 @@ mod visibility_tests {
         assert_eq!(decl.visibility, Visibility::Public);
     }
 
+    /// `pub use` is a re-export: the importing crate hands the name on to its
+    /// own dependents. The visibility is parsed before the declaration kind is
+    /// dispatched, so a `use` carries it like any other item.
     #[test]
-    fn test_parse_pub_use_rejected() {
-        assert!(
-            parse_one("pub use crate::math::add;").is_err(),
-            "'pub' on a use declaration must be rejected"
-        );
+    fn test_parse_pub_use_marks_public() {
+        let decl = parse_one("pub use crate::math::add;").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Public);
+        assert!(matches!(decl.kind, DeclarationKind::Use(_)));
+    }
+
+    /// A bare `use` stays crate-private — the default, and the thing a
+    /// re-export has to be distinguishable from.
+    #[test]
+    fn test_parse_bare_use_stays_private() {
+        let decl = parse_one("use crate::math::add;").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Private);
     }
 }

@@ -5,7 +5,7 @@
 use std::math;
 use std::random;
 fn main() : i32 {
-    let r : f64 = Math::sqrt(16.0);
+    let r : f64 = (16.0).sqrt();
     random::seed(42);
     let n : i32 = random::nextRangeI32(0, 10);
     if (r != 4.0) { return 1; }

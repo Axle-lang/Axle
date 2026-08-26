@@ -98,6 +98,7 @@ pub(crate) fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         span,
         ty,
         HirExprKind::RefcountInc {
+            nullability: Default::default(),
             class_id,
             inner: Box::new(inner),
             atomicity: Default::default(),
@@ -114,6 +115,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         span,
         ty,
         HirExprKind::RefcountDec {
+            nullability: axle_hir::PointerNullability::of_operand(&inner),
             class_id,
             inner: Box::new(inner),
             atomicity: Default::default(),

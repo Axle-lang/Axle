@@ -1,32 +1,37 @@
 # stdlib — `std/*` modules
 
-42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` (~304 `#[axle_native]` exports across 29 native source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
+42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` (285 `#[axle_native]` exports across 29 native source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 
-Native pairs at `crates/5-stdlib/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling keys on the trailing path segment alone, so the symbol shape (`__axle_stdlib_<stem>_*`) is unchanged from the pre-hierarchy build.
+Native pairs at `crates/5-stdlib/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling keys on the trailing path segment alone, so the symbol shape is `__axle_stdlib_<stem>_*` and the group prefix is a user-facing organisation only — moving a module between groups moves no symbol, while renaming its **stem** renames every one of them and the native shims must follow in lock-step or the linker looks for symbols nobody emits.
 
-## Short module-path aliases
+## Short module paths
 
-Nested module paths also answer to a flat short spelling
-(`MODULE_PATH_ALIASES` in `crates/0-base/axle_hir/src/stdlib_metadata/mod.rs`,
-resolved during sema's use-path classification; mangling is unaffected —
-it keys on the stem). Locked by
-`tests/samples/compile_pass/stdlib/short_module_aliases.axle`:
+A nested module also answers to a flat short spelling — `use std::math;`
+reaches `std/numeric/math`. The resolution is a **rule**, not a table of
+pairs: `StdlibMetadata::canonical_module_path` answers a written path that
+names no module by the one module whose *last segment* matches it under the
+same root. A rule has no gap for a new module to fall into; a written-out
+table ships every new module with no short spelling until someone remembers
+to add a line, and nothing says one is missing.
 
-| Alias | Canonical |
-|---|---|
-| `std::math` | `std/numeric/math` |
-| `std::random` | `std/numeric/random` |
-| `std::process` | `std/system/process` |
-| `std::env` | `std/system/env` |
-| `std::sysinfo` | `std/system/sysinfo` |
-| `std::cli` | `std/system/cli` |
-| `std::log` | `std/system/log` |
-| `std::regex` | `std/text/regex` |
-| `std::boxing` | `std/text/boxing` |
-| `std::util` | `std/core/util` |
-| `std::path` | `std/io/path` |
+The rule answers the input unchanged in three cases, each of which fails as
+the unresolved name it is (E0014) rather than resolving to a guess:
+
+- the written path already names a module,
+- nothing matches,
+- **more than one** module shares the stem — an ambiguous short spelling
+  resolves to nothing rather than to whichever came first.
+
+A candidate *below* the written path is not a match either: `a/b` and a module
+`a/b/b` share the stem `b`, and answering the child would turn a namespace into
+one of its own members. The stdlib build collapses that shape before it gets
+here (`axle/lang/lang.axle` is the module `std/lang`), so the case is a guard
+rather than a bug.
+
+Mangling is unaffected throughout — it keys on the stem. Locked by
+`tests/samples/compile_pass/stdlib/short_module_aliases.axle`.
 
 ## FFI layering
 
@@ -45,48 +50,26 @@ Three watchdogs hold the layering: `check_single_libc_binding.sh` (one
 `@link_name` binding per libc/libm symbol, under `ffi/`),
 `check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
 sources sits in an `unsafe { … }` block), and
-`check_facade_delegates.sh` (a stateless static façade class — `System`,
-`Random`, … — never re-declares a `extern "C" fn` its module already exposes
-as a free fn; it delegates, so one FFI symbol keeps one Axle-side
-contract).
+`check_facade_delegates.sh` (a static façade class — `Random`, `Float`, `Char`
+— never re-declares an `extern "C" fn` its module already exposes as a free
+fn; it delegates, so one FFI symbol keeps one Axle-side contract).
 
-## Dispatch doctrine — who is the subject of the action?
+## The surface convention
 
-Every stdlib surface answers one question: *who is the subject?* The
-same rule that governs the compiler's `method`-vs-`free-fn` choice
-(CONV-010/011) governs the library's shape.
+Every stdlib surface answers one question — *who is the subject?* — asked as
+three in order: an operation about **one value** is a method on it, one with
+**state between two calls** is a class with a constructor, and one that is
+neither is a **free function of a module**. A class with no field is none of
+the three and is not written.
 
-- **Free function** — `f(subject, …)` — when the value is *transformed*
-  and there is no stateful carrier. The first parameter is the subject,
-  not a receiver that owns coherent state. `std/text` is the archetype:
-  `__stringConcat(a, b)`, `bytesToString(buf, len)` — pure byte
-  operations over a passed-in `string`. `copy(src, dst)` in `std/io`
-  transfers between two streams; neither owns the transfer.
-- **Instance method** — `obj.action(…)` — when the receiver *is* the
-  subject and owns the mutable state the call reads or writes. A
-  `FileInputStream` owns its handle and position; `read()` / `skip(n)`
-  are about that object. The body-bearing stream / collection classes
-  are the archetype.
-- **Static method (façade)** — `Class.action(…)` — a stateless namespace
-  that *delegates* to a module free fn or native shim, carrying no
-  instance state. `Math::sqrt(x)`, `System::getProperty(k)`, `I32::max()`,
-  `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
-  a façade never re-declares a `extern "C" fn` its module already exposes —
-  one FFI symbol keeps one Axle-side contract.
-- **Static factory** — `Class.fromX(v)` / `Class.open(…)` — a *named
-  conversion* constructor when a bare `new` would be ambiguous or a
-  conversion reads better as a verb (`from(s)`; `of` is reserved).
-
-The choice is never "everything is a method". A numeric boxing helper
-(`I32::parse`) is static because there is no `I32` instance; a stream
-read is an instance method because the stream is the subject; a string
-slice is a free fn because the `string` is plumbing, not a stateful
-owner.
+The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
+`Float` / `Char`, `ProcessBuilder` / `Process`) are stated once in
+[`surface-convention.md`](surface-convention.md).
 
 ## Conventions
 
 - `new Foo()` direct — no `xxxNew` factory.
-- Handle classes carry a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case). An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
+- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case), which `check_no_vestigial_handle.sh` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
 - Throwing ABI: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but ignored — exceptions flow through `AxleException::raise`.
 - Naming: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on sets/maps; `from(s)` for string factories (`of` is reserved).
 
@@ -100,28 +83,49 @@ owner.
 
 | Doc | Covers |
 |---|---|
+| [`surface-convention.md`](surface-convention.md) | Where a name goes: method, class, or module free function — and what earns the bare prelude |
 | [`lang.md`](lang.md) | Exception subclass cascade (roots in [`../runtime/lang.md`](../runtime/lang.md)) |
 | [`core.md`](core.md) | `std/core/ascii`, `std/core/bits`, `std/core/bytes`, `std/core/checks`, `std/core/util` (`Pair` / `Optional`) |
 | [`io.md`](io.md) | `std/io` (File / BufferedReader / BufferedWriter / PrintWriter / Scanner / 4 streams) + `std/io/path` |
 | [`text.md`](text.md) | `std/text` + `boxing` + `regex` + `csv` + `json` + `encoding` + `escape` + `uuid` + `url` + `version` + `hashing` + `checksum` |
-| [`numeric.md`](numeric.md) | `std/numeric/math` + `std/numeric/random` |
+| [`numeric.md`](numeric.md) | `std/numeric/math` + `std/numeric/random` + `std/numeric/ieee` (the IEEE-754 encoding primitives both widths share) |
 | [`time.md`](time.md) | `std/time` + `std/time/datetime` (`LocalDateTime`) |
-| [`system.md`](system.md) | `std/system` + `process` + `cli` + `env` + `log` + `sysinfo` |
+| [`sys.md`](sys.md) | `std/sys` + `process` + `cli` + `env` + `sysinfo`, and `std/system/log` |
 | [`concurrent.md`](concurrent.md) | Threads / locks / channels / atomics / latches / semaphores |
 | [`net.md`](net.md) | `std/net` (TCP + HTTP + InetAddress) + `std/net/dns` |
 | [`collections.md`](collections.md) | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>` |
 
 ## Prelude — auto-imported names
 
-`axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process + primitive-conversion facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Three sections:
+`axle/prelude.toml` is the single source of truth. The prelude is the
+*language vocabulary*, not the library: what earns a place in it is a name
+unambiguous in every program *and* called often enough for the qualifier to
+be a real cost ([`surface-convention.md`](surface-convention.md#the-prelude-gate)).
+Collections, I/O streams, net, concurrent primitives, regex, time, the boxing
+facades, and `Pair` / `Optional` / `Path` are library and need an explicit
+`use std::<module>::<Name>;`.
 
+Four sections, plus one vocabulary that is not in the file at all:
+
+- **The bare print vocabulary** — `print`, `println`, `eprint`, `eprintln` —
+  is declared on the builtin, not in `prelude.toml`:
+  `BuiltinSpec::bare_prelude` in `axle_hir::builtins`, read by
+  `resolve_callable`. The decision lives beside the builtin it describes.
+  Every other builtin (`abs`, `hash_key`, `compare`, …) is reachable only
+  through a builtin class's method dispatch, never as a free-standing call —
+  those are exactly the common-word names that would collide with an ordinary
+  user identifier. See [`../runtime/console.md`](../runtime/console.md).
 - `[free_functions]` — bare names callable without `use`: `exit`, `sleep`,
-  `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid`
-  (`std/system/process`). Only primitive-typed natives are auto-imported; the
+  `now`, `nanoTime` (`std/sys`) and `argc`, `hasEnv`, `pid`, `parentPid`
+  (`std/sys/process`). Only primitive-typed natives are auto-imported; the
   string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` /
-  `getEnv` / …) stay behind `use` until the `AxleString` return ABI is
-  unified. Math / Random / Time / Text free fns are **not** auto-imported
-  (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
+  `getEnv` / …) stay behind a `use` until the `AxleString` return ABI is
+  unified with Axle's `string == i8*` representation. The math / random / time
+  / text free fns are **not** auto-imported — `pow`, `round`, `floor`, `seed`,
+  `sin` are names a user program is entitled to define
+  (`tests/samples/problems/arithmetic/integer_pow.axle` redefines `pow`), so
+  they are reached through the receiver (`x.pow(e)`) or the module path
+  (`use std::numeric::math;` → `math::pi()`).
 - `[types]` — bare-name resolvable types: `Console` (`runtime/console`),
   `String` (`std/text`), and the exception hierarchy (`Object` and the
   throwable root `Exception` from `runtime/lang`, the rest from `std/lang`).
@@ -129,14 +133,22 @@ owner.
   are library types and need an explicit `use`; `Task` / `Future` are built-in
   type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints
   `Future<T>`) needing no `use`.
-- `[builtin_classes]` — auto-synthesised + static-style dispatch:
-  `Console` (`runtime/console`); the static-utility facades `Math`, `System`,
-  `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the
-  primitive-conversion facades `I32` / `I64` / `F64` / `Bool`
-  (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern`
-  / `LocalDateTime` / stream + net + concurrent classes) need an explicit
-  `use`.
-- `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`). The `spawn` / `await` lowering is built into sema, not a prelude entry.
+- `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
+  a `__`-prefixed dispatch id when one exists and to the regular handle FFI
+  when it does not. Six entries, each earning its place under the surface
+  convention: `Random` and `Async` carry a stream; `ProcessBuilder` and
+  `Process` carry a pid and live stdio handles; `Float` and `Char`
+  (`std/text/boxing`) exist because the primitive-receiver gate admits neither
+  `f32` nor `char`. `Console` (`runtime/console`) is the one entry the
+  convention does not justify, and it stays for a reason stated in
+  [`../runtime/console.md`](../runtime/console.md). A fieldless namespace class
+  — `Math`, `System`, `I32`, `I64`, `F64`, `Bool` — has no entry here and no
+  file anywhere: each such member is a method on the value it is about, or a
+  free function of its module.
+- `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat`
+  (`std/text`), `__array_index_get` / `__array_index_set`
+  (`std/collections`). The `spawn` / `await` lowering is built into sema, not
+  a prelude entry.
 
 ## How metadata + bitcode are linked in
 
@@ -146,7 +158,7 @@ owner.
 
 The blob is bincode — positional and not self-describing — so a shape change is not read short, it is read *wrong*. One entry per bump of `CURRENT_SCHEMA_VERSION`, naming what moved and what the mis-decode would have cost, lives in [`crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`](../../../crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md); read it before bumping, and add an entry when you do.
 
-The public reference the docs site under `web/` renders is generated by the `axle_doc` binary into `web/apps/docs/src/content/reference/` — one JSON per module plus `index.json`, produced by `pnpm gen` (`gen:reference`). That crate walks the same `crates/5-stdlib/axle_stdlib/axle/` tree and extracts doc-comments via `axle_lexer`. The markdown under `docs/src/stdlib/reference/` is gitignored generated output and is not what the site reads.
+The public reference the docs site under `web/` renders is generated by the `axle_doc` binary into the site's generated reference directory — web/apps/docs/src/content/reference/, one JSON per module plus `index.json`, produced by `pnpm gen` (`gen:reference`). That directory is gitignored build output, so it is named here in prose rather than as a repository path: on a clean checkout it does not exist. That crate walks the same `crates/5-stdlib/axle_stdlib/axle/` tree and extracts doc-comments via `axle_lexer`. The markdown under `docs/src/stdlib/reference/` is gitignored generated output and is not what the site reads.
 
 ### The staleness guard
 

@@ -40,7 +40,7 @@ install above:
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl gnupg lld-14 \
+        ca-certificates curl gnupg lld-21 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN install -m 0755 -d /etc/apt/keyrings \
@@ -94,11 +94,20 @@ axle profile <input>        Emit a perf flamegraph SVG (Linux only)
 `axle <subcommand> --help` shows every option. The build
 subcommand notably accepts
 `--emit {binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`,
-`-O 0..3` for the LLVM optimisation level, and `--target <triple>`
-for cross-compilation. `object` and `header` are the pair that make a
-library something C can link against — see
-[Exporting to C](../interop/exporting.md). `axle run` executes the program through
-LLVM's `lli` JIT, so an `lli` binary must be reachable on `PATH`.
+`-O 0..3`, and `--target <triple>` for cross-compilation. `object` and
+`header` are the pair that make a library something C can link against —
+see [Exporting to C](../interop/exporting.md).
+
+The optimisation levels are not a single LLVM dial: `-O 0` runs nothing
+at all — neither the HIR transforms nor the LLVM pipeline — and is the
+level to compile at when the question is whether an optimisation is
+responsible for something. `-O 1` (the default) runs every HIR transform
+with no LLVM pipeline behind it; `-O 2` and `-O 3` add LLVM's own.
+
+Inside a project directory, `axle run` builds a native binary and
+executes it. On a bare `.axle` file it takes a JIT path through LLVM's
+`lli`, which cannot resolve the Axle runtime's symbols — for a single
+file, use `axle build` and run the resulting binary.
 
 ## What's next
 

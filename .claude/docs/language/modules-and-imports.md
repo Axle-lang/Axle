@@ -1,0 +1,214 @@
+# Modules and imports — `use`, paths, re-exports
+
+What a `use` line names, how a path is checked against the library it points
+into, and how a crate hands a name on to its own dependents.
+
+## The shape of a `use`
+
+```axle
+use std::collections::HashMap;              // one symbol
+use std::io::{FileInputStream, FileOutputStream};   // several from one module
+use std::numeric::math as m;                // a module, under a chosen name
+use crate::config::SCREEN_W;                // a symbol of this crate
+use mathx::triple;                          // a symbol of a dependency
+```
+
+A `use` binds a **name in the importing file**. It never declares anything and
+never moves code: the item stays where it was declared, and the import is the
+local spelling that reaches it.
+
+**Every statement ends with `;`**, and `as` renames whatever the leaf bound — a
+symbol or a module alike. There is no glob form: a `use` names what it brings
+in.
+
+A brace group nests **one** level: `use std::text::{regex::Pattern,
+StringBuilder};` is accepted, and a deeper chain inside the braces is a parse
+error asking for the outer segments to be hoisted into the path prefix.
+
+### A leaf is either a module or a symbol
+
+The syntax does not distinguish them — `use std::io;` and `use std::io::File;`
+differ only in whether the last segment happens to be a module — so the library's
+own module list decides. A leaf whose joined path **is** a module, or is a
+strict prefix of one, binds that namespace; anything else is a symbol.
+
+```axle
+use std::numeric::math;      // an exact module → members written `math::name`
+use std::sys;                // a prefix of std/sys/… → the whole group
+
+fn main() : i32 {
+    let h : f64 = math::hypot(3.0, 4.0);   // qualified through the alias
+    return 0;
+}
+```
+
+The two forms coexist deliberately: the symbol form keeps a call site short,
+and the module form keeps a busy file's import block to one line.
+
+## A path names a module, and is checked against it
+
+For a `std`-rooted path, the symbol must be exported by the module the path
+names **exactly**, or by any module **below** it.
+
+*Below* is what makes a short path a feature rather than an accident:
+
+```axle
+use std::ffi::libc::libc_malloc;  // names the group; the symbol is in std/ffi/libc/mem
+use std::collections::HashMap;    // names the group; the class is in std/collections/hashmap
+```
+
+and *exact-or-below together* are what make a wrong path an error:
+
+```axle
+use std::io::libc_malloc;         // E0756 — `std::io` exports no `libc_malloc`
+use std::totally::bogus::thing;   // E0756 — no module exports `thing`
+```
+
+The two spellings of [E0756](../errors/codes/types-and-members.md#stdlib-import-paths-e0756)
+say which of the two mistakes it is. When the symbol exists somewhere else, the
+message names its real home — the name was right and the path was not, so
+re-checking the spelling would be the wrong advice. When nothing declares the
+name anywhere, nothing can be suggested, and the message says so instead of
+pointing at a module.
+
+**Exact wins over below**, so a symbol declared in an umbrella module is never
+shadowed by a same-named one in a child.
+
+**And the module you name is the declaration you get.** `std/io` declares
+`trait InputStream`; `std/net` declares a `class` of the same name. A search of
+the library answers with whichever module comes first, so the path is what tells
+them apart:
+
+```axle
+use std::io::InputStream;         // the trait  — read(self) : i32
+use std::net::InputStream;        // the class  — read(self, max : i32) : string
+```
+
+The selection happens where the declaration is materialised, from the same
+written path the check above reads. Keeping the leaf name alone does not fail at
+the `use`: it binds the other declaration, and the program fails several lines
+later on an argument count that is right for the type it never asked for.
+
+The module form goes through the same check: a leaf that matches no module and
+no module prefix is classified as a symbol, so `use std::nowhere;` asks whether
+anything under `std` exports `nowhere` and reports E0756 when nothing does.
+
+**Only `std` is checked here.** A dependency alias is answered where it is
+understood, against that crate's export table (E0036 / E0028). A build carrying
+no library metadata at all checks nothing: there is no library for a symbol to
+be absent from.
+
+A `crate::`-rooted or bare path is checked at **neither** end of the `use` —
+there is no project resolver doing it. What such an import binds is settled by
+use: a single-crate build concatenates its modules, so the leaf either names a
+real declaration or names nothing, and calling a name that names nothing is
+**E0002** at the call. There is no deferred link-time resolution to fall back
+on: treating the binding as one makes `axle check` report success and
+`axle build` fail on a target codegen cannot lower. An *unused* import of a name
+that exists nowhere is still silent.
+
+**A class member imported as a free function is let through on purpose.**
+`use std::collections::add;` names a real module and a real name — `add` is a
+method of `ArrayList` — so a path error would send the author looking for a
+module that is already correct. The call site words it better, and is where the
+diagnostic lands: **E0002**, naming the owning class and the `list.add(x)` form.
+
+### Short stdlib spellings
+
+The on-disk layout files modules thematically (`std/numeric/math`), and the
+surface accepts the flat spelling too (`std::math`). The alias is **derived**
+from the module list, not tabulated: a written `std/<stem>` resolves to the one
+module under `std/` whose last segment is `<stem>` — and only when there is
+exactly one, so a new module needs no entry anywhere and an ambiguous stem stays
+unresolved rather than picking a side.
+
+| Short spelling | Canonical module |
+|---|---|
+| `std::math` | `std/numeric/math` |
+| `std::random` | `std/numeric/random` |
+| `std::regex` | `std/text/regex` |
+| `std::path` | `std/io/path` |
+| `std::util` | `std/core/util` |
+| `std::process` | `std/sys/process` |
+
+Mangling keys on the module **stem**, so the short spelling never changes a
+symbol's linked name.
+
+```axle
+use std::math;               // the same module as `use std::numeric::math;`
+
+fn main() : i32 {
+    let r : f64 = math::hypot(3.0, 4.0);
+    return 0;
+}
+```
+
+## `pub use` — re-exporting
+
+`pub` on a `use` makes the imported name part of **this crate's** offer to its
+own dependents. A re-export is not a declaration; it is a statement that a
+dependent may reach that item through this crate without knowing where it was
+declared.
+
+```axle
+// corex/src/lib.axle — declares the item
+pub fn quadruple(x : i32) : i32 { return x * 4; }
+
+// facade/src/lib.axle — declares nothing of its own
+pub use corex::quadruple;
+
+// app/src/main.axle — reaches it through the façade
+use facade::quadruple;
+fn main() : i32 { return quadruple(6); }
+```
+
+**The alias is what is exported**, not the original: `pub use corex::add as
+plus;` hands on `plus`, because that is the name this crate offers and a
+dependent that has never heard of `corex` should not have to guess the other one.
+
+A bare `use` is left alone — it brings a name into this file's scope and says
+nothing about what the crate hands on, which is the whole distinction `pub`
+draws here.
+
+A `pub use` of a **global** inherits the cross-crate limitation on public
+globals: a `const` / type-first variable has no cross-crate export slot, and the
+import reports **E0035** at its own line.
+
+## What needs no `use` at all
+
+A small **prelude** is auto-visible in every file:
+
+- the **print vocabulary** — `print`, `println`, `eprint`, `eprintln` are bare
+  words, not members of anything;
+- the **exception hierarchy**, so a `! IOException` set resolves with no import,
+  along with `Object` and `String`;
+- the **class-form facades that hold state** — `Random` (a shared PRNG), `Async`
+  (the executor), `ProcessBuilder` / `Process` (a pid and live stdio handles) —
+  and `Console`, whose `Console::println(…)` reaches the same dispatch as the
+  bare word;
+- a handful of **process and clock free functions** whose signatures are
+  primitive-typed: `exit`, `sleep`, `now`, `nanoTime`, `argc`, `pid`,
+  `parentPid`, `hasEnv`.
+
+Everything else is library and needs an import: collections, I/O streams, net,
+regex, time, the concurrency primitives. The prelude is the language's
+vocabulary, not the library's index.
+
+**A file's own function wins over the prelude word.** A top-level
+`fn println(x : i32)` is what a bare `println(21)` calls; the prelude is the
+fallback, not the first answer. An import says which one it means, so
+`use std::io::println as p;` still names the library's. The reserved
+`__`-prefixed spellings are neither — user code naming one is rejected.
+
+Methods on primitive values (`x.sqrt()`, `n.abs()`, `s.toI32()`) need no import
+either — they are part of the type's surface. See
+[`types.md`](types.md#methods-on-primitive-values).
+
+## See also
+
+- [`../language.md`](../language.md) — the language spec index
+- [`interop-and-crates.md`](interop-and-crates.md) — crates, workspaces, `axle.toml`
+- [`declarations.md`](declarations.md#top-level-constants) — top-level constants, the idiomatic shared tunable
+- [`types.md`](types.md) — Types
+- [`../errors/codes/types-and-members.md`](../errors/codes/types-and-members.md) — E0756, E0028, E0035, E0036
+- [`../sema/pipeline/pre-passes.md`](../sema/pipeline/pre-passes.md) — where a `use` is classified and checked

@@ -45,6 +45,6 @@ fn main() : i32 {
         a = a + 1;
     }
 
-    Console::println(checksum);
+    println(checksum);
     return 0;
 }

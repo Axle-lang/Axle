@@ -46,7 +46,7 @@ class was not declared in the current module. So an external
 `map.mask = 100000000` — which would drive the elided `keys[h & mask]` out of
 bounds while the engine trusts `mask == cap - 1` — cannot exist, and the class's
 own code is the *complete* set of writers — **with one caveat**: verification
-only models a same-class method it can analyse. A same-class **`async` / `extern "C"`
+only models a same-class method it can analyse. A same-class **`async` / `native`
 / generic-template** method is skipped by the fixpoint, so
 `externally_written_fields` treats its field rebinds exactly like a foreign
 store (an `async fn evict() { self.cap = 0; self.mask = -1 }` would otherwise
@@ -121,6 +121,15 @@ descendant re-declaring the name, no trait slot the method fills, and no `FnValu
 / closure / `address_taken` entry naming it. `rebind_keeps_positive` bails unless
 that holds, and `positivity_discharge` then scans **every** function and lambda in
 the program, not the class's own methods.
+
+Resolving a scanned `Method { class, method }` call back to its callee goes
+through `HirProgram::resolve_method`, the one reading of the method tables — it
+answers for every method-bearing definition (class, exception, struct, enum). A
+resolution that covered only `HirTypeDef::Class` would make the calls declared on
+the others invisible, and an invisible call is not the conservative direction
+here: `check_call` lowers `all_ok` only for the sites it sees, so a hidden call
+passing `0` would leave the `>= 1` floor certified and the bounds check it
+discharges gone.
 
 So a *public* grow helper reached only from inside its own class
 (`StrMap.rehashInto(self.cap * 2)`) discharges, while a setter with one listable
@@ -233,16 +242,41 @@ The one place this co-bound argument does **not** apply is the separate
 [`nonneg`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/relational/nonneg.rs)
 lower-bound witness: a local it proves `≥ 0` is trusted at runtime with **no
 upper co-bound** (it feeds e.g. `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
-unbounded). So `nonneg` admits only overflow-safe forms — `/`, `%`, `&`, a
-non-negative literal, `arr.length`, and the self-induction step `slf + c` (a loop
-counter). A general `a + b` or `a * b` is **rejected**: with large inputs it
-wraps to a negative in one step, and the wrapped index passes the runtime
-`< len` guard while its statically-elided `≥ 0` is exactly what the wrap violates
-— a reproduced OOB. For the same reason `nonneg` must scan the **block tail
-expression** (`body.result`), not only `body.stmts`: a demoting write parked in
-the tail (`{ …; i = i - 100; arr[i] }`) is a definition site, and missing it
-leaves `i` wrongly proven `≥ 0` — the elided lower bound over a negative index.
-Locked by `test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail`.
+unbounded). So only overflow-safe forms may pass — and *which* forms those are
+is not decided here. `nonneg` evaluates a definition through
+[`hir_shared::int_transfers`](../../../../../crates/2-sema/axle_sema/src/hir_shared/int_transfers.rs),
+the one Axle-operator → kernel-transfer table, and reads the verdict off
+[`nonneg_facts`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/nonneg_facts.rs),
+the one non-negativity reader. A proven local is deposited as `[0, +∞)` — the
+floor the pass proves and all it may claim.
+
+The **wrap frontier** then does the refusing, in the table rather than in a rule
+written per pass: `+`, `-`, `*` and `<<` keep their arithmetic interval only when
+it wholly fits the result type's window. Two proven locals are `[0, +∞)` each,
+their sum is `[0, +∞)`, and no machine window holds it — so `a + b` and `a * b`
+of two non-negatives answer ⊤, "nothing proven". That is the verdict a reproduced
+OOB paid for: with large inputs the sum wraps negative in one step, and the
+wrapped index passes the runtime `< len` guard while its statically-elided
+`≥ 0` is exactly what the wrap violates. `/`, `%` and `&` cannot wrap and keep
+their bound; an operand pair that is genuinely *bounded* keeps its `+` too,
+because the fit check has then actually proven the wrap away.
+
+One rule stays consumer policy, because no interval reasoning reaches it: the
+**self-induction step** `slf + c` (`c` a non-negative literal), a loop counter
+that wraps only after ~2^63 increments. The argument is about bounded execution,
+not about the value's range, and it is named as such at the single site that
+makes it.
+
+The least fixpoint over definitions is the kernel's `dataflow::grow_fixpoint`;
+what stays in the pass is the def/exclusion scan and the monotonicity of the
+predicate. That scan must reach the **block tail expression** (`body.result`),
+not only `body.stmts`: a demoting write parked in the tail
+(`{ …; i = i - 100; arr[i] }`) is a definition site, and missing it leaves `i`
+wrongly proven `≥ 0` — the elided lower bound over a negative index. Locked by
+`test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail`; the
+never-more-permissive direction is locked by
+`test_is_nonneg_is_never_more_permissive_than_the_strict_reference` and
+`test_is_nonneg_never_proves_a_wrapping_op_over_unbounded_nonnegs`.
 
 ## The `ArrayList` `size <= cap` tier — verified *and* consumed
 
@@ -341,20 +375,6 @@ and the control's surviving traps are the correct answer.
 Measured and **not** landed: seeding `count >= 0` from `malloc<T>(count)` (sound
 — the emitted allocation aborts on a negative count) moves nothing here or on
 `dijkstra_heap`, because what the chain lacks is `>= 1`, not `>= 0`.
-
-## What keeps the inference honest
-
-| Guard | Kind | What it catches |
-|---|---|---|
-| `tests/samples/compile_pass/optimize/relational_container_internal_covered.axle` | **run**-corpus sample, returns 188 | a wrong elision surfaces as a wrong exit code, not merely a changed IR count |
-| `axle_sema/src/tests/relational_class_invariant_stamp.rs` | unit | the inferred invariant is stamped where the verifier expects it |
-| `axle_sema/src/tests/relational_write_shape.rs` | unit | the write-shape classification the external-write gate reads |
-| `relational_invariant.rs::test_addrof_of_a_class_field_drops_the_invariant` | unit | taking `&` on a class field retires the invariant that named it |
-
-The sample is in the **run** corpus rather than the compile corpus on purpose: an
-elision this tier gets wrong removes a bounds guard, and a removed guard is
-invisible to a test that only checks the program compiles. Running it and
-comparing the exit code is what turns a silent miscompile into a red test.
 
 ## See also
 

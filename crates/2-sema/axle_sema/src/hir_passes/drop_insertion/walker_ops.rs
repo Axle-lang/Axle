@@ -25,19 +25,10 @@ use axle_hir::{
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
 /// of reading the just-minted local back out of the minter.
 fn ret_temp_name(id: LocalId) -> String {
-    format!("__ret{}", id.0)
+    axle_hir::naming::return_temp_name(id.0)
 }
 
 impl Walker<'_> {
-    /// Whether this local's release is already accounted for somewhere else —
-    /// moved into a callee that took ownership, or freed by the user.
-    ///
-    /// The one question every binding kind asks before registering a cleanup, so
-    /// it is one name: two sets read apart is two chances to consult only one.
-    pub(super) fn released_elsewhere(&self, local: LocalId) -> bool {
-        self.moved_out.contains(&local) || self.explicit_freed.contains(&local)
-    }
-
     /// The owning bindings to release, in LIFO drop order (innermost
     /// scope first, reverse registration within each scope), across scopes
     /// `[from..]` and keeping only those `keep` accepts. Shared core of the
@@ -46,7 +37,7 @@ impl Walker<'_> {
         self.scopes[from..]
             .iter()
             .rev()
-            .flat_map(|s| s.iter().rev().copied())
+            .flat_map(|s| s.entries.iter().rev().copied())
             .filter(|&id| keep(id))
             .collect()
     }
@@ -140,9 +131,10 @@ impl Walker<'_> {
         let hoist = !ends_on_terminator
             && block.result.as_ref().is_some_and(|r| {
                 let read = collect_locals(r);
+                let reads_something = !read.is_empty() || self.exit_may_read_adopted();
                 self.scopes.last().is_some_and(|s| {
-                    s.iter().any(|id| read.contains(id))
-                        || (!s.is_empty() && !read.is_empty() && r.ty.is_value_primitive())
+                    s.entries.iter().any(|id| read.contains(id))
+                        || (!s.entries.is_empty() && reads_something && r.ty.is_value_primitive())
                 })
             });
 
@@ -161,7 +153,10 @@ impl Walker<'_> {
                     .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
                         self.fn_span,
                     ));
-                Vec::new()
+                crate::hir_passes::drop_insertion::CleanupScope {
+                    serial: u32::MAX,
+                    entries: Vec::new(),
+                }
             }
         };
         if !ends_on_terminator && !hoist {
@@ -176,9 +171,9 @@ impl Walker<'_> {
         // into a temp first, then drop, then yield the temp (mirror of the
         // `Return` hoist in `handle_stmt`).
         if hoist {
-            self.hoist_result_past_decs(block, &scope, rewritten);
+            self.hoist_result_past_decs(block, &scope.entries, rewritten);
         } else {
-            for &local in scope.iter().rev() {
+            for &local in scope.entries.iter().rev() {
                 let dec = self.mk_dec_stmt(local, block.span);
                 rewritten.push(dec);
             }
@@ -202,11 +197,18 @@ impl Walker<'_> {
             return;
         };
         let ty = result.ty.clone();
-        let skip = if ty.is_value_primitive() {
+        let mut skip = if ty.is_value_primitive() {
             HashSet::new()
         } else {
             collect_exit_escaping_locals(&result, self.facts)
         };
+        // A non-scalar result may read through an adopted `own` parameter, and
+        // no `LocalId`-keyed test can see that (`exit_may_read_adopted`). Keep
+        // those bindings — the leak this restores is the one that was there
+        // before the binding existed.
+        if !ty.is_value_primitive() && self.exit_may_read_adopted() {
+            skip.extend(self.adopted_params.iter().copied());
+        }
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
         for &local in scope.iter().rev() {
@@ -291,7 +293,7 @@ impl Walker<'_> {
     /// an aliasing relation this conservative pass does not track. Drives
     /// the return-value POD hoist.
     pub(super) fn has_owning_binding_in_scope(&self) -> bool {
-        self.scopes.iter().flatten().next().is_some()
+        self.scopes.iter().flat_map(|s| &s.entries).next().is_some()
     }
 
     /// `true` when `expr` reads an owning binding that does **not** alias
@@ -306,7 +308,7 @@ impl Walker<'_> {
         let read = collect_locals(expr);
         self.scopes
             .iter()
-            .flatten()
+            .flat_map(|s| &s.entries)
             .any(|id| read.contains(id) && !escaping.contains(id))
     }
 
@@ -328,7 +330,7 @@ impl Walker<'_> {
         fid.is_some_and(|f| {
             self.returns_owned_fresh
                 .get(f as usize)
-                .is_some_and(|&fresh| fresh)
+                .is_some_and(|s| s.caller_solely_owns())
         })
     }
 
@@ -451,6 +453,7 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::I32)),
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -555,7 +558,7 @@ mod tests {
         destructors: HashSet<TypeId>,
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
-        returns_owned_fresh: Vec<bool>,
+        returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
@@ -581,39 +584,40 @@ mod tests {
             scopes: Vec<Vec<LocalId>>,
             local_tys: Vec<(LocalId, HirType)>,
         ) -> Walker<'_> {
+            let scopes: Vec<crate::hir_passes::drop_insertion::CleanupScope> = scopes
+                .into_iter()
+                .enumerate()
+                .map(
+                    |(i, entries)| crate::hir_passes::drop_insertion::CleanupScope {
+                        serial: i as u32,
+                        entries,
+                    },
+                )
+                .collect();
             Walker {
                 ids: &mut self.ids,
+                self_param: None,
+                next_scope_serial: scopes.len() as u32,
+                adopted_params: HashSet::new(),
                 scopes,
                 local_tys: local_tys.into_iter().collect(),
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
-                owned_array_locals: HashSet::new(),
                 field_aliases: HashMap::new(),
-                owned_weak_locals: HashSet::new(),
-                owned_handle_locals: HashSet::new(),
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
-                stack_dtor_classes: HashMap::new(),
                 rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
-                transition_consumed: HashSet::new(),
-                moved_out: HashSet::new(),
-                explicit_freed: HashSet::new(),
-                array_drops: HashMap::new(),
-                buffer_plans: HashMap::new(),
-                owned_closure_env_locals: HashSet::new(),
-                owned_closure_env_drops: HashMap::new(),
+                releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
-                owned_enum_locals: HashSet::new(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
-                escape_unproven: false,
             }
         }
     }

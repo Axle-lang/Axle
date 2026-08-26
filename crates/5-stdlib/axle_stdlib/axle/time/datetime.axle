@@ -2,7 +2,7 @@
  * std/datetime — calendar-aware time formatting and parsing.
  *
  * Operates on i64 millis-since-epoch (compatible with
- * `std/time::instantNow` and `std/system::now`). All functions
+ * `std/time::instantNow` and `std/sys::now`). All functions
  * operate in UTC.
  *
  * Calendar arithmetic uses Howard Hinnant's algorithm (no chrono

@@ -14,5 +14,5 @@ fn main() : void {
         a = b;
         b = next;
     }
-    Console::println(total);
+    println(total);
 }

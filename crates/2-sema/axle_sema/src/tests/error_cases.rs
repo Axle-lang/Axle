@@ -292,13 +292,19 @@ fn test_error_cannot_call_non_function() {
 /// must produce E0003. `register_import_binding` must check globals as
 /// well as `functions_by_name` and `types_by_name`, otherwise global
 /// collisions are silently shadowed.
+///
+/// The path is deliberately not `std`-rooted. A `std` path is resolved
+/// against the library before the alias is bound (E0756), so the two
+/// checks would race and this one would never be reached; every other root
+/// binds first and collides here, which is the case under test.
 #[test]
 fn test_use_alias_clashes_with_global() {
     use crate::error::ErrorCode;
     let result = analyze_code(
-        "let foo : i32 = 0;\n\
-         use std::io::foo;\n\
-         fn main() : void {}\n",
+        "let foo : i32 = 0;
+         use somewhere::foo;
+         fn main() : void {}
+",
     );
     let errs = result.expect_err("clash between global and use-alias must surface E0003");
     let conflict = errs.iter().any(|e| e.code == ErrorCode::E0003);

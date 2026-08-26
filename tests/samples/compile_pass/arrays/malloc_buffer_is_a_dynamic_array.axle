@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// `malloc<T>(n)` is a `T[]`, and the annotation on the binding is taken at
+// its word.
+//
+// A buffer whose size is decided at run time was unusable past its own
+// declaration: the local was re-typed to the initialiser's representation, so
+// `m` had the same type a single `new T()` has. It indexed and it measured —
+// both read the header the buffer really carries — but it could not be handed
+// to any function asking for a `T[]`, and `for (v of m)` was refused, because
+// at that point nothing separated a run of elements from one heap object.
+//
+// Every use below is one the type must support for the buffer to be an
+// ordinary value: index, `.length`, `for-of`, and — the one that used to
+// fail, and the reason a library reached for raw memory instead — a call
+// taking `T[]`.
+//
+// exit codes:
+//  1 — `.length` did not read the count the allocation wrote
+//  2 — the buffer did not survive being passed to a `T[]` parameter
+//  3 — the callee's own `.length` disagreed with the caller's
+//  4 — `for-of` over the buffer did not visit every element once
+//  5 — a computed count is not the same shape as a literal one
+
+fn total(xs : i64[]) : i64 {
+    let sum : i64 = 0;
+    for (v of xs) {
+        sum = sum + v;
+    }
+    return sum;
+}
+
+fn count(xs : i64[]) : i64 {
+    return xs.length;
+}
+
+fn fill(xs : i64[]) {
+    let i : i64 = 0;
+    while (i < xs.length) {
+        xs[i] = i + 1;
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let m : i64[] = malloc<i64>(4);
+    fill(m);
+    if (m.length != 4) { return 1; }
+    if (total(m) != 10) { return 2; }
+    if (count(m) != 4) { return 3; }
+
+    let seen : i64 = 0;
+    for (v of m) {
+        seen = seen + v;
+    }
+    if (seen != 10) { return 4; }
+
+    // A count the compiler cannot fold takes the same path: the type says
+    // `i64[]` whether or not the size is known before the program runs.
+    let n : i64 = m.length + 2;
+    let big : i64[] = malloc<i64>(n);
+    fill(big);
+    if (big.length != 6) { return 5; }
+    if (total(big) != 21) { return 5; }
+    return 0;
+}

@@ -173,6 +173,29 @@ fn dot_context_numeric_proposes_to_string() {
     );
 }
 
+/// The arm ordering in `completion::members` is load-bearing and nothing else
+/// pins it. `HirType::String` is matched **before** the
+/// `admits_receiver` guard; reorder the two and a string receiver falls into
+/// the numeric arm, whose `filter(receiver == String)` finds no row — string
+/// completion silently empties, every existing assertion still passes, and the
+/// author reads it as "this method does not exist".
+///
+/// `toString` alone cannot see that: it is on both surfaces. So the assertion
+/// names a method only the string table carries.
+#[test]
+fn dot_context_string_proposes_a_string_only_method() {
+    let src = r#"fn main() : void { let s = "ab"; let n = s.toI32(); }"#;
+    let doc = doc_with(src);
+    let dot = src.find("s.toI32").unwrap() + 2; // right after `s.`
+    let items = completion::items(&doc, Position::new(0, dot as u32), false);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"toI32"),
+        "a string receiver must propose the string surface, not the numeric one, got {:?}",
+        ls
+    );
+}
+
 #[test]
 fn bare_completion_auto_imports_unimported_class() {
     // `HashMap` isn't in the prelude and isn't imported here, so its

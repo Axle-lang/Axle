@@ -10,7 +10,7 @@ class MathX {
 }
 
 fn main() : i32 {
-    Console::println("static call via ::");
+    println("static call via ::");
     let t : i32 = MathX::triple(7); // 21
     return t - 21;                  // 0
 }

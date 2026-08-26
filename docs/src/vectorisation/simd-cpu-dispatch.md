@@ -48,7 +48,7 @@ best SIMD on each one.
 ## The model
 
 For each SIMD kernel that actually benefits from CPU-specific
-instructions (currently FMA and horizontal reductions), the runtime
+instructions (FMA and horizontal reductions), the runtime
 provides:
 
 - **N variants** with different `#[target_feature]` annotations
@@ -134,7 +134,7 @@ runtime dispatch. They emit inline, and LLVM's target-feature
 legaliser picks the right instruction sequence at compile time.
 
 The same path applies to FMA and reductions for shapes that
-aren't in the dispatch table today (`f32x16`, `f64x8`, integer
+aren't in the dispatch table (`f32x16`, `f64x8`, integer
 reductions) — they get the inline LLVM vector intrinsic and rely
 on the compile-time `target-features` baseline.
 

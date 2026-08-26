@@ -6,7 +6,13 @@ A `trait` lowers to `HirTypeDef::Trait` — the one internal representation
 for a capability contract. A class satisfies it via the `:` supertype
 clause. A trait-typed receiver dispatches at runtime off the RTTI
 header (`fn use_reader(r : Reader)` selects the concrete `read` body per
-instance). The trait surface carries:
+instance); the slot it dispatches through is resolved **breadth-first from the
+receiver's own contract** (`calls::trait_dispatch::resolve_in_trait_closure`),
+so a method a trait redeclares is dispatched against that trait and not the
+supertrait it inherits from. The emitted `method_index` indexes the declaring
+trait's `trait_dispatch_rows` row, so losing that order is not a matter of
+picking another equivalent body: it indexes another row
+(`test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract`). The trait surface carries:
 
 - **Default method bodies** — a `TraitMethod` carries `default_body` and the
   contract `HirTraitMethod` carries a `has_default` flag (stamped in
@@ -29,6 +35,18 @@ instance). The trait surface carries:
   (`roadmap/README.md` §5.11.2): a default body on a **cross-crate / stdlib**
   trait is not grafted — the body lives on the AST `TraitDecl`, and only the
   contract (with `has_default`) survives in `stdlib_meta`.
+
+  **Which default wins in a diamond is decided by the walk's order.** The
+  supertype closure (`type_def::supertypes`, the one walk both the class and
+  the value-type graft path ride so the two cannot answer differently) is a
+  LIFO walk: the *last*-named supertype is visited first, and
+  `fill_trait_default_bodies` grafts the body of the first trait in that order
+  carrying a default for the method. `class Combo : A, B` therefore runs `B`'s
+  default. The order is part of the answer, not an artefact of it — a closure
+  handed back as a set (`axle_sema_kernel::dataflow::propagate`) would leave
+  the choice to hash iteration, and the same source would call a different
+  default from one build to the next. Pinned by
+  `test_trait_default_diamond_body_comes_from_the_last_named_trait`.
 
 - **`impl Self` branches** — an `impl Self { Type => body, … }` table
   inside a trait records, in the `LowerCtx::trait_impl_self` side-table,
@@ -156,7 +174,6 @@ a `Closeable` is expected.
 
 ## See also
 
+- [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
 - [`dispatch.md`](dispatch.md) — trait dispatch tables and box coercion at call sites
 - [`generics.md`](generics.md) — bounds checking and structural conformance
-- [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
-- [`../traits-and-generics.md`](../traits-and-generics.md) — parent index

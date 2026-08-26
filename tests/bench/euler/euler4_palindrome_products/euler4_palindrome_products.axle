@@ -51,8 +51,8 @@ fn main() : i32 {
         a = a + 1;
     }
 
-    Console::println(best);
-    Console::println(count);
-    Console::println(total);
+    println(best);
+    println(count);
+    println(total);
     return 0;
 }

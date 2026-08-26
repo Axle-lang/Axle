@@ -89,7 +89,7 @@ fn main() : i32 {
         pos = pos + 1;
     }
 
-    Console::println(patterns.size());
-    Console::println(hits);
+    println(patterns.size());
+    println(hits);
     return 0;
 }

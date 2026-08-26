@@ -136,4 +136,4 @@ the IR it is told to.
 
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
-- `crates/0-base/axle_codegen_kernel/src/` — implementation
+- `crates/3-codegen/axle_codegen_kernel/src/` — implementation

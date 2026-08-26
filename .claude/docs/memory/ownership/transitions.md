@@ -30,7 +30,7 @@ The flow lattice (`hir_checks::ownership::flow`) handles the two transition vari
 
 | Variant | Flow-lattice effect |
 |---|---|
-| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (tracked by `drop_insertion`'s `transition_consumed` set, which excludes it from scope-exit cleanup). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
+| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (`collect_transition_consumed` withholds the backing in `drop_insertion`'s release ledger, so no scope-exit cleanup can be filed against it — including the strong-refcount dec, the one release a *move* would have left in place). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
 | `TryUnwrapShared` (`Shared::try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.
@@ -81,6 +81,14 @@ There is **no** restore-increment on the contended branch: `try_unwrap` consumes
 - Plain `HirStmtKind::Free` (no dtor, POD object) otherwise
 
 **Alias safety**: storing a `HeapOwned` object into a field (`outer.inner = new Inner()`) is sound because the escape pass force-marks the object as frame-escaping (`is_heap_owned_object` → `mark_frame`), converting it to a real heap alloc. The source local is moved out and excluded from drop-insertion (`moved_out` skip), so exactly one `free` fires through the container's dtor.
+
+**Constructor arguments.** `new Class(args)` is a callee like any other: a value parameter the constructor parks in a field outlives the call, and from then on the object's teardown releases it. `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` for every allocation node (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`) and moves the source local out, so the scope-exit release does not race the teardown. All four tiers answer alike, because the question is what the constructor does with the argument, not where the object it builds happens to live.
+
+A strong-refcounted argument is **co-owned rather than moved**: the field store raises a `RefcountInc` and the source keeps its own scope-exit dec, balanced against the teardown's — the same exclusion the `EnumCtor` payload makes.
+
+The reading matters only for a constructor that is *not* spliced into its caller. `ctor_inline` splices a constructor that is a straight line of `self.field = rhs`, one per field, and nothing else; it then turns the field store into an ordinary `Assign` to a `Field` lvalue — a shape the move collector already recognises. A constructor carrying any other statement — an `if`, a loop — fails that clause, so a real allocation node survives with its arguments, and that is the shape the constructor reading answers about (`tests/samples/compile_pass/memory/array_argument_parked_in_a_constructor_field.axle`).
+
+That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::collectors`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
 
 ## See also
 

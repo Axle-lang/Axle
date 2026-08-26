@@ -137,7 +137,7 @@ mod tests {
         // Umbrella module (stem == group) keys on the
         // collapsed `std/<group>` form.
         assert_eq!(mangle("std/io", "println"), "__axle_stdlib_io_println");
-        assert_eq!(mangle("std/system", "exit"), "__axle_stdlib_system_exit");
+        assert_eq!(mangle("std/sys", "exit"), "__axle_stdlib_sys_exit");
     }
 
     #[test]
@@ -233,7 +233,7 @@ mod tests {
     fn every_mangled_name_starts_with_the_prefix() {
         for (module, sym) in [
             ("std/io", "print"),
-            ("std/system", "now"),
+            ("std/sys", "now"),
             ("std/text", "__string_concat"),
         ] {
             assert!(mangle(module, sym).starts_with(PREFIX));

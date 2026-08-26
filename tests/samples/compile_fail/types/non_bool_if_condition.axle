@@ -3,6 +3,6 @@
 fn main() : void {
     let x : i32 = 5;
     if (x) {
-        Console::println("never");
+        println("never");
     }
 }

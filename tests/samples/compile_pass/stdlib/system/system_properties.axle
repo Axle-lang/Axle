@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/system free-function property store + System facade.
-use std::system::getProperty;
-use std::system::hasProperty;
-use std::system::setProperty;
+// Smoke-test std/sys free-function property store + System facade.
+use std::sys::getProperty;
+use std::sys::hasProperty;
+use std::sys::setProperty;
 
 fn main() : i32 {
     if (hasProperty("axle.test.unset.key")) {
@@ -22,7 +22,7 @@ fn main() : i32 {
     }
 
     // System facade shares the same store.
-    if (!System::getProperty("axle.test.prop").equals("value2")) {
+    if (!getProperty("axle.test.prop").equals("value2")) {
         return 5;
     }
     return 0;

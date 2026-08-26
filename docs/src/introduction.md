@@ -25,7 +25,7 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(0, 0);
     let b : Point = new Point(3, 4);
-    Console::println(a.distance(b));
+    println(a.distance(b));
     return 0;
 }
 ```
@@ -57,9 +57,10 @@ compiler does the optimisations a hand-tuned C version would.
   rely on.
 - **Error sets in the type.** A function's failure set is part of its
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
-  Callers must propagate (declare it onward, or mark the site with `?`)
-  or catch every listed failure — no silent escapes, and no unchecked
-  exemption. A value that may be absent is a nullable `T | null`; a value
+  A caller must handle every listed failure: declare it onward in its own
+  `!` set — optionally marking each propagating call site with a postfix
+  `?` so the fallible steps read at a glance — or catch it. No silent
+  escapes, and no unchecked exemption. A value that may be absent is a nullable `T | null`; a value
   that may fail carries an error set `T ! E`. See
   [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
@@ -76,9 +77,9 @@ compiler does the optimisations a hand-tuned C version would.
   two apart — `await` on a `Task` is rejected with a hint pointing
   you at `.join()` — so you always know whether a call costs a
   thread or a coroutine. See [Multithreading](./concurrency/multithreading.md).
-- **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
-  `Console::println`, `IOException` — the names you already
-  know, in the [Standard library](./stdlib/overview.md).
+- **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`, `println`,
+  `IOException` — the names you already know, in the
+  [Standard library](./stdlib/overview.md).
 
 ## Where to start
 

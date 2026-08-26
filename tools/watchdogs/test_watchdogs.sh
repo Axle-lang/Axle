@@ -282,6 +282,22 @@ expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_ful
 expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
 expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
 
+# --- The three CONV rules cited most often, and the layering rule the kernel
+# --- split rests on. Each was enforced for the life of the repository without
+# --- ever having been shown to reject anything.
+expect_gate fail check_no_unwrap.sh                        "${FIXTURES}/no_unwrap/bad"                        "a .unwrap() rustfmt split onto its own line is still caught"
+expect_gate pass check_no_unwrap.sh                        "${FIXTURES}/no_unwrap/good"                       ".unwrap_or*, a documented .expect, and .unwrap() in a test module are accepted"
+expect_gate fail check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/bad"                  "panic! / unreachable! / todo! / unimplemented! / .expect(\"\") are rejected"
+expect_gate pass check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/good"                 "a typed error, an .expect naming its invariant, and debug_assert! are accepted"
+expect_gate fail check_no_dummy_span.sh                    "${FIXTURES}/no_dummy_span/bad"                    "a production Span::dummy() is rejected"
+expect_gate pass check_no_dummy_span.sh                    "${FIXTURES}/no_dummy_span/good"                   "Span::RuntimeSynth in production and Span::dummy() in tests are accepted"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_type"                   "a kernel source naming HirProgram is rejected (R-09)"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep"                    "a kernel Cargo.toml depending on axle_hir is rejected (R-09)"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kind"                   "a kernel source naming HirExprKind is rejected — a word-anchored HirExpr missed it"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_table"              "a [dependencies.axle_hir] table is rejected — the crate names the table, not a line in it"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
+expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

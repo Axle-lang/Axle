@@ -35,6 +35,7 @@ use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
 use axle_common::abi::fn_name;
@@ -132,7 +133,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     // runtime — so the free recovers the exact original byte size from the
     // capacity header and routes through the tier-dispatching
     // `huge_free(base, n)` (munmap when huge, libc otherwise).
-    let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
+    let base = dynamic_array_alloc_base(cg, arr_ptr)?;
     free_dynamic_array_buffer(cg, arr_ty, base)?;
     if !cg.current_block_is_terminated() {
         cg.ir().br(done_bb)?;
@@ -153,7 +154,13 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
 /// a plain libc free when the element type is not a sized array element
 /// (unreachable for a real `FreeArray`, whose subject is always a dynamic
 /// `T[]`).
-fn free_dynamic_array_buffer<'ctx, 'hir>(
+///
+/// Shared with [`super::free::lower_free`]: a hand-written `free(arr)` on a
+/// dynamic `T[]` releases the same buffer the scope-exit teardown would, so it
+/// must recover the same size and route through the same tier dispatcher —
+/// handing an mmap'd buffer to `libc::free` because the release was spelled by
+/// the author rather than inserted is the mismatch this sharing rules out.
+pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ty: &HirType,
     base: PointerValue<'ctx>,
@@ -178,16 +185,20 @@ fn free_dynamic_array_buffer<'ctx, 'hir>(
             .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
         "dynamic-array capacity header is i64",
     )?;
-    let n = crate::hir_codegen::mem::array_total_bytes(
+    let n = array_total_bytes(
         cg,
-        crate::hir_codegen::mem::ArraySize {
+        ArraySize {
             count: cap,
             elem,
             header: ARRAY_HEADER_SIZE,
-            // The teardown reads the capacity back out of the buffer's own
-            // header, so there is no count expression to have proved anything
-            // about: the size arithmetic keeps its guard.
-            count_ceiling: None,
+            // The teardown has no count *expression* to have proved anything
+            // about — but it does not need one. This capacity is in the header
+            // because an allocation put it there, and that allocation sized
+            // itself with this same `count * sizeof(T) + header`, through this
+            // same function, trapping rather than wrapping. Recomputing a total
+            // that already fit cannot overflow, so the checked pair here would
+            // guard against a value the program cannot hold.
+            bound: CountBound::HeaderRoundTrip,
         },
     )?;
     let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;

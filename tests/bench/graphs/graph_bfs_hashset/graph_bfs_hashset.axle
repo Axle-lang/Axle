@@ -94,7 +94,7 @@ fn main() : i32 {
         }
     }
 
-    Console::println(visited.size());
-    Console::println(depth_sum);
+    println(visited.size());
+    println(depth_sum);
     return 0;
 }

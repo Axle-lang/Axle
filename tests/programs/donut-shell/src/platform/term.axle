@@ -16,20 +16,20 @@ const esc : string = "";
 
 /** Clear the whole screen and move the cursor to the top-left. */
 fn clearScreen() : void {
-    Console::print(esc + "[2J" + esc + "[H");
+    print(esc + "[2J" + esc + "[H");
 }
 
 /** Move the cursor to the top-left without clearing (overdraw a frame). */
 fn cursorHome() : void {
-    Console::print(esc + "[H");
+    print(esc + "[H");
 }
 
 /** Hide the blinking cursor while the animation runs. */
 fn hideCursor() : void {
-    Console::print(esc + "[?25l");
+    print(esc + "[?25l");
 }
 
 /** Restore the cursor on exit. */
 fn showCursor() : void {
-    Console::print(esc + "[?25h");
+    print(esc + "[?25h");
 }

@@ -19,7 +19,7 @@ fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
     let i : i64 = 0;
     while (i < 500) {
-        m.put(I64::toString(i), i);
+        m.put(i.toString(), i);
         i = i + 1;
     }
 
@@ -28,7 +28,7 @@ fn main() : i32 {
     while (outer < 2000) {
         let j : i64 = 0;
         while (j < 500) {
-            let k : string = I64::toString(j);
+            let k : string = j.toString();
             total = total + m.getOrDefault(k, -1);
             j = j + 1;
         }

@@ -2,13 +2,13 @@
 // Smoke-test std/process identity + working directory + env queries.
 // Values are host-specific; only shape (positive id / non-empty
 // string / default fallback) is asserted.
-use std::system::process::pid;
-use std::system::process::parentPid;
-use std::system::process::cwd;
-use std::system::process::programName;
-use std::system::process::argc;
-use std::system::process::hasEnv;
-use std::system::process::envOrDefault;
+use std::sys::process::pid;
+use std::sys::process::parentPid;
+use std::sys::process::cwd;
+use std::sys::process::programName;
+use std::sys::process::argc;
+use std::sys::process::hasEnv;
+use std::sys::process::envOrDefault;
 
 fn main() : i32 {
     if (pid() <= 0) { return 1; }

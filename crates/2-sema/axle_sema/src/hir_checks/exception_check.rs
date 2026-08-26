@@ -49,6 +49,12 @@ use axle_hir::{
 };
 use std::collections::HashSet;
 
+// The identity questions this walk asks live beside it; re-exported so a
+// consumer names one module rather than two halves of one subject.
+pub(super) use super::exception_taxonomy::{
+    is_checked, is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
+};
+
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
@@ -226,7 +232,7 @@ impl<'a> ExceptionVisitor<'a> {
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
                     .push(SemanticError::unhandled_exception_from_call(
-                        callee_name,
+                        user_facing_callee(callee_name),
                         &name,
                         span,
                     ));
@@ -331,112 +337,6 @@ impl<'a> ExceptionVisitor<'a> {
             // dispatch table) route through the canonical resolver.
             _ => self.program.resolve_call_fid(target),
         }
-    }
-}
-
-/// Walk the `thrown` exception's class `base` chain **once**, collecting
-/// both the ancestor [`TypeId`]s (every level) and their class names
-/// (named levels only), most-derived first. The id-chain drives catch /
-/// `throws` coverage (aligned with codegen's id-based dispatch, so a
-/// simple class name two crates share cannot spuriously cover a throw);
-/// the name-chain feeds the checked-family classification and the
-/// diagnostic display name. A single walk serves both, so a deep
-/// hierarchy (`FileNotFoundException → IOException → Exception`) is traversed once.
-///
-/// A free function (it reads only `program`) so both the visitor and the
-/// per-function `!` scan share it. The `for _ in
-/// 0..MAX_INHERITANCE_DEPTH` cap mirrors `assignability::is_subclass_of`
-/// — one shared depth bound — so a malformed cyclic HIR cannot spin.
-pub(crate) fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<String>) {
-    let mut ids = Vec::new();
-    let mut names = Vec::new();
-    let mut cur = thrown.peel_class_id();
-    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-        let Some(id) = cur else { break };
-        ids.push(id);
-        if let Some(name) = class_name(program, id) {
-            names.push(name);
-        }
-        cur = match program.type_def(id) {
-            HirTypeDef::Class { base: Some(b), .. }
-            | HirTypeDef::Exception { base: Some(b), .. } => Some(*b),
-            _ => None,
-        };
-    }
-    (ids, names)
-}
-
-/// The class-name chain of `thrown` (named levels, most-derived first) —
-/// the name projection of [`thrown_chains`]. Used where only the display
-/// name or the checked-family verdict is needed (catch-target display,
-/// trait-conformance throws check).
-pub(crate) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
-    thrown_chains(program, thrown).1
-}
-
-/// `true` iff the exception whose ancestry is `chain` (most-derived first, the
-/// id projection of [`thrown_chains`]) is **checked**.
-///
-/// Read off the [`HirTypeDef::Exception::checked`] stamp, which an exception
-/// root declares with `@checked` in its own source. Only roots carry it; a
-/// subclass is checked because an ancestor is, which is what walking the chain
-/// answers — so `exception MyIo : IOException {}` is checked in user code
-/// exactly as `FileNotFoundException` is in the stdlib.
-///
-/// Nothing here holds a list of exception names. A library declares its own
-/// checked families, and renaming an exception cannot move one out of the
-/// family it declared — which a name match decides, silently, and with no
-/// diagnostic to report the contract it dropped.
-///
-/// Consulted only on the lenient (stdlib) path; user code is strict, where
-/// every throwable must be declared or caught regardless.
-pub(crate) fn is_checked(program: &HirProgram, chain: &[TypeId]) -> bool {
-    chain.iter().any(|id| {
-        matches!(
-            program.type_def(*id),
-            HirTypeDef::Exception { checked: true, .. }
-        )
-    })
-}
-
-/// `true` iff any [`TypeId`] in `chain` (the thrown class plus every
-/// ancestor) appears in the function's own `throws` set or in any active
-/// `catch` frame. Polymorphic upward: catching the parent covers every
-/// descendant, but catching the child does NOT cover the parent. Keyed on
-/// the id (not the simple name), so a same-named class from another
-/// crate cannot spuriously cover the throw.
-fn is_covered_chain(
-    chain: &[TypeId],
-    own: &HashSet<TypeId>,
-    catch_stack: &[HashSet<TypeId>],
-) -> bool {
-    chain
-        .iter()
-        .any(|id| own.contains(id) || catch_stack.iter().any(|frame| frame.contains(id)))
-}
-
-/// Map a `HirType` representing an exception type to the class name
-/// that appears in throws / catches. Peels through HeapOwned /
-/// HeapShared / Borrow / Nullable / ArenaRef wrappers that sema
-/// sometimes adds around the underlying `User(TypeId)`, so a
-/// `throws SomeException?` clause matches a `catch e : SomeException`
-/// shape.
-pub(crate) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
-    ty.peel_class_id().and_then(|id| class_name(program, id))
-}
-
-fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
-    // O(1) `type_def` instead of linear `find`.
-    if (id.0 as usize) >= program.types.len() {
-        return None;
-    }
-    match program.type_def(id) {
-        HirTypeDef::Class { name, .. }
-        | HirTypeDef::Exception { name, .. }
-        | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Trait { name, .. }
-        | HirTypeDef::Enum { name, .. }
-        | HirTypeDef::Alias { name, .. } => Some(name.clone()),
     }
 }
 

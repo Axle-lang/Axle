@@ -28,7 +28,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 
 | Page | Covers |
 |---|---|
-| [`codes/types-and-members.md`](codes/types-and-members.md) | type & shape, trait conformance, cross-crate, construction, member access, inheritance, enums, top-level constants |
+| [`codes/types-and-members.md`](codes/types-and-members.md) | type & shape, trait conformance, cross-crate, import paths, construction, member access, inheritance, enums, top-level constants |
 | [`codes/ownership-and-bounds.md`](codes/ownership-and-bounds.md) | ownership prefixes, index bounds, the flow lattice, `own` / `Shared<T>` transitions, iteration, aliasing |
 | [`codes/concurrency.md`](codes/concurrency.md) | spawn dispatch, concurrency verbs, handle portability, async structural gates |
 | [`codes/closures-and-arrays.md`](codes/closures-and-arrays.md) | lambda capture, array spread & concat, join |
@@ -90,6 +90,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
 | `E0512` | Reserved slot — no factory mints it. `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely: the cleanup pass emits the matching per-element walk… | reserved | — |
 | `E0513` | A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the function, or stored into a field. A borrow is a second-class reference: only `own` /… | live | `error/msg/ownership.rs` |
+| `E0514` | `free(p)` where `p` is a parameter the callee only borrowed. The caller still owns the buffer and releases it at scope exit, so the callee's release is a double free the call site cannot learn about… | live | `error/msg/ownership.rs` |
 | `E0517` | `for … of <expr>` iterable is not a `Range<T>` and the iterator-protocol lowering for arbitrary iterables (collections, strings, …) is not implemented yet. | live | `error/msg/flow.rs` |
 | `E0518` | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`). The loop induction steps by 1 and is carried in an integer… | live | `error/msg/flow.rs` |
 | `E0519` | A call to a private (`__`-prefixed) method from outside its defining class. A `__`-prefixed method is an internal implementation helper: it may break the class's invariants… | live | `error/msg/access.rs` |
@@ -138,9 +139,23 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0737` | An array spread / concat would copy elements whose type owns a resource (a class with a destructor or an owned heap field), so a copy would create two owners → double free.… | live | `error/msg/types.rs` |
 | `E0738` | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` (not an array, or an array of a non-`Future` element type). Hint: the operand must be an array of futures. | live | `error/msg/types.rs` |
 | `E0739` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array). Hint: call it as `Async::all(futures)`. | live | `error/msg/types.rs` |
-| `E0740` | A constructor may leave a non-nullable heap field (`Shared<T>` / `Weak<T>` / owned object / array / string) unassigned on a path that completes construction — the field is then… | live | `error/msg/flow.rs` |
+| `E0740` | A constructor may leave a non-nullable heap field (`Shared<T>` / `Weak<T>` / owned object / array / string) unassigned on a path that completes construction — the field is then… Also its degenerate case: a class that declares **no** constructor, reported at each such field's declaration | live | `error/msg/flow.rs` |
 | `E0741` | `ClassName { field: value, ... }` brace-initialisation applied to a class (or exception): a class carries a runtime type tag and a constructor that brace-init cannot populate,… | live | `error/msg/oop.rs` |
 | `E0742` | A class declares a base whose field layout could not be resolved, so the derived class cannot be laid out: composing without the base shifts every own field down by the number… | live | `error/msg/oop.rs` |
+| `E0743` | `Name { … }` brace literal omits one or more of the struct's fields — an omitted slot keeps its zero value, which reads as **null** for a `string`, an array or an object reference and faults on the first read | live | `error/msg/oop.rs` |
+| `E0744` | `Name { f: a, f: b }` names the same field twice — both writes reach one slot, so which value survives depends on emission order | live | `error/msg/oop.rs` |
+| `E0745` | An argument label that does not annotate its own position: a name written in front of a different parameter, one that matches no parameter at all, or one at a call whose declared parameters are not reachable (a variadic builtin) | live | `error/msg/access.rs` |
+| `E0746` | A **class** field declaring a default (`n : i32 = 5;`) — a class is built by its constructor, and nothing else runs the initialiser. A `struct` field may carry one, because a literal is what uses it | live | `error/msg/oop.rs` |
+| `E0747` | `Name { … , ..base }` where `base` is not a `Name` — the spread reads each unsupplied field out of the base *by index* | live | `error/msg/oop.rs` |
+| `E0748` | A function value cannot become a C function pointer. Four messages, because the fix differs: it **captures**, it **can throw**, it is **`async`**, or it is not a **named** function this program declares (a binding or field that merely holds one) | live | `error/msg/layout.rs` |
+| `E0749` | A field of an `extern "C"` record has a type the other side has no declaration for — a `string` (`{ ptr, len }`), a class reference, a `Shared<T>` handle, a trait object | live | `error/msg/layout.rs` |
+| `E0750` | An `extern "C" class` that something inherits from — a class with a subclass earns the leading `__type_id` word, which shifts every field after it | live | `error/msg/layout.rs` |
+| `E0751` | `@packed` on a record carrying no `extern "<abi>"` marker — padding is only observable to something outside the program, and without the marker nothing outside is promised anything | live | `error/msg/layout.rs` |
+| `E0752` | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised — an ordinary type is packed by a heuristic free to improve, so its size and offsets are a decision, not a contract | live | `error/msg/layout.rs` |
+| `E0753` | An exported `extern "C" fn` names, in a parameter or its return, a type only the Axle runtime can interpret | live | `error/msg/layout.rs` |
+| `E0754` | `let (a, b) = e;` where `e` is not a tuple — destructuring reads elements by position, and only a tuple has them | live | `error/msg/tuple.rs` |
+| `E0755` | `let (a, b) = e;` where the name list and the tuple have different lengths — refused rather than filled or truncated | live | `error/msg/tuple.rs` |
+| `E0756` | `use std::a::b::name;` where neither `std/a/b` nor any module below it exports `name`. Two messages: the symbol's real home when it has one, a spelling hint when nothing declares it anywhere | live | `error/msg/name.rs` |
 
 ## Numbers that are not slots
 

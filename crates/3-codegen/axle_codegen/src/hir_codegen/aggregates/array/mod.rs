@@ -31,7 +31,6 @@ pub(in crate::hir_codegen) use heap_init::heap_array_init;
 pub(in crate::hir_codegen) use init::array_init;
 pub(in crate::hir_codegen) use repeat::array_repeat;
 
-pub(in crate::hir_codegen) use alloc::{attach_alloc_align, attach_dereferenceable};
 // The element-layout answers ([`layout`]) are reused outside this folder:
 // by `mem::malloc_array` to fold a constant-count dynamic-array allocation
 // to one literal byte size (LLVM rejects `mul`/`add` constant expressions

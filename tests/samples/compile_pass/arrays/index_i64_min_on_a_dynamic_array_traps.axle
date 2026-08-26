@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 1
+// `i64::MIN` is the index where the two widenings disagree, and a dynamic
+// array's guard must still catch it.
+//
+// A bounds guard that reads the index unsigned sees `i64::MIN` as
+// `9223372036854775808` — comfortably `>= length`, so an `icmp uge` traps. A
+// guard that reads it signed sees the most negative value there is, so an
+// `icmp slt 0` traps. Either reading catches it; what does *not* is a guard
+// elided on a proof that only bounded the index from above, and `i64::MIN` is
+// the value where a lower bound obtained by negating an upper one wraps to
+// itself (`-i64::MIN == i64::MIN`), so an interval domain that normalises by
+// negation can hand back a floor it never established.
+//
+// The index crosses a function boundary, so `Checked` is what sema stamps and
+// the runtime guard is what answers. Exit 1 is `axle_panic_oob`.
+
+fn readAt(a : i32[], i : i64) : i32 {
+    return a[i];
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(4);
+    a[0] = 1;
+    return readAt(a, -9223372036854775808);
+}

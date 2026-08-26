@@ -30,7 +30,7 @@ fn main() : i32 {
         o = o + 1;
     }
 
-    Console::println(acc);
+    println(acc);
     sb.dispose();
     return 0;
 }

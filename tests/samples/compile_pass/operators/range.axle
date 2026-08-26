@@ -1,14 +1,14 @@
 // Test: Range operator in a for-of loop over literals
 fn test_range_literal_loop() : void {
     for (i of 1..5) {
-        Console::println(i);
+        println(i);
     }
 }
 
 // Test: Range operator in for-of loop
 fn test_range_of_loop() : void {
     for (i of 1..10) {
-        Console::println(i);
+        println(i);
     }
 }
 
@@ -17,7 +17,7 @@ fn test_range_expressions() : void {
     let start : i64 = 2;
     let end : i64 = 8;
     for (i of start..end) {
-        Console::println(i);
+        println(i);
     }
 }
 

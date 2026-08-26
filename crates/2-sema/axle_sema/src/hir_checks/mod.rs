@@ -32,6 +32,7 @@ pub mod ctor_field_init;
 pub mod double_await;
 pub mod enum_payload;
 pub mod exception_check;
+mod exception_taxonomy;
 pub mod extern_layout;
 pub mod flow;
 mod harness;

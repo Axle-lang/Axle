@@ -94,5 +94,5 @@ fn main() : void {
         }
         it = it + 1;
     }
-    Console::println(count);
+    println(count);
 }

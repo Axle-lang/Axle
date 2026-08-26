@@ -129,12 +129,24 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 /// index, …) — those don't have a single binding the lattice
 /// tracks.
 pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
-    // Typed by the place family (the caller projects via `as_place`).
-    // Exhaustive on `PlaceRef` — a new place variant breaks here.
+    // Enumerated, with no wildcard arm: a new `PlaceRef` variant must break
+    // this match rather than fall through to `None`. `None` is not a neutral
+    // answer here — it is "the lattice does not track this place", which
+    // silently disarms every consumer, the `free(borrowed_param)` gate
+    // (E0514) included.
     match place {
         PlaceRef::Local(id) => Some(BindingKey::Local(id.0)),
         PlaceRef::Param(id) => Some(BindingKey::Param(id.0)),
-        _ => None,
+        // Not a single binding the lattice tracks: a global outlives every
+        // frame, and each compound shape is a projection *through* a binding
+        // whose own state the projection does not change.
+        PlaceRef::Global(_)
+        | PlaceRef::Field(_)
+        | PlaceRef::SafeField(_)
+        | PlaceRef::Index(_)
+        | PlaceRef::ScopedPath { .. }
+        | PlaceRef::SelfExpr
+        | PlaceRef::TupleAccess { .. } => None,
     }
 }
 

@@ -97,11 +97,18 @@ width differs (64-bit values, `i64` arguments and results).
 ```axle
 use std::concurrent::AtomicBoolean;
 
-let started : AtomicBoolean = new AtomicBoolean(false);
+fn runOnceInitialization() : void {
+    println("initialised");
+}
 
-// Idempotent init — only the first caller does the work.
-if (started.compareAndSet(false, true)) {
-    runOnceInitialization();
+fn main() : i32 {
+    let started : AtomicBoolean = new AtomicBoolean(false);
+
+    // Idempotent init — only the first caller does the work.
+    if (started.compareAndSet(false, true)) {
+        runOnceInitialization();
+    }
+    return 0;
 }
 ```
 
@@ -160,8 +167,14 @@ takes the *same* lock — two unrelated critical sections serialise against
 each other:
 
 ```axle
-synchronized {          // no key: one process-wide lock
-    counter.incrementAndGet();
+use std::concurrent::AtomicI32;
+
+fn main() : i32 {
+    let counter : AtomicI32 = new AtomicI32(0);
+    synchronized {          // no key: one process-wide lock
+        counter.incrementAndGet();
+    }
+    return counter.get();
 }
 ```
 
@@ -176,6 +189,10 @@ pass around explicitly :
 
 ```axle
 use std::concurrent::ReentrantLock;
+
+fn doProtectedWork() : void {
+    println("in the critical section");
+}
 
 fn main() : i32 {
     let lock : ReentrantLock = new ReentrantLock();
@@ -285,15 +302,21 @@ fn main() : i32 ! InterruptedException, IOException {
 ### Non-blocking variants
 
 ```axle
-let ch : BoundedChannel = new BoundedChannel(1);
+use std::concurrent::BoundedChannel;
 
-if (ch.trySend(42)) {
-    // value queued
-} else {
-    // channel full — drop, retry, or back off
+fn main() : i32 ! IOException {
+    let ch : BoundedChannel = new BoundedChannel(1);
+
+    if (ch.trySend(42)) {
+        // value queued
+    } else {
+        // channel full — drop, retry, or back off
+    }
+
+    let v : i32 = ch.tryReceive();             // 0 if empty (sentinel)
+    ch.close();
+    return v - 42;
 }
-
-let v : i32 = ch.tryReceive();                 // 0 if empty (sentinel)
 ```
 
 `trySend` returns `false` on a full channel ; `tryReceive` returns
@@ -306,8 +329,14 @@ legitimate payload.
 Same API minus the capacity argument :
 
 ```axle
-let ch : UnboundedChannel = new UnboundedChannel();
-ch.send(1); ch.send(2); ch.send(3);            // never blocks
+use std::concurrent::UnboundedChannel;
+
+fn main() : i32 ! InterruptedException, IOException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    ch.send(1); ch.send(2); ch.send(3);        // never blocks
+    ch.close();
+    return 0;
+}
 ```
 
 Buffer grows without bound — only use when you can prove the
@@ -317,6 +346,14 @@ producer is rate-limited elsewhere.
 
 ```axle
 use std::concurrent::CountDownLatch;
+
+fn initializeWorker() : void {
+    println("worker ready");
+}
+
+fn startAcceptingRequests() : void {
+    println("accepting");
+}
 
 fn initWorker(ready : CountDownLatch) : i32 {
     initializeWorker();
@@ -350,6 +387,10 @@ Cap the number of concurrent operations :
 
 ```axle
 use std::concurrent::Semaphore;
+
+fn handleRequest() : void {
+    println("served");
+}
 
 fn handleOne(connPool : Semaphore) : i32 ! InterruptedException {
     connPool.acquire();

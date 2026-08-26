@@ -20,7 +20,7 @@ fn drop_both(cond : bool, own w : Widget) : void {
     } else {
         take(w);
     }
-    Console::println(w.id);   // w moved on both branches → E0501
+    println(w.id);   // w moved on both branches → E0501
 }
 
 fn main() : void {

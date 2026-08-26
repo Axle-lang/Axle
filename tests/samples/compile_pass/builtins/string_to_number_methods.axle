@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Parsing reads off the text, because the text is what is being parsed.
+//
+// A conversion named after its *result* puts the subject second and never
+// completes: nothing offers it after a dot. `s.toI32()` puts the subject
+// where every other question about a string already goes, so it completes,
+// and so it chains with the trimming and slicing beside it.
+//
+// The throwing contract is inherited from the stdlib function the method
+// lowers to, exactly as a written-out `parseI32(s)` would be: the enclosing
+// function needs a `try` or a `! ParseException` of its own. That is what
+// the failing branch below proves — the catch is reached, so the contract
+// travelled with the method.
+//
+// exit codes:
+//  1..4 — a value did not round-trip
+//  5    — a malformed input did not throw
+
+fn main() : i32 {
+    try {
+        if (" 42 ".trim().toI32() != 42) { return 1; }
+        if ("40".toI64() != 40) { return 2; }
+        if ("1.5".toF64() != 1.5) { return 3; }
+        if (!"true".toBool()) { return 4; }
+        let bad : i32 = "nope".toI32();
+        return 5;
+    } catch e : ParseException {
+        return 0;
+    }
+}

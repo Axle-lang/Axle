@@ -17,24 +17,17 @@
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
 use inkwell::types::{BasicType, StructType};
-use inkwell::values::{CallSiteValue, IntValue, PointerValue};
+use inkwell::values::{IntValue, PointerValue};
 
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::resolve_tier;
+use crate::hir_codegen::mem::emit_checked_total_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-use crate::hir_codegen::ctx::llvm_helpers;
-use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirType};
-
-/// LLVM attribute-kind names handed to inkwell's
-/// `Attribute::get_named_enum_kind_id`. Named here so each string appears
-/// once rather than inline at its `create_enum_attribute` call site.
-const ATTR_ALIGN: &str = "align";
-const ATTR_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
 /// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
@@ -129,55 +122,17 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         .fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let total_bytes = count_const.saturating_mul(elem_size);
     let callee_fn = cg.declare_runtime_fn(ops.allocator, calloc_ty)?;
-    let site = cg.ir().call(
+    // The payload byte count is known statically here, so the pointer carries
+    // `dereferenceable_or_null(total_bytes)` and loads through it can be
+    // hoisted — parity with the malloc path.
+    let ptr = cg.emit_checked_alloc(
         callee_fn,
         &[nmemb.into(), size.into()],
-        labels::LL_MALLOC_ARR,
-    )?;
-    attach_alloc_align(cg, site, align);
-    // The payload byte count is known statically here; tell LLVM the
-    // returned pointer is `dereferenceable_or_null(total_bytes)` (the
-    // libc OOM contract) so loads can be hoisted / vectorised —
-    // parity with the malloc path.
-    attach_dereferenceable(cg, site, total_bytes);
-    let ptr = expect_ptr(
-        llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?,
-        "calloc returns a pointer",
+        align,
+        Some(total_bytes),
     )?;
     Ok(Some(ptr))
 }
-
-/// Attach `align(N)` on the return value of a malloc/calloc call so
-/// LLVM's loads/stores through the buffer pointer get the natural
-/// element alignment — matching what clang attaches when lowering
-/// `malloc(sizeof(T) * N)`. `align` is the element alignment from
-/// `layout::elem_align_bytes`, never more than the 8 bytes an Axle scalar
-/// reaches, so it stays well inside the `alignof(max_align_t)` (16
-/// bytes) libc allocators guarantee on x86-64.
-pub(in crate::hir_codegen) fn attach_alloc_align<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    site: CallSiteValue<'ctx>,
-    align: u32,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(ATTR_ALIGN);
-    let attr = cg.context.create_enum_attribute(kind, u64::from(align));
-    site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
-}
-
-/// Attach `dereferenceable_or_null(N)` on a malloc/calloc return so
-/// LLVM knows the resulting pointer either points at `N` valid bytes
-/// or is null (the libc OOM contract).
-pub(in crate::hir_codegen) fn attach_dereferenceable<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    site: CallSiteValue<'ctx>,
-    bytes: u64,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(ATTR_DEREFERENCEABLE_OR_NULL);
-    let attr = cg.context.create_enum_attribute(kind, bytes);
-    site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
-}
-
 /// Allocate a heap buffer big enough for `count * sizeof(elem)`.
 ///
 /// Inkwell's `build_array_malloc` always emits the
@@ -230,17 +185,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
-                let site = cg
-                    .ir()
-                    .call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
-                attach_alloc_align(cg, site, align);
-                attach_dereferenceable(cg, site, total);
-                let ptr = expect_ptr(
-                    llvm_helpers::call_site_basic(site)
-                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-                    "huge_alloc returns a pointer",
-                )?;
-                return Ok(ptr);
+                return cg.emit_checked_alloc(huge, &[size_const.into()], align, Some(total));
             }
             if total <= u32::MAX as u64 {
                 // Small-allocation fast path. The runtime `malloc`
@@ -251,17 +196,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(ops.allocator, malloc_ty)?;
-                let site = cg
-                    .ir()
-                    .call(malloc, &[size_const.into()], labels::LL_MALLOC_ARR)?;
-                attach_alloc_align(cg, site, align);
-                attach_dereferenceable(cg, site, total);
-                let ptr = expect_ptr(
-                    llvm_helpers::call_site_basic(site)
-                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-                    "malloc returns a pointer",
-                )?;
-                return Ok(ptr);
+                return cg.emit_checked_alloc(malloc, &[size_const.into()], align, Some(total));
             }
         }
     }
@@ -313,8 +248,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
         }
     };
-    let total_bytes =
-        crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;
+    let total_bytes = emit_checked_total_bytes(cg, count_i64, size_v, None)?;
     cg.emit_libc_malloc(total_bytes, align)
 }
 
@@ -338,24 +272,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let i64_ty = self.context.i64_type();
         let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
         let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-        let site = self
-            .ir()
-            .call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
-        attach_alloc_align(self, site, align);
-        // A compile-time-constant request size (e.g. the const-count
-        // `malloc<T>(N)` buffer routed through here) lets LLVM know the
-        // returned pointer is `dereferenceable_or_null(N)` — the libc OOM
-        // contract — so loads through it can be hoisted / vectorised. A
-        // dynamic size (the checked-`umul` product) folds to no constant
-        // and is left unannotated.
-        if let Some(bytes) = size_bytes.get_zero_extended_constant() {
-            attach_dereferenceable(self, site, bytes);
-        }
-        Ok(expect_ptr(
-            llvm_helpers::call_site_basic(site)
-                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-            "malloc returns a pointer",
-        )?)
+        // Through the checked allocator: it yields a pointer already branched
+        // on, with `align` and — for a constant request — the
+        // `dereferenceable_or_null(N)` byte count LLVM needs to hoist and
+        // vectorise loads through it.
+        self.emit_checked_alloc(
+            malloc,
+            &[size_bytes.into()],
+            align,
+            size_bytes.get_zero_extended_constant(),
+        )
     }
 
     /// Allocate heap storage for one `st`-typed value: `sizeof(st)`

@@ -81,6 +81,14 @@ a dangling pointer.
 | never read except **through**, or *lent* | `return p.a`, `q.x = p.a`, `&p.a`, `p?.a`, `let w = p.a` |
 | no type cycle | a class containing itself by value — unbounded size |
 
+The cycle filter (`gate::drop_cycles`) removes **one edge at a time**, rebuilding
+the graph after each removal, rather than dropping every field whose class lies on
+a cycle. Breaking a cycle leaves its remaining edges legitimate: of a mutually
+referring `A ↔ B`, one field still inlines. And "the class is on a cycle" is
+coarser than "this field's edge is on a cycle" — with `A ↔ B`, `C ↔ D` and a field
+of `B` typed `C`, all four classes are on a cycle while that field's edge is on
+none. Both divergences are pinned by the gate's unit tests.
+
 Three of these are less obvious than they look:
 
 - **`p?.a` is refused in every position**, where `p.a` is admitted in a

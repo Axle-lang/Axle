@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+//
+// A `T[]` argument written into a field outlives the call, whatever the
+// parameter's declared convention says. `xs` here is `borrowed` — the
+// convention that means "the caller keeps ownership" — and yet the callee
+// parks it in `bx.data`, where `Box`'s teardown will release it.
+//
+// If the caller also released `a` at scope exit, the block would be freed
+// twice, and the crash would land in `main` on a line that did nothing wrong.
+// So `retains_arg` reads the callee's body, not only its signature.
+//
+// Compiled AND run: the failure mode is a non-zero exit, not a bad value.
+
+class Box {
+    data : i64[];
+
+    /// A reference field is assigned before construction completes, so the
+    /// object never carries a null the type denies (E0740). `keep` below then
+    /// overwrites it, which is what the sample is about.
+    constructor(data : i64[]) {
+        self.data = data;
+    }
+}
+
+fn keep(bx : Box, xs : i64[]) {
+    bx.data = xs;
+}
+
+fn main() : i32 {
+    let bx = new Box(malloc<i64>(1));
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 5;
+    keep(bx, a);
+    return bx.data[0] as i32 - 5;
+}

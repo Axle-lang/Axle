@@ -7,19 +7,26 @@
 //!   transfers ownership).
 //! - `local_names` / `param_names` — id → name maps so diagnostics
 //!   carry user-visible identifier names rather than raw `u32`s.
+//! - `params` — the current function's parameter table, so a `free(p)`
+//!   can be tested against the one fact that makes it legitimate: the
+//!   binding was transferred (`own`), not lent.
 //! - `retain_counts` / `release_counts` — per-binding counters
 //!   used for the E0508 imbalance check at function exit.
 //! - `errors` — append-only diagnostic sink.
 
 use super::state::BindingKey;
 use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirProgram, HirStmt};
+use axle_hir::{HirFunction, HirParameter, HirProgram, HirStmt};
 use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Tracker<'a> {
     pub(super) program: &'a HirProgram,
     pub(super) local_names: &'a HashMap<u32, String>,
     pub(super) param_names: &'a HashMap<u32, String>,
+    /// The current function's parameters, for the one question the name
+    /// map cannot answer: was this binding **transferred** to us? A
+    /// `free(p)` is legitimate exactly when `p` is `own`.
+    pub(super) params: &'a [HirParameter],
     pub(super) retain_counts: HashMap<BindingKey, usize>,
     pub(super) release_counts: HashMap<BindingKey, usize>,
     pub(super) errors: &'a mut Vec<SemanticError>,

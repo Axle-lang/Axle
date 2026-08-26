@@ -5,9 +5,12 @@ buffer of `count` `T` slots. It is the building block under every
 pure-Axle collection (SwissTable `HashMap`, `ArrayList`, …) — fully
 manual, fully predictable, no auto-promotion.
 
-The liberation path is `libc::free(arr)`. For POD element types that
-is the whole cleanup; for `Shared<U>` or destructor-bearing element
-types a per-element walk runs first (see §"Element cleanup walk"). Which shape
+The liberation path is `__axle_runtime_huge_free(base, n)` on the byte size
+recomputed from the buffer's own `[capacity|length]` header — the tier of a
+`T[]` slot is known only at runtime, and that entry point `munmap`s a huge
+buffer and `libc::free`s a small one (see §"Element cleanup walk" below, and [`heap.md`](heap.md) §"Free path"). For POD
+element types that is the whole cleanup; for `Shared<U>` or destructor-bearing
+element types a per-element walk runs first (see §"Element cleanup walk"). Which shape
 each element gets is classified once by `drop_insertion`'s
 `Walker::classify_array_element`; the refcount slot path is codegen's
 `alloc::refcount::emit_dec_is_last`.
@@ -80,12 +83,12 @@ them. Anything unproven keeps the bare free, so the failure direction stays
 The qualifier on the store is the one that is easy to miss: an assignment is an
 expression, and its value is the pointer it just parked in the slot. Written as
 a block's tail — `fn f() : string { let pool = malloc<string>(4); pool[0] =
-I64::toString(n) }` — that pointer is also the caller's, and the per-slot walk
+n.toString() }` — that pointer is also the caller's, and the per-slot walk
 frees it out from under them. Only a store in *statement* position, whose value
 goes nowhere, clears the condition.
 
 It was worth 157.9 MB: a function filling a local `string[]` with
-`I64::toString(i)` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
+`i.toString()` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
 and 157.9 MB at 5 000 x 1 000 (at `-O0`; `-O3` deletes the dead allocation and
 the number vanishes). Both are ~1.8 MB, flat in the iteration count.
 
@@ -171,15 +174,141 @@ guard. Without it, both `a` and `c` stay registered for a scope-exit
 `free`, but after the store they hold the *same* buffer — `a`'s free
 releases `c`'s buffer, then `c`'s free releases it again (double-free).
 
-`drop_insertion` tracks every owned-array local in `owned_array_locals`.
-On any `Assign` node — top-level or nested inside a larger expression —
-whose target is an owned-array local and whose RHS peels to another
-owned-array local, `defuse_realiased_assigns` *deregisters* the target's
-scope-exit free through `deregister_cleanup`. The source remains the
-canonical owner and frees the shared buffer exactly once; the target's
-previous backing becomes unreachable and leaks — memory-safe, and
+Both are the same fact, and `drop_insertion` states it once. Every
+single-owner release is filed against the **backing** — the storage —
+rather than against the binding that names it, in the kernel's
+`ownership::ReleaseLedger`. A `let b = a`, an `a = c` reassignment
+(top-level or nested inside a larger expression), a `let b = obj.buf`
+projection: each merges two names onto one backing, and the second
+filing is refused rather than created, so the buffer is freed exactly
+once however many names reach it. `defuse_realiased_assigns` is now one
+`alias` call — the source remains the canonical owner, and the target's
+previous backing becomes unreachable and leaks, which is memory-safe and
 inherent to reassigning without an explicit `free()` (the same shape as
 `a = malloc()` overwriting a live pointer).
+
+The ledger is also where "released elsewhere" lives: a buffer moved into
+a callee, freed by hand, or consumed by an `own ↔ Shared` transition is
+**withheld** before the walk starts, so the claim a declaration files
+comes back refused whichever order the two facts were discovered in.
+
+## The caller's buffer, named inside the callee
+
+A parameter is one of those names. Storage reached through one was allocated by
+the caller, and who releases it is settled by the parameter's convention —
+`Borrowed` and `Mutable` both read *caller retains ownership*, `own` transfers.
+Every non-`own` parameter is therefore **withheld** at the same moment the three
+facts above are, before any claim exists:
+
+```axle
+fn sum(xs : i64[]) : i64 {
+    let b = xs;              // an alias of the CALLER's buffer
+    return b[0];             // …and no release is owed here
+}
+
+fn consume(own xs : i64[]) : i64 {
+    let b = xs;              // this scope IS the owner
+    return b[0];             // …one release, at its scope exit
+}
+```
+
+What made the borrowed case a double free was not a missing skip but a missing
+*name*: the peeler that answers "which storage does this initialiser reach"
+knew locals and fields and returned nothing for a parameter, so `let b = xs`
+found no backing to collapse onto and was granted a release of its own. The
+buffer was then freed once in the callee and once by the caller at its scope
+exit, and the crash landed in the caller, on a line that did nothing wrong.
+`Backed::Param` is that name; `self` resolves to it too, so the receiver and the
+parameter it is cannot reach two backings.
+
+The `own` half of the same question is the mirror. There the callee *is* the
+owner — the caller drops its release at the argument — but it owed that release
+only through a **local**, since the ledger is filed at declarations and the
+scope stack is keyed by `LocalId`. A parameter the body never binds was released
+by nobody: `fn take(own xs : i64[]) : i64 { return xs[0]; }` measured
+`allocs=1 frees=0`, and the same for an owned object.
+
+So a parameter this scope *solely* owns is given the binding its ownership
+already means, at function entry:
+
+```axle
+fn take(own xs : i64[]) : i64 {
+    // let __owned_xs = xs;   ← synthesised; the release is filed from here
+    return xs[0];
+}
+```
+
+"Solely" is the shared
+[`param_capture`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)
+verdict: the parameter owes the release only when its pointer never reaches a
+position that is not a pure load-through. Every give-away is one of those
+positions — `free(xs)`, `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn` —
+and so is a `let b = xs` re-bind, which is right rather than merely safe: that
+binding claims the release itself. A shape the walk cannot model reads as
+captured and the parameter is left exactly as it was, which is a leak and never
+a second release.
+
+One consequence is worth stating because no `LocalId`-keyed test can see it: the
+entry binding aliases a *parameter*, so a read of the parameter in an exit
+expression is invisible to `collect_locals` and to
+`collect_exit_escaping_locals`. A scalar result is therefore hoisted into a temp
+before the releases (always sound — a copy aliases nothing), and any other result
+keeps the entry bindings alive, which leaks them exactly as before they existed.
+
+And the hand-off is filed the same way, against the same backing. Every producer
+that recognises one — `collect_moved_out`, `collect_explicit_freed`,
+`collect_transition_consumed` — records it under a `LocalId`, and a parameter has
+none, so nothing was recorded and a `let c = xs` re-bind was granted a release of
+storage the hand-off had already given away:
+
+```axle
+fn take(own xs : i64[]) : i64 {
+    let c = xs;
+    let v = c[0];
+    free(xs);       // exit 127: two releases of one buffer
+    return v;
+}
+```
+
+`own_params` writes the verdict into the ledger under `Backed::Param` before the
+walk begins — a **claim** plus its entry binding when this scope is the sole
+owner, a **withholding** when the body hands it on — so a later name collapses
+onto that backing and gets whichever of the two it is. The re-bind stops being a
+decision and becomes a lookup.
+
+And the caller's side of a hand-off reads the same convention. A callee that
+hands an `own` parameter straight back leaves the storage owned by nobody —
+the caller withheld its release at the argument, the callee withholds its own
+because returning it *is* the hand-off — so the caller binding the result is
+again its only owner and owes the one release:
+
+```axle
+fn hand_back(own n : Node) : Node { return n; }
+let b = hand_back(make(1));      // `b` is the sole owner
+```
+
+`returns_fresh` answers that question, and it used to answer it from one
+provenance only: *was this allocated here*. A returned `own` parameter is the
+second, and reading only the first left every object that went through such a
+function leaking from both sides at once — the caller saw a call it could not
+prove fresh, the callee saw a parameter it had given away. The `T[]` shape did
+not share it, because the array declaration path claims unconditionally rather
+than on a provenance.
+
+The refusal the widening leaves standing is `return self`. A returned *borrowed*
+parameter and a returned field are both [E0513](../../errors/codes/ownership-and-bounds.md),
+so the alias shapes have largely stopped being expressible — but builder chaining
+has not, the receiver is the caller's object, and a release at the binding of the
+result would be its second. The receiver is therefore excluded from the transfer
+whatever its declared ownership says.
+
+The relaxation that makes `let b = xs` an alias rather than a hand-off is
+[`CapturePolicy::decl_rebind_is_alias`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs),
+and the ledger is what pays for it: a second name is `alias`d onto the backing,
+and a backing carries at most one release, so a re-bind cannot *become* a second
+releaser. Counting it as a hand-off protected nothing and hid the parameter from
+the only producer that could have filed for it — which is why `let c = b;` on an
+`own` object leaked while the same shape on an `own i64[]` did not.
 
 ```axle
 let buf : i64[] = malloc<i64>(16)
@@ -221,11 +350,18 @@ see `.claude/roadmap/README.md`.
 A dynamic `T[]` slot (a class field, or any place a `FreeArray` /
 `DropArray` releases) assumes the `[ capacity | length ]` header: its
 free base is `ptr - ARRAY_HEADER_SIZE` and a `Checked` index reads the
-length at `ptr - 8`. A **local** `let x : T[] = T[N]` is safe because
-`promote_array_size` demotes the binding to the headerless `HeapOwned<T>`
-form, whose scope-exit `DropArray` frees at `ptr` (no header). A **field**
-is never demoted — `self.buf = i32[200]` stores the inline constructor's
-value into a genuine `T[]` slot.
+length at `ptr - 8`. A `malloc<T>(n)` buffer always carries that header
+— `decide_malloc_array` routes the site to the libc or the huge tier and
+to nothing else, and both allocate `payload + ARRAY_HEADER_SIZE` — so a
+`malloc` binding *is* a `T[]` and keeps that type.
+
+An inline `T[N]` constructor is the case that needs routing, because it
+carries no header of its own. A **local** `let x : T[] = T[N]` is safe
+because `promote_array_size` demotes the binding to the headerless
+`HeapOwned<T>` form, whose scope-exit `DropArray` frees at `ptr` (no
+header) — that demotion is what the arm exists for, and it applies to no
+other initialiser. A **field** is never demoted — `self.buf = i32[200]`
+stores the inline constructor's value into a genuine `T[]` slot.
 
 An inline `T[N]` is otherwise headerless, and for a small / byte-replicable
 fill it is *stack-promoted* (an `alloca` that also dangles once the

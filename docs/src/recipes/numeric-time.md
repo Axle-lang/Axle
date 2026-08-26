@@ -11,66 +11,107 @@ Math helpers, random numbers, dates and durations — backed by
 
 ## Math basics
 
-`Math` is an auto-imported facade — every operation is a static
-method reached through `Math::`, no `use` needed.
+Numeric operations are **methods on the primitive types themselves** —
+`x.sqrt()`, `n.abs()`, `a.max(b)`. No import is needed for those. The
+handful of things that are not operations *on* a value — the constants,
+and the two-argument functions with no natural receiver — are free
+functions in `std/numeric/math`, reached by binding the module with
+`use std::numeric::math;`.
+
+A numeric **literal** receiver needs parentheses: `(2.0).sqrt()`, not
+`2.0.sqrt()`.
 
 ```axle
-let pi : f64 = Math::pi();                       // 3.141592653589793
-let e  : f64 = Math::e();                        // 2.718281828459045
+use std::numeric::math;
 
-let s : f64 = Math::sqrt(2.0);                   // 1.4142…
-let p : f64 = Math::pow(2.0, 10.0);              // 1024.0
-let c : f64 = Math::cbrt(27.0);                  // 3.0
-let h : f64 = Math::hypot(3.0, 4.0);             // 5.0
+fn main() : i32 {
+    let pi : f64 = math::pi();                   // 3.141592653589793
+    let e  : f64 = math::e();                    // 2.718281828459045
+
+    let s : f64 = (2.0).sqrt();                  // 1.4142…
+    let p : f64 = (2.0).pow(10.0);               // 1024.0
+    let c : f64 = (27.0).cbrt();                 // 3.0
+    let h : f64 = math::hypot(3.0, 4.0);         // 5.0
+    println((pi + e + s + p + c + h).toString());
+    return 0;
+}
 ```
 
-The full helper set (all static methods on the `Math` class) :
+The full helper set, as methods on `f64` :
 
-| Group | Methods (on `Math`) |
+| Group | Methods on an `f64` |
 |---|---|
-| Constants | `pi`, `e`, `tau` |
-| Absolute | `absI32`, `absI64`, `absF32`, `absF64` (+ `absCheckedI32` / `absCheckedI64` which throw on the minimum value) |
-| Min / Max | `minI32`, `maxI32`, `minI64`, `maxI64`, `minF64`, `maxF64` |
-| Powers / roots | `pow`, `sqrt`, `cbrt`, `exp`, `hypot` |
+| Absolute | `abs` |
+| Min / Max | `min`, `max` |
+| Powers / roots | `pow`, `sqrt`, `cbrt`, `exp` |
 | Logs | `ln`, `log2`, `log10` |
-| Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` |
+| Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
 | Hyperbolic | `sinh`, `cosh`, `tanh` |
 | Rounding (→ `f64`) | `floor`, `ceil`, `trunc` |
 | Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
 | Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
 
+On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`,
+`toBin`, `toOct`.
+
+And in `std/numeric/math`, as free functions :
+
+| Group | Free functions |
+|---|---|
+| Constants | `pi()`, `e()`, `tau()` |
+| Two-argument | `atan2(y, x)`, `hypot(x, y)`, `sinCos(x)` |
+| Type bounds | `i32Min()`, `i32Max()`, `i64Min()`, `i64Max()`, `f64Min()`, `f64Max()` |
+| Special values | `f64PositiveInfinity()`, `f64NegativeInfinity()`, `f64NotANumber()` |
+
+`i32Max()` is the largest **value an `i32` can hold**; `a.max(b)` is the
+larger of two numbers. They are unrelated despite the shared word.
+
 ### Calling style
 
-Every operation is a static method on the `Math` facade, reached
-through `::` :
+An operation on a value is a method on that value :
 
 ```axle
-let r : f64 = Math::sqrt(2.0);
+fn main() : i32 {
+    let r : f64 = (2.0).sqrt();
+    println(r.toString());
+    return 0;
+}
 ```
 
-The `Math` facade is auto-imported, so no `use` line is needed.
+Methods on primitives need no `use` line at all.
 
 ### Integer absolute value, two flavours
 
 ```axle
-let a : i32 = Math::absI32(-5);                  // 5 — wraps on the i32 minimum
-let b : i32 = Math::absCheckedI32(-5);           // 5 — throws on the i32 minimum
+fn main() : i32 ! ArithmeticException {
+    let a : i32 = (-5).abs();                    // 5 — wraps on the i32 minimum
+    let b : i32 = (-5).absChecked();             // 5 — throws on the i32 minimum
+    println((a + b).toString());
+    return 0;
+}
 ```
 
-`absI32` of the minimum `i32` returns it unchanged (the
-two's-complement edge case). `absCheckedI32` throws
+`abs()` of the minimum `i32` returns it unchanged (the
+two's-complement edge case). `absChecked()` throws
 `ArithmeticException` instead — use it when you can't tolerate
-silent overflow. `absCheckedI64` is the `i64` twin.
+silent overflow. Both exist on `i64` as well.
+
+Mind the **width** when the receiver is a literal: `(1).max(big)` reads
+`1` as an `i32` and truncates an `i64` argument. Write
+`(1 as i64).max(big)`, or make the receiver an `i64` local.
 
 ## NaN / Infinity handling
 
 ```axle
-let x : f64 = Math::sqrt(-1.0);                  // NaN
+fn main() : i32 {
+    let x : f64 = (-1.0).sqrt();                 // NaN
 
-if (Math::isNaN(x)) {
-    // NaN propagates through every arithmetic op
+    if (x.isNaN()) {
+        // NaN propagates through every arithmetic op
+    }
+    if ((1000.0).exp().isInfinite()) { /* … */ }
+    return 0;
 }
-if (Math::isInfinite(Math::exp(1000.0))) { /* … */ }
 ```
 
 A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at
@@ -83,9 +124,13 @@ is `false` for NaN, so the usual `==` operator can mislead.
 ### `sign(x)` is float-typed
 
 ```axle
-let s : f64 = Math::sign(-3.5);                  // -1.0
-let z : f64 = Math::sign(0.0);                   // 0.0
-let n : f64 = Math::sign(Math::sqrt(-1.0));      // NaN in, NaN out
+fn main() : i32 {
+    let s : f64 = (-3.5).sign();                 // -1.0
+    let z : f64 = (0.0).sign();                  // 0.0
+    let n : f64 = (-1.0).sqrt().sign();          // NaN in, NaN out
+    println((s + z + n).toString());
+    return 0;
+}
 ```
 
 The float result lets you fold the sign into computations without
@@ -137,23 +182,28 @@ fn pickRandom(items : ArrayList<string>) : string
 ## Time — wall clock
 
 ```axle
-use std::system::System;
-
-let nowMs : i64 = System::now();                   // Unix epoch milliseconds
-let nowNs : i64 = System::nanoTime();              // monotonic nanoseconds — not wall-clock !
+fn main() : i32 {
+    let nowMs : i64 = now();                      // Unix epoch milliseconds
+    let nowNs : i64 = nanoTime();                 // monotonic nanoseconds — not wall-clock !
+    println(nowMs.toString() + " " + nowNs.toString());
+    return 0;
+}
 ```
 
-Use `System::now()` for "what's the date" and `System::nanoTime()`
-for "how long did this take" — they're different counters with
-different guarantees.
+`now()` and `nanoTime()` are in every file's prelude — no `use` line.
+Use `now()` for "what's the date" and `nanoTime()` for "how long did
+this take" — they're different counters with different guarantees.
 
 ### Measuring elapsed time
 
 ```axle
+fn doWork() : void {
+}
+
 fn timeIt() : i64 {
-    let start : i64 = System::nanoTime();
+    let start : i64 = nanoTime();
     doWork();
-    let end : i64 = System::nanoTime();
+    let end : i64 = nanoTime();
     return end - start;                           // nanoseconds elapsed
 }
 ```
@@ -180,16 +230,28 @@ fn main() : i32 {
 ### From a timestamp
 
 ```axle
-let dt : LocalDateTime = LocalDateTime::fromMillis(1715342400000);
+use std::time::datetime::LocalDateTime;
+
+fn main() : i32 {
+    let dt : LocalDateTime = LocalDateTime::fromMillis(1715342400000);
+    println(dt.formatIso());
+    return 0;
+}
 ```
 
 ### Building explicitly
 
 ```axle
-let dt : LocalDateTime = LocalDateTime::fromComponents(
-    2026, 5, 10,                                  // year, month, day
-    14, 23, 45                                    // hour, minute, second
-);
+use std::time::datetime::LocalDateTime;
+
+fn main() : i32 {
+    let dt : LocalDateTime = LocalDateTime::fromComponents(
+        2026, 5, 10,                              // year, month, day
+        14, 23, 45                                // hour, minute, second
+    );
+    println(dt.formatIso());
+    return 0;
+}
 ```
 
 ### Formatting
@@ -197,16 +259,23 @@ let dt : LocalDateTime = LocalDateTime::fromComponents(
 ```axle
 use std::time::datetime;
 
-let ms  : i64 = System::now();
-let iso : string = datetime::formatIso8601(ms);   // "2026-05-10T14:23:45.123Z"
-let d   : string = datetime::formatDate(ms);      // "2026-05-10"
-let t   : string = datetime::formatTime(ms);      // "14:23:45"
-let http: string = datetime::formatHttpDate(ms);  // "Sun, 10 May 2026 14:23:45 GMT"
+fn main() : i32 {
+    let ms  : i64 = now();
+    let iso : string = datetime::formatIso8601(ms);   // "2026-05-10T14:23:45.123Z"
+    let d   : string = datetime::formatDate(ms);      // "2026-05-10"
+    let t   : string = datetime::formatTime(ms);      // "14:23:45"
+    let http: string = datetime::formatHttpDate(ms);  // "Sun, 10 May 2026 14:23:45 GMT"
+    println(iso + d + t + http);
+    return 0;
+}
 ```
 
 ### Parsing ISO-8601
 
 ```axle
+use std::time::datetime;
+use std::lang::ParseException;
+
 fn parseTimestamp(s : string) : i64 ! ParseException {
     return datetime::parseIso8601(s);             // returns epoch millis
 }
@@ -220,9 +289,12 @@ value, they don't mutate the receiver, so they chain:
 ```axle
 use std::time::datetime::LocalDateTime;
 
-let start : LocalDateTime = LocalDateTime::fromComponents(2026, 5, 10, 14, 0, 0);
-let later : LocalDateTime = start.plusDays(3).plusHours(6);   // 2026-05-13 20:00
-Console::println(later.formatIso());                          // "2026-05-13T20:00:00.000Z"
+fn main() : i32 {
+    let start : LocalDateTime = LocalDateTime::fromComponents(2026, 5, 10, 14, 0, 0);
+    let later : LocalDateTime = start.plusDays(3).plusHours(6);   // 2026-05-13 20:00
+    println(later.formatIso());                                   // "2026-05-13T20:00:00.000Z"
+    return 0;
+}
 ```
 
 | Method | Effect (returns a new `LocalDateTime`) |
@@ -249,8 +321,14 @@ fn hoursBetween(a : LocalDateTime, b : LocalDateTime) : i64 {
 timestamp without a `LocalDateTime`:
 
 ```axle
-let twoHours : i64 = time::durationFromHours(2);  // 7_200_000 ms
-let secs     : i64 = time::durationToSeconds(twoHours);   // 7200
+use std::time;
+
+fn main() : i32 {
+    let twoHours : i64 = time::durationFromHours(2);          // 7_200_000 ms
+    let secs     : i64 = time::durationToSeconds(twoHours);   // 7200
+    println(twoHours.toString() + " " + secs.toString());
+    return 0;
+}
 ```
 
 | Function | Effect |
@@ -278,32 +356,37 @@ constructing a `LocalDateTime`.
 ## Durations / sleep
 
 ```axle
-use std::system::System;
+fn doWork() : void {
+}
 
 fn rateLimited() : void {
     doWork();
-    System::sleep(1000);                          // 1 second
+    sleep(1000);                                  // 1 second
 }
 ```
 
-`System::sleep(ms)` is millisecond-resolution. For sub-millisecond
+`sleep(ms)` is millisecond-resolution. For sub-millisecond
 delays use `nanoTime` busy-wait (rare ; usually a sign the
 algorithm is wrong).
 
 ### Timeout pattern
 
 ```axle
+fn check() : bool {
+    return true;
+}
+
 fn pollUntil(deadlineMs : i64) : bool {
-    while (System::now() < deadlineMs) {
+    while (now() < deadlineMs) {
         if (check()) { return true; }
-        System::sleep(50);
+        sleep(50);
     }
     return false;
 }
 
 fn main() : i32 {
-    let now : i64 = System::now();
-    let ok  : bool = pollUntil(now + 5000);   // 5-second deadline
+    let deadline : i64 = now() + 5000;        // 5-second deadline
+    let ok : bool = pollUntil(deadline);
     if (ok) { return 0; }
     return 1;
 }
@@ -312,22 +395,30 @@ fn main() : i32 {
 ## Numeric conversions
 
 ```axle
-let a : i32 = 42;
-let b : i64 = a as i64;                          // widening — always safe
-let c : f64 = a as f64;                          // i32 → f64 — exact for |a| < 2^53
-let d : i32 = Math::truncToInt(3.9) as i32;       // 3 — truncate toward zero
-let e : i32 = Math::truncToInt(-3.9) as i32;      // -3
+fn main() : i32 {
+    let a : i32 = 42;
+    let b : i64 = a as i64;                      // widening — always safe
+    let c : f64 = a as f64;                      // i32 → f64 — exact for |a| < 2^53
+    let d : i32 = (3.9).truncToInt() as i32;     // 3 — truncate toward zero
+    let e : i32 = (-3.9).truncToInt() as i32;    // -3
+    println(b.toString() + c.toString() + d.toString() + e.toString());
+    return 0;
+}
 ```
 
 `as` converts between integer widths and to `f64`, but **not** from a
 float to an integer — that rounding decision must be explicit. Use
-`Math::truncToInt` to truncate toward zero, or `Math::round` /
-`Math::floorToInt` / `Math::ceilToInt` to round :
+`truncToInt()` to truncate toward zero, or `round()` /
+`floorToInt()` / `ceilToInt()` to round :
 
 ```axle
-let t : i32 = Math::truncToInt(3.9) as i32;       // 3 — toward zero
-let r : i64 = Math::round(3.5);                   // 4
-let q : i64 = Math::round(2.5);                   // 3 — halves round away from zero
+fn main() : i32 {
+    let t : i32 = (3.9).truncToInt() as i32;     // 3 — toward zero
+    let r : i64 = (3.5).round();                 // 4
+    let q : i64 = (2.5).round();                 // 3 — halves round away from zero
+    println(t.toString() + r.toString() + q.toString());
+    return 0;
+}
 ```
 
 ## Overflow semantics
@@ -347,7 +438,11 @@ fn add(a : i32, b : i32) : i32 {
     return a + b;
 }
 
-let x : i32 = add(2_147_483_647, 1);             // wraps to -2_147_483_648, no exception
+fn main() : i32 {
+    let x : i32 = add(2_147_483_647, 1);         // wraps to -2_147_483_648, no exception
+    println(x.toString());
+    return 0;
+}
 ```
 
 If you need checked arithmetic, write the check yourself :
@@ -369,23 +464,33 @@ fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {
 
 ```axle
 fn clamp(x : f64, lo : f64, hi : f64) : f64 {
-    return Math::minF64(Math::maxF64(x, lo), hi);
+    return x.max(lo).min(hi);
 }
 
-let v : f64 = clamp(input, 0.0, 1.0);
+fn main() : i32 {
+    let input : f64 = 1.75;
+    let v : f64 = clamp(input, 0.0, 1.0);
+    println(v.toString());
+    return 0;
+}
 ```
 
 ### Modulo handling negatives
 
 ```axle
 // Axle `%` is "remainder" — keeps the sign of the dividend.
-let r : i32 = (-7) % 3;                          // -1, not 2
-
-// True modulo (always non-negative for positive divisor) :
+// True modulo (always non-negative for a positive divisor) :
 fn modPos(a : i32, n : i32) : i32 {
     let r : i32 = a % n;
     if (r < 0) { return r + n; }
     return r;
+}
+
+fn main() : i32 {
+    let rem : i32 = (-7) % 3;                    // -1, not 2
+    let m   : i32 = modPos(-7, 3);               // 2
+    println(rem.toString() + " " + m.toString());
+    return 0;
 }
 ```
 
@@ -412,5 +517,5 @@ fn nextPow2(n : i32) : i32 {
 - [`std/numeric` reference](../stdlib/reference/numeric_math.md)
 - [`std/numeric/random` reference](../stdlib/reference/numeric_random.md)
 - [`std/time/datetime` reference](../stdlib/reference/time_datetime.md)
-- [`std/system` reference](../stdlib/reference/system.md) — `now`, `sleep`, `nanoTime`
+- [`std/sys` reference](../stdlib/reference/sys.md) — `now`, `sleep`, `nanoTime`
 - [Concept index](../language/concept-index.md) — every numeric / time concept cross-linked

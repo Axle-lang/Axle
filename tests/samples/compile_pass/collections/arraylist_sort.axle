@@ -70,6 +70,6 @@ fn main() : i32 {
     d.sortDescending();
     if ((d.get(0) ?? 0) != 9 || (d.get(3) ?? 0) != 1) { return 8; }
 
-    Console::println(before);
+    println(before);
     return 0;
 }

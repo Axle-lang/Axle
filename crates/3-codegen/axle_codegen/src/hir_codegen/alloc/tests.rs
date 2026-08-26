@@ -39,6 +39,7 @@ fn compile_refcount_roundtrip_ir() -> String {
         Span::dummy(),
         shared_ty.clone(),
         HirExprKind::RefcountInc {
+            nullability: Default::default(),
             class_id: Some(cell),
             inner: Box::new(param_ref(HirNodeId::new(2))),
             atomicity: Default::default(),
@@ -49,6 +50,7 @@ fn compile_refcount_roundtrip_ir() -> String {
         Span::dummy(),
         shared_ty.clone(),
         HirExprKind::RefcountDec {
+            nullability: Default::default(),
             class_id: Some(cell),
             inner: Box::new(param_ref(HirNodeId::new(4))),
             atomicity: Default::default(),
@@ -160,6 +162,7 @@ fn test_shared_alloc_emits_no_oom_poll() {
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }),
     );
     let make = HirFunction {
@@ -210,6 +213,7 @@ fn test_heap_alloc_emits_no_oom_exception_poll() {
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }),
     );
     let make = HirFunction {

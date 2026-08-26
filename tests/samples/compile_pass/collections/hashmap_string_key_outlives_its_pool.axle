@@ -29,7 +29,7 @@ fn main() : i32 {
         let pool : string[] = malloc<string>(4);
         let i : i64 = 0;
         while (i < 4) {
-            pool[i] = I64::toString(i * 111);
+            pool[i] = (i * 111).toString();
             i = i + 1;
         }
         m.put(pool[0], 10);
@@ -39,7 +39,7 @@ fn main() : i32 {
     // Churn the allocator so a freed key buffer would likely be reused.
     let churn : i64 = 0;
     while (churn < 200) {
-        let junk : string = I64::toString(churn * 7919);
+        let junk : string = (churn * 7919).toString();
         if (junk == "impossible") { return 9; }
         churn = churn + 1;
     }

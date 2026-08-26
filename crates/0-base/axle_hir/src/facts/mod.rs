@@ -43,6 +43,7 @@ mod call;
 mod class;
 mod ctor;
 mod div;
+mod escape;
 mod range;
 mod vector;
 
@@ -53,5 +54,6 @@ pub use call::CallFaultDisposition;
 pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
 pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
+pub use escape::AllocEscape;
 pub use range::{ProvenRange, RangeEnd};
 pub use vector::VectorDispatch;

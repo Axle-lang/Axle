@@ -10,6 +10,7 @@
 
 use super::FieldRef;
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_sema_kernel::dataflow;
 use std::collections::{HashMap, HashSet};
 
 /// Every `(class, field)` whose *shape* admits inlining, mapped to the child
@@ -151,13 +152,14 @@ fn owned_class(ty: &HirType) -> Option<TypeId> {
 /// that is only *part* of a cycle is exactly as unbounded as keeping all of it.
 pub(super) fn drop_cycles(chosen: &mut Vec<FieldRef>, candidates: &HashMap<FieldRef, TypeId>) {
     loop {
-        let edges: HashMap<TypeId, Vec<TypeId>> =
-            chosen.iter().fold(HashMap::new(), |mut acc, f| {
-                if let Some(child) = candidates.get(f) {
-                    acc.entry(f.0).or_default().push(*child);
-                }
-                acc
-            });
+        // Keyed on the bare id the kernel's worklist speaks: it holds no type
+        // table, so the caller owns the universe and hands it plain ids (R-09).
+        let edges: HashMap<u32, Vec<u32>> = chosen.iter().fold(HashMap::new(), |mut acc, f| {
+            if let Some(child) = candidates.get(f) {
+                acc.entry(f.0 .0).or_default().push(child.0);
+            }
+            acc
+        });
         let Some(cyclic) = chosen
             .iter()
             .copied()
@@ -171,17 +173,90 @@ pub(super) fn drop_cycles(chosen: &mut Vec<FieldRef>, candidates: &HashMap<Field
 
 /// Whether `from` reaches `target` through inlined-field edges (inclusive: a
 /// class reaches itself, which is the direct `class C { c : C; }` cycle).
-fn reaches(edges: &HashMap<TypeId, Vec<TypeId>>, from: TypeId, target: TypeId) -> bool {
-    let mut seen = HashSet::new();
-    let mut stack = vec![from];
-    while let Some(node) = stack.pop() {
-        if node == target {
-            return true;
-        }
-        if !seen.insert(node) {
-            continue;
-        }
-        stack.extend(edges.get(&node).into_iter().flatten().copied());
+///
+/// [`dataflow::propagate`] *is* the reachability worklist: it seeds the set
+/// with `from`, so the inclusive arm needs no separate test, and it enqueues
+/// each class exactly once, so the cyclic edge relation this is asked about
+/// drains rather than spins. The kernel owns termination; this module owns what
+/// a node and an edge mean.
+fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool {
+    dataflow::propagate([from.0], |n| edges.get(&n).cloned().unwrap_or_default())
+        .contains(&target.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drop_cycles, FieldRef};
+    use axle_hir::TypeId;
+    use std::collections::HashMap;
+
+    /// `(class, field) -> child` for a hand-built edge list.
+    fn graph(edges: &[(u32, u32, u32)]) -> (Vec<FieldRef>, HashMap<FieldRef, TypeId>) {
+        let chosen: Vec<FieldRef> = edges
+            .iter()
+            .map(|(host, index, _)| (TypeId::new(*host), *index))
+            .collect();
+        let candidates = edges
+            .iter()
+            .map(|(host, index, child)| ((TypeId::new(*host), *index), TypeId::new(*child)))
+            .collect();
+        (chosen, candidates)
     }
-    false
+
+    /// An acyclic chain keeps every edge: nothing here can make a class
+    /// contain itself, so nothing is dropped.
+    #[test]
+    fn test_drop_cycles_acyclic_chain_keeps_every_edge() {
+        let (mut chosen, candidates) = graph(&[(1, 0, 2), (2, 0, 3)]);
+        drop_cycles(&mut chosen, &candidates);
+        assert_eq!(chosen, vec![(TypeId::new(1), 0), (TypeId::new(2), 0)]);
+    }
+
+    /// `class C { c : C; }` — the inclusive arm of the reachability test: the
+    /// child *is* the host, so the edge is its own cycle and must go.
+    #[test]
+    fn test_drop_cycles_direct_self_reference_is_dropped() {
+        let (mut chosen, candidates) = graph(&[(1, 0, 1)]);
+        drop_cycles(&mut chosen, &candidates);
+        assert!(chosen.is_empty(), "a self-inlining field must be dropped");
+    }
+
+    /// A mutually referring pair loses **one** edge, not both: dropping the
+    /// first breaks the cycle, and the second is then a plain acyclic edge
+    /// that still buys an allocation. A formulation that drops every edge
+    /// whose endpoints lie on a cycle would empty this and silently cost the
+    /// surviving inlining.
+    #[test]
+    fn test_drop_cycles_mutual_pair_keeps_one_edge() {
+        let (mut chosen, candidates) = graph(&[(1, 0, 2), (2, 0, 1)]);
+        drop_cycles(&mut chosen, &candidates);
+        assert_eq!(
+            chosen,
+            vec![(TypeId::new(2), 0)],
+            "exactly the first cyclic edge in `chosen` order is removed"
+        );
+    }
+
+    /// An edge *between* two cycles is on no cycle and survives.
+    ///
+    /// `1 ↔ 2`, `3 ↔ 4`, plus `2 → 3`: every one of the four classes lies on a
+    /// cycle, yet `3` never reaches `2`, so folding `3` into `2` cannot make
+    /// anything contain itself. "Both endpoints are on a cycle" is a strictly
+    /// coarser question than "this edge is on a cycle", and answering the
+    /// coarser one here drops an edge that costs an allocation for nothing.
+    #[test]
+    fn test_drop_cycles_edge_between_two_disjoint_cycles_survives() {
+        let (mut chosen, candidates) =
+            graph(&[(1, 0, 2), (2, 0, 1), (3, 0, 4), (4, 0, 3), (2, 1, 3)]);
+        drop_cycles(&mut chosen, &candidates);
+        assert_eq!(
+            chosen,
+            vec![
+                (TypeId::new(2), 0),
+                (TypeId::new(4), 0),
+                (TypeId::new(2), 1)
+            ],
+            "the bridging edge 2 → 3 lies on no cycle and must survive"
+        );
+    }
 }

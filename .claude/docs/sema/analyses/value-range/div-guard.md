@@ -7,22 +7,16 @@ guard for a node in the set.
 
 ## Why `>= 1` kills the whole guard
 
-A signed `div`/`mod` instruction traps in exactly two shapes:
+A signed `div`/`mod` traps in two shapes, and a positive divisor makes
+**both** impossible at once:
 
-```
-divisor == 0?  ──┬─ yes ──▶ divide-by-zero trap (SIGFPE)
-                 └─ no
+- `divisor == 0` — the divide-by-zero trap;
+- `divisor == -1 && dividend == INT_MIN` — the `sdiv` overflow trap
+  (`INT_MIN / -1` is not representable).
 
-divisor == -1 && dividend == INT_MIN?  ──┬─ yes ──▶ overflow trap (INT_MIN / -1 undefined)
-                                          └─ no ──▶ safe
-```
-
-When the divisor is proven `>= 1`, **both** conditions are impossible:
-- `divisor >= 1` ⇒ `divisor != 0` (first trap ruled out)
-- `divisor >= 1` ⇒ `divisor != -1` (second trap ruled out)
-
-Dropping the guard lifts the `idiv`'s panic edge off the loop's critical path —
-unblocking LLVM loop scheduling.
+So when the divisor is proven `>= 1` the guard is dead, and dropping it
+lifts the `idiv`'s panic edge off the loop's critical path — unblocking
+LLVM loop scheduling.
 
 ## Proof rule — sound, intentionally narrow
 

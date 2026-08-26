@@ -111,7 +111,8 @@ holds it as an `i64`.
 - `BufferedWriter(output : FileOutputStream)` — `write(content)`,
   `writeLine(content)`, `flush()`, `close()`.
 - `PrintWriter(output : FileOutputStream)` — `print` / `println` / `printf`
-  (verbatim, no substitution), `flush()`, `close()`. For stdout use `Console.*`.
+  (verbatim, no substitution), `flush()`, `close()`. For stdout use the bare
+  `print` / `println` ([`../runtime/console.md`](../runtime/console.md)).
 
 ## Stream utilities
 

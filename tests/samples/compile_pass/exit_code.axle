@@ -2,6 +2,6 @@
 // and the implicit terminator returns 0 so the OS sees a clean exit.
 
 fn main() : void {
-    Console::println("Axle main as void — OS should still see exit code 0");
-    Console::println("Ended successfully");
+    println("Axle main as void — OS should still see exit code 0");
+    println("Ended successfully");
 }

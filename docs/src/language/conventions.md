@@ -44,17 +44,24 @@ trait Encoder {
 }
 
 class Base64 : Encoder {
-    // …
+    fn encode(self, s : string) : string {
+        return s;
+    }
 }
 
 // 4. Free functions
 fn loadConfig(path : string) : ArrayList<string> ! IOException {
-    // …
+    let lines : ArrayList<string> = new ArrayList<string>();
+    lines.add(path);
+    return lines;
 }
 
 // 5. Entry point (last)
 fn main() : i32 {
-    // …
+    let cfg : ArrayList<string> = loadConfig("app.conf") catch _ {
+        new ArrayList<string>();
+    };
+    return cfg.size() as i32;
 }
 ```
 
@@ -64,19 +71,28 @@ The default parameter mode is **borrowed** (no keyword). Reach for a
 prefix only when the contract really differs :
 
 ```axle
+class Rectangle {
+    w : f64;
+    h : f64;
+    constructor(w : f64, h : f64) { self.w = w; self.h = h; }
+}
+
 // Read-only — the default. Use for 95% of params.
-fn area(rect : Rectangle) : f64 { … }
+fn area(rect : Rectangle) : f64 { return rect.w * rect.h; }
 
 // You will mutate fields of the param ; caller still owns it.
-fn translate(mut rect : Rectangle, dx : f64, dy : f64) : void { … }
+fn translate(mut rect : Rectangle, dx : f64, dy : f64) : void {
+    rect.w = rect.w + dx;
+    rect.h = rect.h + dy;
+}
 
 // You take ownership ; caller must not use it afterwards. Rare —
 // reserve for explicit hand-off (e.g. into a queue / collection).
-fn enqueue(own task : Task) : void { … }
+fn enqueue(own r : Rectangle) : void { }
 
 // You take a refcounted handle. Cheap to copy (bumps the refcount),
 // safe to keep across threads.
-fn schedule(task : Shared<Task>) : void { … }
+fn schedule(rect : Shared<Rectangle>) : void { }
 ```
 
 **When in doubt, borrow.** Promoting later (`borrow → mut`,
@@ -100,6 +116,12 @@ an unsound promotion. The two you choose
 explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 
 ```axle
+class Point {
+    x : f64;
+    y : f64;
+    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
+}
+
 // The compiler picks stack — `pt` never leaves `area`.
 fn area() : f64 {
     let pt : Point = new Point(1.0, 2.0);
@@ -130,12 +152,23 @@ holds for every family — there is no unchecked exemption ; for a bug you
 never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 ```axle
+class Config {
+    name : string;
+    constructor(name : string) { self.name = name; }
+    static fn defaults() : Config { return new Config("default"); }
+}
+
+fn readFile(path : string) : string ! IOException {
+    if (path.isEmpty()) { throw FileNotFoundException("no path given"); }
+    return "name=" + path;
+}
+
 // Declares what it can fail with — checked at compile time.
 fn parseConfig(text : string) : Config ! ParseException {
     if (text.isEmpty()) {
         throw ParseException("config is empty");
     }
-    // …
+    return new Config(text);
 }
 
 // Caller propagates (the `!` set lists both; `?` marks each site).
@@ -174,10 +207,14 @@ lighter than a full `try` block. Mind the **trailing `;`** — the whole
 (an empty `{}` is rejected):
 
 ```axle
-let xs : ArrayList<i32> = new ArrayList<i32>();
-xs.add(10);
-xs.set(0, 99) catch e { Console::println("out of range"); };   // recover in place
-xs.removeAt(3) catch e { return; };                            // or exit the fn
+use std::collections::ArrayList;
+
+fn demo() : void {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(10);
+    xs.set(0, 99) catch e { println("out of range"); };   // recover in place
+    xs.removeAt(3) catch e { return; };                  // or exit the fn
+}
 ```
 
 A fallible **read** is the mirror image — `xs.get(i)` returns `T | null`,
@@ -193,6 +230,10 @@ Pair every acquisition with a `defer` for the release, immediately
 after acquisition :
 
 ```axle
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+
 fn copyFile(src : string, dst : string)
     : void ! IOException, FileNotFoundException
 {
@@ -228,16 +269,10 @@ class Counter {
     constructor() {
         self.value = 0;
     }
-    fn bump(mut self) : void {
-        self.value = self.value + 1;
-    }
-    fn read(self) : i32 {
-        return self.value;
-    }
 }
 
 fn worker(c : Shared<Counter>) : i32 {
-    synchronized (c) { c.bump(); }
+    synchronized (c) { c.value = c.value + 1; }
     return 0;
 }
 
@@ -249,9 +284,15 @@ fn main() : i32 ! InterruptedException {
 
     f1.join();
     f2.join();
-    return c.read();                            // 2
+    return c.value;                             // 2
 }
 ```
+
+A `Shared<T>` is reached through its **fields**, not its methods: a
+method declares a `T` receiver, and a `Shared<T>` is a distinct type, so
+`c.bump()` is rejected where `c.value` is accepted. Put the state behind
+fields and keep the operations as free functions that take the
+`Shared<T>`.
 
 The lock is just an object — its **identity** keys the per-pointer
 reentrant mutex inside the runtime. A common pattern is to lock on
@@ -264,8 +305,12 @@ instruction instead of a lock dance :
 
 ```axle
 use std::concurrent::AtomicI32;
-let counter : AtomicI32 = new AtomicI32(0);
-counter.incrementAndGet();   // thread-safe, lock-free; returns the new value
+
+fn main() : i32 {
+    let counter : AtomicI32 = new AtomicI32(0);
+    counter.incrementAndGet();   // thread-safe, lock-free; returns the new value
+    return counter.get();
+}
 ```
 
 See [concurrency/multithreading.md](../concurrency/multithreading.md) for
@@ -282,18 +327,26 @@ strings with equal bytes are equal. `.equals(...)` /
 case-insensitive comparison).
 
 ```axle
-// Concatenation — left-to-right
-let greeting : string = "Hello, " + name + "!";
-
-// Building large strings — use StringBuilder, not iterative concat.
 use std::text::StringBuilder;
-let sb : StringBuilder = new StringBuilder();
-for (i of 0..100) {
-    sb.append("line ");
-    sb.appendI32(i);
-    sb.append("\n");
+
+fn main() : i32 {
+    let name : string = "Ada";
+
+    // Concatenation — left-to-right
+    let greeting : string = "Hello, " + name + "!";
+    println(greeting);
+
+    // Building large strings — use StringBuilder, not iterative concat.
+    let sb : StringBuilder = new StringBuilder();
+    for (i of 0..100) {
+        sb.append("line ");
+        sb.appendI32(i);
+        sb.append("\n");
+    }
+    let result : string = sb.toString();
+    println(result);
+    return 0;
 }
-let result : string = sb.toString();
 ```
 
 Iterative `+=` on strings allocates a new string each time

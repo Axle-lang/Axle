@@ -53,5 +53,5 @@ fn main() : void {
         lb = lc;
         index = index + 1;
     }
-    Console::println(index);
+    println(index);
 }

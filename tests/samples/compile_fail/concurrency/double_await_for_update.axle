@@ -15,5 +15,5 @@ fn main() : void {
     for (let i : i32 = 0; i < 2; acc = acc + f.join()) {
         acc = acc + 1;
     }
-    Console::println(acc);
+    println(acc);
 }

@@ -180,7 +180,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         n = n + 1;
     }
 
-    Console::println(settled);
-    Console::println(total);
+    println(settled);
+    println(total);
     return 0;
 }

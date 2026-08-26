@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of memory
+//
+// An allocation the machine cannot serve must abort at the site that asked,
+// not fault somewhere downstream. 1 EiB is neither negative nor an overflow:
+// the request is well-formed and fits in `u64`, so the two guards that catch
+// a malformed request never see it — `malloc` simply answers null.
+//
+// Without the null check, the `[capacity|length]` header write that follows
+// stores through that null and the program takes a SIGSEGV with no message,
+// at a place that does not name the allocation. The two improbable cases were
+// guarded and the banal one was not.
+//
+// Compiled AND run: the failure mode is a segfault, not a bad value.
+
+fn allocN(n : i64) : i64 {
+    let a : i8[] = malloc<i8>(n);
+    free(a);
+    return 0;
+}
+
+fn main() : i32 {
+    return allocN(1152921504606846976) as i32;
+}

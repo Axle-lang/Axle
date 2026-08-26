@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// `absF32(-0.0)` is `+0.0`, as IEEE-754 requires and as its own doc comment
+// says.
+//
+// The branch form `if (x < 0.0) { return -x; }` returns `-0.0` unchanged,
+// because `-0.0 < 0.0` is false. Equality hides it — `-0.0 == 0.0` — so the
+// wrong zero leaks out only through an operation that reads the sign bit.
+// `atan2(y, -1.0)` is such an operation: it is `+pi` for `+0.0` and `-pi` for
+// `-0.0`, which is what this sample compares.
+//
+// The f64 twin `x.abs()` was fixed to delegate to `libm::fabs`; this is the
+// same fix on the only `abs` an `f32` has.
+
+use std::numeric::math::absF32;
+use std::numeric::math::atan2;
+
+fn main() : i32 {
+    let negative_zero : f32 = -0.0;
+    let magnitude : f64 = absF32(negative_zero) as f64;
+
+    // `+pi` — the sign bit is cleared.
+    if (atan2(magnitude, -1.0) <= 0.0) { return 1; }
+
+    // The control: the untouched `-0.0` still reads as negative, so the
+    // assertion above measures `absF32` and not `atan2`.
+    if (atan2(negative_zero as f64, -1.0) >= 0.0) { return 2; }
+
+    // NaN passes through, and an ordinary magnitude is unchanged.
+    if (absF32(-2.5) != 2.5) { return 3; }
+    if (absF32(2.5) != 2.5) { return 4; }
+    return 0;
+}

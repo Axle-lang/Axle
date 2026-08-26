@@ -54,6 +54,7 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
 /// `axle_hir` so `assignability` and `HirProgram` share one
 /// implementation (and one depth cap) instead of two drifting copies.
 pub use axle_hir::program::class_implements;
+use axle_hir::program::{base_chain_of, trait_chain_reaches};
 
 /// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
 /// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
@@ -98,34 +99,16 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
             types.get(sub.0 as usize).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
         ) {
-            return axle_hir::program::trait_chain_reaches(types, sub, sup);
+            return trait_chain_reaches(types, sub, sup);
         }
         return class_implements(types, sub, sup);
     }
-    let mut cur = sub;
-    for _ in 0..MAX_INHERITANCE_DEPTH {
-        // TypeId is the index into `types`, so a direct `[i].1` is
-        // O(1) — no need for the linear `find` that would cost
-        // O(N × D) on a chain of depth D.
-        let Some(def) = types.get(cur.0 as usize).map(|(_, d)| d) else {
-            return false;
-        };
-        match def {
-            HirTypeDef::Class {
-                base: Some(base), ..
-            }
-            | HirTypeDef::Exception {
-                base: Some(base), ..
-            } => {
-                if *base == sup {
-                    return true;
-                }
-                cur = *base;
-            }
-            _ => return false,
-        }
-    }
-    false
+    // `skip(1)` because the chain starts at `sub`, and `sub == sup` was
+    // answered above: what remains is whether an *ancestor* is `sup`.
+    base_chain_of(types, sub)
+        .into_iter()
+        .skip(1)
+        .any(|ancestor| ancestor == sup)
 }
 
 /// The language-level situation in which two types must line up.
@@ -394,15 +377,18 @@ mod tests {
         assert!(!is_assignable(&F64, &F32, AssignContext::VariableInit));
     }
 
-    // ── HeapOwned byte-buffer → byte-array (the safe FFI-bridge rule) ──
+    // ── HeapOwned never reaches an array slot across a call ───────────
 
-    /// A heap **byte** buffer (`malloc<i8>` → `HeapOwned<i8>`) flows into
-    /// an `i8[]` slot as a call argument / return — this is what lets the
-    /// safe byte→string bridges (`text::bytesToString`) take an `i8[]`.
+    /// A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it
+    /// *is* a `T[]` — so no pointer-to-array bridge is needed for the byte
+    /// case that used to have one.
     #[test]
-    fn heapowned_byte_buffer_flows_into_byte_array() {
+    fn test_is_assignable_byte_buffer_into_byte_array_is_identity() {
         use axle_hir::ArraySize;
-        let buf = HeapOwned(Box::new(I8));
+        let buf = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
         let arr = Array {
             elem: Box::new(I8),
             size: ArraySize::Dynamic,
@@ -411,27 +397,34 @@ mod tests {
         assert!(is_assignable(&buf, &arr, AssignContext::Return));
     }
 
-    /// Memory-safety regression: a NON-byte heap pointer must NOT flow
-    /// into an array slot. A single `new T()` (typed `HeapOwned<T>`)
-    /// passed where a `T[]` is expected, then indexed, would read past
-    /// the single instance — so the rule is restricted to `i8`.
+    /// Memory-safety regression, now for every element type including
+    /// `i8`: a `HeapOwned<T>` is a pointer to **one** `T` — a single
+    /// `new T()`, a headerless `T[N](v)` buffer, an `&x` — and a `T[]`
+    /// slot reads a `[capacity|length]` header none of them has. Indexing
+    /// or measuring one through an array slot reads past the value.
     #[test]
-    fn heapowned_nonbyte_does_not_flow_into_array() {
+    fn test_is_assignable_heap_owned_into_array_slot_is_refused() {
         use axle_hir::ArraySize;
         let i32buf = HeapOwned(Box::new(I32));
         let i32arr = Array {
             elem: Box::new(I32),
             size: ArraySize::Dynamic,
         };
-        // Non-byte element → rejected in every pointer-peeling context.
         assert!(!is_assignable(
             &i32buf,
             &i32arr,
             AssignContext::CallArgument
         ));
         assert!(!is_assignable(&i32buf, &i32arr, AssignContext::Return));
-        // Byte source but mismatched array element → rejected too.
+        // The byte element carries no exception any more.
         let i8buf = HeapOwned(Box::new(I8));
+        let i8arr = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
+        assert!(!is_assignable(&i8buf, &i8arr, AssignContext::CallArgument));
+        assert!(!is_assignable(&i8buf, &i8arr, AssignContext::Return));
+        // And a mismatched array element stays rejected.
         assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
     }
 
@@ -674,6 +667,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HeapOwned(Box::new(User(class))),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],
@@ -708,6 +702,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HeapShared(Box::new(User(class))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],

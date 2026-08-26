@@ -3,6 +3,6 @@
 // a range nor an array, whatever the enclosing signature is.
 fn main() : void {
     for (i of 42) {
-        Console::println(i);
+        println(i);
     }
 }

@@ -266,7 +266,7 @@ fn report(out : PrintWriter) : void ! IOException {
 }
 ```
 
-For plain stdout / stderr, `Console::print` / `Console::println`
+For plain stdout / stderr, `print` / `println`
 (auto-imported from the runtime, output-only) are the simpler choice.
 
 ## Whole-file copy
@@ -340,7 +340,11 @@ half-written file" pattern.
 ### Read-process-write
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
+
+fn transformText(raw : string) : string {
+    return raw.toUpperCase();
+}
 
 fn transform(src : string, dst : string) : void ! IOException {
     let raw : string = Path::from(src).readText();
@@ -357,6 +361,8 @@ no `defer` plumbing for the whole-file case.
 ### Forgetting `defer close()` on a stream
 
 ```axle
+use std::io::FileInputStream;
+
 fn leak(path : string) : i32 ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(path);
     return input.read();                        // E0511 — no close() on this path
@@ -368,6 +374,8 @@ You can't actually forget: a `Closeable` resource with no visible
 runtime. Pair the open with a `defer close()` :
 
 ```axle
+use std::io::FileInputStream;
+
 fn ok(path : string) : i32 ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(path);
     defer input.close();
@@ -381,6 +389,12 @@ handle, so they need no `defer`.)
 ### Catching `IOException` and continuing
 
 ```axle
+use std::io::path::Path;
+
+fn loadText(path : string) : string ! IOException {
+    return Path::from(path).readText();
+}
+
 fn fragile() : string {
     try {
         return loadText("/etc/missing");
@@ -397,6 +411,12 @@ identity, copied by value, built from a literal — no constructor
 boilerplate.
 
 ```axle
+use std::io::path::Path;
+
+fn loadText(path : string) : string ! IOException {
+    return Path::from(path).readText();
+}
+
 struct LoadResult {
     ok      : bool;
     content : string;
@@ -417,6 +437,8 @@ instead of overloading `""` to mean both.
 ### Using `readText` on unbounded input
 
 ```axle
+use std::io::path::Path;
+
 fn dangerous(path : string) : string ! IOException {
     return Path::from(path).readText();         // OK for config files ; not for logs
 }

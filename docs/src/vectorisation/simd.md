@@ -107,10 +107,10 @@ scalars, so building one takes `u32`s :
 ```axle
 let all_ones : u32 = -1 as u32;
 let v : u32x4 = u32x4(all_ones, 1, 1, 1);
-v.max()                  // 4294967295 — a signed vector answers 1
+let hi : u32 = v.max();          // 4294967295 — a signed vector answers 1
 
 let s : i32x4 = i32x4(-1, 1, 1, 1);
-s.max()                  // 1
+let lo : i32 = s.max();          // 1
 ```
 
 #### Unsigned lanes
@@ -179,7 +179,7 @@ vector or *acts on* one:
 | `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add `a*b + c` ; float lanes only |
 | `v.sum()` | `() → elem` | horizontal sum |
 | `v.max()` / `v.min()` | `() → elem` | horizontal max / min (`smax`/`smin` on signed lanes, `umax`/`umin` on unsigned) |
-| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array — `idx` is an `i32[lanes]` literal list, each entry in `[0, 2·lanes)` (a two-input shuffle index space); an out-of-range entry is `E0716` |
+| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array — `idx` is an `i32[lanes]` literal list written inline at the call, each entry in `[0, lanes)`; an out-of-range entry is `E0716` |
 | `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality — `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the matching integer-mask shape |
 | `v.movemask()` | `() → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes only (`E0718` on float lanes) |
 | `v[k]` / `v.lane(k)` | `(const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
@@ -190,38 +190,47 @@ vector is only the value-receiver form. The type-name spelling of an
 instance op (`f32x8.sum(v)`, `f32x8.store(buf, i, v)`, …) is rejected
 with `E0714` — call it on the value instead.
 
-> **STATUS — `shuffle` is not usable end-to-end yet.** Sema accepts a
-> `v.shuffle(indices)` call and range-checks the index array, but the
-> back-end does not yet materialise that `i32[lanes]` array into the
-> constant `<lanes × i32>` mask LLVM's `shufflevector` requires, so a
-> program that reaches code generation with a `shuffle` is rejected with
-> an internal codegen error at every optimisation level. Until that
-> lowering lands, permute lanes by hand — read lanes with `v[k]` and
-> rebuild the vector with `withLane`, or `store` to a buffer, reorder,
-> and reload. The rest of the method set (`splat`, `load`, `store`,
-> `fma`, `sum`, `max`, `min`, `select`, `eq`, `movemask`, `lane`,
-> `withLane`, the literal constructor) lowers and runs today.
+> **`shuffle` takes its mask inline.** LLVM's `shufflevector` needs the
+> permutation as a constant operand, so the index array is read straight
+> off the call site: `v.shuffle([3, 2, 1, 0])`. A mask held in a named
+> binding — even an `i32[4]` local initialised from literals — is
+> rejected with `E0716` (*shuffle index array must contain compile-time
+> constants*), because the value is a runtime array by the time the call
+> is checked. Write the literal list at the call, or, when the
+> permutation genuinely varies at runtime, `store` to a buffer, reorder,
+> and reload.
+
+```axle
+fn reversed(v : i32x4) : i32x4 {
+    return v.shuffle([3, 2, 1, 0]);
+}
+```
 
 The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
 
 ```axle
 // Locate any matching key in a 4-lane group with one branch.
-let group : i32x4 = i32x4.load(keys, base);
-let bits  : i32   = group.eq(target).movemask();
-// `bits` is now a 4-bit set of matching lanes — feed it into a
-// trailing-zero scan to read the matching slot.
+fn probe(keys : i32[], base : i32, target : i32) : i32 {
+    let group : i32x4 = i32x4.load(keys, base);
+    let bits  : i32   = group.eq(i32x4.splat(target)).movemask();
+    // `bits` is a 4-bit set of matching lanes — feed it into a
+    // trailing-zero scan to read the matching slot.
+    return bits;
+}
 ```
 
 Arithmetic operators `+`, `-`, `*`, `/`, `%` work directly between
 two vectors of the same shape :
 
 ```axle
-let c : f32x8 = a + b;       // elementwise add
-let d : f32x8 = a * b;       // elementwise mul
-let r : f32x8 = a % b;       // elementwise IEEE remainder
-let q : i32x4 = u % v;       // signed integer remainder per lane
-let w : u32x4 = m % n;       // unsigned integer remainder per lane
+fn ops(a : f32x8, b : f32x8, u : i32x4, v : i32x4, m : u32x4, n : u32x4) {
+    let c : f32x8 = a + b;       // elementwise add
+    let d : f32x8 = a * b;       // elementwise mul
+    let r : f32x8 = a % b;       // elementwise IEEE remainder
+    let q : i32x4 = u % v;       // signed integer remainder per lane
+    let w : u32x4 = m % n;       // unsigned integer remainder per lane
+}
 ```
 
 Both operands must have identical `(elem, lanes)` *and* signedness —
@@ -305,8 +314,8 @@ let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
 - **No implicit broadcasting.** `f64x4 + 1.0` is rejected ; use
   `f64x4.splat(1.0)` explicitly.
 - **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected.
-- **`f32` lane literals are awkward today.** Axle currently rejects
-  implicit `f64 → f32` narrowing and has no `0.0f32` literal — float
+- **`f32` lane literals are awkward.** Axle rejects implicit
+  `f64 → f32` narrowing and has no `0.0f32` literal — float
   SIMD work is easiest in `f64xN` until the literal suffix lands.
 
 ## Auto-vectorisation
@@ -317,8 +326,10 @@ rewrites it into the vector-add-across-lanes shape from the diagram
 above :
 
 ```axle
-for (i of 0..n) {
-    out[i] = a[i] * x + b[i];
+fn axpy(out : f64[], a : f64[], b : f64[], x : f64, n : i32) {
+    for i of 0..n {
+        out[i] = a[i] * x + b[i];
+    }
 }
 ```
 
@@ -388,10 +399,10 @@ count below 8 is left scalar as not worth the tail; a runtime count
 | **Float negation** — `d[i] = -f[i]` on float | `0.0 - x` differs from `-x` at `x = +0.0` (IEEE keeps `+0.0` and `-0.0` distinct), and the HIR has no vector unary-negate node |
 | Multi-statement bodies, conditional stores, computed indices | outside the single-same-index-store shape |
 
-A reduction like `for (i of 0..n) { sum = sum + a[i]; }` is a
-common thing to *want* vectorised — Axle does not do it
-automatically today. Write it with the manual surface
-(`v.sum()` over `f64x4` accumulators) when it's hot.
+A reduction like `for i of 0..n { sum = sum + a[i]; }` is a
+common thing to *want* vectorised, and the automatic rewrite does not
+cover it. Write it with the manual surface (`v.sum()` over `f64x4`
+accumulators) when it's hot.
 
 ### Steering the rest with annotations
 
@@ -402,9 +413,11 @@ LLVM's own vectoriser. Both are honoured at `-O1` and up.
 ### `@vectorize`
 
 ```axle
-@vectorize
-for (i of 0..n) {
-    out[i] = a[i] + b[i];
+fn addInto(out : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize
+    for i of 0..n {
+        out[i] = a[i] + b[i];
+    }
 }
 ```
 
@@ -415,9 +428,11 @@ body's cost.
 ### `@vectorize(width: N)`
 
 ```axle
-@vectorize(width: 8)
-for (i of 0..n) {
-    out[i] = a[i] * b[i];
+fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(width: 8)
+    for i of 0..n {
+        out[i] = a[i] * b[i];
+    }
 }
 ```
 
@@ -435,11 +450,15 @@ front with `E0292`, never silently downgraded to a slower path :
 ### `@vectorize(disable)`
 
 ```axle
-@vectorize(disable)
-for (i of 0..n) {
-    // Tight scalar dependency — vectorising would scatter through
-    // memory more than it saves.
-    state = mix(state, table[i]);
+fn fold(table : i32[], n : i32) : i32 {
+    let state : i32 = 0;
+    @vectorize(disable)
+    for i of 0..n {
+        // Tight scalar dependency — vectorising would scatter through
+        // memory more than it saves.
+        state = state * 31 + table[i];
+    }
+    return state;
 }
 ```
 
@@ -450,9 +469,13 @@ plain form.
 ### `@unroll(N)`
 
 ```axle
-@unroll(4)
-for (i of 0..count) {
-    accum = accum + values[i];
+fn total(values : i32[], count : i32) : i32 {
+    let accum : i32 = 0;
+    @unroll(4)
+    for i of 0..count {
+        accum = accum + values[i];
+    }
+    return accum;
 }
 ```
 
@@ -473,13 +496,13 @@ calls a manual-SIMD helper, or use `@vectorize(disable)` on the
 outer loop of a manually-vectorised kernel so the inner SIMD path
 isn't disrupted.
 
-## What you can rely on today
+## What you can rely on
 
 - Every vector method ships on every supported lane shape, with three
   exceptions: `fma` is float-lane only (`E0718` on integer lanes),
-  `movemask` is integer-lane only (`E0718` on float lanes — float-lane
-  support is deferred), and `shuffle` type-checks but does not yet lower
-  (see the status note under [Operations](#operations)).
+  `movemask` is integer-lane only (`E0718` on float lanes), and
+  `shuffle` takes its index list inline at the call site (see the note
+  under [Operations](#operations)).
 - A single binary adapts to the host CPU at startup — same `.exe`
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site

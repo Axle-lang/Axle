@@ -27,7 +27,7 @@ A `Task<T>` is **joined**, never awaited (`await t` → E0719 with a
 `.join()` hint); a `Future<T>` is **awaited**, never joined. Both
 handles are one-shot (E0510 covers `join` and `await`); `.isAlive()`
 does not consume. See
-[`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+[`codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ## Closures
 

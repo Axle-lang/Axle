@@ -15,19 +15,15 @@
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
-| `axle_stdlib/axle/io/io.axle`                 | 726 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `check_file_lengths.sh` (it scans only `.rs`); soft/judgment item. |
+| `axle_stdlib/axle/io/io.axle`                 | 1044 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `check_file_lengths.sh` (it scans only `.rs`); soft/judgment item. |
 
-(Most >400 files from the V1 audit have shipped their splits.
-Track new oversize as they appear.)
+(Track new oversize as they appear.)
 
 #### 10.2 Folder re-clustering proposed
 
-- `axle_codegen/src/hir_codegen/` — group `simd.rs`, `slot.rs`,
-  `spill.rs`, `array_storage.rs`, `termination.rs`, `exit.rs`
-  under a `lowering_helpers/` sub-dir, or rattach to natural
-  family.
-- `axle_codegen/src/hir_codegen/optimization/` →
-  `optimization/{annotations/, attrs/, metadata/}`.
+- `axle_codegen/src/hir_codegen/` — group `slot.rs`, `spill.rs`,
+  `array_storage.rs`, `termination.rs`, `exit.rs` under a
+  `lowering_helpers/` sub-dir, or rattach to natural family.
 - `axle_codegen/src/hir_codegen/ctx/` — sortir `attr/` dans
   son propre dossier sous optimization ; ne garder dans `ctx/`
   que les carriers (`EmitState`, `ModuleCg`, `ProgramCodegen`,
@@ -35,15 +31,17 @@ Track new oversize as they appear.)
 
 #### 10.3 Architectural rewrites (gros chantiers)
 
-- Split `LowerCtx` (14 pub fields) into `ProgramCtx` +
-  `FunctionCtx<'p>` + `ExprCtx<'f>`.
-- Split `EmitState` (321 LoC, 6 caches) into `EmitStateLong` +
-  `EmitStateScoped` with snapshot/restore.
+- Split `LowerCtx` (21 pub fields, `hir_builder/ctx/lower_ctx.rs`)
+  further into `ProgramCtx` + `ExprCtx<'f>`. `FunctionCtx` already
+  carries the per-function half (the `fn_ctx` field); the cluster
+  breakdown and why it cannot be done inside `lower_ctx.rs` alone are
+  in [`reference.md`](reference.md) (LowerCtx audit S2).
 
 #### 10.4 Visibility refactor
 
 - `EmitState` / `ProgramCodegen::state` exposed `pub(crate)`
-  direct. Method-API refactor is invasive (~64 access sites).
+  direct. Method-API refactor is invasive (~150 `cg.state` /
+  `self.state` access sites).
 
 #### 10.5 Pipeline build vs CLI duplication
 
@@ -55,60 +53,37 @@ Reconsider if the duplication causes a divergence; today both
 paths use `analyze_with_opts` directly so the contract is
 respected.
 
-#### 10.6 DRY helpers (sprint-01 P3 items)
+#### 10.6 DRY helpers
 
 Mechanical opportunities ; each is a single-PR refactor that
-removes duplication across passes. Originally surfaced by
-the sprint-01 DRY helpers audit (now folded here).
+removes duplication across passes.
 
-**Visitor / trait patterns**
-
-- **`bottom_up_rewriter!` declarative macro** (B1). Five sema
-  rewriters duplicate the `walk_hir_expr_mut` + `try_rewrite`
-  pattern. One macro generates the visitor + recursion glue.
-- **`ScopeGuard` RAII** (B2). `push_bounds_scope` /
-  `push_null_scope` etc. all need matching pops. RAII guard
-  catches the missing-pop class of bugs at compile time.
-- **`walk_all_blocks` generic walker** (B3). Four analyses
-  re-invent the nested-block walker. Expose one in
-  `axle_hir::walker`.
-- **`CurrentFnTrackingVisitor`** (B4). Three LSP visitors
-  maintain a `current_fn: Option<FunctionId>` ad-hoc. Lift to a
-  shared base visitor trait.
+- **`bottom_up_rewriter!` declarative macro** (B1). The sema rewriters
+  (≈40 files reach for `walk_hir_expr_mut`) duplicate the
+  walk + try-rewrite glue. One macro generates the visitor + recursion.
+- **`CurrentFnTrackingVisitor`** (B4). `axle_lsp`'s `goto.rs` and
+  `references.rs` each maintain a `current_fn: Option<FunctionId>`
+  ad-hoc. Lift to a shared base visitor trait.
 - **`Slot<'ctx>` trait** (C1). Unify `LocalSlot` / `ParamSlot`
-  through a common trait if a third slot kind (e.g. captured /
-  phi-backed) is ever added.
-
-**Large factory rollouts**
-
-- **`SemanticError` factory rollout** (R2). ~200 inline
-  `SemanticError { code, span, message, hint }` construction
-  sites should route through named factories
-  (`SemanticError::missing_main(span)`, etc.). Half migrated ;
-  the remaining ~100 sites are mechanical.
-- **`LowerFnCtx` RAII** (R5). The `enter_fn` / `leave_fn` pair
-  is open-coded at 3 sites ; an RAII guard ensuring `leave_fn`
-  fires on every path closes the leak class.
-- **`impl_arraylist_for!` macro** (R6). Five concrete-dim
-  stdlib collections reproduce the `push` / `pop` / `get` /
-  `set` / `len` skeleton. A declarative macro replaces ~600
-  lines of boilerplate across `stdlib/native/collections/`.
+  (`hir_codegen/slot.rs`) through a common trait if a third slot kind
+  (e.g. captured / phi-backed) is ever added.
 
 #### 10.7 Naming + visibility opportunistic cleanups
 
-Dispatcher-handler `lower_<HirStmtKind>` sweep landed (`lower_while`,
-`lower_do_while`, `lower_for_loop`, `lower_array_fill`,
-`lower_array_copy`, `lower_super_call`). Two low-priority
-residuals stay open as opportunistic pickup :
+Two low-priority residuals, opportunistic pickup :
 
-- **7 remaining `pub fn` in `hir_builder/` to tighten to
-  `pub(crate)`** — 96 % of the surface is already tightened ;
-  a caller-audit must confirm no external consumer before each
-  flip. S4 priority.
-- **Doc-comments cross-crate audit** — spot-check on
-  `axle_common::abi` shows ~3 `pub` items without `///`. The
-  original "~80 missing" count is stale ; a ligne-à-ligne sweep
-  is needed to refresh. S3, sprint séparé.
+- **The 14 remaining `pub fn` in `hir_builder/`**, all in
+  `hir_builder/mod.rs` (the `AnalyzeOptions` builder plus
+  `build_hir_with_opts` / `build_hir_recovering_with_opts` /
+  `build_workspace_with_opts`). The three `build_*` are reached only
+  through `axle_sema::lib.rs`'s wrappers, so they can drop to
+  `pub(crate)`; the `AnalyzeOptions` presets are consumed by the CLI,
+  the LSP and `axle_stdlib/build.rs` and stay `pub`. A caller-audit
+  must confirm each flip. S4 priority.
+- **Doc-comments cross-crate audit** — `axle_common::abi::fn_name`
+  alone carries dozens of `pub const` with no `///` (a trailing `//`
+  comment instead). A line-by-line sweep is needed to size the gap.
+  S3, sprint séparé.
 
 #### 10.8 Runtime — SSOT mémoire
 
@@ -122,68 +97,27 @@ quatre endroits où la même décision est prise plusieurs fois.
   **dépendance non écrite au layout de glibc** (musl / jemalloc pourraient
   rendre un pointeur aligné). Un bit de tier dans l'en-tête fermerait la
   question, comme `STRING_STATIC_LEN_TAG` le fait déjà pour les chaînes.
-- **Trois arrondis à la puissance de deux, trois disciplines d'overflow** :
-  `arena.rs::align_up` (plain `+`, borné par `CHUNK_SIZE` — argumenté en
-  commentaire), `shared_cache.rs::class_bytes` (non checké),
-  `memory.rs::round_up_to_huge` (saturant). Un helper commun paramétré par la
-  discipline retirerait le risque qu'une quatrième copie choisisse au hasard.
-- **Trois caches thread-local divergents** — `arena.rs`
-  (`MAX_FREELIST_CHUNKS = 8`), `shared_cache.rs` (`DEPTH_CAP = 64`),
-  `frame_pool.rs` (`BUCKET_CAP = 1024`), avec des politiques cross-thread
-  différentes (`frame_pool` se désactive dès qu'un thread est spawné,
-  `shared_cache` laisse n'importe quel thread recycler). Un `BoundedFreeList`
-  commun rendrait la politique explicite par site au lieu d'implicite.
+- **Trois arrondis à la puissance de deux, deux disciplines d'overflow** :
+  `mem/arena.rs::align_up` (plain `+`, borné par `CHUNK_SIZE` — argumenté en
+  commentaire), `mem/block_cache.rs::class_bytes` et
+  `mem/memory.rs::round_up_to_huge` (saturants tous les deux). Un helper commun
+  paramétré par la discipline retirerait le risque qu'une quatrième copie
+  choisisse au hasard.
+- **Trois caches thread-local divergents** — `mem/arena.rs`
+  (`MAX_FREELIST_CHUNKS = 8`), `mem/block_cache.rs` (`DEPTH_CAP = 64`, servant
+  `shared_cache`), `mem/frame_pool.rs` (`BUCKET_CAP = 1024`), avec des
+  politiques cross-thread différentes (`frame_pool` se désactive dès qu'un
+  thread est spawné, le cache de blocs laisse n'importe quel thread recycler).
+  Un `BoundedFreeList` commun rendrait la politique explicite par site au lieu
+  d'implicite.
 - **La classe de taille de `shared_alloc` est recalculée à l'exécution**
-  (`shared_cache.rs::class_bytes` / `class_index`) alors que `sizeof(T)` est une
-  constante LLVM au site d'appel (`alloc/heap.rs`). Exposer la formule en
-  `const fn` dans `axle_common::limits` permettrait de la plier côté codegen.
+  (`mem/block_cache.rs::class_bytes` / `class_index`) alors que `sizeof(T)` est
+  une constante LLVM au site d'appel (`alloc/heap.rs`). Les deux sont déjà des
+  `const fn` ; ce qui manque est de porter la formule dans
+  `axle_common::limits`, la seule table que codegen puisse lire, pour la plier
+  au site d'appel.
 
 ---
-
-#### 4.2 Migration `handles::with(...)` → `with_or_*`
-
-The `.unwrap_or(LITERAL)` shape has migrated to `with_or_default`. The tree
-carries ~46 remaining `handles::with(` call expressions, and **none** of the
-other proposed shapes is a behaviour-preserving fit for its helper — recorded
-so the analysis is not redone.
-
-Residual shapes that do **not** migrate cleanly (each would change
-behaviour or has no helper — keep `with`):
-
-- **`.unwrap_or_default()` (12 sites, all `R = String`)** — expressible
-  as `with_or_default(h, String::new(), f)`, but the extra positional
-  forces rustfmt into a vertical multi-arg block that is *longer and
-  uglier* than the 2-line `.unwrap_or_default()` original; §4.2 targets
-  the `.unwrap_or(LITERAL)` shape, not this. Left as-is (cosmetic-only,
-  no net gain). Sites in `net/http.rs`, `net/inet.rs`, `text/regex.rs`,
-  `system/process.rs`.
-- **`with_or_raise` — NOT a fit for the 2 socket-close sites.** The
-  `net/socket.rs` close shape is `let res = with(..); release(..); if
-  let Some(Err(e)) = res { raise }` — the **null path is silent** and a
-  `release` runs between. `with_or_raise` raises on *both* `None` and
-  `Err` and never releases, so migrating would newly raise on a null
-  handle (behaviour change).
-- **`with_some_or_raise` — NOT a fit for the 2 nested-Option sites.**
-  `system/process.rs:ProcessBuilder.start` and
-  `net/async_io.rs:acceptAsync` both collapse the inner `None`
-  (poisoned lock / not-listening) into the *same* class as the null
-  handle (`IOException`), whereas `with_some_or_raise` raises
-  `NoSuchElementException` on `Some(None)` — different exception class.
-- **`.unwrap_or_else` / `.flatten()` / `let _ =` discard / bare-stmt /
-  single-level `let … else` raise / nested `with`** — no matching
-  helper (`with_or_else` does not exist), or the closure returns `()`
-  and the call is a fire-and-forget statement. All correct on `with`.
-
-**The migration is behaviour-preserving DRY, NOT a concurrency fix.**
-`with_or_default` takes no lock — it is literally `with(...).unwrap_or(default)`,
-an unsynchronised `*const T` deref. The "closure read while another thread
-`release`s the handle" hazard is inherent to the raw-pointer-handle design
-(a handle is a bare `Box<T>` address widened to `i64`, per
-`native/handles.rs`), and no `with_or_*` variant addresses it. Closing it
-needs a real lifetime/liveness guard on the handle itself (deterministic
-scope-end `close()` emission is the planned structural guard, per the
-`handles.rs` safety model doc) — out of scope for this mechanical pass.
-Not blocking.
 
 #### 6.6 Other open codegen items
 
@@ -216,7 +150,7 @@ Not blocking.
   would panic on every dynamic-count site; gated on opt-in flag.
 - Linker subprocess timeout (`binary/linker.rs`) — needs
   `wait-timeout` dep or thread+pipe. lld hangs are rare.
-- `IdTable::freeze` (`tables.rs`) — `assert!` by design;
+- `IdTable::freeze` (`hir_builder/tables/mod.rs`) — `assert!` by design;
   structural-violation guard the diagnostic channel can't
   represent.
 - `runtime_attrs::CATALOG` keys its attributes by **symbol name**, which reads
@@ -229,41 +163,31 @@ Not blocking.
 
 #### 15.7 LSP handler taxonomy (optional)
 
-`completion.rs` has been split into a `completion/` submodule and
-`server.rs` is back within the 450-line cap (434 LoC), so the file-size
-pressure is gone. The remaining (optional) step is foldering each
-dispatcher handler into `handlers/{hover, completion, goto_def,
-code_action, …}.rs` with a stable internal contract, so the future
-Salsa layer (§7) can plug in per-handler. Low priority — no convention
-violation outstanding.
+`axle_lsp` keeps its handlers as flat top-level modules. The optional
+step is foldering each dispatcher handler into `handlers/{hover,
+completion, goto_def, code_action, …}.rs` with a stable internal
+contract, so the Salsa layer (§7) can plug in per-handler.
 
-Re-assessed (v0.6.6 LSP pass): still deliberately deferred. The reorg
-would touch every one of the crate's ~37 top-level modules (`lib.rs`'s
+Deliberately deferred, and the reason is the trade, not the priority:
+the reorg touches every one of the crate's top-level modules (`lib.rs`'s
 `pub mod` list plus every `crate::hover::` / `crate::completion::` / …
 call site) for a directory rename with no behavioural payoff — no
-`tools/check_*.sh` flags the current flat layout, and CONV-017 (≤450
-production lines) is already satisfied everywhere. Blind, uncompilable
-churn across that many files is a worse trade than leaving it queued
-for whoever actually wires the Salsa per-handler plug-in point (§7) —
-that work will touch the same files anyway and is the natural moment to
+`tools/watchdogs/check_*.sh` flags the flat layout, and CONV-017 (≤450
+production lines) is satisfied everywhere in the crate. Blind,
+uncompilable churn across that many files is a worse trade than leaving
+it queued for whoever wires the Salsa per-handler plug-in point (§7):
+that work touches the same files anyway and is the natural moment to
 fold them.
 
 #### 15.8 Sema↔codegen contract P0 violations
 
-Source : sprint-02 hir_builder ↔ codegen audit (git history).
-Multiple weeks across several PRs.
+The metadata half of this chantier is down to one item: scoped
+`!alias.scope` / `!noalias` (§6.3, A-2), which needs an intra-fn
+aliasing analysis before it can stamp an `AliasScope` on the access
+nodes.
 
-Mostly resolved — §6.2's reconciliation closed the genuine residuals
-(nonnull on params / field loads / local loads, call effects /
-tail-position, auto-vectorize hints all sema-stamped; branch weights
-and per-callee facts ruled N/A). Path-aware struct-field TBAA and
-per-load `!align` have since landed (`tbaa/`, `align_md.rs`); the only
-survivor of this chantier is scoped `!alias.scope`/`!noalias` (§6.3, A-2),
-which needs an intra-fn aliasing analysis before it can stamp an
-`AliasScope` on the access nodes.
-
-A codegen-wide re-sweep of the contract (CONV-001…004) confirms
-`axle_codegen` is free of HIR-shape fact re-derivation: no
+A codegen-wide sweep of the contract (CONV-001…004) finds
+`axle_codegen` free of HIR-shape fact re-derivation: no
 `fn(&HirExpr | &HirStmt | &HirBlock) -> bool/Option/int/String`
 predicate exists, and every consumed fact (index/range signedness,
 bounds policy, tail-position, slot class, refcount atomicity,
@@ -293,3 +217,47 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   class-descendant closure could be sema-stamped for parity. Low
   priority: it traverses a resolved inheritance index, not HIR expr
   shape.
+
+### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg_descent` 🟢
+
+`hir_shared::cfg_descent` porte la descente structurée partagée, et deux passes
+la pilotent : `drop_insertion::local_cfg` et
+`loop_bounds_hoist::every_iteration`. Deux autres pilotent encore le
+`StructuredBuilder` du kernel elles-mêmes —
+`hir_analyses::bounds_redundancy::scan` et `hir_analyses::relational::cfg` — et
+elles **divergent déjà** : ni l'une ni l'autre ne modélise `throw`, `try`,
+`do`/`while` ou un `for` à la C, et la relationnelle fait traverser douze
+statements de nettoyage inchangés. Trois lectures du même langage.
+
+**Ce qui les retient n'est pas le même obstacle**, et ce n'est pas non plus le
+câblage. Vérifié dans les deux fichiers :
+
+- **`bounds_redundancy::scan` est bien en deux temps.** Il parcourt le corps
+  deux fois — un parcours qui *enregistre* chaque accès indexé, un qui
+  *estampille* la `BoundsCheckPolicy` de ceux que la dominance a élus — et
+  apparie les deux par **numéro de séquence**, en s'appuyant sur le fait que le
+  n-ième accès du second parcours est le n-ième du premier. `descend` ne rend
+  qu'un `BuiltCfg` sur un corps **immuable** : il n'a pas de seconde phase
+  mutable, et la donner en dupliquant l'ordre d'évaluation dans un jumeau
+  `DescendMut` recrée la divergence qu'on retire. Il faut un seul ordre décrit
+  une fois, consommé dans les deux sens.
+
+- **`relational::cfg` n'est *pas* en deux temps** — son propre `//!` le dit :
+  « the payload is assembled first and the builder mints the node for it, so no
+  id is ever computed here », il n'y a pas de seconde liste à tenir en phase. Ce
+  qui le retient est le **vocabulaire de `Part`** : la relationnelle a besoin de
+  nœuds d'hypothèse *polarisés* (`if (i < n)` prouve `i < n` dans une branche et
+  `i ≥ n` dans l'autre, cf. `cfg::wire::assume_payload(cond, truth)`), et
+  `cfg_descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
+  de branche toutes sous le même `Part::Synthetic` opaque. Un consommateur ne
+  peut pas distinguer « l'arme vraie de cette condition » d'« une jonction ».
+  L'ouvrir demande une variante qui nomme la garde et sa polarité (`Part::Guard
+  { cond, truth }`), ce qui est une extension petite et bien définie — et c'est
+  le prérequis réel de cette migration-là.
+
+Et le faire « à comportement identique » veut dire garder leur jeu de refus tel
+quel via `Descend::admits` — l'élargir changerait quelles fonctions reçoivent
+une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
+propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
+existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
+qui doivent rendre le **même** nombre de gardes élidées avant et après.

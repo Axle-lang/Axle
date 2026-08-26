@@ -11,7 +11,7 @@
 // operation reaches codegen.
 // EXPECTED_EXIT: 42
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 fn main() : i32 {
     let bump : u32 = (argc() as u32) - 1;

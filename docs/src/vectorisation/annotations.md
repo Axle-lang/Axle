@@ -23,8 +23,10 @@ flavours :
 ### `@vectorize`
 
 ```axle
-@vectorize
-for (i of 0..n) { out[i] = a[i] + b[i]; }
+fn addInto(out : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize
+    for i of 0..n { out[i] = a[i] + b[i]; }
+}
 ```
 
 Sets `llvm.loop.vectorize.enable = true` on the loop. LLVM picks
@@ -34,8 +36,12 @@ the vector width based on the host's SIMD level. See
 ### `@vectorize(disable)`
 
 ```axle
-@vectorize(disable)
-for (i of 0..n) { state = mix(state, table[i]); }
+fn fold(table : i32[], n : i32) : i32 {
+    let state : i32 = 0;
+    @vectorize(disable)
+    for i of 0..n { state = state * 31 + table[i]; }
+    return state;
+}
 ```
 
 Forces `llvm.loop.vectorize.enable = false`. Use when the
@@ -45,19 +51,26 @@ underperforms the scalar form.
 ### `@vectorize(width: N)`
 
 ```axle
-@vectorize(width: 8)
-for (i of 0..n) { out[i] = a[i] * b[i]; }
+fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(width: 8)
+    for i of 0..n { out[i] = a[i] * b[i]; }
+}
 ```
 
 Pins the vector width. `N` must be a positive integer literal
-and `N ≤ max_lanes(target)` — the compiler rejects oversized
-requests up front. See [SIMD](./simd.md#vectorizewidth-n).
+and `N ≤ max_lanes(target)`; an oversized request is rejected with
+`E0292`, which names the target's maximum lane count. See
+[SIMD](./simd.md#vectorizewidth-n).
 
 ### `@unroll(N)`
 
 ```axle
-@unroll(4)
-for (i of 0..count) { accum = accum + values[i]; }
+fn total(values : i32[], count : i32) : i32 {
+    let accum : i32 = 0;
+    @unroll(4)
+    for i of 0..count { accum = accum + values[i]; }
+    return accum;
+}
 ```
 
 Sets `llvm.loop.unroll.count = N`. `N` must be a positive integer

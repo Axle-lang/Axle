@@ -31,7 +31,7 @@ class Cell {
 
 fn main() : i32 {
     let p = new shared Cell(42);    // refcount = 1
-    Console::println(p.n);
+    println(p.n);
     return 0;
 }                                    // scope exit → refcount = 0
                                      // → destructor (if any) → free
@@ -155,7 +155,7 @@ must write the annotation when:
 ## Using a `Shared<T>`: fields, not methods
 
 A `Shared<T>` is a distinct type from a plain `T` — a refcounted handle
-in front of the payload, not the payload itself — and today there is **no
+in front of the payload, not the payload itself — and there is **no
 automatic unwrap** from the handle to the underlying object. Two rules
 follow from that, and they shape how you write shared code:
 
@@ -265,6 +265,11 @@ a lock object of your choosing; `synchronized` is a plain user-supplied
 lock, never injected automatically:
 
 ```axle
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
 class Guard {
     tag : i32,
     constructor() { self.tag = 0; }
@@ -278,6 +283,11 @@ fn record_hit_locked(c : Shared<Cache>, lock : Shared<Guard>) : void {
 ```
 
 ```axle
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
 // Read-only sharing: every participant only reads `cache.hits`, so no
 // synchronization is needed beyond the atomic refcount.
 // (A Shared<T> is operated on through free functions typed `Shared<T>`
@@ -316,11 +326,20 @@ exit when the return value is exactly that binding — the caller
 inherits the existing count.
 
 ```axle
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
 fn build_cache() : Shared<Cache> {
     let c = new shared Cache();     // refcount = 1
     c.hits = 1;                     // populate its fields directly
     return c;                       // count NOT dec'd here —
                                     // ownership transferred
+}
+
+fn report(c : Shared<Cache>) : void {
+    println(c.hits);
 }
 
 fn main() : i32 {
@@ -426,7 +445,7 @@ for the header copy and atomic ordering.
 
 ---
 
-## Lifecycle patterns that work today
+## Lifecycle patterns
 
 The everyday single-owner-plus-aliases patterns work: allocate,
 alias, pass around, transfer through a return, and let the
@@ -435,14 +454,21 @@ scope-exit decrements free the object exactly once.
 ### Single-binding lifecycle
 
 ```axle
+class Cell {
+    n : i32,
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
 fn main() : i32 {
     {
         let c = new shared Cell(42);
-        Console::println(c.n);
+        println(c.n);
     }                              // dec → free
     {
         let c : Shared<Cell> = new shared Cell(7);
-        Console::println(c.n);
+        println(c.n);
     }                              // dec → free
     return 0;
 }
@@ -454,6 +480,13 @@ pipeline fires correctly.
 ### Transfer through return
 
 ```axle
+class Cell {
+    n : i32,
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
 fn make() : Shared<Cell> {
     return new shared Cell(42);    // refcount stays at 1
 }
@@ -467,6 +500,13 @@ fn main() : i32 {
 ### Aliasing
 
 ```axle
+class Cell {
+    n : i32,
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
 fn main() : i32 {
     let p = new shared Cell(42);
     let q = p;                     // alias — refcount rises to 2
@@ -474,10 +514,10 @@ fn main() : i32 {
 
     {
         let e = p;                 // third alias — refcount 3
-        Console::println(e.n);
+        println(e.n);
     }                              // inner dec → back to 2
 
-    Console::println(p.n + q.n);
+    println(p.n + q.n);
     return total - 84;
 }                                   // two decs → 0 → free, exactly once
 ```
@@ -522,6 +562,13 @@ payload is still alive:
   the last strong owner has dropped it.
 
 ```axle
+class Cell {
+    n : i32,
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
 fn main() : i32 {
     let a = new shared Cell(42);
     let w = Shared::downgrade(a);      // Weak<Cell> — does not keep a alive

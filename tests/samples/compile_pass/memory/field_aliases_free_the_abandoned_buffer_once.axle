@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// Two locals read the same container field, then the field is reassigned.
+//
+// `let a = h.buf; let b = h.buf;` gives one buffer two names. Neither owes a
+// release while the container holds it — `h`'s destructor frees `h.buf`. Then
+// `h.buf = malloc(...)` makes the field name reach *new* storage, so the
+// destructor will free that one and the buffer `a` and `b` still point at is
+// abandoned: it is theirs to release, and exactly one of them may.
+//
+// The shape that gets this wrong is a per-alias promotion list: it hands the
+// abandoned buffer to every local that captured the field, and two of them free
+// it twice. The release ledger answers instead — the abandoned backing is
+// offered to each alias in turn and only the first claim is granted — so the
+// number of names reaching a buffer stops deciding how many times it is freed.
+//
+// 200 turns turn a double free into a crash rather than a coincidence.
+
+class Holder {
+    buf : i64[];
+
+    constructor(buf : i64[]) {
+        self.buf = buf;
+    }
+}
+
+fn round(turn : i64) : i64 {
+    let h = new Holder(malloc<i64>(4));
+    h.buf[0] = turn;
+    // One buffer, two names, neither of them its owner.
+    let a = h.buf;
+    let b = h.buf;
+    let sum : i64 = a[0] + b[0];
+    // The field abandons that buffer; `a` and `b` still reach it.
+    h.buf = malloc<i64>(4);
+    h.buf[0] = turn;
+    return sum + h.buf[0];
+}
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 200) {
+        if (round(i) != 3 * i) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

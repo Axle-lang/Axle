@@ -26,5 +26,5 @@ fn main() : void {
             best_start = start;
         }
     }
-    Console::println(best_start);
+    println(best_start);
 }

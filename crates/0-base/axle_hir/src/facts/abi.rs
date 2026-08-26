@@ -60,12 +60,22 @@ impl SelfAbiKind {
 
 /// What a refcount site knows about the nullity of the pointer it operates on.
 ///
+/// Stamped on the `RefcountInc` / `RefcountDec` node by sema and transcribed by
+/// codegen (CONV-001). It is a node field rather than a type read at emit time
+/// because **the type does not know**: a `Shared<T>` field is typed non-nullable
+/// and is still zero — hence null — whenever its constructor leaves it unwritten
+/// and [`super::ZeroInitPolicy::Required`] zeroed the instance. Deriving the
+/// answer from `HirType` at the emit site drops the guard on exactly that field
+/// and faults at teardown.
+///
 /// # Which way "conservative" runs
 ///
 /// [`PointerNullability::MaybeNull`] emits the null guard. It protects against
 /// dereferencing a null refcount header, and it costs one compare and one branch
 /// per increment or decrement. Claiming non-null for a pointer that can be null
-/// removes the guard and faults on the first null.
+/// removes the guard and faults on the first null — so it is the default, and a
+/// site claims [`PointerNullability::NonNull`] only from a value it holds
+/// directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PointerNullability {
     /// The pointer may be null, so the `ptr != null` guard is emitted. The
@@ -73,7 +83,8 @@ pub enum PointerNullability {
     #[default]
     MaybeNull,
     /// The pointer is statically non-null — an owned, shared, borrowed or
-    /// arena-referencing value, never a nullable one — so the guard is dead.
+    /// arena-referencing value, held directly rather than read out of a
+    /// container — so the guard is dead.
     NonNull,
 }
 
@@ -81,6 +92,136 @@ impl PointerNullability {
     /// Whether codegen emits the `ptr != null` guard around the operation.
     pub fn emits_null_guard(self) -> bool {
         matches!(self, PointerNullability::MaybeNull)
+    }
+
+    /// The verdict for a pointer whose provenance the caller already knows to be
+    /// direct — a value it holds, not one it reads out of a container. Only the
+    /// type's own nullability is left to ask.
+    ///
+    /// A caller lowering an `HirExpr` operand wants [`Self::of_operand`]
+    /// instead: this one cannot see the field read that makes a non-nullable
+    /// type hold a null.
+    pub fn of_direct_type(ty: &crate::HirType) -> Self {
+        if ty.is_nonnull_pointer() {
+            PointerNullability::NonNull
+        } else {
+            PointerNullability::MaybeNull
+        }
+    }
+
+    /// The verdict for a refcount operand, from the value the operand is.
+    ///
+    /// Two questions, and the second is the one a type cannot answer:
+    ///
+    /// * **is the type nullable** — `Nullable<Shared<T>>`, the `Weak::upgrade`
+    ///   result, is null whenever the upgrade failed;
+    /// * **does the value come out of a container** — a field or an element.
+    ///   `zero_init` zeroes an instance whose constructor does not write every
+    ///   field, and `zero_data` zeroes a buffer's capacity, so such a slot holds
+    ///   a null the non-nullable element type denies. The array teardown walk
+    ///   already guards on exactly this reading; this is the same rule, asked
+    ///   once, for every refcount site.
+    ///
+    /// Tightening the second half to "only when the declaring class is
+    /// [`super::ZeroInitPolicy::Required`]" is sound but not available here:
+    /// that policy is stamped by an analysis that runs *after* the passes which
+    /// build these nodes.
+    pub fn of_operand(operand: &crate::HirExpr) -> Self {
+        if reads_out_of_a_container(operand) {
+            PointerNullability::MaybeNull
+        } else {
+            Self::of_direct_type(&operand.ty)
+        }
+    }
+}
+
+/// Whether `e` reads its value out of a slot some container owns, rather than
+/// holding it directly.
+///
+/// Enumerated with no wildcard, and that is the point: this predicate is what
+/// keeps a null guard on a refcount operand, so a new projection variant must
+/// break the build rather than fall to the `false` arm and silently take the
+/// guard away. A slot is written by a memset before it is written by the
+/// program (`zero_init`, `zero_data`), which is exactly how a non-nullable type
+/// comes to hold a null; a value a frame holds directly never passes through
+/// one.
+fn reads_out_of_a_container(e: &crate::HirExpr) -> bool {
+    use crate::HirExprKind as K;
+    match &e.kind {
+        // The projections. `Deref` and `TupleAccess` read a slot as much as a
+        // field does — a raw pointer into zeroed storage, a tuple element the
+        // literal left to the memset.
+        K::Field(_) | K::SafeField(_) | K::Index(_) | K::TupleAccess { .. } | K::Deref(_) => true,
+        // A cast changes how the value is read, never where it is read from.
+        K::Cast(c) => reads_out_of_a_container(&c.expr),
+        // Everything else is a value this frame holds, produces, or names: a
+        // literal, a binding, an allocation, an operator result, a call result,
+        // a refcount transition. None of them passes through a slot a memset
+        // could have zeroed first.
+        K::IntLiteral(_)
+        | K::FloatLiteral(_)
+        | K::BoolLiteral(_)
+        | K::CharLiteral(_)
+        | K::StringLiteral(_)
+        | K::NullLiteral
+        | K::Local(_)
+        | K::Param(_)
+        | K::Global(_)
+        | K::ArrayLen(_)
+        | K::ScopedPath { .. }
+        | K::EnumCtor { .. }
+        | K::SelfExpr
+        | K::ArithBinary(_)
+        | K::CmpBinary(_)
+        | K::LogicBinary(_)
+        | K::BitBinary(_)
+        | K::RangeBinary(_)
+        | K::StringConcat { .. }
+        | K::Unary(_)
+        | K::Call(_)
+        | K::StackAlloc(_)
+        | K::ArenaAlloc(_)
+        | K::HeapAlloc(_)
+        | K::SharedAlloc(_)
+        | K::MallocArray(_)
+        | K::StructInit(_)
+        | K::ArrayInit(_)
+        | K::HeapArrayInit { .. }
+        | K::ArrayRepeat { .. }
+        | K::ArrayConcat { .. }
+        | K::TupleInit(_)
+        | K::Block(_)
+        | K::Ternary(_)
+        | K::Match(_)
+        | K::MatchType(_)
+        | K::NullCoalesce(_)
+        | K::Assign(_)
+        | K::Compound(_)
+        | K::IncDec(_)
+        | K::AddrOf(_)
+        | K::RefcountInc { .. }
+        | K::RefcountDec { .. }
+        | K::ShareOwned(_)
+        | K::TryUnwrapShared(_)
+        | K::Downgrade(_)
+        | K::UpgradeWeak(_)
+        | K::WeakDec(_)
+        | K::LayoutQuery(_)
+        | K::TypeCheck(_)
+        | K::Spawn(_)
+        | K::AsyncBlock(_)
+        | K::Await(_)
+        | K::TaskIsAlive(_)
+        | K::FutureIsDone(_)
+        | K::AwaitTimeout(_)
+        | K::CoroCreate(_)
+        | K::JoinCreate(_)
+        | K::Lambda(_)
+        | K::FnValue(_)
+        | K::Closure(_)
+        | K::EnvCapture(_)
+        | K::Prefetch(_)
+        | K::Error => false,
     }
 }
 

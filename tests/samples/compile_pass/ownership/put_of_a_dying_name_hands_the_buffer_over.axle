@@ -29,15 +29,15 @@ use std::collections::HashMap;
 fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
 
-    let dying : string = I64::toString(1);
+    let dying : string = (1).toString();
     m.put(dying, 1);
 
-    let survives : string = I64::toString(2);
+    let survives : string = (2).toString();
     m.put(survives, 2);
     if (survives.length != 1) { return 1; }
     if (survives.byteAt(0) != 50) { return 2; }
 
-    let hoisted : string = I64::toString(3);
+    let hoisted : string = (3).toString();
     let i : i64 = 0;
     while (i < 200) {
         m.put(hoisted, i);

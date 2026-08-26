@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// A zero-length `malloc<T>(0)` buffer is a real, freeable allocation at every
+// element classification — including the three that carry a per-slot cleanup
+// walk.
+//
+// The buffer always carries its `[capacity|length]` header, so the request is
+// `header + 0` bytes and never a platform-dependent `malloc(0)`; the free path
+// then reads the capacity back out of that header and recomputes the same
+// total for the tier dispatcher. What this sample pins is the *walk*: the
+// element loop reads `length` from `ptr - 8`, and at zero that `SLT 0, 0`
+// header test must fail on the first probe so the body never runs. An
+// off-by-one there — a `SLE`, or a length read from the wrong header slot —
+// would load slot 0 of a buffer that has no slot 0 and hand whatever it found
+// to `axle_string_free` / a destructor / `axle_refcount_decrement`.
+//
+// All four classifications are driven: `None` (i32), `FreeString` is not
+// reachable for a plain local `string[]` so the borrowed `None` shape is what
+// a `string` element takes here, `DtorThenFree` (a class with `drop()`), and
+// `RefcountDec` (`Shared<U>`). Half are released by hand and half left to the
+// scope, so both the explicit `free` and the inserted teardown meet a
+// zero-length buffer. The drop cell must read exactly 0 at the end: a walk
+// that ran even once on an empty buffer would either crash or increment it.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { self.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn round(cell : i64) : i32 {
+    let pod : i32[] = malloc<i32>(0);
+    let strs : string[] = malloc<string>(0);
+    let owners : Guard[] = malloc<Guard>(0);
+    let shared : Shared<Guard>[] = malloc<Shared<Guard>>(0);
+
+    if (pod.length != 0) { return 1; }
+    if (strs.length != 0) { return 2; }
+    if (owners.length != 0) { return 3; }
+    if (shared.length != 0) { return 4; }
+
+    // Half by hand, half left to the scope-exit teardown.
+    free(pod);
+    free(owners);
+    return 0;
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let i : i32 = 0;
+    while (i < 200) {
+        let r : i32 = round(cell);
+        if (r != 0) { return r; }
+        i = i + 1;
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    // No element existed, so no destructor may have run.
+    return seen;
+}

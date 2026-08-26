@@ -11,7 +11,15 @@ C calling convention helpers and type conversion:
 | Component | Role |
 |---|---|
 | Portable `axle_libc_std{out,err,in}` shims | Standard stream access across platforms |
+| `axle_printf_*` / `axle_eprintf_*` | Typed one-argument printf wrappers, stdout and stderr, mirrored entry for entry (`_0` / `_s` / `_d` / `_ld` / `_lu` / `_f`); the lowering target of the `print` / `println` / `eprint` / `eprintln` builtins |
 | `AxleString` / `AxleException` | Type conversion for FFI boundary |
+
+The printf wrappers exist because `@link_name` cannot bind the C variadic
+`printf` from Axle: one extern per declared signature, and LLVM auto-renames
+duplicates of the same C symbol so the linker loses them. Each wrapper is a
+one-liner over libc with a fixed argument shape, and the family is what makes
+the variadic boundary well-defined — see
+[`../console.md`](../console.md).
 
 **String layout**: Every runtime-produced string goes through `marshal::alloc_string`, which writes the length-prefixed `[ i64 len | bytes | NUL ]` format.
 
@@ -58,7 +66,7 @@ Class-table dispatch infrastructure:
 
 Source: `crates/4-runtime/axle_runtime/native/lang.rs`.
 
-Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly.
+Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/ffi.rs` ([`../console.md`](../console.md)).
 
 ## `diag.rs` — diagnostics at the C-ABI boundary
 

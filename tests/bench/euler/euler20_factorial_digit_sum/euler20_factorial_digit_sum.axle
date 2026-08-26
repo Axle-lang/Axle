@@ -51,7 +51,7 @@ fn main() : i32 {
         j = j + 1;
     }
 
-    Console::println(len);
-    Console::println(sum);
+    println(len);
+    println(sum);
     return 0;
 }

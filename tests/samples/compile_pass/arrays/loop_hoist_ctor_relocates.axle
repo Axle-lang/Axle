@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 1
+// A constructor in the loop body is a call, and a call can reach an array
+// through an alias and reallocate it.
+//
+// `new Shrink(b)` replaces `b.data` with a two-element array on the first
+// iteration. Every per-iteration guard must therefore survive: `b.data[2]`
+// is out of bounds and must trap. Classifying the allocation as inert lets
+// the hoist elide the guards and precheck against the ORIGINAL length, and
+// `b.data[2]` then reads eight bytes past a twenty-four-byte block with
+// nothing to stop it.
+class Buf {
+    data : i32[];
+    constructor(d : i32[]) { self.data = d; }
+}
+
+class Shrink {
+    x : i32;
+    constructor(b : Buf) {
+        b.data = [9, 9];
+        self.x = 0;
+    }
+}
+
+fn sum(b : Buf, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        let s : Shrink = new Shrink(b);
+        total = total + b.data[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let d : i32[] = [10, 20, 30, 40];
+    let b : Buf = new Buf(d);
+    return sum(b, 4);
+}

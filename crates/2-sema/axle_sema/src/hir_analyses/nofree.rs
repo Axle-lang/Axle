@@ -47,10 +47,11 @@
 //! user function absent from the resulting may-free set is `nofree`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
-};
-use std::collections::{HashMap, HashSet};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_sema_kernel::dataflow;
+use std::collections::HashSet;
+
+use crate::hir_shared::call_graph::from_hir::{self, TraitPolicy};
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after `purity` (whose native whitelist this
@@ -60,48 +61,81 @@ pub(crate) fn run(program: &mut HirProgram) {
     // libm op / string reader). Every other native callee is opaque — its
     // foreign body may free — so it taints its caller. Read the same
     // stamped fact codegen reads; no re-derivation (CONV-001).
-    let nofree_natives: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native && program.purity.get(&f.id).is_some_and(|p| p.no_free))
-        .map(|f| f.id)
-        .collect();
+    // One shared build. Slots stay opaque: this pass does not hold the
+    // dispatch rows, and a vtable call it cannot expand must taint.
+    let Ok(sites) = from_hir::build(program, TraitPolicy::Opaque) else {
+        // No trustworthy edge, so nothing is proven free-free. Every function
+        // keeps whatever `nofree` it already had: the direction that loses
+        // hoisting, never soundness.
+        return;
+    };
 
-    let ctor_lookup = program.ctor_fid_by_class();
-
-    // Seed set (functions that free something themselves) and the inverse
-    // call edges the taint flows along (`callers[g]` = the functions that
-    // call `g`), both keyed by `FunctionId.0` for the kernel worklist.
     let mut seeds: Vec<u32> = Vec::new();
-    let mut callers: HashMap<u32, Vec<u32>> = HashMap::new();
-    for f in program.iter_user_functions() {
-        let mut scanner = FreeScanner {
-            program,
-            ctor_lookup: &ctor_lookup,
-            nofree_natives: &nofree_natives,
-            // An arena-using body resets the arena at exit — a free.
-            local_free: f.uses_arena,
-            callees: HashSet::new(),
-        };
-        walk_hir_block(&mut scanner, &f.body);
-        if scanner.local_free {
-            seeds.push(f.id.0);
+    for (node, f) in program.functions.iter().enumerate() {
+        // A native body is foreign code. One proven `no_free` by its stamped
+        // purity is safe; every other one may free, so it seeds the taint and
+        // the edges carry it to every caller. Seeding here rather than
+        // tainting at each call site is what lets the shared graph hold the
+        // edge — the propagation reaches the same set either way.
+        if f.is_native {
+            if !program.purity.get(&f.id).is_some_and(|p| p.no_free) {
+                seeds.push(node as u32);
+            }
+            continue;
         }
-        for callee in scanner.callees {
-            callers.entry(callee.0).or_default().push(f.id.0);
+
+        // An arena-using body resets the arena at exit — a free.
+        let mut scan = LocalFree {
+            saw_free: f.uses_arena,
+        };
+        walk_hir_block(&mut scan, &f.body);
+
+        // Every unresolved site taints, **including** a stdlib handle class'
+        // constructor. Trusting a handle `_new` to be free-free — an earlier
+        // carve-out did — would stamp its caller `nofree` on an unverified
+        // property of foreign code: should any handle ctor ever free
+        // internally, LLVM could hoist a load across it into a use-after-free
+        // that `module.verify` cannot catch. The miss costs only a lost
+        // `nofree`, never soundness. This is the opposite reading from
+        // `may_throw`, which is why the graph reports the miss instead of
+        // ruling on it.
+        // `is_none_or` rather than `is_some_and`: a row this pass cannot
+        // read is a row of call sites it has not classified, and answering
+        // `false` there would report "no unresolved sites" off a failed
+        // lookup. Unreachable — the rows are sized `program.functions.len()`
+        // and `node` enumerates that vector — and the default still names its
+        // direction, because losing a `nofree` and granting one are not
+        // equally wrong.
+        let unresolved = sites.unresolved.get(node).is_none_or(|e| !e.is_empty());
+        if scan.saw_free || unresolved {
+            seeds.push(node as u32);
         }
     }
 
-    let may_free = axle_sema_kernel::dataflow::propagate(seeds, |g| {
-        callers.get(&g).cloned().unwrap_or_default()
+    // Node **positions** throughout, never `FunctionId.0`: `preds()` is indexed
+    // by position, the two coincide only because ids are minted densely, and
+    // mixing them carries a taint to whichever function sits at that row rather
+    // than panicking. The ids come back once, at the end, off the payloads.
+    let callers = sites.graph.preds();
+    let may_free_nodes = dataflow::propagate(seeds, |g| {
+        callers
+            .get(g as usize)
+            .map_or(&[][..], |c| c.as_slice())
+            .iter()
+            .map(|&n| n as u32)
+            .collect::<Vec<_>>()
     });
+    let may_free: HashSet<FunctionId> = may_free_nodes
+        .iter()
+        .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
+        .collect();
 
     // A user function the taint never reached frees nothing, directly or
     // transitively — raise `nofree`. `or_default` preserves any
     // `memory_effect` the purity pass already stamped.
     let nofree_ids: Vec<FunctionId> = program
         .iter_user_functions()
-        .filter(|f| !may_free.contains(&f.id.0))
+        .filter(|f| !may_free.contains(&f.id))
         .map(|f| f.id)
         .collect();
     for id in nofree_ids {
@@ -109,76 +143,17 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// One body walk collecting the local-free seed predicate and the concrete
-/// user-callee edges. `local_free` is seeded with `uses_arena` and set true
-/// by any freeing statement / expression / opaque or freeing callee.
-struct FreeScanner<'a> {
-    program: &'a HirProgram,
-    ctor_lookup: &'a HashMap<TypeId, FunctionId>,
-    nofree_natives: &'a HashSet<FunctionId>,
-    local_free: bool,
-    callees: HashSet<FunctionId>,
+/// The frees a body performs itself, independent of who it calls.
+///
+/// Seeded with `uses_arena` (an arena-using body resets the arena at exit) and
+/// set by any freeing statement or expression. What its callees do is the
+/// graph's business, not this walk's.
+#[derive(Default)]
+struct LocalFree {
+    saw_free: bool,
 }
 
-impl<'a> FreeScanner<'a> {
-    /// Route a resolved callee: a proven-`nofree` native is safe; any other
-    /// native is opaque and taints; a user callee is a propagation edge.
-    fn record_callee(&mut self, fid: FunctionId) {
-        match self.program.functions.get(fid.0 as usize) {
-            Some(f) if f.is_native => {
-                if !self.nofree_natives.contains(&fid) {
-                    self.local_free = true;
-                }
-            }
-            Some(_) => {
-                self.callees.insert(fid);
-            }
-            // An id that resolves to no slot — unreachable post-sema, but
-            // conservatively a possible free.
-            None => self.local_free = true,
-        }
-    }
-
-    /// Resolve a `new Foo(args)` allocation's ctor edge. A stdlib handle
-    /// class' `_new` misses `ctor_lookup` (registered under the mangled
-    /// symbol) and allocates without freeing, so the miss is not a taint;
-    /// a genuinely unresolved ctor stays conservative.
-    fn record_ctor_edge(&mut self, ty: TypeId) {
-        match self.ctor_lookup.get(&ty) {
-            Some(&ctor) => self.record_callee(ctor),
-            // An unresolved ctor taints conservatively — including a stdlib
-            // handle class whose `_new` is registered under a mangled symbol
-            // `ctor_lookup` misses. Trusting a handle `_new` to be free-free
-            // (an earlier carve-out did) would stamp its caller `nofree` on an
-            // UNVERIFIED property of foreign code: should any handle ctor ever
-            // free (an internal realloc/replace), LLVM could hoist a load
-            // across it → UAF `module.verify` cannot catch. The miss costs only
-            // a lost `nofree` (less hoisting), never soundness.
-            None => self.local_free = true,
-        }
-    }
-
-    fn record_call_target(&mut self, target: &HirCallTarget) {
-        match target {
-            HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
-                match self.program.resolve_call_fid(target) {
-                    Some(fid) => self.record_callee(fid),
-                    None => self.local_free = true,
-                }
-            }
-            HirCallTarget::Constructor(tid) => self.record_ctor_edge(*tid),
-            // Opaque targets — the concrete callee's freeing behaviour is
-            // unknown, so conservatively assume it frees.
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => self.local_free = true,
-            // Compiler intrinsics never call the allocator's free path.
-            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {}
-        }
-    }
-}
-
-impl<'a> HirVisit for FreeScanner<'a> {
+impl HirVisit for LocalFree {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             // Every compiler-inserted teardown frees, or runs a destructor
@@ -195,7 +170,7 @@ impl<'a> HirVisit for FreeScanner<'a> {
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. } => {
-                self.local_free = true;
+                self.saw_free = true;
             }
             // Non-freeing statements — `Synchronized` is a lock, not a free.
             // The descent below still scans their nested expressions and
@@ -247,9 +222,11 @@ impl<'a> HirVisit for FreeScanner<'a> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => {
-                self.local_free = true;
+                self.saw_free = true;
             }
-            HirExprKind::Call(call) => self.record_call_target(&call.target),
+            // A call frees nothing *here*: what its callee does travels along
+            // the graph edge instead, so this walk stays body-local.
+            HirExprKind::Call(_) => {}
             // Every remaining expression kind is non-freeing: reads, operators,
             // allocations (allocation is not a free), aggregate builders, the
             // strong/weak count bumps (`RefcountInc`/`Downgrade`/`UpgradeWeak` —
@@ -320,9 +297,6 @@ impl<'a> HirVisit for FreeScanner<'a> {
         }
         // `new Foo(args)` lowers to an allocation expression, not a
         // `Constructor` call — recover the ctor edge from the alloc's type.
-        if let Some(ty) = expr.allocation_ctor_type() {
-            self.record_ctor_edge(ty);
-        }
         walk_hir_expr(self, expr);
     }
 }
@@ -331,6 +305,7 @@ impl<'a> HirVisit for FreeScanner<'a> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::HirCallTarget;
     use axle_hir::{
         HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind,
         HirType,

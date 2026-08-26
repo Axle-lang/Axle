@@ -26,7 +26,7 @@ so clearing before the producer costs nothing and clearing after it leaves the
 bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
 instead of the program freeing a frame address (ledger §0.0.3).
 
-**The `-O0` floor.** `AnalyzeOptions::run_optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for all 950 runnable samples, built at both levels). Three transforms are `Lower` today — `escape_promote`, `ctor_inline`, `self_tail_call` — each with its reason at the verdict; see ledger §0.0.4 for why the first is containment rather than design.
+**The `-O0` floor.** `AnalyzeOptions::run_optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for all 950 runnable samples, built at both levels). The `Lower` transforms today are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -216,6 +216,33 @@ not a crash but `ownership::check` raising E0505 on source the user was entitled
 to write. The three conditions are pinned from all three sides by
 `put_of_a_dying_name_hands_the_buffer_over.axle`, whose expected clone count is
 exact.
+
+## What `record_exports` snapshots (workspace only)
+
+After `register_names` and before `lower_bodies`, each crate's top-level items
+are snapshotted into a `CrateExports` table the *next* crate in the dependency
+order resolves against. The table is keyed by **name** and holds an **id**,
+never a declaration site — which is what lets a re-export work with no schema
+change. Private items are recorded as bare names too, so a dependent naming one
+gets E0028 ("exists but is not `pub`") rather than E0036.
+
+| Declaration | Recorded |
+|---|---|
+| `pub fn` | its `FunctionId`, under its own name |
+| `pub class` / `struct` / `enum` / `trait` / `type` alias | its `TypeId`, under its own name |
+| `pub` top-level global | its **name only** — `CrateExports` carries no global slot, so an actual `use dep::<name>` resolving to it surfaces E0035 at the import site |
+| `pub use dep::item;` | the leaf's id, under **the alias** |
+| bare `use` | nothing — bringing a name into this file's scope says nothing about what the crate hands on |
+
+A re-exported item is a foreign `FunctionId` sitting in the table exactly as a
+local one does, so `resolve_crate_item` and the cross-crate `use` path resolve
+the two identically.
+
+The ordering the re-export arm depends on is already in place:
+`register_names` (which runs `preregister_ids::on_use`) completes before
+`record_exports`, so a leaf that resolved at all resolves here too — and one
+that did not was reported at its own `use` line, re-exporting nothing being the
+right answer for it.
 
 ## Why pre-check vs post-check
 

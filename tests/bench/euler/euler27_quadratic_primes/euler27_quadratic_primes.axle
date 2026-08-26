@@ -58,7 +58,7 @@ fn main() : i32 {
         a = a + 1;
     }
 
-    Console::println(best_product);
-    Console::println(max_chain);
+    println(best_product);
+    println(max_chain);
     return 0;
 }

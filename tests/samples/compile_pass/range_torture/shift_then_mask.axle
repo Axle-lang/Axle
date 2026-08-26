@@ -30,6 +30,6 @@ fn main() : i32 {
     if (sum < 0) {
         return 2;
     }
-    Console::println(sum);
+    println(sum);
     return 0;
 }

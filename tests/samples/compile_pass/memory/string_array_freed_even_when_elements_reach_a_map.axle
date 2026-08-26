@@ -24,7 +24,7 @@ fn main() : i32 {
     let keys : string[] = malloc<string>(64);
     let i : i64 = 0;
     while (i < 64) {
-        keys[i] = I64::toString(i);
+        keys[i] = i.toString();
         direct.put(keys[i], i);
         i = i + 1;
     }
@@ -34,7 +34,7 @@ fn main() : i32 {
     let other : string[] = malloc<string>(64);
     let j : i64 = 0;
     while (j < 64) {
-        other[j] = I64::toString(j + 1000);
+        other[j] = (j + 1000).toString();
         let k : string = other[j];
         laundered.put(k, j);
         j = j + 1;
@@ -46,9 +46,9 @@ fn main() : i32 {
     let sum : i64 = 0;
     let q : i64 = 0;
     while (q < 64) {
-        let a : i64 | null = direct.get(I64::toString(q));
+        let a : i64 | null = direct.get(q.toString());
         if (a == null) { return 3; }
-        let b : i64 | null = laundered.get(I64::toString(q + 1000));
+        let b : i64 | null = laundered.get((q + 1000).toString());
         if (b == null) { return 4; }
         if (keys[q].length < 1) { return 6; }
         if (other[q].length < 4) { return 7; }

@@ -75,7 +75,7 @@
 //!   * a **constructor edge** — `new Foo()` lowers to an allocation
 //!     expression, and a `super(...)` to a statement; both run a real ctor
 //!     body. The allocation's `Foo::__ctor` and the base ctor are resolved
-//!     against a class → ctor index ([`build_ctor_dtor_lookups`]) and fed
+//!     against the shared class → ctor index and fed
 //!     to the fixpoint like any other callee — so a program that only
 //!     *allocates* keeps its proof, instead of forfeiting it to an opaque
 //!     edge.
@@ -105,15 +105,19 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirTypeDef, TypeId,
 };
 
-use call_edges::{build_ctor_dtor_lookups, owning_object_class};
+use call_edges::{build_dtor_lookup, owning_object_class};
+
+use crate::hir_shared::call_graph::edge::CallEdge;
+use crate::hir_shared::call_graph::resolve::{resolve_target, CtorIndex};
 use counted_for::{collect_addr_taken, Root};
 use loop_class::{loop_class, LoopClass};
 
 pub(crate) fn compute(program: &mut HirProgram) {
-    let (ctor_lookup, dtor_lookup) = build_ctor_dtor_lookups(program);
+    let ctors = CtorIndex::build(program);
+    let dtor_lookup = build_dtor_lookup(program);
     let locals: Vec<(FunctionId, LocalTermination)> = program
         .iter_user_functions()
-        .map(|f| (f.id, classify_local(program, &ctor_lookup, &dtor_lookup, f)))
+        .map(|f| (f.id, classify_local(program, &ctors, &dtor_lookup, f)))
         .collect();
     // A `extern "C"` declaration has no Axle body to walk. It is a C-ABI leaf
     // the compiler ships, so it is seeded as proven rather than denied —
@@ -211,14 +215,14 @@ fn will_return_fixpoint(
 
 fn classify_local(
     program: &HirProgram,
-    ctor_lookup: &HashMap<TypeId, FunctionId>,
+    ctors: &CtorIndex,
     dtor_lookup: &HashMap<TypeId, FunctionId>,
     f: &HirFunction,
 ) -> LocalTermination {
     let addr_taken = collect_addr_taken(&f.body);
     let mut walker = TerminationWalker {
         program,
-        ctor_lookup,
+        ctors,
         dtor_lookup,
         addr_taken: &addr_taken,
         local: LocalTermination::default(),
@@ -231,8 +235,10 @@ fn classify_local(
 struct TerminationWalker<'a> {
     program: &'a HirProgram,
     /// Class `TypeId` → ctor `FunctionId`, for `new Foo()` allocation and
-    /// `Constructor` call edges (built once by [`build_ctor_dtor_lookups`]).
-    ctor_lookup: &'a HashMap<TypeId, FunctionId>,
+    /// The shared class → constructor index, so an allocation edge and a
+    /// `Constructor` target resolve here exactly as they do for every other
+    /// interprocedural pass.
+    ctors: &'a CtorIndex,
     /// Class `TypeId` → dtor `FunctionId`, for the compiler-inserted
     /// destructor edges (`StackDtor` / `DropOwnedObject` / `DtorThenFree`
     /// element walks / `DropEnumPayload` owning fields).
@@ -347,29 +353,29 @@ impl TerminationWalker<'_> {
     /// for its target. Exhaustive over [`HirCallTarget`] so a new target
     /// kind must be classified rather than silently assumed harmless.
     fn record_call(&mut self, target: &HirCallTarget) {
-        match target {
-            // Intrinsic leaves: a pure computation lowered inline. No
-            // body, and no way to spin.
-            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {
+        match resolve_target(self.program, self.ctors, target) {
+            // An intrinsic is a pure computation lowered inline: no body, and
+            // no way to spin. It is not an edge — but a call inside a loop is
+            // still what disqualifies `must_progress`, whatever it calls.
+            CallEdge::Intrinsic => {
                 if self.loop_depth > 0 {
                     self.local.call_in_loop = true;
                 }
             }
-            // A named function or a statically-resolved method: the
-            // callee id feeds the fixpoint (an `extern "C"` one is seeded
-            // proven by `compute`).
-            HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
-                self.record_edge(self.program.resolve_call_fid(target))
-            }
-            // An explicit constructor call: resolve `Foo::__ctor` against
-            // the class → ctor index (a miss is opaque) so an allocating
-            // caller keeps its proof rather than forfeiting it.
-            HirCallTarget::Constructor(tid) => self.record_edge(self.ctor_lookup.get(tid).copied()),
-            // Unknown targets: a vtable slot, a function pointer, a
-            // cross-module import. Any body at all could sit behind them.
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => self.record_edge(None),
+            // A named function, a statically-resolved method, or a constructor
+            // the class index placed: the callee id feeds the fixpoint (an
+            // `extern "C"` one is seeded proven by `compute`).
+            CallEdge::Body(fid) | CallEdge::Ctor(fid) => self.record_edge(Some(fid)),
+            // Nothing this pass can prove: a vtable slot, a function pointer, a
+            // cross-module import, a resolution that missed. Any body at all
+            // could sit behind them, so the caller forfeits its proof — and a
+            // constructor miss is the one that would otherwise cost an
+            // allocating caller its `will_return` for nothing, which is why
+            // the ctor index is consulted before this arm rather than after.
+            CallEdge::UnresolvedBody
+            | CallEdge::UnresolvedCtor { .. }
+            | CallEdge::TraitSlot { .. }
+            | CallEdge::Opaque => self.record_edge(None),
         }
     }
 }
@@ -412,7 +418,7 @@ impl HirVisit for TerminationWalker<'_> {
         // direction. Without this an allocating function forfeits its proof
         // to a phantom opaque call.
         if let Some(ty) = expr.allocation_ctor_type() {
-            self.record_edge(self.ctor_lookup.get(&ty).copied());
+            self.record_edge(self.ctors.get(ty));
         }
         if let HirExprKind::Call(c) = &expr.kind {
             self.record_call(&c.target);

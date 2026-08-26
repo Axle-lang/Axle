@@ -11,5 +11,5 @@ fn main() : void {
             factor = factor + 1;
         }
     }
-    Console::println(n);
+    println(n);
 }

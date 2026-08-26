@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 0
-// Console::println(<bool>) — regression test for the `sext i1 -> -1`
+// println(<bool>) — regression test for the `sext i1 -> -1`
 // bug. The bool argument must be zero-extended to i32 before the
 // variadic printf wrapper, otherwise `true` printed as -1. Stdout
 // can't be asserted here, but exercising the codegen path keeps the
 // emission honest; the LLVM IR is checked separately.
 fn main() : i32 {
-    Console::println(true);
-    Console::println(false);
+    println(true);
+    println(false);
     let flag : bool = true;
-    Console::println(flag);
+    println(flag);
     return 0;
 }

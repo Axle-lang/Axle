@@ -7,6 +7,17 @@
 //! factory function name exposed by the compiled stdlib.
 //! Example: `AtomicI32` → `atomicI32New`.
 
+/// Prefix marking a name the standard library keeps to itself.
+///
+/// A user identifier may not start with it, so a symbol carrying it is
+/// unreachable from user code by construction — which is what lets the
+/// primitive-method and builtin-property tables name a stdlib helper without
+/// that helper also becoming a bare callable a program could collide with.
+///
+/// Declared here, in the lowest layer, because both the symbol tables in this
+/// module tree and `axle_hir::naming` (which re-exports it) enforce it.
+pub const INTERNAL_PREFIX: &str = "__";
+
 pub const FACTORY_SUFFIX: &str = "New";
 
 /// Key used to index the ctor entry inside

@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// An owned String returned by a native STATIC METHOD (`I64::toString`,
+// An owned String returned by a native STATIC METHOD (`n.toString()`,
 // dispatched as a `Method` target, not a free `Function`) is flagged
 // `owns_ffi_string` and freed like any native-shim result. Regression for
 // a leak where `produces_owned_string` only recognised `Function`
@@ -9,8 +9,8 @@
 fn main() : i32 {
     let acc : i64 = 0;
     for (i of 0..1000) {
-        let direct : string = I64::toString(i);          // direct owned binding
-        let joined : string = "n=" + I64::toString(i);   // owned concat operand
+        let direct : string = i.toString();          // direct owned binding
+        let joined : string = "n=" + i.toString();   // owned concat operand
         acc = acc + (direct.byteAt(0) as i64) + (joined.byteAt(0) as i64);
     }
     // direct[0] is a digit (>= '0' == 48); joined[0] == 'n' == 110.

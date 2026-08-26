@@ -143,7 +143,10 @@ class Pair<K, V> {
     }
 }
 
-let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+fn main() : i32 {
+    let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+    return p.getKey();
+}
 ```
 
 ## Generic bounds — `<T : A + B>`
@@ -266,8 +269,8 @@ class Tag<T> {
 fn main() : i32 {
     let a : Tag<i32> = new Tag<i32>(5);
     let b : Tag<f64> = new Tag<f64>(2.0);
-    Console::println(a.name());          // "integer"
-    Console::println(b.name());          // "float"
+    println(a.name());          // "integer"
+    println(b.name());          // "float"
     return 0;
 }
 ```
@@ -346,7 +349,7 @@ class Label : Printable {
         self.text = t;
     }
     fn print(self) : void {
-        Console::println(self.text);
+        println(self.text);
     }
 }
 
@@ -401,9 +404,9 @@ fn main() : i32 {
     let b : Point = new Point(1, 2);
     let c : Point = new Point(3, 4);
 
-    if (a.equals(b)) { Console::println("equal"); }
-    if (a.compareTo(c) < 0) { Console::println("a < c"); }
-    Console::println(a.toString());
+    if (a.equals(b)) { println("equal"); }
+    if (a.compareTo(c) < 0) { println("a < c"); }
+    println(a.toString());
     return 0;
 }
 ```

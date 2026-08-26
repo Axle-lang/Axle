@@ -310,6 +310,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::RefcountInc {
+                nullability: Default::default(),
                 class_id: Some(node),
                 atomicity: Default::default(),
                 inner: Box::new(HirExpr::new(
@@ -377,6 +378,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::RefcountInc {
+                nullability: Default::default(),
                 class_id: Some(node),
                 atomicity: Default::default(),
                 inner: Box::new(HirExpr::new(
@@ -485,6 +487,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::RefcountInc {
+                nullability: Default::default(),
                 class_id: Some(node),
                 atomicity: Default::default(),
                 inner: Box::new(HirExpr::new(

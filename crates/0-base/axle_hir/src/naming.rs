@@ -108,8 +108,10 @@ pub fn trait_box_shim(box_name: &str, method: &str) -> String {
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).
 pub const LLVM_SEP: &str = ".";
 
-/// Prefix shared by all synthetic/internal Axle names (`__ctor`, `__dtor`, …).
-pub const INTERNAL_PREFIX: &str = "__";
+/// Prefix marking a name the standard library keeps to itself. Re-exported
+/// from [`axle_common::abi::stdlib_naming`], which owns it: the symbol
+/// tables that enforce the prefix sit a layer below this one.
+pub use axle_common::abi::stdlib_naming::INTERNAL_PREFIX;
 
 /// Canonical parameter name for the implicit receiver of a class method.
 ///
@@ -232,6 +234,24 @@ pub fn async_await_temp_name(id: u32) -> String {
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {
     format!("__strtmp{}", id)
+}
+
+/// Entry binding minted by drop-insertion for an `own` parameter this scope is
+/// the sole owner of (`let __owned_xs = xs;`).
+///
+/// `own` transfers the storage, and a scope releases what it holds through a
+/// *declaration* — the release ledger is filed at one and the emission order is
+/// keyed by one. The binding is what an author writes to obtain the release;
+/// the pass writes the same thing, under a name minted here so the convention
+/// has one home rather than a `format!` in the pass.
+pub fn owned_param_binding_name(param: &str) -> String {
+    format!("__owned_{}", param)
+}
+
+/// Temporary minted by drop-insertion to hold a return value across the
+/// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
+pub fn return_temp_name(id: u32) -> String {
+    format!("__ret{}", id)
 }
 
 /// Fallback display label for a local whose source name was never
@@ -394,6 +414,16 @@ mod tests {
     fn fallback_labels_format_id() {
         assert_eq!(fallback_local_label(4), "local#4");
         assert_eq!(fallback_param_label(9), "param#9");
+    }
+
+    #[test]
+    fn owned_param_binding_name_prefixes_the_parameter() {
+        assert_eq!(owned_param_binding_name("xs"), "__owned_xs");
+    }
+
+    #[test]
+    fn return_temp_name_formats_id() {
+        assert_eq!(return_temp_name(3), "__ret3");
     }
 
     #[test]

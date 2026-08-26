@@ -18,13 +18,13 @@ fn main() : i32 {
     if (a != 6.0) { exit(101); }
 
     let q : f64 = 10.0 / 4.0;
-    let qi : i32 = Math::truncToInt(q) as i32;
+    let qi : i32 = q.truncToInt() as i32;
     if (qi != 2) { exit(102); }
 
-    let t1 : i32 = Math::truncToInt(3.9) as i32;
+    let t1 : i32 = (3.9).truncToInt() as i32;
     if (t1 != 3) { exit(103); }
 
-    let t2 : i32 = Math::truncToInt(-3.9) as i32;
+    let t2 : i32 = (-3.9).truncToInt() as i32;
     if (t2 != -3) { exit(104); }
 
     let d : f64 = 7.0 - 2.0;

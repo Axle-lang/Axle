@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+//
+// The accepted half of E0514: `own` transfers the buffer, so the callee holds
+// the right to release it and the caller's teardown does not also run.
+//
+// Compiled AND run — a double free here surfaces as a non-zero exit rather
+// than as a failed assertion, which is the whole point of the exit-code
+// header: the bug this sample guards against does not fail an `assert`.
+
+fn release(own xs : i64[]) {
+    free(xs);
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    let seen : i64 = a[0];
+    release(a);
+    return seen as i32 - 7;
+}

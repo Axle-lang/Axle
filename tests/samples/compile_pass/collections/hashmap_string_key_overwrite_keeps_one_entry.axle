@@ -22,7 +22,7 @@ use std::collections::HashSet;
 
 fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
-    let key : string = I64::toString(42);
+    let key : string = (42).toString();
 
     // Overwrite the same key many times. Each iteration allocates a fresh
     // key, so each one displaces the previous allocation.

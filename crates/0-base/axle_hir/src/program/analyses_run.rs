@@ -59,16 +59,18 @@ pub struct AnalysesRun {
     /// every hash runs against a key of zero (HashDoS-exposed), with no
     /// diagnostic anywhere.
     pub hash_key_usage: bool,
-    /// Escape promotion has run, so a surviving `HeapAlloc` carries a proof:
-    /// the allocation escapes, and some other owner frees it.
+    /// The escape stamp has been written: every allocation and closure carries
+    /// [`crate::AllocEscape::Escapes`] or [`crate::AllocEscape::Confined`], and
+    /// none is left `Unproven`.
     ///
-    /// Read by `drop_insertion`, which chooses whether a `new T()` local needs a
-    /// scope-exit release from exactly that. Without the pass the shape proves
-    /// nothing — every non-escaping `new T()` also stays a `HeapAlloc` — and
-    /// neither reading is correct: "escaped" leaks, "still owned" double-frees.
-    /// So `escape_promote` is `PassTier::Lower`, no configuration may leave it
-    /// out, and `assert_analyses_ran` holds the bit.
-    pub escape_promotion: bool,
+    /// Read by `drop_insertion`, which decides from exactly that whether a
+    /// `new T()` local owes a scope-exit release. The *shape* proves nothing:
+    /// a confined allocation is a `HeapAlloc` too until the promotion rewrites
+    /// it, and the promotion is optional. Neither reading of a bare survivor is
+    /// correct — "escaped" leaks thirteen samples, "still owned" double-frees
+    /// eleven — so `escape_analyse` is `PassTier::Lower`, no configuration may
+    /// leave it out, and `assert_analyses_ran` holds the bit.
+    pub escape_analysis: bool,
     /// The scope-exit cleanups on the program are the ones the current
     /// allocations call for.
     ///

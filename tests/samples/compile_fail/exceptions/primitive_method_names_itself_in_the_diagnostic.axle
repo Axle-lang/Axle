@@ -1,0 +1,18 @@
+// E0005 — a throwing primitive method reports the method the author wrote.
+//
+// `s.toI32()` lowers to the free function `__stringToI32`, and a diagnostic
+// that reported the resolved callee would name a symbol the author is
+// *forbidden* to type: E0002 reserves the `__` prefix for the compiler and the
+// standard library. The message must name `toI32`, which is what the source
+// says.
+//
+// The lookup goes through the primitive-method table rather than through the
+// spelling, so renaming the symbol keeps the message naming the right method.
+
+fn parse(s : string) : i32 {
+    return s.toI32(); // E0005 — `ParseException` neither caught nor declared
+}
+
+fn main() : i32 {
+    return parse("12");
+}

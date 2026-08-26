@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// A literal takes the type of the slot it is written into, at every place
+// a slot has a declared type.
+//
+// Each row is a separate lowering path in sema, and they are only
+// interchangeable if they answer the same. A literal that keeps its own
+// default width does not fail loudly: `-85` into an `i8` stores `0`, and
+// `600851475143` into an `i64` field wraps to a small negative — both read
+// back as a plausible number the program then computes with.
+
+struct Narrow {
+    tiny : i8;
+    small : i16;
+    wide : i64;
+    ratio : f32;
+    flag : bool;
+}
+
+/** The parameter position. */
+fn takesTiny(v : i8) : i32 {
+    return v as i32;
+}
+
+/** The return position. */
+fn givesTiny() : i8 {
+    return -85;
+}
+
+fn main() : i32 {
+    // 1. an annotated `let`
+    let a : i8 = -85;
+    let b : i64 = 600851475143;
+    let c : f32 = 1.5;
+    if (a as i32 != -85 || b != 600851475143 || c as f64 != 1.5) {
+        return 1;
+    }
+
+    // 2. a struct literal's field
+    let n = Narrow { tiny: -85, small: -32768, wide: 600851475143, ratio: 1.5, flag: true };
+    if (n.tiny as i32 != -85 || n.small as i32 != -32768) {
+        return 2;
+    }
+    if (n.wide != 600851475143 || n.ratio as f64 != 1.5 || !n.flag) {
+        return 3;
+    }
+
+    // 3. a store into a field
+    let m = Narrow { tiny: 0, small: 0, wide: 0, ratio: 0.0, flag: false };
+    m.tiny = -85;
+    m.wide = 600851475143;
+    m.ratio = 1.5;
+    if (m.tiny as i32 != -85 || m.wide != 600851475143 || m.ratio as f64 != 1.5) {
+        return 4;
+    }
+
+    // 4. a store into an array element
+    let tinies : i8[] = malloc<i8>(4);
+    tinies[0] = -85;
+    let wides : i64[] = malloc<i64>(4);
+    wides[0] = 600851475143;
+    let ratios : f32[] = malloc<f32>(4);
+    ratios[0] = 1.5;
+    if (tinies[0] as i32 != -85 || wides[0] != 600851475143 || ratios[0] as f64 != 1.5) {
+        return 5;
+    }
+
+    // 5. the argument position
+    if (takesTiny(-85) != -85) {
+        return 6;
+    }
+
+    // 6. the return position
+    if (givesTiny() as i32 != -85) {
+        return 7;
+    }
+
+    return 0;
+}

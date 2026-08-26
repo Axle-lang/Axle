@@ -28,19 +28,22 @@ fn hover_text(doc: &Document, line: u32, col: u32) -> String {
 
 #[test]
 fn test_hover_stdlib_static_method_shows_source_name_not_ffi_symbol() {
-    let src = "use std::math;\n\nfn main() : void {\n    let y : f64 = Math::sin(1.0);\n}\n";
+    let src = "fn main() : void {
+    Random::seed(1);
+}
+";
     let doc = doc_with(src);
-    let line = 3u32;
-    let col = src.lines().nth(3).unwrap().find("sin").unwrap() as u32;
+    let line = 1u32;
+    let col = src.lines().nth(1).unwrap().find("seed").unwrap() as u32;
     let text = hover_text(&doc, line, col);
     assert!(!text.contains("__axle"), "leaked FFI symbol: {text}");
     assert!(
         !text.contains("arg0"),
         "leaked synthetic param name: {text}"
     );
-    assert!(text.contains("sin"), "method name missing: {text}");
+    assert!(text.contains("seed"), "method name missing: {text}");
     assert!(
-        text.contains("x: f64") || text.contains("x : f64"),
+        text.contains("seedValue: i64") || text.contains("seedValue : i64"),
         "real parameter name missing: {text}"
     );
 }

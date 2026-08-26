@@ -4,9 +4,9 @@
 
 | Engine | Direction | Terminates by | Argument | Outcome |
 |---|---|---|---|---|
-| `grow_fixpoint` | forward | bounded working set | membership predicate | `Vec<u32>` (all members) |
+| `grow_fixpoint` | forward | bounded working set | membership predicate | `HashSet<u32>` (all members) |
 | `propagate` | backward | sparse traversal | successor relation | reachability set |
-| `worklist` | forward | iteration cap | transfer + lattice | state + convergence flag |
+| `solve_forward` (`worklist`) | forward | proved budget `nodes·(h+1)+1` | `BuiltCfg` + `ForwardPlan` | `Solved` — fixpoint / truncated / non-monotone |
 | `iterate_to_fixpoint` | forward | iteration cap or fixpoint | step function | (state, round count, converged?) |
 | `forward_dataflow` | forward | height + 1 rounds | CFG (built via `graph::build`, edges added by `add_edge`) + meet + transfer | final state |
 | `forward_dataflow_converged` | forward | height + 1 rounds | CFG + meet + transfer | (state, converged?) |
@@ -21,12 +21,34 @@ Least fixpoint of a monotone whole-set membership predicate. The working set is
 append-only and bounded by the candidates, so it runs at most `candidates.len()`
 productive rounds regardless of the predicate. Termination is *structural*.
 
-Consumer: `returns_owned_string`.
+Consumers: `returns_owned_string`, and `relational::nonneg`'s local
+non-negativity — a local joins once every one of its definitions is proven `≥ 0`
+under the set built so far plus itself, the self-hypothesis that admits a
+counter's own increment.
 
 ## `propagate` — worklist reachability
 
 Worklist reachability over a sparse edge relation; each node enqueued once,
-`O(nodes + edges)`. Consumer: `may_throw` taint along inverse call edges.
+`O(nodes + edges)`. Consumers: `may_throw` taint along inverse call edges,
+`param_store_away`'s interprocedural saturation, whose nodes are
+`(function, parameter)` pairs and whose edges are argument forwardings,
+`field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
+its host over the `(class, field) -> child` edges, `relational::extract`'s
+self-alias closure over `let s = r` bindings, and `relational::cfg`'s
+`index_keys`, carrying a counter's bound across binding↔binding equalities
+(each equality being two edges, since it is symmetric).
+
+All of them are the same shape — a fact established at a few nodes, inherited by
+everything that feeds them — which is why none owns the walk. None reads a
+budget either: the walk enqueues each node once and cannot be truncated, so
+there is no unconverged answer for a consumer to distrust.
+
+The result is a **set**, and that is the eligibility test a consumer must pass
+to ride it. A walk whose *order* is read cannot delegate here, however plainly
+its body looks like a reachability search: the trait-closure walks in
+`hir_builder` resolve a method against the first contract the walk reaches, so
+the order is the answer rather than a way of reaching it (see
+[the traits page](../../sema/typing/traits-and-generics/traits.md)).
 
 ## `worklist` — general fixpoint
 
@@ -39,6 +61,34 @@ The outcome is load-bearing — the solver carries a proved iteration bound, and
 run that hits the cap returns "not converged" instead of a partial answer that
 reads like a converged one. A consumer that treats an unconverged lattice as a
 proof is exactly how an elision gets emitted on a fact nothing established.
+`Solved::trusted` hands the state back for `Converged` and for nothing else, so
+the unsafe reading is not expressible rather than merely discouraged.
+
+### `arriving_at` — the in-state, asked through the solve's own merge
+
+A forward solve returns out-states; most must-analyses read the state *entering*
+a node ("was this slot uniquely owned when control reached the store"). That
+merge is `arriving_at(cfg, plan, out, node)`, not a recomputation at the call
+site, because the two drift on a case that is not exotic: a body whose first
+construct is a loop puts the header at the entry, and the latch then gives that
+header a predecessor. A caller reading "no predecessors" as "this is the entry"
+drops the entry facts exactly there. `BuiltCfg::seeds` is the graph's own answer
+to which nodes control enters at, and `arriving_at` is where it is applied.
+
+### The bottom of a domain is a decision, not a name
+
+`ForwardPlan::init` seeds every node and MUST be the lattice ⊥, because the
+ascent check (`prev ⊑ next`, run in every build profile) is what turns the
+budget into a bound. Seeding above ⊥ makes the first transfer *descend*, and the
+solver reports `NonMonotone` — correctly, and about the seed rather than about
+the domain.
+
+`drop_insertion::local_flow` is the worked example. Its three slot states order
+as `Unique ⊑ Bottom ⊑ Aliased` — by **how much each forbids**, not by their
+names — so ⊥ is `Unique`, the only state that admits a reclaim, and climbing
+means losing the right to reclaim. Its merge is the `max` of that order, and its
+transfer sets each touched slot to a constant, so both are monotone and the
+solve converges within `nodes · (2·slots + 1) + 1` re-evaluations.
 
 ## `nodes_on_cycle` — recursion detector
 
@@ -46,12 +96,32 @@ Which nodes lie on a directed cycle (a recursion / feedback-loop test);
 iterative DFS per node. Consumer: the "always inline" stamp excluding
 recursive definitions.
 
+**It answers about nodes, not edges**, and the two differ. In `1 ↔ 2`, `3 ↔ 4`
+plus a bridge `2 → 3`, every node is on a cycle while the bridge is on none. A
+consumer that must decide *which edge* to cut therefore cannot read this set as
+the answer: `field_inline::gate::drop_cycles` asks, per candidate edge, whether
+the child reaches the host (`propagate`), and removes one edge at a time —
+breaking a cycle leaves its remaining edges legitimate, and dropping them all
+costs an allocation each for nothing. `drop_cycles`'s unit tests pin both
+divergences.
+
 ## `iterate_to_fixpoint` — bounded monotone fold
 
 A bounded monotone fixpoint over an arbitrary lattice `S: PartialEq`, folding
 `step` until a round leaves the state unchanged or the cap elapses. Returns the
 state, the round count, and whether it converged. Hitting the cap is sound — the
 caller receives the last widening, never a half-updated state.
+
+**Every consumer must decide what an unconverged run means to it**, and say so
+where it rides the engine; reading the state as a proof without that decision is
+the failure mode the flag exists to prevent. The two `axle_sema` consumers whose
+state is not a lattice value but a *growth counter* both answer "the run stopped
+short of an optimisation, never short of a correct result":
+
+| Consumer | State | Cap | An exhausted cap means |
+|---|---|---|---|
+| `nonneg_params::run` | `(marks, summaries)` — the two fact-table sizes | 8 tours | Seeding stopped one call hop short. Every seed applied is still proven (growth is monotone, a seed is applied only on proof); the divisions not reached keep their signed lowering and their guards. |
+| `relational::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
 
 ## Forward dataflow family
 
@@ -79,7 +149,10 @@ the solve. A monotone lattice of height `h` converges within `h + 1` rounds.
 
 The same solve with convergence flag surfaced, and the variant that applies a
 caller-supplied widening at loop headers so a lattice of unbounded height still
-terminates.
+terminates. A **new** consumer should reach for `solve_forward` instead: it
+re-evaluates only what a change reached, its budget is a proved bound rather
+than a caller-chosen round count, and its outcome type refuses a truncated
+ascent instead of returning it behind a flag.
 
 ## `refine_greatest_fixpoint` — candidate refinement
 
@@ -110,4 +183,4 @@ result. The kernel states this contract explicitly in every interface.
 - [`domains.md`](domains.md) — the `interval` and `relational` domains that ride these engines
 - [`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md) — range analysis example
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — ownership flow example
-- `crates/0-base/axle_sema_kernel/src/dataflow/mod.rs` — implementation
+- `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — implementation

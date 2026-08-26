@@ -121,6 +121,9 @@ mod relational_growfactor_ir;
 #[path = "integration/malloc_count_guard_ir.rs"]
 mod malloc_count_guard_ir;
 
+#[path = "integration/array_size_guard_site_ir.rs"]
+mod array_size_guard_site_ir;
+
 #[path = "integration/return_summary_tail_ir.rs"]
 mod return_summary_tail_ir;
 
@@ -144,6 +147,12 @@ mod nonneg_param_interproc;
 
 #[path = "integration/hir_well_formed.rs"]
 mod hir_well_formed;
+
+/// The primitive-method table checked against the stdlib it names: the
+/// symbol exists, its return type is the one the table stamps on the call,
+/// and its arity leaves room for the receiver.
+#[path = "integration/primitive_method_table.rs"]
+mod primitive_method_table;
 
 #[path = "integration/stdlib_meta_roundtrip.rs"]
 mod stdlib_meta_roundtrip;

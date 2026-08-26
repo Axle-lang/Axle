@@ -40,9 +40,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.0.2` | `len_source` se documentait comme optionnelle et laissait tomber la garde de bornes | [`bugs.md`](bugs.md) |
-| `§0.0.3` | Réécrire la forme d'allocation après `drop_insertion` free une adresse de pile | [`bugs.md`](bugs.md) |
-| `§0.0.4` | `drop_insertion` n'émet rien pour un local de classe resté sur le tas | [`bugs.md`](bugs.md) |
+| `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
+| `§0.0.18` | `Backings::union` modélise la déclaration, pas la réaffectation | [`bugs.md`](bugs.md) |
+| `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
+| `§0.0.20` | `dtor_elided_containers` est une rétention hors du registre | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
@@ -57,7 +58,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§3.5` | Long-term enabler: lambdas | [`features.md`](features.md) |
 | `§3.7` | Pure-Axle (regular/heap) stdlib classes | [`features.md`](features.md) |
 | `§4.1` | Handles cycle of life (P1) | [`bugs.md`](bugs.md) |
-| `§4.2` | Migration `handles::with(...)` → `with_or_*` | [`refactor.md`](refactor.md) |
 | `§5` | Sema work | [`features.md`](features.md) |
 | `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
 | `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
@@ -101,7 +101,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§15.2` | Incremental build / function-level cache | [`tooling.md`](tooling.md) |
 | `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | [`tooling.md`](tooling.md) |
 | `§15.4` | Async follow-ups — reactor, scheduler, lifted gates | [`features.md`](features.md) |
-| `§15.5` | Syntax coherence sweep (85 propositions) | [`features.md`](features.md) |
+| `§15.5` | Syntax coherence sweep — résidu | [`features.md`](features.md) |
 | `§15.6` | Stdlib Rust→Axle migration — detailed plan | [`features.md`](features.md) |
 | `§15.7` | LSP handler taxonomy (optional) | [`refactor.md`](refactor.md) |
 | `§15.8` | Sema↔codegen contract P0 violations | [`refactor.md`](refactor.md) |
@@ -115,18 +115,16 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§16.6` | Residue of the responsibility campaign | [`tooling.md`](tooling.md) |
 | `§17` | Documentation debt | [`docs.md`](docs.md) |
 | `§18` | Multi-language benchmark infrastructure | [`tooling.md`](tooling.md) |
-| `§18.1` | Phase A — `axle-benchmarks` repository init | [`tooling.md`](tooling.md) |
-| `§18.2` | Phase B — Initial benchmark suite | [`tooling.md`](tooling.md) |
-| `§18.3` | Phase D / E — CI pipeline | [`tooling.md`](tooling.md) |
-| `§18.4` | Phase F — `/performance` dashboard | [`tooling.md`](tooling.md) |
-| `§18.5` | Phase G — Long-tail | [`tooling.md`](tooling.md) |
+| `§18.2` | La suite comparable nommée | [`tooling.md`](tooling.md) |
+| `§18.4` | Résidus du tableau de bord | [`tooling.md`](tooling.md) |
+| `§18.5` | Longue traîne | [`tooling.md`](tooling.md) |
 | `§19` | Multi-crate / workspaces — follow-ups | [`features.md`](features.md) |
 | `§20` | Entiers non signés — surface stdlib manquante | [`features.md`](features.md) |
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
-| `§22.1` | Un local `T[]` perd son type tableau ; `.length` accepte alors un pointeur d'objet | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
+| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée

@@ -296,15 +296,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     }
     #[cfg(target_os = "linux")]
     {
-        // Alignment is the tier discriminator, not size alone. A real huge
-        // buffer's base is the raw `mmap` region — 2 MiB-aligned by the alloc
-        // path. Any libc allocation's base is the pointer `malloc` returned,
-        // which carries the allocator's chunk header and so sits a few bytes
-        // past a page boundary — never 2 MiB-aligned. So a huge-*sized* value
-        // that fell back to (or was routed to) libc malloc under this size —
-        // a variable-count `T[]`, or an mmap-pressure fallback — is correctly
-        // `libc::free`d here, never `munmap`'d.
-        if size >= HUGE_THRESHOLD && (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
+        if is_mmap_block(ptr as usize, size) {
             let aligned = round_up_to_huge(size);
             libc::munmap(ptr, aligned);
             return;
@@ -312,6 +304,33 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     }
     let _ = size;
     libc::free(ptr);
+}
+
+/// Whether the block at `addr`, released at `size` bytes, came from the `mmap`
+/// path and must therefore be `munmap`ped rather than `libc::free`d.
+///
+/// Alignment is the discriminator, not size alone. A real huge buffer's base is
+/// the raw `mmap` region, 2 MiB-aligned by construction in [`mmap_aligned`].
+/// Any libc allocation's base is the pointer `malloc` returned, which sits past
+/// the allocator's chunk header and so lands a few bytes past a page boundary —
+/// never on a 2 MiB boundary. A huge-*sized* value that was nonetheless served
+/// by libc malloc — a variable-count `T[]` under a size the tier stamp never
+/// saw, or an mmap-pressure fallback — is therefore correctly `libc::free`d.
+///
+/// Which way it errs: the size test alone would `munmap` such a libc block,
+/// handing the kernel a length it never mapped and corrupting the allocator's
+/// view of a region it still owns. Requiring the alignment as well makes the
+/// mistake fall the other way — an `mmap` base that somehow arrived under the
+/// threshold would be `libc::free`d — and that direction cannot occur, because
+/// the alloc path only takes the `mmap` branch at or above the same threshold
+/// this reads.
+///
+/// Pure arithmetic on the two values the release side holds, so it is defined
+/// (and tested) on every platform even though only Linux has a branch to take.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[inline]
+fn is_mmap_block(addr: usize, size: usize) -> bool {
+    size >= HUGE_THRESHOLD && addr & (HUGE_THRESHOLD - 1) == 0
 }
 
 #[cfg(test)]
@@ -439,6 +458,101 @@ mod tests {
                 offset += 4096;
             }
             __axle_runtime_huge_free(p as *mut c_void, total);
+        }
+    }
+
+    /// The deallocator-mismatch guard, stated on the predicate rather than on a
+    /// round trip that would only crash when it is wrong.
+    ///
+    /// A huge *size* is not evidence of an `mmap` block: a variable-count `T[]`
+    /// whose tier the stamp never saw, and every mmap-pressure fallback, reach
+    /// the release path at a huge size holding a libc pointer. `munmap`ping one
+    /// hands the kernel a length it never mapped.
+    #[test]
+    fn test_is_mmap_block_refuses_a_huge_size_at_a_libc_alignment() {
+        // What `malloc` actually returns: 16-byte aligned, past a chunk header.
+        assert!(!is_mmap_block(HUGE_THRESHOLD + 0x10, HUGE_THRESHOLD));
+        assert!(!is_mmap_block(0x7f00_0000_0010, HUGE_THRESHOLD * 4));
+        // Page-aligned but not huge-page-aligned is still not an `mmap` base
+        // from this allocator, which only ever keeps a 2 MiB-aligned region.
+        assert!(!is_mmap_block(HUGE_THRESHOLD + 4096, HUGE_THRESHOLD));
+    }
+
+    /// The other half: a genuine `mmap` base at a huge size must be recognised,
+    /// or every huge buffer leaks its whole mapping through `libc::free`.
+    #[test]
+    fn test_is_mmap_block_accepts_an_aligned_base_at_or_above_the_threshold() {
+        assert!(is_mmap_block(HUGE_THRESHOLD, HUGE_THRESHOLD));
+        assert!(is_mmap_block(HUGE_THRESHOLD * 9, HUGE_THRESHOLD * 3));
+    }
+
+    /// The threshold is the same one the alloc path branches on, so the two
+    /// cannot disagree about which sizes were mapped. One byte below it, the
+    /// allocation went to libc — and the release must follow, whatever the
+    /// pointer happens to be aligned to.
+    #[test]
+    fn test_is_mmap_block_below_the_threshold_is_never_a_mapping() {
+        assert!(!is_mmap_block(HUGE_THRESHOLD, HUGE_THRESHOLD - 1));
+        assert!(!is_mmap_block(HUGE_THRESHOLD * 4, 0));
+    }
+
+    /// A libc block released through the huge-tier entry point at a huge size —
+    /// the exact arrangement the alignment discriminator exists for. This is
+    /// what a dynamic-count `T[]` produces: `alloc_routing` cannot stamp a tier
+    /// for a runtime count, so the buffer comes from libc while the teardown
+    /// recomputes a size that may well clear the threshold.
+    #[test]
+    fn test_huge_free_releases_a_libc_block_handed_to_it_at_a_huge_size() {
+        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        // SAFETY: the block is `libc::malloc`'d at `size`, written within its
+        // own bounds, and released exactly once through the paired entry point
+        // — which must route it back to `libc::free`, not to `munmap`.
+        unsafe {
+            let p = libc::malloc(size) as *mut u8;
+            assert!(!p.is_null());
+            std::ptr::write_volatile(p, 0x5A);
+            std::ptr::write_volatile(p.add(size - 1), 0xA5);
+            assert!(
+                !is_mmap_block(p as usize, size),
+                "a libc block must not be classified as a mapping: {p:p}"
+            );
+            __axle_runtime_huge_free(p as *mut c_void, size);
+        }
+    }
+
+    /// A null buffer reaches the release path for real — a zero-initialised
+    /// `T[]` field an instance never allocated is released by the synthesised
+    /// destructor like any other. It must be inert, not a `munmap(NULL, n)`.
+    #[test]
+    fn test_huge_free_of_a_null_pointer_is_inert() {
+        // SAFETY: a null pointer is the one input the function must not
+        // dereference, and returning early is the whole behaviour under test.
+        unsafe {
+            __axle_runtime_huge_free(std::ptr::null_mut(), 0);
+            __axle_runtime_huge_free(std::ptr::null_mut(), HUGE_THRESHOLD * 4);
+        }
+    }
+
+    /// The two sizes either side of the routing threshold, allocated and
+    /// released through the pair. One byte decides which allocator serves the
+    /// request, and the release side must reach the matching deallocator on
+    /// both — a mismatch on either is a heap corruption with nothing to report
+    /// it.
+    #[test]
+    fn test_huge_alloc_free_round_trips_on_both_sides_of_the_threshold() {
+        for size in [HUGE_THRESHOLD - 1, HUGE_THRESHOLD] {
+            // SAFETY: each block is allocated at `size`, written at its first
+            // and last byte only, and released exactly once with that same
+            // size — the pairing the entry points document.
+            unsafe {
+                let p = __axle_runtime_huge_alloc(size) as *mut u8;
+                assert!(!p.is_null(), "allocation of {size} bytes failed");
+                std::ptr::write_volatile(p, 0x3C);
+                std::ptr::write_volatile(p.add(size - 1), 0xC3);
+                assert_eq!(std::ptr::read_volatile(p), 0x3C);
+                assert_eq!(std::ptr::read_volatile(p.add(size - 1)), 0xC3);
+                __axle_runtime_huge_free(p as *mut c_void, size);
+            }
         }
     }
 

@@ -72,6 +72,31 @@ impl std::fmt::Display for MetaDecodeError {
 
 impl std::error::Error for MetaDecodeError {}
 
+/// What kind of declaration a stdlib module holds under a name.
+///
+/// Only the kinds a *type reference* can resolve to: a free function is
+/// reached by call, never by this question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StdlibKind {
+    /// A `class` — synthesised as a `HeapOwned(User(id))` reference type.
+    Class,
+    /// A `trait` — a contract, not an allocation.
+    Trait,
+    /// A `struct`, `enum` or `type` alias.
+    Type,
+}
+
+/// Does `module` declare `name` in any of the four namespaces a `use` leaf can
+/// land in? Asked as one question because the syntax asks it as one: nothing
+/// in `use std::io::File;` says whether `File` is a class, a type, a trait or
+/// a function, and the import binds the name either way.
+fn exports_named(module: &StdlibModule, name: &str) -> bool {
+    module.hir.functions.iter().any(|f| f.name == name)
+        || module.hir.classes.iter().any(|c| c.name == name)
+        || module.hir.types.iter().any(|t| t.name == name)
+        || module.hir.traits.iter().any(|t| t.name == name)
+}
+
 impl StdlibMetadata {
     /// Resolve a written module path to the on-disk one, so a short spelling
     /// (`use std::math;`) reaches a module the layout files thematically
@@ -266,6 +291,102 @@ impl StdlibMetadata {
                     .any(|t| t.name == name && matches!(t.kind, HirTypeExportKind::Enum { .. }))
             })
             .count()
+    }
+
+    /// Does the module at `path` export `name` — as a function, a class, a
+    /// type, or a trait?
+    ///
+    /// The four namespaces are asked together — see [`exports_named`].
+    pub fn module_exports(&self, path: &str, name: &str) -> bool {
+        self.modules
+            .iter()
+            .find(|m| m.path == path)
+            .is_some_and(|m| exports_named(m, name))
+    }
+
+    /// The module a `use <written>::<name>;` reaches, or `None` when nothing
+    /// under `written` exports `name`.
+    ///
+    /// Two spellings resolve, and the second is what makes a short path a
+    /// feature rather than an accident: the module named **exactly**, and any
+    /// module **below** it. `use std::libc::malloc;` names the group `std/libc`
+    /// and finds the symbol in `std/libc/mem`; `use std::io::malloc;` names a
+    /// group that holds no such symbol and finds nothing — which is the whole
+    /// point of asking. Exact wins over below, so a symbol declared in an
+    /// umbrella module is never shadowed by a same-named one in a child.
+    pub fn resolve_import(&self, written: &str, name: &str) -> Option<&str> {
+        let canonical = self.canonical_module_path(written);
+        let below = format!("{canonical}/");
+        let mut child = None;
+        for m in &self.modules {
+            let under = m.path == canonical || m.path.starts_with(&below);
+            if !under || !exports_named(m, name) {
+                continue;
+            }
+            // The module named exactly answers outright; a child is held in
+            // case nothing better turns up, so the first one found wins only
+            // among children.
+            if m.path == canonical {
+                return Some(&m.path);
+            }
+            child = child.or(Some(m.path.as_str()));
+        }
+        child
+    }
+
+    /// What `module` declares `name` as — exactly that module, no walk.
+    ///
+    /// The question an import answers and a library-wide search cannot.
+    /// `std/io` declares `trait InputStream` and `std/net` a `class` of the
+    /// same name; asked of the library, the first module wins and the path the
+    /// author wrote is thrown away. Asked of the module their `use` resolved
+    /// to, there is one answer.
+    ///
+    /// Order within a module is `class`, `trait`, `type` — a single module
+    /// declaring one name twice is a stdlib build error, not a case to
+    /// arbitrate here.
+    pub fn declared_kind_in(&self, module: &str, name: &str) -> Option<StdlibKind> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        if m.hir.classes.iter().any(|c| c.name == name) {
+            return Some(StdlibKind::Class);
+        }
+        if m.hir.traits.iter().any(|t| t.name == name) {
+            return Some(StdlibKind::Trait);
+        }
+        if m.hir.types.iter().any(|t| t.name == name) {
+            return Some(StdlibKind::Type);
+        }
+        None
+    }
+
+    /// Does anything under `written` export `name` as a **class member** —
+    /// `Math::floorToInt` is filed under the key `Math.floorToInt`?
+    ///
+    /// Asked separately from [`Self::resolve_import`] because the two failures
+    /// deserve different words. A member imported as if it were a free function
+    /// is not a wrong path: the author found the right module, and the fix is
+    /// `Math::floorToInt(...)` at the call site, which is what the existing
+    /// E0002 says. Reporting "this module exports no such name" instead would
+    /// send them looking for a module that is already correct.
+    pub fn resolves_as_member(&self, written: &str, name: &str) -> bool {
+        let canonical = self.canonical_module_path(written);
+        let below = format!("{canonical}/");
+        let suffix = format!("{}{}", crate::naming::LLVM_SEP, name);
+        self.modules
+            .iter()
+            .filter(|m| m.path == canonical || m.path.starts_with(&below))
+            .any(|m| m.hir.functions.iter().any(|f| f.name.ends_with(&suffix)))
+    }
+
+    /// The first module that exports `name`, whatever its path — the suggestion
+    /// an unresolved import is answered with. `None` when the symbol exists
+    /// nowhere in the library, which is a different message to write: a
+    /// misspelling rather than a misplaced path.
+    pub fn symbol_home(&self, name: &str) -> Option<&str> {
+        self.modules
+            .iter()
+            .find(|m| exports_named(m, name))
+            .map(|m| m.path.as_str())
     }
 
     /// `true` if `name` is auto-visible in every user file without an
@@ -691,5 +812,109 @@ mod tests {
             });
         }
         meta
+    }
+
+    /// A module holding one function, for the import-resolution tests below.
+    fn module_with_fn(path: &str, fn_name: &str) -> StdlibModule {
+        StdlibModule {
+            path: path.to_string(),
+            hir: HirModuleExport {
+                functions: vec![HirFunctionExport {
+                    name: fn_name.into(),
+                    params: vec![],
+                    param_names: vec![],
+                    return_type: HirTypeRef::Void,
+                    throws: vec![],
+                    is_native: false,
+                    is_static: false,
+                    ffi_symbol: None,
+                    link_name: None,
+                    visibility: Visibility::Public,
+                    doc: None,
+                    generic_body: None,
+                    generic_body_refs: None,
+                    returns_borrowed_field: false,
+                }],
+                ..Default::default()
+            },
+        }
+    }
+
+    /// `use std/io::println;` — the module names the symbol's own home.
+    #[test]
+    fn test_resolve_import_exact_module_resolves() {
+        let meta = fixture();
+        assert_eq!(meta.resolve_import("std/io", "println"), Some("std/io"));
+    }
+
+    /// `use std::libc::malloc;` — the written path names the *group*, and the
+    /// symbol lives one level below it. This is what makes a short path a
+    /// feature rather than an accident.
+    #[test]
+    fn test_resolve_import_module_below_the_written_path_resolves() {
+        let mut meta = StdlibMetadata::empty();
+        meta.modules.push(module_with_fn("std/libc/mem", "malloc"));
+        assert_eq!(
+            meta.resolve_import("std/libc", "malloc"),
+            Some("std/libc/mem")
+        );
+        assert_eq!(meta.resolve_import("std", "malloc"), Some("std/libc/mem"));
+    }
+
+    /// The refusal the whole rule exists for: a real symbol named under a
+    /// group that does not hold it. Resolving on the leaf name alone would
+    /// accept it, which is why the written path is part of the question.
+    #[test]
+    fn test_resolve_import_wrong_group_is_refused() {
+        let mut meta = StdlibMetadata::empty();
+        meta.modules.push(module_with_fn("std/libc/mem", "malloc"));
+        meta.modules.push(module_with_fn("std/io", "readLine"));
+        assert_eq!(meta.resolve_import("std/io", "malloc"), None);
+    }
+
+    /// A module that exists nowhere resolves nothing, whatever the leaf.
+    #[test]
+    fn test_resolve_import_unknown_module_is_refused() {
+        let meta = fixture();
+        assert_eq!(meta.resolve_import("std/nowhere", "println"), None);
+    }
+
+    /// A symbol that exists nowhere is refused even under a real module.
+    #[test]
+    fn test_resolve_import_unknown_symbol_is_refused() {
+        let meta = fixture();
+        assert_eq!(meta.resolve_import("std/io", "nosuchthing"), None);
+    }
+
+    /// An umbrella declaring the name keeps it: exact beats below, so a
+    /// same-named symbol in a child never shadows the one the group declares.
+    #[test]
+    fn test_resolve_import_exact_wins_over_a_child() {
+        let mut meta = StdlibMetadata::empty();
+        meta.modules.push(module_with_fn("std/text", "encode"));
+        meta.modules.push(module_with_fn("std/text/url", "encode"));
+        assert_eq!(meta.resolve_import("std/text", "encode"), Some("std/text"));
+    }
+
+    /// Every namespace a `use` leaf can name is asked at once, because the
+    /// syntax does not say which one it means.
+    #[test]
+    fn test_module_exports_answers_for_every_namespace() {
+        let meta = fixture();
+        assert!(meta.module_exports("std/io", "println"), "a function");
+        assert!(meta.module_exports("std/io", "File"), "a type");
+        assert!(meta.module_exports("std/io", "Runnable"), "a trait");
+        assert!(!meta.module_exports("std/io", "absent"));
+        assert!(!meta.module_exports("std/nowhere", "println"));
+    }
+
+    /// The suggestion an unresolved import is answered with — and `None` when
+    /// the symbol is a misspelling rather than a misplaced path.
+    #[test]
+    fn test_symbol_home_names_the_module_or_nothing() {
+        let meta = fixture();
+        assert_eq!(meta.symbol_home("println"), Some("std/io"));
+        assert_eq!(meta.symbol_home("Runnable"), Some("std/io"));
+        assert_eq!(meta.symbol_home("nosuchthing"), None);
     }
 }

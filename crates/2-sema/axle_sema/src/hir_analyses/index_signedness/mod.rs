@@ -38,6 +38,8 @@ pub(crate) use nonneg::compute_nonneg_locals;
 
 use axle_hir::{HirExpr, HirProgram};
 
+use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
+
 /// Entry point — run the per-function two-pass analysis.
 ///
 /// The non-negative-local set is **stamped** on the function
@@ -57,6 +59,10 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// shapes; `stamp` proves a range bound non-negative through
 /// `idx_is_nonneg`, which subsumes this literal check with the proven
 /// `nonneg` set.
+///
+/// The verdict is the one reader's ([`literal_proves_nonneg`]), not a
+/// comparison written here: a literal is the narrowest deposit there is, and it
+/// is read off the same store as every wider one.
 fn literal_nonneg(expr: &HirExpr) -> bool {
-    expr.as_int_literal().is_some_and(|n| n >= 0)
+    literal_proves_nonneg(expr).is_some()
 }

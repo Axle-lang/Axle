@@ -24,6 +24,7 @@
 //! `preds()` view feeds [`crate::dataflow::forward_dataflow`] directly.
 
 /// A predecessor-graph accumulator with a per-node payload `N`.
+#[derive(Debug)]
 pub struct CfgGraph<N> {
     preds: Vec<Vec<usize>>,
     nodes: Vec<N>,

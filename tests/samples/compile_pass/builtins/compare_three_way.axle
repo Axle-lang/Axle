@@ -29,7 +29,7 @@ fn main() : i32 {
     // f64 NaN-last total order: NaN sorts after every non-NaN, two
     // NaNs are equal.
     let neg : f64 = -1.0;
-    let nan : f64 = Math::sqrt(neg);
+    let nan : f64 = neg.sqrt();
     if (compare(nan, y) != 1) { return 10; }
     if (compare(y, nan) != -1) { return 11; }
     if (compare(nan, nan) != 0) { return 12; }

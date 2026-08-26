@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A `use` names a module, and that module says which declaration it means.
+//
+// `std/io` declares `trait InputStream` (`read(self) : i32`) and `std/net`
+// declares a `class InputStream` (`read(self, max : i32) : string`). The path
+// the author writes is the only thing that tells them apart — and it used to be
+// computed and thrown away: `resolve_import` answered `std/io`, the binding was
+// keyed on the leaf name alone, and the first module holding a *class* of that
+// name won. `use std::io::InputStream;` therefore bound `net`'s class, and the
+// program failed on `[E0006] Wrong number of arguments: expected 2, found 1` —
+// pointing at a line that was right about the type it had asked for.
+//
+// The signature below is the whole test: it only type-checks against the trait.
+
+use std::io::InputStream;
+use std::io::ByteArrayInputStream;
+
+/// Reads one byte through the **trait**. Against `std/net`'s class this call
+/// is one argument short and the return type is a `string`.
+fn firstByte(src : InputStream) : i32 ! IOException {
+    return src.read();
+}
+
+fn main() : i32 {
+    let data : i8[] = malloc<i8>(2);
+    data[0] = 65;
+    data[1] = 66;
+    let bs = new ByteArrayInputStream(data, 2);
+    let seen : i32 = firstByte(bs) catch e {
+        exit(1);
+    };
+    bs.close() catch e {
+        exit(1);
+    };
+    return seen - 65;
+}

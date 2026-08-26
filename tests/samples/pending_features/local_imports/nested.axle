@@ -9,5 +9,5 @@ fn find_midpoint(a: i32, b: i32) : i32 {
 
 fn main() : void {
     let mid : i32 = find_midpoint(10, 30);
-    Console::println("Nested import test passed");
+    println("Nested import test passed");
 }

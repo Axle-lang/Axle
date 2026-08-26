@@ -161,6 +161,10 @@ impl<'a> Walker<'a> {
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
+                // The source may be a projection (`obj.shared`, `arr[i]`), and
+                // a zero-initialised slot holds a null its non-nullable element
+                // type denies.
+                nullability: axle_hir::PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -180,6 +184,7 @@ impl<'a> Walker<'a> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
+                nullability: axle_hir::PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -440,6 +445,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],

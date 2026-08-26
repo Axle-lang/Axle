@@ -19,7 +19,7 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Max** | `v.max()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmax` / `{s,u}max` | `elem` | none |
 | **Min** | `v.min()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmin` / `{s,u}min` | `elem` | none |
 | **Eq** | `a.eq(b)` | 2 | per-arg shape E0716 | `{i,f}cmp` + `sext` to integer-mask | `Vec<int_elem,L>` | E0716 |
-| **Movemask** | `v.movemask()` | 1 | integer-only E0718, ≤32 lanes E0727 | `icmp slt` + `bitcast` + `zext` to `i32` | `i32` | E0718, E0727 |
+| **Movemask** | `v.movemask()` | 0 | integer-only E0718, ≤32 lanes E0727 | `icmp slt` + `bitcast` + `zext` to `i32` | `i32` | E0718, E0727 |
 | **EqMovemask** | fusion of `a.eq(b).movemask()` | 2 | integer-only (fusion) | `icmp eq` + `bitcast` + `zext` | `i32` | none |
 | **Select** | `Tx<L>.select(mask,a,b)` | 3 | mask shape E0716, per-arg shape E0716 | `icmp ne` + `select <Nxi1>` | `Vec<elem,L>` | E0716 |
 | **Shuffle** | `v.shuffle([i₀,…,i_{L-1}])` | 2 | indices literal-only E0716, in-range E0716 | indices → `LiteralConstruct`, `shufflevector` | `Vec<elem,L>` | E0716 |

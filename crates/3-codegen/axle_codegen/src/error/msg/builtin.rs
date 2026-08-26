@@ -41,6 +41,16 @@ pub fn print_unsupported_hir_type(ty: impl std::fmt::Debug) -> String {
     format!("print: unsupported HIR type {:?}", ty)
 }
 
+/// A stdout `PrintfSpec` reached the stderr pairing with no twin in
+/// `axle_common::abi::printf_spec` — the two halves of that table drifted,
+/// so `eprint` has no entry point that renders this directive.
+pub fn printf_spec_has_no_stderr_twin(
+    symbol: impl std::fmt::Display,
+    fmt: impl std::fmt::Display,
+) -> String {
+    format!("printf spec `{}` ({}) has no stderr twin", symbol, fmt)
+}
+
 /// `match` arm pattern variant the codegen hasn't implemented.
 pub fn match_arm_pattern_unsupported(what: impl std::fmt::Display) -> String {
     format!("match arm pattern — {}", what)

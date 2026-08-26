@@ -191,6 +191,11 @@
         "label": "FFI — calling C from Axle",
         "href": "/interop/ffi",
         "indent": false
+      },
+      {
+        "label": "Exporting to C",
+        "href": "/interop/exporting",
+        "indent": false
       }
     ]
   },
@@ -383,33 +388,33 @@
         "indent": true
       },
       {
-        "label": "std/system",
-        "href": "/reference/system",
+        "label": "std/sys",
+        "href": "/reference/sys",
         "indent": true
       },
       {
-        "label": "std/system/cli",
-        "href": "/reference/system_cli",
+        "label": "std/sys/cli",
+        "href": "/reference/sys_cli",
         "indent": true
       },
       {
-        "label": "std/system/env",
-        "href": "/reference/system_env",
+        "label": "std/sys/env",
+        "href": "/reference/sys_env",
+        "indent": true
+      },
+      {
+        "label": "std/sys/process",
+        "href": "/reference/sys_process",
+        "indent": true
+      },
+      {
+        "label": "std/sys/sysinfo",
+        "href": "/reference/sys_sysinfo",
         "indent": true
       },
       {
         "label": "std/system/log",
         "href": "/reference/system_log",
-        "indent": true
-      },
-      {
-        "label": "std/system/process",
-        "href": "/reference/system_process",
-        "indent": true
-      },
-      {
-        "label": "std/system/sysinfo",
-        "href": "/reference/system_sysinfo",
         "indent": true
       },
       {

@@ -53,5 +53,5 @@ fn main() : void {
         }
         m = m + 1;
     }
-    Console::println(total);
+    println(total);
 }

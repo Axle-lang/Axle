@@ -16,5 +16,5 @@ fn main() : void {
     while (!divisible_by_all(n)) {
         n = n + 20;
     }
-    Console::println(n);
+    println(n);
 }

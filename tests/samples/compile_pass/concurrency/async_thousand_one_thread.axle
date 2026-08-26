@@ -16,7 +16,7 @@ async fn tick(i : i32) : i32 {
 }
 
 fn main() : i32 {
-    let started : i64 = System::now();
+    let started : i64 = now();
 
     let futures : Future<i32>[1000];
     for (i of 0..1000) {
@@ -28,7 +28,7 @@ fn main() : i32 {
         sum = sum + (await futures[j]);
     }
 
-    let elapsed : i64 = System::now() - started;
+    let elapsed : i64 = now() - started;
     if (sum != 499500) { return 1; }
     if (elapsed > 5000) { return 2; }
     return 0;

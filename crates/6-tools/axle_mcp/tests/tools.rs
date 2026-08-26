@@ -999,7 +999,7 @@ fn test_trace_covers_every_pass_not_only_the_instrumented_ones() {
 /// recovered downstream — which is what makes the pair a measurement of the
 /// sema proof rather than of LLVM's constant folding.
 const ELIDE_PAIR: &str = r#"
-use std::system::now;
+use std::sys::now;
 
 fn down(a : i32[], i : i64) : i32 ! IndexOutOfBoundsException {
     if (i >= LOWER && i < a.length) {

@@ -60,3 +60,208 @@ pub trait PassObserver<U> {
     /// changing nothing, and the two send a reader to different places.
     fn skipped(&self, label: &'static str);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A unit whose fingerprint a coarse observer can be made to miss.
+    #[derive(Debug, Default)]
+    struct Unit {
+        ran: Vec<&'static str>,
+        version: u64,
+    }
+
+    /// Two invalidation groups, so "something was invalidated" and "this was
+    /// invalidated" stay separable.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Group;
+
+    fn apply(_unit: &mut Unit, _group: Group) {}
+
+    /// A pass that rewrites the unit `remaining` times, then settles.
+    struct Bump {
+        label: &'static str,
+        remaining: u32,
+    }
+
+    impl ScheduledPass<Unit, (), Group> for Bump {
+        fn invalidates(&self) -> Group {
+            Group
+        }
+
+        fn run(&mut self, unit: &mut Unit, _sink: &mut ()) -> Changed {
+            unit.ran.push(self.label);
+            if self.remaining == 0 {
+                return Changed::No;
+            }
+            self.remaining -= 1;
+            unit.version += 1;
+            Changed::Yes
+        }
+    }
+
+    type Entry = PipelineEntry<Unit, (), bool, Group>;
+
+    fn entry(label: &'static str, gate: fn(&bool, &()) -> bool, remaining: u32) -> Entry {
+        PipelineEntry {
+            label,
+            tier: PassTier::Lower,
+            requires: &[],
+            provides: &[],
+            forbids: &[],
+            gate,
+            pass: Box::new(Bump { label, remaining }),
+            on_ran: no_hook,
+        }
+    }
+
+    /// Records what it was told, so a test can assert on the *sequence* of
+    /// events rather than on a count that cannot tell a skip from a no-op.
+    #[derive(Default)]
+    struct Recorder {
+        fingerprints: RefCell<Vec<u64>>,
+        events: RefCell<Vec<String>>,
+        coarse: bool,
+    }
+
+    impl PassObserver<Unit> for Recorder {
+        fn fingerprint(&self, unit: &Unit) -> u64 {
+            let fp = if self.coarse { 0 } else { unit.version };
+            self.fingerprints.borrow_mut().push(fp);
+            fp
+        }
+
+        fn ran(&self, label: &'static str, before: u64, after: u64) {
+            self.events
+                .borrow_mut()
+                .push(format!("ran {label} {before}->{after}"));
+        }
+
+        fn skipped(&self, label: &'static str) {
+            self.events.borrow_mut().push(format!("skipped {label}"));
+        }
+    }
+
+    #[test]
+    fn test_always_admits_every_context_and_sink_it_is_handed() {
+        // The default gate. A `false` anywhere in it would silently drop a
+        // mandatory pass from every table that uses it, and the unit would come
+        // out un-lowered with nothing reported.
+        assert!(always(&(), &()));
+        assert!(always(&false, &"anything"));
+        assert!(always(&0u8, &Vec::<u32>::new()));
+    }
+
+    #[test]
+    fn test_no_hook_leaves_the_unit_exactly_as_it_found_it() {
+        // The identity `on_ran`. A hook that touched the unit would fire on
+        // every row that declined to declare one — the widest possible blast
+        // radius for the smallest possible function.
+        let mut unit = Unit {
+            ran: vec!["a"],
+            version: 7,
+        };
+        no_hook(&mut unit);
+        assert_eq!(unit.ran, vec!["a"]);
+        assert_eq!(unit.version, 7);
+    }
+
+    #[test]
+    fn test_always_as_a_gate_runs_every_row_of_a_table() {
+        let mut pipe = Pipeline::try_new(
+            vec![entry("a", always, 1), entry("b", always, 0)],
+            Box::new(apply),
+        )
+        .expect("a two-row table with no edges is well ordered");
+        let mut unit = Unit::default();
+        let report = pipe.run(&mut unit, &mut (), &true, None);
+        assert_eq!(unit.ran, vec!["a", "b"]);
+        assert_eq!(report.passes.iter().map(|p| p.runs).sum::<u32>(), 2);
+    }
+
+    #[test]
+    fn test_an_observer_tells_a_gated_off_pass_apart_from_one_that_changed_nothing() {
+        // The distinction the trait exists for. A single "did not change"
+        // signal collapses two answers that send a reader to different places:
+        // the gate was false (look at the gating context) versus the pass ran
+        // and found nothing to do (look at the unit).
+        let mut pipe = Pipeline::try_new(
+            vec![
+                entry("changer", always, 1),
+                entry("noop", always, 0),
+                entry("gated", |ctx: &bool, _: &()| *ctx, 1),
+            ],
+            Box::new(apply),
+        )
+        .expect("a three-row table with no edges is well ordered");
+        let mut unit = Unit::default();
+        let obs = Recorder::default();
+        pipe.run_observed(&mut unit, &mut (), &false, None, Some(&obs));
+        assert_eq!(
+            *obs.events.borrow(),
+            vec![
+                "ran changer 0->1".to_string(),
+                "ran noop 1->1".to_string(),
+                "skipped gated".to_string(),
+            ]
+        );
+        assert_eq!(unit.ran, vec!["changer", "noop"], "a gated row never runs");
+    }
+
+    #[test]
+    fn test_a_coarse_fingerprint_under_reports_change_without_altering_what_ran() {
+        // The trait's stated safe direction, held to: an observer that cannot
+        // tell two units apart reports `before == after` on a pass that did
+        // rewrite — and the pipeline's own accounting is unaffected, because
+        // the fingerprint is a debugging aid and never an input to the drive.
+        let entries = || vec![entry("a", always, 1), entry("b", always, 0)];
+        let mut sharp = Pipeline::try_new(entries(), Box::new(apply)).expect("well ordered");
+        let mut blunt = Pipeline::try_new(entries(), Box::new(apply)).expect("well ordered");
+
+        let mut u1 = Unit::default();
+        let obs1 = Recorder::default();
+        let r1 = sharp.run_observed(&mut u1, &mut (), &true, None, Some(&obs1));
+
+        let mut u2 = Unit::default();
+        let obs2 = Recorder {
+            coarse: true,
+            ..Default::default()
+        };
+        let r2 = blunt.run_observed(&mut u2, &mut (), &true, None, Some(&obs2));
+
+        assert_eq!(r1, r2, "the drive does not depend on the observer");
+        assert_eq!(u1.ran, u2.ran);
+        assert_eq!(u1.version, u2.version);
+        assert!(
+            obs1.events.borrow().contains(&"ran a 0->1".to_string()),
+            "a sharp fingerprint sees the rewrite: {:?}",
+            obs1.events.borrow()
+        );
+        assert!(
+            obs2.events.borrow().contains(&"ran a 0->0".to_string()),
+            "a coarse fingerprint under-reports it: {:?}",
+            obs2.events.borrow()
+        );
+        assert!(
+            obs2.fingerprints.borrow().iter().all(|&f| f == 0),
+            "the coarse observer answered its own fingerprint"
+        );
+    }
+
+    #[test]
+    fn test_a_table_with_no_observer_asks_for_no_fingerprint_at_all() {
+        // The observer is optional and must stay free when absent: computing a
+        // fingerprint of the whole unit twice per row is not something a
+        // release build should pay for because a debugging hook exists.
+        let mut pipe =
+            Pipeline::try_new(vec![entry("a", always, 3)], Box::new(apply)).expect("well ordered");
+        let mut unit = Unit::default();
+        let obs = Recorder::default();
+        pipe.run_observed(&mut unit, &mut (), &true, None, None);
+        assert!(obs.fingerprints.borrow().is_empty());
+        assert!(obs.events.borrow().is_empty());
+        assert_eq!(unit.version, 1, "the pass still ran without an observer");
+    }
+}

@@ -23,9 +23,7 @@ Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper c
 - **borrowed (default, no prefix)** — read-only, caller keeps ownership
 - **`mut name: T`** — borrow with mutation, caller keeps ownership
 - **`own name: T`** — move / consume, callee takes ownership
-- **`Shared<T>`** — refcounted reference. Safe to send across threads: atomic counts guarantee the block is never double-freed regardless of which thread drops last. Spelled as a *type* (not a prefix) because the runtime has a distinct 16-byte header (two `AtomicU32` counts + `u64` payload size).
-  - **Thread safety guarantee**: the count is thread-safe.
-  - **Data race warning**: the payload is **not** synchronized — concurrent field mutations from two threads are a data race the compiler does not prevent. Guard with `synchronized` (see [The tradeoff](#the-tradeoff) below).
+- **`Shared<T>`** — refcounted reference, safe to *send* across threads (the atomic counts guarantee the block is never double-freed no matter which thread drops last). The **payload is not synchronised** — concurrent field mutation from two threads is a data race the compiler does not prevent; guard it with `synchronized` (see the refcount bullet under [The tradeoff](#the-tradeoff) below). Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte header: two `AtomicU32` counts — strong + weak — plus a `u64` payload size).
 
 Four storage tiers picked by the compiler:
 

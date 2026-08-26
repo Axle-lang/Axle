@@ -98,8 +98,8 @@ bodies, shipped as LLVM bitcode — is **merged into your module's IR
 before** the optimiser runs. There is then one IR unit (your code,
 the stdlib bodies, the folded runtime leaves) and one optimiser pass
 over all of it. `mem2reg`, the inliner, LICM, dead-store elimination,
-GVN, and the vectoriser all see straight through what used to be the
-stdlib boundary.
+GVN, and the vectoriser all see straight through the stdlib
+boundary.
 
 This is **not** ThinLTO: there's no separate link-time step and no
 cross-module summary index — just a plain IR merge followed by the

@@ -165,13 +165,17 @@ fn lower_kind<'ctx, 'hir>(
         ),
 
         HirExprKind::RefcountInc {
-            atomicity, inner, ..
-        } => refcount::refcount_inc(cg, *atomicity, inner),
+            atomicity,
+            nullability,
+            inner,
+            ..
+        } => refcount::refcount_inc(cg, *atomicity, *nullability, inner),
         HirExprKind::RefcountDec {
             class_id,
             atomicity,
+            nullability,
             inner,
-        } => refcount::refcount_dec(cg, *class_id, *atomicity, inner),
+        } => refcount::refcount_dec(cg, *class_id, *atomicity, *nullability, inner),
         HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
         HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),

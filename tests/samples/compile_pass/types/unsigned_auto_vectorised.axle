@@ -7,7 +7,7 @@
 // disagree, which is what the divisor below is for.
 // EXPECTED_EXIT: 42
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i64 = 256 + (argc() as i64) - 1;

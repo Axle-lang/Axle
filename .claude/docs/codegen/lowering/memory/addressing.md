@@ -203,15 +203,16 @@ source — is read off the node sema stamped (CONV-001); the `match
 `check_no_kind_match_outside_dispatcher.sh` declares an addressing unpacker
 (CONV-002).
 
-### Corrected gotcha: projections
+### Why projections have their own rows
 
-Before this, only `Local` and `Param` were handled and every projection fell
-into the last row — so `&arr[i]` handed back the address of a *temporary
-holding a copy of the element*. Nothing diagnosed it: the only use for such a
-pointer is to give it to something that writes through it, so the write landed
-in dead memory and the array kept its old contents. `putStr` in
-`core/bytes.axle` built empty buffers this way and took 17 red run samples to
-explain.
+A projection (`&arr[i]`, `&obj.f`) must reach the *backing storage*, never a
+temporary. Handling only `Local` and `Param` and letting every projection fall
+into the generic last row hands back the address of a temporary holding a
+**copy** of the element — and nothing diagnoses it, because the only use for
+such a pointer is to give it to something that writes through it: the write
+lands in dead memory and the array keeps its old contents. `putStr` in
+`core/bytes.axle` addresses a scratch buffer exactly this way, so the failure
+shows up as silently empty buffers rather than a crash.
 
 The guards are `compile_pass/unsafe/addr_of_index_is_the_element.axle` and
 `addr_of_field_is_the_field.axle`, which cover both receiver kinds and both

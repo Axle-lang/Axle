@@ -12,5 +12,5 @@ fn main() : void {
         b = next;
         index = index + 1;
     }
-    Console::println(index);
+    println(index);
 }

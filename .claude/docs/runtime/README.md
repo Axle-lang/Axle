@@ -11,7 +11,7 @@ code needs no `use`.
 
 | Page | Covers |
 |---|---|
-| [`console.md`](console.md) | `class Console` — typed stdio |
+| [`console.md`](console.md) | the bare `print` / `println` / `eprint` / `eprintln` vocabulary, the two typed printf families, and why `class Console` still exists |
 | [`lang.md`](lang.md) | the root types `Object` / `Exception` / `Closeable`, and the `@checked` roots |
 
 Source: `crates/4-runtime/axle_runtime/axle/`. Native shims:

@@ -32,7 +32,7 @@ fn main() : i32 {
     // O(1) byte length as the cross-impl correctness signal (same
     // LCG + same integer formatting ⇒ identical bytes ⇒ identical
     // length). See append.axle for why per-byte readback is avoided.
-    Console::println(sb.byteLength());
+    println(sb.byteLength());
     sb.dispose();
     return 0;
 }

@@ -61,10 +61,10 @@ fn main() : void {
 
     render(world);
     showCursor();
-    Console::println("");
+    println("");
     if (world.state == GameState::Won) {
-        Console::println("YOU WIN!  Score: " + world.score);
+        println("YOU WIN!  Score: " + world.score);
     } else {
-        Console::println("GAME OVER.  Score: " + world.score);
+        println("GAME OVER.  Score: " + world.score);
     }
 }

@@ -2,14 +2,22 @@
 //!
 //! # Pipeline role
 //!
-//! Several analyses answer the same question, "is this value `>= 0`?", each in
-//! its own arithmetic: [`super::index_signedness`] from a literal seed no write
+//! Several analyses answer the same question, "is this value `>= 0`?", each from
+//! its own premise: [`super::index_signedness`] from a literal seed no write
 //! disturbs, [`super::range`] from a converged interval, [`super::relational`]
-//! from a difference fixpoint. Each verdict enters here as a **deposit**; every
-//! consumer asks [`axle_sema_kernel::bounds`] rather than re-deciding on an
-//! arithmetic of its own. Entry: whatever a source proved about a term. Exit: a
-//! yes/no that is a lookup, so two sources cannot drift apart on the cases their
-//! arithmetics differ on.
+//! from a definition fixpoint over the shared operator table, and a bare
+//! integer literal ([`literal_proves_nonneg`]) — the narrowest source there is,
+//! and the one three passes each used to test inline. Each verdict enters here
+//! as a **deposit**; every consumer asks [`axle_sema_kernel::bounds`] rather
+//! than re-deciding on an arithmetic of its own. Entry: whatever a source proved
+//! about a term. Exit: a yes/no that is a lookup, so two sources cannot drift
+//! apart on the cases their arithmetics differ on.
+//!
+//! A literal is routed here too, even though `n >= 0` looks like a question
+//! nobody could get wrong. What differed between its three inline copies was not
+//! the comparison but its *surroundings*: one peeled a widening cast before
+//! asking and two did not. The peel stays with the caller that owns the premise;
+//! the question itself has one answer.
 //!
 //! # Why the reader is not `Interval::is_nonneg`
 //!
@@ -52,6 +60,14 @@ pub(crate) const SRC_RANGE: SourceTag = SourceTag(1);
 /// The deposit tag of [`super::index_signedness`] — a literal-`>= 0` seed that
 /// no write in the function disturbs.
 pub(crate) const SRC_INDEX_SIGNEDNESS: SourceTag = SourceTag(2);
+
+/// The deposit tag of a syntactic integer literal — the narrowest source there
+/// is, and the one several passes used to test with a bare `>= 0` of their own.
+pub(crate) const SRC_LITERAL: SourceTag = SourceTag(3);
+
+/// The deposit tag of [`super::relational::nonneg`] — an interval computed from
+/// the shared operator table over the locals a least fixpoint already proved.
+pub(crate) const SRC_RELATIONAL: SourceTag = SourceTag(4);
 
 /// The reader's transitive-composition budget.
 ///
@@ -166,6 +182,24 @@ pub(crate) fn interval_proves_positive(interval: Interval, source: SourceTag) ->
 /// of [`NonNegFacts::proves_index_fits`].
 pub(crate) fn interval_fits_index(interval: Interval, len: i128, source: SourceTag) -> bool {
     lone(interval, source).proves_index_fits(LONE_TERM, len)
+}
+
+/// The value of `expr` when it is an integer literal the reader **proves**
+/// `>= 0`, `None` otherwise.
+///
+/// The one place the narrowest of all non-negativity questions is answered.
+/// Three passes tested `IntLiteral(n) if n >= 0` inline —
+/// [`super::index_signedness`] twice and [`super::loop_bounds_hoist`] once —
+/// and a bare comparison written at a call site is a fourth arithmetic that
+/// happens to agree today. This routes the literal through the same deposit and
+/// the same reader every other source uses, so it cannot stop agreeing.
+///
+/// No cast is peeled here: `129 as i8` is `-127`, and a caller that has proven
+/// its cast value-preserving peels it itself before asking (the direction that
+/// keeps a guard rather than dropping one).
+pub(crate) fn literal_proves_nonneg(expr: &axle_hir::HirExpr) -> Option<i128> {
+    let n = expr.as_int_literal()?;
+    interval_proves_nonneg(Interval::constant(n), SRC_LITERAL).then_some(n)
 }
 
 /// A store holding exactly one deposit, under [`LONE_TERM`].
@@ -300,6 +334,41 @@ mod tests {
         let facts = NonNegFacts::new();
         let key = term_key(42).expect("a small term number has a key");
         assert!(!facts.proves_nonneg(key));
+    }
+
+    /// The literal reader's two frontiers. `0` proves and `-1` does not — the
+    /// exact verdict the three inline `n >= 0` comparisons it replaced gave, so
+    /// the routing is a change of *who answers*, not of the answer.
+    #[test]
+    fn test_literal_proves_nonneg_separates_zero_from_minus_one() {
+        assert_eq!(literal_proves_nonneg(&int_lit(0)), Some(0));
+        assert_eq!(literal_proves_nonneg(&int_lit(7)), Some(7));
+        assert_eq!(literal_proves_nonneg(&int_lit(-1)), None);
+    }
+
+    /// A non-literal proves nothing here, however non-negative it may be: this
+    /// reader answers about the *literal*, and a caller wanting more asks a
+    /// wider source. Reddens if the arm ever starts folding.
+    #[test]
+    fn test_literal_proves_nonneg_non_literal_proves_nothing() {
+        use axle_hir::{HirExprKind, LocalId};
+        let local = axle_hir::HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            axle_hir::HirType::I64,
+            HirExprKind::Local(LocalId::new(3)),
+        );
+        assert_eq!(literal_proves_nonneg(&local), None);
+    }
+
+    /// An `i128` literal helper for the reader's tests.
+    fn int_lit(n: i128) -> axle_hir::HirExpr {
+        axle_hir::HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            axle_hir::HirType::I64,
+            axle_hir::HirExprKind::IntLiteral(n),
+        )
     }
 
     /// Every term key clears κ0, whose interval is the constant zero: a term

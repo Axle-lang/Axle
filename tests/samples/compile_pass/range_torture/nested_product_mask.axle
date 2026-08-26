@@ -32,6 +32,6 @@ fn main() : i32 {
     if (total != outer * inner) {
         return 1;
     }
-    Console::println(total);
+    println(total);
     return 0;
 }

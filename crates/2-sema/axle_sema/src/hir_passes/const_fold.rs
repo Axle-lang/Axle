@@ -46,6 +46,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Changed {
     let mut folder = ConstFolder {
         propagate_let,
+        freeze_allocations: true,
         ..Default::default()
     };
     folder.visit_program(program);
@@ -54,6 +55,39 @@ pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Cha
     } else {
         Changed::No
     }
+}
+
+/// The same fold, leaving every allocation's tier-deciding operand alone.
+///
+/// For the run **after** the drop plan is drawn. Freezing a count is the one
+/// rewrite here that moves storage: `alloc_routing` reads the new literal and
+/// may pick `StackAlloca`, while `drop_insertion` has already written a
+/// `FreeArray` for a heap buffer — a `free` on a frame address.
+///
+/// Refusing that one rewrite is also what makes the row's tier true.
+/// `PassTier::Optimise` means the pass can be left out with no observable
+/// difference (CONV-037), which a pass that relocates a buffer cannot claim.
+/// The cost is a literal in the `--emit=hir` dump at `-O0`; LLVM folds the same
+/// arithmetic, and every reader of a constant count runs after it.
+pub(super) fn fold_program_preserving_allocations(
+    program: &mut HirProgram,
+    propagate_let: bool,
+) -> Changed {
+    let mut folder = ConstFolder {
+        propagate_let,
+        freeze_allocations: false,
+        ..Default::default()
+    };
+    folder.visit_program(program);
+    // The skip above is what makes the row's `FactSet::NONE` true, so it is
+    // checked rather than trusted: a future edit that reaches an allocation
+    // operand from some other arm would otherwise restore the stale plan in
+    // release with only this line to have said so.
+    debug_assert!(
+        !folder.froze_an_allocation,
+        "the allocation-preserving fold froze an allocation operand — the row declares it destroys nothing, and the drop plan is drawn"
+    );
+    Changed::No
 }
 
 /// Whether an allocation node's tier-deciding operands are constant.
@@ -102,6 +136,11 @@ struct ConstFolder {
     froze_an_allocation: bool,
     /// Whether a provably-unwritten `let` is propagated like a `const`.
     propagate_let: bool,
+    /// Whether an allocation's tier-deciding operands may be folded.
+    ///
+    /// `false` for the run that happens after the drop plan is drawn — see
+    /// [`fold_program_preserving_allocations`].
+    freeze_allocations: bool,
     /// The locals the current body writes — empty and unused when
     /// [`Self::propagate_let`] is off. Recomputed per function / lambda beside
     /// [`Self::constants`], so a stale set from a previous body cannot admit a
@@ -163,6 +202,12 @@ impl HirVisitMut for ConstFolder {
             if matches!(inner.kind, HirExprKind::Local(_)) {
                 return;
             }
+        }
+        // An allocation whose operands must not move: skip the subtree whole,
+        // before the walk and before the substitution, since substituting `n`
+        // for its literal is itself the freeze.
+        if !self.freeze_allocations && allocation_operands_are_constant(expr).is_some() {
+            return;
         }
         // Read the allocation operands before the walk and again after it. The
         // fold that matters happens while visiting the *count* child, so the

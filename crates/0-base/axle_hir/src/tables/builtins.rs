@@ -86,6 +86,16 @@ pub struct BuiltinSpec {
     /// Memory / ownership effect — read by the sema analyses that must not
     /// derive purity from the `Builtin(_)` spelling alone.
     pub effect: BuiltinEffect,
+    /// `true` when this builtin's *stripped* name (`__print` → `print`) is
+    /// itself reachable as a bare, receiver-less call — the small prelude
+    /// vocabulary (`print`, `println`, `eprint`, `eprintln`) that is called
+    /// often enough for a qualifier to be a real cost on every call site.
+    /// `false` for every other builtin, which stays reachable only through
+    /// a builtin class's method dispatch (`id_for_method`) or its raw
+    /// internal name from stdlib source — `abs` / `hash_key` / `compare` are
+    /// exactly the kind of common-word name that would collide with an
+    /// ordinary user identifier if made bare, so they stay qualified.
+    pub bare_prelude: bool,
 }
 
 /// The builtin table — one entry per builtin, index == [`BuiltinId`].
@@ -102,114 +112,133 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         arity: Arity::Variadic,
         ret: None,
         effect: BuiltinEffect::PURE,
+        bare_prelude: true,
     },
     BuiltinSpec {
         name: fn_name::PRINTLN,
         arity: Arity::Variadic,
         ret: None,
         effect: BuiltinEffect::PURE,
+        bare_prelude: true,
     },
     BuiltinSpec {
         name: fn_name::ABS,
         arity: Arity::Exact(1),
         ret: None,
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::HASH_KEY,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTTZ_I32,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I32),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTTZ_I64,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTLZ_I32,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I32),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTLZ_I64,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::POPCNT_I32,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I32),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::POPCNT_I64,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_BYTE_AT,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I32),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_WORD_AT,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_BYTE_LEN,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::BITREVERSE_I64,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::BSWAP_I64,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::ROTL_I64,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::ROTR_I64,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::COMPARE,
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I32),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::SORT_KEY,
         arity: Arity::Exact(1),
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_CLONE,
@@ -222,6 +251,26 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         // would tell `ffi_string_ownership::arg_is_moved` the opposite of the
         // reason this builtin exists and suppress the caller's own release.
         effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
+    // stderr twins of `PRINT` / `PRINTLN` — same variadic typed-print
+    // dispatch, routed to `axle_eprintf_*` instead of `axle_printf_*`
+    // (`hir_codegen::builtins::print::stream_spec`). Appended rather than
+    // placed beside their stdout siblings: `BUILTINS` is append-only, its
+    // index is the serialised `BuiltinId`.
+    BuiltinSpec {
+        name: fn_name::EPRINT,
+        arity: Arity::Variadic,
+        ret: None,
+        effect: BuiltinEffect::PURE,
+        bare_prelude: true,
+    },
+    BuiltinSpec {
+        name: fn_name::EPRINTLN,
+        arity: Arity::Variadic,
+        ret: None,
+        effect: BuiltinEffect::PURE,
+        bare_prelude: true,
     },
 ];
 
@@ -282,6 +331,25 @@ pub fn id_for_method(method: &str) -> Option<BuiltinId> {
     BUILTINS
         .iter()
         .position(|spec| spec.name.strip_prefix(crate::naming::INTERNAL_PREFIX) == Some(method))
+        .map(|i| BuiltinId::new(i as u32))
+}
+
+/// Map a bare, receiver-less identifier to its dispatch id — but only for
+/// the small subset of builtins flagged [`BuiltinSpec::bare_prelude`]
+/// (`print`, `println`, `eprint`, `eprintln`). Unlike [`id_for_method`],
+/// this is the gate a *free-standing* call goes through
+/// (`LowerCtx::resolve_callable`'s `bare_callable_builtin`): a builtin whose
+/// stripped name collides with a common user identifier (`abs`, `compare`,
+/// `sortKey`, …) must stay unreachable this way, which is exactly what the
+/// `bare_prelude` flag — read here rather than re-derived from the name —
+/// guarantees.
+pub fn bare_prelude_id_for(name: &str) -> Option<BuiltinId> {
+    BUILTINS
+        .iter()
+        .position(|spec| {
+            spec.bare_prelude
+                && spec.name.strip_prefix(crate::naming::INTERNAL_PREFIX) == Some(name)
+        })
         .map(|i| BuiltinId::new(i as u32))
 }
 
@@ -351,5 +419,58 @@ mod tests {
             return_type_for(id_for(fn_name::COMPARE).unwrap()),
             Some(crate::HirType::I32)
         );
+    }
+
+    /// The prelude vocabulary (`print`, `println`, `eprint`, `eprintln`)
+    /// resolves through [`bare_prelude_id_for`] by its stripped, unqualified
+    /// name — without this, a bare `println(...)` call site has no builtin
+    /// to resolve to and the sema identifier resolver reports it undefined.
+    #[test]
+    fn test_bare_prelude_id_for_resolves_print_family() {
+        for (bare, full) in [
+            ("print", fn_name::PRINT),
+            ("println", fn_name::PRINTLN),
+            ("eprint", fn_name::EPRINT),
+            ("eprintln", fn_name::EPRINTLN),
+        ] {
+            assert_eq!(
+                bare_prelude_id_for(bare),
+                id_for(full),
+                "bare name {bare:?} must resolve to the {full:?} builtin"
+            );
+        }
+    }
+
+    /// A builtin NOT flagged `bare_prelude` (`abs`, `hash_key`, `compare`, …)
+    /// must stay unreachable by its bare stripped name — the whole point of
+    /// the flag is to keep the prelude vocabulary to four names, not resolve
+    /// every builtin's method-form name as a free call.  Without this
+    /// distinction a user program could accidentally shadow `abs`/`compare`
+    /// nowhere near a `Console`-style receiver.
+    #[test]
+    fn test_bare_prelude_id_for_rejects_non_prelude_builtins() {
+        for bare in ["abs", "hash_key", "compare", "sortKey", "cttz_i32"] {
+            assert_eq!(
+                bare_prelude_id_for(bare),
+                None,
+                "{bare:?} must not be bare-prelude reachable"
+            );
+        }
+        // Sanity: `bare_prelude_id_for`'s rejection above is the
+        // `bare_prelude` gate at work, not a typo in the stripped name —
+        // `STRING_BYTE_AT` / `STRING_CLONE` (also `bare_prelude: false`)
+        // DO exist as method-form dispatch ids under their own stripped
+        // name, proving `id_for_method` still finds them.
+        assert!(id_for_method("string_byte_at").is_some());
+        assert!(id_for_method("string_clone").is_some());
+    }
+
+    /// An unknown name and the empty string must resolve to `None`, exactly
+    /// like [`id_for`] / [`id_for_method`] — no panic, no accidental match
+    /// on an empty `strip_prefix` result.
+    #[test]
+    fn test_bare_prelude_id_for_unknown_name_returns_none() {
+        assert_eq!(bare_prelude_id_for("ghost"), None);
+        assert_eq!(bare_prelude_id_for(""), None);
     }
 }

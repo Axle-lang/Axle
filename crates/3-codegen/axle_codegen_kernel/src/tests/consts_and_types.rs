@@ -12,7 +12,8 @@
 
 use super::i64_fn_fixture;
 use crate::builder::{
-    expect_float_type, expect_int_type, expect_ptr_type, expect_struct_type, expect_vector_type,
+    expect_array_type, expect_float_type, expect_int_type, expect_ptr_type, expect_struct_type,
+    expect_vector_type,
 };
 use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
@@ -226,5 +227,18 @@ fn test_expect_vector_type_accepts_only_the_fixed_width_vector_kind() {
         expect_vector_type,
         "vector",
         "simd slot must be a vector type"
+    );
+}
+
+#[test]
+fn test_expect_array_type_accepts_only_the_array_kind() {
+    // The one member of the family with no value-side twin, and the one an
+    // inline `[a, b, c]` literal's backing storage is downcast through: a
+    // struct accepted here would hand a lowerer an element count it does not
+    // have.
+    assert_only_type_kind_accepted!(
+        expect_array_type,
+        "array",
+        "inline storage must be an array"
     );
 }

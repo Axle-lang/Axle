@@ -177,7 +177,7 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines these domains feed
-- `crates/0-base/axle_sema_kernel/src/interval/mod.rs` — interval implementation
-- `crates/0-base/axle_sema_kernel/src/relational/mod.rs` — relational implementation
-- `crates/0-base/axle_sema_kernel/src/bounds/mod.rs` — access obligation
-- `crates/0-base/axle_sema_kernel/src/provenance/mod.rs` — proof justification
+- `crates/2-sema/axle_sema_kernel/src/interval/mod.rs` — interval implementation
+- `crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — relational implementation
+- `crates/2-sema/axle_sema_kernel/src/bounds.rs` — access obligation
+- `crates/2-sema/axle_sema_kernel/src/provenance.rs` — proof justification

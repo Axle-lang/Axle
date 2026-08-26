@@ -17,9 +17,12 @@
 # stays auto-imported:
 #   - the exception hierarchy (so `throws X` resolves bare),
 #   - `String` (a language primitive),
-#   - the system/process facades — `Console`, `System`, `Math`,
-#     `Random`, `ProcessBuilder` and the integer-typed system /
-#     process free fns.
+#   - `print` / `println` / `eprint` / `eprintln`, which are not
+#     entries here at all: they are builtins carrying `bare_prelude`
+#     (`axle_hir::tables::builtins`),
+#   - the integer-typed system / process free fns,
+#   - the stateful facades that survive — `Console`, `Random`,
+#     `Async`, `ProcessBuilder`, `Process`.
 # Everything else — collections (`HashMap`, `ArrayList`, …), I/O
 # streams, net, concurrent sync primitives, regex, time, boxing
 # wrappers, `Pair` / `Optional` / `Path` — is *library* and needs
@@ -27,35 +30,35 @@
 
 [free_functions]
 
-# System — runtime constants & primitives. Only the
+# std/sys — runtime constants & primitives. Only the
 # primitive-typed natives are auto-imported. The string-returning
 # helpers (osName / osArch / *Separator) stay reachable via
-# `use std::system::osName` until the AxleString return
+# `use std::sys::osName` until the AxleString return
 # ABI is aligned with Axle's `string == i8*` representation.
-exit             = "std/system"
-sleep            = "std/system"
-now              = "std/system"
-nanoTime         = "std/system"
+exit             = "std/sys"
+sleep            = "std/sys"
+now              = "std/sys"
+nanoTime         = "std/sys"
 
 # Process — argv / cwd / env / pid.
 # Same caveat: the string-arg / string-return entries (cwd,
-# getEnv, setEnv, etc.) stay reachable via `use std::system::process`
+# getEnv, setEnv, etc.) stay reachable via `use std::sys::process`
 # until the FFI marshalling for strings is unified. The
 # integer-only members ship in the prelude today.
-argc             = "std/system/process"
-hasEnv           = "std/system/process"
-pid              = "std/system/process"
-parentPid        = "std/system/process"
-# `exit` (std/system/system) covers process termination in the
-# prelude. `Process::exit` / `Process::abort` stay reachable via
-# `use std::system::process` for the class-form spelling.
+argc             = "std/sys/process"
+hasEnv           = "std/sys/process"
+pid              = "std/sys/process"
+parentPid        = "std/sys/process"
+# `exit` (std/sys) is the one spelling of process termination.
+# `abort` stays reachable via `use std::sys::process::abort;`.
 
 # Math / Random / Time free fns are NOT auto-imported. Bare names
 # like `pow`, `round`, `floor`, `seed`, `sin` are too common in
 # user code (cf. tests/samples/problems/arithmetic/integer_pow.axle
-# which redefines `pow`). Use the class-form facade (`Math::sqrt`,
-# `Random::nextI32`) — those classes ARE in the prelude — or
-# `use std::numeric::math;`.
+# which redefines `pow`). The method form needs no import at all
+# (`x.sqrt()`, `x.round()`); what has no receiver is reached with
+# `use std::numeric::math;` (`math::pi()`), and `Random` is a
+# prelude class because it carries a stream.
 
 [types]
 Console     = "runtime/console"
@@ -116,16 +119,14 @@ ParseException                = "std/lang"
 #      dispatch instead of an FFI-symbol-per-overload. Methods
 #      that don't match fall through to the regular handle FFI.
 #
-# The `__` prefix on the dispatch ids — combined with the
-# reserved-prefix rule on user identifiers — means the
-# unsuffixed names (`println`, `print`) genuinely do not exist
-# in the user namespace : `id_for("println")` returns `None`,
-# so there is nothing to "mask". `println(x)` outside
-# `Console::println(x)` surfaces as
-# `E0002 Undefined function: println`.
+# `print` / `println` / `eprint` / `eprintln` are reachable as bare
+# words as well, and not through this table: the spelling is a
+# `bare_prelude` flag on the `BuiltinSpec` itself, so the decision
+# sits beside the builtin it describes. Both forms reach the same
+# dispatch id, which is what lets `Console` be retired separately.
 #
-# Only the system/process facades and the primitive conversion
-# facades stay here. Other library classes need an explicit `use`:
+# Only the facades that carry state stay here. Other library classes
+# need an explicit `use`:
 #   StringBuilder / Scanner     → `use std::text::StringBuilder;` …
 #   Pattern                     → `use std::text::regex::Pattern;`
 #   LocalDateTime               → `use std::time::datetime::LocalDateTime;`
@@ -135,24 +136,22 @@ ParseException                = "std/lang"
 [builtin_classes]
 Console = "runtime/console"
 
-# Static-utility facades — the class-form surface
-# (`Math::sqrt`, `System::now`, `Random::nextI32`, `Async::sleep`).
-Math    = "std/numeric/math"
-System  = "std/system"
+# The two remaining class-form facades. A class earns its place by holding
+# state between calls; these two hold a stream (`Random`'s shared PRNG, the
+# executor `Async` drives). The stateless ones — `Math`, `System`, `I32`,
+# `I64`, `F64`, `Bool` — are gone: every member of each is a method on the
+# value it was about, or a free function of its module.
 Random  = "std/numeric/random"
 Async   = "std/concurrent"
 
 # Process spawning and inspection.
-ProcessBuilder = "std/system/process"
-Process        = "std/system/process"
+ProcessBuilder = "std/sys/process"
+Process        = "std/sys/process"
 
-# Primitive conversion facades — text ⇄ value for each Axle
-# primitive (`I32::parse`, `F64::toString`, `Bool::parse`, …). Named
-# after the primitive they serve, so they read naturally bare.
-I32   = "std/text/boxing"
-I64   = "std/text/boxing"
-F64   = "std/text/boxing"
-Bool  = "std/text/boxing"
+# The two conversion facades that survive, and only because the primitive
+# method surface cannot reach their receiver: the dispatcher's gate admits
+# `i32` / `i64` / `f64` / `bool`, not `f32` or `char`. When it does, these
+# follow the other four out.
 Float = "std/text/boxing"
 Char  = "std/text/boxing"
 

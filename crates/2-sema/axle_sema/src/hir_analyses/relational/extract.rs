@@ -10,9 +10,12 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
-use std::collections::HashSet;
+use axle_sema_kernel::dataflow::propagate;
+use std::collections::{HashMap, HashSet};
 
-use crate::hir_analyses::relational::decompose::{is_self, operand_term, term_binding};
+use crate::hir_analyses::relational::decompose::{
+    is_self, operand_term, peel_widening_int_cast, place_of, term_binding,
+};
 use crate::hir_analyses::relational::terms::{Place, Term};
 
 /// The `LocalId`s (as `u32`) that may alias `self` — a local bound
@@ -57,26 +60,27 @@ pub(super) fn self_alias_locals(body: &HirBlock) -> HashSet<u32> {
     }
     let mut c = Collect(Vec::new());
     walk_hir_block(&mut c, body);
-    let mut set: HashSet<u32> =
-        c.0.iter()
-            .filter(|(_, _, s)| *s)
-            .map(|(d, _, _)| *d)
-            .collect();
-    // Transitive closure over the local → local bindings (`let s = r`).
-    loop {
-        let mut changed = false;
-        for (dst, rhs_local, _) in &c.0 {
-            if let Some(src) = rhs_local {
-                if set.contains(src) && set.insert(*dst) {
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
+    let seeds = c.0.iter().filter(|(_, _, s)| *s).map(|(d, _, _)| *d);
+    // The local → local bindings (`let s = r`) as an edge relation: an alias at
+    // `src` flows to every `dst` bound from it.
+    let mut edges: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (dst, rhs_local, _) in &c.0 {
+        if let Some(src) = rhs_local {
+            edges.entry(*src).or_default().push(*dst);
         }
     }
-    set
+    // Transitive closure, run by the kernel's reachability engine. It has no
+    // budget to exhaust — every node is enqueued at most once — so there is no
+    // truncated answer to react to.
+    //
+    // The empty successor list is **not** a fallback for a lookup that could
+    // have answered: `edges` is built from the same `c.0` the walk enumerates,
+    // so a local with no entry is a local no binding names, and "no outgoing
+    // edge" is the true answer rather than a defaulted one. That matters here
+    // because the safe direction runs the *unusual* way — a **missing** alias
+    // is a missing field barrier, hence a discharge that keeps a relation a
+    // rebound field should have killed. Only an over-approximation is free.
+    propagate(seeds, |n| edges.get(&n).cloned().unwrap_or_default())
 }
 
 /// `true` when `e` is a bare `Local` in the self-alias set — a value that may
@@ -161,9 +165,7 @@ pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i128)> {
     if let Some(t) = base_term(idx) {
         return Some((t, 0));
     }
-    let HirExprKind::ArithBinary(b) =
-        &crate::hir_analyses::relational::decompose::peel_widening_int_cast(idx).kind
-    else {
+    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
         return None;
     };
     match b.op {
@@ -206,9 +208,7 @@ pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i128)> {
 /// Returns `(base, shift, off)`. Order is not normalised — the consumer must
 /// hold for *either* assignment, since `a[i + n]` and `a[n + i]` are one shape.
 pub(super) fn shifted_index(idx: &HirExpr) -> Option<(Term, Term, i128)> {
-    let HirExprKind::ArithBinary(b) =
-        &crate::hir_analyses::relational::decompose::peel_widening_int_cast(idx).kind
-    else {
+    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
         return None;
     };
     if !matches!(b.op, ArithOp::Add) {
@@ -243,12 +243,11 @@ pub(super) fn shifted_index(idx: &HirExpr) -> Option<(Term, Term, i128)> {
 /// queried — and a field term is coarse-stable: `KeyMap::kill_keys` drops it on a
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr) -> Option<Term> {
-    match &crate::hir_analyses::relational::decompose::peel_widening_int_cast(e).kind {
+    match &peel_widening_int_cast(e).kind {
         HirExprKind::Local(id) => Some(Term::Local(id.0)),
         HirExprKind::Param(id) => Some(Term::Param(id.0)),
         HirExprKind::Field(f) if is_self(&f.receiver) => Some(Term::Field(f.index)),
-        HirExprKind::Field(f) => crate::hir_analyses::relational::decompose::place_of(&f.receiver)
-            .map(|p| Term::PlaceField(p, f.index)),
+        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
         _ => None,
     }
 }

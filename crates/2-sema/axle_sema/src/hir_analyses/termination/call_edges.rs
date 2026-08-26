@@ -10,28 +10,29 @@
 
 use std::collections::HashMap;
 
-use axle_hir::naming::{ctor_of, dtor_of};
+use axle_hir::naming::dtor_of;
 use axle_hir::{FunctionId, HirProgram, HirType, HirTypeDef, TypeId};
 
-/// Class `TypeId` → its constructor / destructor `FunctionId`, built in
-/// one scan of `functions` (a name index) then one of `types`. The ctor
-/// half mirrors `super::super::call_graph::build_ctor_lookup`; the dtor
-/// half mirrors codegen's `indices.destructors`. A `new Foo()` allocation
-/// edge and a compiler-inserted `<class>::__dtor` edge each resolve in
-/// O(1) against these, so the whole-program walk stays linear.
-pub(super) fn build_ctor_dtor_lookups(
-    program: &HirProgram,
-) -> (HashMap<TypeId, FunctionId>, HashMap<TypeId, FunctionId>) {
+/// Class `TypeId` → the destructor a compiler-inserted teardown runs.
+///
+/// Constructors are **not** here: they are
+/// [`crate::hir_shared::call_graph::resolve::CtorIndex`], the one copy every
+/// interprocedural pass resolves against. This is the dtor half only, and it
+/// stays local because no other pass asks which destructor a teardown runs —
+/// a lookup with one consumer is not a shared fact.
+///
+/// A compiler-inserted `<class>::__dtor` edge resolves in O(1) against it, so
+/// the whole-program walk stays linear.
+pub(super) fn build_dtor_lookup(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
     let fn_by_name: HashMap<&str, FunctionId> = program
         .functions
         .iter()
         .map(|f| (f.name.as_str(), f.id))
         .collect();
-    let mut ctors = HashMap::new();
     let mut dtors = HashMap::new();
     for (class_id, def) in program.types.iter() {
-        // Only classes / exceptions carry a synthesised ctor/dtor keyed by
-        // `ctor_of` / `dtor_of`; every other type def has neither.
+        // Only classes / exceptions carry a synthesised dtor keyed by
+        // `dtor_of`; every other type def has none.
         let name = match def {
             HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => name.as_str(),
             HirTypeDef::Struct { .. }
@@ -39,14 +40,11 @@ pub(super) fn build_ctor_dtor_lookups(
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        if let Some(&fid) = fn_by_name.get(ctor_of(name).as_str()) {
-            ctors.insert(*class_id, fid);
-        }
         if let Some(&fid) = fn_by_name.get(dtor_of(name).as_str()) {
             dtors.insert(*class_id, fid);
         }
     }
-    (ctors, dtors)
+    dtors
 }
 
 /// The owning-object class of an enum payload field, if any: an owned

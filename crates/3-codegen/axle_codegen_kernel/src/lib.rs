@@ -70,6 +70,7 @@
 // other module may repeat the `allow`.
 #![deny(unsafe_code)]
 
+pub mod alloc;
 pub mod attr_plan;
 pub mod attributes;
 pub mod builder;

@@ -109,6 +109,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
                     args: Vec::new(),
                     strategy: axle_hir::HirAllocStrategy::default(),
                     unwind: Default::default(),
+                    escape: Default::default(),
                 }),
             ),
         };

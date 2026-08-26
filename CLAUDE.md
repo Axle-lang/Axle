@@ -8,7 +8,7 @@ canonical files; this file points to them rather than restating them:
 
 | Question | Canonical source |
 |---|---|
-| *How is the compiler structured?* (pipeline, 20 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| *How is the compiler structured?* (pipeline, 21 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | *How do I write the code?* (CONV-001…036 + generic Rust hygiene, SSOT, error handling) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | *How do I get to a green PR?* (prerequisites, definition of done, workflow) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -40,11 +40,13 @@ documented once in **[ARCHITECTURE.md](ARCHITECTURE.md)** — read it first. The
 repository around it:
 
 ```
-crates/            The 20 workspace crates (+ axle_fuzz, outside the workspace).
+crates/            The 21 workspace crates (+ axle_fuzz, outside the workspace).
                    Each has its own README. Layer + role: ARCHITECTURE.md.
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
                    CONVENTIONS.md §11.
+tools/doccheck.toml  The doc watchdog's allowlist — one entry per silenced
+                   finding, each with its justification (axle_doccheck).
 tests/samples/     Ground truth for what compiles / fails
                    (compile_pass / compile_fail / pending_features).
 tests/programs/    Larger end-to-end demo programs (games, http server).
@@ -55,7 +57,7 @@ web/               The marketing + docs websites (SvelteKit → Cloudflare Pages
                    memory, concurrency, errors, runtime, stdlib, lsp, fmt,
                    simd, gpu) + language.md + north-star.md. The design SSOT.
 .claude/rules/     CONVENTIONS.md — the coding constitution.
-.claude/agents/    16 specialized agents (routing table below).
+.claude/agents/    8 specialized agents (routing table below).
 .claude/roadmap/   Le ledger, par thème (bugs / features / perf / refactor / tooling /
                    docs / reference) + optimisations.md et lsp-roadmap.md. Carte : README.md.
 ```
@@ -90,6 +92,23 @@ The rule, concretely:
    read as "the class with a destructor" and was in fact "the class of the
    object" — one meaning frees correctly, the other hands a recycler's block to
    `libc::free`.
+5. **And you leave it true.** The page that told you what the code decided is
+   updated in the **same commit** that changes that decision (CONV-035) — never
+   in a follow-up, which is the commit that never comes. When the change is
+   visible to someone *using* the language (syntax, stdlib surface, a CLI flag, a
+   diagnostic they read), `docs/` and the CHANGELOG move with it. A release ships
+   the three together or it is incomplete.
+
+The asymmetry is the whole argument: a page costs one paragraph to fix in the
+commit that invalidated it, and costs every later reader a wrong conclusion held
+with confidence. An absent page at least sends them to the source.
+
+`cargo run -p axle_doccheck` is the mechanical half of that duty: every link,
+`#anchor`, backticked repository path, `file.rs:120` citation and
+closed-namespace name in both trees must resolve, and `--full` adds the mesh
+and coverage readings. It runs with the workspace tests and in CI; the design
+and its two measured false positives are in
+[`.claude/docs/overview/doc-integrity.md`](.claude/docs/overview/doc-integrity.md).
 
 Open work lives in `.claude/roadmap/README.md` — fix bugs there rather than
 opening ad-hoc scratch docs.
@@ -214,6 +233,22 @@ doc comment actively hid. They are not style advice.
   mechanism, grep for the comments that justified working around it.
 - **A "fixed" ledger entry must name the guard that keeps it fixed.** Cite the
   sample or test, and make sure it fails without the fix.
+- **A map keyed by `HirNodeId` is a coupling to every pass that rebuilds a
+  node.** The producer converges a fact for a node; the consumer looks the id
+  up. Anything in between that re-materialises the sub-tree hands the consumer
+  an id the map has never seen — and a lookup that misses reads exactly like a
+  fact that was never proven. Nothing goes red: the build is green, behaviour
+  is unchanged, and what is lost is an optimisation. Only an IR-text test
+  notices — which is why a change to how a value is *typed* is run against
+  those guards even when it cannot plausibly reach codegen.
+- **The guard that came back is not always the guard that left.** Re-typing
+  `malloc<T>(n)` from `HeapOwned<T>` to `T[]` put back three
+  `umul.with.overflow` a proven ceiling had discharged, and a whole
+  investigation went into why the ceiling stopped being read. It never stopped:
+  the new guards were the *teardown*'s, which recomputes the buffer's size from
+  its header and had never had a ceiling to read. A count that matches and a
+  site that matches are two different questions — ask which function emitted
+  the instruction before asking why the fact was lost.
 
 ### Cross-cutting tripwires (full list: `reference.md` §14)
 - Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a
@@ -227,21 +262,20 @@ doc comment actively hid. They are not style advice.
 
 ## Agent routing
 
-The repository ships **16 specialized agents** under `.claude/agents/`. Delegate
-by matching the task to an agent's role; invoke explicitly by name (`@dev`,
-`@reviewer`, …) for the reliable path. **One agent per task.** Agents cannot call
-each other — an agent's "escalate to @x" note is a hint for *this* session to
-pick up next. Every agent loads `CONVENTIONS.md` first and returns a structured
-report. Agents load at **startup**: after editing `.claude/agents/`, restart the
-session.
+The repository ships **eight specialized agents** under `.claude/agents/`.
+Delegate by matching the task to an agent's role; invoke explicitly by name
+(`@dev`, `@reviewer`, …) for the reliable path. **One agent per task.** Agents
+cannot call each other — an agent's "escalate to @x" note is a hint for *this*
+session to pick up next. Every agent loads `CONVENTIONS.md` first and returns a
+structured report. Agents load at **startup**: after editing `.claude/agents/`,
+restart the session.
 
 _Build lifecycle_
 | Agent | Use when the task is… |
 |---|---|
 | `@planner` | turning a feature idea into a full spec tracing lexer→parser→sema→codegen→runtime→tests |
 | `@architect` | designing one feature's mechanics: HIR variant/field, which sema pass stamps it, which codegen lowerer reads it |
-| `@dev` | implementing/modifying compiler Rust code under the CONV constitution (code-first) |
-| `@tests` | writing/fixing `tests/samples/{compile_pass,compile_fail,pending_features}` or a sema invariant |
+| `@dev` | implementing/modifying code under the CONV constitution — compiler Rust, `.axle` stdlib modules, `tests/samples/` (code-first) |
 
 _Guardians (review / QA)_
 | Agent | Use when the task is… |
@@ -249,28 +283,23 @@ _Guardians (review / QA)_
 | `@reviewer` | a brutal quality/security review of written code (S1–S4) |
 | `@coherence` | checking layer placement, dependency direction, circular deps (R-01…R-09) |
 | `@bug-hunter` | a proactive sweep for what crashes/corrupts/miscompiles (surviving `.unwrap()`/panic, sema↔codegen drift, bare `unsafe`) |
-| `@diagnostics` | crafting or fixing an error message / allocating an E0xxx (the five rules + ariadne style) |
 
 _Investigation_
 | Agent | Use when the task is… |
 |---|---|
 | `@debugger` | diagnosing ONE concrete bug — miscompile, wrong/missing diagnostic, segfault of the produced binary, compiler panic, LSP glitch |
-| `@fuzz` | writing/running `cargo-fuzz` harnesses on the front-end or runtime and triaging crashes |
 | `@perf` | making a program faster — measure first, read the IR, fix the missing fact in sema (never a codegen hack) |
 
-_Domain specialists_
-| Agent | Use when the task is… |
-|---|---|
-| `@stdlib` | authoring `.axle` stdlib modules + their `#[axle_native]` shims (FFI layering, façade delegation) |
-| `@concurrency` | `spawn`/`async`/`await`, `Task`/`Future` lowering, the io-reactor |
-| `@simd` | vector types/builtins, CPU dispatch, `auto_vectorize`, `@vectorize`/`@unroll` |
-| `@lsp` | hover/completion/semantic-tokens/lints in `axle_lsp` (transcoder, `for_lsp()` mode) |
-| `@gpu` | GPU compute **design** only — nothing is implemented (SPEC-ONLY) |
+A task in one subsystem — concurrency, SIMD, the stdlib surface, the LSP, a
+diagnostic's wording — is not a ninth agent: it is `@architect` for the design
+and `@dev` for the code, both of which read the area's page under
+`.claude/docs/` first. The area doc is where that expertise lives, and it is
+the one copy that stays true (CONV-035).
 
 ```
 @reviewer on crates/2-sema/axle_sema/
 @dev implement the new HirExprKind variant per .claude/docs/sema/…
-@tests add a compile_fail sample that triggers E0501
+@dev add a compile_fail sample that triggers E0501
 ```
 
 ---

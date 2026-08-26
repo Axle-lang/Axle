@@ -49,21 +49,27 @@ The interesting case is when the bound is not a constant but
 ```axle
 fn first_n(a : i32[5], n : i64) : i32 {
     let total : i32 = 0;
-    if (n <= a.length) {          // fact: n ≤ a.length
-        for (i of 0..n) {         // fact: i < n
-            total = total + a[i]; // i < n ≤ a.length  ⟹  i < a.length
+    for (i of 0..n) {                 // i is not tied to a.length here
+        if (i < a.length) {           // fact: i < a.length
+            total = total + a[i];     // guarded — the access needs no check
         }
     }
     return total;
 }
 ```
 
-Neither `i < a.length` nor `n ≤ a.length` alone is enough on its
-own line — but the compiler **composes** them: it tracks
-relationships of the form `x − y ≤ c` between variables and chains
-them transitively, so `i < n` and `n ≤ a.length` combine to
-`i < a.length`. This is the same reasoning a person does reading
-the code; the compiler makes it explicit and removes the check.
+The loop counter itself carries no relation to `a.length`, so the
+trip count alone proves nothing. What discharges the check is the
+guard that **dominates the access**: on the path where `a[i]` is
+evaluated, `i < a.length` is a fact the compiler already holds, and
+a second test of the same predicate is dead. The emitted IR for this
+function contains no call to `axle_panic_oob`.
+
+The condition to keep in mind is where the fact is established. A
+bound that reaches the function as a parameter — `if (n <= a.length)`
+around the loop, with `n` supplied by the caller — is not the same
+situation: the relation has to survive the call boundary, which is
+the subject of the next section.
 
 ### Across a function call
 
@@ -110,9 +116,13 @@ by one — facts the compiler tracks. So an index it can relate to
 that concrete size is provably in range even without a guard:
 
 ```axle
-let v : ArrayList<i64> = new ArrayList<i64>();
-v.add(10); v.add(20); v.add(30);   // the compiler knows v.size() ≥ 3
-// … an access it can prove is below 3 needs no check …
+use std::collections::ArrayList;
+
+fn build() : ArrayList<i64> {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10); v.add(20); v.add(30);   // the compiler knows v.size() ≥ 3
+    return v;
+}
 ```
 
 This rests on one always-true fact the compiler injects for every
@@ -184,7 +194,11 @@ The check itself is often the smallest thing an elision removes.
 Look again at what a container accessor costs:
 
 ```axle
-total = total + (h.get(i) ?? 0);
+use std::collections::ArrayList;
+
+fn read(h : ArrayList<i64>, i : i32, total : i64) : i64 {
+    return total + (h.get(i) ?? 0);
+}
 ```
 
 `get` returns `null` when the index is out of range, so the callee

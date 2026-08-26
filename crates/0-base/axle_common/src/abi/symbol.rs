@@ -70,13 +70,15 @@ pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
 
-// Axle printf variants (also standard names, just typed versions)
-pub const PRINTF_0: &str = "axle_printf_0";
-pub const PRINTF_S: &str = "axle_printf_s";
-pub const PRINTF_D: &str = "axle_printf_d";
-pub const PRINTF_LD: &str = "axle_printf_ld";
-pub const PRINTF_LU: &str = "axle_printf_lu";
-pub const PRINTF_F: &str = "axle_printf_f";
+// The typed printf family, stdout and stderr alike. Re-exported from
+// [`super::fn_name`] rather than restated: the Axle-visible name and the
+// linked symbol are the same string for this family, and two copies of it are
+// a rename that lands on one side — a link failure at best, and the wrong
+// entry point at worst.
+pub use super::fn_name::{
+    EPRINTF_0, EPRINTF_D, EPRINTF_F, EPRINTF_LD, EPRINTF_LU, EPRINTF_S, PRINTF_0, PRINTF_D,
+    PRINTF_F, PRINTF_LD, PRINTF_LU, PRINTF_S,
+};
 
 // Axle runtime functions (prefixed with __axle_ to avoid collisions)
 pub const EXIT: &str = "__axle_exit";

@@ -55,9 +55,14 @@ Called by name in user code:
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
 | `i64ToString` / `f64ToString` | `(i64) : string` / `(f64) : string` | — |
 
-`i32` and `bool` have no public free-function stringifier — use the boxing
-classes `I32.toString(v)` / `Bool.toString(v)` (their internal targets are
-`__i32ToString` / `__boolToString`).
+Rendering a value as text is a method on the value — `v.toString()` for
+`i32` / `i64` / `f64` / `bool`, resolving through `primitive_methods` onto
+`__i32ToString` / `__boolToString` / … . Parsing is a method on the text —
+`s.toI32()` / `s.toI64()` / `s.toF64()` / `s.toBool()`, onto `__stringToI32`
+and friends, which wrap the `parseI32` / `parseI64` / `parseF64` / `parseBool`
+natives. The throwing contract travels with the method: each declares
+`ParseException`, so the caller needs its `try` or an enclosing `!` exactly as
+for a written-out `parseI32(s)`.
 
 The module also exposes two safe FFI bridges its own string builders use to
 materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[],
@@ -80,65 +85,70 @@ plus `len` / `cap`; no native shim). Mutators return `self`.
 | `clear` / `reverse` | `() : StringBuilder` |
 | `dispose` (free the backing buffer) | `() : void` |
 
-## `std/text/boxing` — static-utility classes
+## `std/text/boxing` — radix conversions and the two remaining façades
 
-Named after the primitive they convert (`I32` / `I64` / `F64` / `Bool`),
-so they read naturally bare. Methods don't touch the synthesised handle.
-All four are auto-imported via `[builtin_classes]` in `prelude.toml`.
+Pure Axle end to end, no native shim. What lives here is what the primitive
+method surface cannot reach.
 
-### `class I32`
+**Decimal parsing, decimal rendering and `f64` classification are not here.**
+They are methods on the value — `s.toI32()`, `v.toString()`, `x.isNaN()` — and
+the type bounds are `std/numeric/math` free functions (`math::i32Min()`, …).
+Nothing in this module duplicates them, and no fieldless `I32` / `I64` / `F64`
+/ `Bool` class holds them: each would be a class with no field, which the
+surface convention does not admit.
 
-| Method | Signature | Throws |
+### Radix free functions
+
+The radix (binary / hex / octal) rendering has a method form —
+`v.toHex()` / `v.toBin()` / `v.toOct()`, backed by the `__i32ToHex` /
+`__i64ToBin` / … free functions declared here. What has no method row is the
+**parse-with-explicit-base** form, since the base is a second subject:
+
+| fn | sig | throws |
 |---|---|---|
-| `parse(s)` / `parseBase(s, base)` (radix 2..=36) | `(string) : i32` / `(string, i32) : i32` | `ParseException` |
-| `toString(v)` / `bin(v)` / `hex(v)` / `oct(v)` (unsigned 32-bit) | `(i32) : string` | — |
-| `min` / `max` | `() : i32` | — |
+| `parseI32Base(s, base)` / `parseI64Base(s, base)` (radix 2..=36) | `(string, i32) : i32` / `(string, i32) : i64` | `ParseException` |
 
-### `class I64`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `parse(s)` / `parseBase(s, base)` (radix 2..=36) | `(string) : i64` / `(string, i32) : i64` | `ParseException` |
-| `toString(v)` / `bin(v)` / `hex(v)` (unsigned 64-bit) | `(i64) : string` | — |
-| `min` / `max` | `() : i64` | — |
-
-### `class F64`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `parse(s)` | `(string) : f64` | `ParseException` |
-| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f64) : string`/`bool` | — |
-| `min` (smallest positive normal) / `max` (largest finite) / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
-
-### `class Bool`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `parse(s)` (`"true"` / `"false"`, case-insensitive) | `(string) : bool` | `ParseException` |
-| `toString(v)` | `(bool) : string` | — |
+Text too large for the type throws rather than wrapping. Axle's `+` and `*`
+wrap, so the shared `__parseRadix` accumulator runs **negative** — `i64::MIN`
+has no positive counterpart, so the negative side is the only one that holds
+every input either sign can produce — and is tested against its limit before
+each multiply and before each subtraction. `parseI32Base`'s own range check
+cannot stand in for that: by the time it looks, a wrapped value is already
+inside the range it checks.
 
 ### `class Float`
 
-The `f32` sibling of `F64` — parsing/formatting round-trip through the
-`f64` primitives (narrowing/widening between `f32` and `f64` is a
-lossless-both-ways `as` cast), the special constants are materialised
-from their exact 32-bit patterns via `__f32FromBits`.
+The `f32` sibling of the `f64` method surface — a class **only because the
+primitive-receiver gate does not admit `f32`**
+([`surface-convention.md`](surface-convention.md)). Nothing in it has a method
+form to collapse into until that gate widens, which is a sema decision (a
+`primitive_methods` row *and* an arm in the gate).
+
+Parsing / formatting round-trip through the `f64` primitives (narrowing and
+widening between `f32` and `f64` is a lossless-both-ways `as` cast). The
+special constants and the three predicates are the IEEE encoding read at the
+narrow width, and the façade only delegates: `__f32FromBits`, `__f32IsNaN`,
+`__f32IsFinite` and `__f32IsInfinite` all live in `std/numeric/ieee` beside
+their `f64` twins, imported here with `use std::numeric::ieee::{…}`. Why the
+encoding and not `v != v` is argued once, there
+([`numeric.md`](numeric.md#ieee-classification-reads-the-encoding)).
 
 | Method | Signature | Throws |
 |---|---|---|
 | `parse(s)` | `(string) : f32` | `ParseException` |
-| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f32) : string`/`bool` | — |
+| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f32) : string` / `bool` | — |
 | `min` (smallest positive normal) / `max` (largest finite) / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f32` | — |
 
 ### `class Char`
 
-Bridges `char` (a real 32-bit Unicode scalar value) and the plain
-`i32` codepoint form `string`'s per-character surface (`charAt` /
-`appendChar`) already uses. `toI32`/`fromI32` are a same-width
-pointer-reinterpret (`char` and `i32` are both 4-byte stack slots, and
-a `char`'s storage representation *is* its codepoint — not a lossy
-bit-pattern trick like the IEEE special constants above); every other
-method composes on the existing Unicode-aware `string` primitives
+A class for the same reason: `char` is not a receiver the dispatcher admits.
+
+Bridges `char` (a real 32-bit Unicode scalar value) and the plain `i32`
+codepoint form `string`'s per-character surface (`charAt` / `appendChar`)
+already uses. `toI32` / `fromI32` are a same-width pointer-reinterpret — `char`
+and `i32` are both 4-byte stack slots and a `char`'s storage representation
+*is* its codepoint, not a bit-pattern trick like the IEEE constants above.
+Every other method composes on the existing Unicode-aware `string` primitives
 (case fold, blank test) instead of re-implementing classification.
 
 | Method | Signature | Throws |
@@ -150,13 +160,10 @@ method composes on the existing Unicode-aware `string` primitives
 | `isDigit(c)` (ASCII `'0'..'9'`) / `isWhitespace(c)` (Unicode, via `string.isBlank()`) | `(char) : bool` | — |
 | `toUpperCase(c)` / `toLowerCase(c)` (Unicode fold; unchanged when the fold changes the character count, e.g. German `ß`) | `(char) : char` | — |
 
-Both `Float` and `Char` are pure Axle (`axle/text/boxing.axle`), no
-native shim — the "FFI ABI gaps" once thought to block them turned
-out not to require a compiler-side `char`/`i32` or `f32` FFI boundary
-at all: `f32` already lowers to a real LLVM type with existing
-`as`-cast support, and the `char`↔`i32` bridge is the same
-pointer-reinterpret idiom `F64`'s bit-pattern constants already use
-(no dedicated `char`/`i32` cast rule needed in sema).
+Neither class needs a compiler-side `char`/`i32` or `f32` FFI boundary: `f32`
+lowers to a real LLVM type with existing `as`-cast support, and the
+`char`↔`i32` bridge is the same pointer-reinterpret idiom the IEEE bit-pattern
+constants use — no dedicated cast rule in sema.
 
 ## `std/text/regex`
 

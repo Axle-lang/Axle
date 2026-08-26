@@ -1,6 +1,6 @@
 # Types, members, and declarations
 
-Type and shape mismatches, trait conformance, cross-crate visibility, class construction and member access, the inheritance graph, enum factories, and top-level constants.
+Type and shape mismatches, trait conformance, cross-crate visibility, import paths, class construction and member access, the inheritance graph, enum factories, and top-level constants.
 
 ## Type & shape (E0001-E0021)
 
@@ -58,7 +58,47 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0036 | The named item does not exist in the referenced dependency |
 | E0028 | The item exists in the dependency but is not `pub` |
-| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036) |
+| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036). A `pub use` naming a global inherits the same limitation |
+
+## Stdlib import paths (E0756)
+
+A `use` path names a module, and is checked against it. For a `std`-rooted
+path the symbol must be exported by the module the path names **exactly**, or
+by any module **below** it — the pair is what makes a short spelling a feature
+(`use std::ffi::libc::libc_malloc;` reaches `std/ffi/libc/mem`) and a wrong one an
+error.
+
+| Written | Verdict |
+|---|---|
+| `use std::ffi::libc::libc_malloc;` | resolves — the symbol is in a module below the group named |
+| `use std::io::libc_malloc;` | **E0756** — the module exists, the symbol exists, but not under this path |
+| `use std::totally::bogus::thing;` | **E0756** — nothing declares `thing` anywhere |
+
+Two messages, because the two mistakes take different advice:
+
+- **`import_not_under_path`** — the symbol exists elsewhere, so the hint names
+  its real home. Re-checking the spelling would be wrong advice: the name was
+  already right.
+- **`import_names_nothing`** — nothing exports the name, so nothing can be
+  suggested; the hint says it is a misspelling rather than a misplaced path.
+
+Three things are deliberately **not** rejected here:
+
+- **A non-`std` root.** Someone else's namespace is answered where it is
+  understood — a dependency alias against that crate's export table
+  (E0036 / E0028), a local module by the project resolver.
+- **An empty metadata blob.** A bootstrap or a harness built without the
+  library has no library for a symbol to be absent from, so refusing every
+  import would answer a question nothing asked.
+- **A class member imported as a free function** (`use std::collections::add;`).
+  The module is right and the name is right; the mistake is at the call site,
+  and **E0002** (`imported_name_is_method`) words it better — it names the
+  owning class and shows the `list.add(x)` form.
+
+The rule itself is `StdlibMetadata::resolve_import`, asked by
+`preregister_ids::stdlib_path_holds`; see
+[`../../sema/pipeline/pre-passes.md`](../../sema/pipeline/pre-passes.md).
+Samples: `tests/samples/compile_fail/import_errors/`.
 
 ## Signed / unsigned mixing (E0037)
 
@@ -124,7 +164,7 @@ Raised in `error::msg::oop` / `error::msg::access` / `error::msg::flow` when a c
 |---|---|
 | E0027 | A static (class / utility) member is reached with `.` instead of `::` (`Foo.staticMethod()`) — `.` is the instance-member operator, statics use the `::` path. Hint rewrites it to `receiver::method(...)`. |
 | E0519 | A call to a private (`__`-prefixed) method from **outside** its defining class (a different class, or a free function). A `__` method is an internal helper that may break the class's invariants (`map.__rehashInto(0)` sets `cap = 0`), so it is same-class-only. This makes every call site of a `__` method enumerable, the soundness precondition the [relational bounds engine](../../sema/analyses/relational/interprocedural.md)'s interprocedural `cap >= 1` discharge relies on. Raised in `hir_builder/expr/dispatch/calls/method.rs` `check_private_method_access`. |
-| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init.rs`, which asks `hir_checks::zero_init_owner` the question that actually matters: does leaving *this* field at zero hand the rest of the compiler a live pointer that is not there? An `i32` starting at 0 is harmless and a `Nullable<T>` starting null is what the language says; the diagnostic fires only where the zero word is read back as a pointer — the synthesised destructor frees it, an access dereferences it. Hint: assign the field on every branch, or declare it `T \| null`. |
+| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init/`, which asks `hir_checks::zero_init_owner` the question that actually matters: does leaving *this* field at zero hand the rest of the compiler a live pointer that is not there? An `i32` starting at 0 is harmless and a `Nullable<T>` starting null is what the language says; the diagnostic fires only where the zero word is read back as a pointer — the synthesised destructor frees it, an access dereferences it. Hint: assign the field on every branch, or declare it `T \| null`. The rule is per constructor, so it carries its own degenerate case: a class that declares **no** constructor assigns no field, and every such field of it is reported at its declaration — the line the author must change is the field, not a constructor that does not exist. A `struct` is exempt (built by a brace literal that names every field — that half is E0743), and so is a class synthesised from stdlib metadata, whose constructor lives in the stdlib build. |
 | E0741 | `ClassName { field: … }` brace-initialisation applied to a `class` / `exception` — a class carries a runtime type tag and (for a subclass) an inherited layout that brace-init cannot populate. Hint: build it with `new ClassName(...)`; brace-init is only for plain `struct` value types. |
 | E0743 | `Name { … }` omits one or more of the struct's fields. A brace literal is the whole value: codegen stores the slots the literal names and no others, so an omitted field keeps its zero-initialised bytes — `0` for a number, **null** for a `string`, an array, or an object reference, which is a non-nullable type holding null. The struct-literal half of the hazard E0740 names for a constructor. Raised by `hir_builder::expr::mem::allocation::report_omitted_fields`, which tracks which SLOT each written name resolved to rather than counting names — a repeated name would otherwise make a literal look complete. Hint: supply every field, or declare the optional ones `T \| null`. |
 | E0744 | `Name { f: a, f: b }` names the same field twice: both writes reach one slot, so one value is discarded and which one survives is decided by emission order, not by the source. Falls out of the same per-slot tracking as E0743, and the two are reported independently. Hint: keep the intended value and delete the other. |

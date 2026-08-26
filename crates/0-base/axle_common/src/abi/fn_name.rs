@@ -6,7 +6,7 @@ pub const FREE: &str = "free";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";
 
-// Axle printf variants (format string + typed arguments)
+// Axle printf variants (format string + typed arguments), stdout-bound.
 pub const PRINTF_0: &str = "axle_printf_0"; // format only
 pub const PRINTF_S: &str = "axle_printf_s"; // format + string
 pub const PRINTF_D: &str = "axle_printf_d"; // format + i32
@@ -14,10 +14,25 @@ pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
 pub const PRINTF_LU: &str = "axle_printf_lu"; // format + u64
 pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 
-// `__`-prefixed so `id_for("println")` returns `None` — user code
-// reaches the dispatch only via `Console.{print,println}(...)`.
+// The stderr twins of the family above — same fmt/arg shapes, a distinct
+// runtime entry point writing to stderr instead of stdout. Backs `eprint(...)`
+// / `eprintln(...)`.
+pub const EPRINTF_0: &str = "axle_eprintf_0";
+pub const EPRINTF_S: &str = "axle_eprintf_s";
+pub const EPRINTF_D: &str = "axle_eprintf_d";
+pub const EPRINTF_LD: &str = "axle_eprintf_ld";
+pub const EPRINTF_LU: &str = "axle_eprintf_lu";
+pub const EPRINTF_F: &str = "axle_eprintf_f";
+
+// `__`-prefixed dispatch ids for the `BuiltinId` table
+// (`axle_hir::builtins::BUILTINS`). A bare-prelude entry reaches its
+// dispatch directly by its stripped name (`println`, `eprintln`, …) — the
+// `__` prefix only keeps the *raw* spelling reserved to internal callers
+// (`id_for("__println")`), never a spelling a user program can type.
 pub const PRINT: &str = "__print";
 pub const PRINTLN: &str = "__println";
+pub const EPRINT: &str = "__eprint";
+pub const EPRINTLN: &str = "__eprintln";
 
 /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
 /// Synthesised by sema's `transforms::peephole::run` when it

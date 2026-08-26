@@ -214,7 +214,7 @@ other family. There is **no unchecked exemption**.
 > (e.g. `ArrayList.set` / `ArrayList.removeAt`, `argAt`, `substring`), not
 > by `a[i]`; `NullPointerException` and `ArithmeticException` are declared
 > classes the language never raises on its own — only your code or a
-> stdlib method (e.g. `Math::absCheckedI32`) that `throw`s them produces
+> stdlib method (e.g. `i32.absChecked()`) that `throw`s them produces
 > them. For a bug you never want to surface as a recoverable failure,
 > [abort the process](#aborting-on-a-bug) deliberately with `panicMsg`.
 
@@ -290,6 +290,33 @@ is attested already. It matters when you write a library compiled under the
 lenient rule, and it is why "is this checked?" is a question about the type
 hierarchy rather than about the exception's name.
 
+## The running example
+
+The snippets from here on share one small cast of characters. Compile this
+first, then any snippet below drops in beside it:
+
+```axle
+class Config {
+    name : string;
+    constructor(name : string) { self.name = name; }
+    static fn defaults() : Config { return new Config("default"); }
+}
+
+fn defaultConfig() : Config { return Config::defaults(); }
+
+fn readFile(path : string) : string ! IOException {
+    if (path.isEmpty()) { throw FileNotFoundException("no path given"); }
+    return "name=" + path;
+}
+
+fn log(msg : string) : void { eprintln(msg); }
+fn logWarning(msg : string) : void { eprintln("warning: " + msg); }
+```
+
+`ConfigParseException` and `parseConfig` join the cast under
+[failing constructors](#failing-constructors); `divide` is declared in the
+next section.
+
 ## Throwing
 
 In throw position, a call on an exception type **constructs and throws**
@@ -325,8 +352,8 @@ the call site and is the idiom when you want every fallible step visible:
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException {
-    let raw : string = read(p)?;          // propagate IOException
-    return parse(raw)?;                    // propagate ParseException
+    let raw : string = readFile(p)?;      // propagate IOException
+    return parseConfig(raw)?;             // propagate ParseException
 }
 ```
 
@@ -346,11 +373,11 @@ trailing semicolon like any statement — or exit (`return` / `throw`).
 
 ```axle
 fn loadOrDefault(p : string) : Config {   // no `!` — it handles everything
-    let raw : string = read(p) catch e {
+    let raw : string = readFile(p) catch e {
         log("read failed: " + e.message);
         return defaultConfig();            // exit…
     };
-    return parse(raw) catch _ {
+    return parseConfig(raw) catch _ {
         defaultConfig();                    // …or supply a fallback value
     };
 }
@@ -413,10 +440,13 @@ When several types share one handler, list them with `|` in a single
 clause:
 
 ```axle
-try {
-    risky();
-} catch e : FileNotFoundException | ParseException {
-    return Config::defaults();          // one body, two caught types
+fn load() : Config {
+    try {
+        risky();
+    } catch e : FileNotFoundException | ParseException {
+        return Config::defaults();      // one body, two caught types
+    }
+    return Config::defaults();
 }
 ```
 
@@ -502,6 +532,8 @@ Only then does the failure propagate.
 ### Scope quirk : `defer` in a nested block
 
 ```axle
+use std::io::File;
+
 fn loop() : void ! IOException {
     let acc : i64 = 0;
     for (i of 0..10) {
@@ -518,6 +550,8 @@ Each iteration registers a fresh `defer` that piles up until the function
 returns. Fix : wrap the body in a helper:
 
 ```axle
+use std::io::File;
+
 fn loadOne(i : i32) : i64 ! IOException {
     let f : File = new File("/tmp/" + i + ".txt");
     defer f.close();                            // closes when loadOne returns
@@ -552,7 +586,7 @@ fn parseConfig(text : string) : Config ! ConfigParseException {
     if (text.isEmpty()) {
         throw ConfigParseException(1, "config is empty");
     }
-    // …
+    return new Config(text);
 }
 ```
 
@@ -721,7 +755,7 @@ fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
     if (x < 0.0) {
         throw IllegalArgumentException("squareRoot of negative");
     }
-    return Math::sqrt(x);
+    return x.sqrt();
 }
 ```
 

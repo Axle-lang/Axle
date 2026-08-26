@@ -124,6 +124,7 @@ mod tests {
 
     fn alloc() -> HirAllocation {
         HirAllocation {
+            escape: Default::default(),
             ctor: Default::default(),
             ty: TypeId::new(1),
             args: Vec::new(),

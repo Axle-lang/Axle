@@ -19,9 +19,11 @@
 //! invisible — and the shapes it must decline, starting with a
 //! side-effecting index — are stated in that module.
 
+use super::coerce::into_slot;
 use super::convert_expression;
 use super::logic_binary;
 use super::lvalue;
+use super::mem::collections::{array_init_with_target, array_repeat_headered};
 use super::thin_fn;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -126,27 +128,31 @@ pub(crate) fn assign(
 /// Every other RHS lowers through the ordinary path.
 fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType) -> HirExpr {
     use axle_ast::expression::ExpressionKind as AstExprKind;
-    let HirType::Array {
+    if let HirType::Array {
         size: axle_hir::ArraySize::Dynamic,
         elem,
     } = lv_ty
-    else {
-        return convert_expression(ctx, value);
-    };
-    let target_elem = Some(elem.as_ref());
-    match &value.kind {
-        AstExprKind::ArrayRepeat { value: v, count } => {
-            super::mem::collections::array_repeat_headered(ctx, v, count, target_elem, value.span)
+    {
+        // A literal array stored into a dynamic slot must carry the
+        // `[capacity|length]` header that slot's `free` and bounds check
+        // assume — the headerless inline form would be freed at `ptr - 16`.
+        let target_elem = Some(elem.as_ref());
+        match &value.kind {
+            AstExprKind::ArrayRepeat { value: v, count } => {
+                return array_repeat_headered(ctx, v, count, target_elem, value.span);
+            }
+            AstExprKind::ArrayInit(elems) => {
+                return array_init_with_target(ctx, elems, target_elem, true, value.span);
+            }
+            _ => {}
         }
-        AstExprKind::ArrayInit(elems) => super::mem::collections::array_init_with_target(
-            ctx,
-            elems,
-            target_elem,
-            true,
-            value.span,
-        ),
-        _ => convert_expression(ctx, value),
     }
+    // Everything else is lowered the way every other declared slot lowers
+    // its value — the same function an annotated `let` and a struct
+    // literal's field go through. Without it `bytes[i] = 65` on a `u8[]`
+    // takes the literal's own default width and is refused for a mismatch
+    // the author never wrote.
+    into_slot::lower_into_slot(ctx, value, Some(lv_ty))
 }
 
 /// Assignability gate shared by every assignment family (plain `=`,

@@ -34,7 +34,16 @@ pub struct NaturalLoop {
     pub header: BlockId,
     /// The sources of the back edges into the header, ascending.
     pub latches: Vec<BlockId>,
-    /// Every block in the loop, header included, ascending.
+    /// Every block in the loop, header included, ascending: the header plus
+    /// everything that reaches a latch without passing it.
+    ///
+    /// Membership does **not** imply the header dominates the block. A
+    /// predecessor of a latch that is unreachable from the entry reaches that
+    /// latch like any other, so it lands in the body while no path from the
+    /// entry passes the header to get to it. Anything that turns membership
+    /// into "this runs on every iteration" — hoisting, a loop-carried fact —
+    /// asks [`DomTree::dominates`] as well, or filters the unreachable blocks
+    /// out of the graph before building the forest.
     pub body: Vec<BlockId>,
     /// The index in [`LoopForest::loops`] of the enclosing loop, or `None` at
     /// the outermost level.

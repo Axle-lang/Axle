@@ -33,7 +33,35 @@ free. The `nullable: true` guard runs
 the dtor+free behind `ptr != null`: a `HeapOwned<T>` field whose
 constructor left it unset is zero-initialised to null by `zero_init` when
 `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would
-dereference null; the guard is a no-op on a genuinely-set field. The
+dereference null; the guard is a no-op on a genuinely-set field.
+
+**Every field release the synthesiser emits skips a null slot, and that is
+load-bearing rather than incidental.** `FreeArray` guards on the buffer pointer,
+`DropOwnedObject { nullable: true }` on the object, a class-less `HeapOwned`
+field is a plain `libc::free`, and the refcount / weak decrements carry
+`PointerNullability::MaybeNull`.
+
+The reason is `zero_init`: an instance whose constructor does not write every
+field is zeroed, and a class with **no** constructor writes none — so a field
+typed `Shared<T>`, which is non-nullable, holds a null at teardown. The type
+cannot say this, which is why the verdict is stamped on the `RefcountInc` /
+`RefcountDec` node by sema rather than derived from `HirType` at the emit site.
+The load feeding such a release must also drop its `!nonnull`
+(`load_abi_attrs::reads_raw_slot`): a `!nonnull` load that a redundancy pass then
+feeds the zero-init store makes the whole path undefined, and LLVM answers by
+deleting the function.
+
+It is also what lets a release written by hand tell the destructor it already
+happened: a destructor is written once per **class** and cannot know that one
+instance's field was freed, so `free(bx.data)` **clears** `bx.data`, and the
+teardown finds nothing left to release (`drop_insertion::explicit_free`). The
+place is found by identity, not by how the free was spelled — `free(bx.data)` and
+`let a = bx.data; free(a);` reach one backing, and the release ledger is what
+says so.
+
+A new `FieldCleanup` variant therefore carries its null-skip, or it is not one.
+
+The
 synthesised body's `self` receiver is typed `HirType::heap_owned_class`
 (a pointer, like every method), so the `StackDtor` / refcount-drop call
 sites pass the object pointer. The pass runs **after** `freeze()` (fresh

@@ -30,7 +30,7 @@ enum Color { Red, Green, Blue }
 
 fn main() : i32 {
     let c : Color = Color::Green;
-    if (c == Color::Green) { Console::println("green"); }
+    if (c == Color::Green) { println("green"); }
     return 0;
 }
 ```
@@ -64,6 +64,12 @@ A variant's integer value is reachable with an `as` cast to the backing
 type (or any wider integer):
 
 ```axle
+enum Level : i8 {
+    Lo = 5,
+    Mid,
+    Hi = 10,
+}
+
 fn main() : i32 {
     let v : Level = Level::Hi;
     return v as i32;         // 10
@@ -93,6 +99,12 @@ You **construct** a variant by calling it with its payload, and
 **destructure** it with a `match` that binds the payload fields:
 
 ```axle
+enum Shape {
+    Circle(i32),
+    Rect(i32, i32),
+    Empty,
+}
+
 fn area(s : Shape) : i32 {
     return match s {
         Shape::Circle(r)  => r * r * 3,

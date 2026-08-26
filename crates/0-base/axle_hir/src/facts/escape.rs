@@ -1,0 +1,60 @@
+//! Whether an allocation outlives the scope that made it.
+
+use serde::{Deserialize, Serialize};
+
+/// Whether the value this site allocates outlives the scope that made it.
+///
+/// The fact rides on the allocation node, like [`super::CtorDisposition`] beside
+/// it and for the same reason: a cloned or inlined subtree carries its own
+/// answer, where a program-level set keyed on node ids loses one the moment a
+/// pass renumbers what it copies.
+///
+/// # Why it is a stamp and not a rewrite
+///
+/// The rewrite — turning a confined `HeapAlloc` into a `StackAlloc` — is an
+/// **optimisation**, and skipping it must leave a correct program. Reading the
+/// rewrite *as* the fact makes that impossible: a surviving `HeapAlloc` then
+/// means "escaped" only when the promotion ran, and means nothing when it did
+/// not. Neither reading is safe to guess. Registering a scope-exit release for
+/// every survivor double-frees eleven samples, and registering none leaks
+/// thirteen — the two wrongs of one missing fact.
+///
+/// So the analysis stamps here and the promotion reads it. `drop_insertion`
+/// reads it too, and gets the same answer at every optimisation level.
+///
+/// # Which way "conservative" runs
+///
+/// [`AllocEscape::Unproven`] is the default and means *nothing has answered*.
+/// It is not a synonym for either verdict, and a consumer that treats it as one
+/// picks one of the two wrongs above. The mandatory analysis leaves none behind;
+/// a node still carrying it is a schedule that ran wrong, which is what
+/// `drop_insertion` reports rather than absorbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum AllocEscape {
+    /// Nothing has answered for this site.
+    #[default]
+    Unproven,
+    /// A reference to the value survives the scope that allocated it — it is
+    /// returned, thrown, stored into an outliving place, spawned, or bound
+    /// somewhere the frame does not reclaim. Its release belongs to whoever it
+    /// escaped to.
+    Escapes,
+    /// The value dies with the scope that allocated it. Nothing outside can
+    /// reach it, so this scope owes its release — and, when the promotion runs,
+    /// it need not be on the heap at all.
+    Confined,
+}
+
+impl AllocEscape {
+    /// `true` when the scope that allocated this value is the one that must
+    /// release it.
+    pub fn is_confined(self) -> bool {
+        matches!(self, AllocEscape::Confined)
+    }
+
+    /// `true` when nothing has answered for this site — a schedule fault, never
+    /// a verdict.
+    pub fn is_unproven(self) -> bool {
+        matches!(self, AllocEscape::Unproven)
+    }
+}

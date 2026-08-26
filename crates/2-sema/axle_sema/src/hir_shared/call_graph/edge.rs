@@ -1,0 +1,77 @@
+//! What one call site reaches — the vocabulary every interprocedural pass
+//! reads instead of resolving the target itself.
+//!
+//! Wider than "an id or nothing" on purpose. The passes disagree about what an
+//! unresolved site means, and each disagreement is a safety decision with a
+//! direction: an unknown callee *may throw* for `may_throw` and *may free* for
+//! `nofree`, and `param_store_away` has no safe answer at all. So the variants
+//! name **why** a site did not resolve and the consumer decides. Collapsing
+//! them to `Option<FunctionId>` would hand one pass's direction to all of them.
+
+use axle_hir::{FunctionId, TypeId};
+
+/// One call site's target, classified: two variants carrying the body that
+/// runs, four carrying why the resolution missed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallEdge {
+    /// A `Function` target, or a `Method` the class's positional method
+    /// table indexes. The named body is what runs.
+    Body(FunctionId),
+    /// A constructor body: an explicit `Constructor(T)` target, or the
+    /// implicit ctor edge of a `new T(...)` allocation node.
+    Ctor(FunctionId),
+    /// A `Function` / `Method` target the positional resolver could not
+    /// index — post-lowering this means the method table and the type
+    /// checker disagree about the class.
+    UnresolvedBody,
+    /// A constructor edge whose class has no ctor registered under
+    /// [`axle_hir::naming::ctor_of`].
+    ///
+    /// `stdlib_handle` is the one distinction that matters here and it is
+    /// reported, not judged: a stdlib handle class (`HashMap`, `File`, …)
+    /// has its ctor registered as the synthesised FFI `_new()` under the
+    /// mangled symbol, so the miss is structural rather than a sign that
+    /// something is wrong. Whether that makes the miss harmless depends on
+    /// what the consumer is proving — `may_throw` trusts `_new` to be
+    /// `throws`-free by construction, `nofree` refuses to trust foreign
+    /// code not to free.
+    UnresolvedCtor {
+        /// The class whose ctor was looked up.
+        class: TypeId,
+        /// Whether that class is a stdlib handle class.
+        stdlib_handle: bool,
+    },
+    /// A vtable slot. The set of bodies it can reach is closed — codegen
+    /// emits a `switch` over exactly the trait's dispatch rows — so a
+    /// consumer holding those rows may expand this into precise edges, and
+    /// one that does not must treat it as unknown.
+    TraitSlot {
+        /// The trait whose contract the slot belongs to.
+        trait_id: TypeId,
+        /// The slot's index into that trait's `methods`.
+        method_index: u32,
+    },
+    /// A call through a function value, or a cross-module import. Any body
+    /// at all can sit behind it.
+    Opaque,
+    /// A compiler intrinsic (`Builtin` / `VectorBuiltin`): lowered inline,
+    /// no Axle body, no call instruction into user code.
+    Intrinsic,
+}
+
+impl CallEdge {
+    /// The body this site enters, when the resolution found one.
+    ///
+    /// A consumer that only wants the graph's resolved edges reads this; one
+    /// that must react to a miss matches the variants instead.
+    pub(crate) fn callee(self) -> Option<FunctionId> {
+        match self {
+            CallEdge::Body(fid) | CallEdge::Ctor(fid) => Some(fid),
+            CallEdge::UnresolvedBody
+            | CallEdge::UnresolvedCtor { .. }
+            | CallEdge::TraitSlot { .. }
+            | CallEdge::Opaque
+            | CallEdge::Intrinsic => None,
+        }
+    }
+}

@@ -39,14 +39,14 @@ fn main() : void {
     let d : Dirt = new Dirt(3);
     let g : Grass = new Grass(7);
 
-    Console::println("Dirt.surface expected 1:");
-    Console::println(d.surface());
+    println("Dirt.surface expected 1:");
+    println(d.surface());
 
-    Console::println("Grass.surface expected 2:");
-    Console::println(g.surface());
+    println("Grass.surface expected 2:");
+    println(g.surface());
 
-    Console::println("inherited rank expected 10:");
-    Console::println(d.rank());
+    println("inherited rank expected 10:");
+    println(d.rank());
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

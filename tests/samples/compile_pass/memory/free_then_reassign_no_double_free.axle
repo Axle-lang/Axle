@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A binding released by hand and then given a fresh allocation must not have
+// the old block released a second time.
+//
+//     let c = malloc<i32>(4);
+//     free(c);                 // the block goes back
+//     c = malloc<i32>(16);     // ← the reassignment used to reclaim it again
+//
+// The reclaim before a store is what keeps a reassignment from leaking the
+// value it overwrites, and it is right in every case where the binding still
+// owns that value. After an explicit `free` it does not: the block is already
+// with the allocator, and reclaiming it is a double free — exit 127, not a
+// wrong number.
+//
+// It is the shape every hand-rolled `resize()` is written in, which is why it
+// is worth a sample rather than a note.
+//
+// The direction the fix errs in: the `free` set is flow-insensitive, so a
+// binding freed *anywhere* in the body keeps its reclaim nowhere. Written the
+// other way round — `c = other; free(c);` — the overwritten block leaks
+// instead. A leak is the side to be wrong on.
+fn main() : i32 {
+    // 1. free, then reassign, then free again
+    let c : i32[] = malloc<i32>(4);
+    c[0] = 11;
+    free(c);
+    c = malloc<i32>(16);
+    c[0] = 22;
+    if (c[0] != 22) {
+        return 1;
+    }
+    free(c);
+
+    // 2. free, then reassign, and leave the second to the scope
+    let d : i32[] = malloc<i32>(4);
+    d[0] = 33;
+    free(d);
+    d = malloc<i32>(8);
+    d[0] = 44;
+    if (d[0] != 44) {
+        return 2;
+    }
+
+    // 3. the untouched case still reclaims: no explicit free anywhere, so the
+    //    overwritten block must not leak — and must not be freed twice either
+    let e : i32[] = malloc<i32>(4);
+    e[0] = 55;
+    e = malloc<i32>(8);
+    e[0] = 66;
+    if (e[0] != 66) {
+        return 3;
+    }
+
+    // 4. the same three shapes inside a loop
+    for (i of 0..8) {
+        let f : i32[] = malloc<i32>(4);
+        f[0] = i;
+        free(f);
+        f = malloc<i32>(8);
+        f[0] = i * 2;
+        if (f[0] != i * 2) {
+            return 4;
+        }
+        free(f);
+    }
+
+    return 0;
+}

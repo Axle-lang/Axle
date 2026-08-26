@@ -85,7 +85,7 @@ Three details are load-bearing, each paid for:
   dropped wholesale (traced, never silent), so a program that gains nothing pays
   almost nothing.
 
-Guarded by `tests/relational_whole_program.rs`: a single-loop cycle and a
+Guarded by `crates/2-sema/axle_sema/src/tests/relational_whole_program.rs`: a single-loop cycle and a
 nested-loop cycle each verify both kinds of fact together, and two tripwires —
 a counter advancing twice per append, and a helper that never grows — verify
 **nothing**. Both tripwires redden if the inductive step is skipped.

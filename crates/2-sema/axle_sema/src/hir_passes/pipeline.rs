@@ -22,6 +22,9 @@ pub struct TransformsToggle {
     pub peephole: bool,
 
     // Phase B — allocation & inlining
+    /// The mandatory escape stamp — on at every level, and refused to any
+    /// caller asking for it off.
+    pub escape_analyse: bool,
     pub escape_promote: bool,
     pub inline_trivial: bool,
 
@@ -145,6 +148,7 @@ impl TransformsToggle {
         match t {
             Transform::ConstFold => &mut self.const_fold,
             Transform::Peephole => &mut self.peephole,
+            Transform::EscapeAnalyse => &mut self.escape_analyse,
             Transform::EscapePromote => &mut self.escape_promote,
             Transform::InlineTrivial => &mut self.inline_trivial,
             Transform::CtorInline => &mut self.ctor_inline,
@@ -171,6 +175,7 @@ impl TransformsToggle {
     pub(crate) fn all() -> Self {
         Self {
             const_fold: true,
+            escape_analyse: true,
             escape_promote: true,
             inline_trivial: true,
             ctor_inline: true,
@@ -194,10 +199,11 @@ impl TransformsToggle {
     /// more.
     ///
     /// Not the empty table. A transform classified [`PassTier::Lower`] is not
-    /// optional at all — `drop_insertion` reads what `escape_promote` produced,
-    /// and a level that dropped it would emit no destructor for a heap-resident
-    /// owned local. The floor is "nothing optional", which is a different set
-    /// from "nothing", and `Transform::tier` is what tells them apart.
+    /// optional at all — `drop_insertion` reads the escape stamp
+    /// `escape_analyse` writes, and a level that dropped it would have to
+    /// choose between a leak and a double free with nothing to choose on. The
+    /// floor is "nothing optional", which is a different set from "nothing",
+    /// and `Transform::tier` is what tells them apart.
     pub(crate) fn floor() -> Self {
         let mut t = Self::default();
         for transform in Transform::ALL {

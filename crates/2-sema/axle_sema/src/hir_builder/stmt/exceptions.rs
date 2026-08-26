@@ -66,6 +66,21 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
         } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
                 if is_constructible_type(ctx, name) {
+                    // A stdlib class named nowhere else in the unit has not
+                    // been materialised yet: the `!` clauses are resolved
+                    // before any body, so a throwable declared on the
+                    // signature is already in. One caught locally — no `!`
+                    // anywhere — reaches this as the first mention of its
+                    // name, and `new_expr` needs the type registered before
+                    // it can build the construction.
+                    //
+                    // The name was resolved through the metadata a line
+                    // above, so this is completing that lookup rather than
+                    // guessing; a name the metadata does not know never
+                    // reaches here. Idempotent for one already synthesised.
+                    if ctx.naming.ids.lookup_type(name).is_none() {
+                        let _ = crate::hir_builder::stdlib_class::synthesize(ctx, name, value.span);
+                    }
                     return new_expr(ctx, name, args, generic_args, false, value.span);
                 }
             }

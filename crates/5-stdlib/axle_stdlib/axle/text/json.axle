@@ -20,7 +20,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, putStr, bytePtrFromAddr};
 use std::core::ascii::{hexLower, isHexDigit};
-use std::text::{bytesToString, stringFromBytes, bufferPtr};
+use std::text::{bytesToString, stringFromBytes, bufferPtr, __boolToString};
 
 // ─── ASCII byte constants ──────────────────────────────────────
 //
@@ -444,8 +444,9 @@ extern "C" fn jsonF64ToString(v : f64) : string;
  * @param v   bool to render as a JSON literal
  */
 fn jsonBoolToString(v : bool) : string {
-    if (v) { return "true"; }
-    return "false";
+    // JSON's two literals are spelled exactly as Axle renders a `bool`, so
+    // this is the same text and not a coincidence worth writing twice.
+    return __boolToString(v);
 }
 
 /** The JSON literal `null`. */

@@ -31,25 +31,38 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ### Size and overflow guards
 
-The size computation `count x sizeof(elem) + header` carries two guards:
+A heap array carries three guards, and they answer three different questions. The first two are about the size computation `count x sizeof(elem) + header`; the third is about the answer the allocator gave:
 
 | Check | Condition | Stamped by | Who emits | Reason |
 |---|---|---|---|---|
-| Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | Unsigned read would overflow to huge size |
-| Bounds | `result <= SIZE_MAX` | `malloc_check_downgrade` after `range` interval analysis | codegen | Proven ceiling `x sizeof(elem) + header` fits in i64 |
+| Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | An unsigned read of a negative count is a huge size |
+| Bounds | `count x sizeof(elem) + header <= u64::MAX` | `malloc_check_downgrade` after `range` interval analysis | codegen | A wrapped product under-allocates a buffer whose header still records the full count |
+| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`hir_codegen::mem::array_alloc_guards::emit_null_guard`) | The header write goes to `ptr - 8`; through a null pointer that is a store near the top of the address space, so the failure is a segfault with no message rather than the abort every other refusal produces |
 
-Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `MallocRuntimeCheck::RequireNonNegative` conservatively; `malloc_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard). A non-negative literal (including `0`) carries `None` from the start.
+The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `malloc<T>(n)` guards in `mem::malloc_array`, `T[N](v)` in `aggregates::array::alloc::malloc_array_buffer`. Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
 
-The overflow guard is never elided based on non-negativity alone — it needs a proven upper bound. Codegen reads the sema-stamped ceiling via `read::proven_count_ceiling` and `array_total_bytes` emits the bare product only when it fits; otherwise both `checked_mul` and `checked_add` are kept.
+Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `MallocRuntimeCheck::RequireNonNegative` conservatively; `malloc_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard). It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
 
-When the constant total byte size ≥ 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc` (see [`huge-alloc.md`](huge-alloc.md)).
+The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`hir_codegen::mem::array_size`), one variant per reason a caller has for knowing the total fits:
+
+| `CountBound` | Held by | Discharges the trap when |
+|---|---|---|
+| `Unproven` | any count nothing was proven about, and every un-run analysis | never — the cost of not knowing is two intrinsics and a branch |
+| `Ceiling(hi)` | `malloc_array`, from `read::proven_count_ceiling` (the interval `range` recorded for the count node) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
+| `HeaderRoundTrip` | the teardown (`array_free::free_dynamic_array_buffer`), whose count is a capacity read back out of a live header | always — the header holds that capacity because an allocation put it there, and that allocation computed this same total through this same function and trapped rather than wrap |
+
+A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.
+
+When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc` (see [`huge-alloc.md`](huge-alloc.md)).
 
 ## Free path
 
 - If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (drop elaboration partial — see [`../README.md`](../README.md) §"Known incomplete paths").
 - Otherwise, plain `libc::free(ptr)`.
 - For dynamic arrays (`malloc<T>(n)`), the auto-emitted `free(arr)` is shallow for POD element types ; for `Shared<U>` / dtor-bearing element types `hir_passes::drop_insertion` emits a per-slot cleanup walk before the `free`. The element-type safety matrix lives in [`dynamic-arrays.md`](dynamic-arrays.md).
-- Every dynamic-array buffer is released through the one tier-correct emitter `alloc::tier_resolver::emit_buffer_free`, which reads the sema-stamped `free_size`: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`. A deallocator mismatch is impossible by construction — see [`huge-alloc.md`](huge-alloc.md) §"Free path".
+- A buffer whose tier sema **knows** — a `DropArray` on a `malloc<T>(n)` or `T[N](v)` local — is released through the one tier-correct emitter `alloc::tier_resolver::emit_buffer_free`, which reads the sema-stamped `free_size`: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`.
+- A dynamic `T[]` **binding or field** carries no such stamp, and cannot: the tier depends on the size of the value last stored, so the same slot may hold a libc buffer on one path and an mmap'd one on another. Both its releases — the scope-exit `FreeArray` and a hand-written `free(arr)` — go through `array_free::free_dynamic_array_buffer`, which recovers the exact original byte size from the `[capacity|length]` header (`array_total_bytes` with `CountBound::HeaderRoundTrip`) and hands it to `__axle_runtime_huge_free`. That entry point discriminates on the pointer's own alignment, not on the size alone, so a huge-*sized* libc buffer is still `libc::free`d.
+- The two paths share the helper deliberately: an author who writes the release the compiler would otherwise have inserted must get the same release. Freeing a `T[]` as a plain libc buffer because the `free` was spelled rather than inserted would `free` an mmap'd region — a deallocator mismatch with nothing to report it.
 
 ## String buffers do not take this path
 

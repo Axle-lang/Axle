@@ -130,6 +130,15 @@ allocation demotes to the heap — the value now has to survive the
 frame pop:
 
 ```axle
+class Point {
+    x : i64,
+    y : i64,
+    constructor(x : i64, y : i64) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
 fn hand_out() : Point {
     let p : Point = new Point(3, 4);   // HIR: new Point(3, 4)  → heap malloc
     return p;                          // one owner, freed at the caller's drop

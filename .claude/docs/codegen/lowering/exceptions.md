@@ -11,7 +11,7 @@ funclets. `inkwell` doesn't yet expose `build_catch_pad` /
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
-[`../../../roadmap/perf.md`](../../../roadmap/perf.md) §6.1.
+[`.claude/roadmap/README.md`](../../../roadmap/perf.md) §6.1.
 
 ## Runtime ABI symbols
 
@@ -45,7 +45,7 @@ abort path doesn't need a class id, and the dispatch chain treats
 the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
-by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md#subclass_closure))
+by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
 caches the per-exception transitive subclass list ; the catch chain
 reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>`
 query (which returns the closure, or `[expected]` for an unregistered
@@ -54,7 +54,7 @@ id) instead of recomputing the closure per arm or holding a private
 
 This id-based capture must stay equivalent to sema's **name-based** coverage
 check (`exception_check.rs`, see
-[`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
+[`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
 §"Invariant — name-based coverage ≡ id-based catch"): a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 

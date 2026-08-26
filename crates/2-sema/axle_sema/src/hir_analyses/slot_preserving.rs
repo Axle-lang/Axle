@@ -940,6 +940,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_refcount_release_disturbs() {
         assert!(!expr_preserves(HirExprKind::RefcountDec {
+            nullability: Default::default(),
             class_id: None,
             inner: Box::new(self_expr()),
             atomicity: Default::default(),

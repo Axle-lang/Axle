@@ -37,7 +37,7 @@ class Tracker {
     }
 
     drop() {
-        Console::println(self.id);
+        println(self.id);
     }
 }
 
@@ -56,9 +56,9 @@ fn run(n : i64) : i64 {
 fn main() : i32 {
     // -1 and -2 bracket the teardowns, so their position is asserted too: they
     // run inside `run`, at its rewind, not at process exit.
-    Console::println(-1);
+    println(-1);
     let total : i64 = run(3);
-    Console::println(-2);
+    println(-2);
     // 10 + 11 + 12 — the value each iteration read back through `prev`.
     if (total != 33) {
         return 1;

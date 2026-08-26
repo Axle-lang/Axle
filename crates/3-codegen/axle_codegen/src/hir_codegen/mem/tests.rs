@@ -176,6 +176,7 @@ fn heap_alloc_invokes_registered_constructor() {
             args: vec![int(7)],
             strategy: axle_hir::HirAllocStrategy::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }),
     );
     let make = HirFunction {
@@ -247,7 +248,11 @@ fn malloc_array_lowers_to_heap_not_stack() {
         ir,
     );
     assert!(
-        !ir.contains("alloca"),
+        // The *instruction*, not the substring: a panic message baked into the
+        // module ("array allocation: out of memory") carries "alloca" inside
+        // "allocation", and a bare `contains` reads that as a stack
+        // allocation. ` = alloca ` is what an alloca actually looks like.
+        !ir.lines().any(|l| l.contains(" = alloca ")),
         "malloc<T>(count) must not stack-alloca — IR was:\n{}",
         ir,
     );

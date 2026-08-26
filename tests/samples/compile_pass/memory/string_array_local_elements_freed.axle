@@ -18,7 +18,7 @@ fn build(n : i64) : i64 {
     let keys : string[] = malloc<string>(n);
     let i : i64 = 0;
     while (i < n) {
-        keys[i] = I64::toString(i * 7 + 1000000);
+        keys[i] = (i * 7 + 1000000).toString();
         i = i + 1;
     }
     // Reads that keep the array freeable: neither takes the payload

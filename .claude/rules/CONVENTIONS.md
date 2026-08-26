@@ -533,15 +533,35 @@ with no explicit justification.
 
 ## 10. `.claude/docs/` knowledge base
 
-### CONV-035 — Area doc updated in the SAME commit as the behaviour
-**Rule**: any behaviour change updates the relevant area doc (`sema/`,
-`codegen/`, `memory/`, …) in the same commit. The doc is timeless (same
-rules as CONV-031).
-**Why**: a doc that lies is worse than an absent one.
-**✅**: `sema/analyses/lowering-stamps.md` describes the fields actually
-stamped.
-**❌**: adding an HIR field without touching the area doc; leaving a doc
-describing a removed codegen path.
+`.claude/docs/` is **the** source of truth for how this compiler works — read
+before the code, written before the code, and true at the end of every change.
+The `.rs` says what happens; the page says what was decided and why, which is the
+half that cannot be recovered by reading harder. `docs/` is its user-facing
+counterpart, and the two are updated by the same duty, not by different ones.
+
+### CONV-035 — The docs are read first and updated in the SAME commit
+**Rule**: three obligations, one duty.
+1. **Read first.** Before touching an area, open `.claude/docs/<area>/README.md`
+   then the targeted sub-page. A page that contradicts the code is a bug in one
+   of them — settle which and fix that one; never route around a page silently.
+2. **Update with the behaviour.** Any behaviour change updates the relevant area
+   doc in the same commit. The page is timeless (CONV-031): it states what *is*,
+   never how it got there.
+3. **Update the public tree too.** When the change is observable to someone
+   *using* the language — syntax, stdlib surface, CLI flags, a diagnostic they
+   read — `docs/` is updated in the same commit, and the CHANGELOG carries what
+   they need to know. A release ships all three or it is incomplete.
+
+The ledger is the opposite direction and is not covered by this rule: fixing
+something `.claude/roadmap/` lists **deletes** the entry.
+**Why**: a doc that lies is worse than an absent one — an absent page sends the
+reader to the source, a lying page sends them to a wrong conclusion with
+confidence. And the cost is asymmetric in time: the page is cheap to fix in the
+commit that invalidates it, and expensive for every reader afterwards.
+**✅**: `sema/analyses/lowering-stamps.md` describes the fields actually stamped;
+a new stdlib method lands with its `docs/` entry and its CHANGELOG line.
+**❌**: adding an HIR field without touching the area doc; a stdlib rename that
+leaves `docs/` naming the old symbol; a page describing a removed codegen path.
 **Enforcement**: `reviewer` + `coherence`.
 
 ### CONV-036 — Area search must yield the truth
@@ -553,7 +573,16 @@ not a partial one; a broken reference sends it nowhere.
 **✅**: `.claude/docs/overview/{pipeline,crate-layout}.md` describe the
 real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
-**Enforcement**: `reviewer` + `coherence`.
+**Enforcement**: hard — `axle_doccheck` (`crates/6-tools/axle_doccheck/`) runs
+over both trees on every `cargo test --workspace` and in CI: every markdown
+link, `#anchor`, backticked repository path, `file.rs:120` citation and
+closed-namespace name (`E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant`)
+must resolve. Only closed namespaces are checked, deliberately — a scanner that
+also verified open sets would report the 87% of backticked spans that are
+ordinary prose, and a gate that cries wolf is a gate somebody silences.
+Exceptions live in `tools/doccheck.toml` with one justification each, and an
+entry that silences nothing fails the run. Plus `reviewer` + `coherence` for
+what no gate can decide: whether the page is *complete*.
 
 ### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
 **Rule**: every row of a sema pass table declares a
@@ -640,7 +669,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-033 | soft | `reviewer` |
 | CONV-034 | hard | `cargo test --workspace` + `reviewer` |
 | CONV-035 | soft | `reviewer` + `coherence` |
-| CONV-036 | soft | `reviewer` + `coherence` |
+| CONV-036 | hard | `axle_doccheck` + `reviewer` + `coherence` |
 | CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`

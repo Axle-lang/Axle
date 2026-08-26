@@ -42,7 +42,7 @@ fn main() : i32 {
         s = s + 1;
     }
 
-    Console::println(best_start);
-    Console::println(best_len);
+    println(best_start);
+    println(best_len);
     return 0;
 }

@@ -11,31 +11,31 @@ fn main() : void {
     let c : Counter = new Counter(5);
 
     // Debug print
-    Console::println("value of c.value below must be 5");
-    Console::println(c.value);
+    println("value of c.value below must be 5");
+    println(c.value);
 
     if (c.value != 5) {
-        Console::println("failed match to supposed value 5, exit.");
+        println("failed match to supposed value 5, exit.");
         exit(1);
     }
 
     // Test overwrite field
     c.value = 6;
-    Console::println("Overwritten field, now supposed c.value to be 6");
-    Console::println(c.value);
+    println("Overwritten field, now supposed c.value to be 6");
+    println(c.value);
 
     if (c.value != 6) {
-        Console::println("failed match to supposed value 6, exit.");
+        println("failed match to supposed value 6, exit.");
         exit(1);
     }
 
     // test store field in local variable
     let v : i32 = c.value;
-    Console::println("set v to c.value, supposed v to be 6");
-    Console::println(v);
+    println("set v to c.value, supposed v to be 6");
+    println(v);
 
     if (v != 6) {
-        Console::println("failed match to supposed value 6, exit.");
+        println("failed match to supposed value 6, exit.");
         exit(1);
     }
 
@@ -43,18 +43,18 @@ fn main() : void {
     let otherC : Counter = c;
     c.value = 99;
     v = otherC.value;
-    Console::println(
+    println(
         "Copy c reference to otherC. Set c.value to 99, and supposed otherC.value is same 99"
     );
-    Console::println(v);
+    println(v);
 
     if (v != 99) {
-        Console::println("failed match to supposed value 99, exit.");
+        println("failed match to supposed value 99, exit.");
         exit(1);
     }
 
-    Console::println("final value printed below, must be 99.");
-    Console::println(v);
+    println("final value printed below, must be 99.");
+    println(v);
 
-    Console::println("Ended successfully");
+    println("Ended successfully");
 }

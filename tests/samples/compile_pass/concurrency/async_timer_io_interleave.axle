@@ -60,7 +60,7 @@ fn main() : i32 {
         if (served != 30) { return 2; }
         return 0;
     } catch e : IOException {
-        Console::println(e.message);
+        println(e.message);
         return 3;
     }
 }

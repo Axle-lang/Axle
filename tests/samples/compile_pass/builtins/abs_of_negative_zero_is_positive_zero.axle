@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// `(-0.0).abs()` must produce `+0.0`, and only the sign bit can say so.
+//
+// Every ordinary comparison is blind here: `-0.0 == 0.0` is true, `-0.0 < 0.0`
+// is false, and `-0.0 < 0.0` being false is exactly what a sign-branching
+// `abs` gets wrong — it returns the operand untouched. The wrong sign then
+// leaks out through `toString`, a reciprocal, `copysign` or `atan2`, none of
+// which this sample can use as a probe without depending on the very thing it
+// is testing.
+//
+// So the check reads the encoding: bit 63 is the sign, and `+0.0` is the
+// all-zero pattern. `libm::fabs` clears that bit unconditionally.
+
+fn signBitOf(x : f64) : i64 {
+    let slot : f64 = x;
+    unsafe {
+        let view : ptr<i64> = (&slot) as ptr<i64>;
+        return (*view >> 63) & 1;
+    }
+}
+
+fn main() : i32 {
+    let nz : f64 = -0.0;
+
+    // The operand really is negative zero: equal to zero, sign bit set.
+    if (nz != 0.0)          { return 1; }
+    if (signBitOf(nz) != 1) { return 2; }
+
+    // And its magnitude is positive zero.
+    let a : f64 = nz.abs();
+    if (a != 0.0)           { return 3; }
+    if (signBitOf(a) != 0)  { return 4; }
+
+    // The ordinary cases still hold.
+    if ((0.0 - 2.5).abs() != 2.5) { return 5; }
+    if ((2.5).abs() != 2.5)       { return 6; }
+    return 0;
+}

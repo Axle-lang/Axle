@@ -1,0 +1,105 @@
+/**
+ * std/sys — runtime constants and primitives.
+ *
+ * Hosts everything inherent to the runtime as opposed to the
+ * running process (which lives in `std/sys/process`):
+ *
+ *   - clocks (now / nanoTime)
+ *   - OS / arch / line-separator info
+ *   - process exit / sleep
+ *
+ * API shape: free functions, some auto-imported into every file's
+ * prelude (`exit`, `sleep`, `now`, `nanoTime`), the rest reachable
+ * via `use std::sys::osName;` and friends.
+ */
+
+// ─── Clocks ─────────────────────────────────────────────────
+
+/**
+ * `now` is wall-clock millis since the Unix epoch; `nanoTime`
+ * is a monotonic counter for benchmarks (its absolute value is
+ * meaningless across processes — only deltas matter).
+ */
+
+/** Wall-clock milliseconds since the Unix epoch. */
+extern "C" fn now() : i64;
+
+/** Monotonic nanosecond counter; only deltas are meaningful. */
+extern "C" fn nanoTime() : i64;
+
+// ─── OS / runtime introspection ─────────────────────────────
+
+/** Host OS family — `"Windows"`, `"Linux"`, or `"macOS"`. */
+extern "C" fn osName() : string; // "Windows" / "Linux" / "macOS"
+
+/** CPU architecture — `"x86_64"`, `"aarch64"`, etc. */
+extern "C" fn osArch() : string; // "x86_64" / "aarch64"
+
+/** Platform line ending — `"\n"` on Unix, `"\r\n"` on Windows. */
+extern "C" fn lineSeparator() : string; // "\n" or "\r\n"
+
+/** Platform path component separator — `"/"` on Unix, `"\\"` on Windows. */
+extern "C" fn fileSeparator() : string; // "/" or "\\"
+
+/** Platform `$PATH` list separator — `":"` on Unix, `";"` on Windows. */
+extern "C" fn pathSeparator() : string; // ":" or ";"
+
+// ─── Process lifecycle ──────────────────────────────────────
+
+/**
+ * Terminate the process immediately with status `code`.
+ * @param code  exit status reported to the parent (`0` = success).
+ */
+extern "C" fn exit(code : i32) : void;
+
+/**
+ * Block the current thread for `ms` milliseconds.
+ * @param ms  duration to sleep, in milliseconds.
+ */
+extern "C" fn sleep(ms : i64) : void;
+
+// ─── OS version + GC hook ──────────────────────────────────
+
+/**
+ * `osVersion` is a best-effort string ("Windows 11", "5.15.0",
+ * "macOS 14.4"). Exact format is host-dependent — code that
+ * branches on it should use prefix / contains rather than `==`.
+ * `gc()` is a no-op (Axle has no GC) but accepted for source
+ * compatibility with callers porting code over.
+ */
+
+/** Best-effort host OS version string; format is host-dependent. */
+extern "C" fn osVersion() : string;
+
+/** No-op (Axle has no GC); accepted for source compatibility. */
+extern "C" fn gc() : void;
+
+// ─── In-process properties (key/value, distinct from env) ──
+
+/**
+ * `getProperty` / `setProperty` operate on a process-wide
+ * `OnceLock<Mutex<HashMap>>` rather than the host environment.
+ * Writes via `setProperty` survive only inside this process;
+ * child processes do NOT inherit them. Use `std::sys::process::setEnv`
+ * for inherited values.
+ */
+
+/**
+ * Read an in-process property.
+ * @param key  property name.
+ * @return the stored value, or `""` if the key was never set.
+ */
+extern "C" fn getProperty(key : string) : string;
+
+/**
+ * True iff `key` has been set via `setProperty` in this process.
+ * @param key  property name to test in the in-process property map.
+ */
+extern "C" fn hasProperty(key : string) : bool;
+
+/**
+ * Set an in-process property (not inherited by child processes).
+ * @param key    property name.
+ * @param value  value to store for the lifetime of this process.
+ */
+extern "C" fn setProperty(key : string, value : string) : void;

@@ -1,0 +1,58 @@
+/**
+ * std/sysinfo — read-only host introspection.
+ *
+ * Every fn is best-effort: if the host can't answer (e.g. no
+ * hostname configured), the result is a sensible default
+ * (`""` / `0`) rather than an exception. Code that needs a
+ * strict guarantee should validate the value at the call site.
+ */
+
+use std::sys::process::getEnv;
+
+// ─── Host introspection (best-effort) ──────────────────────────
+
+/** Number of hardware threads available; `0` if undeterminable. */
+extern "C" fn cpuCount() : i32;
+
+/** OS memory page size in bytes; `0` if undeterminable. */
+extern "C" fn pageSize() : i64;
+
+/** Host name; `""` if unknown. */
+extern "C" fn hostname() : string;
+
+/**
+ * Absolute path to the running executable; `""` on failure.
+ * Non-throwing — use `std/env::currentExe` for the throwing form.
+ */
+extern "C" fn exePath() : string;
+
+/**
+ * Best-effort current user name. Reads the conventional login
+ * environment variables in turn — `$USER`, then `$LOGNAME` (set by
+ * Unix login shells), then `$USERNAME` (Windows) — so the lookup
+ * survives shells and containers that populate only one of them.
+ * Returns `""` when none is set (a daemon or bare container with no
+ * login session). Pure Axle: no syscall, just the inherited env.
+ */
+fn username() : string {
+    let user : string = getEnv("USER");
+    if (user.length > 0) { return user; }
+    let logname : string = getEnv("LOGNAME");
+    if (logname.length > 0) { return logname; }
+    return getEnv("USERNAME");
+}
+
+// ─── Memory (unwired) ──────────────────────────────────────────
+
+/**
+ * Total physical RAM in bytes. Not wired — there is no platform-agnostic
+ * syscall path without adding a sysinfo crate dependency — so it raises
+ * `UnsupportedOperationException` rather than silently returning `0`.
+ */
+extern "C" fn totalMemory() : i64 ! UnsupportedOperationException;
+/**
+ * Free (currently available) physical RAM in bytes. Not wired, for the
+ * same reason as `totalMemory`: raises `UnsupportedOperationException`
+ * rather than returning `0`.
+ */
+extern "C" fn availableMemory() : i64 ! UnsupportedOperationException;

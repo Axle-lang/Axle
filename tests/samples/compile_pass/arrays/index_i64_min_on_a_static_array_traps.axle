@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 1
+// The static-array twin of `index_i64_min_on_a_dynamic_array_traps`.
+//
+// A static `T[N]` carries no length header — its guard compares against the
+// constant `N` — and it is laid out as an LLVM `[N x T]`, so the GEP is the
+// typed two-index form rather than the flat one. That makes the widening of
+// the index the compiler's own choice rather than something the header
+// arithmetic forces, which is exactly why `i64::MIN` belongs here too: an
+// index stamped `KnownNonNeg` is `zext`-ed, and `zext`-ing `i64::MIN` yields a
+// stride offset of 2^63 elements past the base.
+//
+// `i` is not proven here (it arrives as a parameter), so the guard stands and
+// exit 1 is `axle_panic_oob`.
+
+fn readAt(a : i32[5], i : i64) : i32 {
+    return a[i];
+}
+
+fn main() : i32 {
+    let a : i32[5] = i32[5](7);
+    return readAt(a, -9223372036854775808);
+}

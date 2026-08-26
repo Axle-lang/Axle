@@ -44,10 +44,14 @@ iteration, see "Character access" below.
 ## Slicing
 
 ```axle
-let s : string = "hello world";
+fn main() : i32 ! IndexOutOfBoundsException {
+    let s : string = "hello world";
 
-let hello : string = s.substring(0, 5);          // "hello" — [start, end)
-let rest  : string = s.substringFrom(6);         // "world"
+    let hello : string = s.substring(0, 5);      // "hello" — [start, end)
+    let rest  : string = s.substringFrom(6);     // "world"
+    println(hello + " " + rest);
+    return 0;
+}
 ```
 
 Both throw `IndexOutOfBoundsException` on out-of-range indices.
@@ -55,25 +59,31 @@ Both throw `IndexOutOfBoundsException` on out-of-range indices.
 ## Trimming and case
 
 ```axle
-"  hello  ".trim()        // "hello"
-"  hello  ".trimStart()   // "hello  "
-"  hello  ".trimEnd()     // "  hello"
+fn main() : i32 {
+    println("  hello  ".trim());                 // "hello"
+    println("  hello  ".trimStart());            // "hello  "
+    println("  hello  ".trimEnd());              // "  hello"
 
-"AxLe".toLowerCase()      // "axle"
-"AxLe".toUpperCase()      // "AXLE"
+    println("AxLe".toLowerCase());               // "axle"
+    println("AxLe".toUpperCase());               // "AXLE"
+    return 0;
+}
 ```
 
 ## Search
 
 ```axle
-let path : string = "/usr/local/bin/axle";
+fn main() : i32 {
+    let path : string = "/usr/local/bin/axle";
 
-path.startsWith("/usr")                // true
-path.endsWith("/axle")                 // true
-path.contains("local")                 // true
-path.indexOf("/")                      // 0     (first match)
-path.lastIndexOf("/")                  // 14    (last match)
-path.indexOf("nope")                   // -1    (sentinel)
+    println(path.startsWith("/usr"));            // true
+    println(path.endsWith("/axle"));             // true
+    println(path.contains("local"));             // true
+    println(path.indexOf("/"));                  // 0     (first match)
+    println(path.lastIndexOf("/"));              // 14    (last match)
+    println(path.indexOf("nope"));               // -1    (sentinel)
+    return 0;
+}
 ```
 
 `indexOf` / `lastIndexOf` return `-1` when the substring is absent.
@@ -81,9 +91,12 @@ path.indexOf("nope")                   // -1    (sentinel)
 ## Transformation
 
 ```axle
-"hello, world".replace(",", ";")       // "hello; world"
-"ab".repeat(3)                         // "ababab"
-"hello".reverse()                      // "olleh"   (codepoint-aware reverse)
+fn main() : i32 {
+    println("hello, world".replace(",", ";"));   // "hello; world"
+    println("ab".repeat(3));                     // "ababab"
+    println("hello".reverse());                  // "olleh"  (codepoint-aware)
+    return 0;
+}
 ```
 
 `replace` substitutes every occurrence. There's no
@@ -102,7 +115,7 @@ let z : i32 = s.charAt(2);                       // -1
 ```
 
 To iterate **codepoints** (not bytes) safely, walk via `charAt`
-and your own index — UTF-8 boundary handling is up to you today.
+and your own index — UTF-8 boundary handling is up to you.
 
 ### Classifying a codepoint
 
@@ -135,8 +148,11 @@ read far better than juggling raw code ranges at every call site.
 ## Padding
 
 ```axle
-"42".padStart(5, 48)                              // "00042" (48 = '0')
-"42".padEnd(5, 32)                                // "42   " (32 = space)
+fn main() : i32 {
+    println("42".padStart(5, 48));               // "00042" (48 = '0')
+    println("42".padEnd(5, 32));                 // "42   " (32 = space)
+    return 0;
+}
 ```
 
 The pad character is a Unicode codepoint (`i32`).
@@ -229,13 +245,19 @@ API surface :
 All `append*` methods return `self` so you can chain :
 
 ```axle
-let s : string = new StringBuilder()
-    .append("[")
-    .appendI32(42)
-    .append(", ")
-    .appendF64(3.14)
-    .append("]")
-    .toString();
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let s : string = new StringBuilder()
+        .append("[")
+        .appendI32(42)
+        .append(", ")
+        .appendF64(3.14)
+        .append("]")
+        .toString();
+    println(s);
+    return 0;
+}
 ```
 
 `StringBuilder` is O(n) for n total characters ; iterative `+`
@@ -295,7 +317,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let n : i32 = csv::csvFieldCount(row);       // 3 — quoting-aware
     let i : i32 = 0;
     while (i < n) {
-        Console::println(csv::csvField(row, i));  // alice / Smith, Jr. / 42
+        println(csv::csvField(row, i));  // alice / Smith, Jr. / 42
         i = i + 1;
     }
     return 0;
@@ -311,15 +333,25 @@ To *write* a row, `csvEncode` wraps a field in quotes only when it has to
 fields and joins them with a comma:
 
 ```axle
-csv::csvEncode("plain")          // "plain"        — no quoting needed
-csv::csvEncode("has,comma")      // "\"has,comma\"" — quoted
+use std::text::csv;
+
+fn main() : i32 {
+    println(csv::csvEncode("plain"));          // "plain"        — no quoting needed
+    println(csv::csvEncode("has,comma"));      // "\"has,comma\"" — quoted
+    return 0;
+}
 ```
 
 `csvJoin2` joins two **already-encoded** fields with a comma — encode
 each field first, then join (it does no quoting of its own):
 
 ```axle
-csv::csvJoin2(csv::csvEncode("a,b"), csv::csvEncode("c"))   // "\"a,b\",c"
+use std::text::csv;
+
+fn main() : i32 {
+    println(csv::csvJoin2(csv::csvEncode("a,b"), csv::csvEncode("c")));  // "\"a,b\",c"
+    return 0;
+}
 ```
 
 Wider rows compose: `csvJoin2(csvJoin2(a, b), c)`, or just build the row
@@ -389,12 +421,16 @@ wraps the call in a `catch`.
 
 ```axle
 use std::text::url;
+use std::lang::ParseException;
 
-let escaped : string = url::urlEncode("hello world&foo=bar");
-// "hello%20world%26foo%3Dbar"
+fn main() : i32 ! ParseException {
+    let escaped : string = url::urlEncode("hello world&foo=bar");
+    // "hello%20world%26foo%3Dbar"
 
-let raw : string = url::urlDecode("a%20b");
-// "a b" — throws ParseException on a malformed escape
+    let raw : string = url::urlDecode("a%20b");
+    println(escaped + " " + raw);
+    return 0;
+}
 ```
 
 ## Hashing
@@ -432,7 +468,7 @@ fn main() : i32 ! ParseException {
     let id : string = uuid::uuidV4();            // "f47ac10b-58cc-4372-a567-0e02b2c3d479"
     let hex : string = uuid::uuidV4Hex();        // same, 32 hex chars, no dashes
 
-    if (uuid::uuidIsValid(id)) { Console::println("ok"); }
+    if (uuid::uuidIsValid(id)) { println("ok"); }
 
     let canon : string = uuid::uuidNormalize("F47AC10B-58CC-4372-A567-0E02B2C3D479");
     // → "f47ac10b58cc4372a5670e02b2c3d479" — dashes stripped, lowercased;
@@ -462,7 +498,7 @@ use std::text::version;
 
 fn main() : i32 ! ParseException {
     let cmp : i32 = version::versionCompare("1.2.0", "1.10.0");   // -1 (older)
-    if (version::versionIsValid("2.0.1-rc.1")) { Console::println("valid"); }
+    if (version::versionIsValid("2.0.1-rc.1")) { println("valid"); }
 
     let major : i32 = version::versionMajor("2.0.1");            // 2
     let pre : string = version::versionPrerelease("2.0.1-rc.1"); // "rc.1"
@@ -550,14 +586,21 @@ per-character access; reach a raw byte with `.byteAt(i)`.
 ### Iterative `+` in a loop
 
 ```axle
-// BAD — quadratic.
-let s : string = "";
-for (i of 0..1000) { s = s + " " + i; }
+use std::text::StringBuilder;
 
-// GOOD — linear.
-let sb : StringBuilder = new StringBuilder();
-for (i of 0..1000) { sb.append(" ").appendI32(i); }
-let s : string = sb.toString();
+fn slowJoin() : string {
+    // BAD — quadratic.
+    let s : string = "";
+    for (i of 0..1000) { s = s + " " + i; }
+    return s;
+}
+
+fn fastJoin() : string {
+    // GOOD — linear.
+    let sb : StringBuilder = new StringBuilder();
+    for (i of 0..1000) { sb.append(" ").appendI32(i); }
+    return sb.toString();
+}
 ```
 
 ## See also

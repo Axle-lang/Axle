@@ -1,7 +1,10 @@
-//! `StackPromoter` — `HirVisitMut` that rewrites every non-escaped
-//! `HeapAlloc` to `StackAlloc`. Driven by
-//! [`super::promote_stack_allocations`]; consumes the escape set
-//! produced by [`super::collector::collect_escaped_block`].
+//! `StackPromoter` — `HirVisitMut` that rewrites every confined `HeapAlloc` to
+//! `StackAlloc`. Driven by [`super::promote_stack_allocations`]; reads the
+//! [`axle_hir::AllocEscape`] stamp [`super::stamp_escapes`] wrote, never an
+//! escape set of its own.
+//!
+//! **Optional.** Skipping it costs an allocation left on the heap and nothing
+//! else, because the fact it acts on is written down whether it runs or not.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
@@ -26,17 +29,12 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 }
 
 pub(super) struct StackPromoter<'h> {
-    escaped: HashSet<HirNodeId>,
     stdlib_handle_classes: &'h HashSet<TypeId>,
 }
 
 impl<'h> StackPromoter<'h> {
-    pub(super) fn new(
-        escaped: HashSet<HirNodeId>,
-        stdlib_handle_classes: &'h HashSet<TypeId>,
-    ) -> Self {
+    pub(super) fn new(stdlib_handle_classes: &'h HashSet<TypeId>) -> Self {
         Self {
-            escaped,
             stdlib_handle_classes,
         }
     }
@@ -52,7 +50,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // frame, downgrade the environment to the stack — reclaimed with
         // the frame, no scope-exit free. An escaping closure keeps `Heap`.
         if let HirExprKind::Closure(closure) = &mut expr.kind {
-            let confined = !self.escaped.contains(&expr.id);
+            let confined = closure.escape.is_confined();
             if confined {
                 closure.env_tier = axle_hir::EnvTier::Stack;
             }
@@ -94,15 +92,14 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // `__axle_stdlib_..._new(args)`. Promoting them to
         // `StackAlloc` would make codegen's stack path materialise a
         // struct instead of emitting the direct FFI call, so skip.
-        let alloc_ty = match &expr.kind {
-            HirExprKind::HeapAlloc(a) => Some(a.ty),
-            _ => None,
+        let (alloc_ty, escapes) = match &expr.kind {
+            HirExprKind::HeapAlloc(a) => (Some(a.ty), !a.escape.is_confined()),
+            _ => (None, false),
         };
         let is_stdlib_handle = alloc_ty
             .map(|t| self.stdlib_handle_classes.contains(&t))
             .unwrap_or(false);
         let is_heap_alloc = matches!(&expr.kind, HirExprKind::HeapAlloc(_));
-        let escapes = self.escaped.contains(&expr.id);
         let is_promotable = is_heap_alloc && !escapes && !is_stdlib_handle;
 
         // Only a heap allocation has a tier to decide. Saying anything about

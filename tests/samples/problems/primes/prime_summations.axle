@@ -33,7 +33,7 @@ fn main() : void {
             p = p + 1;
         }
         if (ways[target] > 5000) {
-            Console::println(target);
+            println(target);
             return;
         }
         target = target + 1;

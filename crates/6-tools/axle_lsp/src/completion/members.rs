@@ -3,7 +3,9 @@
 
 use crate::document::Document;
 use crate::render;
-use axle_hir::{naming, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
+use axle_hir::{
+    naming, primitive_methods, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId,
+};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
@@ -93,17 +95,28 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
             &mut out,
             snippets,
         ),
-        // Numeric / bool receivers route `.toString()` via the same SSOT
-        // sema dispatches against, filtered to this receiver type.
-        HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool => collect_primitive_methods(
-            axle_hir::primitive_methods::NUMERIC_METHODS
-                .iter()
-                .filter(|e| &e.receiver == ty)
-                .map(|e| (e.name, &e.ret)),
-            hir,
-            &mut out,
-            snippets,
-        ),
+        // A numeric receiver offers whatever the shared table holds for it,
+        // filtered by exact receiver equality — the same rows sema dispatches
+        // against, so completion never falls behind the surface the compiler
+        // resolves. The guard reads the very table the filter then walks:
+        // a predicate that admitted a receiver this table has no row for
+        // (`primitive_methods::admits_receiver` also admits `string`) would
+        // make the arm's position load-bearing, and an empty completion reads
+        // to the author as "this method does not exist".
+        ty if primitive_methods::NUMERIC_METHODS
+            .iter()
+            .any(|e| &e.receiver == ty) =>
+        {
+            collect_primitive_methods(
+                primitive_methods::NUMERIC_METHODS
+                    .iter()
+                    .filter(|e| &e.receiver == ty)
+                    .map(|e| (e.name, &e.ret)),
+                hir,
+                &mut out,
+                snippets,
+            )
+        }
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
             return items_for_type(inner, hir, snippets)
         }

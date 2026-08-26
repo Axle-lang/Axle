@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+//
+// The constructor spelling of `array_argument_parked_in_a_field.axle`, and
+// the commonest one: a `T[]` handed to `new Holder(a, k)` is parked in a
+// field, so `Holder`'s teardown releases it. A scope-exit release of `a` too
+// frees the same block twice.
+//
+// A constructor is a callee like any other, and reading `new Holder(..)` as a
+// bare allocation — an aggregate literal that copies its operands — answers
+// "nothing was moved here". `drop_insertion` then emits both the object's
+// `stack_dtor` (which frees `self.data`) and a `free_array` on the source
+// local, and the double free lands in `main` on a line that did nothing wrong.
+//
+// The constructor branches on purpose. `ctor_inline` splices a constructor
+// that is "a straight line of `self.field = rhs`, one per field, and nothing
+// else"; an `if` is not one of those statements, so the splice is refused and
+// a real `StackAlloc(args)` node survives for the collector to answer about.
+// Spliced, the field store becomes an ordinary `Assign` the move collector
+// already recognises — the program would still exit 0 while exercising none of
+// the constructor reading, and that loss would be silent. It is not:
+// `collectors.rs`'s `ctor_arg_tests` asserts this `main` still carries an
+// allocation node with its two arguments attached, so a `ctor_inline` that
+// learns to splice a branching constructor turns this sample's coverage loss
+// into a red test.
+//
+// Compiled AND run: the failure mode is a non-zero exit, not a bad value.
+
+class Holder {
+    data : i64[];
+    n : i64;
+
+    constructor(xs : i64[], k : i64) {
+        if (k > 0) {
+            self.data = xs;
+            self.n = k;
+        } else {
+            self.data = xs;
+            self.n = 0;
+        }
+    }
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    let h = new Holder(a, 3);
+    return h.data[0] as i32 - 7;
+}

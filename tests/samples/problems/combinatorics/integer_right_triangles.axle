@@ -28,5 +28,5 @@ fn main() : void {
         }
         p = p + 1;
     }
-    Console::println(best_p);
+    println(best_p);
 }

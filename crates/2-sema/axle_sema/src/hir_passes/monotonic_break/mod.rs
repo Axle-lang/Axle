@@ -655,6 +655,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Closure(HirClosure {
+                escape: Default::default(),
                 fid: FunctionId::new(0),
                 captures,
                 env_tier: EnvTier::Stack,

@@ -7,8 +7,8 @@
 //! *next* superseded value is safe to reclaim.
 //!
 //! It builds a control-flow graph of the function body and solves a per-slot
-//! `Unique`/`Aliased` lattice to a fixpoint with the kernel engine
-//! [`axle_sema_kernel::dataflow::forward_dataflow_converged`]. A slot is `Unique`
+//! [`Slot`] lattice to a fixpoint with the kernel worklist engine
+//! [`axle_sema_kernel::dataflow::solve_forward`]. A slot is `Unique`
 //! after a fresh-allocation assignment (its value has no alias yet) and
 //! becomes `Aliased` the moment its value escapes (read into a binding, a
 //! return, another lvalue/aggregate, an `own`-arg); a fresh reassignment
@@ -22,41 +22,109 @@
 //! scan could not be exact — makes the whole function *bail* (`None`), and
 //! the caller falls back to the flow-insensitive floor. On any lattice
 //! doubt a slot is `Aliased` (no reclaim). It never *removes* a floor site,
-//! only adds sites the floor missed. A solve that runs out of rounds yields no
-//! site at all — see [`solve_sites`].
+//! only adds sites the floor missed. A solve that does not reach a fixpoint
+//! yields no site at all — see [`solve_sites`].
 
 use std::collections::{HashMap, HashSet};
 
 use super::local_cfg::{build_cfg, NodeEffect};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use axle_common::limits;
 use axle_hir::{HirFunction, HirNodeId};
+use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
+use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};
+use axle_sema_kernel::error::defaults;
+use axle_sema_kernel::graph::build::BuiltCfg;
 
-/// Per-slot ownership state at a program point.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Per-slot ownership state at a program point, **ordered by how much it
+/// forbids**: `Unique ⊑ Bottom ⊑ Aliased`.
+///
+/// The order is what makes this a lattice, and it is not the order the names
+/// suggest. `Unique` is the least element — the most precise, most optimistic
+/// state, the only one that admits a reclaim — and the two states that block a
+/// reclaim sit above it: `Bottom` because the slot may hold nothing yet, and
+/// `Aliased` because it may hold a value someone else still points at.
+/// Climbing therefore means *losing* the right to reclaim, which is the
+/// direction a merge is allowed to move.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Slot {
+    /// The slot's current value is uniquely owned — no live alias. ⊥.
+    Unique,
     /// No value flows here yet (before the slot's first definition).
     Bottom,
-    /// The slot's current value is uniquely owned — no live alias.
-    Unique,
-    /// The slot's current value may be aliased — freeing it is unsafe.
+    /// The slot's current value may be aliased — freeing it is unsafe. ⊤.
     Aliased,
 }
 
-/// Meet of two slot states: `Unique` only when both agree; `Aliased`
-/// dominates (a value aliased on any path is aliased at the merge); a
-/// `Bottom`/`Unique` mix stays `Bottom` (undefined on some path → not
-/// reclaimable). Both non-`Unique` states block the reclaim.
-fn meet_slot(a: Slot, b: Slot) -> Slot {
-    match (a, b) {
-        (x, y) if x == y => x,
-        (Slot::Aliased, _) | (_, Slot::Aliased) => Slot::Aliased,
-        _ => Slot::Bottom,
+/// The number of times one slot can strictly ascend: `Unique → Bottom →
+/// Aliased`. It is what turns the solver's budget into a bound rather than a
+/// guess, so it is declared here, next to the order it counts.
+const SLOT_HEIGHT: u32 = 2;
+
+impl Slot {
+    /// Position in the order — the one place the ranking lives, so
+    /// [`Lattice::le`] and [`Lattice::join`] cannot disagree about it.
+    fn rank(self) -> u8 {
+        match self {
+            Slot::Unique => 0,
+            Slot::Bottom => 1,
+            Slot::Aliased => 2,
+        }
     }
 }
 
-/// The dataflow state: one [`Slot`] per candidate local (dense index).
-type State = Vec<Slot>;
+impl Lattice for Slot {
+    /// ⊥ — uniquely owned. The optimistic seed a least-fixpoint ascent starts
+    /// every node at, and the only state that admits a reclaim.
+    fn bottom() -> Self {
+        Slot::Unique
+    }
+
+    /// ⊤ — possibly aliased, the state that proves nothing. It is also the
+    /// absent-key default of the [`State`] environment, so an unmentioned slot
+    /// reads as the answer that blocks a reclaim.
+    fn top() -> Self {
+        Slot::Aliased
+    }
+
+    /// The join is `max` over [`Slot::rank`]: a value aliased on any path is
+    /// aliased at the merge, and a slot undefined on some path is undefined at
+    /// the merge unless something worse already applies.
+    fn join(&self, other: &Self) -> Self {
+        if self.rank() >= other.rank() {
+            *self
+        } else {
+            *other
+        }
+    }
+
+    fn le(&self, other: &Self) -> bool {
+        self.rank() <= other.rank()
+    }
+}
+
+/// The dataflow state: the [`Slot`] proven for each candidate local (dense
+/// index). An absent key reads as `Aliased` — the [`MapLattice`] canonical
+/// form, and the conservative answer.
+type State = MapLattice<usize, Slot>;
+
+/// The environment that claims every slot uniquely owned — the lattice ⊥, and
+/// the identity of the merge.
+fn all_unique(k: usize) -> State {
+    let mut s = State::new();
+    for c in 0..k {
+        s.set(c, Slot::Unique);
+    }
+    s
+}
+
+/// The environment at the function's entry: no slot has been defined yet.
+fn all_bottom(k: usize) -> State {
+    let mut s = State::new();
+    for c in 0..k {
+        s.set(c, Slot::Bottom);
+    }
+    s
+}
 
 /// The reclaim store sites (assignment-expression ids) proven safe by the
 /// flow-sensitive analysis, or `None` if the function's control flow is not
@@ -79,52 +147,58 @@ pub(super) fn flow_sensitive_sites(
         .enumerate()
         .map(|(i, id)| (*id, i))
         .collect();
-    let (preds, effects) = build_cfg(f, &cand_index, facts)?;
+    let cfg = build_cfg(f, &cand_index, facts)?;
 
-    let k = candidates.len();
-    // A solve that ran out of rounds proves nothing, so it contributes no
-    // site and the caller keeps its flow-insensitive floor alone.
-    Some(solve_sites(&preds, &effects, k, round_cap(preds.len(), k)).unwrap_or_default())
+    // A solve that did not reach a fixpoint proves nothing, so it contributes
+    // no site and the caller keeps its flow-insensitive floor alone.
+    Some(solve_sites(&cfg, candidates.len(), None).unwrap_or_default())
 }
 
-/// The round budget for a body of `nodes` CFG nodes over `slots` candidate
-/// locals: the propagation diameter plus
-/// [`limits::DROP_FLOW_ROUND_SLACK`], which documents which way exhausting
-/// it runs.
-fn round_cap(nodes: usize, slots: usize) -> u32 {
-    (nodes as u32)
-        .saturating_add(slots as u32)
-        .saturating_add(limits::DROP_FLOW_ROUND_SLACK)
-}
-
-/// Solve the slot lattice over `preds` and read the reclaim sites off it, or
-/// `None` when the solve did not reach a fixpoint within `max_rounds`.
+/// Solve the slot lattice over `cfg` and read the reclaim sites off it, or
+/// `None` when the solve did not reach a fixpoint.
 ///
-/// The refusal is the point. A capped-out ascent is a state whose nodes still
-/// hold values their predecessors have outgrown: a slot can read `Unique`
-/// simply because the `Aliased` a back edge carries has not arrived yet.
-/// Emitting a reclaim there frees a value another binding still points at — a
-/// use-after-free — whereas emitting none costs a reclaim the floor would have
-/// missed. So the state is discarded rather than consumed behind a flag.
+/// The refusal is the point, and it is the solver's outcome type that carries
+/// it rather than a flag this function could forget to test. A truncated
+/// ascent is a state whose nodes still hold values their predecessors have
+/// outgrown: a slot can read `Unique` simply because the `Aliased` a back edge
+/// carries has not arrived yet. Emitting a reclaim there frees a value another
+/// binding still points at — a use-after-free — whereas emitting none costs a
+/// reclaim the floor would have missed. [`axle_sema_kernel::dataflow::Solved`]
+/// hands the state back for a converged solve **and for nothing else**, so the
+/// unsafe reading is not expressible.
+///
+/// `latency_cap` lowers the solver's proved budget; `None` takes the bound
+/// `nodes · (height + 1) + 1`, which a monotone ascent cannot exceed.
 fn solve_sites(
-    preds: &[Vec<usize>],
-    effects: &[NodeEffect],
+    cfg: &BuiltCfg<NodeEffect>,
     k: usize,
-    max_rounds: u32,
+    latency_cap: Option<u32>,
 ) -> Option<HashSet<HirNodeId>> {
-    // Solve the lattice: entry = all Bottom, bottom seed = all Bottom.
-    let fx = axle_sema_kernel::dataflow::forward_dataflow_converged(
-        preds,
-        vec![Slot::Bottom; k],
-        vec![Slot::Bottom; k],
-        |ins: &[State]| meet_states(ins, k),
-        |node: usize, in_state: &State| transfer(&effects[node], in_state),
-        max_rounds,
-    );
-    if !fx.converged {
-        return None;
-    }
-    let out = fx.state;
+    let plan = ForwardPlan {
+        entry: all_bottom(k),
+        init: all_unique(k),
+        meet: |_node: usize, pairs: &[(usize, State)]| {
+            pairs
+                .iter()
+                .fold(all_unique(k), |acc, (_, s)| Lattice::join(&acc, s))
+        },
+        // The domain has finite height, so the plain join is a widening: it
+        // over-approximates itself and the chain stabilises on its own.
+        widen: |_node: usize, prev: &State, cand: &State| Lattice::join(prev, cand),
+        transfer: |node: usize, in_state: &State| match cfg.nodes().get(node) {
+            Some(effect) => transfer(effect, in_state),
+            // Unreachable: `BuiltCfg` mints every id it stores. Carrying the
+            // in-state through is the identity, so a malformed graph would
+            // lose precision rather than invent a reclaim.
+            None => in_state.clone(),
+        },
+        spec: FixpointSpec {
+            lattice_height: (k as u32).saturating_mul(SLOT_HEIGHT),
+            latency_cap,
+            widen_delay: defaults::WIDEN_DELAY,
+        },
+    };
+    let out = solve_forward(cfg, &plan).trusted()?;
 
     // A store is a reclaim site iff its slot is `Unique` *entering* the node
     // AND the store node does not itself escape the slot — an RHS that
@@ -132,9 +206,9 @@ fn solve_sites(
     // value, so the displaced value is not free to reclaim even when it was
     // uniquely owned on entry (the escape lands in the out-state, not entry).
     let mut sites = HashSet::new();
-    for (node, effect) in effects.iter().enumerate() {
+    for (node, effect) in cfg.nodes().iter().enumerate() {
         if let Some((cand, assign_id)) = effect.store {
-            let entry = node_in_state(&out, preds, node, cand, k);
+            let entry = arriving_at(cfg, &plan, &out, node).get(&cand);
             if entry == Slot::Unique && !effect.escapes.contains(&cand) {
                 sites.insert(assign_id);
             }
@@ -143,39 +217,21 @@ fn solve_sites(
     Some(sites)
 }
 
-/// The in-state of `node` for candidate `cand`: `entry` (Bottom) when it has
-/// no predecessors, else the meet of its predecessors' out-states.
-fn node_in_state(out: &[State], preds: &[Vec<usize>], node: usize, cand: usize, k: usize) -> Slot {
-    if preds[node].is_empty() {
-        Slot::Bottom
-    } else {
-        let ins: Vec<State> = preds[node].iter().map(|&p| out[p].clone()).collect();
-        meet_states(&ins, k)[cand]
-    }
-}
-
-/// Elementwise meet of several predecessor states (never called empty).
-fn meet_states(ins: &[State], k: usize) -> State {
-    let mut acc = ins[0].clone();
-    for s in &ins[1..] {
-        for (a, b) in acc.iter_mut().zip(s.iter()) {
-            *a = meet_slot(*a, *b);
-        }
-    }
-    acc.resize(k, Slot::Bottom);
-    acc
-}
-
 /// Apply a node's effect to the in-state: escapes first (a value read out
 /// then overwritten in the same node still counts as aliased before the
 /// overwrite), then the fresh definition re-arms the slot to `Unique`.
+///
+/// Monotone by construction — every slot it touches becomes a constant, and
+/// every slot it does not touch is carried through — which is what entitles
+/// the solver's ascent check to be a proof of termination rather than a
+/// tripwire.
 fn transfer(effect: &NodeEffect, in_state: &State) -> State {
     let mut s = in_state.clone();
     for &c in &effect.escapes {
-        s[c] = Slot::Aliased;
+        s.set(c, Slot::Aliased);
     }
     for &c in &effect.defs {
-        s[c] = Slot::Unique;
+        s.set(c, Slot::Unique);
     }
     s
 }
@@ -284,6 +340,7 @@ mod tests {
         let capturing = ex(
             11,
             HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
@@ -295,37 +352,64 @@ mod tests {
         assert!(!s.contains(&HirNodeId::new(10)));
     }
 
-    /// A three-node chain over one candidate slot: node 0 defines it fresh,
-    /// node 1 forwards, node 2 is the reclaim-candidate store. The Jacobi
-    /// solve needs three rounds to confirm stability, and the state after two
-    /// rounds already reads `Unique` entering node 2 — so a solver that
-    /// consumed its capped state would emit the site.
-    fn chain_effects() -> (Vec<Vec<usize>>, Vec<NodeEffect>) {
-        let preds = vec![vec![], vec![0], vec![1]];
-        let effects = vec![
-            NodeEffect {
-                defs: vec![0],
-                escapes: Vec::new(),
-                store: None,
-            },
-            NodeEffect {
-                defs: Vec::new(),
-                escapes: Vec::new(),
-                store: None,
-            },
-            NodeEffect {
-                defs: vec![0],
-                escapes: Vec::new(),
-                store: Some((0, HirNodeId::new(42))),
-            },
-        ];
-        (preds, effects)
+    /// The slot order is a **total** order, and every lattice law the solver
+    /// relies on follows from that. Exhaustive over the three-element domain,
+    /// so a re-ranking that broke antisymmetry or made the join disagree with
+    /// the order could not pass.
+    #[test]
+    fn test_slot_join_is_the_max_of_a_total_order() {
+        let all = [Slot::Unique, Slot::Bottom, Slot::Aliased];
+        for a in all {
+            for b in all {
+                let j = Lattice::join(&a, &b);
+                assert_eq!(j, Lattice::join(&b, &a), "join must commute: {a:?} {b:?}");
+                assert!(a.le(&j) && b.le(&j), "join must dominate both: {a:?} {b:?}");
+                assert!(
+                    a.le(&b) || b.le(&a),
+                    "the order must be total: {a:?} vs {b:?}"
+                );
+                for c in all {
+                    assert_eq!(
+                        Lattice::join(&Lattice::join(&a, &b), &c),
+                        Lattice::join(&a, &Lattice::join(&b, &c)),
+                        "join must associate"
+                    );
+                }
+            }
+            assert!(
+                <Slot as Lattice>::bottom().le(&a) && a.le(&<Slot as Lattice>::top()),
+                "⊥ ⊑ {a:?} ⊑ ⊤"
+            );
+        }
+    }
+
+    /// A three-statement chain over one candidate slot: node 0 defines it
+    /// fresh, node 1 is unrelated, node 2 is the reclaim-candidate store.
+    /// Built through the real descent, so the shape it solves over is the one
+    /// production builds and not a hand-drawn adjacency.
+    fn chain_cfg() -> BuiltCfg<NodeEffect> {
+        let f = HirFunction {
+            body: HirBlock::new(
+                vec![
+                    decl(0, fresh(1)),
+                    decl(1, fresh(2)),
+                    reassign(42, 0, fresh(43)),
+                ],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let facts = OwnershipFacts::build(&p);
+        let cand_index: HashMap<u32, usize> = [(0u32, 0usize)].into_iter().collect();
+        build_cfg(&p.functions[0], &cand_index, &facts).expect("a linear body is modellable")
     }
 
     #[test]
     fn test_solve_sites_emits_the_store_when_the_lattice_converged() {
-        let (preds, effects) = chain_effects();
-        let sites = solve_sites(&preds, &effects, 1, 8).expect("a chain converges within 8 rounds");
+        let cfg = chain_cfg();
+        let sites = solve_sites(&cfg, 1, None).expect("a chain converges within its proved budget");
         assert!(
             sites.contains(&HirNodeId::new(42)),
             "the slot is uniquely owned entering the store"
@@ -334,20 +418,14 @@ mod tests {
 
     #[test]
     fn test_solve_sites_reports_no_site_when_the_lattice_did_not_converge() {
-        // Two rounds leave the solve one round short of stability while its
-        // state already says `Unique` at the store. Trusting that state is
-        // how a reclaim lands on a still-aliased value, so the whole solve is
-        // refused instead.
-        let (preds, effects) = chain_effects();
+        // Two node re-evaluations leave the three-node chain one short of
+        // stability while its state already says `Unique` at the store.
+        // Trusting that state is how a reclaim lands on a still-aliased value,
+        // so the whole solve is refused instead.
+        let cfg = chain_cfg();
         assert!(
-            solve_sites(&preds, &effects, 1, 2).is_none(),
+            solve_sites(&cfg, 1, Some(2)).is_none(),
             "a capped-out ascent must yield no site at all"
         );
-    }
-
-    #[test]
-    fn test_round_cap_grows_with_the_graph_and_the_slot_count() {
-        assert_eq!(round_cap(3, 1), 4 + limits::DROP_FLOW_ROUND_SLACK);
-        assert_eq!(round_cap(0, 0), limits::DROP_FLOW_ROUND_SLACK);
     }
 }

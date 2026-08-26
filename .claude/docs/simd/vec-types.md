@@ -16,17 +16,18 @@ identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `udiv`/`sdiv`, `lshr`/`ashr`) are selected from it through
 `HirType::scalar_signedness` — the same producer every scalar op reads.
 
-There used to be a separate `signed: bool` alongside `elem`, with `elem`
-carrying only the *bit* type. That put one fact in two places inside one type,
-and they disagreed: `u8x16` resolved through the parser's SIMD sugar as
-`elem: U8, signed: true` and through `parse_simd_vec_name` as
-`elem: I8, signed: false` — two values comparing unequal while rendering
-identically, which surfaced as `declared u8x16, initializer is u8x16`.
+Signedness lives in `elem` and nowhere else, and that is load-bearing rather
+than tidy. A separate `signed: bool` beside an `elem` carrying only the *bit*
+type puts one fact in two places inside one type, and the two disagree: `u8x16`
+resolves through the parser's SIMD sugar as `elem: U8, signed: true` and
+through `parse_simd_vec_name` as `elem: I8, signed: false` — two values that
+compare unequal while rendering identically, which surfaces as the
+uninterpretable `declared u8x16, initializer is u8x16`.
 
-A lane argument is now checked against the lane's exact type: `u32x4(…)` takes
+A lane argument is checked against the lane's exact type: `u32x4(…)` takes
 `u32`s. Building one from an `i32` needs a cast, which is the same refusal
-[E0037](../errors/codes/types-and-members.md) makes on scalars — previously
-waved through, because the lossy projection made an `i32` match a `u32` lane.
+[E0037](../errors/codes/types-and-members.md) makes on scalars — a lossy
+projection from lane type to bit type is what would wave it through.
 A bare integer literal in lane position adopts the lane type when it fits, so
 `u32x4(1, 2, 3, 4)` needs no casts.
 

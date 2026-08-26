@@ -184,7 +184,7 @@ types, or escape state.
 | **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
 | **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump pointer in the per-function arena (`axle_arena_allocate(size)`) |
 | **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
-| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<Class>_new(args)` — returns an `i32` handle into a thread-local registry; no `malloc` runs on the Axle side |
+| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<Class>_new(args)` — returns an `i64` handle into a thread-local registry; no `malloc` runs on the Axle side |
 
 The most conservative strategy (`malloc`) is the default — it's
 always correct, never always fastest. Every other strategy is an

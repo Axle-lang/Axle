@@ -22,7 +22,7 @@
 fn make(n : i64) : string {
     let pool : string[] = malloc<string>(4);
     // The tail expression, so this assignment's value is `make`'s result.
-    pool[0] = I64::toString(n);
+    pool[0] = n.toString();
 }
 
 fn main() : i32 {
@@ -32,7 +32,7 @@ fn main() : i32 {
     // one of these lands in it.
     let i : i64 = 0;
     while (i < 64) {
-        let t : string = I64::toString(9999999);
+        let t : string = (9999999).toString();
         if (t.byteAt(0) != 57) { return 9; }
         i = i + 1;
     }

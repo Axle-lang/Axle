@@ -23,6 +23,7 @@
 //! `crate::hir_codegen::mem::index::*` etc. is equally valid when
 //! one specific helper is needed.
 
+mod array_alloc_guards;
 mod array_size;
 mod field;
 mod index;
@@ -32,7 +33,7 @@ pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
 pub(in crate::hir_codegen) use array_size::{
-    array_total_bytes, emit_checked_total_bytes, ArraySize,
+    array_total_bytes, emit_checked_total_bytes, ArraySize, CountBound,
 };
 pub(super) use field::{field, safe_field};
 pub(in crate::hir_codegen) use index::cached_struct_field_gep;

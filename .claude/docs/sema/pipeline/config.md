@@ -108,23 +108,25 @@ from it — *do the optional transforms run* — via
 
 The floor is *not* the empty table, and the distinction is load-bearing: a
 transform classified `Lower` is not an optimisation too valuable to skip, it is
-not optional at all. Leaving `escape_promote` out costs the destructor of every
-heap-resident owned local (ledger §0.0.4), which is why the floor is defined by
-the tier rather than by turning everything off.
+not optional at all. `escape_analyse` stamps the verdict `drop_insertion` reads
+to decide who owes a release, and without it neither reading of a surviving
+`HeapAlloc` is correct — which is why the floor is defined by the tier rather
+than by turning everything off.
 
 And the floor is not the only way a pass can go missing:
 `AnalyzeOptions::with_disabled_transforms` names individual passes, which is how
 the introspection tooling attributes an effect to one. That door refuses a mandatory transform —
 `TransformsToggle::try_disable` returns `MandatoryTransform`, reported as an
-internal diagnostic rather than granted. So `escape_promotion` is a bit no
-configuration can leave false, which is what lets `drop_insertion` read it as a
-proof and `assert_analyses_ran` hold it.
+internal diagnostic rather than granted. So `escape_analysis` is a bit no
+configuration can leave false, which is what lets `drop_insertion` trust that
+every allocation carries a verdict and `assert_analyses_ran` hold it.
 
 | Request | Answer |
 |---|---|
 | `-O0` | the `Lower` transforms run; the rest are dropped |
 | `without: ["licm"]` | granted — `licm` is `Optimise` |
-| `without: ["escape_promote"]` | refused: no reading of the HIR is correct without it |
+| `without: ["escape_analyse"]` | refused: no allocation would carry a verdict, and neither reading of a bare `HeapAlloc` is correct |
+| `without: ["escape_promote"]` | refused — for its **position**, not its output: it rewrites the shape the verifiers after it read, so an optional pass there would make a diagnostic depend on the level |
 
 ## Why LSP disables some passes
 

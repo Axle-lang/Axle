@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/sysinfo — host introspection.
-use std::system::sysinfo::cpuCount;
-use std::system::sysinfo::pageSize;
-use std::system::sysinfo::hostname;
-use std::system::sysinfo::username;
+use std::sys::sysinfo::cpuCount;
+use std::sys::sysinfo::pageSize;
+use std::sys::sysinfo::hostname;
+use std::sys::sysinfo::username;
 
 fn main() : i32 {
     if (cpuCount() <= 0) { return 1; }

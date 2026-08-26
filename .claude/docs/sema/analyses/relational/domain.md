@@ -5,28 +5,42 @@ mechanism (R-09), it never names an Axle type. A relation `hi - lo <= c` is a
 weighted edge `lo →(c) hi`, stored as a **sparse** `MapLattice<DiffKey, MaxBound>`
 (not a dense DBM):
 
-| Component | Type | Role |
-|---|---|---|
-| `DiffKey { hi: u32, lo: u32 }` | Keys | Opaque pairs; the kernel ignores their meaning |
-| `MaxBound(i128)` | Lattice | `join` = max (looser bound wins); `POS_INF = i128::MAX` (⊤), `NEG_INF = i128::MIN` (⊥); bounded height ⇒ fixpoint terminates |
-| **κ0** = key `0` = constant | Special node | `i >= 0` encodes as `κ0 - i <= 0`; non-negativity shares the graph |
-| `query_diff(dbc, hi, lo, max_hops)` (cap: `axle_common::limits::REL_MAX_HOPS`) | Query | Hop-capped Bellman–Ford; answers tightest `hi - lo` bound or `POS_INF` (unproven); `O(max_hops · E)` |
-| `relax_from(dbc, lo, max_hops)` | Bulk query | Yields entire row at once; cost amortised from `O(K² · hops · E)` to `O(K · hops · E)` |
+- `DiffKey { hi: u32, lo: u32 }` — opaque `u32` keys; the kernel ignores their
+  meaning.
+- `MaxBound(i128): Lattice` — `join` = max (the looser bound survives a merge),
+  `POS_INF = i128::MAX` (absent = ⊤), `NEG_INF = i128::MIN` (⊥). Bounded height ⇒
+  the fixpoint terminates.
+- **κ0** = key `0` = the constant `Zero`: `i >= 0` is `κ0 - i <= 0`, so
+  non-negativity rides the same graph.
+- `query_diff(dbc, hi, lo, max_hops)` — a hop-capped Bellman–Ford
+  (`axle_common::limits::REL_MAX_HOPS`) returning the tightest `hi - lo` bound, or
+  `POS_INF` when nothing is proven (conservative). `O(max_hops · E)` over the
+  seeded edges only. Each round reads the **previous** round's distances, so the
+  answer is exactly the ≤ k-edge bound: relaxing in place would let one round
+  cascade an arbitrarily long chain whenever the edge iteration order ran along
+  it, making what gets elided depend on the order terms happened to be interned.
+- `relax_from(dbc, lo, max_hops)` — the same walk yielding the **whole row** at
+  once. Asking for many bounds sharing one subtrahend (a summary, a closure, a
+  pre-merge pin) goes through this: one relaxation per *source* rather than one
+  per *pair* takes the closure that runs at every CFG node from
+  `O(K² · hops · E)` to `O(K · hops · E)`.
 
-The zone transfers the Axle side needs are kernel primitives (language-agnostic,
-each property-tested against a brute-force oracle like `query_diff`):
-
-| Transfer | Effect | When used |
-|---|---|---|
-| `tighten` | Single-edge meet: keep the smaller bound | Constraint refinement |
-| `forget_keys` | Project out a reassigned/killed variable (only loosens) | Variable kill / reassignment |
-| `eliminate_key` | Exact single-variable projection: compose `x → key → y` paths into `x → y`, then forget `key` | Rebound variables (Fourier–Motzkin / zone projection) |
-| `shifted_edges` | Transfer `x := x + c` (return for re-assertion after kill) | Loop counter increment |
-| `close_over` | Materialise every transitive difference as direct edge for sparse merge | Pre-merge closure |
-| `summarize` / `rename` / `tighten_into` | Interprocedural trio (keep both bounds at merge) | Summary derivation and call-site substitution |
-| `tighten_all` | Batch narrow (deterministic tight-wins merge) | Multi-edge tightening |
-| `lower_edges` | Survivable half of a key's relations in upward move | Interprocedural projection |
-| `pin_pairs` | Pinned subset for precision (see §3) | High-impact bounds | `KeyIntern` is the term→key table: sentinel reserved at key 0, a hard cap
+The zone transfers the Axle side needs are also kernel primitives (language-
+agnostic, each property-tested against a brute-force oracle like `query_diff`):
+`tighten` (single-edge meet — keep the smaller bound), `forget_keys` (project
+out a reassigned/killed variable — only ever loosens), `eliminate_key` (the
+*exact* single-variable projection: compose every `x → key → y` path into a
+direct `x → y` edge, then forget `key`, so a bound held only transitively through
+a rebound variable survives — the Fourier–Motzkin/zone "project one clock" step,
+property-tested to leave every surviving-pair query unchanged), `shifted_edges`
+(the `x := x + c` transfer, returned for re-assertion after the kill), and
+`close_over` (`= tighten_into ∘ summarize` — materialise every transitive
+difference among a key set as a direct edge so a relation survives the sparse
+syntactic merge). The interprocedural trio `summarize` / `rename` / `tighten_into` lives beside them
+(`summary.rs`), as do `tighten_all` (a batch narrow — a plain `set` loop lets a
+looser edge clobber a tighter one by arrival order), `lower_edges` (the half of a
+key's relations that survives an unquantified upward move) and `pin_pairs` (see
+§3). `KeyIntern` is the term→key table: sentinel reserved at key 0, a hard cap
 refused conservatively, and **deterministic** iteration, so the key space cannot
 vary run to run. `axle_sema` holds only the HIR→key *mapping* and *policy*; the
 graph algebra is entirely kernel.
@@ -46,10 +60,7 @@ cost the pass cannot pay).
 
 `terms.rs` owns the vocabulary (`Term`, `Place`, `Rel`) and the `KeyMap`
 interning table; `decompose.rs` owns the *policy* that reads an HIR condition
-into difference constraints — `extract::base_term` peels an expression down to
-the term it denotes, `decompose::peel_widening_int_cast` sees through a widening
-cast so `i as i64 < n` still yields the relation on `i`, and `record::shift_key`
-carries a constant offset onto the key rather than losing it. `Term = Zero | Local(u32) | Param(u32) | Len(Place)
+into difference constraints. `Term = Zero | Local(u32) | Param(u32) | Len(Place)
 | Field(u32) | FieldLen(u32)
 | ContainerSize(Place) | PlaceField(Place,u32) | PlaceFieldLen(Place,u32)` maps
 an HIR shape onto an opaque key via `KeyMap` (capped at

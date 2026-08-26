@@ -15,9 +15,10 @@ use axle_lsp::semantic_tokens;
 const PATH: &str = "/tmp/scratch.axle";
 
 /// `Engine` has a stray `%` between two well-formed members; `Car` then
-/// references `Engine` (as a field type, a constructor, and a method call).
-/// Before recovery, the `%` discarded all of `Engine`, so every use of it in
-/// `Car` went undefined.
+/// references `Engine` (as a field type, a constructor parameter, and a method
+/// call). Before recovery, the `%` discarded all of `Engine`, so every use of
+/// it in `Car` went undefined. `Car` carries a constructor so the stray token
+/// is the fixture's only fault (a reference field with none is E0740).
 const SRC: &str = "\
 class Engine {
   power : i32,
@@ -26,6 +27,7 @@ class Engine {
 }
 class Car {
   engine : Engine,
+  constructor(own engine : Engine) { self.engine = engine; }
   fn go(self) : i32 {
     let e : Engine = new Engine();
     return e.rev();

@@ -7,7 +7,7 @@
 // the normal path. This checks that the promotion's escape gate holds —
 // the returned object still reads back correctly and nothing double-frees.
 
-use std::system::process::argc;
+use std::sys::process::argc;
 
 class Wrap {
     value : i64;

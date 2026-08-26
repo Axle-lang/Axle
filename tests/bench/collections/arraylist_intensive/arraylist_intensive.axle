@@ -32,7 +32,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         i = i + 1;
     }
     let size64 : i64 = l.size();
-    Console::println(l.size());
+    println(l.size());
 
     let seed_r : i64 = 33333;
     let sum1 : i64 = 0;
@@ -43,7 +43,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         sum1 = sum1 + (l.get(idx) ?? 0);
         j = j + 1;
     }
-    Console::println(sum1);
+    println(sum1);
 
     let seed_w : i64 = 55555;
     let w : i64 = 0;
@@ -64,6 +64,6 @@ fn main() : i32 ! IndexOutOfBoundsException {
         sum2 = sum2 + (l.get(kidx) ?? 0);
         k = k + 1;
     }
-    Console::println(sum2);
+    println(sum2);
     return 0;
 }

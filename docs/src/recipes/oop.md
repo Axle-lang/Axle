@@ -31,7 +31,7 @@ class Point {
     fn distanceTo(self, other : Point) : f64 {
         let dx : f64 = self.x - other.x;
         let dy : f64 = self.y - other.y;
-        return Math::sqrt(dx * dx + dy * dy);
+        return (dx * dx + dy * dy).sqrt();
     }
 }
 
@@ -39,14 +39,14 @@ fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);
     let b : Point = new Point(3.0, 4.0);
     let d : f64   = a.distanceTo(b);            // 5.0
-    return Math::truncToInt(d) as i32;
+    return d.truncToInt() as i32;
 }
 ```
 
 Notes :
 - Fields are listed first, separated by commas.
 - `constructor(...)` is the canonical name for an initialiser ; one
-  per class today (no overloading).
+  per class (no overloading).
 - An instance method names its receiver as the first parameter (`self`,
   `mut self`, or `own self`); constructors carry it implicitly. The body
   refers to the instance through `self`.
@@ -55,6 +55,8 @@ Notes :
 ## Inheritance
 
 ```axle
+use std::numeric::math;
+
 class Shape {
     name : string,
     constructor(name : string) {
@@ -75,7 +77,7 @@ class Circle : Shape {
     }
 
     fn area(self) : f64 {
-        return Math::pi() * self.radius * self.radius;
+        return math::pi() * self.radius * self.radius;
     }
 }
 
@@ -268,7 +270,7 @@ trait Printable {
     fn show(self) : string;
 
     fn print(self) : void {                   // default body
-        Console::println(self.show());
+        println(self.show());
     }
 }
 
@@ -335,7 +337,7 @@ trait Describable {
 
 fn main() : i32 {
     let n : i32 = 42;
-    Console::println(n.describe());   // "an integer" — dispatched to the i32 branch
+    println(n.describe());   // "an integer" — dispatched to the i32 branch
     return 0;
 }
 ```
@@ -431,7 +433,7 @@ is pinned by `struct_implements_trait.axle`, `enum_implements_trait.axle`, and
 `enum_trait_default_inherited.axle` under `tests/samples/compile_pass/`.
 
 > Only value types whose fields / payloads are trivially-copyable are boxed
-> today — a value that owns a resource (a heap string, an owning pointer)
+> — a value that owns a resource (a heap string, an owning pointer)
 > would risk a double-free on the box copy, so it is rejected at the trait
 > boundary rather than boxed.
 
@@ -547,10 +549,28 @@ fn measure(s : Shape) : i32 {
   no unchecked downcast.
 
 ```axle
-let b : Animal = new Dog(5);
-if (b is Dog) {
-    let d : Dog = b as Dog;       // proven → identity reinterpret
-    return d.barks;
+class Animal {
+    legs : i32,
+    constructor(legs : i32) {
+        self.legs = legs;
+    }
+}
+
+class Dog : Animal {
+    barks : i32,
+    constructor(barks : i32) {
+        super(4);
+        self.barks = barks;
+    }
+}
+
+fn main() : i32 {
+    let b : Animal = new Dog(5);
+    if (b is Dog) {
+        let d : Dog = b as Dog;       // proven → identity reinterpret
+        return d.barks;
+    }
+    return 0;
 }
 ```
 
@@ -569,6 +589,27 @@ with a length header, so it can be passed to a `T[]` parameter and returned
 across a call (bounds-checked and freed off its header):
 
 ```axle
+trait Mob {
+    fn hit(mut self) : void;
+}
+
+trait Flies {
+    fn flee(mut self) : void;
+}
+
+class Goblin : Mob {
+    hp : i32,
+    constructor() { self.hp = 10; }
+    fn hit(mut self) : void { self.hp = self.hp - 1; }
+}
+
+class Bat : Mob, Flies {
+    hp : i32,
+    constructor() { self.hp = 3; }
+    fn hit(mut self) : void { self.hp = self.hp - 1; }
+    fn flee(mut self) : void { self.hp = 0; }
+}
+
 fn shockwave(mobs : dyn Mob[], n : i32) : void {
     for (i of 0..n) {
         let m : dyn Mob = mobs[i];
@@ -656,7 +697,11 @@ class Pair<K, V> {
     }
 }
 
-let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+fn main() : i32 {
+    let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+    println(p.getKey().toString() + " " + p.getValue().toString());
+    return 0;
+}
 ```
 
 Fields use a type parameter directly (`key : K`, `value : T`). For
@@ -703,13 +748,13 @@ fn main() : i32 {
     let a : Vector2 = new Vector2(1.0, 2.0);
     let b : Vector2 = new Vector2(1.0, 2.0);
     if (a.equals(b)) {
-        Console::println(a.toString());
+        println(a.toString());
     }
     return 0;
 }
 ```
 
-Derivable traits today: `Eq` (field-by-field `equals`), `Ord`
+Derivable traits: `Eq` (field-by-field `equals`), `Ord`
 (`compareTo`), `Hashable` (`hashCode`), `ToString` (`toString`),
 `Clone` (`clone`). A collision with a hand-written method of the same
 name is rejected at parse time. See
@@ -860,17 +905,34 @@ The field is zero-initialised before the constructor body, so `x`
 reads as `0` here. Cleaner :
 
 ```axle
-constructor(start : i32) {
-    self.x = start + 1;
+class A {
+    x : i32,
+    constructor(start : i32) {
+        self.x = start + 1;
+    }
 }
 ```
 
 ### Comparing class instances with `==`
 
 ```axle
-let a : Point = new Point(1.0, 2.0);
-let b : Point = new Point(1.0, 2.0);
-if (a == b) { … }                                // identity check, not value
+class Point {
+    x : f64,
+    y : f64,
+    constructor(x : f64, y : f64) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+fn main() : i32 {
+    let a : Point = new Point(1.0, 2.0);
+    let b : Point = new Point(1.0, 2.0);
+    if (a == b) {                                // identity check, not value
+        return 1;
+    }
+    return 0;
+}
 ```
 
 `==` on class types compares pointer identity. For value

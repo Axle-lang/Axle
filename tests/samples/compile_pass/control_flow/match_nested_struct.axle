@@ -12,13 +12,16 @@ class Inner {
 
 class Outer {
     pub inner : Inner;
+
+    constructor(own inner : Inner) {
+        self.inner = inner;
+    }
 }
 
 fn main() : i32 {
     let inner : Inner = new Inner();
     inner.value = 42;
-    let outer : Outer = new Outer();
-    outer.inner = inner;
+    let outer : Outer = new Outer(inner);
     return match outer {
         Outer { inner: Inner { value: v } } => v,
         _ => 0,

@@ -123,20 +123,13 @@ fn pointer_wrapper_compatible(
             Some(is_assignable_dyn(a, b, ctx, class_base))
         }
         (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable_dyn(a, b, ctx, class_base)),
-        // A heap **byte** buffer (`malloc<i8>(n)` yields `HeapOwned<i8>`)
-        // flows into a byte-array slot `i8[]` — both carry the same heap
-        // data pointer, and a byte buffer carries no element-reinterpret
-        // hazard. This is what lets the safe byte→string bridges
-        // (`text::bytesToString` / `bufferAddr`) take an `i8[]` while the
-        // caller passes a malloc'd buffer, with no raw cast at the call
-        // site. Restricted to `i8`: a single-object pointer of a
-        // non-byte type (`new Cls()`) can therefore NOT be passed where
-        // a `Cls[]` would be indexed, which would read out of bounds.
-        (HirType::HeapOwned(a), HirType::Array { elem, .. })
-            if matches!(a.as_ref(), HirType::I8) && a == elem =>
-        {
-            Some(true)
-        }
+        // No `HeapOwned<T>` → `T[]` bridge, for any `T` including `i8`. The
+        // byte-buffer exception used to carry `malloc<i8>(n)` into an `i8[]`
+        // parameter, which is now an identity: a `malloc<T>(n)` buffer *is* a
+        // `T[]`. What the exception would carry today is the population it was
+        // never meant for — a headerless `i8[N](v)` constructor result, or the
+        // `&x` address of one byte — into a slot whose `Checked` index and
+        // `.length` read a `[ capacity | length ]` header those do not have.
         _ => None,
     }
 }
@@ -248,9 +241,14 @@ fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
 fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
     use HirType::Unit;
     match (ctx, from, to) {
-        // VariableInit: Unit-source absorbs, Unit-target is left to
-        // exact-match path (handled by the early `from == to` guard).
-        (AssignContext::VariableInit, Unit, _) => Some(true),
+        // VariableInit: a `void` source is refused, the mirror of the `Return`
+        // rule below. `let n : i32 = println("x");` built, and
+        // `let s : string = println();` escaped into a codegen internal error
+        // (`axle_printf_s already declared as "i32 (ptr, i8)"`) — because a
+        // `Unit` *source* was absorbed by any slot at all. Error recovery does
+        // not need it: `HirType::Error` has its own unconditional absorption
+        // above, and `Unit → Unit` is settled by the `from == to` fast path.
+        (AssignContext::VariableInit, Unit, _) => Some(false),
 
         // CallArgument / MatchArm: Unit both directions absorbs.
         (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),

@@ -26,6 +26,6 @@ fn main() : i32 {
         sum = sum + (area as i64) + (term as i64);
         i = i + 1;
     }
-    Console::println(sum);
+    println(sum);
     return 0;
 }

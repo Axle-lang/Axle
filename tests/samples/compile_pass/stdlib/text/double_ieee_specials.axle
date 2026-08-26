@@ -2,11 +2,12 @@
 // IEEE-754 special-value semantics: NaN is not equal to itself, the
 // classification predicates inspect NaN / ±infinity correctly, and the
 // reflexive comparison peephole is gated to non-float operands.
+use std::numeric::math;
 
 fn main() : i32 {
-    let nan : f64 = F64::notANumber();
-    let inf : f64 = F64::positiveInfinity();
-    let ninf : f64 = F64::negativeInfinity();
+    let nan : f64 = math::f64NotANumber();
+    let inf : f64 = math::f64PositiveInfinity();
+    let ninf : f64 = math::f64NegativeInfinity();
 
     // `==` / `!=` follow IEEE for NaN (no `x == x` → true fold).
     if (nan == nan) { return 1; }
@@ -14,14 +15,14 @@ fn main() : i32 {
     if (!(inf == inf)) { return 3; }
 
     // Classification predicates (pure Axle) on the special values.
-    if (!F64::isNaN(nan)) { return 4; }
-    if (F64::isNaN(inf)) { return 5; }
-    if (!F64::isInfinite(inf)) { return 6; }
-    if (!F64::isInfinite(ninf)) { return 7; }
-    if (F64::isInfinite(nan)) { return 8; }
-    if (F64::isFinite(inf)) { return 9; }
-    if (!F64::isFinite(1.5)) { return 10; }
-    if (F64::isFinite(nan)) { return 11; }
+    if (!nan.isNaN()) { return 4; }
+    if (inf.isNaN()) { return 5; }
+    if (!inf.isInfinite()) { return 6; }
+    if (!ninf.isInfinite()) { return 7; }
+    if (nan.isInfinite()) { return 8; }
+    if (inf.isFinite()) { return 9; }
+    if (!(1.5).isFinite()) { return 10; }
+    if (nan.isFinite()) { return 11; }
 
     return 0;
 }

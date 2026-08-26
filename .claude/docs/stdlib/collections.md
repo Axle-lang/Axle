@@ -64,8 +64,8 @@ element type is concrete):
   `hir_passes::container_acquire`, which wraps the argument whenever its source
   survives the call and hands a dying producer's buffer over untouched. So
   `m.put(s, v); s.length` is a correct program (the consumed argument is the
-  copy), and `m.put(I64::toString(i), v)` allocates once rather than twice — as
-  does `let k = I64::toString(i); m.put(k, v);`, where the name is read only by
+  copy), and `m.put(i.toString(), v)` allocates once rather than twice — as
+  does `let k = i.toString(); m.put(k, v);`, where the name is read only by
   the call and so dies at it.
   Deciding at the call site means the cost follows the *call*, not the store: an
   overwrite of an existing key still copies, because the caller cannot know the

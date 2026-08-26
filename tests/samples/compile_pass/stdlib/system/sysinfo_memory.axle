@@ -4,8 +4,8 @@
 // UnsupportedOperationException; this test pins that contract so
 // the day a real impl lands here, the test fails and forces a
 // behaviour decision.
-use std::system::sysinfo::totalMemory;
-use std::system::sysinfo::availableMemory;
+use std::sys::sysinfo::totalMemory;
+use std::sys::sysinfo::availableMemory;
 
 fn main() : i32 {
     try {

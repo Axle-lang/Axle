@@ -26,7 +26,9 @@ the caller's own frame). Polling sidesteps all of that and is
 ## How a throw flows
 
 ```axle
-throw IOException("disk full");
+fn save() : void ! IOException {
+    throw IOException("disk full");
+}
 ```
 
 The compiler lowers the throw into two shapes depending on

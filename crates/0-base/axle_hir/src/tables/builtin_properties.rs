@@ -51,10 +51,18 @@ pub fn builtin_properties_for(ty: &HirType) -> Vec<&'static str> {
         .collect()
 }
 
-/// `length` — the element count of any indexable (array or heap buffer) as an
-/// `i64` intrinsic, or a `string`'s codepoint count as an `i32` stdlib call. A
-/// raw `ptr<T>` carries no length header, so it is excluded (the caller then
-/// surfaces the field-lookup error).
+/// `length` — the element count of an array as an `i64` intrinsic, or a
+/// `string`'s codepoint count as an `i32` stdlib call.
+///
+/// The receiver must be an array *type* — `T[N]` or `T[]`, including behind a
+/// pointer wrapper ([`HirType::peel_array`]) — and not merely something an
+/// index expression accepts. The two differ by exactly the population this
+/// property is unsound for: a pointer to **one** object (`new Cell()`,
+/// `new shared Cell()`, a collection handle) is indexable, carries no
+/// `[capacity|length]` header, and answered `.length` by loading the eight
+/// bytes that live below it. A raw `ptr<T>` is excluded for the same reason,
+/// and needs no separate test — it is not an array behind a wrapper either.
+/// The caller then surfaces the ordinary field-lookup error.
 fn length_property(ty: &HirType) -> Option<PropertyLowering> {
     if matches!(ty, HirType::String) {
         return Some(PropertyLowering::StdlibCall {
@@ -62,8 +70,87 @@ fn length_property(ty: &HirType) -> Option<PropertyLowering> {
             ret: HirType::I32,
         });
     }
-    if ty.peel_indexable().is_some() && !matches!(ty, HirType::Ptr(_)) {
+    if ty.peel_array().is_some() {
         return Some(PropertyLowering::ArrayLen);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{builtin_properties_for, builtin_property, PropertyLowering};
+    use crate::{ArraySize, HirType, TypeId};
+
+    fn array_of(elem: HirType, size: ArraySize) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size,
+        }
+    }
+
+    fn is_array_len(ty: &HirType) -> bool {
+        matches!(
+            builtin_property("length", ty),
+            Some(PropertyLowering::ArrayLen)
+        )
+    }
+
+    #[test]
+    fn test_length_property_array_types_lower_to_array_len() {
+        assert!(is_array_len(&array_of(HirType::I32, ArraySize::Dynamic)));
+        assert!(is_array_len(&array_of(HirType::I32, ArraySize::Static(4))));
+    }
+
+    /// A pointer to a buffer keeps its length: the wrapper says how the buffer
+    /// is owned, the `Array` under it says it is a run of elements.
+    #[test]
+    fn test_length_property_wrapped_array_lowers_to_array_len() {
+        let buffer = array_of(HirType::I32, ArraySize::Dynamic);
+        assert!(is_array_len(&HirType::HeapOwned(Box::new(buffer.clone()))));
+        assert!(is_array_len(&HirType::HeapShared(Box::new(buffer.clone()))));
+        assert!(is_array_len(&HirType::Nullable(Box::new(buffer))));
+    }
+
+    /// The one this rule exists for: a pointer to a single object is indexable
+    /// and has no header, so answering `.length` read the eight bytes below the
+    /// object. It must not resolve at all.
+    #[test]
+    fn test_length_property_single_heap_object_is_not_a_property() {
+        let cell = HirType::User(TypeId::new(7));
+        assert!(builtin_property("length", &HirType::HeapOwned(Box::new(cell.clone()))).is_none());
+        assert!(builtin_property("length", &HirType::HeapShared(Box::new(cell.clone()))).is_none());
+        assert!(builtin_property("length", &HirType::HeapWeak(Box::new(cell))).is_none());
+    }
+
+    /// A raw `ptr<T>` carries no header either, and is refused by the same
+    /// rule rather than by a test of its own.
+    #[test]
+    fn test_length_property_raw_pointer_is_not_a_property() {
+        let raw = HirType::Ptr(Some(Box::new(HirType::I8)));
+        assert!(builtin_property("length", &raw).is_none());
+    }
+
+    #[test]
+    fn test_builtin_property_string_length_is_a_stdlib_call() {
+        assert!(matches!(
+            builtin_property("length", &HirType::String),
+            Some(PropertyLowering::StdlibCall { ret, .. }) if ret == HirType::I32
+        ));
+    }
+
+    #[test]
+    fn test_builtin_property_unknown_name_is_not_a_property() {
+        let arr = array_of(HirType::I32, ArraySize::Dynamic);
+        assert!(builtin_property("size", &arr).is_none());
+    }
+
+    /// Completion enumerates exactly what resolution accepts — the two read
+    /// the same table, so a receiver with no length offers none.
+    #[test]
+    fn test_builtin_properties_for_matches_resolution() {
+        let arr = array_of(HirType::I32, ArraySize::Dynamic);
+        assert_eq!(builtin_properties_for(&arr), vec!["length"]);
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
+        assert!(builtin_properties_for(&object).is_empty());
+    }
 }

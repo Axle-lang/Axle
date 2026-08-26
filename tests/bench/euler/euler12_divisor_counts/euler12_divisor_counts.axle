@@ -42,7 +42,7 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    Console::println(max_count);
-    Console::println(checksum);
+    println(max_count);
+    println(checksum);
     return 0;
 }

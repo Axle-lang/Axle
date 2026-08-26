@@ -3,7 +3,7 @@
 // with no name, its buffer is handed over and nothing is copied.
 //
 // `container_acquire` inserts a `__string_clone` only when the argument's source
-// survives the call. `I64::toString(i)` is a fresh buffer no binding holds, so
+// survives the call. `i.toString()` is a fresh buffer no binding holds, so
 // the container takes it directly — one allocation per stored key instead of
 // two, and no transient copy to free.
 //
@@ -31,7 +31,7 @@ fn main() : i32 {
     let probe : string[] = malloc<string>(500);
     let p : i64 = 0;
     while (p < 500) {
-        probe[p] = I64::toString(p);
+        probe[p] = p.toString();
         p = p + 1;
     }
 
@@ -42,7 +42,7 @@ fn main() : i32 {
         let i : i64 = 0;
         while (i < 500) {
             // Producer argument: handed over, never copied.
-            m.put(I64::toString(i), i);
+            m.put(i.toString(), i);
             i = i + 1;
         }
         if (m.size() != 500) { return 1; }

@@ -27,8 +27,8 @@ runtime's inlinable leaves, below) is **merged into your module's IR
 before** LLVM's optimizer runs. There is then a single IR unit — your
 code, the stdlib bodies, the folded runtime leaves — and one
 `default<O…>` pipeline pass over all of it. `mem2reg`, the inliner,
-LICM, DSE, GVN and the vectorizer all see straight through what used to
-be the stdlib boundary.
+LICM, DSE, GVN and the vectorizer all see straight through the stdlib
+boundary.
 
 This is **not** ThinLTO. There is no separate link-time optimization
 step and no cross-module summary index — just a plain IR merge followed
@@ -43,7 +43,7 @@ of string-heavy or `Shared<T>`-heavy code are compiled a **second** way:
 as self-contained, inlinable LLVM IR, folded into your module as
 `available_externally` definitions. At `-O≥1` on the host target, LLVM
 inlines them to a handful of instructions right where you call them,
-instead of a jump across the runtime boundary. Five leaves fold today:
+instead of a jump across the runtime boundary. Five leaves fold:
 
 | Leaf | Inlines to |
 |---|---|

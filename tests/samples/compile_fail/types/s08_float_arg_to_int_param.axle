@@ -4,7 +4,7 @@
 // `as` cast (`float_as_int_forbidden.axle`). Without this gate the
 // argument would be silently truncated through `fptosi.sat`, so `3.9`
 // would reach `g` as `3`. The fix is a named conversion at the call
-// site: `g(Math::truncToInt(3.9))`.
+// site: `g((3.9).truncToInt())`.
 fn g(x : i32) : i32 {
     return x;
 }

@@ -1,4 +1,4 @@
 fn main() : void {
     let result : i32 = 42;
-    Console::println("Result computed");
+    println("Result computed");
 }

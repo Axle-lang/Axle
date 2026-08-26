@@ -54,17 +54,22 @@ Auto-imported via `prelude.toml`. Lazy-synthesized on first reference — user c
 
 ### `runtime/console` — typed stdio
 
-`class Console` (stateless, `handle : i64` is the §2.2 layout marker, ignored).
-`Console.foo(args)` desugars to `(new Console()).foo(args)` via sema's static-style dispatch (the same facade mechanism
-serves `Math`, `System`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32` /
-`I64` / `F64` / `Bool`).
-Methods matching a `BuiltinId` (`print`, `println`) lower through codegen's typed-variadic path; others go through
-regular FFI.
+`print` / `println` / `eprint` / `eprintln` are bare prelude vocabulary: a
+call resolves straight to its `BuiltinId` (`axle_hir::builtins::BuiltinSpec::bare_prelude`)
+with **no** `use` and **no** receiver — `println("hi")`, not `Console::println("hi")`.
+`print` / `println` route through `axle_printf_*`; `eprint` / `eprintln` route through the
+stderr-writing `axle_eprintf_*` twins (`hir_codegen::builtins::print::PrintStream`). Every
+printable type (`string`, every int/float width, `bool`, `char`, a nullable) is handled by
+the one typed-variadic dispatch — no per-type overload.
 
-Surface: `print` / `println` / `printI32` / `printlnI32` / `printI64` / `printlnI64` / `printF64` / `printlnF64` /
-`printBool` / `printlnBool` / `error` / `errorln` / `readLine` / `readI64` (`! ParseException`) / `flush`.
-
-`Console.println(boolean)` renders `true` as `-1` (codegen bool→i32 sign-extension); use `printlnBool` for a boolean.
+`class Console` (stateless, `handle : i64` is the §2.2 layout marker, ignored) still exposes
+`Console::print` / `Console::println` (the same `BuiltinId` dispatch, reached through the
+static-facade mechanism that also serves `Math`, `System`, `Random`, `Async`,
+`ProcessBuilder`, `Process`, and the primitive-conversion facades `I32` / `I64` / `F64` /
+`Bool`) plus `Console::error` / `Console::errorln` / `Console::flush`, each a genuine
+`static fn` body over `libc_fputs` / `libc_fflush`. `println(true)` (bare or through
+`Console`) renders `1` — a `bool` zero-extends to `i32` before the `%d`-typed wrapper
+(`coerce_print_arg`); there is no dedicated boolean spelling.
 
 ### `runtime/lang` — root types
 

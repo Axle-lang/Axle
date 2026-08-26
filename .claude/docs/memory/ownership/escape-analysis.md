@@ -20,8 +20,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   no static `HirParameter` list), or **any** argument of an `async` callee
   (moved into the heap coroutine frame the caller's `Future` owns). The
   decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
-  of a known synchronous callee does not retain
+  of a known synchronous callee does not retain, **unless the callee's body
+  writes it somewhere that outlives the call**
 - Stored in a struct field (assignment or `StructInit`)
+
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
@@ -119,9 +121,136 @@ container never reach this arm as a `HeapAlloc`: the `owned_stack` step
 above already promoted them to `StackAlloc`. A child that reaches it
 therefore belongs to a container that escaped and correctly stays heap.
 
+
+### The declared convention is not the whole answer
+
+A parameter's declared `OwnershipKind` answers a different question from the
+one its callers ask. `own` describes the **right to release**; retention is
+about **what happens to the value**, and a callee can keep a borrowed argument
+without claiming any right over it:
+
+```axle
+class Box { data : i64[]; }
+fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
+```
+
+The HIR is unambiguous — `keep`'s entire body is `param#0.field#0 = param#1` —
+so `hir_shared::param_store_away` derives it, and `retains_arg` reads that
+table **before** the convention.
+
+A constructor is the same body under another spelling, and the commonest one:
+
+```axle
+class Holder { data : i64[]; constructor(xs : i64[]) { self.data = xs; } }
+```
+
+A `new Holder(..)` node carries no call target, so it is answered by
+`ctor_retains_arg` rather than `retains_arg` — which reads the same table,
+projected onto `TypeId` with the implicit `self` receiver peeled so the index
+lines up with the node's `args`. Both readers consult the body before the
+convention, or the two spellings of one program would get opposite verdicts.
+
+### The fact does not stop at the function boundary
+
+A body can retain a parameter without storing anything itself, by handing it to
+someone who does:
+
+```axle
+fn make(xs : i64[]) : Holder { return new Holder(xs, 3); }
+```
+
+`make` writes to no field, so reading its body alone answers "retains nothing"
+— and that reading is correct about `make` and wrong about the program. The
+caller then releases the buffer at scope exit while `Holder`'s teardown
+releases the same block.
+
+So the table is built in two stages. Each body settles what it can alone, and
+records the argument positions it forwards a parameter into; those forwardings
+are the edges of a graph over `(function, parameter)` pairs — flattened to bare
+node numbers by `hir_shared::call_graph::ParamIndex`, so the kernel driver never
+learns what a node stands for (R-09) — and the fact is saturated along them by
+the kernel's `propagate`. A parameter inherits the retention of every position
+it reaches; the edge runs from the callee's parameter to the caller's, because
+inheritance flows that way.
+
+### A callee it cannot name is not a callee it can clear
+
+The saturation reaches a callee's verdict only when it can say which body runs.
+A vtable slot, a call through a function value, a cross-module import and a
+resolution that missed all fail that, and recording no forwarding edge for them
+is not neutral — it leaves the row at `false`, which *is* the claim "the callee
+does not keep this", made about a body nothing read:
+
+```axle
+trait Sink { fn take(mut self, xs : i64[]); }
+fn mid(s : Sink, xs : i64[]) { s.take(xs); }      // which `take`?
+```
+
+So a site whose callee has no name marks its arguments retained where they
+stand. The cost is a value the caller keeps alive that it did not have to; the
+alternative is `main` releasing the buffer `Box.data` now owns, and the
+teardown releasing it again. A compiler intrinsic is the one edge dropped
+without widening, and for a reason rather than by omission: it is lowered
+inline and enters no Axle body at all.
+
+Constructors need no special case: a constructor is a function, and an
+allocation node resolves to its `FunctionId` like a call resolves to its
+target — the only difference is the implicit `self` receiver, which shifts the
+argument index by one. Both the resolution and that shift come from
+`hir_shared::call_graph` (`resolve_target` / `resolve_alloc` /
+`ALLOC_SELF_OFFSET`), the one copy the interprocedural passes share: reading the
+shift as zero attributes the store to `self`, and the parameter that was
+actually parked comes back unretained — the double-free direction.
+
+A cycle in the call graph (recursion) settles rather than spins: `propagate`
+enqueues each node once. What the saturation cannot follow is a target it
+cannot resolve — a trait method dispatched at runtime, a builtin, a lambda. A
+parameter forwarded only through one of those keeps whatever its own body
+settled, which loses a retention rather than inventing one; it is the same gap
+`retains_arg` has always had at those sites.
+
+That gap is the one place in the compiler where an unresolved call site has no
+safe answer, which is why the shared resolution reports a miss rather than
+picking a direction for everyone: the four analyses reading the same graph each
+have a conservative side to fall on, and this one does not. It is also why the
+resolution being shared closed a real hole rather than merely deduplicating
+code — the private table it replaced indexed methods for classes and exceptions
+only, so an inherent method on a `struct` or an `enum` resolved to nothing and a
+parameter it parked away was silently never marked. `resolve_target` goes
+through `HirProgram::resolve_method`, which indexes those too.
+
+The order matters because the two failures are not symmetric, and the doctrine
+demands that a defaulting rule name both. Answering *retained* when it is not
+costs a leak, plus an allocation the escape pass could have promoted.
+Answering *not retained* when it is costs a **double free**: the caller's
+teardown releases a block the callee's object still points at, and the crash
+lands in the caller on a line that did nothing wrong. So an unrecognised store
+shape widens the retained set rather than narrowing it — the scan matches its
+target by what it is *not* (a plain local or parameter slot) instead of
+enumerating the escaping shapes.
+
+Guard: `tests/samples/compile_pass/memory/array_argument_parked_in_a_field.axle`,
+which carries an `// EXPECTED_EXIT: 0` header so the harness *runs* it. The
+failure mode is a non-zero exit, not a wrong value, so a compile-only sample
+would have certified the bug.
+
 ## Why run before checks
 
 If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.
+
+That position is also what keeps the promotion mandatory. It is an
+optimisation — skipping it costs an allocation on the heap and nothing else —
+but every position before `drop_insertion` precedes a verifier, and an optional
+pass there would make a diagnostic depend on the optimisation level.
+
+**The fact is separate from the rewrite.** `escape_analyse` stamps
+[`AllocEscape`] on every allocation and closure, in every body — including the
+`async` and `carried_body` ones the promotion declines. `drop_insertion` reads
+the stamp, so who owes a release is the same answer at every level. Reading the
+surviving `HeapAlloc` shape instead is what left an owned local in an `async`
+body with no destructor.
+
+[`AllocEscape`]: ../../sema/transforms/escape-promote.md
 
 The exact ordering lives in `hir_passes/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
 

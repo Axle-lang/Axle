@@ -7,6 +7,8 @@ use axle_hir::{
 };
 use std::collections::HashSet;
 
+use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
+
 pub(super) fn stamp_block(block: &mut HirBlock, nonneg: &HashSet<LocalId>) {
     let mut stamper = IndexStamper { nonneg };
     stamper.visit_block(block);
@@ -64,12 +66,15 @@ fn classify_idx(idx: &HirExpr, nonneg: &HashSet<LocalId>) -> IndexSignedness {
 
 /// `true` when `expr` is provably ≥ 0 — a non-negative literal or a
 /// local in the `nonneg` set.
+///
+/// The literal half asks the one reader ([`literal_proves_nonneg`]) rather
+/// than comparing here; the local half is a membership test in the set the
+/// collector already deposited and read back.
 fn idx_is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
-    match &expr.kind {
-        HirExprKind::IntLiteral(n) => *n >= 0,
-        HirExprKind::Local(id) => nonneg.contains(id),
-        _ => false,
+    if literal_proves_nonneg(expr).is_some() {
+        return true;
     }
+    matches!(&expr.kind, HirExprKind::Local(id) if nonneg.contains(id))
 }
 
 #[cfg(test)]

@@ -196,6 +196,7 @@ pub(crate) fn check(
         span,
         HirType::Function(sig),
         HirExprKind::Closure(HirClosure {
+            escape: Default::default(),
             fid,
             captures,
             env_tier: EnvTier::Heap,

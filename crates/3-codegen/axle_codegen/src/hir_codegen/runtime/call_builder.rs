@@ -181,6 +181,30 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 /// exception — calling `axle_unhandled_exception` from those
 /// sites produced the misleading "exception at 0x0" stderr line
 /// because no exception was ever in flight.
+impl<'ctx> ProgramCodegen<'ctx, '_> {
+    /// The pointer to `msg`'s NUL-terminated global, minting it once per
+    /// distinct message.
+    ///
+    /// Shared because two emitters hand a message to the same abort: the guard
+    /// blocks below, and the allocation refusal check the kernel emits. Two
+    /// globals for one string is a byte-for-byte duplicate in every binary that
+    /// allocates.
+    pub(in crate::hir_codegen) fn panic_message_ptr(
+        &mut self,
+        msg: &str,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        if let Some(cached) = self.mcg.cstring_cache.get(msg).copied() {
+            return Ok(cached);
+        }
+        let global = self
+            .ir()
+            .global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
+        let p = global.as_pointer_value();
+        self.mcg.cstring_cache.insert(msg.to_string(), p);
+        Ok(p)
+    }
+}
+
 pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     msg: &str,
@@ -188,16 +212,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     use axle_common::abi::symbol;
 
-    let msg_ptr = if let Some(cached) = cg.mcg.cstring_cache.get(msg).copied() {
-        cached
-    } else {
-        let global = cg
-            .ir()
-            .global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
-        let p = global.as_pointer_value();
-        cg.mcg.cstring_cache.insert(msg.to_string(), p);
-        p
-    };
+    let msg_ptr = cg.panic_message_ptr(msg)?;
 
     RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
         .arg_ptr(msg_ptr)

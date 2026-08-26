@@ -97,6 +97,29 @@ pub(crate) fn expected_exit_code(source: &str) -> Option<i32> {
     exit_code
 }
 
+/// Extract the optional `// EXPECTED_STDERR: <text>` header.
+///
+/// An exit code alone cannot tell two aborts apart, and the runtime has
+/// several that all exit 1 — "count must not be negative", "size overflow",
+/// "out of memory". A sample asserting only the code passes when a *different*
+/// guard fires, which is how a guard's own sample stops testing it the day a
+/// neighbouring guard is added.
+///
+/// The text is matched as a substring of stderr, so a sample names the part
+/// that identifies its guard rather than the whole message.
+pub(crate) fn expected_stderr(source: &str) -> Option<String> {
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("// EXPECTED_STDERR:") {
+            return Some(rest.trim().to_string());
+        }
+        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
+            break;
+        }
+    }
+    None
+}
+
 /// Extract the optional `// EXPECT_ERROR: <CODE>` header from an
 /// Axle source. The code is a simple identifier (e.g. `E0008`,
 /// `E0506`, `LEX`, `PARSE`) compared case-sensitively against the

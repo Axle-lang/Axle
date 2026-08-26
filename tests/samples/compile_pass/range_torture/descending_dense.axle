@@ -23,6 +23,6 @@ fn main() : i32 {
     if (sum != expect) {
         return 1;
     }
-    Console::println(sum);
+    println(sum);
     return 0;
 }

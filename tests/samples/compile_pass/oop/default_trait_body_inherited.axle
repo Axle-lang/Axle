@@ -8,7 +8,7 @@
 trait Printable {
     fn show(self) : string;
     fn print(self) : void {
-        Console::println(self.show());
+        println(self.show());
     }
 }
 

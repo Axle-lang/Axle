@@ -353,6 +353,12 @@ pub enum HirExprKind {
         /// `Shared<T>` handle is proven to never cross a `spawn`.
         #[serde(default)]
         atomicity: RefcountAtomicity,
+        /// Whether the operand's pointer may be null, so codegen keeps the
+        /// `ptr != null` guard. Stamped by whichever sema pass builds the node,
+        /// through [`crate::PointerNullability::of_operand`]; the default
+        /// keeps the guard.
+        #[serde(default)]
+        nullability: crate::PointerNullability,
     },
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
     /// leaves a collection. See [`Self::RefcountInc`] for the
@@ -362,6 +368,11 @@ pub enum HirExprKind {
         inner: Box<HirExpr>,
         #[serde(default)]
         atomicity: RefcountAtomicity,
+        /// See [`Self::RefcountInc`]'s field of the same name. The decrement is
+        /// where an unguarded null actually bites: a `Shared<T>` field the
+        /// constructor never wrote is torn down on every instance.
+        #[serde(default)]
+        nullability: crate::PointerNullability,
     },
     /// `Shared::wrap(own x)` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot

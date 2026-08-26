@@ -1,8 +1,6 @@
-//! `std/system` group — process, env, host introspection, logging.
+//! `std/system` group — leveled process logging (`std/system::log`).
+//!
+//! The runtime-primitives, process-state, and host-introspection
+//! surface lives under `std/sys`, a sibling group.
 
-pub mod cli;
-pub mod env;
 pub mod log;
-pub mod process;
-pub mod sysinfo;
-pub mod system;

@@ -307,6 +307,31 @@ where
     Solved::Converged { state, rounds }
 }
 
+/// The state a solved graph delivers **into** `node` — the merge
+/// [`solve_forward`] itself performed, exposed so a consumer that reads its
+/// answer off the in-state asks through the same implementation.
+///
+/// A forward solve returns out-states, but most must-analyses read the state
+/// *entering* a node: "was this slot uniquely owned when control reached the
+/// store". Recomputing that merge at the call site is where the two drift, and
+/// the case they drift on is not exotic — a caller that reads "no predecessors"
+/// as "this is the entry" gets a body whose first construct is a loop wrong the
+/// moment the latch gives that header a predecessor. [`BuiltCfg::seeds`] is the
+/// graph's own answer to which nodes control enters at, and this function is
+/// where it is applied.
+pub fn arriving_at<N, S, M, W, T>(
+    cfg: &BuiltCfg<N>,
+    plan: &ForwardPlan<S, M, W, T>,
+    out: &[S],
+    node: usize,
+) -> S
+where
+    S: Lattice,
+    M: Fn(usize, &[(usize, S)]) -> S,
+{
+    arriving(cfg.preds(), out, plan, node, cfg.seeds().contains(&node))
+}
+
 /// The state arriving at `node`: the merge of its predecessors' out-states,
 /// joined with the entry facts when control also arrives there from outside the
 /// graph.

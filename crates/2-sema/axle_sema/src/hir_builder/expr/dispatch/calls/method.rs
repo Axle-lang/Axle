@@ -11,7 +11,9 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
+use axle_hir::{
+    primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId,
+};
 
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
@@ -98,12 +100,11 @@ pub(crate) fn method_call(
         HirType::Nullable(inner) => (**inner).clone(),
         other => other.clone(),
     };
+    // Whether a receiver is offered to the primitive surface is the tables'
+    // own question, asked one step before "what does it offer", so both this
+    // dispatcher and the LSP's completion read the same answer.
     let is_string_receiver = matches!(peeled_ty, HirType::String);
-    let is_numeric_receiver = matches!(
-        peeled_ty,
-        HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool
-    );
-    if is_string_receiver || is_numeric_receiver {
+    if primitive_methods::admits_receiver(&peeled_ty) {
         let recv_ty = peeled_ty.clone();
         let mut prim_recv = receiver;
         prim_recv.ty = peeled_ty;

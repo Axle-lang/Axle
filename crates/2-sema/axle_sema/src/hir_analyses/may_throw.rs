@@ -44,43 +44,20 @@
 //! predicate implications, never re-walking a body (which would be
 //! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
-use crate::hir_analyses::trait_dispatch_rows::build_table;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
-};
 use std::collections::{HashMap, HashSet};
+
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId};
+use axle_sema_kernel::dataflow;
+
+use crate::hir_analyses::trait_dispatch_rows::build_table;
+use crate::hir_shared::call_graph::edge::CallEdge;
+use crate::hir_shared::call_graph::from_hir::{self, TraitPolicy};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
 /// after `slot_class::run`.
 pub(crate) fn compute(program: &mut HirProgram) {
-    // Resolve each class' ctor `FunctionId` so the call-graph scan
-    // can treat `new Foo(args)` precisely. Only the ctor map is
-    // needed here — avoid the full `TypeIndices::compute` (codegen
-    // recomputes it later anyway and we don't need `class_defs` /
-    // `class_bases` / `class_by_name`).
-    let ctor_lookup = program.ctor_fid_by_class();
-
-    // Resolve every `(class, method)` pair to its `FunctionId`,
-    // mirroring codegen's `resolve_method_with_id`: a class' method
-    // bodies live as top-level `HirFunction` entries, indexed by
-    // `MethodId` into `HirTypeDef::Class::methods`. With this,
-    // `HirCallTarget::Method` is treated as a precise call edge
-    // instead of an unconditional `unresolvable` taint — otherwise
-    // *every* function calling *any* method (e.g. `m.put(...)`)
-    // would be marked `may_throw`.
-    // Seed functions (an unconditional taint) and `callers[g]` = the
-    // functions that statically call `g` — the inverse edges the taint
-    // flows along. Both keyed by `FunctionId.0` so the kernel's
-    // `dataflow::propagate` (bare-`u32` worklist) drives the fixpoint.
-    // Built in one body walk per function, then propagated.
-    let mut seeds: Vec<u32> = Vec::new();
-    let mut callers: HashMap<u32, Vec<u32>> = HashMap::new();
-
-    // Single body walk per function: collect seed predicate and the
-    // set of statically-known callees in one pass.
-    let stdlib_handle_classes = &program.stdlib_handle_classes;
     // The dispatch rows, as a value. `program.trait_dispatch_rows` is not
     // filled until its own pass, far later in the schedule, so the table is
     // derived here from the same pure builder rather than read — see
@@ -88,47 +65,90 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // not a second copy of the resolution.
     //
     // Re-keyed by trait: the table is keyed `(trait, class)`, so answering
-    // "every body this trait's slot `i` can reach" from it means a full scan,
-    // once per trait call site in the program. The scan is done once here.
-    let mut rows_by_trait: HashMap<TypeId, Vec<&Vec<FunctionId>>> = HashMap::new();
-    let table = build_table(program);
-    for ((trait_id, _class), row) in &table {
-        rows_by_trait.entry(*trait_id).or_default().push(row);
+    // "every body this trait's slot `i` can reach" from it means a full scan
+    // once per trait call site. The scan is done once, here.
+    let mut rows_by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
+    for ((trait_id, _class), row) in build_table(program) {
+        rows_by_trait.entry(trait_id).or_default().push(row);
     }
-    for f in &program.functions {
-        let mut scanner = BodyScanner {
-            ctor_lookup: &ctor_lookup,
-            program: &*program,
-            rows_by_trait: &rows_by_trait,
-            stdlib_handle_classes,
-            direct_throw: false,
-            unresolvable: false,
-            callees: HashSet::new(),
-        };
-        walk_hir_block(&mut scanner, &f.body);
 
-        // Seed the set if any unconditional taint applies. `extern "C"`
-        // fns are NOT auto-seeded: their declared `throws` clause is
-        // the FFI contract (see module docs), so `!f.throws.is_empty()`
+    // One shared build: the resolved edges, and the sites that did not
+    // resolve. The slots expand here because this pass holds the rows — a
+    // trait call reaches a closed set of bodies, and taking every edge is what
+    // stops one trait call from marking its whole caller chain as throwing.
+    let sites = match from_hir::build(program, TraitPolicy::Expand(&rows_by_trait)) {
+        Ok(sites) => sites,
+        Err(_) => {
+            // No edge is trustworthy, so nothing may be proven clean — and
+            // **returning is not that**. The set is read by a bare `contains`
+            // with no "did the analysis run" guard, so leaving it empty says
+            // "no function throws": codegen then skips the `axle_has_exception`
+            // poll after every call, and `return_attrs` stamps `nonnull` on
+            // functions that return `undef` on their unwind path.
+            //
+            // Every function is marked instead. That costs a redundant poll at
+            // every call site, which is the direction a lost graph must fail
+            // in.
+            let all: HashSet<FunctionId> = program.functions.iter().map(|f| f.id).collect();
+            for f in program.functions.iter_mut() {
+                f.may_throw = true;
+            }
+            program.may_throw = all;
+            return;
+        }
+    };
+
+    let mut seeds: Vec<u32> = Vec::new();
+    for (node, f) in program.functions.iter().enumerate() {
+        // A body-local taint, which no edge carries: `throw` in the body,
+        // and `await` / `.timeout(ms)` — an awaited coroutine re-raises its
+        // body's pending exception on the awaiting thread, so the caller must
+        // poll whatever the awaited fn's own `throws` says.
+        let mut local = LocalThrow::default();
+        walk_hir_block(&mut local, &f.body);
+
+        // `extern "C"` fns are NOT auto-seeded: their declared `throws` clause
+        // is the FFI contract (see module docs), so `!f.throws.is_empty()`
         // classifies them just like Axle fns.
-        let seeded = !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
-        if seeded {
-            seeds.push(f.id.0);
-        }
-
-        // Wire the inverse edges (caller `f` → callee `g`).
-        for callee in scanner.callees {
-            callers.entry(callee.0).or_default().push(f.id.0);
+        // A row this pass cannot read is a row of call sites it has not
+        // classified, which is the same thing an unclassified site is: a
+        // taint. `map_or(true, …)` rather than `is_some_and`, because
+        // answering `false` there would say "this function has no unresolved
+        // call sites" about a lookup that failed. The rows are sized
+        // `program.functions.len()` and `node` enumerates that same vector, so
+        // the miss is unreachable — and the default still has to name the
+        // direction it would take, since the two are not equally wrong.
+        let unresolved_taints = sites
+            .unresolved
+            .get(node)
+            .is_none_or(|edges| edges.iter().any(taints));
+        if !f.throws.is_empty() || local.saw_throw || unresolved_taints {
+            seeds.push(node as u32);
         }
     }
 
-    // Worklist propagation along the inverse (caller) edges: a taint at
-    // `g` flows to everything that reaches `g`. The kernel owns the
-    // worklist; the seeds + edge relation are the policy.
-    let tainted = axle_sema_kernel::dataflow::propagate(seeds, |g| {
-        callers.get(&g).cloned().unwrap_or_default()
+    // Worklist propagation along the inverse (caller) edges: a taint at `g`
+    // flows to everything that reaches `g`. The kernel owns the worklist; the
+    // seeds and the edge relation are the policy.
+    //
+    // Node **positions** throughout, never `FunctionId.0`. `preds()` is indexed
+    // by position and the two numbering systems coincide only because ids are
+    // minted densely; mixing them costs no panic — both numbers are in range —
+    // and carries a taint to whichever function happens to sit at that row. The
+    // ids come back once, at the end, off the payloads.
+    let callers = sites.graph.preds();
+    let tainted = dataflow::propagate(seeds, |g| {
+        callers
+            .get(g as usize)
+            .map_or(&[][..], |c| c.as_slice())
+            .iter()
+            .map(|&n| n as u32)
+            .collect::<Vec<_>>()
     });
-    let set: HashSet<FunctionId> = tainted.into_iter().map(FunctionId::new).collect();
+    let set: HashSet<FunctionId> = tainted
+        .iter()
+        .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
+        .collect();
 
     // Mirror the result onto each `HirFunction.may_throw` flag and
     // write the canonical `HashSet` in the same loop so the two stay in
@@ -142,182 +162,53 @@ pub(crate) fn compute(program: &mut HirProgram) {
     program.may_throw = set;
 }
 
-/// Single-pass body scanner — collects the may_throw seed predicate
-/// (`direct_throw`, `unresolvable`) and the set of statically-known
-/// callees in one walk per function. The seed sets are immutable
-/// after this scan, so the fixpoint only re-evaluates predicate
-/// implications, never the bodies.
-struct BodyScanner<'a> {
-    ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
-    /// The program, so a `HirCallTarget::Method` resolves through
-    /// `resolve_call_fid` to a precise call edge instead of an
-    /// `unresolvable` taint.
-    program: &'a HirProgram,
-    /// Every implementing class' dispatch row, grouped by trait, so a
-    /// `TraitMethod` target resolves to the closed set of bodies codegen's
-    /// `switch` can reach in one lookup rather than a scan of the whole table.
-    rows_by_trait: &'a HashMap<TypeId, Vec<&'a Vec<FunctionId>>>,
-    /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
-    /// synthesised FFI `_new()` — registered in `program.functions`
-    /// under the mangled symbol, NOT `ctor_of(name)`, so it never
-    /// lands in `ctor_lookup`. That miss must not taint the caller:
-    /// the synthesised `_new` ctor is `throws`-free by construction.
-    stdlib_handle_classes: &'a HashSet<axle_hir::TypeId>,
-    /// `true` once a `HirStmtKind::Throw` is seen anywhere in the body.
-    direct_throw: bool,
-    /// `true` once a call target cannot be resolved to a `FunctionId`
-    /// — a method or constructor missing from its lookup table. Post
-    /// sema this should be rare; it stays a conservative taint.
-    unresolvable: bool,
-    /// FunctionIds called statically (via `Function(id)` or
-    /// `Constructor(class with ctor)`). Used to wire inverse edges.
-    callees: HashSet<FunctionId>,
+/// The taints a body carries on its own, independent of who it calls.
+///
+/// `throw` is one. `await` / `.timeout(ms)` are the other: an awaited
+/// coroutine re-raises its body's pending exception on the awaiting thread and
+/// a timeout raises `TimeoutException`, so the awaiting function must emit its
+/// post-call poll whatever the awaited function's own `throws` says.
+#[derive(Default)]
+struct LocalThrow {
+    saw_throw: bool,
 }
 
-impl<'a> BodyScanner<'a> {
-    /// Record the call edge from a `new Foo(args)` allocation site to
-    /// `Foo`'s constructor — the surface lowers `new` to an allocation
-    /// expression (`HeapAlloc` / `StackAlloc` / `SharedAlloc` /
-    /// `ArenaAlloc`), never to a `HirCallTarget::Constructor`, so the
-    /// `Call` arm below never sees it. Without this edge the fixpoint
-    /// never taints the allocating function, the caller skips its
-    /// post-call poll, and a throwing constructor's exception is
-    /// swallowed. The resolution mirrors the `Constructor` arm exactly:
-    /// a found ctor is a precise edge; a stdlib handle class' missing
-    /// `ctor_of` is the synthesised `throws`-free `_new` (no taint); a
-    /// genuine miss stays conservative.
-    fn record_ctor_edge(&mut self, ty: axle_hir::TypeId) {
-        match self.ctor_lookup.get(&ty) {
-            Some(ctor_id) => {
-                self.callees.insert(*ctor_id);
-            }
-            None if self.stdlib_handle_classes.contains(&ty) => {}
-            None => {
-                self.unresolvable = true;
-            }
-        }
-    }
-}
-
-impl<'a> HirVisit for BodyScanner<'a> {
+impl HirVisit for LocalThrow {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if matches!(stmt.kind, HirStmtKind::Throw(_)) {
-            self.direct_throw = true;
+            self.saw_throw = true;
         }
         walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // `await` / `.join()` can raise `IllegalStateException` at
-        // runtime (consumed / wrong-verb handle), an awaited coroutine
-        // re-raises its body's pending exception on the awaiting thread,
-        // and `.timeout(ms)` raises `TimeoutException` on expiry. A
-        // conservative taint so the caller emits its post-call poll; the
-        // taint is independent of whether the awaited fn itself throws.
         if matches!(
             expr.kind,
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
         ) {
-            self.direct_throw = true;
-        }
-        // `new Foo(args)` is lowered to an allocation expression, not a
-        // `HirCallTarget::Constructor`. Treat the allocation as a call
-        // edge to `Foo`'s ctor so a throwing constructor taints the
-        // allocating function (then the caller's post-call poll fires).
-        // The alloc-variant set lives once in `HirExpr::allocation_ctor_type`
-        // (lock-step with `alloc_tier`), so a new allocation kind can't
-        // silently drop the ctor edge here.
-        if let Some(ty) = expr.allocation_ctor_type() {
-            self.record_ctor_edge(ty);
-        }
-        if let HirExprKind::Call(call) = &expr.kind {
-            match &call.target {
-                HirCallTarget::Function(id) => {
-                    self.callees.insert(*id);
-                }
-                HirCallTarget::Method { .. } => {
-                    // Resolve the method to its `FunctionId` (shared
-                    // positional resolver) and treat it as a normal call
-                    // edge — the worklist then propagates `may_throw`
-                    // precisely. A genuine miss (should not happen
-                    // post-sema) stays conservative.
-                    match self.program.resolve_call_fid(&call.target) {
-                        Some(fid) => {
-                            self.callees.insert(fid);
-                        }
-                        None => {
-                            self.unresolvable = true;
-                        }
-                    }
-                }
-                HirCallTarget::Constructor(type_id) => match self.ctor_lookup.get(type_id) {
-                    Some(ctor_id) => {
-                        self.callees.insert(*ctor_id);
-                    }
-                    None if self.stdlib_handle_classes.contains(type_id) => {
-                        // Stdlib handle class: its ctor is the
-                        // synthesised FFI `_new()`, registered under
-                        // the mangled symbol (not `ctor_of`) so it
-                        // misses `ctor_lookup`. `_new` is synthesised
-                        // `throws`-free, so the miss is not a taint —
-                        // otherwise every `new HashMap()` would taint
-                        // its caller into emitting a dead exception poll.
-                    }
-                    None => {
-                        // A genuine unresolved ctor (user class with
-                        // no registered ctor) — stay conservative.
-                        self.unresolvable = true;
-                    }
-                },
-                HirCallTarget::TraitMethod {
-                    trait_id,
-                    method_index,
-                } => {
-                    // A trait call dispatches to a CLOSED set of bodies:
-                    // codegen emits a `switch` over exactly these rows, keyed
-                    // on the receiver's `__type_id`, whose default arm calls
-                    // `axle_panic_msg` and aborts (`expr::trait_dispatch`). A
-                    // receiver outside the set therefore never runs any body
-                    // at all, so the join over the set bounds what can throw
-                    // — and if the set were wrong, the dispatch would be
-                    // wrong first. Taking every edge instead of a taint is
-                    // what stops a single trait call from marking its whole
-                    // caller chain as throwing.
-                    let idx = *method_index as usize;
-                    let mut resolved = false;
-                    for row in self.rows_by_trait.get(trait_id).into_iter().flatten() {
-                        if let Some(fid) = row.get(idx) {
-                            self.callees.insert(*fid);
-                            resolved = true;
-                        }
-                    }
-                    // No row for the trait at all: the table and the type
-                    // checker disagree, which is the drift `trait_dispatch`
-                    // refuses to emit for. Stay conservative rather than
-                    // claim an empty join proves nothing throws.
-                    if !resolved {
-                        self.unresolvable = true;
-                    }
-                }
-                HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => {
-                    // An indirect call through a function value has no
-                    // resolvable callee here and an import is an unresolved
-                    // cross-module callee — the concrete throws-behaviour is
-                    // unknown, so stay conservative (mirrors `TraitMethod`).
-                    // Assuming non-throwing could drop the caller's
-                    // post-call unwind poll and let an exception silently
-                    // skip its handler; the taint only ever adds a poll.
-                    self.unresolvable = true;
-                }
-                HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {
-                    // Builtins are pure printf wrappers etc. — never
-                    // throw. VectorBuiltin lowers to LLVM vector
-                    // intrinsics that cannot throw either.
-                }
-            }
+            self.saw_throw = true;
         }
         walk_hir_expr(self, expr);
     }
+}
+
+/// Does an unresolved site taint its caller?
+///
+/// Yes for everything the resolver could not name — a body it cannot see may
+/// throw, and reading silence as "clean" is what skips a live poll. The one
+/// exception is a stdlib handle class' constructor: its ctor is the
+/// synthesised FFI `_new()`, registered under the mangled symbol rather than
+/// `ctor_of`, so it misses the index by construction and is `throws`-free by
+/// construction too. Tainting there would make every `new HashMap()` emit a
+/// dead exception poll in its caller.
+fn taints(edge: &CallEdge) -> bool {
+    !matches!(
+        edge,
+        CallEdge::UnresolvedCtor {
+            stdlib_handle: true,
+            ..
+        }
+    )
 }
 
 #[cfg(test)]
@@ -555,6 +446,7 @@ mod tests {
             Span::dummy(),
             HirType::User(class),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],

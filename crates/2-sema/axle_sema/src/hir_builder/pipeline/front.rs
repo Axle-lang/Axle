@@ -9,8 +9,10 @@
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
+use crate::hir_builder::ctx::IdTable;
 use crate::hir_builder::exports::CrateExports;
 use crate::hir_builder::{passes, synthesis};
+use axle_ast::declaration::UseDecl;
 use axle_ast::{DeclarationKind, Program, Visibility};
 use axle_hir::CrateId;
 
@@ -129,9 +131,19 @@ impl SemaPipeline<'_> {
                         exports.private_globals.insert(v.name.clone());
                     }
                 }
-                DeclarationKind::Use(_) => {
-                    // A `use` re-export is not an item this crate owns; there
-                    // is nothing to snapshot into its export table.
+                DeclarationKind::Use(u) => {
+                    // `pub use dep::item;` — a re-export. The crate does not
+                    // *own* the item, and does not need to: `CrateExports` is
+                    // keyed by name and holds an id, not a declaration site, so
+                    // a foreign `FunctionId` sits in it exactly like a local
+                    // one and a dependent resolves the two identically.
+                    //
+                    // A bare `use` is left alone. It brings a name into this
+                    // crate's scope and says nothing about what the crate hands
+                    // on — which is the whole distinction `pub` draws here.
+                    if public {
+                        record_reexports(&mut exports, &self.ctx.naming.ids, u);
+                    }
                 }
             }
         }
@@ -155,6 +167,33 @@ impl SemaPipeline<'_> {
             if let Some(name) = self.crate_names.get(&f.crate_id) {
                 f.link_name = Some(axle_common::abi::crate_symbol::mangle(name, &f.name));
             }
+        }
+    }
+}
+
+/// Snapshot the leaves of a `pub use` into `exports`, so a dependent crate
+/// resolving one of those names reaches whatever this crate's own `use`
+/// already bound it to.
+///
+/// The lookup is on the local IdTable and it is already populated:
+/// `register_names` — which runs `preregister_ids::on_use` — completes before
+/// `record_exports`, so a leaf that resolved at all resolves here too. One
+/// that did not resolve was reported at its own `use` line, and re-exporting
+/// nothing is the correct answer for it.
+///
+/// The alias is the exported name. `pub use dep::add as plus;` hands on
+/// `plus`, because that is the name this crate offers — a dependent that has
+/// never heard of `dep` should not have to guess the original.
+fn record_reexports(exports: &mut CrateExports, ids: &IdTable, u: &UseDecl) {
+    let mut leaves = Vec::new();
+    passes::collect_use_leaves(&u.tree, &mut leaves);
+    for (alias, _name) in leaves {
+        if let Some(fid) = ids.lookup_function(&alias) {
+            exports.functions.insert(alias.clone(), fid);
+            continue;
+        }
+        if let Some(tid) = ids.lookup_type(&alias) {
+            exports.types.insert(alias, tid);
         }
     }
 }

@@ -84,8 +84,45 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
     ch.len_utf8()
 }
 
-/// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
-fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
+/// One argument slot, rendered by the directive that consumes it.
+///
+/// `%c` and `%d` reach the same wrapper — a `char` is an `i32` code point at
+/// the runtime ABI, so the value alone cannot say which of the two renderings
+/// the program asked for. The directive can, which is why an `i32` travels as
+/// [`Slot::CodePoint`] and is turned into text where the directive is read
+/// rather than at the call site.
+enum Slot<'a> {
+    /// Rendered through `Display`, whatever the directive.
+    Show(&'a dyn std::fmt::Display),
+    /// An `i32` that `%c` renders as its Unicode scalar and `%d` as a number.
+    CodePoint(i32),
+}
+
+/// Append one argument slot, under a directive that either asked for a
+/// character (`%c`) or did not.
+///
+/// A code point outside Unicode's scalar range has no character to print;
+/// `U+FFFD` is written instead of the number, because a `%c` directive is a
+/// program asking for a character and a digit run there reads as text the
+/// program meant to print.
+fn push_slot(output: &mut String, slot: &Slot<'_>, as_char: bool) {
+    match slot {
+        Slot::CodePoint(v) if as_char => {
+            output.push(char::from_u32(*v as u32).unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+        // Infallible: `fmt::Write for String` never errors.
+        Slot::CodePoint(v) => {
+            let _ = write!(output, "{v}");
+        }
+        Slot::Show(d) => {
+            let _ = write!(output, "{d}");
+        }
+    }
+}
+
+/// Interpolate format string with arguments: replaces %s/%d/%c/%f placeholders
+/// and handles escapes.
+fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
     // The output is at least the literal run of the format string; sizing
     // to `fmt.len()` up front skips the early reallocations as directives
     // and escapes are appended.
@@ -97,10 +134,9 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 1 < bytes.len() {
             match bytes[i + 1] {
-                b's' | b'd' | b'f' => {
+                b's' | b'd' | b'f' | b'c' => {
                     if arg_idx < args.len() {
-                        // Infallible: `fmt::Write for String` never errors.
-                        let _ = write!(output, "{}", args[arg_idx]);
+                        push_slot(&mut output, &args[arg_idx], bytes[i + 1] == b'c');
                         arg_idx += 1;
                     }
                     i += 2;
@@ -113,8 +149,7 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
                     let spec = bytes[i + 2];
                     if matches!(spec, b'd' | b'u' | b'x' | b'f') {
                         if arg_idx < args.len() {
-                            // Infallible: `fmt::Write for String` never errors.
-                            let _ = write!(output, "{}", args[arg_idx]);
+                            push_slot(&mut output, &args[arg_idx], false);
                             arg_idx += 1;
                         }
                         i += 3;
@@ -144,60 +179,81 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
     output
 }
 
-/// Write string to stdout and flush.
-fn write_stdout(output: &str) -> c_int {
-    if std::io::stdout().write_all(output.as_bytes()).is_err() {
-        return -1;
-    }
-    if std::io::stdout().flush().is_err() {
+/// Which of the two standard streams a `printf` wrapper writes to. Named
+/// rather than a bare `bool` so a call site says `Stream::Stderr` instead of
+/// `true` (CONV-015).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+/// Write `output` to `stream`, returning its byte length or `-1`.
+///
+/// Only stdout is flushed: `Stderr` is unbuffered, so each `write_all`
+/// already reaches the OS, while a buffered stdout would otherwise hold a
+/// prompt back behind a missing newline.
+fn write_stream(stream: Stream, output: &str) -> c_int {
+    let bytes = output.as_bytes();
+    let wrote = match stream {
+        Stream::Stdout => {
+            let mut out = std::io::stdout();
+            out.write_all(bytes).and_then(|()| out.flush())
+        }
+        Stream::Stderr => std::io::stderr().write_all(bytes),
+    };
+    if wrote.is_err() {
         return -1;
     }
     output.len() as c_int
 }
 
-/// Helper: format string with values and write to stdout.
-fn format_and_print(fmt: &str, args: &[&dyn std::fmt::Display]) -> c_int {
-    let output = interpolate_format(fmt, args);
-    write_stdout(&output)
+/// The whole body every `axle_printf_*` / `axle_eprintf_*` wrapper shares:
+/// decode the format string, interpolate the arguments into it, and write the
+/// result to `stream`. A null format is refused with `-1` rather than
+/// dereferenced.
+///
+/// The wrappers exist only to fix the ABI shape of one argument slot — the
+/// typed signature is the whole of what distinguishes them, so it is the whole
+/// of what they carry, and the shared body lives here in one copy where the
+/// stdout and stderr families cannot drift apart.
+fn emit_formatted(stream: Stream, format: *const c_char, args: &[Slot<'_>]) -> c_int {
+    let Some(fmt) = decode_format(format) else {
+        return -1;
+    };
+    write_stream(stream, &interpolate_format(&fmt, args))
+}
+
+/// The `%s` argument as an owned string — `(null)` for a null pointer, which
+/// is the substitution both families make so a missing string prints as a
+/// word rather than dereferencing.
+fn c_str_arg(arg: *const c_char) -> String {
+    if arg.is_null() {
+        return "(null)".to_string();
+    }
+    // SAFETY: `arg` is non-null (checked above) and points at a NUL-terminated
+    // C string — a codegen-interned literal or an `AxleString` payload, both
+    // of which outlive this call. `to_string_lossy` copies before returning,
+    // so nothing borrows the pointee past this expression.
+    unsafe { CStr::from_ptr(arg).to_string_lossy().to_string() }
 }
 
 /// printf(format, string_arg) - format string with one string argument
 #[no_mangle]
 pub extern "C" fn axle_printf_s(format: *const c_char, arg: *const c_char) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let arg_str = if arg.is_null() {
-        "(null)".to_string()
-    } else {
-        // SAFETY: arg pointer is either null (checked above) or points to a C string from Axle codegen.
-        unsafe { CStr::from_ptr(arg).to_string_lossy().to_string() }
-    };
-    let args: &[&dyn std::fmt::Display] = &[&arg_str];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[Slot::Show(&c_str_arg(arg))])
 }
 
 /// printf(format, int_arg) - format string with one i32 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_d(format: *const c_char, arg: i32) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let args: &[&dyn std::fmt::Display] = &[&arg];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[Slot::CodePoint(arg)])
 }
 
 /// printf(format, i64_arg) - format string with one i64 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_ld(format: *const c_char, arg: i64) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let args: &[&dyn std::fmt::Display] = &[&arg];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[Slot::Show(&arg)])
 }
 
 /// printf(format, u64_arg) - format string with one u64 argument.
@@ -207,34 +263,63 @@ pub extern "C" fn axle_printf_ld(format: *const c_char, arg: i64) -> c_int {
 /// `Display` renders them. Without it a `u64` above `i64::MAX` prints negative.
 #[no_mangle]
 pub extern "C" fn axle_printf_lu(format: *const c_char, arg: u64) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let args: &[&dyn std::fmt::Display] = &[&arg];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[Slot::Show(&arg)])
 }
 
 /// printf(format, float_arg) - format string with one f64 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_f(format: *const c_char, arg: f64) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let args: &[&dyn std::fmt::Display] = &[&arg];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[Slot::Show(&arg)])
 }
 
-/// printf(format) - format string with no arguments (for things like "\n")
+/// printf(format) - format string with no arguments (a bare newline, say)
 #[no_mangle]
 pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
-    let fmt = match decode_format(format) {
-        Some(s) => s,
-        None => return -1,
-    };
-    let args: &[&dyn std::fmt::Display] = &[];
-    format_and_print(&fmt, args)
+    emit_formatted(Stream::Stdout, format, &[])
+}
+
+// ============ I/O (eprintf) — the stderr twin of the family above ========
+//
+// `eprint(...)` / `eprintln(...)` route here instead of `axle_printf_*`. The
+// only difference from the stdout family is the `Stream` each fixes; the
+// format-string handling is the same `emit_formatted` both share, so a fix to
+// one is a fix to both by construction.
+
+/// eprintf(format, string_arg) - format string with one string argument, to stderr
+#[no_mangle]
+pub extern "C" fn axle_eprintf_s(format: *const c_char, arg: *const c_char) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[Slot::Show(&c_str_arg(arg))])
+}
+
+/// eprintf(format, int_arg) - format string with one i32 argument, to stderr
+#[no_mangle]
+pub extern "C" fn axle_eprintf_d(format: *const c_char, arg: i32) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[Slot::CodePoint(arg)])
+}
+
+/// eprintf(format, i64_arg) - format string with one i64 argument, to stderr
+#[no_mangle]
+pub extern "C" fn axle_eprintf_ld(format: *const c_char, arg: i64) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[Slot::Show(&arg)])
+}
+
+/// eprintf(format, u64_arg) - format string with one u64 argument, to stderr.
+/// The unsigned twin of [`axle_eprintf_ld`], mirroring [`axle_printf_lu`].
+#[no_mangle]
+pub extern "C" fn axle_eprintf_lu(format: *const c_char, arg: u64) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[Slot::Show(&arg)])
+}
+
+/// eprintf(format, float_arg) - format string with one f64 argument, to stderr
+#[no_mangle]
+pub extern "C" fn axle_eprintf_f(format: *const c_char, arg: f64) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[Slot::Show(&arg)])
+}
+
+/// eprintf(format) - format string with no arguments, to stderr
+#[no_mangle]
+pub extern "C" fn axle_eprintf_0(format: *const c_char) -> c_int {
+    emit_formatted(Stream::Stderr, format, &[])
 }
 
 // ============ libc stdio handles (portable shims) ============
@@ -437,6 +522,15 @@ mod tests {
     }
 
     #[test]
+    fn test_axle_printf_d_under_the_char_directive_writes_one_character() {
+        // `print(c)` reaches for a `char` through the FFI boundary: "A" is one
+        // byte, where copying the `"%c"` literal out verbatim would be two.
+        let fmt = CString::new("%c").expect("no interior NUL");
+        let written = axle_printf_d(fmt.as_ptr(), 'A' as i32);
+        assert_eq!(written as usize, "A".len());
+    }
+
+    #[test]
     fn test_axle_printf_ld_interpolates_and_returns_length() {
         let fmt = CString::new("n=%ld").expect("no interior NUL");
         let written = axle_printf_ld(fmt.as_ptr(), 9_000_000_000i64);
@@ -447,6 +541,63 @@ mod tests {
     fn test_axle_printf_f_interpolates_and_returns_length() {
         let fmt = CString::new("n=%f").expect("no interior NUL");
         let written = axle_printf_f(fmt.as_ptr(), 2.5);
+        assert_eq!(written as usize, "n=2.5".len());
+    }
+
+    // ── `axle_eprintf_*` — the stderr twins backing `eprint` / `eprintln` ──
+    //
+    // Each mirrors its `axle_printf_*` counterpart above; the byte-length
+    // return value is the only thing a unit test can observe here (the
+    // destination stream itself isn't captured), so these pin the same
+    // format/argument contract on the stderr path. Both families now run one
+    // `emit_formatted` body and differ only in the `Stream` they fix, so a
+    // divergence has to be introduced deliberately — these hold that shape.
+
+    #[test]
+    fn test_axle_eprintf_s_null_format_returns_negative_one() {
+        let arg = CString::new("x").expect("no interior NUL");
+        assert_eq!(axle_eprintf_s(std::ptr::null(), arg.as_ptr()), -1);
+    }
+
+    #[test]
+    fn test_axle_eprintf_s_null_arg_substitutes_null_literal() {
+        let fmt = CString::new("%s").expect("no interior NUL");
+        let written = axle_eprintf_s(fmt.as_ptr(), std::ptr::null());
+        assert_eq!(written as usize, "(null)".len());
+    }
+
+    #[test]
+    fn test_axle_eprintf_0_returns_output_byte_length() {
+        let fmt = CString::new("hello\\n").expect("no interior NUL");
+        let written = axle_eprintf_0(fmt.as_ptr());
+        assert_eq!(written, 6);
+    }
+
+    #[test]
+    fn test_axle_eprintf_d_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%d").expect("no interior NUL");
+        let written = axle_eprintf_d(fmt.as_ptr(), 123);
+        assert_eq!(written as usize, "n=123".len());
+    }
+
+    #[test]
+    fn test_axle_eprintf_ld_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%ld").expect("no interior NUL");
+        let written = axle_eprintf_ld(fmt.as_ptr(), 9_000_000_000i64);
+        assert_eq!(written as usize, "n=9000000000".len());
+    }
+
+    #[test]
+    fn test_axle_eprintf_lu_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%lu").expect("no interior NUL");
+        let written = axle_eprintf_lu(fmt.as_ptr(), 9_000_000_000u64);
+        assert_eq!(written as usize, "n=9000000000".len());
+    }
+
+    #[test]
+    fn test_axle_eprintf_f_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%f").expect("no interior NUL");
+        let written = axle_eprintf_f(fmt.as_ptr(), 2.5);
         assert_eq!(written as usize, "n=2.5".len());
     }
 
@@ -468,22 +619,54 @@ mod tests {
         // verbatim — the old byte-by-byte `as char` path re-encoded each
         // continuation byte as a separate Latin-1 codepoint (mojibake).
         let fmt = "café €1 🦀 %s end";
-        let out = interpolate_format(fmt, &[&"X"]);
+        let out = interpolate_format(fmt, &[Slot::Show(&"X")]);
         assert_eq!(out, "café €1 🦀 X end");
     }
 
     #[test]
     fn test_printf_directives_still_interpolate() {
         // The UTF-8-safe literal copy must not disturb directive handling.
-        let out = interpolate_format("%d + %d = %d (%%)", &[&1i32, &2i32, &3i32]);
+        let out = interpolate_format(
+            "%d + %d = %d (%%)",
+            &[Slot::Show(&1i32), Slot::Show(&2i32), Slot::Show(&3i32)],
+        );
         assert_eq!(out, "1 + 2 = 3 (%)");
     }
 
     #[test]
     fn test_printf_escape_and_unknown_percent_l_are_literal() {
         // `\t` unescapes; a bare `%l` with no spec is copied as literal text.
-        let out = interpolate_format("a\\tb %lz", &[] as &[&dyn std::fmt::Display]);
+        let out = interpolate_format("a\\tb %lz", &[]);
         assert_eq!(out, "a\tb %lz");
+    }
+
+    #[test]
+    fn test_printf_char_directive_renders_the_code_point_as_a_character() {
+        // `%c` and `%d` land on the same wrapper — a `char` is an `i32` code
+        // point at the ABI — so only the directive says which rendering the
+        // program asked for. Rendering `%c` through `Display` prints `65`
+        // where the program wrote `'A'`.
+        let out = interpolate_format("%c\n", &[Slot::CodePoint(65)]);
+        assert_eq!(out, "A\n");
+        let out = interpolate_format("%c", &[Slot::CodePoint(0x1F980)]);
+        assert_eq!(out, "\u{1F980}");
+    }
+
+    #[test]
+    fn test_printf_code_point_slot_under_percent_d_is_a_number() {
+        // The other half of the same reading: the shared wrapper still renders
+        // an ordinary `i32` as a number under `%d`.
+        let out = interpolate_format("%d", &[Slot::CodePoint(65)]);
+        assert_eq!(out, "65");
+    }
+
+    #[test]
+    fn test_printf_char_directive_out_of_unicode_range_is_the_replacement() {
+        // A value with no scalar to print writes `U+FFFD` rather than digits:
+        // a `%c` directive is a program asking for a character, and a digit
+        // run there reads as text it meant to print.
+        let out = interpolate_format("%c", &[Slot::CodePoint(-1)]);
+        assert_eq!(out, "\u{FFFD}");
     }
 
     #[test]
@@ -492,7 +675,15 @@ mod tests {
         // just renders the next argument's `Display` (no radix conversion),
         // exercising the `write!`-based fill on the length-modifier branch
         // (`b'l'` arm) rather than the plain `%d`/`%f` one.
-        let out = interpolate_format("%ld %lf %lu %lx", &[&1i64, &2.5f64, &3u32, &255u32]);
+        let out = interpolate_format(
+            "%ld %lf %lu %lx",
+            &[
+                Slot::Show(&1i64),
+                Slot::Show(&2.5f64),
+                Slot::Show(&3u32),
+                Slot::Show(&255u32),
+            ],
+        );
         assert_eq!(out, "1 2.5 3 255");
     }
 }

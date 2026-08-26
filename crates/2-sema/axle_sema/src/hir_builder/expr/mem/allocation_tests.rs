@@ -59,11 +59,21 @@ fn test_new_generic_unknown_type_emits_undefined_type() {
     );
 }
 
+/// `malloc<T>(n)` is typed as the dynamic array it allocates, not as a
+/// pointer to one element: the buffer carries the `[capacity|length]` header
+/// a `T[]` reads, and the spelling is what lets it be indexed, measured,
+/// iterated and passed to a `T[]` parameter.
 #[test]
-fn malloc_wraps_elem_type_in_heap_owned() {
+fn test_malloc_types_its_result_as_a_dynamic_array() {
     let mut ctx = LowerCtx::new();
     let e = malloc(&mut ctx, &AxleType::I32, &int(10), sp());
-    assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
+    assert_eq!(
+        e.ty,
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        }
+    );
     let HirExprKind::MallocArray(m) = e.kind else {
         panic!();
     };

@@ -57,3 +57,48 @@ pub const PRINTF_CHAR_SPEC: PrintfSpec = PrintfSpec {
     fmt: "%c",
     symbol: fn_name::PRINTF_D,
 };
+
+// ─── stderr twins — `eprint(...)` / `eprintln(...)` ─────────────────────
+//
+// Same format strings as the stdout family above; only the runtime symbol
+// differs (`axle_eprintf_*`, writing to stderr). Kept as a parallel table
+// rather than a stream flag on `PrintfSpec` so `coerce_print_arg`'s
+// exhaustive `HirType` match — the part that actually decides which spec a
+// value needs — is written once and shared by both streams (see
+// `builtins::print::stream_spec`).
+
+/// `%d` — printed by `axle_eprintf_d(fmt, i32)`.
+pub const EPRINTF_D_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%d",
+    symbol: fn_name::EPRINTF_D,
+};
+
+/// `%ld` — printed by `axle_eprintf_ld(fmt, i64)`.
+pub const EPRINTF_LD_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%ld",
+    symbol: fn_name::EPRINTF_LD,
+};
+
+/// `%lu` — printed by `axle_eprintf_lu(fmt, u64)`.
+pub const EPRINTF_LU_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%lu",
+    symbol: fn_name::EPRINTF_LU,
+};
+
+/// `%f` — printed by `axle_eprintf_f(fmt, f64)`.
+pub const EPRINTF_F_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%f",
+    symbol: fn_name::EPRINTF_F,
+};
+
+/// `%s` — printed by `axle_eprintf_s(fmt, *const i8)`.
+pub const EPRINTF_S_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%s",
+    symbol: fn_name::EPRINTF_S,
+};
+
+/// `%c` — reuses `axle_eprintf_d`, mirroring [`PRINTF_CHAR_SPEC`].
+pub const EPRINTF_CHAR_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%c",
+    symbol: fn_name::EPRINTF_D,
+};

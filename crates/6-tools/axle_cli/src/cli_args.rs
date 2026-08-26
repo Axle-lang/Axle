@@ -196,7 +196,7 @@ pub(crate) enum Commands {
 
         /// Arguments forwarded verbatim to the program, after `--`
         /// (e.g. `axle run app.axle -- input.txt --fast`). Read by
-        /// `std::system::process` (`argc` / `argAt`). The environment
+        /// `std::sys::process` (`argc` / `argAt`). The environment
         /// is inherited by the program as-is.
         #[arg(last = true, value_name = "ARGS")]
         args: Vec<String>,

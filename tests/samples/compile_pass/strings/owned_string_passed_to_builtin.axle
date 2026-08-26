@@ -24,10 +24,10 @@ fn main() : i32 {
         sb.append("row-");
         sb.append(i64ToString(i));
         let s : string = sb.toString();
-        Console::print(s);
+        print(s);
         acc = acc + (s.byteAt(0) as i32); // 'r' = 114
     }
-    Console::println("");
+    println("");
     if (acc != 11400) { return 1; }
     return 0;
 }

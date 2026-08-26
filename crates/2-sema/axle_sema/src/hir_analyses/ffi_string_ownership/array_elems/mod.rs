@@ -197,9 +197,10 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
 }
 
 /// The local id behind a release statement's `ptr`, when that local holds a
-/// buffer of `string` elements. `promote_array_size` types such a binding
-/// `HeapOwned<string>`; a never-promoted dynamic array keeps
-/// `Array { Dynamic, string }`.
+/// buffer of `string` elements. A `malloc<string>(n)` binding and a `string[]`
+/// slot both spell it `Array { Dynamic, string }`; the headerless
+/// `string[N](v)` constructor keeps `HeapOwned<string>`, and its release
+/// carries the same upgrade.
 fn string_array_local(ptr: &HirExpr) -> Option<u32> {
     let HirExprKind::Local(LocalId(id)) = ptr.kind else {
         return None;

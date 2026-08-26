@@ -101,14 +101,10 @@ an aliasing analysis stamps disjoint-provenance facts, stamp an
 `AliasScope` on the access nodes and thread it to
 `typed_load`/`typed_store`.
 
-#### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
+#### 6.3 LLVM metadata polish
 
-Three high-value annotations missing from codegen's emission path:
+Two high-value annotations missing from codegen's emission path:
 
-- **`allocsize` / `allockind` / `alloc_family` on allocators**
-  (A-23). Stamp on `axle_arena_alloc_slow`, `axle_shared_alloc`,
-  `huge_alloc`, `huge_calloc`, and libc-backed variants. Unlocks
-  malloc-like CSE / DCE / hoist. Expected +1–3% at -O2.
 - **`!dereferenceable` on the remaining load sites** (A-18, residual).
   `!align` is stamped on every pointer-valued `typed_load` and
   `!dereferenceable` on class field-pointer loads (`dereferenceable_md.rs`);
@@ -124,29 +120,6 @@ Three high-value annotations missing from codegen's emission path:
   before any scope is stamped — not a metadata-only change. Return-
   position `noalias` (the fact the ownership system already proves)
   is the shipped subset; the scoped-load version waits on the oracle.
-- **`memory(...)` / `willreturn` on pure native decls.** The
-  purity pass (`hir_analyses/purity`) only classifies user
-  functions (it needs a body), and `declare.rs::apply_purity_attrs`
-  early-returns on `is_native` — so every `extern "C" fn` (the libm
-  bindings, the pure string readers `axle_string_byte_len` /
-  `stringByteAt`) carries only `nounwind`, never `memory(readonly)`
-  / `memory(none)` / `willreturn`. That blocks CSE / LICM /
-  const-fold across the call. Fix : a sema-side whitelist stamping
-  `PurityInfo` for the faithful-pure native symbols (`sin` / `cos`
-  / `exp` / `pow` as `memory(none)`, the string readers as
-  `memory(read)`), read by `apply_purity_attrs` once the
-  `is_native` early-return is dropped. Soundness note : an attribute
-  that lies about a native's effects is a miscompile `module.verify`
-  does NOT catch, so the whitelist must be per-symbol and
-  conservative. Measured ROI at -O3 on the string / math benches is
-  ~0 today (append / int are memcpy-bound, math is
-  transcendental-bound — the surviving pure calls sit off the hot
-  path), so this is a metadata-honesty cleanup, not a throughput
-  lever.
-
-Full LLVM-emission catalogue folded into this section (the sprint-01
-snapshot it came from is retired — most of its findings had already
-landed; the open long tail lives here).
 
 #### 6.4 Codegen perf (open)
 
@@ -158,29 +131,29 @@ Medium difficulty, real gains:
 - **Loop strength reduction at sema** — detect
   `(loop_var * const) + invariant`. Gain: **20-40%** on matmul /
   Pascal / GoL at -O0. ~1 day in sema.
-- **Stack-promote fixed-size arrays** — extend
-  `escape::promote_stack_allocations` to `HirArrayRepeat ≤ 4 KB`
-  that does not escape. Gain: **20-30%** on temporary arrays.
+- **Widen the fixed-size stack-array promotion.** An `ArrayRepeat`
+  with a literal count is already materialised as a stack aggregate at
+  lowering (`hir_builder/expr/mem/collections.rs`), but only under
+  `STACK_ARRAY_MAX_COUNT` (64 elements) **and**
+  `STACK_ARRAY_BYTES_THRESHOLD` (512 B), and only for a
+  side-effect-free fill of a non-`headered` slot. Raising the caps
+  toward the `STACK_ALLOC_BYTES_MAX` ceiling needs an escape proof the
+  lowering site does not have — it decides before `hir_passes::escape`
+  runs. Gain: **20-30%** on temporary arrays above the current caps.
 
 Multi-day:
 
 - **True mem2reg sema-side** — phi-node SSA construction at the
   header of each loop. **The** big bottleneck at -O0. Expected
   gain **2-3×** on the O0/O2 ratio.
-- **Const propagation HIR-side** — propagate literals through
-  locals.
 - **Inline expansion non-trivial** — extend `inline_trivial` to
   2-3 statement bodies.
 
-HIR optimisation passes (open long tail; the sprint-01 snapshot this
-was folded from is retired) :
+HIR optimisation passes, open long tail :
 
 - **Dead-store elimination (DSE)** (§A.1). Suppress stores
   immediately overwritten without intervening read while
   preserving side-effecting RHS. Gain : +1–3%.
-- **Cross-statement const propagation** (§A.5). Propagate
-  `let x = 5; let y = x + 3` so `y` folds to `8` at sema time.
-  Gain : +2–5%.
 - **CSE — beyond intra-block** (§A.9/A.10). Intra-block pure-arith CSE
   ships (`hir_passes/cse`); open: memory-read CSE behind an invalidation
   table, and cross-block / dominator-based CSE (→ GVN, needs liveness
@@ -194,15 +167,18 @@ was folded from is retired) :
   ship (`hir_passes/licm`); open: `ForIn`, and invariance through pointer
   stores (still gated behind the coarse `body_writes_memory` veto — no
   alias analysis).
-- **Reduction recognition** (§B.15). Detect `sum`/`max`/`min`
-  shaped accumulators so they can vectorise. Gain : +3–8% +
-  vectorisation unlock.
+- **Reduction recognition beyond `+`** (§B.15). `hir_passes::auto_vectorize`
+  recognises the additive accumulator (`acc = acc + <elementwise>`) and
+  splits it into per-lane partials plus a horizontal fold
+  (`auto_vectorize/reduce.rs`); any other op — `max` / `min` /
+  `Product` / `Sub` — leaves the loop scalar regardless of element type
+  or `FpMode`. Each additional op needs its own identity seed and its
+  own horizontal-reduce lowering. Gain : +3–8% + vectorisation unlock.
 - **Refcount inc/dec elision** (§C.1). Drop the pair when a local
   is provably unique-owned (no aliasing read). Gain : +2–5%.
 
 #### 6.5 Codegen emission shape
 
-Source (folded) : sprint-01 codegen emission audit.
 Each refactor changes the IR shape codegen emits, with no surface
 behaviour change.
 
@@ -215,7 +191,7 @@ behaviour change.
   blocks per function (one per exit path) with a single
   `epilogue` block all paths branch to. Reuses the now-unified
   `ctx/cleanup/unwind_chain` machinery on the clean side.
-  Risk : the spawn thunk (`concurrency/thunk.rs:109`)
+  Risk : the spawn thunk (`concurrency/thunk.rs`)
   **deliberately** bypasses the chain (see its top doc) ; any
   unified-epilogue implementation must preserve that escape
   hatch.

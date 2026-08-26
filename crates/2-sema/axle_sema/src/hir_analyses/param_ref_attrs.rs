@@ -50,7 +50,10 @@
 //! [`captured_params`](crate::hir_shared::param_capture::captured_params)
 //! walk — the same escape enumeration `hir_passes::param_rc_convention`
 //! reads in the check phase, so the two passes cannot drift; only the
-//! `read` / `written` facts are computed by the local [`RefWalk`]. A
+//! `read` / `written` facts are computed by the local [`RefWalk`]. That walk
+//! also carries the one call the language writes down *without* its receiver —
+//! `super(args)`, whose base constructor writes through a `self` no argument
+//! list mentions. A
 //! parameter reaching either walk's generic descent as a bare reference is
 //! captured by the backstop arm, so an unmodelled leak defaults to
 //! "captured", never to a false attribute. A write whose base does not root

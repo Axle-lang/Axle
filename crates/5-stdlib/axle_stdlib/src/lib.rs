@@ -31,6 +31,7 @@ pub mod fingerprint;
 pub use native::concurrent;
 pub use native::errors;
 pub use native::net;
+pub use native::sys;
 pub use native::system;
 
 pub use errors::{AxleError, AxleResult};

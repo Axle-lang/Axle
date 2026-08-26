@@ -53,5 +53,5 @@ fn main() : void {
             }
         }
     }
-    Console::println(count);
+    println(count);
 }

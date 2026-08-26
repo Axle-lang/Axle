@@ -32,10 +32,48 @@ So pass 2 stamps the kind from the same descriptor the arity comes from
 position `record_with_self` pushes it into. The two cannot disagree
 because a single descriptor produces both.
 
-`use` classification (`classify_use_bindings` in `passes/mod.rs`) resolves
-short stdlib spellings through `stdlib_metadata::canonical_module_path`
-(the `MODULE_PATH_ALIASES` table — `std::math` → `std/numeric/math`)
-before matching written paths against on-disk stdlib modules.
+## What pass 1 does with a `use`
+
+`RegisterVisitor::on_use` routes by the path's **root** before anything else: a
+root naming a declared dependency goes to `xcrate::register_xcrate_use`, which
+resolves each leaf against that crate's export table (E0036 / E0028). Everything
+else is classified against the standard library.
+
+**Classification** (`passes/use_tree.rs`, `classify_use_bindings`) splits a
+tree's leaves into module aliases and symbol imports. A leaf whose joined path
+matches a stdlib module exactly, or is a strict prefix of one, is a **module**
+alias; anything else is a **symbol**. Short spellings resolve first through
+`stdlib_metadata::canonical_module_path`, which derives the alias from the
+module list rather than tabulating it: a written `std/<stem>` maps to the single
+module under `std/` whose last segment is `<stem>` (so `std::math` reaches
+`std/numeric/math`), and stays unresolved when the stem is ambiguous.
+
+A `SymbolImport` carries three fields, and the third is the reason it is a type
+rather than a pair: `alias`, `name`, and **`written_module`** — the module path
+as the author wrote it. The leaf alone cannot say whether an import is
+legitimate, because `malloc` exists and `use std::io::malloc;` still names a
+group that does not hold it.
+
+**The `__` gate** comes first: a leaf naming — or aliased to — an
+`INTERNAL_PREFIX` symbol is refused with `reserved_internal_identifier`
+(**E0002**) outside a stdlib module. That prefix is what keeps the helpers the
+primitive-method tables resolve to (`__f64Sqrt`, `__stringTrim`) out of the user
+namespace, so the gate is what makes that claim true rather than conventional.
+
+**The path check** (`preregister_ids::stdlib_path_holds`) asks
+`StdlibMetadata::resolve_import`: the symbol must be exported by the module
+named exactly, or by any module below it. A miss is
+[E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756), in
+one of two spellings — `import_not_under_path` when `symbol_home` finds the
+symbol elsewhere, `import_names_nothing` when nothing declares it. Three cases
+pass through untouched: a non-`std` root (checked where it is understood), an
+empty metadata blob (no library to be absent from), and a name that
+`resolves_as_member` finds as a class member, which the call site diagnoses
+better (E0002).
+
+A leaf that survives all of this reaches `register_import_binding`, which
+competes it against the function / type / global / import namespaces (E0003 on a
+collision) and records the alias.
 
 ## `freeze()` after `lower_declarations`
 
@@ -61,9 +99,12 @@ See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
 - `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs`
 
 ## See also
 
 - [`overview.md`](overview.md) — full orchestration
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — LowerCtx state during the walk
 - [`../lowering/type-resolution.md`](../lowering/type-resolution.md) — IdTable lookup
+- [`../../language/modules-and-imports.md`](../../language/modules-and-imports.md) — the `use` surface these passes implement

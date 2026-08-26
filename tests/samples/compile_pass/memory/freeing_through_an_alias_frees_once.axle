@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// A buffer freed by hand through a *second* name.
+//
+// `let b = a;` gives one buffer two names, and the release ledger collapses
+// them onto one backing — so `free(b)` speaks for `a` too. It says so by
+// reporting a `Displaced`: the name that held the release stopped holding it,
+// and the caller keeping an emission order of its own has to take that name off
+// it. The declaration path dropped the report, so the ledger revoked the filing
+// and the scope stack emitted it anyway: one buffer, two frees, exit 127.
+//
+// The emission order is a second structure over the same fact, which is why the
+// ledger reports rather than obeys — and why the report is now `#[must_use]`.
+//
+// Four ways to reach the same collapse, because each is a different producer:
+// a hand-written `free` through the alias, a reassignment that abandons the
+// first buffer, a move into a callee through the alias, and a two-hop alias
+// chain. `kept` is the control: no second name, so the scope-exit release is
+// the one that must still fire.
+//
+// 200 turns, because a double free is a crash only once the allocator notices.
+
+fn sink(own ys : i64[]) : i64 {
+    return ys[0];
+}
+
+/// Freed through the alias.
+fn by_hand(k : i64) : i64 {
+    let a = malloc<i64>(4);
+    a[0] = k;
+    let b = a;
+    let v = b[0];
+    free(b);
+    return v;
+}
+
+/// Two hops before the free: the collapse has to be transitive.
+fn by_hand_twice(k : i64) : i64 {
+    let a = malloc<i64>(4);
+    a[0] = k;
+    let b = a;
+    let c = b;
+    let v = c[0];
+    free(c);
+    return v;
+}
+
+/// Moved into a callee through the alias — the callee owes the release.
+fn forwarded(k : i64) : i64 {
+    let a = malloc<i64>(4);
+    a[0] = k;
+    let b = a;
+    return sink(b);
+}
+
+/// The control: one name, and this scope owes its release.
+fn kept(k : i64) : i64 {
+    let a = malloc<i64>(4);
+    a[0] = k;
+    return a[0];
+}
+
+fn round(turn : i64) : i64 {
+    return by_hand(turn) + by_hand_twice(turn) + forwarded(turn) + kept(turn);
+}
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 200) {
+        if (round(i) != 4 * i) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

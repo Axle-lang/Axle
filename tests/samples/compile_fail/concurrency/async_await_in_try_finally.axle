@@ -15,7 +15,7 @@ async fn safe() : i32 {
     } catch e : Boom {
         return 2;
     } finally {
-        Console::println("cleanup");
+        println("cleanup");
     }
 }
 

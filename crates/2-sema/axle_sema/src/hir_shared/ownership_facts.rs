@@ -23,6 +23,7 @@
 //! here is the escape reader of that stamp (resolved through this type's
 //! shared call-target resolution).
 
+use crate::hir_shared::param_store_away;
 use axle_common::OwnershipKind;
 use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
 
@@ -48,13 +49,29 @@ pub(crate) struct OwnershipFacts {
     /// `HeapAlloc` passed there heap-resident. Stamped by the reclaim
     /// rewrite (`hir_builder::stdlib_class::instantiate::element_ownership`).
     container_move: Vec<Vec<ContainerMove>>,
+    /// `FunctionId.0` → param index → the callee writes this parameter into
+    /// a location that outlives the call (a field, an array element, a slot
+    /// reached through a pointer). Derived from the body by
+    /// [`super::param_store_away`], because the declared convention does not
+    /// answer it: a `borrowed` parameter stored into a field is retained in
+    /// fact while declaring that it is not.
+    store_away: Vec<Vec<bool>>,
+    /// The constructor projection of [`Self::store_away`]: `TypeId.0` →
+    /// value-param index, with the implicit `self` receiver peeled so it lines
+    /// up with [`Self::ctor_ownership`] and with a `new Class(..)` node's
+    /// `args`. A constructor is where a parameter is parked in a field most
+    /// often of all, so leaving the ctor path on the declared convention alone
+    /// would answer "not retained" for the commonest shape the body-derived
+    /// table exists to catch.
+    ctor_store_away: Vec<Vec<bool>>,
 }
 
 impl OwnershipFacts {
     /// Build directly from the two core tables — for unit tests that
-    /// exercise a resolver without a whole `HirProgram`. Constructors and
-    /// async flags default empty (their predicates then answer the
-    /// no-record default).
+    /// exercise a resolver without a whole `HirProgram`. Constructors,
+    /// async flags and the store-away table default empty (their predicates
+    /// then answer the no-record default, which for `store_away` is "no
+    /// body was scanned", not "nothing escapes").
     #[cfg(test)]
     pub(crate) fn from_tables(
         param_ownership: Vec<Vec<OwnershipKind>>,
@@ -63,6 +80,8 @@ impl OwnershipFacts {
         Self {
             param_ownership,
             method_fids,
+            store_away: Vec::new(),
+            ctor_store_away: Vec::new(),
             ctor_ownership: Vec::new(),
             is_async: Vec::new(),
             container_move: Vec::new(),
@@ -87,13 +106,21 @@ impl OwnershipFacts {
                 _ => Vec::new(),
             })
             .collect();
+        let store_away = param_store_away::build(program);
         let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
-        for f in &program.functions {
+        let mut ctor_store_away: Vec<Vec<bool>> = vec![Vec::new(); program.types.len()];
+        for (fid, f) in program.functions.iter().enumerate() {
             if let axle_hir::HirFunctionKind::Constructor { class, .. } = f.kind {
                 if let Some(slot) = ctor_ownership.get_mut(class.0 as usize) {
                     // Param 0 is the implicit `self` receiver; a
                     // `new Class(..)` allocation's value args start at 1.
                     *slot = f.params.iter().skip(1).map(|p| p.ownership).collect();
+                }
+                if let (Some(slot), Some(stored)) = (
+                    ctor_store_away.get_mut(class.0 as usize),
+                    store_away.get(fid),
+                ) {
+                    *slot = stored.iter().skip(1).copied().collect();
                 }
             }
         }
@@ -109,6 +136,8 @@ impl OwnershipFacts {
             ctor_ownership,
             is_async,
             container_move,
+            store_away,
+            ctor_store_away,
         }
     }
 
@@ -138,6 +167,19 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return true;
         };
+        // A parameter the callee parks in a field outlives the call whatever
+        // its declared convention says, and the caller must not release it.
+        // Read before the convention, because the convention would answer
+        // `false` — the anti-conservative direction, a double free.
+        if self
+            .store_away
+            .get(fid as usize)
+            .and_then(|p| p.get(i))
+            .copied()
+            .unwrap_or(false)
+        {
+            return true;
+        }
         match self
             .param_ownership
             .get(fid as usize)
@@ -181,17 +223,98 @@ impl OwnershipFacts {
         )
     }
 
-    /// `true` when the constructor of `class` keeps ownership of value
-    /// argument `i` past return (its value parameter is `own`). A class
-    /// with no recorded constructor, or an out-of-range index, is `false`:
-    /// the value is a `borrow` / inline aggregate child that may share the
-    /// container's (arena/stack) lifetime — the mirror of [`Self::retains_arg`]
-    /// for a `new Class(..)` allocation, which carries no static call target.
+    /// `true` when the constructor of `class` keeps value argument `i` past
+    /// return — its value parameter is `own`, or its body parks the parameter
+    /// somewhere that outlives the call. A class with no recorded constructor,
+    /// or an out-of-range index, is `false`: the value is a `borrow` / inline
+    /// aggregate child that may share the container's (arena/stack) lifetime —
+    /// the mirror of [`Self::retains_arg`] for a `new Class(..)` allocation,
+    /// which carries no static call target.
+    ///
+    /// The body-derived table is read first, and for the reason it is read
+    /// first in [`Self::retains_arg`]: the convention would answer `false` for
+    /// `constructor(xs : T[]) { this.data = xs; }`, tying the argument to the
+    /// container's arena or promoting it onto the frame while the container's
+    /// teardown still frees it. Answering `true` where nothing is retained
+    /// costs one allocation kept on the heap; answering `false` where it is
+    /// costs a double free or a dangling read.
     pub(crate) fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
-        self.ctor_ownership
+        let stored = self
+            .ctor_store_away
             .get(class as usize)
             .and_then(|params| params.get(i))
-            .map(|k| k.retains_argument())
-            .unwrap_or(false)
+            .copied()
+            .unwrap_or(false);
+        stored
+            || self
+                .ctor_ownership
+                .get(class as usize)
+                .and_then(|params| params.get(i))
+                .map(|k| k.retains_argument())
+                .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OwnershipFacts;
+
+    /// A constructor that parks a *borrowed* value parameter in a field
+    /// retains it, whatever the convention says. Reading only
+    /// `ctor_ownership` answers `false` here, and `false` is the direction
+    /// that ties the argument to the container's arena — or promotes it onto
+    /// the frame — while the container's teardown still frees it.
+    #[test]
+    fn test_ctor_retains_arg_reads_the_body_when_the_convention_says_borrowed() {
+        let src = "class Holder {
+    data : i64[];
+
+    constructor(xs : i64[]) {
+        self.data = xs;
+    }
+}
+fn main() : void {
+    let buf : i64[] = malloc<i64>(2);
+    let h = new Holder(buf);
+}
+";
+        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+        let holder = hir
+            .types
+            .iter()
+            .find(|(_, def)| matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name == "Holder"))
+            .map(|(id, _)| id.0)
+            .expect("the guard program declares `Holder`");
+        assert!(
+            facts.ctor_retains_arg(holder, 0),
+            "`xs` is parked in `self.data`, so the constructor retains it"
+        );
+    }
+
+    /// The other half of the same reading: a value parameter the constructor
+    /// only reads is not retained, so an argument to it stays promotable.
+    #[test]
+    fn test_ctor_retains_arg_is_false_for_a_parameter_the_body_only_reads() {
+        let src = "class Counter {
+    n : i64;
+
+    constructor(start : i64) {
+        self.n = start + 1;
+    }
+}
+fn main() : void {
+    let c = new Counter(3);
+}
+";
+        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+        let counter = hir
+            .types
+            .iter()
+            .find(|(_, def)| matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name == "Counter"))
+            .map(|(id, _)| id.0)
+            .expect("the guard program declares `Counter`");
+        assert!(!facts.ctor_retains_arg(counter, 0));
     }
 }

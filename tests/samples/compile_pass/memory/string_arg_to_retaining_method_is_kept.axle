@@ -15,7 +15,7 @@ class Keeper {
     pub s : string;
     pub seen : i64;
 
-    fn new(mut self) {
+    constructor() {
         self.s = "";
         self.seen = 0;
     }
@@ -34,7 +34,7 @@ fn main() : i32 {
     // field reclaim, not by the caller.
     let i : i64 = 0;
     while (i < 5) {
-        let v : string = I64::toString(i + 1000);
+        let v : string = (i + 1000).toString();
         k.keep(v);
         i = i + 1;
     }

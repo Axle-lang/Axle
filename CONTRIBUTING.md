@@ -75,9 +75,14 @@ bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what 
 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
+
+# every reference in .claude/docs/ and docs/ resolves (also run by the line above)
+cargo run -p axle_doccheck
 ```
 
 If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
+
+**And the docs moved with the behaviour.** The area page under `.claude/docs/` is updated in the same commit (CONV-035), `docs/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
 
 ---
 

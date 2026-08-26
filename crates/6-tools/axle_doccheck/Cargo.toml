@@ -1,0 +1,31 @@
+[package]
+name = "axle_doccheck"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "axle_doccheck"
+path = "src/main.rs"
+
+[lib]
+name = "axle_doccheck"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+# Every pattern is a compile-time literal over a corpus of ~200 pages;
+# the cost is a few milliseconds and the gain is that the scanners read
+# as the shapes they look for.
+regex.workspace = true
+# The exception file: one entry per silenced finding, each carrying the
+# justification that makes it an exception rather than an omission.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+# The fixtures live on disk and are scanned through the real entry points,
+# so a check is exercised the way CI runs it rather than through a stub.
+tempfile.workspace = true

@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+//
+// The transitive shape, and the most ordinary of all: `main` never hands the
+// buffer to the constructor itself — it hands it to `make`, which passes it on.
+//
+// A per-body reading answers "`make` parks nothing" and it is right: `make`
+// stores into no field. What it forwards is a parameter, into an argument
+// position the constructor retains, so `xs` outlives the call after all. Read
+// one function at a time, that fact does not exist anywhere.
+//
+// Without the interprocedural saturation, `main` releases `a` at scope exit
+// while `Holder`'s teardown releases the same block, and the double free lands
+// in `main` on a line that did nothing wrong.
+//
+// The constructor branches for the reason its sibling sample states: a
+// straight-line one is spliced into `make`, which changes the shape under test.
+//
+// Compiled AND run: the failure mode is a non-zero exit, not a bad value.
+
+class Holder {
+    data : i64[];
+    n : i64;
+
+    constructor(xs : i64[], k : i64) {
+        if (k > 0) {
+            self.data = xs;
+            self.n = k;
+        } else {
+            self.data = xs;
+            self.n = 0;
+        }
+    }
+}
+
+fn make(xs : i64[]) : Holder {
+    return new Holder(xs, 3);
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    let h = make(a);
+    return h.data[0] as i32 - 7;
+}

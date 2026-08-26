@@ -160,6 +160,12 @@ impl SemanticError {
     );
 
     def_error!(
+        inheritance_too_deep(name: &str, limit: usize) = E0032,
+        "class `{name}` has a base chain the compiler stopped following after          {limit} steps — past that point it can neither reach a root class nor          rule out a cycle",
+        hint = "Flatten the hierarchy, or compose instead of extending. Every                 base-chain walk in the compiler is bounded by this limit, so a                 chain that reaches it is not analysed past it."
+    );
+
+    def_error!(
         brace_init_on_class(name: &str) = E0741,
         "`{name} {{ ... }}` brace-initialisation is not allowed — `{name}` is a \
          class, not a struct; a class carries a runtime type tag and (for a \

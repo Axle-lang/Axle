@@ -137,12 +137,51 @@ needs no new inliner, and the summary generalises to any fault-guarded function.
 Four channels, each with its own proof obligation. All are shipped; the limits
 below are what the engine cannot reach, not gaps in wiring.
 
-| Channel | Guard discharge | Rewrite | Prerequisites |
-|---|---|---|---|
-| **Caller-local** | `while (i < list.size())` or similar dominating relation | `recv.get(i) ?? d` → spliced raw read | Receiver is `Local`/`Param`; `nonneg` proven; scalar happy path; common idiom |
-| **Entry-fact** (interprocedural) | Every call site in closed world establishes `n <= recv.size()` (syntactically, dataflow, or literal) | Elided access under entry precondition | `main` present; no `Indirect`/`TraitMethod` calls; no reassigned/address-taken params; no shrinking-container body |
-| **Write channel** | Relational proof of `0 <= i < self.<D>.length` | `recv.set(i, v)` → raw unchecked store (`Elided`) | Statement context only; scalar element; single direct store as non-fault tail |
-| **Loop-carried join** | Loop invariant `size <= h.size()` composed with entry precondition via whole-program fixpoint | Elided `h.get(i)` under loop guard | Both loop invariant and entry precondition verified together; soundness rests on their mutual induction |
+- **Caller-local.** The receiver is a `Local`/`Param` and the fault guard is
+  discharged by a caller-local dominating relation (`while (i < list.size())`,
+  `if (i < list.size())`) plus a proven `nonneg`, scalar happy path. The
+  `recv.get(i) ?? d` idiom is retargeted to the spliced raw read — box, `??`,
+  and call gone. This is the common idiom.
+
+- **The size entry-fact.** When a function takes a container parameter `recv`
+  and an integer parameter `n`, and *every* call site in a closed world
+  establishes `n <= recv.size()` at entry, the entry-fact holds. A site
+  establishes it three ways, any one sufficing: **syntactically**, the argument
+  for `n` is exactly `recv.size()`; via the **caller's dataflow**, which proves
+  `arg[n] - ContainerSize(arg[recv]) <= 0` at the call node under a dominating
+  guard; or because the actual is an **integer literal**, which pins the
+  parameter exactly (a single `f(h, n, 0)` beside a `f(h, n, start)` would
+  otherwise contribute nothing about that parameter and sink the fact, since a
+  precondition survives only when every site establishes it).
+
+  The dataflow witness is harvested by `relational::run`'s per-function solve —
+  the *same* forward dataflow the pass already runs for elision — and stashed on
+  `HirProgram::call_interface_facts`, which `interproc_fault::entry_facts` reads
+  in place. Fail-closed: the discharge requires `main` present and **no**
+  `HirCallTarget::Indirect` or `TraitMethod` anywhere (every caller enumerable),
+  and drops any parameter reassigned or address-taken in the body
+  (`mutated_or_addressed_params` — else `n = 1000` before `while (i < n)` would
+  retarget past the entry bound), as well as any container the body can shrink.
+
+- **The write channel.** A bounded write `recv.set(i, v)` — throws on an
+  out-of-range index, else stores into `self.<D>[i]` — is recognised by the same
+  shape keying as the read (`fault_lower::write::single_index_store`). In a
+  **statement context**, a call the same proof discharges is replaced by the raw
+  unchecked store with its `HirLValue::Index` check stamped `Elided`. Gated to
+  statement context (an expression-context `let x = recv.set(i, v)` uses the
+  previous element and keeps the call), to a scalar element (an unchecked owned
+  store would leak the overwritten element), and to a single direct store as the
+  non-fault tail.
+
+- **The loop-carried join.** The heap `h.get(i) ?? 0` in `heap_push` /
+  `heap_pop` is bounded by `i < size <= h.size()`, where `size <= h.size()` is a
+  precondition the caller maintains as a loop invariant — not the "caller
+  threads `size()`" shape. It is reached by the whole-program greatest fixpoint
+  (see [relational.md](relational.md)), which verifies loop invariants and entry
+  preconditions **together**, because each rests on the other: after
+  `heap_push`'s `if (size < h.size()) set else add` merge the `add` branch only
+  proves `h.size()` grew by one, so `size < h.size()` holds exactly when
+  `size <= h.size()` did — the entry precondition itself.
 
 **Where the accessor shape comes from.** The recognised shape is read off
 `HirFunction::accessor`, stamped once by `relational::accessor_stamp`, rather
@@ -168,7 +207,7 @@ it.
   element), `kill.rs` (the guard-invalidation set: binding reassignment /
   address-of **and** any mutating call / field store — see gate 4), `splice.rs`
   (the stateless graft + binding-recognition helpers), `guard.rs` (the discharge
-  proof, `len_guard` composing a callee-local `i < n` with the entry fact (`HirProgram::call_interface_facts`), plus
+  proof, `len_guard` composing a callee-local `i < n` with the entry fact, plus
   the `discharged_faults` dataflow bridge), and `write.rs` (the write channel:
   `bounded_writes` recognition + the statement-context `recv.set(i, v)` → raw
   unchecked store retarget).

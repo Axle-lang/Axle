@@ -46,9 +46,7 @@ Axle vectorises along two complementary paths:
    `hir_analyses::loop_unroll` then stamps `Boost(AUTOVEC_INTERLEAVE_FACTOR)`
    on the emitted loop so several vector iterations run in flight.
 
-   See [`../../roadmap/README.md`](../../roadmap/README.md) for what
-   is *not* yet covered (float negation, non-additive `min`/`max`
-   reductions, shifted-index stencils, widening maps).
+   What the rewrite refuses is tabulated under [`## Limits`](#limits) below.
 
 2. **LLVM-delegated hints.** Every other loop keeps the previous
    behaviour: sema stamps a `LoopUnrollDirective`
@@ -120,7 +118,7 @@ Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 ## Auto-hint heuristics
 
 If the user doesn't write an annotation, sema's `hir_analyses::loop_unroll`
-([`../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll))
+([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
 stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
 at the latch and translates it to `!llvm.loop.*` metadata.
 
@@ -154,6 +152,8 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 | Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `is_profitable_trip` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
 | No lane count ≥ 2 fills the trip count, down to `SIMD_BASELINE_LANE_BITS` (128) | `select_lanes` | Halving from the host's widest register stops at the baseline. Taking the widest unconditionally would *lose* loops: 12 iterations fill eight `i32` lanes but not sixteen, so an AVX-512 host would refuse what a baseline host vectorises. |
 | A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. |
+| A reduction whose operator is not `+` (`max`, `min`, `*`, `-`) | `reduce` | The pass recognises one accumulator shape, `acc = acc + <elementwise>`, and splits it into per-lane partials plus a horizontal add. Every other operator needs its own identity seed and its own horizontal-reduce lowering. |
+| Float negation inside a vectorised addend | `emit::build_vec` | Integer `-x` becomes `0 - x`, exact under wraparound. Float negation is *not* `0.0 - x` — they differ at `x = +0.0`, which IEEE distinguishes from `-0.0` — and the HIR carries no vector unary op, so the loop stays scalar. |
 
 Two further boundaries are worth naming because they are not refusals:
 
@@ -179,4 +179,4 @@ sema with **E0292** rather than silently downgraded.
 - [`builtins.md`](builtins.md) — manual SIMD
 - [`cpu-dispatch.md`](cpu-dispatch.md) — how the host's widest register is discovered at startup
 - [`target-features.md`](target-features.md) — the `SimdCapabilities` snapshot this pass reads
-- [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive stamp
+- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp

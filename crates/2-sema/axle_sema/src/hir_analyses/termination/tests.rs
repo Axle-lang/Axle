@@ -407,6 +407,7 @@ fn class_def(name: &str) -> HirTypeDef {
 /// `allocation_ctor_type` recovers the implicit constructor edge from.
 fn heap_alloc(ty: TypeId) -> HirExpr {
     node(HirExprKind::HeapAlloc(HirAllocation {
+        escape: Default::default(),
         ctor: Default::default(),
         ty,
         args: vec![],

@@ -86,11 +86,11 @@ evaluated once — a call is bound to a temporary first, a binding is re-read
 as written.
 
 Everything else is **E0517**. A collection (`ArrayList<T>`, `HashMap<K, V>`)
-has no iterator protocol yet; a `string` is iterated by index; and a buffer
-held through a plain pointer is refused for a reason worth knowing — a local
-declared `T[]` and initialised from `malloc<T>(n)` types as `T*`, which is
-the same type a single heap `T` has, so nothing distinguishes the buffer from
-the object. Index those over `0..items.length` instead.
+has no iterator protocol yet, and a `string` is iterated by index — index
+those over `0..items.length` instead. What the loop accepts is what the type
+*says* is a run of elements, which includes a `malloc<T>(n)` buffer and
+excludes a pointer to one heap object: iterating the latter would walk off
+the end of it.
 
 ### `defer` is function-scoped
 

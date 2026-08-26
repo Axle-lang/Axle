@@ -49,7 +49,7 @@ mirror of `resolve_tier`'s deallocator column.
 
 | Statement | Element cleanup | Lowering |
 |---|---|---|
-| `HirStmtKind::Free(ptr)` | none | POD element type; `emit_buffer_free(base, None)` |
+| `HirStmtKind::Free(ptr)` | none | a dynamic `T[]` operand takes the same header-reading, tier-dispatching free `FreeArray` uses (the tier is not knowable at the release site); everything else is `emit_buffer_free(base, None)` |
 | `HirStmtKind::DropArray { ptr, has_header, free_size }` | none | tier-correct scope-exit release; `has_header` indicates `- ARRAY_HEADER_SIZE` |
 | `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` | yes | per-slot loop before tier-dispatching buffer free |
 
@@ -69,6 +69,14 @@ byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when
 `n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]`
 holding either a libc or an mmap'd huge buffer is released through the correct
 allocator.
+
+That recomputation is `array_total_bytes` with `CountBound::HeaderRoundTrip`, so
+it emits a bare `mul` / `add` and not the checked pair: a capacity is in a header
+only because a completed allocation put it there, and that allocation computed
+this same total with this same formula and trapped rather than wrap. Guarding the
+way back would guard against a value the program cannot hold, at one
+`umul.with.overflow`, one `uadd.with.overflow` and one panic block per emission
+site — and a function with two returns emits three.
 
 ### Tier resolver safety
 

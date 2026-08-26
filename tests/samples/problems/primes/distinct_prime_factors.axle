@@ -23,7 +23,7 @@ fn main() : void {
     let n : i32 = 2;
     while (n < limit - 3) {
         if (count[n] == 4 && count[n + 1] == 4 && count[n + 2] == 4 && count[n + 3] == 4) {
-            Console::println(n);
+            println(n);
             return;
         }
         n = n + 1;

@@ -14,8 +14,8 @@
  * Static facade for the async (coroutine) world. `Async::sleep(ms)`
  * mints a `Future<void>` timer that resolves after `ms` milliseconds;
  * `await`ing it parks the coroutine cooperatively on the event loop
- * (other machines keep running) — unlike `System::sleep(ms)`, which
- * blocks the OS thread. `Async::all(futures)` (or `await all futures`)
+ * (other machines keep running) — unlike the prelude `sleep(ms)` of
+ * `std/sys`, which blocks the OS thread. `Async::all(futures)` (or `await all futures`)
  * joins a `Future<T>[]` into one storable `Future<T[]>` handle.
  */
 class Async {

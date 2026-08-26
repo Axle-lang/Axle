@@ -20,6 +20,15 @@
 //! insertion-point contract by asserting instruction *order*, the half a
 //! `verify()` cannot see.
 //!
+//! Two suites attack the ops whose failure mode is *valid* IR that does
+//! the wrong thing, so they assert the emitted opcode or the instruction's
+//! parent block rather than the verifier's verdict: [`arith_ops`] pins each
+//! signedness pair (`sdiv`/`udiv`, `ashr`/`lshr`, `sitofp`/`uitofp`) to the
+//! instruction it names and sweeps the width guards past their ceiling, and
+//! [`ops_gaps`] pins the alignment a load states, the overlap-tolerant
+//! `memmove`, the aggregate field indices, and the entry-block call
+//! placement.
+//!
 //! The property suites pin a law rather than a shape: [`abi64`] (an
 //! encoding and its decoding are inverses), [`int_flags`] (the requested
 //! no-wrap flags, and only those, reach the emitted `add`), [`distinct_md`]
@@ -45,6 +54,7 @@ macro_rules! assert_valid {
 }
 
 mod abi64;
+mod arith_ops;
 mod attr_plan;
 mod builder_core;
 mod casts;
@@ -60,6 +70,7 @@ mod layout;
 mod link;
 mod mulhi;
 mod ops_coverage;
+mod ops_gaps;
 mod overflow;
 mod phi;
 mod position;

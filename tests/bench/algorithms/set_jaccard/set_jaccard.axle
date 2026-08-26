@@ -63,9 +63,9 @@ fn main() : i32 {
 
     let union_size : i64 = (a.size() as i64) + (b.size() as i64) - overlap;
 
-    Console::println(a.size());
-    Console::println(b.size());
-    Console::println(overlap);
-    Console::println(union_size);
+    println(a.size());
+    println(b.size());
+    println(overlap);
+    println(union_size);
     return 0;
 }

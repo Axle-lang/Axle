@@ -80,6 +80,7 @@ pub(super) fn check_function(
         program,
         local_names: &local_names,
         param_names: &param_names,
+        params: &f.params,
         retain_counts: HashMap::new(),
         release_counts: HashMap::new(),
         errors,
@@ -210,6 +211,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -223,6 +225,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -236,6 +239,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountDec {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -473,6 +477,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountInc {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),
@@ -486,6 +491,7 @@ mod tests {
                     sp(),
                     HirType::Unit,
                     HirExprKind::RefcountDec {
+                        nullability: Default::default(),
                         class_id: None,
                         inner: Box::new(local_expr(0)),
                         atomicity: Default::default(),

@@ -256,6 +256,15 @@ just read it, mutate it, or take it over. A parameter name can
 carry an optional **prefix keyword** that declares that contract:
 
 ```axle
+class Point {
+    x : i64,
+    y : i64,
+    constructor(x : i64, y : i64) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
 // default: borrowed, read-only
 fn read(p : Point) : i64 {
     return p.x + p.y;

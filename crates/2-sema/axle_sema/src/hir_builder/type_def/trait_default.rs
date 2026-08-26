@@ -28,7 +28,7 @@
 //! relocates only the self-referential primitive bodies the build carries
 //! (guarded by `default_body_graftable`); richer ones need a shared remapper.
 
-use super::as_named;
+use super::{as_named, supertypes};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function;
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
@@ -159,7 +159,7 @@ fn defaulted_grafts<'a>(
 ) -> Vec<&'a TraitMethod> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<&'a TraitMethod> = Vec::new();
-    for tdecl in implemented_traits(c, traits) {
+    for tdecl in supertypes::class_traits(c, traits) {
         for m in &tdecl.methods {
             if m.default_body.is_none() {
                 continue;
@@ -200,7 +200,7 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
     if pending.is_empty() {
         return;
     }
-    let impl_traits = implemented_traits(c, traits);
+    let impl_traits = supertypes::class_traits(c, traits);
     for (fid, method_name) in pending {
         let ast_method = impl_traits
             .iter()
@@ -402,38 +402,6 @@ fn ast_class_provides_method(
     false
 }
 
-/// The transitive set of trait declarations the class implements, resolved
-/// by name through the AST trait map (order-independent — it does not read
-/// any trait's HIR, which may not be lowered yet). A supertype name that is
-/// not a trait (the base class) is simply absent from the map and skipped.
-fn implemented_traits<'a>(
-    c: &ClassDecl,
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitDecl> {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<&'a TraitDecl> = Vec::new();
-    let mut stack: Vec<String> = c
-        .base_class
-        .iter()
-        .chain(c.traits.iter())
-        .filter_map(|ty| as_named(ty).map(str::to_string))
-        .collect();
-    while let Some(name) = stack.pop() {
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        if let Some(tdecl) = traits.get(name.as_str()) {
-            out.push(tdecl);
-            for st in &tdecl.supertraits {
-                if let Some(sn) = as_named(st) {
-                    stack.push(sn.to_string());
-                }
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirTypeDef, TraitDefaultImpl};
@@ -605,9 +573,54 @@ class Combo : A, B {\n\
         assert_eq!(grafts[0].method_name, "describe");
     }
 
+    /// Two implemented traits declaring the *same* defaulted method name with
+    /// *different* bodies: which body the graft carries is decided by the
+    /// **order** [`supertypes::class_traits`] returns, and that order is a
+    /// property of the walk — the LIFO stack visits the last-named supertype
+    /// first — not of the set it visits. `fill_trait_default_bodies` takes the first
+    /// trait in that order carrying a default, so `class Combo : A, B` runs
+    /// B's body.
+    ///
+    /// The order is therefore observable in the compiled program, which is why
+    /// the closure is not handed back as a set: a set-returning reachability
+    /// engine would make this choice depend on hash iteration and the same
+    /// source would call a different default from one build to the next. This
+    /// test is the thing that goes red if that order is ever lost.
+    #[test]
+    fn test_trait_default_diamond_body_comes_from_the_last_named_trait() {
+        let src = "trait A {
+    fn describe(self) : i32 { return 100; }
+}
+trait B {
+    fn describe(self) : i32 { return 200; }
+}
+class Combo : A, B {
+    constructor() {}
+}
+";
+        let hir = crate::tests::analyze_code(src).expect("diamond program compiles");
+        let combo = class_id(&hir, "Combo");
+        let grafts = grafts_for(&hir, combo);
+        assert_eq!(grafts.len(), 1, "expected one graft, got {grafts:?}");
+        let grafted_fn = hir.function(grafts[0].function);
+        let literal = grafted_fn.body.stmts.iter().find_map(|st| match &st.kind {
+            axle_hir::HirStmtKind::Return(Some(e)) => match e.kind {
+                axle_hir::HirExprKind::IntLiteral(v) => Some(v),
+                _ => None,
+            },
+            _ => None,
+        });
+        assert_eq!(
+            literal,
+            Some(200),
+            "the last-named trait's default is the one grafted; got {:#?}",
+            grafted_fn.body
+        );
+    }
+
     /// A default method declared on a *supertrait* (`trait Sub : Base`)
     /// still grafts onto a class that implements only `Sub` — the
-    /// `implemented_traits` walk must follow `supertraits` transitively.
+    /// `supertypes::class_traits` walk must follow `supertraits` transitively.
     #[test]
     fn test_trait_default_grafted_through_supertrait() {
         let src = "\

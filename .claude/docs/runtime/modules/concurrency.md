@@ -16,71 +16,22 @@ async fn   ──▶ axle_coro_create  ──▶ state machine ──┘        
 
 ## `concurrency/thread.rs` — the thread world (`Task<T>`)
 
-OS thread world (`Task<T>`):
-
-| Symbol | Role |
-|---|---|
-| `axle_thread_spawn` | Launch a thunk on a fresh OS thread |
-| `axle_thread_await` | Join (blocking wait for completion) |
-| `axle_task_is_alive` | Non-blocking peek (task still running) |
-| `axle_spawn_args_alloc` / `_free` | Argument struct crossing the boundary; delegates to `frame_pool` for thread-local recycling |
-
-Also home of:
-
-- **Per-thread task registry**: `TASKS` (`thread_local!` `RefCell<TaskTable>`) reached via `with_tasks`
-- **Process-global handle allocator**: `NEXT_HANDLE` (`AtomicI64`, from 1, aborts on wrap)
-- **Single-threaded optimization latch**: `THREADS_SPAWNED` (`threads_spawned` / `mark_threads_spawned`) — stdlib collections read this to skip locking while provably single-threaded
-- **Coroutine teardown**: `teardown_coro_frame` — SSOT freeing owned string fields and returning frame block to `frame_pool`
-
-The argument pool allows tight `spawn` / `join` loops to avoid repeated `malloc`/`free`.
+OS thread world (`Task<T>`): `axle_thread_spawn(thunk, args)` runs a thunk on a fresh OS thread, `axle_thread_await` joins it (the consumption verb behind `t.join()`), `axle_task_is_alive` is the non-consuming peek. `axle_spawn_args_alloc` / `axle_spawn_args_free` box the argument struct that crosses the boundary — both delegate to `frame_pool` (thread-local recycling, fallback to the global allocator) so a tight `spawn` / `join` loop avoids repeated `malloc`/`free`. Also the home of the **per-thread** task registry (`TASKS`, a `thread_local!` `RefCell<TaskTable>` reached through `with_tasks`), the process-global handle allocator `next_handle` (`NEXT_HANDLE: AtomicI64`, from 1, aborts on wrap), the `THREADS_SPAWNED` latch (`threads_spawned` / `mark_threads_spawned`) the stdlib's collection handles read to skip locking while the process is provably single-threaded, and `teardown_coro_frame` — the SSOT that frees a coroutine frame's owned string fields and returns the block to `frame_pool` on every exit path.
 
 ## `concurrency/task_table.rs` — the per-thread registry
 
-Registry of in-flight tasks of one thread. Lives in `thread.rs`'s `thread_local!` `TASKS`, accessed via `RefCell` borrow (no lock).
-
-**Data structure:**
-- Primary: `HashMap<i64, TaskEntry>` with FxHash over dense monotonic handles
-- Secondary indices: `runnable`, `timers`, `waiters` (over-complete by design — allow stale entries, correctness checked at consumption)
-- No IO index: `io_poller` answers "which fds fired" directly
-
-**Task entry types**: `Thread` / `Coro` / `Done` / `Timer` / `Io` / `Offload`
-
-**Operations:**
-- `insert_coro`, `insert_io`, `insert_timer`: add entries to scheduling indices
-- `insert_plain`: add no-scheduling-index entry (`Thread` / `Offload`), driven by `is_finished`
-- `insert_settled` / `insert_done`: transition to `Done`, wake waiters
-
-The secondary indices optimize `O(N)` scans to `O(active)` by allowing the scheduler to skip full map traversal each round.
+Registry of the in-flight tasks **of one thread** (`TaskEntry`: `Thread` / `Coro` / `Done` / `Timer` / `Io` / `Offload`) — the instance lives in `thread.rs`'s `thread_local!` `TASKS`, so it is reached by a `RefCell` borrow, never a lock. Holds a `HashMap<i64, TaskEntry>` (FxHash-style hasher over the dense monotonic `i64` handle) plus three secondary indices (`runnable`, `timers`, `waiters`) that let the scheduler skip the full scan on each round — the `O(N)` → `O(active)` optimisation, over-complete by design (an index may hold a stale handle; the map lookup on consumption is the correctness check, never a precise-removal invariant). There is no IO index: "which fds fired" is answered by `io_poller`, and the reactor takes the entry by handle (`remove_io`). `insert_coro`, `insert_io`, `insert_timer`, `insert_plain` (a no-scheduling-index entry — `Thread` / `Offload`, driven by `is_finished` rather than a round) add entries; `insert_settled` / `insert_done` transition an entry to `Done`, waking its waiters.
 
 ## The async world (`Future<T>`)
 
-One cooperative event loop per thread, split into focused sub-modules:
+Files: `concurrency/coro/`, `concurrency/coro_scheduler.rs`,
+`concurrency/coro_round.rs`, `concurrency/io_poller.rs`.
 
-| Module | Responsibility |
-|---|---|
-| `coro/types.rs` | `CoroTask` (resume fn + owned frame), `StashedException`, `ResultDrop` (payload-release classification), thread-locals `RESUMING`/`PARK_DEP`/`THREAD_POLL_TICK` |
-| `coro/io.rs` | `IoPollable` trait, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
-| `coro/offload.rs` | Blocking work pool: `OFFLOAD_POOL_SIZE` = 4 persistent workers, `Mutex<VecDeque<Job>>`, worker reused across jobs |
-| `coro/consume.rs` | `axle_coro_await` (drive loop until resolved), `axle_future_wait_for` (deadline), `axle_future_cancel` (run `ResultDrop`), `try_consume` / `try_consume_raw` |
-| `coro/join.rs` | `await all` collector: `axle_join_begin` / `_step` / `_take_raw` / `_finish` (wait-for-ALL, raise-first) |
-| `coro/mod.rs` | `axle_coro_create` (register machine, transfer frame ownership), `axle_timer_create`, `axle_future_is_done` (non-driving peek, records `PARK_DEP`) |
-| `io_poller.rs` | Reactor: thread-local `Poller` (epoll/kqueue/event-ports/IOCP) with oneshot registration by handle |
-| `coro_scheduler.rs` | Reactor step (`advance_io_round`, `settle_io`), park (`park_idle`, `MAX_PARK` = 50 ms) |
-| `coro_round.rs` | Coroutine resume engine (`run_one_round`) |
-
-A throwing coroutine captures its exception into `Done { exception }` and re-stashes it via `__axle_throw` when its awaiter consumes the handle.
+Async world (`Future<T>`): one cooperative **event loop per thread**, split into focused sub-modules. `coro/types.rs` — `CoroTask` (resume fn + owned frame), `StashedException`, `ResultDrop` (payload-release classification for a resolved handle), `RESUMING`/`PARK_DEP` thread-locals, `THREAD_POLL_TICK`. `coro/io.rs` — `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops). `coro/offload.rs` — `OffloadOutcome`, `register_offload` (blocking work queued to a bounded pool of `OFFLOAD_POOL_SIZE` = 4 **persistent** workers draining a `Mutex<VecDeque<Job>>`, libuv-style; a worker is reused across jobs and drains its exception slot around each one). `coro/consume.rs` — `axle_coro_await` (drives this thread's event loop until `handle` resolves), `axle_future_wait_for` (deadline-bounded drive behind `.timeout`), `axle_future_cancel` (runs the handle's `ResultDrop`), plus `try_consume` / `try_consume_raw`. `coro/join.rs` — the `await all` collector over a set of child futures (`axle_join_begin` / `_step` / `_take_raw` / `_finish`; wait-for-ALL, raise-first-by-array-order). `coro/mod.rs` — `axle_coro_create(resume, frame, size, str_offsets, n, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_future_is_done` (non-driving peek for the re-entry guard; records a `PARK_DEP` when seen during a resume). `io_poller.rs` is the reactor: one thread-local persistent `Poller` from the `polling` crate (epoll / kqueue / event ports / IOCP behind one API) with `arm` / `rearm` / `disarm` / `wait_ready` over oneshot registrations keyed by the future's handle. `coro_scheduler.rs` owns the reactor step (`advance_io_round`, `settle_io`) and the park (`park_idle` / `park_idle_until`, capped by `MAX_PARK` = 50 ms); the coroutine resume engine (`run_one_round`) lives in `coro_round.rs`. A throwing machine's in-flight exception is captured into `Done { exception }` and re-stashed via `__axle_throw` when its awaiter consumes the handle.
 
 ## `concurrency/mutex.rs` — the re-entrant mutex registry
 
-Re-entrant per-key mutex backed by `parking_lot::RawMutex` (owner-tid + reentry counter).
-
-**Sharding strategy**: registry is `[Mutex<HashMap<usize, Entry>>; MUTEX_SHARD_COUNT]` with 16 shards. Keys are routed to shards by Fibonacci hashing (`shard_index` — multiply by the odd 64-bit golden-ratio constant, keep the top bits) rather than a bare mask, because heap-address keys cluster in their low bits under fixed-stride allocation.
-
-| Symbol | Role |
-|---|---|
-| `axle_mutex_lock` | Acquire lock, register per-key entry |
-| `axle_mutex_unlock` | Release lock, evict entry on final unlock |
-| `axle_mutex_destroy` | Defensive removal (idempotent) |
+Re-entrant per-key mutex (`parking_lot::RawMutex` + owner-tid + reentries counter), **sharded**: the registry is `[Mutex<HashMap<usize, Entry>>; MUTEX_SHARD_COUNT]` (16 shards), the key routed to its shard by Fibonacci hashing (`shard_index` — multiply by the odd 64-bit golden-ratio constant, keep the top bits) rather than a bare mask, since heap-address keys cluster in their low bits under a fixed-stride allocator. Every `axle_mutex_lock` always registers a real per-key entry. `axle_mutex_lock` / `_unlock` / `_destroy`.
 
 ## Limits
 

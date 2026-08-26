@@ -126,8 +126,16 @@ abort), so the per-clone overhead is identical.
 ## `Shared::wrap` lowering
 
 ```axle
-let owned = new Cache();                       // uniquely owned
-let s : Shared<Cache> = Shared::wrap(owned);    // owned consumed
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
+fn promote() : Shared<Cache> {
+    let owned = new Cache();                    // uniquely owned
+    let s : Shared<Cache> = Shared::wrap(owned); // owned consumed
+    return s;
+}
 ```
 
 The emission sequence :
@@ -145,7 +153,18 @@ preserved bit-for-bit ; no constructor is re-invoked.
 ## `Shared::try_unwrap` lowering
 
 ```axle
-let owned = Shared::try_unwrap(s);    // unique value, or null
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
+fn recover(s : Shared<Cache>) : i32 {
+    let owned = Shared::try_unwrap(s);   // unique value, or null
+    if (owned == null) {
+        return -1;
+    }
+    return owned.hits;
+}
 ```
 
 The emission speculatively decrements the refcount and branches

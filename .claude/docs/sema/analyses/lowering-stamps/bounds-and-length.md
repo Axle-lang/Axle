@@ -36,13 +36,13 @@ looks. A re-binding may *shrink* the buffer, and the count is then **larger** th
 the real length — the one direction that un-guards an overrun.
 
 The downgrade stopping at `Header` and not at `Unknown` is the point of the
-second row, not a detail of it. Such a buffer types as `HeapOwned<T>`, not `T[]`,
-so its receiver carries no `Array` marker and the lowering stamp was `Unknown` to
-begin with: dropping the count without putting the header in its place would
-leave the access with **no length at all**, and an access that emits no guard is
-worse than one guarded against a stale bound. A `malloc<T>(n)` buffer always
-carries its `[capacity | length]` header, so the true runtime length is always
-obtainable — paid for with a load.
+second row, not a detail of it: dropping the count without putting the header in
+its place would leave the access with **no length at all**, and an access that
+emits no guard is worse than one guarded against a stale bound. A `malloc<T>(n)`
+buffer always carries its `[capacity | length]` header — and its receiver types
+as `T[]`, so `Header` is also the lowering stamp the downgrade returns it to,
+never a claim invented here. The true runtime length is always obtainable, paid
+for with a load.
 
 The re-binding question is answered by the shared
 `hir_shared::local_writes::written_locals` scan — the same one `const_fold`
@@ -52,7 +52,7 @@ running program does not hold), so the scan lives in one place and rides
 `HirVisit`, whose descent cannot silently stop covering part of a body.
 
 *Which* expressions write is not the scan's own list: it reads
-`HirExprKind::write` (`axle_hir::expr::writes`), a match that names every
+`ExprWrite` (`axle_hir::expr::writes`), a match that names every
 variant with no wildcard arm. The enumeration sits there — rather than being
 restated by each consumer — because the failure it guards against is invisible
 at the point it happens: a per-caller `_ => None` reads as "writes nothing" and
@@ -108,7 +108,13 @@ the allocation admits, the read wants the value the program observes. Keeping
 them apart means a `.length` that is not already `Const` loads the header (the
 live value) rather than answering with a compile-time description of the
 allocation, so the two can never disagree in a way that silently truncates a loop
-over the array. Codegen's `array_len` mirrors the asymmetry: only `Const(n)`
+over the array.
+
+The shape that makes this look like an oversight, so it is named here: on one
+buffer with a literal count, `a[i]` can carry `Const(n)` while `a.length` carries
+`Header` — two different precisions for what reads like one length. They are two
+different lengths. Folding the second to match the first is a **widening of what
+`.length` promises**, not a missing visit, and it costs the property above. Codegen's `array_len` mirrors the asymmetry: only `Const(n)`
 short-circuits, every other source loads. Reading a length is not the same risk
 as trusting one — `arr.length` on a receiver carrying no header is already a
 malformed program, whereas a guard reading the wrong length silently admits an

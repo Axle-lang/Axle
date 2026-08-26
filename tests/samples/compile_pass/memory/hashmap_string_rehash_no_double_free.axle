@@ -21,13 +21,13 @@ fn main() : i32 ! NoSuchElementException {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
     let i : i64 = 0;
     while (i < n) {
-        m.put("payload_" + I64::toString(i), i * 3);
+        m.put("payload_" + i.toString(), i * 3);
         i = i + 1;
     }
     if (m.size() != n) { return 1; }
     let j : i64 = 0;
     while (j < n) {
-        if (m.get("payload_" + I64::toString(j)) != j * 3) { return 2; }
+        if (m.get("payload_" + j.toString()) != j * 3) { return 2; }
         j = j + 1;
     }
     return 0;

@@ -39,7 +39,7 @@ fn main() : i32 {
     let words : string[] = malloc<string>(200000);
     let p : i64 = 0;
     while (p < V) {
-        words[p] = I64::toString(p);
+        words[p] = p.toString();
         p = p + 1;
     }
 
@@ -95,8 +95,8 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    Console::println(counts.size());
-    Console::println(top1);
-    Console::println(top_sum);
+    println(counts.size());
+    println(top1);
+    println(top_sum);
     return 0;
 }

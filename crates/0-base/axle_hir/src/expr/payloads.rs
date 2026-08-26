@@ -98,6 +98,16 @@ pub struct HirAllocation {
     /// exactly once.
     #[serde(skip)]
     pub ctor: crate::facts::CtorDisposition,
+    /// Whether the value allocated here outlives the scope that made it —
+    /// stamped by `axle_sema::hir_passes::escape`'s mandatory analysis, read by
+    /// its optional promotion and by `drop_insertion`.
+    ///
+    /// A node field for the same reason `ctor` is one: a spliced or instantiated
+    /// clone carries its own answer. Not persisted — the analysis runs per
+    /// compilation, and a serialised body carries the shape without the verdict.
+    /// See [`crate::facts::AllocEscape`] for which way its default runs.
+    #[serde(skip)]
+    pub escape: crate::facts::AllocEscape,
     /// The cleanups the frame's unwind edge must replay when this allocation's
     /// constructor throws — see [`super::UnwindEdge`]. An allocation is a
     /// raising site because the constructor it invokes is an ordinary call.
@@ -729,6 +739,7 @@ mod unwind_carrier_tests {
             strategy: HirAllocStrategy::default(),
             ctor: Default::default(),
             unwind: Default::default(),
+            escape: Default::default(),
         }
     }
 

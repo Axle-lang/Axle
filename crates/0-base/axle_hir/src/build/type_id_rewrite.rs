@@ -1075,6 +1075,7 @@ mod tests {
                 args: Vec::new(),
                 strategy: crate::HirAllocStrategy::default(),
                 unwind: Default::default(),
+                escape: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);
@@ -1322,6 +1323,7 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::RefcountInc {
+                nullability: Default::default(),
                 class_id: Some(tid(3)),
                 inner: Box::new(dummy_expr(HirType::User(tid(3)))),
                 atomicity: crate::RefcountAtomicity::default(),
@@ -1342,6 +1344,7 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::RefcountDec {
+                nullability: Default::default(),
                 class_id: None,
                 inner: Box::new(dummy_expr(HirType::Unit)),
                 atomicity: crate::RefcountAtomicity::default(),
@@ -1399,6 +1402,7 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::Closure(crate::HirClosure {
+                escape: Default::default(),
                 fid: FunctionId::new(5),
                 captures: vec![crate::expr::Capture {
                     source: crate::expr::CaptureSource::Local(LocalId::new(0)),

@@ -16,25 +16,25 @@
 //! not be exact), returns `None`, and the caller falls back to the
 //! flow-insensitive floor.
 //!
-//! Sibling structured-HIR → [`CfgGraph`] builder:
-//! [`hir_analyses::bounds_redundancy::scan`](crate::hir_analyses::bounds_redundancy::scan).
-//! The two model the same `if` / `while` / nested-block control flow onto the
-//! kernel graph for different payloads (slot-lattice effects here, index-access
-//! records there); keep their control-flow modelling in step.
+//! The wiring is [`crate::hir_shared::cfg_descent`]; this module supplies the
+//! per-node effect and the refusal set. What it refuses is narrower than what
+//! the descent can wire, deliberately — see [`build_cfg`].
 
 use std::collections::HashMap;
 
+use crate::hir_shared::cfg_descent::{descend, Descend, Part};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use crate::hir_shared::reclaim_facts::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
-    HirStmtKind, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
+    LocalId,
 };
-use axle_sema_kernel::graph::cfg::CfgGraph;
+use axle_sema_kernel::graph::build::BuiltCfg;
 
 /// What a CFG node does to the slot lattice, plus whether it is a
 /// reclaim-candidate store.
+#[derive(Default)]
 pub(super) struct NodeEffect {
     /// Candidate indices set to `Unique` (a fresh-allocation definition).
     pub(super) defs: Vec<usize>,
@@ -47,128 +47,77 @@ pub(super) struct NodeEffect {
 
 /// Build the CFG of `f`'s body over the given candidate locals (dense index
 /// per `LocalId.0`), or `None` when the control flow is not modellable.
+///
+/// The descent is [`crate::hir_shared::cfg_descent`]: this module supplies the
+/// per-node lattice effect and says which statements it can reason about, and
+/// the shared driver does the wiring.
+///
+/// The refusal set is seven statement forms, narrower than the descent wires.
+/// Two reasons, and only the second is about caution. Widening it would change
+/// which functions get a flow-sensitive answer at all, which is a decision to
+/// take on its own with its own measurements rather than as a side effect of
+/// sharing a walker. And `try`/`catch` must be refused outright: this pass
+/// climbs towards `Aliased`, and the descent wires a handler reachable from the
+/// try's entry and from nothing inside it, so reading that graph would answer
+/// "the protected block aliased nothing" and emit a reclaim on a live value.
 pub(super) fn build_cfg(
     f: &HirFunction,
     cand_index: &HashMap<u32, usize>,
     facts: &OwnershipFacts,
-) -> Option<(Vec<Vec<usize>>, Vec<NodeEffect>)> {
+) -> Option<BuiltCfg<NodeEffect>> {
     if candidate_in_complex_expr(&f.body, cand_index) {
         return None;
     }
-    let mut cfg = Cfg {
-        graph: CfgGraph::new(),
-        cand_index,
-        facts,
-        bailed: false,
-    };
-    cfg.build_block(&f.body, Vec::new());
-    if cfg.bailed {
-        None
-    } else {
-        Some(cfg.graph.into_parts())
-    }
+    let mut effects = Effects { cand_index, facts };
+    descend(&f.body, &mut effects)
 }
 
-/// The structured control-flow-graph builder: it walks the HIR (the part the
-/// language-agnostic L0 kernel must not name) and drives the kernel
-/// [`CfgGraph`] plumbing to assemble the predecessor graph + per-node
-/// [`NodeEffect`] payloads.
-struct Cfg<'a> {
-    graph: CfgGraph<NodeEffect>,
+/// The per-node lattice effect this pass hangs on the shared descent.
+struct Effects<'a> {
     cand_index: &'a HashMap<u32, usize>,
     facts: &'a OwnershipFacts,
-    bailed: bool,
 }
 
-impl Cfg<'_> {
-    /// A refused node means the walk offered a predecessor it never pushed.
-    /// Bail: reclaim sites are only emitted from a graph this pass fully
-    /// modelled, so dropping the analysis keeps every live value alive.
-    fn push_node(&mut self, effect: NodeEffect, entry_preds: &[usize]) -> usize {
-        match self.graph.push(effect, entry_preds) {
-            Ok(id) => id,
-            Err(_) => {
-                self.bailed = true;
-                0
+impl Descend for Effects<'_> {
+    type Node = NodeEffect;
+
+    fn node(&mut self, part: Part<'_>) -> NodeEffect {
+        match part {
+            Part::Stmt(stmt) => self.leaf_effect(stmt),
+            // A branch's condition, a loop's header test: the guard runs before
+            // either arm, and its own effect is all this node carries.
+            Part::Expr(e) => self.cond_effect(e),
+            // A tail is a store (`{ …; s = malloc }`) and an escape
+            // (`{ …; s }` hands the value out), which is why the descent keeps
+            // it distinct from an ordinary expression node.
+            Part::Tail(tail) => {
+                let mut effect = self.expr_effect(tail);
+                self.note_top(tail, &mut effect.escapes);
+                effect
             }
+            // A join, a guard arm, a loop exit: no statement ran there, so the
+            // slot lattice is unchanged across it.
+            Part::Synthetic => NodeEffect::default(),
         }
     }
 
-    /// Build a block, threading the predecessor set through its statements
-    /// and its tail expression; returns the block's exit-node set.
-    fn build_block(&mut self, block: &HirBlock, entry: Vec<usize>) -> Vec<usize> {
-        let mut cur = entry;
-        for stmt in &block.stmts {
-            if self.bailed {
-                return cur;
-            }
-            cur = self.build_stmt(stmt, cur);
-        }
-        // A tail expression is a store (`{ …; s = malloc }`) and/or an escape
-        // (`{ …; s }` returns the value, `let a = s`). Model it as a final
-        // node when it touches any candidate.
-        if let Some(tail) = block.result.as_ref() {
-            let mut effect = self.expr_effect(tail);
-            self.note_top(tail, &mut effect.escapes);
-            if !effect.defs.is_empty() || !effect.escapes.is_empty() || effect.store.is_some() {
-                let node = self.push_node(effect, &cur);
-                cur = vec![node];
-            }
-        }
-        cur
+    /// The seven forms this pass models. Everything else bails the function to
+    /// the flow-insensitive floor, which keeps every live value alive.
+    fn admits(&mut self, stmt: &HirStmt) -> bool {
+        matches!(
+            stmt.kind,
+            HirStmtKind::VariableDecl(_)
+                | HirStmtKind::Expression(_)
+                | HirStmtKind::Return(_)
+                | HirStmtKind::Throw(_)
+                | HirStmtKind::If(_)
+                | HirStmtKind::While(_)
+                | HirStmtKind::Block(_)
+        )
     }
+}
 
-    /// Build one statement; returns its exit-node set (empty for a
-    /// terminator — nothing flows past it in the block).
-    fn build_stmt(&mut self, stmt: &HirStmt, entry: Vec<usize>) -> Vec<usize> {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(_) | HirStmtKind::Expression(_) => {
-                let node = self.push_node(self.leaf_effect(stmt), &entry);
-                vec![node]
-            }
-            // Terminators: the returned/thrown value can escape, but nothing
-            // flows to the next statement.
-            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
-                self.push_node(self.leaf_effect(stmt), &entry);
-                Vec::new()
-            }
-            HirStmtKind::If(ifs) => {
-                let cond = self.push_node(self.cond_effect(&ifs.condition), &entry);
-                let mut exits = self.build_block(&ifs.then_block, vec![cond]);
-                match &ifs.else_arm {
-                    Some(HirElse::Block(b)) => exits.extend(self.build_block(b, vec![cond])),
-                    Some(HirElse::ElseIf(inner)) => {
-                        exits.extend(self.build_stmt(inner, vec![cond]))
-                    }
-                    // No else: the condition falls through to the merge.
-                    None => exits.push(cond),
-                }
-                exits
-            }
-            HirStmtKind::While(ws) => {
-                let header = self.push_node(self.cond_effect(&ws.condition), &entry);
-                let body_exit = self.build_block(&ws.body, vec![header]);
-                // Back edge: the body loops to the header.
-                for e in body_exit {
-                    // `header` was pushed immediately above, so it is always a
-                    // valid node index — the edge can never be out of range.
-                    self.graph
-                        .add_edge(e, header)
-                        .expect("loop header was just pushed, so it is a valid CFG node");
-                }
-                // The loop is left from the header (condition false).
-                vec![header]
-            }
-            HirStmtKind::Block(b) => self.build_block(b, entry),
-            // Any other control-flow / cleanup statement is not modelled —
-            // bail the whole function to the flow-insensitive floor.
-            _ => {
-                self.bailed = true;
-                entry
-            }
-        }
-    }
-
+impl Effects<'_> {
     /// The lattice effect of a leaf statement: a fresh definition (Unique),
     /// value escapes (Aliased), and — for a `s = <fresh>` store — its
     /// reclaim-candidate id.

@@ -16,9 +16,9 @@ exception MyException {
 
 fn main() : void {
     try {
-        Console::println("in try");
+        println("in try");
     } catch e : MyException {
-        Console::println("unreachable today");
+        println("unreachable today");
     }
-    Console::println("after");
+    println("after");
 }
