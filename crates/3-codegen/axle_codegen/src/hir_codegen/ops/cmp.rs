@@ -4,7 +4,7 @@
 //! the `nullable` / `strings` submodules.
 
 mod nullable;
-mod strings;
+pub(in crate::hir_codegen) mod strings;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;

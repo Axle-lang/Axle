@@ -16,7 +16,7 @@
 use super::{ctx, optimization};
 
 mod arith;
-mod cmp;
+pub(in crate::hir_codegen) mod cmp;
 mod const_div;
 mod div_guard;
 mod float_intrinsic;

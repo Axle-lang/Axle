@@ -21,12 +21,21 @@ pub const NULL_ON_NON_NULLABLE: &str = "null pattern on non-nullable scrutinee";
 /// `fcmp` lowering for arm matches yet.
 pub const FLOAT_LITERAL: &str = "float literal pattern";
 
-/// String literal patterns — codegen has no `strcmp` lowering yet.
-pub const STRING_LITERAL: &str = "string literal pattern";
+/// String literal pattern against a scrutinee that is neither
+/// `string` nor `string | null`. Surfaced as a typed E0001 first;
+/// the `HirPattern::Unsupported` payload is a defence-in-depth tag
+/// in case the diagnostic is suppressed.
+pub const STRING_ON_NON_STRING: &str = "string literal pattern on non-string scrutinee";
 
 /// Anything else inside `Pattern::Literal(...)` that isn't a
 /// recognised primitive literal.
 pub const NON_LITERAL_EXPR: &str = "non-literal expression in pattern position";
+
+/// `lo..hi` against a scrutinee that does not lower to an integer.
+/// Surfaced as a typed E0001 first; the `HirPattern::Unsupported`
+/// payload is a defence-in-depth tag in case the diagnostic is
+/// suppressed.
+pub const RANGE_ON_NON_INTEGER: &str = "range pattern on non-integer scrutinee";
 
 /// `Variant { name, bindings }` patterns — gated on tagged enums.
 pub const VARIANT: &str = "variant destructuring pattern";
@@ -47,10 +56,14 @@ pub const STRUCT_UNKNOWN_FIELD: &str = "struct pattern with unknown field";
 /// names with matching types; not in scope for the MVP).
 pub const OR_BINDING: &str = "binding inside or-pattern";
 
-/// Range pattern `lo..hi` whose lower bound has a non-numeric
-/// type (or `HirType::Error` upstream).
-pub const RANGE_LO_NOT_NUMERIC: &str = "range pattern lower bound is not numeric";
+/// Range pattern `lo..hi` whose lower bound has a type the range
+/// cannot order — neither numeric nor `char`.
+pub const RANGE_LO_NOT_ORDERED: &str = "range pattern lower bound is not an ordered scalar";
 
-/// Range pattern `lo..hi` whose upper bound has a non-numeric
-/// type (or `HirType::Error` upstream).
-pub const RANGE_HI_NOT_NUMERIC: &str = "range pattern upper bound is not numeric";
+/// Range pattern `lo..hi` whose upper bound has a type the range
+/// cannot order — neither numeric nor `char`.
+pub const RANGE_HI_NOT_ORDERED: &str = "range pattern upper bound is not an ordered scalar";
+
+/// Range pattern `lo..hi` mixing a `char` bound with a numeric one
+/// (`'a'..9`). Both lower to `i32`, so only sema can see it.
+pub const RANGE_BOUNDS_MIXED: &str = "range pattern mixes a char bound with a numeric bound";

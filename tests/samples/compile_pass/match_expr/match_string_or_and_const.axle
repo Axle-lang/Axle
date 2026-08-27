@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Two string-arm shapes beyond a bare literal.
+//
+// An or-pattern of string literals folds several alternatives into
+// one arm. A bare name that resolves to a `const string` is a
+// *comparison*, not a binding: were it a binding it would be
+// irrefutable and would swallow every input, so the VERB arm below
+// firing only for "verb" is the whole point of the sample.
+//
+// exit codes:
+//  101 — an or-pattern alternative did not fire
+//  102 — the const arm did not fire for the const's own value
+//  103 — the const arm swallowed a value it does not name
+
+const VERB : string = "verb";
+
+fn kind(word : string) : i32 {
+    return match word {
+        "the" | "a" | "an" => 1,
+        VERB               => 2,
+        _                  => 0,
+    };
+}
+
+fn main() : i32 {
+    if (kind("the") != 1) { exit(101); }
+    if (kind("a")   != 1) { exit(101); }
+    if (kind("an")  != 1) { exit(101); }
+    if (kind("verb") != 2) { exit(102); }
+    if (kind("noun") != 0) { exit(103); }
+
+    println("ok");
+    return 0;
+}

@@ -1,13 +1,16 @@
 # Match lowering
 
 How `match value { arm, … }` becomes a `HirExprKind::Match`, and how each
-AST `Pattern` becomes a `HirPattern`. Two files under
+AST `Pattern` becomes a `HirPattern`. Three files under
 `hir_builder/expr/ctrl/match_expr/`:
 
 - `mod.rs` — `check`, the orchestrator: lowers the scrutinee, lowers each
   arm inside its own scope, settles the result type, runs the arm-type,
   exhaustiveness, and reachability checks, and builds the `HirMatch`.
-- `pattern_lower.rs` — `convert_pattern` and its per-shape sub-converters.
+- `pattern_lower.rs` — `convert_pattern` and the sub-converters for every
+  shape but the variant one.
+- `pattern_variant.rs` — `convert_variant_pattern` and its payload binding,
+  plus the bare-name-is-a-variant test `convert_pattern` routes through.
 
 The stamped facts each pattern carries (a variant's `discriminant` /
 `variant_index`, a payload field index) are decided here and read as-is by
@@ -23,9 +26,10 @@ directly (no dependency on `axle_ast::Pattern`):
 | `Wildcard` | `_` | matches anything, binds nothing |
 | `Binding(LocalId)` | `name` | matches anything, binds the scrutinee to the local |
 | `IntLiteral` / `BoolLiteral` / `CharLiteral` | `42` / `true` / `'x'` | `icmp eq` against the scrutinee |
+| `StringLiteral { value, scrutinee_nullable }` | `"start"` | `__stringEquals`, guarded by a present check when `scrutinee_nullable` |
 | `NullLiteral` | `null` | `is_null scrutinee` |
-| `IntRange { lo, hi, inclusive }` | `lo..hi` / `lo..=hi` | `(scrut >= lo) && (scrut <[=] hi)` |
-| `ConstEq { value }` | a pattern name that resolved to a `const` | `icmp eq` against the evaluated constant |
+| `IntRange { lo, hi, inclusive }` | `lo..hi` / `lo..=hi` / `'a'..='z'` | `(scrut >= lo) && (scrut <[=] hi)` |
+| `ConstEq { value, scrutinee_nullable }` | a pattern name that resolved to a `const` | `icmp eq`, or `__stringEquals` when the const is a `string` — guarded by a present check when `scrutinee_nullable` |
 | `Or(Vec<HirPattern>)` | `a \| b \| c` | branches folded with `or` |
 | `Struct { class_id, fields }` | `Point { x: 0 }` | GEP each listed field, recurse, `and` the results |
 | `EnumVariant { enum_ty, variant_index, discriminant, bindings }` | `Color::Red` / `Some(x)` | compare the tag against `discriminant`, then bind payload fields |
@@ -40,14 +44,16 @@ the exhaustiveness logic, not here).
 `Unsupported` carries a description string and plays two roles:
 
 - **Shapes codegen cannot lower**, reached on well-formed source — a
-  **float or string literal** pattern, and a **binding nested inside an
+  **float literal** pattern, and a **binding nested inside an
   or-pattern** (`Some(x) | None`). These are the only patterns a valid
   program can lower to `Unsupported`.
 - **Error recovery** — after a typed diagnostic already fired (a `null`
-  pattern on a non-`Nullable` scrutinee, an unknown / wrong-arity variant,
-  a struct pattern whose type is unknown or mismatches the scrutinee, a
-  non-numeric range bound), the pattern lands as `Unsupported` so the arm
-  still type-checks structurally without a second cascade.
+  pattern on a non-`Nullable` scrutinee, a string literal against a
+  non-`string` scrutinee, an unknown / wrong-arity variant, a struct
+  pattern whose type is unknown or mismatches the scrutinee, a range
+  bound that is not an ordered scalar or whose two bounds disagree in
+  kind), the pattern lands as `Unsupported` so the arm still type-checks
+  structurally without a second cascade.
 
 Either way the `Unsupported` tag is defence-in-depth: codegen emits an
 explicit unsupported error rather than silently evaluating the arm to
@@ -62,9 +68,13 @@ type, registers it in the current scope, and pushes it onto
 after two disambiguations run first:
 
 - **Name resolving to a `const`** (`const_value_ref`) — an immutable
-  local / param / global of an `icmp`-comparable type (integer / `bool` /
-  `char`) is a constant-equality pattern, lowered to `ConstEq`, not a fresh
-  binding. A mutable `let`/`var` or a non-comparable const stays a binding.
+  local / param / global of a type an arm can compare (integer / `bool` /
+  `char` / `string`) is a constant-equality pattern, lowered to `ConstEq`,
+  not a fresh binding. A mutable `let`/`var` or a const of a type with no
+  arm-emittable equality (`float`, a class) stays a binding. `string`
+  belongs in that set for the same reason the others do: as a binding it
+  would be irrefutable, so `match cmd { START => … }` took that arm for
+  every input and reported nothing.
 - **Bare enum-variant name** (`bare_name_is_enum_variant`) — a bare `Red`
   (or qualified `Color::Red`) that names a nullary variant of the
   scrutinee's enum routes to the variant path, **not** a binding. This is
@@ -77,9 +87,22 @@ Otherwise:
 - **Literals** — `int` / `bool` / `char` map to the matching literal
   pattern; `null` maps to `NullLiteral` only against a `Nullable<T>` (or
   already-`Error`) scrutinee — on a non-nullable scrutinee it is dead code,
-  rejected with E0001 (`null_pattern_on_non_nullable`). A `float` or
-  `string` literal maps to `Unsupported`.
-- **Variant** (`convert_variant_pattern`) — resolves against the
+  rejected with E0001 (`null_pattern_on_non_nullable`). A `float` literal
+  maps to `Unsupported`.
+- **String literal** — interned to a `StringId` and paired with
+  `scrutinee_nullable`, read off the scrutinee's type by
+  `string_scrutinee_nullability`: `string` answers `false`,
+  `string | null` answers `true`, anything else fires E0001
+  (`string_pattern_on_non_string`). The flag is stamped rather than
+  re-derived because codegen's `pattern_matches` receives the scrutinee
+  as an untyped value — and for a sub-pattern nested in a struct field it
+  could not recover the field's type at all. `__stringEquals` dereferences
+  both operands, so a `string | null` reaching it unguarded is a crash,
+  not a wrong answer (CONV-001). A `const string` named in pattern position
+  carries the same stamp for the same reason: it compares by content
+  through the same call, and the operand that call dereferences is the
+  scrutinee, about which the const's own type says nothing.
+- **Variant** (`convert_variant_pattern`, in `pattern_variant.rs`) — resolves against the
   **scrutinee's** enum, which is the source of truth for the tag: a
   qualified `Enum::` prefix only names the enum, and only the final segment
   selects the variant. The stamped `discriminant` is the enum's own tag
@@ -100,8 +123,17 @@ Otherwise:
   fields are implicit wildcards.
 - **Range** (`convert_range_pattern`) — both bounds are arbitrary HIR
   expressions (literals, named constants, locals), so codegen evaluates
-  them at the match site; a non-numeric bound (that is not already `Error`)
-  yields `Unsupported`.
+  them at the match site. Codegen emits two `icmp`s over the *scrutinee's*
+  integer type, so all three of scrutinee, `lo` and `hi` must lower to an
+  integer or a `char`; each is checked and each raises a typed diagnostic
+  (`range_pattern_on_non_integer`, `range_pattern_bound_not_integer`, both
+  E0001) before yielding `Unsupported`. Float is excluded deliberately: it
+  is numeric and ordered, so it reads as a legitimate bound and lowers to
+  an `IntRange` codegen cannot materialise — an internal error at build
+  time on a program sema accepted. The two bounds must also agree in kind:
+  `char` and the integer types both lower to `i32`, so `'a'..9` would emit
+  a comparison that runs and means nothing, and this is the only place
+  that can see it (E0001, `range_pattern_bound_mismatch`).
 
 ### `pattern_binds` and the or-pattern binding ban
 
@@ -165,11 +197,25 @@ generic `match_not_exhaustive`.
 
 ### Reachability
 
-`check_arm_reachability` walks the arms in source order and flags every arm
-after the first unguarded irrefutable one as dead code
-(`unreachable_match_arm`) — codegen builds the if/else chain in that order,
-so a wildcard or bare binding consumes every remaining value (catches
-`match x { _ => 1, 2 => 3 }`).
+`check_arm_reachability` walks the arms in source order and flags an arm
+the chain can never reach, two ways.
+
+**After an unguarded irrefutable arm** (`unreachable_match_arm`) — codegen
+builds the if/else chain in that order, so a wildcard or bare binding
+consumes every remaining value (catches `match x { _ => 1, 2 => 3 }`).
+
+**After the same literal** (`duplicate_match_arm`) — `literal_keys`
+enumerates the values an arm claims, as a `LiteralKey` per int / bool /
+char / interned string (`Or` flattens; a string is keyed by `StringId`,
+which `intern_string` already dedupes). An arm is flagged only when it is
+*entirely* literal and **every** key it names is already claimed, so
+`0 => …, 0 | 1 => …` stays reachable. A guarded arm neither claims nor is
+flagged: its guard may fail.
+
+`literal_keys` answers `None` for a range, struct, const or variant
+pattern, and `None` runs toward **silence** — those shapes claim nothing
+and are never flagged, so a duplicate among them goes unreported. That is
+the direction to fail in; the other one rejects programs that are correct.
 
 ## What codegen reads
 

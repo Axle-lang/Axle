@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A `string | null` scrutinee matched against string arms — both kinds of
+// arm, because the null guard is stamped separately on each.
+//
+// Content equality goes through `__stringEquals`, which dereferences the
+// scrutinee. Whether the scrutinee can be absent is a fact about its *type*,
+// which codegen cannot see: it receives the scrutinee as an untyped value.
+// So sema stamps it, on the literal arm and on the const arm alike, and an
+// absent value matches no string arm and falls to the wildcard.
+//
+// An unstamped arm does not answer wrongly — it dereferences null and the
+// process dies, which is why the null calls below are the assertion.
+//
+// exit codes:
+//  101 — a literal arm did not fire for the value it names
+//  102 — the const arm did not fire for the const's own value
+//  103 — an absent scrutinee did not fall through to the wildcard
+//  (a crash) — an arm compared content against a null scrutinee
+
+const VERB : string = "verb";
+
+fn dispatch(command : string | null) : i32 {
+    return match command {
+        "start" => 1,
+        VERB    => 2,
+        _       => 0,
+    };
+}
+
+fn main() : i32 {
+    if (dispatch("start") != 1) { exit(101); }
+    if (dispatch("verb")  != 2) { exit(102); }
+    if (dispatch("other") != 0) { exit(103); }
+
+    // The two arms that dereference: a literal arm and a const arm, each
+    // reached with nothing to dereference.
+    let absent : string | null = null;
+    if (dispatch(absent) != 0) { exit(103); }
+
+    println("ok");
+    return 0;
+}

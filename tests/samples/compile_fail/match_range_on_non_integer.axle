@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// E0001: A range arm is two `icmp`s over the scrutinee's own integer value,
+// so a scrutinee that does not lower to an integer has no comparison to
+// make. Refused here, because past this point the arm reaches codegen as an
+// internal shape error — a program `axle check` calls clean and `axle build`
+// fails on, in the backend's words rather than the language's.
+
+fn main() : i32 {
+    let s : string = "abc";
+    return match s {
+        1..10 => 1,
+        _ => 0,
+    };
+}

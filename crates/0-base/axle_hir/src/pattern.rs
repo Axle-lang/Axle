@@ -2,9 +2,9 @@
 //!
 //! `axle_sema` converts AST patterns to `HirPattern` during match
 //! lowering; codegen matches on `HirPattern` directly without
-//! depending on `axle_ast::Pattern`. Variant, or, range, and struct
-//! patterns are first-class variants codegen lowers. The shapes codegen
-//! cannot match — float / string literals and a binding inside an
+//! depending on `axle_ast::Pattern`. Variant, or, range, struct, and
+//! string patterns are first-class variants codegen lowers. The shapes
+//! codegen cannot match — a float literal and a binding inside an
 //! or-pattern — land as [`HirPattern::Unsupported`] so the codegen path
 //! surfaces `CodegenError::Unsupported` instead of silently evaluating
 //! to `false`.
@@ -33,6 +33,25 @@ pub enum HirPattern {
     IntLiteral(i128),
     BoolLiteral(bool),
     CharLiteral(char),
+    /// `"start"` — a string literal scrutinee, compared by **content**.
+    /// `value` is the interned id, the same `StringId` a
+    /// [`HirExprKind::StringLiteral`](crate::expr::HirExprKind) carries,
+    /// so codegen materialises the literal through the one path that
+    /// already emits a static string global.
+    ///
+    /// `scrutinee_nullable` is stamped by sema from the scrutinee's
+    /// type, and is the reason this is a struct variant rather than a
+    /// bare `StringLiteral(StringId)`. Codegen's `pattern_matches`
+    /// receives the scrutinee as an untyped value; for a sub-pattern
+    /// nested in a struct field it has no way to recover the field's
+    /// type at all. Content equality goes through `__stringEquals`,
+    /// which dereferences both operands immediately — so whether a null
+    /// guard is required is a fact about the *type*, and it is sema's
+    /// to decide (CONV-001).
+    StringLiteral {
+        value: crate::ids::StringId,
+        scrutinee_nullable: bool,
+    },
     /// `null` — matches a null pointer scrutinee. Lowered as
     /// `is_null scrutinee` so any pointer-shaped value works.
     NullLiteral,
@@ -54,8 +73,17 @@ pub enum HirPattern {
     /// `Global` HIR expression); codegen evaluates it at the match site
     /// and emits an `icmp eq` against the scrutinee — the runtime mirror
     /// of the `c == CONST` test the source `if`-chain spelled out.
+    ///
+    /// `scrutinee_nullable` carries the same fact, for the same reason,
+    /// as [`Self::StringLiteral`]'s field of that name: a `string` const
+    /// compares by content through `__stringEquals`, which dereferences
+    /// the **scrutinee**, and the const's own type says nothing about
+    /// whether the scrutinee can be absent. Only sema holds that
+    /// (CONV-001). `false` for every non-`string` const, where the
+    /// comparison is one `icmp eq` and dereferences nothing.
     ConstEq {
         value: Box<HirExpr>,
+        scrutinee_nullable: bool,
     },
     /// `pat1 | pat2 | …` — matches when any sub-pattern matches.
     /// Each sub-pattern is lowered independently; codegen folds them
@@ -89,10 +117,10 @@ pub enum HirPattern {
         bindings: Vec<(u32, LocalId)>,
     },
     /// A pattern shape sema recognised structurally but codegen cannot
-    /// match — a float / string literal, or a binding inside an
-    /// or-pattern (`Some(x) | None`, rejected because the sibling
-    /// branches leave the local uninitialised). The embedded string
-    /// describes the specific feature for diagnostics.
+    /// match — a float literal, or a binding inside an or-pattern
+    /// (`Some(x) | None`, rejected because the sibling branches leave
+    /// the local uninitialised). The embedded string describes the
+    /// specific feature for diagnostics.
     Unsupported(String),
 }
 

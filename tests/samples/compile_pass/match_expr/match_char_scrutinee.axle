@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A `char` scrutinee: literal arms and codepoint ranges. `char` is a
+// 32-bit codepoint, so a range orders by codepoint and `'a'..='z'`
+// covers exactly the lowercase ASCII letters.
+//
+// exit codes:
+//  101 — a range arm misclassified a character it covers
+//  102 — a bare char literal arm did not fire
+//  103 — the wildcard did not catch an uncovered character
+
+fn classify(c : char) : i32 {
+    return match c {
+        'a'..='z' => 1,
+        'A'..='Z' => 2,
+        '0'..='9' => 3,
+        ' '       => 4,
+        _         => 0,
+    };
+}
+
+fn main() : i32 {
+    if (classify('q') != 1) { exit(101); }
+    if (classify('Z') != 2) { exit(101); }
+    if (classify('7') != 3) { exit(101); }
+    if (classify(' ') != 4) { exit(102); }
+    if (classify('!') != 0) { exit(103); }
+
+    println("ok");
+    return 0;
+}

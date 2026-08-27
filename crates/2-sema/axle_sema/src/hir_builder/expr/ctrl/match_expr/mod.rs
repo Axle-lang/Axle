@@ -12,6 +12,7 @@
 //! orchestrator + exhaustiveness check stay here.
 
 mod pattern_lower;
+mod pattern_variant;
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -23,7 +24,8 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, LocalId};
 use std::collections::{HashMap, HashSet};
 
-use pattern_lower::{convert_pattern, enum_def, peel_user_id};
+use pattern_lower::convert_pattern;
+use pattern_variant::{enum_def, peel_user_id};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -38,7 +40,7 @@ pub(crate) fn check(
         .map(|arm| {
             // Each arm owns its scope so a `Binding` pattern from one
             // arm doesn't leak into the next. Both guard and body are
-            // lowered inside that scope so `pat @ Binding(x) if x > 0`
+            // lowered inside that scope so `Some(x) if x > 0`
             // sees the bound `x`.
             let (pattern, guard, body) = ctx.with_scope(|ctx| {
                 let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
@@ -145,19 +147,87 @@ fn check_exhaustiveness(
     }
 }
 
-/// Flag every arm after the first irrefutable unguarded one as dead code:
-/// codegen builds the if/else chain in source order and the wildcard /
-/// bare binding consumes every remaining value. Catches typos like
-/// `match x { _ => 1, 2 => 3 }`.
+/// Flag every arm the chain can never reach.
+///
+/// Two ways an arm dies. **After an irrefutable one**: codegen builds
+/// the if/else chain in source order and the wildcard / bare binding
+/// consumes every remaining value, so `match x { _ => 1, 2 => 3 }` is a
+/// typo. **After the same literal**: `match x { 0 => a, 0 => b }` tests
+/// `0` twice and the second test can never be the first to succeed.
+///
+/// The literal half exists because the failure is silent and the
+/// spelling invites it — a `match` over a set of command strings is
+/// exactly where a repeated arm gets written and exactly where nothing
+/// downstream complains. An arm is flagged only when it is *entirely*
+/// literal and **every** value it names is already claimed, so
+/// `0 => …, 0 | 1 => …` leaves the second arm alone: it still answers
+/// for `1`.
+///
+/// A guarded arm neither claims nor is flagged. Its guard may fail, so
+/// a later arm testing the same literal is genuinely reachable.
 fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
     let mut hit_irrefutable = false;
+    let mut claimed: HashSet<LiteralKey> = HashSet::new();
     for arm in arms {
         if hit_irrefutable {
             ctx.err(SemanticError::unreachable_match_arm(arm.span));
+        } else if arm.guard.is_none() {
+            if let Some(keys) = literal_keys(&arm.pattern) {
+                if keys.iter().all(|k| claimed.contains(k)) {
+                    ctx.err(SemanticError::duplicate_match_arm(arm.span));
+                }
+                claimed.extend(keys);
+            }
         }
         if arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern) {
             hit_irrefutable = true;
         }
+    }
+}
+
+/// One value a literal arm claims. Comparable where `HirPattern` is not:
+/// the enum carries only the payload that decides equality, so two arms
+/// naming the same value collide here even though the patterns around
+/// them differ.
+///
+/// A string is keyed by its interned [`StringId`], not its text —
+/// `intern_string` dedupes, so equal spellings already share an id and
+/// distinct ids mean distinct content.
+#[derive(PartialEq, Eq, Hash)]
+enum LiteralKey {
+    Int(i128),
+    Bool(bool),
+    Char(char),
+    Str(axle_hir::StringId),
+}
+
+/// Every value `pat` claims, or `None` when the pattern is not made of
+/// literals alone.
+///
+/// `None` is the conservative answer and it runs toward *silence*: a
+/// pattern this cannot enumerate — a range, a struct, a const reference,
+/// an enum variant — claims nothing and is never flagged. That leaves
+/// real duplicates undetected in those shapes, which is the failure to
+/// take; the opposite one rejects a program that compiles correctly.
+fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
+    match pat {
+        HirPattern::IntLiteral(n) => Some(vec![LiteralKey::Int(*n)]),
+        HirPattern::BoolLiteral(b) => Some(vec![LiteralKey::Bool(*b)]),
+        HirPattern::CharLiteral(c) => Some(vec![LiteralKey::Char(*c)]),
+        HirPattern::StringLiteral { value, .. } => Some(vec![LiteralKey::Str(*value)]),
+        HirPattern::Or(branches) => branches
+            .iter()
+            .map(literal_keys)
+            .collect::<Option<Vec<_>>>()
+            .map(|nested| nested.into_iter().flatten().collect()),
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::NullLiteral
+        | HirPattern::IntRange { .. }
+        | HirPattern::ConstEq { .. }
+        | HirPattern::Struct { .. }
+        | HirPattern::EnumVariant { .. }
+        | HirPattern::Unsupported(_) => None,
     }
 }
 
@@ -258,7 +328,20 @@ fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
                 collect_covered_variants(b, covered);
             }
         }
-        _ => {}
+        // Enumerated, not wildcarded: a later pattern variant that can cover
+        // an enum variant must break this walk rather than be skipped in
+        // silence, which reads as a non-exhaustive match on a match that is.
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::StringLiteral { .. }
+        | HirPattern::NullLiteral
+        | HirPattern::IntRange { .. }
+        | HirPattern::ConstEq { .. }
+        | HirPattern::Struct { .. }
+        | HirPattern::Unsupported(_) => {}
     }
 }
 
@@ -288,7 +371,7 @@ fn collect_bool_literals(
     match pat {
         HirPattern::BoolLiteral(true) => *has_true = true,
         HirPattern::BoolLiteral(false) => *has_false = true,
-        HirPattern::ConstEq { value } => {
+        HirPattern::ConstEq { value, .. } => {
             if let HirExprKind::Local(id) = &value.kind {
                 match const_bools.get(id) {
                     Some(true) => *has_true = true,
@@ -302,7 +385,18 @@ fn collect_bool_literals(
                 collect_bool_literals(b, const_bools, has_true, has_false);
             }
         }
-        _ => {}
+        // Enumerated for the same reason as `collect_covered_variants`: a
+        // later variant that can pin a `bool` must break this walk.
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::StringLiteral { .. }
+        | HirPattern::NullLiteral
+        | HirPattern::IntRange { .. }
+        | HirPattern::Struct { .. }
+        | HirPattern::EnumVariant { .. }
+        | HirPattern::Unsupported(_) => {}
     }
 }
 

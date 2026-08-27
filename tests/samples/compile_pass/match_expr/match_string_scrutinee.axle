@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A `string` scrutinee matched against string literals. The arms
+// compare *content*, not pointer identity — `built` below is
+// assembled at runtime from two halves, so it lives at a different
+// address than the literal it equals. An identity comparison would
+// miss its arm and fall through to the wildcard.
+//
+// exit codes:
+//  101 — a literal arm did not fire for the value it names
+//  102 — the wildcard did not catch an unnamed value
+//  103 — a runtime-built string missed the arm it equals
+
+fn dispatch(command : string) : i32 {
+    return match command {
+        "start" => 1,
+        "stop"  => 2,
+        "pause" => 3,
+        _       => 0,
+    };
+}
+
+fn main() : i32 {
+    if (dispatch("start") != 1) { exit(101); }
+    if (dispatch("stop")  != 2) { exit(101); }
+    if (dispatch("pause") != 3) { exit(101); }
+    if (dispatch("resume") != 0) { exit(102); }
+
+    // Built at runtime: same content as "start", different address.
+    let built : string = "sta" + "rt";
+    if (dispatch(built) != 1) { exit(103); }
+
+    println("ok");
+    return 0;
+}
