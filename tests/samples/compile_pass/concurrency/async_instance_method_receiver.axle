@@ -1,0 +1,35 @@
+// An `async fn` with a receiver. The body spells a receiver read
+// `self`, which is not a parameter read — so the rewrite that moves a
+// body onto its heap frame has to map it explicitly. Left unmapped,
+// `self.seed` reads the frame pointer as if it were the object and the
+// method answers with whatever the frame's first bytes hold.
+//
+// Exit code 0 proves the receiver survived the suspension: `scaled`
+// answers 5 * 2 * 3.
+
+class Fetcher {
+    seed : i32;
+
+    constructor(seed : i32) {
+        self.seed = seed;
+    }
+
+    async fn scaled(self, factor : i32) : i32 {
+        let t : Task<i32> = spawn twice(self.seed);
+        return t.join() * factor;
+    }
+}
+
+fn twice(n : i32) : i32 {
+    return n * 2;
+}
+
+async fn drive() : i32 {
+    let f : Fetcher = new Fetcher(5);
+    return await f.scaled(3);
+}
+
+fn main() : i32 {
+    let n : i32 = await drive();
+    return n - 30;
+}

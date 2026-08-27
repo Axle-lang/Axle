@@ -33,7 +33,7 @@ use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirParameter,
-    HirProgram, HirType, NodeIdAllocator, ParamId, TypeId,
+    HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, TypeId,
 };
 
 /// The rewritten resume function's sole parameter — the frame
@@ -66,10 +66,21 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         let tid = lower_one(program, idx, &mut ids, errors);
         frames.insert(program.functions[idx].id, tid);
     }
+    // A method call names its callee positionally (class + slot), not by
+    // `FunctionId`, so the same frame is indexed twice: once per id for a
+    // free-function target, once per slot for a method target. Without the
+    // second index a `Klass::work()` call keeps a plain `Call` to what is
+    // now `i64 work(frame*)`, and codegen hands it the user arguments —
+    // IR that fails LLVM verification (`Call parameter type does not match
+    // function signature!`).
+    let method_frames = index_method_frames(program, &frames);
     // Every call site of an async fn — in sync bodies AND inside the
     // freshly-built machines (an async fn awaiting another) — becomes
     // a CoroCreate of its frame.
-    let mut cs = CallSites { frames: &frames };
+    let mut cs = CallSites {
+        frames: &frames,
+        method_frames: &method_frames,
+    };
     for f in program.functions.iter_mut() {
         cs.rewrite_block(&mut f.body);
     }
@@ -136,11 +147,46 @@ fn lower_one(
     layout.type_id
 }
 
-/// Call-site rewriter: `Call(Function(async_fid), args)` →
-/// `CoroCreate { resume, frame_type, args }`. The expression's type
-/// is already `Future<T>` (stamped at call typing).
+/// The `(class, slot)` index of every frame minted above.
+///
+/// [`HirProgram::resolve_method`] reads a method target positionally: the
+/// slot is an index into the type's `methods` table. Building the reverse
+/// index once, before the rewrite loop takes `&mut` on the functions, is
+/// what lets a method call site be recognised without re-borrowing the
+/// program inside the walker.
+fn index_method_frames(
+    program: &HirProgram,
+    frames: &HashMap<FunctionId, TypeId>,
+) -> HashMap<(TypeId, MethodId), (FunctionId, TypeId)> {
+    let mut out = HashMap::new();
+    for (tid, def) in program.types.iter() {
+        // The same arms `HirProgram::resolve_method` reads: a trait or an
+        // alias holds no method table a call site can index.
+        let methods = match def {
+            HirTypeDef::Class { methods, .. }
+            | HirTypeDef::Exception { methods, .. }
+            | HirTypeDef::Struct { methods, .. }
+            | HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => continue,
+        };
+        for (slot, &fid) in methods.iter().enumerate() {
+            if let Some(&frame) = frames.get(&fid) {
+                out.insert((*tid, MethodId::new(slot as u32)), (fid, frame));
+            }
+        }
+    }
+    out
+}
+
+/// Call-site rewriter: a call to an async fn — named by id (a free
+/// function) or by class slot (a method, static or not) — becomes a
+/// [`HirExprKind::CoroCreate`] of its frame. The expression's type is
+/// already `Future<T>` (stamped at call typing), and the arguments travel
+/// verbatim: an instance method's receiver is `args[0]` on both sides,
+/// because the frame's first field is the `self` parameter it promoted.
 struct CallSites<'a> {
     frames: &'a HashMap<FunctionId, TypeId>,
+    method_frames: &'a HashMap<(TypeId, MethodId), (FunctionId, TypeId)>,
 }
 
 impl CallSites<'_> {
@@ -155,15 +201,22 @@ impl HirVisitMut for CallSites<'_> {
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
-        let HirCallTarget::Function(fid) = call.target else {
-            return;
-        };
-        let Some(&frame_type) = self.frames.get(&fid) else {
-            return;
+        let (resume, frame_type) = match call.target {
+            HirCallTarget::Function(fid) => match self.frames.get(&fid) {
+                Some(&frame) => (fid, frame),
+                None => return,
+            },
+            HirCallTarget::Method { class, method } => {
+                match self.method_frames.get(&(class, method)) {
+                    Some(&pair) => pair,
+                    None => return,
+                }
+            }
+            _ => return,
         };
         let args = std::mem::take(&mut call.args);
         expr.kind = HirExprKind::CoroCreate(HirCoroCreate {
-            resume: fid,
+            resume,
             frame_type,
             args,
         });
