@@ -81,7 +81,7 @@ fn getByte(buffer : ptr<i8>, offset : i64) : i32 {
  * @param lit      source string; its byte-length bytes are copied verbatim
  */
 fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
-    let litLen : i64 = __string_byte_len(lit);
+    let litLen : i64 = lit.byteLength;
     // One `memcpy` instead of a per-byte `byteAt` loop (`byteAt` is an
     // FFI call that re-walks the source, making the loop O(litLen) per byte).
     // A `string` payload never views a scratch buffer, so the copy cannot

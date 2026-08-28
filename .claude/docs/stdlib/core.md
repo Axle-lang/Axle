@@ -29,7 +29,7 @@ Shared byte-level primitives for the pure-Axle stdlib — the low-level
 toolbox the hand-rolled scanners / encoders / parsers (`version`, `url`,
 `escape`, `csv`, `json`, `encoding`, …) reuse instead of rewriting the
 same loop. Buffers are `libc_malloc` allocations addressed as an `i64`;
-a `string`'s bytes are read with the `byteAt` builtin. Single-character
+a `string`'s bytes are read with `byteAt`, bounded by `byteLength`. Single-character
 classification and case / hex-digit conversion live in `std/core/ascii`.
 
 | fn | sig | role |

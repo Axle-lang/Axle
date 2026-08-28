@@ -31,10 +31,10 @@ property / operator surface, never by name.
 | `__stringRepeat(s, n)` (`""` when `n <= 0`) | repeat | `(string, i32) : string` | — |
 
 `__stringHashCode` / `__stringEquals` / `__stringEqualsIgnoreCase` /
-`__stringCompare` read their operands' byte length through the
-`__string_byte_len` compiler builtin (a pure-LLVM `gep -8 + load i64 +
-and` header read, masking off `STRING_STATIC_LEN_TAG`) rather than the
-`strByteLen` FFI shim (`std/ffi/libc/cstr`) the rest of `std/text` calls —
+`__stringCompare` read their operands' byte length through the `byteLength`
+property, which lowers to a pure-LLVM `gep -8 + load i64 + and` header read
+(masking off `STRING_STATIC_LEN_TAG`) rather than to the `strByteLen` FFI shim
+(`std/ffi/libc/cstr`) a `ptr` operand still needs —
 both operands are non-nullable `string`s at these call sites (the same
 invariant `cmp_strings` enforces before reaching `__stringEquals`), the
 same guarantee `hashStringSeeded` (`std/text/hashing`) already relies on
@@ -283,11 +283,11 @@ key held in `@axle_hash_seed_lo` / `_hi`, drawn from the OS CSPRNG at
 dead, which is exactly what
 `tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle`
 asserts. Every hash function in this module,
-public or internal, reads `s`'s byte length through the
-`__string_byte_len` compiler builtin, never the `strByteLen` FFI shim.
+public or internal, reads `s`'s byte length through the `byteLength`
+property, never the `strByteLen` FFI shim.
 See `std/text/text`'s note on `__stringEquals` for why that matters:
-`__stringEquals` reads the compare side of the same probe with the
-identical builtin, so the two length reads of one key CSE into one.
+`__stringEquals` reads the compare side of the same probe through the
+identical lowering, so the two length reads of one key CSE into one.
 
 ## `std/text/checksum`
 

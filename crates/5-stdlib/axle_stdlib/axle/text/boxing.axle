@@ -218,7 +218,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     if (base < 2 || base > 36) {
         throw ParseException("radix base out of [2, 36]");
     }
-    let len : i64 = __string_byte_len(s);
+    let len : i64 = s.byteLength;
     if (len == 0) {
         throw ParseException("empty string");
     }

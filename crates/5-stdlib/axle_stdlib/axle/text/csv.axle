@@ -49,7 +49,7 @@ fn csvFieldCount(line : string) : i32 {
     const COMMA_CHAR : i32 = 44; // ','
     const QUOTE_CHAR : i32 = 34; // '"'
 
-    let srcLen : i64 = __string_byte_len(line);
+    let srcLen : i64 = line.byteLength;
     let count : i32 = 1;
     let inQuotes : bool = false;
     let curEmpty : bool = true;
@@ -103,7 +103,7 @@ fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     const COMMA_CHAR : i32 = 44; // ','
     const QUOTE_CHAR : i32 = 34; // '"'
 
-    let srcLen : i64 = __string_byte_len(line);
+    let srcLen : i64 = line.byteLength;
     let count : i32 = csvFieldCount(line);
     if (index < 0 || index >= count) {
         throw IndexOutOfBoundsException("csvField: index out of bounds");
@@ -185,7 +185,7 @@ fn csvEncode(field : string) : string {
     const QUOTE_CHAR : i32 = 34;   // '"'
     const NEWLINE_CHAR : i32 = 10; // '\n'
 
-    let srcLen : i64 = __string_byte_len(field);
+    let srcLen : i64 = field.byteLength;
     if (srcLen == 0) { return ""; }
 
     let needsQuoting : bool = false;
@@ -232,8 +232,8 @@ fn csvEncode(field : string) : string {
 fn csvJoin2(a : string, b : string) : string {
     const COMMA_CHAR : i32 = 44; // ','
 
-    let lenA : i64 = __string_byte_len(a);
-    let lenB : i64 = __string_byte_len(b);
+    let lenA : i64 = a.byteLength;
+    let lenB : i64 = b.byteLength;
 
     let bufferStore : i8[] = malloc<i8>(lenA + lenB + 1);
     let buffer : ptr<i8> = bufferPtr(bufferStore);
