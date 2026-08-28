@@ -142,7 +142,11 @@ exposes.
 
 ## `std/numeric/random`
 
-Process-wide xoshiro256** RNG; seeded from `nanoTime()` on first use.
+Process-wide xoshiro256** RNG, seeded on first use from the OS CSPRNG
+(`getrandom`), falling back to the wall clock. Deliberately not the
+monotonic clock, whose origin is set by the first read: a seed drawn from
+it would be near-zero and near-constant across runs, and this seed keys
+`HashMap` / `HashSet` bucket order.
 
 ### Free functions
 
