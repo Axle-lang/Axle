@@ -289,7 +289,6 @@ mod tests {
             traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![exc_m],
-            checked: false,
             span: Span::dummy(),
         });
         (p, class, exception)

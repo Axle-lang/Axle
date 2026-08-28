@@ -54,7 +54,7 @@ fn __pathSlice(s : string, start : i64, end : i64) : string {
  */
 fn __pathRootLen(s : string) : i64 {
     const COLON : i32 = 58; // ':'
-    let l : i64 = __string_byte_len(s);
+    let l : i64 = s.byteLength;
     if (l >= 2 && s.byteAt(1) == COLON && __pathIsAlpha(s.byteAt(0))) {
         if (l >= 3 && __pathIsSep(s.byteAt(2))) {
             return 3;
@@ -70,17 +70,17 @@ fn __pathRootLen(s : string) : i64 {
 /** Drop trailing separators, never shrinking below the root prefix. */
 fn __pathTrimEnd(s : string) : string {
     let rl : i64 = __pathRootLen(s);
-    let e : i64 = __string_byte_len(s);
+    let e : i64 = s.byteLength;
     while (e > rl && __pathIsSep(s.byteAt(e - 1))) {
         e = e - 1;
     }
-    if (e == __string_byte_len(s)) { return s; }
+    if (e == s.byteLength) { return s; }
     return __pathSlice(s, 0, e);
 }
 
 /** Index of the last separator byte in `s`, or -1. */
 fn __pathLastSep(s : string) : i64 {
-    let i : i64 = __string_byte_len(s) - 1;
+    let i : i64 = s.byteLength - 1;
     while (i >= 0) {
         if (__pathIsSep(s.byteAt(i))) { return i; }
         i = i - 1;
@@ -91,7 +91,7 @@ fn __pathLastSep(s : string) : i64 {
 /** Final component of `s` (no directory prefix); "" for a pure root. */
 fn __pathFileName(s : string) : string {
     let t : string = __pathTrimEnd(s);
-    let l : i64 = __string_byte_len(t);
+    let l : i64 = t.byteLength;
     let rl : i64 = __pathRootLen(t);
     if (l <= rl) { return ""; }
     let start : i64 = __pathLastSep(t) + 1;
@@ -106,7 +106,7 @@ fn __pathFileName(s : string) : string {
  */
 fn __pathExtDot(name : string) : i64 {
     const DOT : i32 = 46; // '.'
-    let i : i64 = __string_byte_len(name) - 1;
+    let i : i64 = name.byteLength - 1;
     while (i >= 1) {
         if (name.byteAt(i) == DOT) { return i; }
         i = i - 1;
@@ -139,7 +139,7 @@ fn __pathNormalize(s : string) : string {
     // relative path, no root
 
     let out : string = "";
-    let l : i64 = __string_byte_len(s);
+    let l : i64 = s.byteLength;
     let i : i64 = rl;
     while (i <= l) {
         // Segment boundary: end of string or a separator byte.
@@ -227,7 +227,7 @@ fn __pathOsQuery(wantExe : bool) : string {
  * @param content  text whose bytes are written
  */
 fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
-    let n : i64 = __string_byte_len(content);
+    let n : i64 = content.byteLength;
     if (n <= 0) { return; }
     let buf : i8[] = malloc<i8>(n);
     let i : i64 = 0;
@@ -300,7 +300,7 @@ class Path {
         let p : Path = new Path();
         let t : string = __pathTrimEnd(self.repr);
         let rl : i64 = __pathRootLen(t);
-        if (__string_byte_len(t) <= rl) {
+        if (t.byteLength <= rl) {
             return p; // pure root / empty
         }
         let cut : i64 = __pathLastSep(t);
@@ -323,7 +323,7 @@ class Path {
             p.repr = part;
             return p;
         }
-        let l : i64 = __string_byte_len(self.repr);
+        let l : i64 = self.repr.byteLength;
         if (__pathIsSep(self.repr.byteAt(l - 1))) {
             p.repr = self.repr + part;
         } else {
@@ -348,7 +348,7 @@ class Path {
         let name : string = __pathFileName(self.repr);
         let d : i64 = __pathExtDot(name);
         if (d < 0) { return ""; }
-        return __pathSlice(name, d, __string_byte_len(name));
+        return __pathSlice(name, d, name.byteLength);
     }
 
     /**
@@ -364,7 +364,7 @@ class Path {
             p.repr = self.repr;
             return p;
         }
-        let cut : i64 = __string_byte_len(t) - __string_byte_len(name) + d;
+        let cut : i64 = t.byteLength - name.byteLength + d;
         p.repr = __pathSlice(t, 0, cut);
         return p;
     }

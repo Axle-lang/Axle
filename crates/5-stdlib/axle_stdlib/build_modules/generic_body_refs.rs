@@ -134,6 +134,11 @@ impl<'a> BodyRefCollector<'a> {
             }
             P::EnumVariant { enum_ty, .. } => self.note_tid(*enum_ty),
             P::Or(subs) => subs.iter().for_each(|s| self.note_pattern(s)),
+            // A `StringId` indexes the stdlib build's interner, so the text
+            // must travel for `type_id_rewrite` to have something to remap it
+            // to. Unrecorded, `map_sid` is the identity and the arm compares
+            // whichever string inherited the slot in the user's interner.
+            P::StringLiteral { value, .. } => self.note_string(*value),
             P::Wildcard
             | P::Binding(_)
             | P::IntLiteral(_)

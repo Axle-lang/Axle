@@ -84,7 +84,7 @@ need is reached as a free function (`math::absF32(x)`) or through the
 
 | Receiver | Methods |
 |---|---|
-| `string` | `isEmpty` `isBlank` `substring` `substringFrom` `trim` `trimStart` `trimEnd` `toLowerCase` `toUpperCase` `startsWith` `endsWith` `contains` `indexOf` `lastIndexOf` `replace` `repeat` `concat` `reverse` `equals` `equalsIgnoreCase` `compareTo` `charAt` `charCodeAt` `byteAt` `padStart` `padEnd` `hashCode` `toI32` `toI64` `toF64` `toBool` — plus the `.length` property |
+| `string` | `isEmpty` `isBlank` `substring` `substringFrom` `trim` `trimStart` `trimEnd` `toLowerCase` `toUpperCase` `startsWith` `endsWith` `contains` `indexOf` `lastIndexOf` `replace` `repeat` `concat` `reverse` `equals` `equalsIgnoreCase` `compareTo` `charAt` `charCodeAt` `byteAt` `padStart` `padEnd` `hashCode` `toI32` `toI64` `toF64` `toBool` — plus the `.length` (codepoints) and `.byteLength` (octets, a header read with no call) properties |
 | `f64` | `sqrt` `pow` `cbrt` `exp` `ln` `log2` `log10` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `floor` `ceil` `trunc` `round` `abs` `sign` `min` `max` `isNaN` `isFinite` `isInfinite` `truncToInt` `floorToInt` `ceilToInt` `toString` |
 | `i32` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toOct` `toString` |
 | `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toString` |

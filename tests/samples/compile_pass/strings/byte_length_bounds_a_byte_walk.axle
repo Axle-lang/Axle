@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// `byteAt` and its bound, in user code.
+//
+// `byteAt(i)` reads one octet; `length` counts codepoints. On text that is not
+// pure ASCII those are different numbers, so `length` is the wrong bound for a
+// byte walk — it stops early by exactly the number of multi-byte characters.
+// Until `byteLength` existed there was no right one a user program could name:
+// the compiler builtin behind it is `__`-prefixed and refused by E0002, and
+// `strByteLen` is an internal libc binding.
+//
+// The assertion is the difference. "héllo" is 5 codepoints and 6 bytes, and
+// the walk must see the byte that `length` would have hidden.
+
+fn main() : i32 {
+    let s : string = "héllo";
+
+    if (s.length != 5) { return 1; }
+    if (s.byteLength != 6) { return 2; }
+
+    // Sum every byte, bounded by the byte length. A walk bounded by `length`
+    // would stop one octet short and miss the second half of 'é'.
+    let sum : i64 = 0;
+    let i : i64 = 0;
+    while (i < s.byteLength) {
+        sum = sum + s.byteAt(i);
+        i = i + 1;
+    }
+
+    // 'h' 0xC3 0xA9 'l' 'l' 'o' = 104 + 195 + 169 + 108 + 108 + 111.
+    if (sum != 795) { return 3; }
+
+    // Empty text has no bytes, and the loop above must not enter for it.
+    let empty : string = "";
+    if (empty.byteLength != 0) { return 4; }
+
+    // A pure-ASCII string is where the two counts agree; asserting that keeps
+    // the test above from passing on a `byteLength` that merely returns
+    // something bigger than `length`.
+    let ascii : string = "abcd";
+    if (ascii.byteLength != 4) { return 5; }
+    if (ascii.length != 4) { return 6; }
+
+    return 0;
+}

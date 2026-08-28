@@ -23,7 +23,7 @@ pub(super) struct ResolveCtx<'a> {
     pub(super) ids: &'a IdTable,
     pub(super) sigs: &'a SignatureTable,
     pub(super) errors: &'a mut Vec<SemanticError>,
-    pub(super) is_stdlib_module: bool,
+    pub(super) unknown_exception: UnknownExceptionPolicy,
     /// In-scope generic type-parameter names, positional — a bare `Named`
     /// matching one resolves to `TypeParam(index)`. Threaded so this
     /// read-only resolver rewrites a type-param anywhere it nests
@@ -223,28 +223,49 @@ impl<'a> ResolveCtx<'a> {
     }
 
     /// A named type no table resolves. E0014 + [`HirType::Error`], except
-    /// for the one case that has a real reason: a stdlib source references
-    /// the throwable roots (`IOException`, …) whose declarations live across
-    /// the stdlib / runtime crate boundary and are not visible while this
-    /// file lowers. Those fall back to `Unit` so the bitcode-producing
-    /// `axle_stdlib` build completes.
-    ///
-    /// The fallback is **closed over a named list**, not open to whatever a
-    /// stdlib source happens to misspell. Open, it absorbs a typo: `fn read(b
-    /// : ByteBuffr)` types its parameter `void`, assignability accepts `Unit`
-    /// in both directions at a call argument, and the Axle signature silently
-    /// stops matching its `#[axle_native]` shim — a divergence
-    /// `axle_stdlib/build.rs` does not catch, because it compares the mangled
-    /// *name* and not the effective parameter shape. The first thing that
-    /// notices is the linker, or nothing at all.
+    /// under [`UnknownExceptionPolicy::Degrade`], which is the one case that
+    /// has a real reason.
     fn resolve_unknown_named(&mut self, name: &str) -> HirType {
-        if self.is_stdlib_module && axle_hir::naming::STDLIB_EXCEPTION_NAMES.contains(&name) {
+        if matches!(self.unknown_exception, UnknownExceptionPolicy::Degrade)
+            && axle_hir::naming::STDLIB_EXCEPTION_NAMES.contains(&name)
+        {
             return HirType::Unit;
         }
         self.errors
             .push(SemanticError::undefined_type(name, self.span));
         HirType::Error
     }
+}
+
+/// What an unresolved throwable name costs — and it is a fact about the
+/// compilation, not a licence a source can claim.
+///
+/// A name that degrades to `Unit` is a name nothing downstream can check: the
+/// `!` set it was written in holds a type with no class id, so
+/// `exception_check` skips it. That is the shape the stdlib's error contracts
+/// were weaker than user code's under, and there is exactly one compilation
+/// where it is unavoidable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum UnknownExceptionPolicy {
+    /// Every unresolved name is E0014. User code, and the stdlib's own build:
+    /// it runs `prediscover_stdlib_classes` first, so every class declared in
+    /// any sibling module is already resolvable and a name that still fails is
+    /// a name that is wrong.
+    Reject,
+    /// A name in `STDLIB_EXCEPTION_NAMES` becomes `Unit` instead.
+    ///
+    /// The runtime's own `.axle` sources declare contracts against classes the
+    /// *stdlib* declares — `Closeable.close() ! IOException` — and the stdlib
+    /// is built on top of the runtime, so at that point the declaration does
+    /// not exist anywhere to be found. Closed over a named list, never open to
+    /// whatever a source misspells: open, it absorbs a typo, `fn read(b :
+    /// ByteBuffr)` types its parameter `void`, assignability accepts `Unit` in
+    /// both directions at a call argument, and the Axle signature silently
+    /// stops matching its `#[axle_native]` shim — a divergence
+    /// `axle_stdlib/build.rs` does not catch, because it compares the mangled
+    /// *name* and not the effective parameter shape. The first thing that
+    /// notices is the linker, or nothing at all.
+    Degrade,
 }
 
 /// Strip the redundant `HeapOwned` a class name picks up when it is

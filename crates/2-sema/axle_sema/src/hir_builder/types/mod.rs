@@ -45,6 +45,7 @@ use axle_hir::TypeId;
 use named_refs::collect_named_refs;
 pub(crate) use names::parse_simd_vec_name;
 use resolve_ctx::ResolveCtx;
+pub(crate) use resolve_ctx::UnknownExceptionPolicy;
 
 /// Position of `name` in a positional type-parameter list, as the
 /// `u32` index a `HirType::TypeParam` carries. First match wins, so an
@@ -151,11 +152,13 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // the *template*, so its fields stay `TypeParam` and every use of them is a
     // type error rather than a layout.
     let ty = &instantiate_nested_generics(ctx, ty, span);
+    // Read before the `&mut ctx.errors` borrow starts, not inside the call.
+    let unknown_exception = ctx.unknown_exception_policy();
     resolve_type_in(
         &ctx.naming.ids,
         &ctx.naming.sigs,
         &mut ctx.errors,
-        ctx.is_stdlib_module,
+        unknown_exception,
         &ctx.type_param_scope,
         ty,
         span,
@@ -231,7 +234,7 @@ pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> 
         &ctx.naming.ids,
         &ctx.naming.sigs,
         &mut sink,
-        ctx.is_stdlib_module,
+        ctx.unknown_exception_policy(),
         &ctx.type_param_scope,
         ty,
         span,
@@ -248,13 +251,13 @@ pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> 
 /// * `sigs` — the program-wide `SignatureTable` (read-only — only
 ///   `class_type_ids` is consulted to decide HeapOwned-wrap).
 /// * `errors` — append-only diagnostic sink.
-/// * `is_stdlib_module` — `true` when compiling a stdlib `.axle`
-///   source: suppresses `E0014` for implicit exception types.
+/// * `unknown_exception` — what an unresolved throwable name costs; see
+///   [`UnknownExceptionPolicy`].
 pub(crate) fn resolve_type_in(
     ids: &IdTable,
     sigs: &SignatureTable,
     errors: &mut Vec<SemanticError>,
-    is_stdlib_module: bool,
+    unknown_exception: UnknownExceptionPolicy,
     type_params: &[String],
     ty: &AxleType,
     span: Span,
@@ -263,7 +266,7 @@ pub(crate) fn resolve_type_in(
         ids,
         sigs,
         errors,
-        is_stdlib_module,
+        unknown_exception,
         type_params,
         span,
     };

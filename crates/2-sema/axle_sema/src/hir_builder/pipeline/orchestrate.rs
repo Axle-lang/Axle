@@ -14,7 +14,9 @@ use std::collections::HashMap;
 use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::hir_shared::schedule_report::report_mandatory_transform;
-use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
+use crate::{
+    hir_analyses as analysis, hir_checks as checks, hir_passes as transforms, SemanticError,
+};
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
 use axle_hir::{CrateId, HirProgram};
@@ -269,13 +271,6 @@ impl<'a> SemaPipeline<'a> {
             prof,
             transforms::materialize_temps::run,
         );
-        // The strict `!`/`?` error model is the contract for user
-        // code; stdlib modules keep the transitional `throws`
-        // spelling (and declare-only propagation) since their own
-        // surface is the `throws`/`!` alias either way. An explicit
-        // opt-in can still force it on (used by focused tests).
-        self.ctx.program.strict_error_model =
-            self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
         self.ctx.program.is_stdlib_build = self.ctx.is_stdlib_module;
         self.run_blocking_checks();
         // FFI-string ownership MUST run before async lowering: it matches
@@ -412,19 +407,26 @@ impl<'a> SemaPipeline<'a> {
         });
     }
 
+    /// The three trait-shape refusals, two of them gated.
+    ///
     /// E0605 (a trait with no implementors used as a value type) and E0709 (a
     /// trait-typed field holding a genuine class implementer, not fully
-    /// lowered) — both gated off the LSP/stdlib paths, where implementors
-    /// legitimately live in another unit and no codegen runs. Both read the
+    /// lowered) run only on a full user compilation: off the LSP/stdlib paths,
+    /// where implementors legitimately live in another unit and no codegen
+    /// runs. Both read the
     /// analyses' `trait_dispatch_rows` / `trait_box_rows`, so they run here after
     /// `run_analyses`. E0605 covers the zero-implementor field; E0709 the
     /// class-implementer field (a boxed value field, §5.11.5, is left to
     /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.
     fn run_value_trait_check(&mut self) {
         if self.ctx.require_main && !self.ctx.is_stdlib_module {
-            crate::hir_checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
-            crate::hir_checks::trait_field_gate::check(&self.ctx.program, &mut self.errors);
+            checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
+            checks::trait_field_gate::check(&self.ctx.program, &mut self.errors);
         }
+        // Ungated, unlike the two above: E0610 concludes from a presence, not
+        // an absence, so a partial view cannot make it wrong. Its module header
+        // carries the argument.
+        checks::trait_handle_dispatch::check(&self.ctx.program, &mut self.errors);
     }
 
     /// Debug-only post-conditions: well-formedness, all analyses ran,

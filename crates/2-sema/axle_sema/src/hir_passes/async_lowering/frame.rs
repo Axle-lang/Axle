@@ -23,6 +23,12 @@ use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId, Type
 pub(super) struct FrameLayout {
     pub(super) type_id: TypeId,
     pub(super) params: HashMap<ParamId, u32>,
+    /// The receiver's `ParamId` when the function is an instance method.
+    /// The body spells a receiver read `HirExprKind::SelfExpr`, never
+    /// `Param(id)`, so the rewriter needs this to find the promoted field;
+    /// without it `self.field` reads off the frame pointer instead of the
+    /// object. `None` for a free function or a static method.
+    pub(super) self_param: Option<ParamId>,
     pub(super) locals: HashMap<LocalId, u32>,
     /// Frame-field indices of locals sema flagged `owns_ffi_string` — the
     /// coroutine must free these on teardown (codegen emits the frame
@@ -94,6 +100,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         span,
         visibility: Visibility::Public,
     });
+    let self_param = f.kind.self_param();
     let mut params = HashMap::new();
     for p in &f.params {
         params.insert(p.id, fields.len() as u32);
@@ -143,6 +150,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
     FrameLayout {
         type_id,
         params,
+        self_param,
         locals,
         owned_string_fields,
         next_index,
@@ -252,6 +260,7 @@ mod tests {
             span: sp(),
         });
         let mut layout = FrameLayout {
+            self_param: None,
             type_id: alias,
             params: HashMap::new(),
             locals: HashMap::new(),

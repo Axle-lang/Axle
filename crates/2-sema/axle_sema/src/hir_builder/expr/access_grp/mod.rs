@@ -4,5 +4,10 @@
 //! across the crate already import.
 
 pub mod access;
+/// How the three built-in properties (`arr.length`, `string.length`,
+/// `string.byteLength`) lower — the transcription of the answer
+/// `axle_hir::builtin_properties` gives, kept apart from the member-access
+/// walk that asks the question.
+pub mod builtin_property_lowering;
 pub mod lvalue;
 pub mod pointer_ops;

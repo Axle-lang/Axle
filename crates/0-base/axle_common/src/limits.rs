@@ -355,15 +355,18 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// [`AUTOVEC_MIN_TRIP_COUNT`] even though the value coincides — this is
 /// a tuning factor for the unroll directive, not a vectorisation gate.
 ///
-/// What it buys is instruction-level parallelism, **not** the cache miss.
-/// Measured on a 300 M-iteration scatter histogram at `-O3`, the factor's gain
-/// against the same loop with no directive *falls* as the table grows: −63 % at
-/// 64 bytes, −62 % at 16 KiB, −45 % at 256 KiB, −34 % at 4 MiB, −9 % at 64 MiB.
-/// A table that fits L1 is where it pays most, because there the load is cheap
-/// enough that the chain is the whole cost. So the factor is **not** gated on the
-/// table's size: a floor at the L1 size, which the miss-latency reading would
-/// call for, costs 12 % on `tests/bench/algorithms/nucleotides` — its four
-/// smaller histograms are exactly the ones a floor would drop.
+/// What it buys is instruction-level parallelism, **not** the cache miss. Its
+/// gain against the same loop with no directive *falls* as the table grows,
+/// monotonically: a table that fits L1 is where it pays most, because there
+/// the load is cheap enough that the serial chain is the whole cost, and a
+/// table that misses to DRAM is where it pays least, because the miss
+/// dominates whatever the chain does.
+///
+/// So the factor is **not** gated on the table's size. A floor at the L1 size
+/// is what the miss-latency reading would call for, and it is a net loss:
+/// `tests/bench/algorithms/nucleotides` is built from small histograms, which
+/// are exactly the ones such a floor would drop. The sweep behind both
+/// statements is that bench.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
 /// How many iterations ahead a gather prefetch reaches.
@@ -502,6 +505,27 @@ const _: () = assert!(SIMD_BASELINE_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
 // The wider lane widths are powers of two and strictly ordered above the
 // baseline, so `max_lane_bits` never narrows a host's vectors.
+/// Expanded-statement weight one codegen unit is worth splitting for.
+///
+/// A program lighter than this compiles in one module: every extra unit merges
+/// the stdlib bitcode into its own module, prunes it and runs its own pass
+/// pipeline, and that fixed cost is only repaid when LLVM's backend — the stage
+/// that grows with the module handed to it — is what the build is waiting on.
+/// Below the floor it is not.
+///
+/// Shared because sema stamps the weight (`HirFunction::expanded_size`) and
+/// codegen decides the count from it, and a build that split on one threshold
+/// and sized on another would answer neither question.
+pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
+
+/// Hard ceiling on codegen units, whatever the machine reports.
+///
+/// The wall clock of a split build is bounded below by its single largest
+/// function, so past a handful of units the extra ones buy nothing and each
+/// still pays the per-unit stdlib merge, its own object file, and a longer
+/// linker command line.
+pub const CODEGEN_UNITS_MAX: usize = 8;
+
 const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_AVX512_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_BASELINE_LANE_BITS < SIMD_AVX2_LANE_BITS);
@@ -522,3 +546,7 @@ const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
 // The small-trip window is a positive count.
 const _: () = assert!(SMALL_TRIP_MAX > 0);
+// A codegen-unit ceiling of zero would ask for a build that emits nothing, and
+// a zero floor would split every hello-world.
+const _: () = assert!(CODEGEN_UNITS_MAX > 0);
+const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);

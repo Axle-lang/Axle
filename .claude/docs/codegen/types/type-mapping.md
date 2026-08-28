@@ -65,7 +65,8 @@ sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::ffi::marshal::string_len`, folded `available_externally`
 so it inlines at `-O ≥ 1`, see `hir_codegen::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
-`hir_codegen::builtins::strings::lower_string_byte_len` (`__string_byte_len`
+`hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
+`__string_byte_len`
 in Axle source) for the handful of `std/text` pure-byte hot paths —
 `hashStringSeeded` (`std/text/hashing`) and the `HashMap<string, V>`
 compare side `__stringEquals` / `__stringEqualsIgnoreCase` /

@@ -1,0 +1,37 @@
+// EXPECT_ERROR: E0029
+// The same rule as `impl_throws_beyond_trait_contract.axle`, against a trait
+// that arrives through `stdlib_meta.bin` rather than one declared here.
+//
+// Both halves are needed. The in-compilation sample cannot tell a contract
+// that permits only `IOException` from one whose `throws` were lost crossing
+// the metadata blob — a lost contract rejects everything, including this, so
+// it would stay red for the wrong reason. Its `compile_pass` sibling is what
+// makes this one mean something.
+use std::io::InputStream;
+
+exception Rogue {}
+
+class Mine : InputStream {
+    fn read(self) : i32 ! IOException {
+        return -1;
+    }
+
+    fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! Rogue {
+        throw Rogue("nope");
+    }
+
+    fn available(self) : i64 {
+        return 0;
+    }
+
+    fn skip(mut self, n : i64) : i64 {
+        return 0;
+    }
+
+    fn close(mut self) : void {
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

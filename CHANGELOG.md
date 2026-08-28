@@ -10,6 +10,147 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.10.1] - 2026-08-28
+
+### Added
+
+- **`string.byteLength`.** `s.byteAt(i)` reads an octet and `s.length` counts
+  characters, so `length` was the wrong bound for a byte walk — short by the
+  number of multi-byte characters — and there was no right one you could
+  write. `byteLength` is that bound:
+
+  ```axle
+  let s : string = "héllo";
+  s.length      // 5 — characters
+  s.byteLength  // 6 — octets
+
+  let i : i64 = 0;
+  while (i < s.byteLength) {
+      let b : i32 = s.byteAt(i);
+      i = i + 1;
+  }
+  ```
+
+  It costs nothing to read: a `string` already carries its byte count in a
+  header, so the property compiles to that read with no call — unlike
+  `length`, which scans.
+
+- **`match` on text.** A `string` or `char` scrutinee now matches literals
+  of its own kind, so branching on a command name is a `match` rather than
+  an `if` chain of `.equals(…)` tests:
+
+  ```axle
+  match command {
+      "start" => start(),
+      "stop"  => stop(),
+      _       => usage(),
+  }
+  ```
+
+  String arms compare **content**, so a string assembled at runtime
+  matches the literal it equals. A `string | null` scrutinee is guarded:
+  an absent value simply matches no literal arm. Or-patterns
+  (`"ping" | "pong"`) and `char` ranges (`'a'..='z'`) work as they do for
+  integers. A `match` on text still needs a `_` arm — the compiler cannot
+  prove a set of strings covers every string.
+
+- **Duplicate literal arms are reported.** `match x { 0 => a, 0 => b }`
+  used to compile, with the second body silently unreachable. It is now an
+  error naming the arm. The check is per-value, so `0 => …, 0 | 1 => …` is
+  still accepted: the second arm answers for `1`.
+
+### Fixed
+
+- **A class can now implement a standard-library trait that throws.** Any user
+  class implementing `InputStream`, `OutputStream` or `Closeable` was rejected
+  with E0029 — *"throws a checked exception not declared by the contract"* —
+  even when it declared exactly the `! IOException` the trait declares. The
+  contract's `throws` names were dropped on the way into `stdlib_meta.bin`, and
+  a contract that could not be read was treated as one permitting nothing. The
+  diagnostic still fires on an implementation that really does throw more than
+  its trait promises.
+
+- **`axle fmt` no longer breaks a file carrying a function type.** A field
+  declared `extern "C" (ptr, u32) => i64` came back as
+  `extern "C" fn(ptr, u32): i64` — a spelling the grammar has never accepted,
+  so formatting made the file uncompilable. Function types now render in the
+  surface form, and the formatter's output is checked by re-parsing it rather
+  than only by re-formatting it.
+
+- **A standard-library method's `!` set is now its complete contract.** The
+  library used to be compiled under a permissive rule: only a `@checked`
+  family had to appear in a signature, so a `RuntimeException` — an
+  `IndexOutOfBoundsException` from a string cut, say — could reach you from a
+  standard-library call that listed nothing. The asymmetry ran the wrong way:
+  the code you cannot see, and call the most, was the code checked least, and
+  what it hid surfaced in your program at run time as an exception no `catch`
+  was written for. The library is now held to the same rule your own modules
+  are. Nothing in your code changes; what changes is that a `!` set you read is
+  the whole answer.
+
+  `@checked` is unaffected in spelling but no longer decides anything — every
+  family is attested now, so a checked branch and an unchecked one carry the
+  same obligation. Read it as documentation.
+
+- **A class built in one standard-library module is read correctly in the
+  next.** Field accesses carry a type-based alias tag, and that tag was
+  named after the type's internal id — a number assigned per compilation.
+  The standard library compiles module by module and the results are
+  merged, so one tag named one class in one module and a different class
+  in another; after the merge the optimiser was told that two unrelated
+  field reads had the same type, and believed it at every level above
+  `-O1`. A field then answered with another object's bytes: in the HTTP
+  client, a body's length came back as a number in the hundreds of
+  billions and the next allocation failed. The tag now carries the type's
+  name, which is the same in every module that compiles it.
+
+- **`async fn` works as a class method.** Both forms were broken, in two
+  different ways. A `static async fn` failed to build at all: the call was
+  left pointing at the coroutine's resume entry while still carrying the
+  caller's arguments, and the compiler stopped on an LLVM verification
+  error. An `async fn` with a receiver did build — and answered wrong,
+  reading every `self.field` off the coroutine's frame instead of the
+  object, because the receiver alone was never moved onto that frame.
+  Free `async fn`s were unaffected.
+
+### Breaking
+
+- **`@checked` is removed.** The annotation marked an exception root as one a
+  *lenient* rule still forced into `!` signatures — a rule that no longer
+  exists now that every family is attested everywhere, standard library
+  included. It therefore decided nothing, and a marker that looks like it gates
+  something while gating nothing is worse than none.
+
+  **Migration:** delete the annotation. Nothing else changes — the exceptions
+  that carried it keep their hierarchy, their `catch` behaviour and their
+  obligations, which are the same obligations every other throwable already
+  had.
+
+  ```axle
+  @checked                        // ← delete this line
+  exception TransportError {}
+  ```
+
+- **A trait implementation may not raise outside its contract.** A method
+  implementing a trait must declare a `!` set within the trait method's, for
+  *every* family rather than only the branches `@checked` used to name. A call
+  through a trait-typed receiver sees the contract and nothing else, so an
+  implementation that can raise more hands the caller an exception no `catch`
+  was written for.
+
+- **A `const string` in pattern position now compares instead of
+  binding.** `const START : string = "start"; match cmd { START => … }`
+  previously treated `START` as a *new binding*, which matches everything —
+  so that arm ran for every input and nothing said so. It now compares
+  against the constant's value, the way an integer, `bool` or `char` const
+  already did. Code that relied on the old behaviour was relying on a bug;
+  to bind, use a name that does not shadow a `const`.
+
+- **A range pattern's two bounds must agree in kind.** `'a'..9` mixes a
+  character with a number; both lower to a 32-bit integer, so it used to
+  compile into a comparison that ran and meant nothing. Write `'a'..='z'`
+  or `0..=9`.
+
 ## [0.10.0] - 2026-08-26
 
 **One backing, one release.** The compiler has always written your `free` for

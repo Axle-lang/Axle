@@ -112,14 +112,13 @@ class HashSet<T> {
             // `log(N)` times, and each rehash is a fresh allocation, a full
             // re-placement of every live entry, and a release of the old buffer.
             // Doubling pays that toll twice as often as quadrupling, which is
-            // most of the cost of a **short-lived** map: measured on a workload
-            // that builds and drops thousands of maps, 1.65× at ~1 MB tables and
-            // 1.30× at L2-sized ones.
+            // most of the cost of a **short-lived** map — one built, filled and
+            // dropped — and the gap widens with the table size.
             //
             // But quadrupling all the way costs a **long-lived** map up to twice
             // the table it needs, since the final capacity can overshoot by one
-            // whole step: measured on a single 3 M-key map, 21% slower and 62%
-            // more resident memory. Past this limit the step goes back to
+            // whole step: slower *and* more resident. Past this limit the step
+            // goes back to
             // doubling, which recovers it exactly (that same map is then within
             // noise of doubling throughout, at identical RSS) while keeping the
             // churn win, because a map that rehashes many times does most of
@@ -155,7 +154,7 @@ class HashSet<T> {
                 if (self.keys[slot] == value) {
                     // The duplicate path stores too — `add` takes the value it
                     // is handed, so returning without storing *or* releasing
-                    // drops it (17.0 MB per 500 000 duplicate adds).
+                    // drops it, one value per duplicate add.
                     // The store fires the element
                     // reclaim on the displaced value; both are the set's own,
                     // since `hir_passes::container_acquire` copied the argument

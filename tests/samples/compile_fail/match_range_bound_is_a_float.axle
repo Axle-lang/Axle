@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0001
+// E0001: A floating-point range bound.
+//
+// `f64` is numeric and ordered, so a float bound reads as a legitimate range
+// and would lower to an `IntRange` whose bounds codegen then cannot
+// materialise as integers. Being ordered is not the predicate; being an
+// integer codegen can `icmp` is.
+
+const LO : f64 = 1.5;
+const HI : f64 = 9.5;
+
+fn main() : i32 {
+    let n : i32 = 4;
+    return match n {
+        LO..HI => 1,
+        _ => 0,
+    };
+}

@@ -180,17 +180,19 @@ pub(crate) fn build_stdlib_metadata(
                                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                                     .collect(),
                                 return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
-                                throws: m
-                                    .throws
-                                    .iter()
-                                    .map(|t| match t {
-                                        axle_hir::HirType::User(id) => {
-                                            type_name_of(hir, *id).unwrap_or_default()
-                                        }
-                                        _ => String::new(),
-                                    })
-                                    .filter(|s| !s.is_empty())
-                                    .collect(),
+                                // From the AST, keyed `Trait.method`, for the
+                                // reason `HirFunctionExport::throws` is: a
+                                // module is compiled alone, so a cross-module
+                                // exception class is not a `HirType::User`
+                                // here and reading the HIR drops the name.
+                                // Dropping it on a *contract* is silent and
+                                // total — `impl_throws_within_contract` then
+                                // measures every implementer against a set
+                                // that permits nothing.
+                                throws: throws_by_fn
+                                    .get(&format!("{name}.{}", m.name))
+                                    .cloned()
+                                    .unwrap_or_default(),
                                 default_body,
                                 default_body_refs,
                             }
@@ -382,10 +384,6 @@ fn class_export(
         method_slots: generic_method_slots(hir, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
         is_exception,
-        // The `@checked` verdict travels for the same reason `is_exception`
-        // does: `HirTypeDef` is not serialized, and the user side rebuilds the
-        // variant from this entry.
-        is_checked: matches!(def, axle_hir::HirTypeDef::Exception { checked: true, .. }),
     })
 }
 

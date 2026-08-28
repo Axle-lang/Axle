@@ -9,9 +9,9 @@
 //!
 //! shape that shows up at the head of every benchmark / numerical
 //! kernel. Without this pass, codegen emits `calloc(N, sizeof(T))`
-//! and the libc `memset(0)` traversal wastes 40 Mo of bandwidth on a
-//! `i32[10_000_000]` whose every element is overwritten three lines
-//! later. Setting `uninit_ok = true` on the [`HirExprKind::ArrayRepeat`]
+//! and the libc `memset(0)` traversal walks the whole buffer — the full
+//! allocation's worth of write bandwidth — for an array whose every element
+//! is overwritten three lines later. Setting `uninit_ok = true` on the [`HirExprKind::ArrayRepeat`]
 //! lets `aggregates::array::array_repeat` short-circuit to plain
 //! `malloc` — no zero-fill, no memset.
 //!

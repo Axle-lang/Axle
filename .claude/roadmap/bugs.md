@@ -574,6 +574,71 @@ structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
 qui existe déjà et produit `equals` ; ou lower une comparaison
 champ-à-champ. La première est la petite, et elle rend le message vrai.
 
+
+---
+
+### 21.12. Le `__type_id` d'un objet est l'index de son unité de compilation 🔴
+
+Un objet construit par la stdlib est indispatchable côté utilisateur. Le
+programme lie, s'exécute, et abandonne :
+
+```
+axle: trait dispatch: receiver __type_id matched no implementor (vtable drift)
+```
+
+Reproduction minimale, sur l'arbre nu, avec `std/io` seul :
+
+```axle
+use std::io::{File, FileInputStream, InputStream};
+
+fn drain(s : InputStream) : i64 ! IOException { /* … s.readBytes(…) … */ }
+
+fn main() : i32 {
+    let src : FileInputStream = new File("x.txt").openRead();  // `new` dans stdlib.bc
+    let n : i64 = drain(src);                                  // switch chez l'utilisateur
+    ...
+}
+```
+
+Le contrôle discrimine : la même trait, le même appel, mais un objet
+construit **dans l'unité de l'utilisateur** rend 0. Ce n'est donc pas la
+machinerie de trait, c'est l'identité qui traverse.
+
+**Le mécanisme.** `stamp_type_id` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`)
+écrit le `TypeId.0` le plus dérivé dans l'en-tête RTTI, au site du `new`.
+`TypeId` est un index dense minté par `HirProgram::push_type` dans l'ordre
+d'enregistrement — donc **la valeur dépend de l'unité qui a abaissé le `new`**,
+et le `switch` de dispatch est construit sur les `TypeId` de l'unité qui a
+abaissé l'*appel*. Dans l'IR : l'`openRead` inliné stampe `store i32 8`, et le
+`drain` de l'utilisateur fait `switch i32 %trait.tag [15, 20, 21]`.
+
+C'est **la même racine que le bug d'étiquette TBAA** que
+`check_no_local_id_in_metadata_label.sh` garde : « un `TypeId` est minté dans
+l'ordre d'enregistrement au sein d'une compilation, et cette donnée survit à
+une compilation ». Là c'était un nom de nœud de métadonnée, ici c'est
+l'étiquette RTTI. Et la stdlib compile **chaque `.axle` en son propre blob**,
+donc la frontière n'est pas seulement stdlib/utilisateur : le `FileInputStream`
+de `std/net` n'est pas celui de `std/io`.
+
+**Ce qui ne se reproduit pas**, et vaut d'être dit pour ne pas le rechercher :
+`std::io::copy(src, dst)` sur des flux ouverts par `File.openRead` /
+`openWrite` fonctionne. Les deux vivent dans `std/io`, donc aucune frontière
+n'est franchie. La panne demande que le `new` et le `switch` soient dans deux
+blobs différents.
+
+**La sortie** est une identité RTTI stable entre unités — un id clé par nom,
+comme le registre d'exceptions le fait déjà, ou un espace d'ids réservé
+distinct de `TypeId`. Touche `stamp_type_id`, `trait_dispatch_rows`,
+`trait_impl_closure`, `subclass_closure`, `rtti_layout`, `instanceof` et le
+`switch` de codegen : une décision `@architect`, pas un correctif local.
+
+**Le garde qui manquera** : un `compile_pass` qui passe un objet construit par
+la stdlib à une fonction utilisateur prenant le trait, et qui assert son code
+de sortie. Aucun n'existe — c'est pourquoi rien n'était rouge.
+
+---
+
+
 ### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
 `bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate

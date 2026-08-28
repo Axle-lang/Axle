@@ -319,3 +319,60 @@ decode failure.
 word — `size_of::<TupleShape>() == size_of::<Vec<HirType>>()` is asserted in
 `ty/tuple.rs`, so `HirType` did not widen and neither did anything embedding
 it. The canary measures sizes; only the version rejects this blob.
+
+## v37
+
+`HirClassExport::is_checked` is **removed**. It carried the `@checked` verdict
+from a stdlib `.axle` source to the user compilation, where it selected the
+lenient arm of the error model — the one under which an unchecked exception
+could propagate undeclared. No compilation selects that arm any more: every
+throwable is declared or caught on both sides of the standard-library seam, and
+the annotation the field carried is gone with it.
+
+The field was the **last** in the struct, and its removal still moves the bytes:
+what follows a `HirClassExport` in the enclosing sequence is now read one `bool`
+early. A v36 blob decoded against v37 therefore reads the next class's
+`name` length from `is_checked`'s byte — a stdlib class whose name is one byte
+long and whose remaining fields are garbage, which surfaces as an
+`undefined_function` cascade in a program that never mentioned it, not as a
+decode failure.
+
+**Snapshot:** unmoved, and `HirClassExport` *is* one of the measured types — so
+this is the canary's documented blind spot rather than an absence of one. The
+removed field is a `bool` beside other `bool`s, and the struct's size is rounded
+to its alignment either way: a byte left the layout without the total changing.
+A canary that measures sizes cannot see a field that fits in padding, which is
+why the version is the gate and this is only the alarm.
+
+`HirPattern` moves too, and in the way the log's preamble calls out as the
+worst kind. `StringLiteral { value, scrutinee_nullable }` is **inserted between
+`CharLiteral` and `NullLiteral`**, so every variant after it — `NullLiteral`,
+`IntRange`, `ConstEq`, `Or`, `Struct`, `EnumVariant`, `Unsupported` — answers to
+an index one higher than it did; and `ConstEq` additionally **gains a
+`scrutinee_nullable: bool`**. Patterns reach the blob through `HirMatchArm`,
+carried inside `HirFunctionExport::generic_body` and
+`HirTraitMethodExport::default_body`, so a stdlib generic body or trait default
+containing a `match` is what decodes. A v36 blob read against v37 turns every
+`NullLiteral` in such a body into a `StringLiteral` over a `StringId` read from
+whatever followed — an arm that compares the scrutinee's *content* against an
+arbitrary interned string instead of testing it for null. The `!` sets and the
+symbol names all still decode, so nothing announces it.
+
+**Snapshot:** blind by construction. `size_of::<HirPattern>()` is the size of its
+widest variant, and neither the insertion nor a `bool` added to a variant with a
+`Box` in it changes that. This is the enum-variant case the preamble names: the
+version is the only gate there is.
+
+## Not a version: `HirFunction::expanded_size`
+
+`HirFunction` widened by eight bytes for a `#[serde(skip)]` field, and the
+canary in `ffi_symbols.rs` fired on three rows — the struct itself plus
+`HirFunctionExport` and `HirTraitMethodExport`, which embed it. **The schema did
+not move**: a skipped field is neither written nor read, so every v37 blob
+decodes identically before and after. Only the size snapshot was re-pinned.
+
+Recorded because the canary's message used to say "bump the version" without
+qualification, and the two are separable in exactly this direction: a size move
+with no format move. The opposite — a format move with no size move, a variant
+inserted into an enum — is the case the log's other entries describe, and it is
+the one the canary cannot see at all.

@@ -1,6 +1,7 @@
 //! Stable-side fuzz smoke test for the front-end.
 //!
-//! Runs in every `cargo test --workspace` invocation (≤1 s) so the
+//! Runs in every `cargo test --workspace` invocation — the iteration
+//! counts below are sized to keep it a smoke test — so the
 //! easiest panic shapes are caught on every PR, not only on the
 //! nightly `cargo +nightly fuzz` schedule under
 //! `crates/axle_fuzz/`.
@@ -44,7 +45,7 @@ fn random_bytes(state: &mut u64, len: usize) -> Vec<u8> {
 
 /// 1k iterations × len ∈ [0, 256] bytes. Each iteration that
 /// happens to be utf-8 reaches the lexer; the rest exits at the
-/// utf-8 gate. Total time on a laptop: <500 ms.
+/// utf-8 gate. Sized to stay a smoke test, not a fuzzing session.
 #[test]
 fn front_end_does_not_panic_on_random_bytes() {
     let mut state: u64 = 0xCAFE_BABE_DEAD_BEEF;

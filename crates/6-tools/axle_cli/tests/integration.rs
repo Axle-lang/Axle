@@ -73,6 +73,12 @@ mod emit;
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
 
+#[path = "integration/tbaa_type_identity_ir.rs"]
+mod tbaa_type_identity_ir;
+
+#[path = "integration/string_byte_length_ir.rs"]
+mod string_byte_length_ir;
+
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
 

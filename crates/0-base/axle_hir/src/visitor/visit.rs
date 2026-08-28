@@ -458,6 +458,9 @@ pub fn walk_hir_pattern<V: HirVisit + ?Sized>(v: &mut V, pattern: &HirPattern) {
         | HirPattern::IntLiteral(_)
         | HirPattern::BoolLiteral(_)
         | HirPattern::CharLiteral(_)
+        // The interned id and the nullability flag are scalars; there is
+        // no sub-pattern or expression under a string literal.
+        | HirPattern::StringLiteral { .. }
         | HirPattern::NullLiteral
         // A variant pattern carries only scalar tag info and `LocalId`
         // binders — no sub-patterns or expressions to descend into.
@@ -467,7 +470,7 @@ pub fn walk_hir_pattern<V: HirVisit + ?Sized>(v: &mut V, pattern: &HirPattern) {
             v.visit_expr(lo);
             v.visit_expr(hi);
         }
-        HirPattern::ConstEq { value } => v.visit_expr(value),
+        HirPattern::ConstEq { value, .. } => v.visit_expr(value),
         HirPattern::Or(subs) => {
             for sub in subs {
                 walk_hir_pattern(v, sub);

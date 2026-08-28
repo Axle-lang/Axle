@@ -107,6 +107,17 @@ fn contains_error_type(ty: &HirType) -> bool {
 /// this is where that shows up rather than as a `nocapture` on a receiver that
 /// is written through.
 fn check_receiver_is_declared(f: &axle_hir::HirFunction) -> Option<String> {
+    // An async-lowered method has no receiver left to spell: async lowering
+    // replaces the whole parameter list with the heap frame, which promoted
+    // the receiver to a field like any other parameter. `kind` still names
+    // the owning class — the method table is addressed by slot and wants
+    // that — so the declaration outlives the parameter it named. Every late
+    // reader of `receiver_param` already excludes this shape on
+    // `async_frame.is_some()`, which is the property that makes the stale
+    // declaration harmless rather than merely unnoticed.
+    if f.async_frame.is_some() {
+        return None;
+    }
     let spelled = f
         .params
         .iter()

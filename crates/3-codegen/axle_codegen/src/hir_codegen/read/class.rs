@@ -168,6 +168,53 @@ pub(in crate::hir_codegen) fn exception_name<'hir>(
     }
 }
 
+/// The declared name of `id`, for any type-def that has one.
+///
+/// The identity a name gives is the one that survives being written into
+/// LLVM metadata: a `TypeId` is minted in registration order *within one
+/// compilation*, and the stdlib compiles each module separately before the
+/// blobs are merged. Anything keyed on the id and emitted into the module
+/// therefore means a different type after the merge. See
+/// [`crate::labels::ll_tbaa_struct_node`].
+pub(in crate::hir_codegen) fn type_name<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir str> {
+    match cg.type_def(id)? {
+        HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
+        | HirTypeDef::Struct { name, .. }
+        | HirTypeDef::Enum { name, .. }
+        | HirTypeDef::Trait { name, .. }
+        | HirTypeDef::Alias { name, .. } => Some(name.as_str()),
+    }
+}
+
+/// The identity of `id` that survives leaving this compilation:
+/// `"std/net.SocketInputStream"` when sema knew the declaring module,
+/// `"SocketInputStream"` when it did not.
+///
+/// A bare name is unique only by coincidence. Within one compilation the
+/// coincidence is caught — [`TbaaTree::struct_node`] refuses a name already
+/// bound to a different layout, and the second type falls back to the flat
+/// scheme. Across compilations nothing catches it: the stdlib compiles each
+/// module to its own bitcode blob and the blobs are merged, and LLVM unifies
+/// metadata type nodes by name. The module the type was **declared** in is the
+/// discriminator, and it is stamped by sema
+/// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)) rather
+/// than derived here, so every compilation that mints a label for one type
+/// mints the same one.
+pub(in crate::hir_codegen) fn qualified_name(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Option<String> {
+    let name = type_name(cg, id)?;
+    Some(match cg.hir.type_module(id) {
+        Some(module) => format!("{module}.{name}"),
+        None => name.to_string(),
+    })
+}
+
 /// Whether `id` is a throwable type — the distinct circuit whose hierarchy is
 /// rooted at `Exception`, which is never dispatched by reading its RTTI tag and
 /// whose layout keeps `message` at offset 0 for the runtime `ExceptionPayload`

@@ -92,12 +92,20 @@ impl HirTypeIdRewrite<'_> {
             }
             HirPattern::EnumVariant { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirPattern::Or(subs) => subs.iter_mut().for_each(|s| self.remap_pattern(s)),
+            // The interner id is build-relative exactly like the one an
+            // expression string literal carries, and is retargeted through
+            // the same map: a stdlib-relative id surviving into user HIR
+            // materialises whichever string inherited the slot, so the arm
+            // compares the wrong text with nothing red.
+            HirPattern::StringLiteral { value, .. } => *value = (self.map_sid)(*value),
             HirPattern::Wildcard
             | HirPattern::Binding(_)
             | HirPattern::IntLiteral(_)
             | HirPattern::BoolLiteral(_)
             | HirPattern::CharLiteral(_)
             | HirPattern::NullLiteral
+            // The bound / value expressions these carry are reached by the
+            // descent walk, which retargets every id on them.
             | HirPattern::IntRange { .. }
             | HirPattern::ConstEq { .. }
             | HirPattern::Unsupported(_) => {}
@@ -1248,6 +1256,36 @@ mod tests {
             unreachable!("test fixture built a StringLiteral above");
         };
         assert_eq!(*sid, StringId::new(9));
+    }
+
+    /// A `StringId` in *pattern* position is the same build-relative id as one
+    /// in expression position, and rides the same map. Left unmapped, a stdlib
+    /// arm compares the scrutinee against whichever string inherited the slot
+    /// in the merged interner — a wrong answer with a green build.
+    #[test]
+    fn test_rewrite_retargets_string_pattern_via_sid_map() {
+        let mut arm = crate::HirMatchArm {
+            pattern: crate::HirPattern::StringLiteral {
+                value: StringId::new(2),
+                scrutinee_nullable: false,
+            },
+            guard: None,
+            body: HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            ),
+            span: Span::dummy(),
+        };
+        let mut ids = NodeIdAllocator::new(0);
+        with_full_rewrite(&mut ids, false, true, true, |rw| {
+            rw.visit_match_arm(&mut arm)
+        });
+        let crate::HirPattern::StringLiteral { value, .. } = &arm.pattern else {
+            unreachable!("test fixture built a StringLiteral pattern above");
+        };
+        assert_eq!(*value, StringId::new(9));
     }
 
     #[test]

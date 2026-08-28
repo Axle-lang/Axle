@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// E0001: A range pattern's two bounds must be the same kind of
+// value. `char` and the integer types both lower to a 32-bit
+// integer, so `'a'..9` would emit a comparison that runs and means
+// nothing — only sema can see the mismatch.
+
+fn main() : i32 {
+    let c : char = 'a';
+    return match c {
+        'a'..9 => 1,
+        _ => 0,
+    };
+}

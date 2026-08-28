@@ -301,7 +301,7 @@ fn jsonValidate(text : string) : bool {
  * @param src      source string whose bytes to JSON-escape
  */
 fn __escapeInto(buffer : ptr<i8>, offset : i64, src : string) : i64 {
-    let srcLen : i64 = __string_byte_len(src);
+    let srcLen : i64 = src.byteLength;
     let outLen : i64 = offset;
 
     for (pos of (0 as i64)..srcLen) {
@@ -345,7 +345,7 @@ fn __escapeInto(buffer : ptr<i8>, offset : i64, src : string) : i64 {
  * @param s   string to JSON-escape (no surrounding quotes added)
  */
 fn jsonEscapeString(s : string) : string {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
@@ -362,7 +362,7 @@ fn jsonEscapeString(s : string) : string {
  * @param s   string to escape and wrap in JSON double quotes
  */
 fn jsonQuoteString(s : string) : string {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
 
     // Two quote bytes plus the worst-case 6× escape expansion.
     let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);

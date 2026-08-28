@@ -1,6 +1,6 @@
 # Exceptions — `!` sets, throwing, catching, checked branches
 
-Failure lives in the return type. How an error set is declared, how a throw propagates, what `catch` / `finally` do, and which branches `@checked` forces into signatures.
+Failure lives in the return type. How an error set is declared, how a throw propagates, and what `catch` / `finally` do.
 
 ## Exceptions
 
@@ -142,11 +142,10 @@ machinery (the binary is unchanged); `Option` is `T | null`, `Result` is `T ! E`
 set or caught, else E0005. There is no unchecked exemption in user code; a
 constructor witnesses its throws with `constructor(...) ! E { … }` and a
 failing `new X(...)` unwinds the half-built object and the frame's owned locals
-exactly once before propagating `E`. (The stdlib is compiled on a lenient
-variant — only the checked families need declaring — while its surface still
-uses `!`; this is an internal transition seam, set in `pipeline::orchestrate`
-via `HirProgram::strict_error_model`.) For an unrecoverable bug you don't want
-to surface, hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
+exactly once before propagating `E`. The standard library is held to the same rule as
+user code — there is no model toggle — so a stdlib function that can raise
+says so. For an unrecoverable bug you don't want to surface,
+hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
 
 Hierarchy: `Exception` is the root and derives nothing. `Exception` →
 `RuntimeException` / `IOException` / `ParseException` / `InterruptedException` /
@@ -155,25 +154,6 @@ Hierarchy: `Exception` is the root and derives nothing. `Exception` →
 [`../runtime/lang.md`](../runtime/lang.md) + [`../stdlib/lang.md`](../stdlib/lang.md) for
 the full cascade, and [`../memory/ownership/keywords.md`](../memory/ownership/keywords.md)
 for ownership rules around throw paths.
-
-## Checked exceptions
-
-An exception root declares its own contract:
-
-```axle
-@checked
-exception IOException {}
-
-exception FileNotFoundException : IOException {}   // checked, through its base
-```
-
-`@checked` says every function that may throw this exception must declare it in
-its error set. Only **roots** carry the marker: a subclass is checked because an
-ancestor is, which the base chain answers, so nothing restates it. An exception
-without the marker anywhere in its ancestry propagates undeclared.
-
-The rule binds the lenient path — the standard library's own compilation. User
-code is strict regardless: every throwable is declared or caught.
 
 ## See also
 

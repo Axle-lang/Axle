@@ -94,6 +94,39 @@ impl SemanticError {
     );
 
     def_error!(
+        string_pattern_on_non_string(scrutinee_ty: &str) = E0001,
+        "a string literal pattern cannot match a value of type \
+         `{scrutinee_ty}` — the arm compares string content",
+        hint = "Match a `string` scrutinee, or use the literal form the \
+                scrutinee's own type takes (an integer, a `char` in \
+                single quotes, an enum variant)."
+    );
+
+    def_error!(
+        range_pattern_on_non_integer(scrutinee_ty: &str) = E0001,
+        "a range pattern cannot match a value of type `{scrutinee_ty}` — an \
+         arm range is two integer comparisons against the scrutinee",
+        hint = "Match an integer or `char` scrutinee, or use the literal \
+                form the scrutinee's own type takes."
+    );
+
+    def_error!(
+        range_pattern_bound_not_integer(bound_ty: &str) = E0001,
+        "a range pattern bound of type `{bound_ty}` is not an integer — an \
+         arm range is two integer comparisons",
+        hint = "Use an integer or `char` bound. A floating-point range has \
+                no exact comparison an arm can test."
+    );
+
+    def_error!(
+        range_pattern_bound_mismatch(lo_ty: &str, hi_ty: &str) = E0001,
+        "range pattern bounds disagree: lower bound is `{lo_ty}`, upper \
+         bound is `{hi_ty}`",
+        hint = "Write both bounds in the same form — two character \
+                literals (`'a'..='z'`) or two numbers (`0..=9`)."
+    );
+
+    def_error!(
         enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
         "`enum {enum_name} : {ty}` — the backing type must be a signed \
          integer (`i8`, `i16`, `i32`, `i64`)",
@@ -221,6 +254,14 @@ impl SemanticError {
          unmatched",
         hint = "Add a `null => …` arm, or a wildcard `_ => …` to catch the \
                 remaining values."
+    );
+
+    def_error!(
+        duplicate_match_arm() = E0001,
+        "match arm is unreachable — every value it names is already \
+         matched by an earlier arm",
+        hint = "Remove the duplicate arm, or merge its body into the \
+                earlier one that already claims the value."
     );
 
     def_error!(

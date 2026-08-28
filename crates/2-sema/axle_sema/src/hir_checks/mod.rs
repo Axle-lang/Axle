@@ -22,6 +22,9 @@
 //!   induction).
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
+//! - [`trait_handle_dispatch`] — `E0610` for a trait some call dispatches
+//!   through whose implementor is a stdlib handle class (an `i64` registry
+//!   index, with no header for the dispatch switch to read).
 //! - [`type_circuit`] — `E0001` for a `base` edge that crosses between
 //!   the class and exception circuits, in either direction.
 
@@ -43,6 +46,7 @@ pub mod range_check;
 pub mod return_type;
 pub mod trait_conformance;
 pub mod trait_field_gate;
+pub(crate) mod trait_handle_dispatch;
 pub mod type_circuit;
 pub mod unsupported_features;
 pub mod value_trait_use;

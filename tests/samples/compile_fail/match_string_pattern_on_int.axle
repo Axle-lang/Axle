@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// E0001: A string literal in pattern position compares string
+// content, so it can only face a `string` scrutinee. Against an
+// `i32` the arm could never fire; sema rejects it rather than
+// letting a dead arm compile.
+
+fn main() : i32 {
+    let n : i32 = 7;
+    return match n {
+        "seven" => 1,
+        _ => 0,
+    };
+}

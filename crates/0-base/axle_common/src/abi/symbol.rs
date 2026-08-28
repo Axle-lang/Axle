@@ -43,7 +43,7 @@ pub const STRING_POOL_FREE: &str = "axle_string_pool_free";
 // module's allocator *declarations* onto these names, so the tally covers
 // stdlib and runtime allocations as well as the user's; an ordinary build
 // never names them and the linker drops them. Paired with the libc constants
-// above in `axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, the one place
+// above in `axle_codegen_kernel::redirect::ALLOC_STATS_REDIRECTS`, the one place
 // the pairing is written down.
 pub const STATS_MALLOC: &str = "__axle_stats_malloc";
 pub const STATS_CALLOC: &str = "__axle_stats_calloc";
@@ -82,6 +82,12 @@ pub use super::fn_name::{
 
 // Axle runtime functions (prefixed with __axle_ to avoid collisions)
 pub const EXIT: &str = "__axle_exit";
+/// The `--alloc-stats` exit, which writes the tally before leaving.
+///
+/// A build without the flag never names it, and that is the point: the
+/// reporter formats, formatting reaches the panic path, and a decision taken
+/// at runtime instead of here leaves that chain linked into every binary.
+pub const STATS_EXIT: &str = "__axle_stats_exit";
 pub const SLEEP: &str = "__axle_sleep";
 pub const NOW: &str = "__axle_now";
 
@@ -96,10 +102,9 @@ pub const THROW: &str = "__axle_throw";
 // these instead of plain `malloc` / `calloc` so the runtime can
 // route through `mmap(MAP_ANONYMOUS)` with `MADV_HUGEPAGE` on
 // Linux, getting page-aligned regions the kernel will actually
-// promote to 2 MiB huge pages on first touch. Drops the
-// page-fault count on a 40 Mo allocation from ~10000 4 KiB
-// faults to ~20 huge-page faults — the dominant wall-clock
-// delta on the `intensive.axle` bench under Linux i9. On
+// promote to 2 MiB huge pages on first touch. A large array then
+// faults in per huge page instead of per 4 KiB page, which is the
+// dominant wall-clock term on an allocation-heavy Linux run. On
 // Windows / macOS the runtime falls through to libc.
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";

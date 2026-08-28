@@ -52,7 +52,11 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
         origin,
         span,
     } = plan;
-    match shape {
+    // An instantiation is declared wherever its template is: `ArrayList<i64>`
+    // belongs to the module that wrote `class ArrayList<T>`, not to the one
+    // that first named the substitution.
+    let template_module = ctx.program.type_module(template_id).map(str::to_string);
+    let id = match shape {
         TemplateShape::Struct { implements } => ctx.program.push_type(HirTypeDef::Struct {
             name: pretty_name,
             fields: substituted_fields,
@@ -85,7 +89,11 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
             ctx.program.stdlib_classes.insert(id);
             id
         }
+    };
+    if let Some(m) = template_module {
+        ctx.program.set_type_module(id, m);
     }
+    id
 }
 
 /// Whether the instantiation counts as declared in the unit being compiled.

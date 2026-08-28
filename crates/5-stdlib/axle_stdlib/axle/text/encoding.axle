@@ -103,7 +103,7 @@ fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
  * @param s    text whose raw UTF-8 bytes are hex-encoded
  */
 fn hexEncode(s : string) : string {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     let buffer : i8[] = malloc<i8>(srcLen * 2);
@@ -125,7 +125,7 @@ fn hexEncode(s : string) : string {
  * @param s    even-length lowercase/uppercase hex text to decode
  */
 fn hexDecode(s : string) : string ! ParseException {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) {
         throw ParseException("hexDecode: odd length");
@@ -169,7 +169,7 @@ fn hexDecode(s : string) : string ! ParseException {
 fn __b64Encode(s : string, urlSafe : bool) : string {
     const PADDING_CHAR : i32 = 61; // '='
 
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
@@ -238,7 +238,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
 fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     const PADDING_CHAR : i32 = 61; // '='
 
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII

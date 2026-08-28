@@ -48,7 +48,7 @@ suspension in a loop / protected scope, exactly like a bare `await`),
 linear-use walker already tracks any `Future<_>`-typed local/param
 uniformly, so a joined handle is covered with no dedicated code).
 
-## Generics and traits (E0601-E0609)
+## Generics and traits (E0601-E0610)
 
 Monomorphisation-time rejections at the instantiation / call site.
 See [`../../sema/typing/traits-and-generics.md`](../../sema/typing/traits-and-generics.md) for the full typing context.
@@ -62,13 +62,14 @@ See [`../../sema/typing/traits-and-generics.md`](../../sema/typing/traits-and-ge
 | E0605 | A trait with no implementing class at all (neither a primitive `impl Self` nor a box) is used as a value / parameter / field type. Its set of vtable rows is empty, so a value typed as that trait has nowhere to dispatch — the guard rejects it here rather than letting codegen ICE on the empty `trait_dispatch_rows`. Hint: add a class that satisfies the trait, or an `impl Self`. |
 | E0606 | A class satisfies a trait bound `<T: Trait>` structurally (it provides the required methods) but **omits a method the trait supplies a default for**, without declaring `: Trait`. A default body is grafted only for an explicit implementor, so the structural class would carry no vtable row for that slot and a bounded call would abort at runtime. Rejected here. Hint: declare `: Trait` on the class to inherit the default. |
 | E0608 | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form only binds against a generic function's type parameters, so the arguments have nothing to bind. Hint: remove the `<…>`. |
+| E0610 | A trait some call site **dispatches through** has a stdlib **handle-class** implementor. A handle class's instances are `i64` registry indices — the native side owns the object and the Axle value *is* the index — so they carry no leading header for the dispatch switch to read, and their methods declare the receiver `User(class)`, which lowers to `i64` while the call passes a pointer. Gated on the *pair*, not on the declaration: `Socket` / `SocketInputStream` / `SocketOutputStream` all declare `: Closeable`, which is what E0511 reads to know an unreleased local is a leak, and nothing dispatches through it. Without the gate the pair reaches `module.verify()` as a parameter-type mismatch on a mangled symbol, in whichever unit holds the call site rather than the one that wrote `implements` — so the check runs on the standard library's own build too. Its reach is one `HirProgram`: the stdlib's per-module blobs mean a trait declared in one module and dispatched from another is caught only when the dispatching module also names the handle class. Unreachable from user code, where the handle→trait coercion is already refused (E0001). |
 | E0609 | An `exception` declares a trait supertype. A throwable carries its `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the *leading* header slot — so the combination would read the first user field as the tag and miscompile. Rejected in sema (and re-asserted at codegen by the trait-dispatch invariant, which reads the tag from offset 0). |
 
-**Reserved in this range** : E0604, E0605, E0606 and E0608 are minted (see the table above); only E0607 stays open for the generics / traits family. The reserved slot carries **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). Some trait-correctness cases are already covered by existing codes, so no new code is minted for them:
+**Reserved in this range** : E0604, E0605, E0606, E0608 and E0610 are minted (see the table above); only E0607 stays open for the generics / traits family. The reserved slot carries **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). Some trait-correctness cases are already covered by existing codes, so no new code is minted for them:
 
 - A **static** class method offered against an **instance** trait contract is reported as a missing body — **E0026** (`trait_conformance::signature_matches` rejects a receiver-less method, since trait dispatch prepends a receiver with no parameter slot).
 - A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
-- A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
+- An exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call, and `trait_conformance` holds the implementation to that set so the two cannot disagree.
 
 E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/README.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_dispatch_rows` could ICE at codegen — is caught upstream by **E0605**.
 

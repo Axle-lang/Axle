@@ -38,8 +38,22 @@ if ("   ".isBlank())   { /* true — only whitespace */ }
 
 `.length` returns the **codepoint** (character) count, not the byte
 count — `é` counts as one character even though it takes two bytes in
-UTF-8. Reach an individual byte with `.byteAt(i)`; for codepoint
-iteration, see "Character access" below.
+UTF-8. `.byteLength` returns the byte count, and it is the bound a byte
+walk needs: `.byteAt(i)` reads octets, so `length` would stop short by
+the number of multi-byte characters. For codepoint iteration, see
+"Character access" below.
+
+```axle
+let s : string = "héllo";
+let chars : i32 = s.length;        // 5
+let bytes : i64 = s.byteLength;    // 6
+
+let i : i64 = 0;
+while (i < s.byteLength) {
+    let b : i32 = s.byteAt(i);
+    i = i + 1;
+}
+```
 
 ## Slicing
 
@@ -265,10 +279,12 @@ on `string` is O(n²). Use the builder for loops with more than a
 handful of iterations.
 
 A `string` carries its byte length in a header just before the
-bytes, so `length` and `byteAt` are O(1) (a header read, not a
-scan). The O(n²) of iterative `+` is therefore purely the repeated
-copying of the growing left operand — not a length recomputation —
-which is exactly what `StringBuilder` amortises away.
+bytes, so `byteLength` and `byteAt` are O(1) (a header read, not a
+scan) — `byteLength` compiles to the header read itself, with no call.
+`length` counts codepoints and scans. The O(n²) of iterative `+` is
+therefore purely the repeated copying of the growing left operand — not
+a length recomputation — which is exactly what `StringBuilder`
+amortises away.
 
 ## JSON
 
@@ -581,7 +597,8 @@ let n : i32 = s.length;                          // 4 — `é` is one character
 `.length` is the codepoint (character) count: `café` is 4 characters
 even though `é` occupies two bytes in UTF-8. Walk the characters with
 `charAt` (it returns `-1` once you pass the end) when you need
-per-character access; reach a raw byte with `.byteAt(i)`.
+per-character access; reach a raw byte with `.byteAt(i)`, bounded by
+`.byteLength` (5 here, not 4).
 
 ### Iterative `+` in a loop
 

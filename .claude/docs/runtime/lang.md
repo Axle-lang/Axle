@@ -38,11 +38,11 @@ Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanne
 
 Both names are **reserved by the language**, the way `AutoCloseable` is in Java: `closeable_check` (E0511) holds them as `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the unit test `the_reserved_closeable_contract_is_declared_as_written` pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
 
-### The `@checked` roots
+### The failure-branch roots
 
-`@checked` on an exception declaration is what puts its branch on the must-declare side of the strict / lenient split. Four roots in `std/lang.axle` carry it — `IOException`, `InterruptedException`, `TimeoutException`, `ParseException` — and **only** the roots: a subclass inherits the verdict through the same `base` chain that already carries catch coverage, so `FileNotFoundException` is checked without saying so.
+`std/lang.axle` declares the roots a recoverable failure hangs off — `IOException`, `InterruptedException`, `TimeoutException`, `ParseException` — and a subclass is covered through the same `base` chain that already carries catch coverage, so `catch e : IOException` catches `FileNotFoundException` without either of them restating anything.
 
-The marker lives on the declaration rather than in a name list inside the compiler because a list makes "is this checked?" a question about spelling: a user branch off `IOException` would be checked in the type system and unchecked in the list, and a stdlib rename would be a silent behaviour change. Enforcement: [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md).
+None of them is marked, and none can be: there is one error model and no exemption from it, so a root has no property to declare that would change what a thrower owes. Every throwable is declared in the enclosing `!` set or caught, in the standard library as in user code. Enforcement: [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md).
 
 ### Derivable contract traits
 

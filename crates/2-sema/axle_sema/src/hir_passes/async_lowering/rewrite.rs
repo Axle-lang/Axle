@@ -171,6 +171,10 @@ impl HirVisitMut for RefRewriter<'_> {
         let index = match &expr.kind {
             HirExprKind::Local(id) => self.layout.locals.get(id).copied(),
             HirExprKind::Param(id) => self.layout.params.get(id).copied(),
+            HirExprKind::SelfExpr => self
+                .layout
+                .self_param
+                .and_then(|p| self.layout.params.get(&p).copied()),
             _ => None,
         };
         if let Some(index) = index {

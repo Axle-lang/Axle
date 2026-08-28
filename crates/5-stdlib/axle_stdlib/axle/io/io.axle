@@ -471,7 +471,7 @@ class ByteArrayInputStream : InputStream {
      * @param s  source string; its bytes become the stream content
      */
     static fn fromString(s : string) : ByteArrayInputStream {
-        let n : i64 = __string_byte_len(s);
+        let n : i64 = s.byteLength;
         let buf : i8[] = malloc<i8>(n);
         let i : i64 = 0;
         while (i < n) {

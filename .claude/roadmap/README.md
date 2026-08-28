@@ -61,6 +61,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§5` | Sema work | [`features.md`](features.md) |
 | `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
 | `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
+| `§5.13` | Les flux socket sont des handles, et n'ont pas besoin de l'être | [`features.md`](features.md) |
 | `§5.8` | Scalar-optimisation transform follow-ups | [`perf.md`](perf.md) |
 | `§5.9` | Async — remaining ergonomic & cooperative work | [`features.md`](features.md) |
 | `§5.10` | Field reclaim still flow-insensitive | [`features.md`](features.md) |
@@ -73,6 +74,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.3` | LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS) | [`perf.md`](perf.md) |
 | `§6.4` | Codegen perf (open) | [`perf.md`](perf.md) |
 | `§6.5` | Codegen emission shape | [`perf.md`](perf.md) |
+| `§6.8` | Le temps de build est le backend LLVM, et le backend est les bounds-checks | [`perf.md`](perf.md) |
+| `§6.9` | Le plancher d'un binaire : 27 arêtes vers `std` | [`perf.md`](perf.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -89,6 +92,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§10.6` | DRY helpers (sprint-01 P3 items) | [`refactor.md`](refactor.md) |
 | `§10.7` | Naming + visibility opportunistic cleanups | [`refactor.md`](refactor.md) |
 | `§10.8` | Runtime — SSOT mémoire | [`refactor.md`](refactor.md) |
+| `§10.9` | Chiffres mesurés survivants dans des commentaires (CONV-038) | [`refactor.md`](refactor.md) |
+| `§10.10` | Un permis du harnais d'intégration n'achète plus un seul thread | [`refactor.md`](refactor.md) |
 | `§11.1` | Conventions consolidées (rappel) | [`reference.md`](reference.md) |
 | `§11.2` | Stdlib modules outstanding | [`features.md`](features.md) |
 | `§11.3` | Open API decisions | [`reference.md`](reference.md) |
@@ -123,6 +128,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
+| `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |

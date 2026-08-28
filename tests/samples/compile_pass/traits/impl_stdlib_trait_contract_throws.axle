@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// A user class implementing a *stdlib* trait whose contract declares
+// `! IOException`, and declaring exactly that.
+//
+// The sibling `compile_fail` sample covers the same rule against a trait
+// declared in the same compilation. That is not the same test: a stdlib
+// trait's contract crosses `stdlib_meta.bin`, and if its `throws` names do
+// not survive the crossing the coverage check reads the contract as
+// permitting nothing — and rejects every conforming implementation, this
+// one included. The exit code is what proves the check let it through.
+
+use std::io::InputStream;
+
+class Counted : InputStream {
+    pub left : i64;
+
+    constructor(n : i64) {
+        self.left = n;
+    }
+
+    fn read(mut self) : i32 ! IOException {
+        if (self.left <= 0) {
+            return -1;
+        }
+        self.left = self.left - 1;
+        return 65;
+    }
+
+    fn readBytes(mut self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+        if (self.left <= 0) {
+            return -1;
+        }
+        let n : i64 = len;
+        if (n > self.left) {
+            n = self.left;
+        }
+        self.left = self.left - n;
+        return n;
+    }
+
+    fn available(self) : i64 {
+        return self.left;
+    }
+
+    fn skip(mut self, n : i64) : i64 {
+        return 0;
+    }
+
+    fn close(mut self) : void {
+        self.left = 0;
+    }
+}
+
+/** Trait-typed receiver, so the call goes through the contract. */
+fn drain(s : InputStream) : i64 ! IOException {
+    let buf : i8[] = malloc<i8>(64);
+    let total : i64 = 0;
+    let got : i64 = s.readBytes(buf, 0, 64);
+    while (got > 0) {
+        total = total + got;
+        got = s.readBytes(buf, 0, 64);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    try {
+        let c : Counted = new Counted(200);
+        let n : i64 = drain(c);
+        c.close();
+        if (n != 200) {
+            return 2;
+        }
+        return 0;
+    } catch e : IOException {
+        return 1;
+    }
+}

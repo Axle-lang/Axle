@@ -268,9 +268,10 @@ fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
 }
 
 /// Collect every `extern "C" fn` in an `.axle` file using the real
-/// `axle_parser`. Running the real parser (rather than a regex
-/// walker) adds ~1 ms per module — negligible against sema +
-/// codegen.
+/// `axle_parser`. Running the real parser rather than a regex walker costs
+/// a parse per module, which is small beside the sema + codegen that follow
+/// it — and it is the only way the scan and the compiler agree on what a
+/// declaration is.
 ///
 /// Returns `Err` when the source fails to lex or parse: a malformed
 /// `.axle` file would otherwise yield zero native declarations and

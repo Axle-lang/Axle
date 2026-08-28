@@ -37,7 +37,7 @@ fn fnv1aBytes(s : string) : i64 {
     const FNV_PRIME : i64 = 1099511628211; // 0x100000001b3
 
     let h : i64 = FNV_OFFSET_BASIS;
-    let length : i64 = __string_byte_len(s);
+    let length : i64 = s.byteLength;
     let i : i64 = 0;
 
     while (i < length) {
@@ -60,7 +60,7 @@ fn djb2Bytes(s : string) : i64 {
     const DJB2_MULTIPLIER : i64 = 33;
 
     let h : i64 = DJB2_SEED;
-    let length : i64 = __string_byte_len(s);
+    let length : i64 = s.byteLength;
     let i : i64 = 0;
 
     while (i < length) {
@@ -212,7 +212,7 @@ fn __rotl64(x : i64, n : i64) : i64 {
  * @param k1   high key word
  */
 fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
-    let length : i64 = __string_byte_len(s);
+    let length : i64 = s.byteLength;
     let state : SipState = new SipState(k0, k1);
 
     // Whole 64-bit blocks, one load each. `i < blocks` gives

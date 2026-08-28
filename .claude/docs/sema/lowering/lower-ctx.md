@@ -21,9 +21,9 @@ Survives the whole sema run.
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
 | `is_stdlib_module: bool` | relaxations for stdlib `.axle` source |
+| `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
 | `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
 | `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
-| `strict_error_model: bool` | force the strict `!`/`?` error model on; OR-ed with `!is_stdlib_module` in the orchestrator, so user code is strict regardless |
 | `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
 | `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |

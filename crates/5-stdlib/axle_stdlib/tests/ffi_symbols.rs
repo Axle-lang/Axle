@@ -128,6 +128,13 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_has_exception",
         "axle_take_exception",
         "axle_current_exception_class_id",
+        // Release of a caught exception object, emitted at the end of a
+        // `catch` handler in a stdlib body — `axle/net/http.axle`'s status
+        // and path parsers handle the `IndexOutOfBoundsException` their
+        // `substring` cuts can raise rather than propagating it out of a
+        // `: i32` / `: string` signature. Defined in
+        // `axle_runtime::exception::free`.
+        "axle_exception_free",
         // `axle_native_throw(class_name, message)` — emitted by the
         // codegen's `lower_throw` for stdlib exception classes so
         // the runtime registry resolves the class id at runtime
@@ -190,6 +197,15 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // an owned array field now references it. Defined in
         // `axle_runtime::memory`.
         "__axle_runtime_huge_free",
+        // `spawn f(args)` in a stdlib body: codegen packs the arguments
+        // into an untyped block, hands the pair to the runtime's thread
+        // starter, and frees the block on the worker side. Defined in
+        // `axle_runtime::concurrency`; the names are
+        // `axle_common::abi::symbol::{SPAWN_ARGS_ALLOC, THREAD_SPAWN,
+        // SPAWN_ARGS_FREE}`.
+        "axle_spawn_args_alloc",
+        "axle_thread_spawn",
+        "axle_spawn_args_free",
     ];
     // libm symbols introduced by the `@link_name("...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
@@ -227,6 +243,9 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "ungetc", "fputc",
         "fseek", "ftell", "feof", "remove", "rename",
     ];
+    // Every entry point of `axle_tls`, resolved at user-program link time
+    // like the runtime and libc externs above.
+    const TLS_PREFIX: &str = "__axle_tls_";
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {
@@ -236,6 +255,20 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 && !LIBM_EXTERNS.contains(&n.as_str())
                 && !LIBC_EXTERNS.contains(&n.as_str())
                 && !LIBC_STDIO_EXTERNS.contains(&n.as_str())
+                // The other half of a `spawn` in a stdlib body, and the
+                // only entry here that is *defined* rather than declared:
+                // codegen synthesises one thunk per spawn site, numbered,
+                // to unpack the argument block on the worker thread. The
+                // name is minted by `axle_common::abi::symbol::
+                // spawn_thunk_name`, so it can carry no module mangling —
+                // it belongs to no module.
+                && !n.starts_with(axle_common::abi::symbol::SPAWN_THUNK_PREFIX)
+                // `axle_tls`'s surface, bound with `@link_name` in
+                // `axle/net/tls.axle`. It carries no stdlib mangling
+                // because it is not a stdlib symbol: it lives in its own
+                // staticlib, so that a program which never names one links
+                // none of the TLS stack.
+                && !n.starts_with(TLS_PREFIX)
         })
         .collect();
     assert!(
@@ -266,45 +299,6 @@ fn stdlib_meta_deserializes_with_current_schema() {
             paths,
         );
     }
-}
-
-/// The `@checked` marker written in `lang.axle` reaches the embedded blob.
-///
-/// Nothing else notices if it does not. `is_checked` gates only the lenient
-/// stdlib path, so a verdict that silently became `false` everywhere makes the
-/// compiler *more* permissive: the stdlib build still succeeds, every sample
-/// still passes, and the checked-exception contract is simply gone. This is the
-/// one place the wiring — annotation → `build.rs` → `stdlib_meta.bin` — is
-/// asserted, and it is asserted as a difference: a root that declares the marker
-/// against a sibling that does not.
-#[test]
-fn checked_exception_roots_carry_their_marker_into_the_metadata() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
-
-    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
-        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
-    let verdict = |want: &str| -> bool {
-        meta.modules
-            .iter()
-            .flat_map(|m| m.hir.classes.iter())
-            .find(|c| c.name == want)
-            .unwrap_or_else(|| panic!("`{want}` is missing from the embedded metadata"))
-            .is_checked
-    };
-    assert!(
-        verdict("IOException"),
-        "`IOException` declares `@checked` in lang.axle; the marker must travel"
-    );
-    assert!(
-        !verdict("RuntimeException"),
-        "`RuntimeException` declares no marker — a blanket `true` would pass the assertion above"
-    );
-    // A subclass never restates it: it is checked through its base chain, and a
-    // build that stamped it here would be inferring rather than reading.
-    assert!(
-        !verdict("FileNotFoundException"),
-        "only roots carry the marker; a subclass inherits the verdict"
-    );
 }
 
 /// The reserved `Closeable` contract is declared in the runtime source exactly
@@ -378,7 +372,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 36;
+    const PINNED_SCHEMA_VERSION: u32 = 37;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -414,10 +408,14 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirFunction", 464),
         ("HirType", 40),
     ];
+    // A size move is not always a format move: a `#[serde(skip)]` field widens
+    // the struct and writes no bytes. Check which kind you have before bumping
+    // the version — an unnecessary bump invalidates every built blob for a
+    // change no decoder can see.
     assert_eq!(
         sizes, EXPECTED,
-        "stdlib metadata serialised shape drifted — bump CURRENT_SCHEMA_VERSION \
-         and re-pin the EXPECTED snapshot",
+        "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \
+         CURRENT_SCHEMA_VERSION too unless every moved field is `#[serde(skip)]`",
     );
 }
 

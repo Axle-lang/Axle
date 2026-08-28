@@ -172,7 +172,7 @@ fn run_pipeline() -> Result<(), BuildError> {
     let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
 
     for m in &modules {
-        match parse_axle_file(&m.axle_file, &discovered_meta) {
+        match parse_axle_file(&m.axle_file, &m.module_path, &discovered_meta) {
             Err(e) => {
                 issues.push(format!("parsing {}: {}", m.axle_file.display(), e));
                 // Keep scanning other modules; skip the coherence
@@ -277,10 +277,10 @@ fn emit_stdlib_artifacts(
     // (on whatever machine links this blob) to the CI/build machine's CPU
     // model, a portability regression (`SIGILL` on a different deployment
     // CPU) `O0` avoids by construction. Only `merge_bitcodes` below is
-    // raised to `-Os`: it never calls `compile_module` / stamps a per-fn
-    // target attribute, so its `-Os` pass pipeline (`default<Os>` — DCE,
-    // cross-module inlining, `mergefunc`) shrinks the merged ~400KB blob
-    // every downstream user compile re-optimizes, without the hazard above.
+    // raised: it never calls `compile_module` / stamps a per-fn target
+    // attribute, so its `default<O3>` pipeline — DCE, cross-module
+    // inlining, `mergefunc` — cleans up the merged blob every downstream
+    // user compile re-optimizes, without the hazard above.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _throws) in compiled {
         let mut mangled = hir.clone();
@@ -301,7 +301,7 @@ fn emit_stdlib_artifacts(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
-        .with_opt_level(axle_codegen::OptLevel::Os)
+        .with_opt_level(axle_codegen::OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;
     println!(
@@ -566,6 +566,7 @@ fn walk_axle_dir(
 /// in `axle_runtime/axle/lang.axle`) resolve cleanly.
 fn parse_axle_file(
     path: &Path,
+    module_path: &str,
     discovered_meta: &axle_hir::stdlib_metadata::StdlibMetadata,
 ) -> Result<(axle_hir::HirProgram, ModuleThrows), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -574,7 +575,10 @@ fn parse_axle_file(
     // Capture `throws` class names from the AST before sema — see
     // `ModuleThrows`.
     let throws = collect_throws_names(&program);
-    let opts = axle_sema::AnalyzeOptions::for_stdlib_with(discovered_meta);
+    // Name the module so every type declared here carries its declaration
+    // site. Each `.axle` compiles to its own bitcode blob and the blobs are
+    // merged; a bare class name would let LLVM equate two unrelated layouts.
+    let opts = axle_sema::AnalyzeOptions::for_stdlib_with(discovered_meta).in_module(module_path);
     let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
@@ -587,10 +591,17 @@ fn parse_axle_file(
     Ok((hir, throws))
 }
 
-/// Walk a parsed `.axle` AST and collect each function's declared
-/// `throws` class names, keyed by the HIR-visible function name:
-/// free functions under their bare name, class methods under
-/// `"Class.method"` (matching `HirFunctionExport.name`).
+/// Walk a parsed `.axle` AST and collect each declared `throws` class name,
+/// keyed by the HIR-visible name: free functions under their bare name,
+/// class methods under `"Class.method"` (matching `HirFunctionExport.name`),
+/// trait contract methods under `"Trait.method"`.
+///
+/// Traits are collected here rather than read back off the HIR for the same
+/// reason class methods are: a module is compiled in isolation, so a
+/// cross-module exception class does not survive as a `HirType::User` and the
+/// name is the only form that crosses the blob. A trait whose contract loses
+/// its `throws` is worse than a function that does — every implementer is then
+/// checked against a contract that appears to permit nothing.
 fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
     use axle_ast::{AxleType, ClassMember, DeclarationKind};
 
@@ -616,6 +627,13 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
                         if !m.throws.is_empty() {
                             map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
                         }
+                    }
+                }
+            }
+            DeclarationKind::Trait(t) => {
+                for m in &t.methods {
+                    if !m.throws.is_empty() {
+                        map.insert(format!("{}.{}", t.name, m.name), throw_names(&m.throws));
                     }
                 }
             }
@@ -650,8 +668,8 @@ fn prediscover_stdlib_classes(
 ) {
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeExport,
-        HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
+        HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
     };
 
     let mut meta = match base {
@@ -694,6 +712,7 @@ fn prediscover_stdlib_classes(
         let mut classes: Vec<HirClassExport> = Vec::new();
         let mut functions: Vec<HirFunctionExport> = Vec::new();
         let mut enums: Vec<HirTypeExport> = Vec::new();
+        let mut traits: Vec<HirTraitExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
         for decl in &program.declarations {
@@ -720,8 +739,18 @@ fn prediscover_stdlib_classes(
                 // A `trait` lowers to `HirTypeDef::Trait`, so it is exported
                 // through the metadata's trait list — track its name there
                 // so a sibling/user class naming it resolves the contract.
+                //
+                // The signature also goes into this pass's export list, for
+                // the same reason a class's does: without it a SIBLING module
+                // cannot `use std::io::InputStream`, because the import check
+                // asks this metadata whether the written module exports the
+                // name and traits answered nothing. The full export — with
+                // default bodies and re-mapped ids — is rebuilt later by
+                // `build_stdlib_metadata`; what a sibling needs at this point
+                // is only that the contract exists and what shape it has.
                 DeclarationKind::Trait(t) => {
                     own.traits.insert(t.name.clone());
+                    traits.push(trait_export(t));
                 }
                 DeclarationKind::Enum(e) => {
                     // Export the enum so a SIBLING stdlib module can name
@@ -864,10 +893,6 @@ fn prediscover_stdlib_classes(
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
                 is_exception: c.is_exception,
-                // The `@checked` marker is known at parse time, like the
-                // `exception` keyword beside it, so a consumer that never sees
-                // this source still learns which contract the class is under.
-                is_checked: axle_ast::has_marker(&c.annotations, axle_ast::CHECKED),
             });
         }
 
@@ -887,7 +912,7 @@ fn prediscover_stdlib_classes(
                     classes,
                     functions,
                     types: enums,
-                    ..Default::default()
+                    traits,
                 },
             }),
         }
@@ -973,6 +998,49 @@ fn function_export(
     }
 }
 
+/// AST-shallow export of a `trait` declaration, for the prediscovery pass.
+///
+/// It answers one question a sibling module asks: does the written module
+/// declare this contract, and what shape does it have. Default bodies are
+/// deliberately absent — they are lowered HIR with build-relative ids, and
+/// `build_modules::metadata` attaches them from the real HIR afterwards.
+/// Supertraits are listed as written; the transitive flattening the final
+/// export carries is likewise that later pass's job.
+fn trait_export(t: &axle_ast::TraitDecl) -> axle_hir::stdlib_metadata::HirTraitExport {
+    use axle_hir::stdlib_metadata::{HirTraitExport, HirTraitMethodExport};
+    let named = |ty: &axle_ast::AxleType| match ty {
+        axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    HirTraitExport {
+        name: t.name.clone(),
+        methods: t
+            .methods
+            .iter()
+            .map(|m| HirTraitMethodExport {
+                name: m.name.clone(),
+                // The parser's `self` receiver is `Inferred`-typed and is
+                // not a declared parameter; `function_export` drops it the
+                // same way for a class method.
+                params: m
+                    .params
+                    .iter()
+                    .filter(|p| {
+                        p.name != axle_hir::naming::SELF_PARAM_NAME
+                            || !matches!(p.param_type, axle_ast::AxleType::Inferred)
+                    })
+                    .map(|p| ast_type_to_shallow_ref(&p.param_type))
+                    .collect(),
+                return_type: ast_type_to_shallow_ref(&m.return_type),
+                throws: m.throws.iter().filter_map(named).collect(),
+                default_body: None,
+                default_body_refs: None,
+            })
+            .collect(),
+        extends: t.supertraits.iter().filter_map(named).collect(),
+    }
+}
+
 /// Const-fold an enum discriminant initializer at prediscovery
 /// time. Mirrors `axle_sema`'s enum-lowering `eval_const_int` (AST-level,
 /// no context) so a cross-module enum synthesised from this metadata
@@ -1051,6 +1119,25 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> axle_hir::stdlib_metadata:
         AxleType::F64 => HirTypeRef::F64,
         AxleType::Char => HirTypeRef::Char,
         AxleType::String => HirTypeRef::String,
+        // `Future<T>` / `Task<T>` are builtin generics with refs of their
+        // own, not user types. Collapsing them to `User("Future")` makes
+        // a sibling module that names a class carrying one — any class
+        // with an `…Async` method — fail to resolve it, and the
+        // diagnostic blames a stale `stdlib_meta.bin` for something the
+        // blob never held.
+        AxleType::Named {
+            name, generic_args, ..
+        } if name == "Future" || name == "Task" => {
+            let inner = generic_args
+                .first()
+                .map(ast_type_to_shallow_ref)
+                .unwrap_or(HirTypeRef::Void);
+            if name == "Future" {
+                HirTypeRef::Future(Box::new(inner))
+            } else {
+                HirTypeRef::Task(Box::new(inner))
+            }
+        }
         AxleType::Named { name, .. } => HirTypeRef::User(name.clone()),
         AxleType::Nullable(inner) => HirTypeRef::Nullable(Box::new(ast_type_to_shallow_ref(inner))),
         AxleType::Array { element_type, size } => HirTypeRef::Array {

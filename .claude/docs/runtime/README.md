@@ -12,7 +12,7 @@ code needs no `use`.
 | Page | Covers |
 |---|---|
 | [`console.md`](console.md) | the bare `print` / `println` / `eprint` / `eprintln` vocabulary, the two typed printf families, and why `class Console` still exists |
-| [`lang.md`](lang.md) | the root types `Object` / `Exception` / `Closeable`, and the `@checked` roots |
+| [`lang.md`](lang.md) | the root types `Object` / `Exception` / `Closeable`, and the failure-branch roots |
 
 Source: `crates/4-runtime/axle_runtime/axle/`. Native shims:
 `crates/4-runtime/axle_runtime/native/`.
@@ -30,7 +30,7 @@ to a flat module name by a `#[path]` attribute in `lib.rs` — plus top-level
 |---|---|
 | [`modules/memory.md`](modules/memory.md) | `arena`, `refcount` + `shared_obj`, `memory` (huge tier), `block_cache`, `shared_cache`, `string_cache`, `frame_pool`, `alloc_stats` |
 | [`modules/concurrency.md`](modules/concurrency.md) | `thread`, `task_table`, `coro/` + `coro_scheduler` + `coro_round` + `io_poller`, `mutex` |
-| [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims`, `exception/`, `axle_native_lang`, `diag` |
+| [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims/`, `exception/`, `axle_native_lang`, `diag` |
 | [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) | which hot leaves are folded into user code, and why the fold stops where it does |
 
 `simd_dispatch/` is documented with the rest of the SIMD subsystem rather than

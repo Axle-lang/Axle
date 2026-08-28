@@ -121,22 +121,37 @@ match x {
 }
 ```
 
-Supported patterns: integer / bool / char / null literals, ranges
-(`1..10`, `1..=10`), wildcard `_`, variable bindings, guards
-(`n if n > 100`), or-patterns (`a | b`), enum variant patterns including
-payload destructuring (`Shape::Rect(w, h)`), and struct destructuring
-(`Point { x: 0, y: _ }`).
+Supported patterns: integer / bool / char / string / null literals,
+ranges over integers or characters (`1..10`, `1..=10`, `'a'..='z'`),
+wildcard `_`, variable bindings, guards (`n if n > 100`), or-patterns
+(`a | b`), enum variant patterns including payload destructuring
+(`Shape::Rect(w, h)`), and struct destructuring (`Point { x: 0, y: _ }`).
+
+A string arm compares **content**, through `__stringEquals` — an `icmp eq`
+on the two pointers would answer identity, so a runtime-built string would
+miss the arm it equals. A `string | null` scrutinee has the call guarded
+behind a present check, because `__stringEquals` dereferences both
+operands; the guard is stamped on the pattern by sema, since codegen sees
+the scrutinee as an untyped value.
+
+A range's bounds must agree in kind. `char` and the integer types both
+lower to `i32`, so `'a'..9` is rejected here or nowhere.
 
 A pattern identifier that **resolves to a `const`** (a local / parameter /
-top-level constant of an integer, `bool`, or `char` type) is a
+top-level constant of an integer, `bool`, `char`, or `string` type) is a
 *constant-equality* pattern — `match c { SPACE => … }` matches when
 `c == SPACE`, not a catch-all binding. Any other identifier introduces a
-binding, as before. So a name that happens to shadow a `const` resolves as a
+binding. So a name that happens to shadow a `const` resolves as a
 comparison; to bind, choose a different name.
 
+Two arms naming the same literal value is an error: the second can never
+be the first to succeed. The check is per-value, so `0 => …, 0 | 1 => …`
+is accepted — the second arm still answers for `1`. It covers the literal
+families only; a duplicate range, struct or variant arm goes unreported,
+which is the direction that refuses no correct program.
+
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
-string / float literal patterns, and a binding inside an or-pattern
-branch.
+float literal patterns, and a binding inside an or-pattern branch.
 
 ## See also
 

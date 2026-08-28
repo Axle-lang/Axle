@@ -39,6 +39,7 @@ ALLOWLIST=(
     'transforms::async_lowering::run'           # between the checks (natural bodies) and slot_class (final shape)
     'checks::value_trait_use::check'            # E0605, needs the analyses' trait_dispatch_rows
     'checks::trait_field_gate::check'           # E0709, same dependency
+    'checks::trait_handle_dispatch::check'      # E0610, same dependency
 )
 
 if [[ ! -d "$TARGET" ]]; then

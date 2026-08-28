@@ -110,6 +110,26 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::StringLiteral(s), start);
                 Ok(Pattern::Literal(expr))
             }
+            Token::CharLiteral(c) => {
+                self.advance();
+                let start_expr = self.make_expr(ExpressionKind::CharLiteral(c), start);
+                // `'a'..'z'` / `'a'..='z'` — the same range shape the
+                // integer arm above accepts, because `char` is an
+                // ordered scalar and the bound grammar is shared.
+                if self.check(&Token::DotDot) || self.check(&Token::DotDotEq) {
+                    let inclusive = self.match_token(&Token::DotDotEq);
+                    if !inclusive {
+                        self.expect(Token::DotDot)?;
+                    }
+                    let end_expr = self.parse_range_pattern_bound()?;
+                    return Ok(Pattern::Range {
+                        start: start_expr,
+                        end: end_expr,
+                        inclusive,
+                    });
+                }
+                Ok(Pattern::Literal(start_expr))
+            }
             Token::True => {
                 self.advance();
                 let expr = self.make_expr(ExpressionKind::BoolLiteral(true), start);
@@ -129,18 +149,27 @@ impl Parser {
         }
     }
 
-    /// Parse a range-pattern bound expression — accepts an integer
-    /// literal (with optional unary `-`) or a bare identifier. The
-    /// identifier resolves at sema time to whatever numeric binding
-    /// the match scope can see (local, param, named constant via
-    /// `Identifier`). Wrapping `parse_expression` would gobble
-    /// downstream `|` and `=>` tokens, hence the narrow grammar.
+    /// Parse a range-pattern bound expression — accepts an integer or
+    /// character literal (the integer form with optional unary `-`) or
+    /// a bare identifier. The identifier resolves at sema time to
+    /// whatever scalar binding the match scope can see (local, param,
+    /// named constant via `Identifier`). Wrapping `parse_expression`
+    /// would gobble downstream `|` and `=>` tokens, hence the narrow
+    /// grammar.
+    ///
+    /// The bound's own kind is not matched against the range's lower
+    /// bound here: sema owns that, and rejects a mixed range with the
+    /// diagnostic that names both types.
     fn parse_range_pattern_bound(&mut self) -> Result<axle_ast::Expression, ParseError> {
         let start = self.current_span();
         match self.peek().clone() {
             Token::IntLiteral(v) => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
+            }
+            Token::CharLiteral(c) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::CharLiteral(c), start))
             }
             Token::Minus => {
                 self.advance();
@@ -155,7 +184,9 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name), start))
             }
-            _ => Err(self.error("expected integer or identifier as range pattern bound")),
+            _ => Err(self.error(
+                "expected integer literal, character literal or identifier as range pattern bound",
+            )),
         }
     }
 

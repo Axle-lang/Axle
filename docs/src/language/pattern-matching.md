@@ -117,12 +117,32 @@ match flag {           // bool needs no `_` — see Exhaustiveness
 }
 ```
 
-> **The scrutinee is an integer, `bool`, enum, struct/class, or nullable —
-> not a `string` or `char`.** An arm *body* may produce a string (as
-> above), but a **string literal in pattern position** (matching on a
-> `string` scrutinee) and a **character literal** (`'a'`) are not
-> supported. To branch on text, match an `enum` or an integer code
-> instead, or fall back to an `if` chain of `.equals(…)` tests.
+A `string` or `char` scrutinee matches literals of its own kind:
+
+```axle
+match command {
+    "start" => 1,
+    "stop"  => 2,
+    _       => 0,
+}
+
+match c {
+    'a'..='z' => "lower",
+    '0'..='9' => "digit",
+    _         => "other",
+}
+```
+
+String arms compare **content**, not addresses — a string built at
+runtime matches the literal it equals. `char` is a 32-bit codepoint, so
+a `char` range orders by codepoint.
+
+> A range's two bounds must be the same kind: `'a'..='z'` or `0..=9`,
+> never `'a'..9`. Both spellings lower to a 32-bit integer, so a mixed
+> range would compile into a comparison that runs and means nothing.
+>
+> A **float** literal in pattern position is still unsupported. Compare
+> floats with an `if` chain, where the tolerance is written down.
 
 ### Binding patterns
 

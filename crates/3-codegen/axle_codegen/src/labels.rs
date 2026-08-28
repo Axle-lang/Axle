@@ -684,12 +684,24 @@ pub fn ll_user_struct_name(name: &str) -> String {
 }
 
 /// Node-label string for a user type's struct-path TBAA descriptor,
-/// `axle_struct.{id}` (prefix from `axle_common::abi::llvm_md`). Keyed
-/// on the interned `TypeId` so each user type owns a distinct metadata
-/// node — identity, not structural equality, is what LLVM's struct-path
-/// TBAA relies on to disjoin one type's fields from another's.
-pub fn ll_tbaa_struct_node(id: u32) -> String {
-    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, id)
+/// `axle_struct.{name}` (prefix from `axle_common::abi::llvm_md`).
+///
+/// Keyed on the type's **declared name**, and it takes a `&str` so that
+/// it cannot be keyed on anything else. A `TypeId` is minted in
+/// registration order *within one compilation*, and this label outlives
+/// that: the stdlib compiles each module separately and the blobs are
+/// merged, at which point LLVM unifies TBAA type nodes **by name**. Keyed
+/// on the id, `axle_struct.7` named one class in one module and a
+/// different class in another; the merged module then declared two
+/// unrelated accesses to be the same type, and every optimisation above
+/// `-O1` believed it. What that produced was a field read answering with
+/// another object's bytes — no diagnostic, no failed verification.
+///
+/// Identity, not structural equality, is what LLVM's struct-path TBAA
+/// relies on to disjoin one type's fields from another's; a name is the
+/// only spelling of that identity which survives the merge.
+pub fn ll_tbaa_struct_node(name: &str) -> String {
+    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, name)
 }
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
@@ -1303,11 +1315,21 @@ mod tests {
     }
 
     #[test]
-    fn test_ll_tbaa_struct_node_formats_id() {
+    fn test_ll_tbaa_struct_node_names_the_type() {
         assert_eq!(
-            ll_tbaa_struct_node(4),
-            format!("{}.4", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX)
+            ll_tbaa_struct_node("Point"),
+            format!("{}.Point", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX)
         );
+    }
+
+    /// The label must depend on the type's identity and nothing else.
+    /// Keyed on a `TypeId` it did not: ids are minted per compilation, so
+    /// after the stdlib's per-module blobs are merged one label named two
+    /// different types, and LLVM — which unifies TBAA nodes by name —
+    /// declared two unrelated field accesses to be the same type.
+    #[test]
+    fn test_two_types_never_share_a_tbaa_label() {
+        assert_ne!(ll_tbaa_struct_node("Point"), ll_tbaa_struct_node("Line"));
     }
 
     // ── Intrinsic-name factories — exact text + pairwise distinctness ──

@@ -5,6 +5,7 @@
 //! [`convert_range_pattern`]). All hand the lowered `HirPattern`
 //! back up to the orchestrator in [`super`].
 
+use super::pattern_variant::{bare_name_is_enum_variant, convert_variant_pattern};
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -16,10 +17,7 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    GlobalId, HirEnumVariant, HirExpr, HirExprKind, HirPattern, HirType, HirTypeDef, LocalId,
-    TypeId,
-};
+use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, LocalId};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the
@@ -44,9 +42,20 @@ pub(super) fn convert_pattern(
             // param / global) of a comparable type is a constant-equality
             // pattern, not a fresh binding — the `c == CONST` the source
             // `if`-chain spelled out. Any other name stays a binding.
-            Some(value) => HirPattern::ConstEq {
-                value: Box::new(value),
-            },
+            //
+            // A `string` const compares by content, and the compare
+            // dereferences the *scrutinee*, so the same nullability stamp a
+            // string literal arm carries is decided here and for the same
+            // reason. Only a `string` const can face a nullable scrutinee:
+            // for the other comparable types the arm is one `icmp eq`.
+            Some(value) => {
+                let scrutinee_nullable = matches!(value.ty, HirType::String)
+                    && string_scrutinee_nullability(scrutinee_ty) == Some(true);
+                HirPattern::ConstEq {
+                    value: Box::new(value),
+                    scrutinee_nullable,
+                }
+            }
             // A bare name that names a nullary variant of the scrutinee's
             // enum (`match c { Red => … }`) is a variant pattern, not a
             // fresh binding: routed to `convert_variant_pattern` so it
@@ -86,8 +95,24 @@ pub(super) fn convert_pattern(
                 }
             }
             AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL.to_string()),
-            AstKind::StringLiteral(_) => {
-                HirPattern::Unsupported(pat_msg::STRING_LITERAL.to_string())
+            AstKind::StringLiteral(s) => {
+                // Content equality against a `string` scrutinee. The
+                // nullability of the scrutinee is decided *here* and
+                // stamped on the pattern: codegen sees the scrutinee as
+                // an untyped value, and `__stringEquals` dereferences
+                // both operands, so whether a null guard is needed is a
+                // fact only sema holds.
+                match string_scrutinee_nullability(scrutinee_ty) {
+                    Some(scrutinee_nullable) => HirPattern::StringLiteral {
+                        value: ctx.intern_string(s.clone()),
+                        scrutinee_nullable,
+                    },
+                    None => {
+                        let pretty = ctx.pretty_type(scrutinee_ty);
+                        ctx.err(SemanticError::string_pattern_on_non_string(&pretty, span));
+                        HirPattern::Unsupported(pat_msg::STRING_ON_NON_STRING.to_string())
+                    }
+                }
             }
             _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR.to_string()),
         },
@@ -99,7 +124,7 @@ pub(super) fn convert_pattern(
             start,
             end,
             inclusive,
-        } => convert_range_pattern(ctx, start, end, *inclusive),
+        } => convert_range_pattern(ctx, start, end, *inclusive, scrutinee_ty, span),
         AstPattern::Struct { name, fields } => {
             convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
         }
@@ -111,7 +136,7 @@ pub(super) fn convert_pattern(
 /// it) and push it onto `current_locals` at `ty`. The single point for the
 /// root-`Binding` and payload-binder allocation triple — a binding shape
 /// change (extra scope bookkeeping, a new `HirLocal` field) lands once.
-fn declare_pattern_local(
+pub(super) fn declare_pattern_local(
     ctx: &mut LowerCtx,
     name: &str,
     ty: HirType,
@@ -131,17 +156,25 @@ fn declare_pattern_local(
     local
 }
 
-/// If `name` (in pattern position) resolves to a `const` of a type that
-/// codegen can compare with `icmp eq` — an integer, `bool`, or `char` —
-/// return its value as a HIR expression (a `Local` / `Param` / `Global`
+/// If `name` (in pattern position) resolves to a `const` of a type an
+/// arm can compare — an integer, `bool`, `char`, or `string` — return
+/// its value as a HIR expression (a `Local` / `Param` / `Global`
 /// reference). The caller turns that into a [`HirPattern::ConstEq`].
 ///
 /// Returns `None` — so the caller keeps the current binding behaviour —
 /// when the name is a mutable binding, an unknown name (a genuine new
-/// binding), or a `const` of a non-comparable type (`string` / `float`,
-/// which were valid binding names before and stay bindings). Restricting
-/// to immutable consts is what stops a mutable `let`/`var` from being
-/// silently turned into a comparison.
+/// binding), or a `const` of a type with no equality an arm can emit
+/// (`float`, a class, …). The scope path tests mutability because a local
+/// `let` is genuinely rebindable and turning one into a comparison would
+/// be silent. The global path needs no such test: a top-level binding
+/// requires a constant initialiser and `HirLValue` carries no `Global`
+/// variant, so it is written once, where it is declared.
+///
+/// `string` belongs in that set for the same reason the others do, and
+/// its absence was not a limitation but a silent wrong answer: a
+/// `const START : string` named in pattern position became a *fresh
+/// binding*, which is irrefutable, so `match cmd { START => … }` took
+/// that arm for every input and flagged nothing.
 fn const_value_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let value = match ctx.fn_ctx.scope.lookup(name).cloned() {
         Some(sym) => {
@@ -162,41 +195,28 @@ fn const_value_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr
             ctx.make_expr(span, ty, HirExprKind::Global(gid))
         }
     };
-    let comparable =
-        value.ty.is_integer() || value.ty.is_bool() || matches!(value.ty, HirType::Char);
+    let comparable = value.ty.is_integer()
+        || value.ty.is_bool()
+        || matches!(value.ty, HirType::Char | HirType::String);
     comparable.then_some(value)
 }
 
-/// Peel `Nullable` wrappers down to a `User(TypeId)` candidate — the
-/// enum a variant pattern matches against. Non-user shapes yield `None`.
-pub(super) fn peel_user_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::Nullable(inner) => peel_user_id(inner),
+/// Whether a string literal pattern may face `scrutinee_ty`, and if so
+/// whether the scrutinee can be absent.
+///
+/// `Some(false)` — a bare `string`, never null by construction.
+/// `Some(true)` — `string | null`; codegen guards the content compare
+/// behind a present check, because `__stringEquals` dereferences both
+/// operands. `HirType::Error` answers `Some(false)` so an upstream
+/// failure does not raise a second, derived diagnostic here.
+/// `None` — any other scrutinee: the arm cannot match and the caller
+/// raises E0001.
+fn string_scrutinee_nullability(scrutinee_ty: &HirType) -> Option<bool> {
+    match scrutinee_ty {
+        HirType::String | HirType::Error => Some(false),
+        HirType::Nullable(inner) => matches!(**inner, HirType::String).then_some(true),
         _ => None,
     }
-}
-
-/// The `(name, variants)` of the enum registered at `id`, or `None` when
-/// `id` is not an enum. Indexed lookup — `program.types` is ordered by
-/// `TypeId` (`push_type` mints ids in registration order), so slot `id.0`
-/// is that type's definition. Shared by the variant-pattern lowerer and
-/// the exhaustiveness check so both resolve the enum the same way.
-pub(super) fn enum_def(ctx: &LowerCtx, id: TypeId) -> Option<(&str, &[HirEnumVariant])> {
-    match ctx.program.types.get(id.0 as usize) {
-        Some((_, HirTypeDef::Enum { name, variants, .. })) => Some((name, variants)),
-        _ => None,
-    }
-}
-
-/// `true` when the bare pattern name (`Red`, or `Color::Red`) selects a
-/// variant of the scrutinee's enum — the signal that routes it to the
-/// variant path instead of a fresh binding.
-fn bare_name_is_enum_variant(ctx: &LowerCtx, name: &str, scrutinee_ty: &HirType) -> bool {
-    let variant = name.rsplit("::").next().unwrap_or(name);
-    peel_user_id(scrutinee_ty)
-        .and_then(|id| enum_def(ctx, id))
-        .is_some_and(|(_, variants)| variants.iter().any(|v| v.name == variant))
 }
 
 /// `true` when a pattern introduces any binding — a root `Binding`, a
@@ -216,105 +236,12 @@ fn pattern_binds(pat: &HirPattern) -> bool {
         | HirPattern::IntLiteral(_)
         | HirPattern::BoolLiteral(_)
         | HirPattern::CharLiteral(_)
+        | HirPattern::StringLiteral { .. }
         | HirPattern::NullLiteral
         | HirPattern::IntRange { .. }
         | HirPattern::ConstEq { .. }
         | HirPattern::Unsupported(_) => false,
     }
-}
-
-/// Lower an enum-variant pattern (`Color::Red`, or bare `Red` inferred from
-/// the scrutinee, or a payload-binding `Some(x)`). Resolves the variant
-/// against the **scrutinee's** enum so the stamped `discriminant` always
-/// matches the tag codegen will compare — a qualified prefix only names the
-/// enum, the scrutinee is the source of truth. Payload binders are declared
-/// as locals at their field types by [`bind_payload_locals`].
-fn convert_variant_pattern(
-    ctx: &mut LowerCtx,
-    name: &str,
-    bindings: &[String],
-    scrutinee_ty: &HirType,
-    span: Span,
-) -> HirPattern {
-    // An already-errored scrutinee carries no usable enum — stay quiet.
-    if matches!(scrutinee_ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
-    }
-    // Snapshot the scrutinee enum's (name, [(variant, discriminant, fields)])
-    // under an immutable borrow, then drop it before any `ctx.err` (which
-    // needs `&mut`). A non-enum scrutinee can't carry a variant pattern.
-    let snapshot = peel_user_id(scrutinee_ty).and_then(|id| {
-        enum_def(ctx, id).map(|(enum_name, variants)| {
-            (
-                id,
-                enum_name.to_string(),
-                variants
-                    .iter()
-                    .map(|v| (v.name.clone(), v.discriminant, v.fields.clone()))
-                    .collect::<Vec<_>>(),
-            )
-        })
-    });
-    let Some((enum_id, enum_name, variants)) = snapshot else {
-        let pretty = ctx.pretty_type(scrutinee_ty);
-        ctx.err(SemanticError::variant_pattern_on_non_enum(&pretty, span));
-        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
-    };
-    // `Enum::Variant` or bare `Variant` — the scrutinee fixes the enum, so
-    // only the final segment selects the variant.
-    let variant_name = name.rsplit("::").next().unwrap_or(name);
-    let Some((idx, (_, discriminant, field_tys))) = variants
-        .iter()
-        .enumerate()
-        .find(|(_, (n, _, _))| n == variant_name)
-    else {
-        ctx.err(SemanticError::unknown_enum_variant(
-            &enum_name,
-            variant_name,
-            span,
-        ));
-        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
-    };
-    // A binding list must match the variant's field count (a nullary
-    // variant binds nothing; `Some(x)` binds its one field).
-    if !bindings.is_empty() && bindings.len() != field_tys.len() {
-        ctx.err(SemanticError::variant_pattern_arity(
-            &enum_name,
-            variant_name,
-            field_tys.len(),
-            bindings.len(),
-            span,
-        ));
-        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
-    }
-    let hir_bindings = bind_payload_locals(ctx, bindings, field_tys, span);
-    HirPattern::EnumVariant {
-        enum_ty: enum_id,
-        variant_index: idx as u32,
-        discriminant: *discriminant,
-        bindings: hir_bindings,
-    }
-}
-
-/// Allocate a fresh local for each payload binder, declared at its field's
-/// type so the arm body resolves references to it — mirrors the
-/// `AstPattern::Binding` allocation. Returns `(field_index, local)` pairs.
-fn bind_payload_locals(
-    ctx: &mut LowerCtx,
-    bindings: &[String],
-    field_tys: &[HirType],
-    span: Span,
-) -> Vec<(u32, LocalId)> {
-    bindings
-        .iter()
-        .zip(field_tys)
-        .enumerate()
-        .map(|(i, (bind_name, field_ty))| {
-            let local =
-                declare_pattern_local(ctx, bind_name, field_ty.clone(), Mutability::Mutable, span);
-            (i as u32, local)
-        })
-        .collect()
 }
 
 /// Lower a struct-destructuring pattern (`Point { x: 0 }`) to its
@@ -393,24 +320,55 @@ fn convert_or_pattern(
 }
 
 /// Lower an AST range pattern (`lo..hi` / `lo..=hi`) to its HIR form.
-/// Both bounds are arbitrary HIR expressions — codegen evaluates
-/// them at the match site, so const-foldable bounds compile to the
-/// same IR as before but named constants / locals also work. Sema
-/// emits `Unsupported` only when a bound has type `Error`
-/// (already-emitted upstream diagnostic) or non-numeric type.
+/// Both bounds are arbitrary HIR expressions — codegen evaluates them at the
+/// match site, so a named constant or a local works as well as a literal.
+///
+/// Codegen lowers the arm to `scrut >= lo && scrut <[=] hi` over the
+/// **scrutinee's** integer type, so all three of scrutinee, `lo` and `hi` must
+/// lower to an integer. Each is checked here and each raises a typed
+/// diagnostic: an `Unsupported` with no diagnostic is a program `axle check`
+/// calls clean and `axle build` fails on, in codegen's words rather than the
+/// language's.
 fn convert_range_pattern(
     ctx: &mut LowerCtx,
     start: &AstExpression,
     end: &AstExpression,
     inclusive: bool,
+    scrutinee_ty: &HirType,
+    span: Span,
 ) -> HirPattern {
+    if !is_int_comparable(scrutinee_ty) {
+        let pretty = ctx.pretty_type(scrutinee_ty);
+        ctx.err(SemanticError::range_pattern_on_non_integer(&pretty, span));
+        return HirPattern::Unsupported(pat_msg::RANGE_ON_NON_INTEGER.to_string());
+    }
     let lo = convert_expression(ctx, start);
     let hi = convert_expression(ctx, end);
-    if !lo.ty.is_numeric() && !matches!(lo.ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_NUMERIC.to_string());
+    if !is_int_comparable(&lo.ty) {
+        let pretty = ctx.pretty_type(&lo.ty);
+        ctx.err(SemanticError::range_pattern_bound_not_integer(
+            &pretty, start.span,
+        ));
+        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_ORDERED.to_string());
     }
-    if !hi.ty.is_numeric() && !matches!(hi.ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_NUMERIC.to_string());
+    if !is_int_comparable(&hi.ty) {
+        let pretty = ctx.pretty_type(&hi.ty);
+        ctx.err(SemanticError::range_pattern_bound_not_integer(
+            &pretty, end.span,
+        ));
+        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_ORDERED.to_string());
+    }
+    // `'a'..9` compares a codepoint against a number. Both spellings
+    // lower to `i32`, so codegen would emit a comparison that runs and
+    // means nothing; the mismatch is only visible here.
+    let char_lo = matches!(lo.ty, HirType::Char);
+    let char_hi = matches!(hi.ty, HirType::Char);
+    if char_lo != char_hi && !matches!(lo.ty, HirType::Error) && !matches!(hi.ty, HirType::Error) {
+        let (lo_pretty, hi_pretty) = (ctx.pretty_type(&lo.ty), ctx.pretty_type(&hi.ty));
+        ctx.err(SemanticError::range_pattern_bound_mismatch(
+            &lo_pretty, &hi_pretty, end.span,
+        ));
+        return HirPattern::Unsupported(pat_msg::RANGE_BOUNDS_MIXED.to_string());
     }
     HirPattern::IntRange {
         lo: Box::new(lo),
@@ -419,11 +377,24 @@ fn convert_range_pattern(
     }
 }
 
+/// Whether a value of this type lowers to an integer codegen can `icmp`
+/// against a range's two bounds — an integer, a `char` (a codepoint), or
+/// `Error` (an upstream diagnostic already fired; a second, derived one
+/// here would only add noise).
+///
+/// Float is **not** in the set, and the exclusion is the point: `f64` is
+/// numeric and ordered, so a float bound reads as a legitimate range and
+/// lowers to an `IntRange` whose bounds codegen then cannot materialise as
+/// integers — an internal error at build time on a program sema accepted.
+fn is_int_comparable(ty: &HirType) -> bool {
+    ty.is_integer() || matches!(ty, HirType::Char | HirType::Error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{HirEnumVariant, HirTypeDef};
+    use axle_hir::{HirEnumVariant, HirTypeDef, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// E0001: The second `"start"` arm tests a value the first arm
+// already claims, so the chain can never reach it. Duplicated
+// literal arms are silent by nature — the program compiles and one
+// body simply never runs — which is why sema names them.
+//
+// The check is per-value, not per-arm: an arm that repeats one
+// alternative but adds a new one stays reachable and is not flagged.
+
+fn dispatch(command : string) : i32 {
+    return match command {
+        "start" => 1,
+        "start" => 2,
+        _ => 0,
+    };
+}
+
+fn main() : i32 {
+    return dispatch("start");
+}

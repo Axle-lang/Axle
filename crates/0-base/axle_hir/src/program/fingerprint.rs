@@ -133,6 +133,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         string_index: _,
         stdlib_handle_classes,
         stdlib_classes,
+        type_modules,
         stdlib_handle_teardowns,
         stdlib_opaque_string_returns,
         stdlib_exception_classes,
@@ -170,7 +171,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         uses_simd,
         uses_hash_key,
         uses_exceptions,
-        strict_error_model,
         program_weak_free,
         is_stdlib_build,
         impl_self_methods,
@@ -200,6 +200,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Front-end facts about the merged stdlib surface.
     unordered(stdlib_handle_classes, h);
     unordered(stdlib_classes, h);
+    unordered(type_modules, h);
     unordered(stdlib_handle_teardowns, h);
     unordered(stdlib_opaque_string_returns, h);
     unordered(stdlib_exception_classes, h);
@@ -273,7 +274,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     debug_hash(uses_simd, h);
     debug_hash(uses_hash_key, h);
     debug_hash(uses_exceptions, h);
-    debug_hash(strict_error_model, h);
     debug_hash(program_weak_free, h);
     debug_hash(is_stdlib_build, h);
 }
@@ -695,7 +695,6 @@ mod tests {
         moves("uses_simd", |p| p.uses_simd = true);
         moves("uses_hash_key", |p| p.uses_hash_key = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
-        moves("strict_error_model", |p| p.strict_error_model = true);
     }
 
     /// A type added to the program.

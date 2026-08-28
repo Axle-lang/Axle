@@ -44,4 +44,4 @@ an already-handled HIR form by an `axle_sema` pass.
 
 - [`assignability.md`](assignability.md) — the subtyping relation traits and `dyn Trait` ride on
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — why a trait reuses the trait representation rather than a new layer
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0609, E0714–E0718
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0610, E0714–E0718

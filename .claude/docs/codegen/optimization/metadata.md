@@ -17,7 +17,7 @@ inline literals at the attach site. The constants:
 - TBAA node names — `TBAA_ROOT` (`"axle_root"`), the per-scalar leaves
   `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`, and the
   struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
-  formatted per-`TypeId` by `labels::ll_tbaa_struct_node`).
+  formatted per **type name** by `labels::ll_tbaa_struct_node`).
 
 Every module under `optimization/metadata/` reads the kind id off this
 table (`context.get_kind_id(llvm_md::KIND_TBAA)`, …) before
@@ -51,8 +51,8 @@ leaf; an inline aggregate (static array, struct value) resolves to
 
 **Path-aware struct fields** (clang's struct-path TBAA) — refines a
 genuine `obj.field` access whose parent type and byte offset are exactly
-known. Per user `TypeId` a struct node
-`!{ !"axle_struct.<id>", leaf0, i64 off0, leaf1, i64 off1, … }` lists
+known. Per user type a struct node
+`!{ !"axle_struct.<module>.<name>", leaf0, i64 off0, leaf1, i64 off1, … }` lists
 every physical field (RTTI `__type_id` header included as its real
 `i32`); a field access tag is `!{ struct_node, field_leaf, i64 offset }`.
 `mem/field.rs::field` (reads) and `assignment/{assign,inc_dec}` (writes)
@@ -76,8 +76,50 @@ struct opt back to the flat scheme, so a whole-aggregate access is never
 falsely disjoined from a field access. Value structs are held in SSA
 (insert/extractvalue), so path tags fire on heap / arena / borrowed
 receivers — the field node label `TBAA_STRUCT_PREFIX` lives in
-`axle_common::abi::llvm_md`, the per-id name factory in
+`axle_common::abi::llvm_md`, the name factory in
 `labels::ll_tbaa_struct_node`.
+
+**The node's identity is the declaring module plus the declared name, and
+that is load-bearing.** A `TypeId` is minted in registration order *within one
+compilation*, and this metadata outlives one: the stdlib compiles each
+`.axle` module to its own bitcode blob and the blobs are merged, at which
+point LLVM unifies TBAA type nodes **by name**. Keyed on the id,
+`axle_struct.7` named one class in one module and a different class in
+another; the merged module then declared two unrelated accesses to be the
+same type, and every optimisation above `-O1` believed it. What that
+produced was a field read answering with another object's bytes — nothing
+`module.verify()` can see, and a corrupted heap several allocations later.
+`labels::ll_tbaa_struct_node` therefore takes a `&str`, which is what
+makes the id mistake unwritable, and
+[`check_no_local_id_in_metadata_label.sh`](../../../../tools/watchdogs/check_no_local_id_in_metadata_label.sh)
+holds both halves: no metadata-node factory takes an integer, and the
+prefix has one producer.
+
+A bare name, however, is unique only by coincidence. Within one compilation
+the coincidence is refereed — `TbaaTree::struct_node` refuses a name already
+bound to a different field list, and the second type falls back to the flat
+scheme, losing an optimisation rather than asserting a falsehood. Across the
+merge there is no referee, so the label carries the module that **declares**
+the type: `axle_struct.std/net/httpbody.HttpBody`. Declaring, never compiling —
+a class declared in `std/net` and named from `std/io` is synthesised into the
+HIR of the module that *uses* it, and keying on the compiling module would give
+one type two labels, which is a false disjointness and the worse of the two
+errors. Sema stamps the fact (`HirProgram::type_modules`, written from the
+metadata's own module for a synthesised class and from the compiled source's
+module for a declared one); codegen reads it through
+`read::class::qualified_name` and derives nothing. A type sema left unstamped
+keeps its bare name, which is what a user program's own classes do — one
+compilation, one referee.
+
+Two guards. `tbaa_type_identity_ir.rs` reads the raw `-O0` module of the
+chunked loopback sample and refuses any struct node spelled with a stdlib
+class's bare name — the discriminator itself, since no two stdlib classes
+share a name today and the collision alone would redden nothing. And
+`tests/samples/compile_pass/net/http_loopback_*.axle`, rebuilt at `-O3` by
+`tbaa_o3.rs`, is the end-to-end half: the HTTP client's message parser lives
+in one stdlib module and the classes it answers with in another, so a real
+exchange is what proves a class built in one compiled module reads correctly
+in the next.
 
 Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 

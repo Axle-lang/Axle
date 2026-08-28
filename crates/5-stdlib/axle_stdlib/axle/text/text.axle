@@ -95,6 +95,25 @@ fn bufferAddr(buf : i8[]) : i64 {
     }
 }
 
+/**
+ * Reinterpret a buffer address as the opaque `ptr` an FFI binding takes —
+ * the read side of `bufferAddr`, for a call that needs an offset into a
+ * buffer rather than its base.
+ *
+ * Here, and only here, so the `i64 -> ptr` decay has one site the way
+ * `bufferPtr` gives the `array -> ptr` one its site. Prefer `bufferPtr`
+ * whenever the result is *indexed*: an address that has been through an
+ * integer carries no provenance, and every access through it has to
+ * rebuild a pointer.
+ *
+ * @param addr   base address, from `bufferAddr`, plus any byte offset
+ */
+fn addrAsPtr(addr : i64) : ptr {
+    unsafe {
+        return addr as ptr;
+    }
+}
+
 // ─── Raw byte / character primitives ────────────────────────
 
 /**
@@ -137,8 +156,8 @@ extern "C" fn __stringRepeat(s : string, n : i32) : string;
  * @param b    right operand, appended after `a`
  */
 fn __stringConcat(a : string, b : string) : string {
-    let lenA : i64 = __string_byte_len(a);
-    let lenB : i64 = __string_byte_len(b);
+    let lenA : i64 = a.byteLength;
+    let lenB : i64 = b.byteLength;
     let total : i64 = lenA + lenB;
     if (total == 0) { return ""; }
 
@@ -434,7 +453,7 @@ extern "C" fn __txtFormatDecimal(v : i64) : string;
  * @param s    string to measure
  */
 fn __stringLength(s : string) : i32 {
-    return __charCountPrefix(s, __string_byte_len(s));
+    return __charCountPrefix(s, s.byteLength);
 }
 
 /**
@@ -443,7 +462,7 @@ fn __stringLength(s : string) : i32 {
  * @param s    string to test for emptiness
  */
 fn __stringIsEmpty(s : string) : bool {
-    return __string_byte_len(s) == 0;
+    return s.byteLength == 0;
 }
 
 // ─── Slicing (character-index aware, pure Axle) ─────────────
@@ -461,7 +480,7 @@ fn __stringSubstring(s : string, start : i32, end : i32) : string ! IndexOutOfBo
     if (start < 0 || end < start) {
         throw IndexOutOfBoundsException("substring: range out of bounds");
     }
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let b0 : i64 = __charByteIndex(s, srcLen, start);
     let b1 : i64 = __charByteIndex(s, srcLen, end);
     if (b0 < 0 || b1 < 0) {
@@ -482,7 +501,7 @@ fn __stringSubstringFrom(s : string, start : i32) : string ! IndexOutOfBoundsExc
     if (start < 0) {
         throw IndexOutOfBoundsException("substring: negative start");
     }
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let b0 : i64 = __charByteIndex(s, srcLen, start);
     if (b0 < 0) {
         throw IndexOutOfBoundsException("substring: start out of bounds");
@@ -499,8 +518,8 @@ fn __stringSubstringFrom(s : string, start : i32) : string ! IndexOutOfBoundsExc
  * @param prefix   candidate leading substring
  */
 fn __stringStartsWith(s : string, prefix : string) : bool {
-    let prefixLen : i64 = __string_byte_len(prefix);
-    if (prefixLen > __string_byte_len(s)) { return false; }
+    let prefixLen : i64 = prefix.byteLength;
+    if (prefixLen > s.byteLength) { return false; }
     return bytesMatchAt(s, prefix, prefixLen, 0);
 }
 
@@ -511,8 +530,8 @@ fn __stringStartsWith(s : string, prefix : string) : bool {
  * @param suffix   candidate trailing substring
  */
 fn __stringEndsWith(s : string, suffix : string) : bool {
-    let suffixLen : i64 = __string_byte_len(suffix);
-    let sourceLen : i64 = __string_byte_len(s);
+    let suffixLen : i64 = suffix.byteLength;
+    let sourceLen : i64 = s.byteLength;
     if (suffixLen > sourceLen) { return false; }
     return bytesMatchAt(s, suffix, suffixLen, sourceLen - suffixLen);
 }
@@ -524,8 +543,8 @@ fn __stringEndsWith(s : string, suffix : string) : bool {
  * @param sub   needle substring to search for
  */
 fn __stringContains(s : string, sub : string) : bool {
-    let sourceLen : i64 = __string_byte_len(s);
-    return __byteIndexOf(s, sourceLen, sub, __string_byte_len(sub), 0) >= 0;
+    let sourceLen : i64 = s.byteLength;
+    return __byteIndexOf(s, sourceLen, sub, sub.byteLength, 0) >= 0;
 }
 
 /**
@@ -535,8 +554,8 @@ fn __stringContains(s : string, sub : string) : bool {
  * @param sub   needle substring to search for
  */
 fn __stringIndexOf(s : string, sub : string) : i32 {
-    let sourceLen : i64 = __string_byte_len(s);
-    let bytePos : i64 = __byteIndexOf(s, sourceLen, sub, __string_byte_len(sub), 0);
+    let sourceLen : i64 = s.byteLength;
+    let bytePos : i64 = __byteIndexOf(s, sourceLen, sub, sub.byteLength, 0);
     if (bytePos < 0) { return -1; }
     return __charCountPrefix(s, bytePos);
 }
@@ -548,8 +567,8 @@ fn __stringIndexOf(s : string, sub : string) : i32 {
  * @param sub   needle substring to search for
  */
 fn __stringLastIndexOf(s : string, sub : string) : i32 {
-    let sourceLen : i64 = __string_byte_len(s);
-    let subLen : i64 = __string_byte_len(sub);
+    let sourceLen : i64 = s.byteLength;
+    let subLen : i64 = sub.byteLength;
     if (subLen == 0) {
         return __charCountPrefix(s, sourceLen); // rfind("") = end
     }
@@ -576,9 +595,9 @@ fn __stringLastIndexOf(s : string, sub : string) : i32 {
  * @param to     replacement substring
  */
 fn __stringReplace(s : string, from : string, to : string) : string {
-    let sourceLen : i64 = __string_byte_len(s);
-    let fromLen : i64 = __string_byte_len(from);
-    let toLen : i64 = __string_byte_len(to);
+    let sourceLen : i64 = s.byteLength;
+    let fromLen : i64 = from.byteLength;
+    let toLen : i64 = to.byteLength;
 
     if (fromLen == 0) {
         // `to` before the string, after each character, and at the end.
@@ -651,7 +670,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
  * @param s    string to reverse
  */
 fn __stringReverse(s : string) : string {
-    let sourceLen : i64 = __string_byte_len(s);
+    let sourceLen : i64 = s.byteLength;
     if (sourceLen <= 1) { return s; }
 
     let buffer : i8[] = malloc<i8>(sourceLen);
@@ -686,7 +705,7 @@ fn __stringReverse(s : string) : string {
  */
 fn __stringCharAt(s : string, i : i32) : i32 {
     if (i < 0) { return -1; }
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let b : i64 = __charByteIndex(s, srcLen, i);
     if (b < 0 || b >= srcLen) { return -1; }
     return __decodeCodepoint(s, b);
@@ -701,7 +720,7 @@ fn __stringCharAt(s : string, i : i32) : i32 {
  * @param c      Unicode codepoint of the pad character
  */
 fn __stringPadStart(s : string, len : i32, c : i32) : string {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let cur : i32 = __charCountPrefix(s, srcLen);
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
@@ -728,7 +747,7 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
  * @param c      Unicode codepoint of the pad character
  */
 fn __stringPadEnd(s : string, len : i32, c : i32) : string {
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let cur : i32 = __charCountPrefix(s, srcLen);
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
@@ -756,7 +775,7 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
  */
 fn __stringHashCode(s : string) : i32 {
     let h : i32 = 0;
-    let srcLen : i64 = __string_byte_len(s);
+    let srcLen : i64 = s.byteLength;
     let pos : i64 = 0;
     while (pos < srcLen) {
         let lead : i32 = s.byteAt(pos) & 0xFF;
@@ -804,8 +823,8 @@ fn __stringHashCode(s : string) : i32 {
  * @param b    second string to compare
  */
 fn __stringEquals(a : string, b : string) : bool {
-    let len : i64 = __string_byte_len(a);
-    if (len != __string_byte_len(b)) { return false; }
+    let len : i64 = a.byteLength;
+    if (len != b.byteLength) { return false; }
 
     // Whole words. `i + 8 <= len` is `__string_word_at`'s obligation, stated as
     // the loop condition itself.
@@ -841,8 +860,8 @@ fn __stringEquals(a : string, b : string) : bool {
  * @param b    second string to compare
  */
 fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
-    let lenA : i64 = __string_byte_len(a);
-    if (lenA != __string_byte_len(b)) { return false; }
+    let lenA : i64 = a.byteLength;
+    if (lenA != b.byteLength) { return false; }
     for (i of (0 as i64)..lenA) {
         let ca : i32 = toLowerAscii(a.byteAt(i) & 0xFF);
         let cb : i32 = toLowerAscii(b.byteAt(i) & 0xFF);
@@ -859,8 +878,8 @@ fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
  * @param b    right operand of the comparison
  */
 fn __stringCompare(a : string, b : string) : i32 {
-    let lenA : i64 = __string_byte_len(a);
-    let lenB : i64 = __string_byte_len(b);
+    let lenA : i64 = a.byteLength;
+    let lenB : i64 = b.byteLength;
     let minLen : i64 = lenA;
     if (lenB < minLen) { minLen = lenB; }
     for (i of (0 as i64)..minLen) {
@@ -1014,7 +1033,7 @@ class StringBuilder {
      * @param s    string whose bytes are appended
      */
     fn append(mut self, s : string) : StringBuilder {
-        let srcLen : i64 = __string_byte_len(s); // O(1) header read, not a strlen scan
+        let srcLen : i64 = s.byteLength; // O(1) header read, not a strlen scan
         if (srcLen <= 0) { return self; }
 
         self._reserve(srcLen);

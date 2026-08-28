@@ -69,9 +69,15 @@ retired E0724 slot stays unused.
                     is a sized follow-up)
    fields P+L+1..   __pend_k, one Task/Future handle slot per await site
    ```
-3. **`rewrite`** (`RefRewriter`) — every `Local` / `Param` reference
-   (expressions AND assignment lvalues) becomes a frame field access
-   through the sole `__frame` parameter; `let x = init` becomes a
+3. **`rewrite`** (`RefRewriter`) — every `Local` / `Param` / `self`
+   reference (expressions AND assignment lvalues) becomes a frame field
+   access through the sole `__frame` parameter. An instance method's
+   receiver is a declared parameter, so `frame` promotes it like any
+   other — but the body spells reading it `HirExprKind::SelfExpr`, not
+   `Param(id)`, so the rewriter maps that spelling through
+   `FrameLayout::self_param`. Left unmapped, `self.field` reads off the
+   frame pointer: the method builds, links, runs, and answers with the
+   frame's own bytes (`async_instance_method_receiver.axle`); `let x = init` becomes a
    field store; every `return e` is prefixed with the
    `__state = ASYNC_STATE_DONE` store. Immediately after,
    `rewrite::rewrite_unwind_cleanups` applies the SAME rewrite to this
@@ -124,6 +130,18 @@ the machines — becomes `HirExprKind::CoroCreate { resume, frame_type,
 args }` (one global walk, after all machines are built, so
 async-awaits-async composes).
 
+A callee is named two ways and both are recognised. A free function
+names itself by `FunctionId`; a method — static or not — names itself
+positionally, by `(class, slot)`, which is why the walk carries a second
+index built from the classes' method tables before it takes `&mut` on
+the functions. Recognising only the id leaves a method call as a plain
+`Call` to what is now `i64 resume(frame*)`, still carrying the user's
+arguments: IR that fails LLVM verification with *Call parameter type
+does not match function signature*
+(`async_static_method_coro_create.axle`). The arguments travel verbatim
+in both shapes — an instance method's receiver is `args[0]` on both
+sides, matching the frame's first promoted field.
+
 ## Execution model — the event loop
 
 `await` enters `axle_coro_await`'s **cooperative event loop** on the
@@ -168,8 +186,8 @@ Two table entry kinds make every stdlib IO resource awaitable
   proper. unix `cfg`; elsewhere connect falls back to a bounded
   blocking call on an offload worker.
 - **`Offload(Arc<OffloadSlot>)`** — blocking work with no readiness fd
-  (`dnsResolveAsync` / `HttpClient::getAsync` / `postAsync`, and a
-  hostname `connectAsync`) is queued to a bounded pool of 4 persistent
+  (`dnsResolveAsync`, and a hostname `connectAsync`) is queued to a
+  bounded pool of 4 persistent
   workers, each publishing into the job's slot; an error outcome is
   raised on the CONSUMING thread at the await (the worker's exception
   slot dies with its TLS).

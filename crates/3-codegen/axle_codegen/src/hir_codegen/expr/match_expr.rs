@@ -1,14 +1,21 @@
 //! `match value { arm... }` chained-compare lowering. Handles every
 //! supported `HirPattern` variant: `Wildcard`, `Binding`, the literal
-//! family (`IntLiteral`, `BoolLiteral`, `CharLiteral`, `NullLiteral`),
-//! `IntRange`, `Or`, and `Struct`. `HirPattern::Unsupported` fails
-//! loudly via `CodegenError::Unsupported` so uncovered patterns never
-//! silently compile as "never match".
+//! family (`IntLiteral`, `BoolLiteral`, `CharLiteral`, `StringLiteral`,
+//! `NullLiteral`), `IntRange`, `Or`, and `Struct`.
+//! `HirPattern::Unsupported` fails loudly via
+//! `CodegenError::Unsupported` so uncovered patterns never silently
+//! compile as "never match".
+//!
+//! Every literal but the string one is an `icmp eq`. A string arm is
+//! content equality through `__stringEquals`, and whether it needs a
+//! null guard is read off the pattern — sema stamped it, because the
+//! scrutinee arrives here as an untyped value.
 
 use super::match_enum::match_enum_variant;
 use super::ProgramCodegen;
 use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
@@ -168,11 +175,18 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
         HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
         HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
+        HirPattern::StringLiteral {
+            value,
+            scrutinee_nullable,
+        } => match_string_literal(cg, scrutinee, *value, *scrutinee_nullable),
         HirPattern::NullLiteral => match_null_literal(cg, scrutinee),
         HirPattern::IntRange { lo, hi, inclusive } => {
             match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
-        HirPattern::ConstEq { value } => match_const_eq(cg, scrutinee, value),
+        HirPattern::ConstEq {
+            value,
+            scrutinee_nullable,
+        } => match_const_eq(cg, scrutinee, value, *scrutinee_nullable),
         HirPattern::Or(branches) => match_or(cg, branches, scrutinee, bindings),
         HirPattern::Struct { class_id, fields } => {
             match_struct(cg, scrutinee, *class_id, fields, bindings)
@@ -314,6 +328,28 @@ fn match_int_eq<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
+/// Emit content equality for a string literal arm: materialise the
+/// literal, then compare against the scrutinee through
+/// `__stringEquals`.
+///
+/// The literal comes from the one path that emits string globals, so it
+/// carries `STRING_STATIC_LEN_TAG` and `axle_string_free` no-ops on it —
+/// a string arm owns nothing and adds no teardown to the match.
+///
+/// `scrutinee_nullable` is read, never derived: `__stringEquals`
+/// dereferences both operands, and a `string | null` scrutinee reaching
+/// it unguarded is a crash, not a wrong answer.
+fn match_string_literal<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    value: axle_hir::StringId,
+    scrutinee_nullable: bool,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let literal = super::leaves::string_literal::lower(cg, value.0)?;
+    let nullability = StringNullability::from_stamp(scrutinee_nullable);
+    string_equals_maybe_null(cg, scrutinee, literal, nullability)
+}
+
 /// Lower a range pattern (`lo..hi` / `lo..=hi`) to
 /// `(scrut >= lo) & (scrut < hi)` (or `<= hi` when inclusive). Both
 /// halves use signed comparisons so negative bounds work; the trailing
@@ -353,15 +389,36 @@ fn match_int_range<'ctx, 'hir>(
 
 /// Lower a `CONST` pattern: `scrutinee == value`, where `value` is the
 /// resolved constant reference sema produced (a `Local` / `Param` /
-/// `Global` read). Evaluates it at the match site — reusing the same
-/// width-coercing path as a range bound — and emits a single `icmp eq`.
-/// The constant is sema-checked integer / bool / char, so it lowers to an
-/// integer value.
+/// `Global` read). Evaluated at the match site, so a constant that is
+/// not compile-time foldable still compares.
+///
+/// Sema admits a const pattern for an integer, `bool`, `char` or
+/// `string`. The first three are one `icmp eq` — reusing the same
+/// width-coercing path as a range bound. A `string` const is content
+/// equality, the same `__stringEquals` a string *literal* arm emits:
+/// comparing two `AxleString` pointers with `icmp eq` would answer
+/// identity, so two equal strings at different addresses would miss
+/// their arm and fall through in silence.
+///
+/// The const is read through `HirExpr::ty` rather than probed for its
+/// LLVM shape: `string` and every pointer-backed type lower to the same
+/// opaque `ptr`, so the LLVM value cannot tell them apart.
+///
+/// `scrutinee_nullable` is read, never derived, and it is a fact about the
+/// **scrutinee**, not about the const: the guard `string_equals_maybe_null`
+/// installs protects its first operand, which is what `__stringEquals`
+/// dereferences.
 fn match_const_eq<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: BasicValueEnum<'ctx>,
     value: &axle_hir::HirExpr,
+    scrutinee_nullable: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
+    if matches!(value.ty, HirType::String) {
+        let val = cg.lower_expr(value)?;
+        let nullability = StringNullability::from_stamp(scrutinee_nullable);
+        return string_equals_maybe_null(cg, scrutinee, val, nullability);
+    }
     let sv = expect_int(
         scrutinee,
         "match const-pattern scrutinee lowers to an integer",
