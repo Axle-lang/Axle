@@ -9,11 +9,9 @@
 //!
 //! Reports [`ErrorCode::E0005`] otherwise.
 //!
-//! Under the **strict** model (user code) this holds for *every*
-//! throwable — `RuntimeException` / `Error` families included. Under the
-//! **lenient** model (stdlib) only the checked families
-//! (`IOException` / `ParseException` / …) are policed; the unchecked
-//! families propagate freely. See [`HirProgram::strict_error_model`].
+//! This holds for *every* throwable — `RuntimeException` and `Error`
+//! families included — and on both sides of the standard-library seam. A
+//! function's `!` set is therefore its complete contract, whoever wrote it.
 //!
 //! Covers `HirCallTarget::Function`, `Method`, and `Constructor`
 //! (a throwing constructor declares its set with `constructor(...) ! X`).
@@ -28,10 +26,7 @@
 //! Keying on the id rather than the simple class name closes the
 //! cross-module aliasing hole: two distinct exception classes that share a
 //! simple name in two crates no longer cover one another, so sema's verdict
-//! cannot diverge from codegen's id-based dispatch. The *checked-family*
-//! classification (`is_checked`) walks the same id chain and asks each level
-//! whether it declared `@checked`, so it is decided by the exception's author
-//! rather than by a name the compiler happened to know. A user
+//! cannot diverge from codegen's id-based dispatch. A user
 //! exception subtyping a stdlib exception and caught by a parent exercises
 //! the id alignment — see
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
@@ -52,7 +47,7 @@ use std::collections::HashSet;
 // The identity questions this walk asks live beside it; re-exported so a
 // consumer names one module rather than two halves of one subject.
 pub(super) use super::exception_taxonomy::{
-    is_checked, is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
+    is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
 };
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
@@ -69,7 +64,6 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             indices: &indices,
             own: &own,
             catch_stack: Vec::new(),
-            strict: program.strict_error_model,
             errors,
         };
         visitor.visit_block(&f.body);
@@ -81,11 +75,6 @@ struct ExceptionVisitor<'a> {
     indices: &'a TypeIndices<'a>,
     own: &'a HashSet<TypeId>,
     catch_stack: Vec<HashSet<TypeId>>,
-    /// Strict model (user code): EVERY thrown / propagated throwable
-    /// must be declared in the enclosing `!` set or caught — there is no
-    /// unchecked exemption. Off for the stdlib path, which keeps the
-    /// lenient "only checked exceptions need declaring" rule.
-    strict: bool,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -222,13 +211,6 @@ impl<'a> ExceptionVisitor<'a> {
             // class they are talking about. The name this call's diagnostic
             // reports comes from the callee's declared throws, not from here.
             let (id_chain, _) = thrown_chains(self.program, thrown);
-            // Under the lenient (stdlib) model, unchecked exceptions
-            // (`RuntimeException` / `Error` family) propagate silently.
-            // Under the strict model every declared exception of the
-            // callee must be covered here.
-            if !self.strict && !is_checked(self.program, &id_chain) {
-                continue;
-            }
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
                     .push(SemanticError::unhandled_exception_from_call(
@@ -270,13 +252,11 @@ impl<'a> ExceptionVisitor<'a> {
     }
 
     /// Coverage check on a `throw expr`. A non-throwable thrown value is
-    /// E0014-class (reported here as `throw_non_exception`); a throwable
-    /// that the strict model — or the lenient model's checked families —
-    /// requires must be declared in the enclosing `!` set or caught.
+    /// E0014-class (reported here as `throw_non_exception`); a throwable must
+    /// be declared in the enclosing `!` set or caught.
     fn check_throw(&mut self, e: &HirExpr) {
-        // One walk yields both chains: the name-chain feeds `is_checked`
-        // and the diagnostic display name; the id-chain (codegen-aligned)
-        // decides coverage.
+        // One walk yields both chains: the name-chain is the diagnostic's
+        // display name, the id-chain (codegen-aligned) decides coverage.
         let (id_chain, name_chain) = thrown_chains(self.program, &e.ty);
         // A throw site requires an ACTUAL throwable class: peel to a class id
         // and confirm it derives from a stdlib throwable root. Stricter than the
@@ -295,10 +275,7 @@ impl<'a> ExceptionVisitor<'a> {
                 .push(SemanticError::throw_non_exception(&name, e.span));
             return;
         }
-        if !id_chain.is_empty()
-            && (self.strict || is_checked(self.program, &id_chain))
-            && !is_covered_chain(&id_chain, self.own, &self.catch_stack)
-        {
+        if !id_chain.is_empty() && !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
             let name = name_chain.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::unhandled_thrown_checked(&name, e.span));
@@ -342,14 +319,9 @@ impl<'a> ExceptionVisitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_checked, is_covered_chain};
-    use axle_diagnostics::Span;
-    use axle_hir::{HirProgram, HirTypeDef, TypeId};
+    use super::is_covered_chain;
+    use axle_hir::TypeId;
     use std::collections::HashSet;
-
-    fn sp() -> Span {
-        Span::new(0, 1)
-    }
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
     /// the shape `thrown_chains` produces for its id projection.
@@ -361,67 +333,6 @@ mod tests {
     /// set / catch frame carries.
     fn id_set(items: &[u32]) -> HashSet<TypeId> {
         items.iter().map(|n| TypeId::new(*n)).collect()
-    }
-
-    /// A throw chain whose root declared `@checked` is checked — the caller
-    /// must catch it or declare it.
-    #[test]
-    fn test_is_checked_chain_reaching_a_checked_root_is_checked() {
-        let (program, chain) = checked_family();
-        assert!(is_checked(&program, &chain));
-    }
-
-    /// The same chain with the root's stamp cleared is **not** checked. The
-    /// pair is the whole point: nothing about the shape of these two programs
-    /// differs, so a verdict read from anything but the stamp would answer the
-    /// same for both.
-    #[test]
-    fn test_is_checked_chain_without_a_checked_root_is_unchecked() {
-        let (program, chain) = unchecked_family();
-        assert!(!is_checked(&program, &chain));
-    }
-
-    /// An empty chain (a non-class throw) is unchecked — the coverage rule
-    /// governs the checked families only.
-    #[test]
-    fn test_is_checked_empty_chain_is_unchecked() {
-        let (program, _) = unchecked_family();
-        assert!(!is_checked(&program, &[]));
-    }
-
-    /// `Derived : Root`, with `Root` declaring `@checked`. Returns the program
-    /// and the id chain most-derived first, the shape `thrown_chains` produces.
-    fn checked_family() -> (HirProgram, Vec<TypeId>) {
-        exception_family(true)
-    }
-
-    /// The same hierarchy with no `@checked` anywhere.
-    fn unchecked_family() -> (HirProgram, Vec<TypeId>) {
-        exception_family(false)
-    }
-
-    fn exception_family(root_is_checked: bool) -> (HirProgram, Vec<TypeId>) {
-        let mut p = HirProgram::default();
-        let root = p.push_type(HirTypeDef::Exception {
-            name: "Root".into(),
-            base: None,
-            traits: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            checked: root_is_checked,
-            span: sp(),
-        });
-        let derived = p.push_type(HirTypeDef::Exception {
-            name: "Derived".into(),
-            base: Some(root),
-            traits: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            // A subclass never restates the verdict: it inherits it.
-            checked: false,
-            span: sp(),
-        });
-        (p, vec![derived, root])
     }
 
     // Stable ids used by the coverage tests, mirroring a hierarchy

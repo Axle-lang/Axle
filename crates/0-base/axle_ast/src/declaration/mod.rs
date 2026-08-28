@@ -21,7 +21,7 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
-pub use annotation::{has_marker, Annotation, AnnotationArg, CHECKED, PACKED};
+pub use annotation::{has_marker, Annotation, AnnotationArg, PACKED};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use extern_abi::{ExternAbi, ExternLink};

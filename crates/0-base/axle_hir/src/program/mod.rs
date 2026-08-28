@@ -137,6 +137,30 @@ pub struct HirProgram {
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
 
+    /// Per type → the module that **declares** it (`"std/net"`), for the types
+    /// whose declaration site is known.
+    ///
+    /// The one identity of a type that survives leaving this compilation. A
+    /// `TypeId` is minted in registration order within one `HirProgram`, and a
+    /// bare name is unique only by coincidence: the stdlib compiles each
+    /// `.axle` module to its own bitcode blob and the blobs are merged, so two
+    /// modules declaring the same class name hand LLVM one label for two
+    /// layouts. Read by codegen when it mints a name into the module
+    /// (`hir_codegen::read::class::qualified_name`).
+    ///
+    /// **Declaring, never compiling.** A class declared in `std/net` and named
+    /// from `std/io` is synthesised into the HIR of the module that *uses* it;
+    /// keying on the compiling module would give one type two labels, which is
+    /// a false disjunction and the worse of the two errors. Every writer takes
+    /// the value from the declaration — the metadata's own module for a
+    /// synthesised class, the source's module for a declared one, the
+    /// template's for an instantiation.
+    ///
+    /// Absent means "no module identity", and the reader falls back to the
+    /// bare name — the behaviour of a single-module compilation, where nothing
+    /// can collide.
+    pub type_modules: std::collections::HashMap<TypeId, String>,
+
     /// Stdlib methods whose declared `string` result carries **no ownership
     /// proof**: the metadata says the method has an Axle body (not an
     /// `#[axle_native]` shim), and that body is compiled into
@@ -609,13 +633,6 @@ pub struct HirProgram {
     /// needs the class id, and without any `catch` it is dead weight.
     pub uses_exceptions: bool,
 
-    /// Strict error-model toggle (set in `pipeline::orchestrate`, read
-    /// by `exception_check`). When `true`, EVERY thrown / propagated
-    /// exception — any family — must be declared in the enclosing `!`
-    /// set or caught, else E0005 (no unchecked exemption). On for user
-    /// code, off for the stdlib (lenient: only checked families).
-    pub strict_error_model: bool,
-
     /// `true` when the whole program provably creates **no** `Weak<T>` — no
     /// `HirExprKind::Downgrade` node and no `HeapWeak` type anywhere (and the
     /// stdlib is itself `Weak`-free, so nothing downgrades behind the FFI).
@@ -805,6 +822,19 @@ impl HirProgram {
     /// diagnostic rather than panic.
     pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
         self.types.get_mut(id.0 as usize).map(|(_, d)| d)
+    }
+
+    /// Record that `id` is declared by `module` — see [`Self::type_modules`]
+    /// for why the *declaring* module is the only value that may be passed.
+    pub fn set_type_module(&mut self, id: TypeId, module: impl Into<String>) {
+        self.type_modules.insert(id, module.into());
+    }
+
+    /// The module that declares `id`, or `None` when the declaration site is
+    /// unknown — in which case the type's identity outside this compilation is
+    /// its bare name.
+    pub fn type_module(&self, id: TypeId) -> Option<&str> {
+        self.type_modules.get(&id).map(String::as_str)
     }
 
     /// Mark `id` as a stdlib-handle class. Invariant guard:

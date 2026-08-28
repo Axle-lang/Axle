@@ -67,10 +67,19 @@ user class names it in `implements`, no stdlib class brought it in transitively
 
 ## Scope
 
-The check runs only under the **strict** (user-code) error model, the same
-user-vs-stdlib seam the `!` / `?` model uses. The stdlib is lenient on purpose:
-its in-memory `Closeable`s reclaim their buffer through the destructor, so a
-missing `close()` there is not a leak.
+The check is off while the standard library compiles itself
+(`HirProgram::is_stdlib_build`), and that is a claim about the stdlib's own
+`Closeable`s rather than a licence: `ByteArrayOutputStream` and its kin hold no
+OS handle and their `close()` has an empty body, so a local one that is never
+closed releases its buffer through the destructor like any other object. Held
+to this check they would need a `close()` call that does nothing, written only
+to satisfy the checker.
+
+The seam is the program's **provenance**, not the `!` / `?` model: that model is
+now the same on both sides
+([`exception-and-return.md`](exception-and-return.md)), so reading it here would
+turn this check on over the stdlib as a side effect of a decision about
+exceptions.
 
 ## Limits
 

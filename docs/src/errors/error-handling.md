@@ -1,6 +1,6 @@
 ---
 title: "Error handling"
-description: "Axle puts failure in the return type: a function lists its error set after the type with !. Learn checked exceptions, throw, catch and propagation."
+description: "Axle puts failure in the return type: a function lists its error set after the type with !. Learn error sets, throw, catch and propagation."
 tags: ["errors", "exceptions", "checked-exceptions"]
 ---
 
@@ -138,30 +138,21 @@ vocabulary but not the loophole** — in your code, both are attested.
    │                 │ AND unchecked (Runtime-   │ omit one and it      │
    │                 │ Exception too)            │ won't compile (E0005)│
    ├─────────────────┼──────────────────────────┼──────────────────────┤
-   │ STDLIB code     │ only the checked families │ a lenient build rule │
-   │                 │ (IOException / Parse- /   │ — a programmer-error │
-   │                 │ InterruptedException)     │ family may surface   │
-   │                 │                           │ un-listed            │
+   │ STDLIB code     │ the same: every family    │ the same compiler,   │
+   │                 │                           │ the same rule        │
    └─────────────────┴──────────────────────────┴──────────────────────┘
 ```
 
-The split exists so stdlib signatures stay honest about the failures you
-are *expected to handle* without drowning every method in
-`RuntimeException`; **your** modules get the full guarantee. Read a stdlib
-method's `!` set as its contract for recoverable failures.
+**A standard-library method's `!` set is its complete contract.** If it is
+not listed there, the method does not raise it — not "does not usually", not
+"only on a programmer error". The library is compiled under the rule your own
+modules are, so there is no family that can reach you unlisted.
 
-> **The stdlib is compiled leniently — your code is not.** The standard
-> library itself is built under a more permissive rule where only the
-> *checked* families are forced into `!` signatures — the branches whose
-> root carries `@checked`, which in the standard library are
-> `IOException`, `ParseException`, `InterruptedException` and
-> `TimeoutException`; a
-> programmer-error family like `IllegalArgumentException` may surface from a
-> stdlib call without being listed. This keeps stdlib signatures honest
-> about the failures you are *expected to handle* without drowning every
-> method in `RuntimeException`. The rule flips for **your** modules: there,
-> every family is attested. Read a stdlib method's `!` set as its contract
-> for recoverable failures.
+That was not always so, and the direction of the old asymmetry is worth
+naming: the code you cannot see, and call the most, was the code checked
+least. What the leniency absorbed did not surface when the library was built;
+it surfaced at run time, in your program, as an exception no `catch` was
+written for.
 
 ## The exception hierarchy
 
@@ -265,30 +256,6 @@ exception ConfigError : AppError {
 
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
-
-### `@checked` — marking a branch as expected-to-handle
-
-`@checked` on an exception declaration says *every function that may throw one
-of these must declare it*, even under the lenient rule the standard library is
-built with. It is what puts `IOException` and its kin on the left of the table
-above.
-
-```axle
-@checked
-exception TransportError {}
-
-exception ConnectionLost : TransportError {}   // checked, inherited
-```
-
-Only the **root** of a branch says it. A subclass inherits the verdict through
-its base chain — the same chain that already decides `catch e : TransportError`
-will catch a `ConnectionLost`. Marking the subclass too is redundant, not
-additive.
-
-In your own modules this changes nothing you can observe: there, *every* family
-is attested already. It matters when you write a library compiled under the
-lenient rule, and it is why "is this checked?" is a question about the type
-hierarchy rather than about the exception's name.
 
 ## The running example
 

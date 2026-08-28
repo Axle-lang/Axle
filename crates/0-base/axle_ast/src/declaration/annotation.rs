@@ -10,14 +10,6 @@ pub struct Annotation {
     pub span: Span,
 }
 
-/// `@checked` — the exception root declares itself a **checked** exception:
-/// every function that may throw it must say so in its error set.
-///
-/// The spelling lives here because two crates read it — sema, and the stdlib
-/// build that writes the verdict into `stdlib_meta.bin` — and a marker two
-/// crates spell separately is a marker one of them can stop recognising.
-pub const CHECKED: &str = "checked";
-
 /// `@packed` — the record refuses padding: every field sits immediately
 /// after the previous one and the record aligns to 1.
 ///

@@ -94,7 +94,6 @@ section covers it.
 | `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](../vectorisation/simd.md#unrolln) · [Annotations](../vectorisation/annotations.md#unrolln) |
 | `@link_name("symbol")` | Pin the C-side symbol when it differs from the Axle name — on an import *or* an export | [FFI → extern "C" fn + @link_name](../interop/ffi.md#extern-c-fn--link_name) · [Exporting → Choosing the symbol name](../interop/exporting.md#choosing-the-symbol-name) |
 | `@packed` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
-| `@checked` | Mark an exception branch as expected-to-handle, even under the lenient stdlib rule | [Error handling → @checked](../errors/error-handling.md#checked--marking-a-branch-as-expected-to-handle) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 
 ## Memory tiers

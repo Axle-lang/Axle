@@ -23,8 +23,7 @@ pub use declaration::{
     DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant, ExternAbi,
     ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch, Mutability,
     OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl, TraitMethod,
-    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, CHECKED, PACKED,
-    SELF_RECEIVER_NAME,
+    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, PACKED, SELF_RECEIVER_NAME,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

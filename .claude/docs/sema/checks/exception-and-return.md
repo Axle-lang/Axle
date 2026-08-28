@@ -23,7 +23,7 @@ has no single static callee, but the trait *contract* declares the method's
 `!` set — the union every implementer must honour. `check_trait_method_throws`
 reads the contract's `throws` off `HirTypeDef::Trait` and runs the same
 coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
-so a checked exception cannot cross a trait-typed call unhandled even though the
+so an exception cannot cross a trait-typed call unhandled even though the
 concrete body is selected only at runtime by `__type_id`.
 
 A `finally` block is walked **after** the enclosing try's catch frame
@@ -42,26 +42,27 @@ fn readFile(path : string) : string ! IOException {
 }
 ```
 
-### Strict vs lenient (checked vs unchecked)
-The model is selected by `HirProgram::strict_error_model` (the run flag
-threaded from `AnalyzeOptions`): on by default for user code, off for
-stdlib modules. Under the **strict** model every declared / thrown
-exception of any family must be declared in the enclosing `!` set or
-caught. Under the **lenient** (stdlib) model, only a **checked**
-exception is gated — `e`'s class, or any ancestor on its base chain,
-carrying `checked: true` on its `HirTypeDef::Exception` (via the
-`is_checked` helper); the `RuntimeException` / `Error` families propagate
-freely.
+### One model, no exemption, both sides of the stdlib seam
+Every thrown or propagated exception must be declared in the enclosing `!` set
+or caught — any family, `RuntimeException` and `Error` included, in user code
+and in the standard library's own build alike. There is no second model and no
+flag selecting one.
 
-That flag is the author's `@checked` annotation, read once where the
-declaration is lowered (`type_def::class`). Only the **roots** of a
-checked branch carry it — `IOException`, `InterruptedException`,
-`TimeoutException`, `ParseException` in `std/lang.axle` — and a subclass
-says nothing: it inherits the verdict through the same `base` chain that
-already carries catch coverage. The alternative, a name list the compiler
-consults, makes "is this checked?" a question about spelling: a user
-branch off `IOException` is checked in the type system and unchecked in
-the list, and a stdlib rename is a silent behaviour change. Coverage is **polymorphic**: catching (or declaring)
+Uniformity is the point, and it is asymmetric in cost. The code with the least
+licence to let an undeclared exception escape is the code every user program
+calls, and a standard library exempted from the rule hides what it raises where
+nobody looks: not at its own build, which succeeds, but at run time in the
+caller, as an exception no `catch` was written for. So a stdlib function's `!`
+set is its complete contract, and `axle/net/http.axle`'s status and path parsers
+handle the `IndexOutOfBoundsException` their `substring` cuts can raise rather
+than letting it out of a `: i32` signature.
+
+Nothing marks a family as more or less obliged. A marker that selects an
+exemption is a marker whose removal is invisible — every build stays green and
+the contract is simply gone — and a marker kept for documentation once the
+exemption goes is one the next reader believes still gates something.
+
+Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
 class's `base` id-chain (`thrown_chains`) and matches any `TypeId` in
 the active catch frames or the function's own error set
@@ -77,9 +78,7 @@ gated by `class_is_throwable`).
 > Keying coverage on the id rather than the simple class name closes the
 > cross-module aliasing hole: two exception classes that share a simple name
 > across crates do not cover one another, so sema's verdict cannot diverge
-> from codegen's id-based dispatch. The checked-family classification
-> (`is_checked`, over `thrown_name_chain`) stays name-based because it gates
-> only the lenient stdlib path and never decides catch coverage.
+> from codegen's id-based dispatch.
 > The models coincide because the `class_is_throwable(id)` gate filters both
 > `throw` and `catch` upstream of the match, and a cross-module
 > stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
@@ -90,14 +89,37 @@ gated by `class_is_throwable`).
 
 The one place throws are compared **by name, not by `TypeId`**, is trait
 conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
-an implementing method throws no *more* checked exceptions than the trait
-contract's `throws` set promises. It reuses `exception_check`'s name-chain
-primitives (`thrown_name_chain` / `is_checked`) deliberately — a stdlib trait
+an implementing method throws no *more* than the trait contract's `throws` set
+promises — every declared throw, not only a family that once carried a marker,
+because a call through a trait-typed receiver sees the contract's set and
+nothing else. It reuses `exception_check`'s `thrown_name_chain`
+deliberately — a stdlib trait
 synthesised from `stdlib_meta.bin` / `runtime_meta.bin` resolves its `throws`
 names to fresh `TypeId`s distinct from the ones the implementing class resolves,
 so a `TypeId` comparison would spuriously reject every conforming stdlib impl
 (the synthesized-exception distinct-`TypeId` landmine). Coverage keying stays
 id-based; only this implementer-vs-contract subset comparison is name-based.
+
+**Both sides of that comparison fail towards accepting, and the two are
+separate claims.** An implementation throw whose class name does not resolve
+yields an empty chain and is skipped. A *contract* that declares throws none of
+which resolve is a contract this compilation could not read — not a contract
+that permits nothing — and is skipped too. Guarding only the implementation
+side makes an unreadable contract indistinguishable from an empty one, which
+rejects every conforming implementer rather than accepting a non-conforming
+one: the failure runs the opposite way from the one the name-based comparison
+was written to prevent, and looks the same from the outside.
+
+A stdlib trait's contract reaches the check across `stdlib_meta.bin`, so
+`HirTraitMethodExport::throws` carries the **names** taken from the AST
+(`collect_throws_names`, keyed `Trait.method`), for the same reason
+`HirFunctionExport::throws` does: a module is compiled alone, so a
+cross-module exception class is not a `HirType::User` on the way out and
+reading the HIR drops it. The pair
+`compile_pass/traits/impl_stdlib_trait_contract_throws.axle` and
+`compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` holds
+both directions across that crossing; the same pair against a locally declared
+trait cannot, since a lost contract rejects the conforming case too.
 
 ### Owned-local release on the propagation edge
 

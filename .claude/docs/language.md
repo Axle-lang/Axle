@@ -36,7 +36,7 @@ This page is the index. Each area below is its own page under
 | [`language/traits-and-generics.md`](language/traits-and-generics.md) | `trait` contracts, `<T: Bound>`, `when` blocks, `dyn`, `match type`, `@derive(...)` |
 | [`language/enums-and-matching.md`](language/enums-and-matching.md) | Payload-bearing enums as inline tagged unions; `match` forms, guards, exhaustiveness |
 | [`language/expressions-and-control-flow.md`](language/expressions-and-control-flow.md) | Operator table and precedence, short-circuit rules, `if` / `while` / `for` / `defer` / `synchronized` |
-| [`language/exceptions.md`](language/exceptions.md) | `!` error sets, `?` propagation, `throw` / `catch` / `finally`, the exception hierarchy, `@checked` branches |
+| [`language/exceptions.md`](language/exceptions.md) | `!` error sets, `?` propagation, `throw` / `catch` / `finally`, the exception hierarchy |
 | [`language/concurrency-and-closures.md`](language/concurrency-and-closures.md) | `spawn` → `Task<T>`, `async fn` → `Future<T>`, `await`; lambda syntax and capture rules |
 | [`language/resources-and-annotations.md`](language/resources-and-annotations.md) | `Closeable` and the E0511 release contract; `@upsert` container-method hints |
 | [`language/modules-and-imports.md`](language/modules-and-imports.md) | `use` — symbol imports, module aliases, the checked stdlib path rule (E0756), `pub use` re-exports, what the prelude gives for free |

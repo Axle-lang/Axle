@@ -14,6 +14,7 @@
 //! - **E0029** — a same-named method exists but its parameter types or
 //!   return type do not match the contract.
 //!
+use super::exception_check::{thrown_name_chain, type_name};
 use crate::error::SemanticError;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
@@ -167,37 +168,48 @@ fn check_type_against_trait(
     }
 }
 
-/// A checked exception the implementing method throws must be covered by
-/// the trait contract's `throws` set — an implementer may not throw *more*
-/// checked exceptions than it promised.
+/// Every exception the implementing method declares must be covered by the
+/// trait contract's `throws` set — an implementer may not throw more than it
+/// promised.
 ///
 /// Comparison is **by name** (plus the name-based subclass chain), never by
 /// `TypeId`: a stdlib trait synthesised from `stdlib_meta.bin` /
 /// `runtime_meta.bin` resolves its `throws` names to fresh `TypeId`s
 /// distinct from the ones the implementing class resolves, so a `TypeId`
 /// comparison would spuriously reject every conforming stdlib impl. Reuses
-/// `exception_check`'s name-chain primitives so the checked-classification
-/// and coverage rule stay identical to the call-site throws check. Only
-/// checked exceptions are constrained; a throw whose class name cannot be
-/// resolved yields an empty chain (`is_checked` false) and is skipped — the
-/// conservative direction (never a false positive).
+/// `exception_check`'s name-chain primitives so the rule stays identical to the
+/// call-site throws check.
+///
+/// **Every** declared throw is constrained. A call through a trait-typed
+/// receiver sees the contract's `!` set and nothing else, so an implementation
+/// that can raise outside it hands the caller an exception no `catch` was
+/// written for.
+///
+/// **Both sides fail towards accepting**, and the two need saying separately.
+/// An implementation throw whose class name does not resolve yields an empty
+/// chain and is skipped. A *contract* is judged only when **every** term in it
+/// resolves: a term this compilation cannot read is not a term that permits
+/// nothing, and the set is the whole permission — one unreadable name out of
+/// three still narrows the contract to the two that were read, and rejects a
+/// conforming implementer of the third. `filter_map` is what hides that: the
+/// drop is silent and only the length says it happened, which is why the guard
+/// compares lengths rather than testing emptiness.
 fn impl_throws_within_contract(
     program: &HirProgram,
     func: &HirFunction,
     contract: &HirTraitMethod,
 ) -> bool {
-    use crate::hir_checks::exception_check::{
-        is_checked, thrown_chains, thrown_name_chain, type_name,
-    };
     let contract_names: Vec<String> = contract
         .throws
         .iter()
         .filter_map(|t| type_name(program, t))
         .collect();
+    if contract_names.len() != contract.throws.len() {
+        return true;
+    }
     func.throws.iter().all(|thrown| {
-        let (id_chain, _) = thrown_chains(program, thrown);
         let chain = thrown_name_chain(program, thrown);
-        !is_checked(program, &id_chain) || contract_names.iter().any(|c| chain.contains(c))
+        chain.is_empty() || contract_names.iter().any(|c| chain.contains(c))
     })
 }
 
@@ -567,7 +579,6 @@ mod tests {
             traits,
             fields: Vec::new(),
             methods,
-            checked: false,
             span: sp(),
         }
     }
@@ -704,22 +715,19 @@ mod tests {
     /// more than the contract promises.
     #[test]
     fn test_impl_throws_beyond_contract_emits_e0029() {
-        use crate::hir_checks::exception_check::thrown_name_chain;
         let mut p = HirProgram::new();
         let reader = p.push_type(iface(
             "Reader",
             vec![contract("read", vec![], HirType::I32)],
         ));
-        // Register a throwable that declares itself checked, so the
-        // throws-check actually engages. The name is the familiar one for the
-        // reader; what makes it checked is the stamp beside it.
+        // A throwable the contract does not name. Every declared throw is
+        // constrained, so the check engages on any exception class.
         let io_exc_id = p.push_type(HirTypeDef::Exception {
             name: "IOException".into(),
             base: None,
             traits: vec![],
             fields: vec![],
             methods: vec![],
-            checked: true,
             span: sp(),
         });
         assert!(

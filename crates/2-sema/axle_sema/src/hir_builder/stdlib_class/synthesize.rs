@@ -126,9 +126,6 @@ pub(in crate::hir_builder) fn synthesize(
             traits,
             fields: fields.clone(),
             methods: Vec::new(),
-            // Read back from the marker the stdlib build recorded, exactly as
-            // `is_exception` is. Only the root that declared it carries it.
-            checked: class_export.is_checked,
             span,
         }
     } else {
@@ -148,6 +145,11 @@ pub(in crate::hir_builder) fn synthesize(
         }
     };
     let type_id = ctx.program.push_type(type_def);
+    // `find_class_any_module` answered with the module that **declares** the
+    // class, not the one being compiled — which is the whole point: a class
+    // declared in `std/net` and named from `std/io` must carry `std/net` in
+    // both compilations, or the merged blobs hold two labels for one type.
+    ctx.program.set_type_module(type_id, module_path.clone());
     // Record every stdlib class: its layout is frozen in the embedded
     // `stdlib.bc`, so a per-program layout optimisation must leave it
     // untouched (see `HirProgram::stdlib_classes`).

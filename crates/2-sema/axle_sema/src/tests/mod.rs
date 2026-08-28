@@ -43,18 +43,18 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
-/// Like [`analyze_code`] but with the strict `!`/`?` error model
-/// enabled (E0001 unchecked-in-`!`, E0005 non-silence). Mirrors the
-/// future strict compilation mode for the dedicated tests.
-pub(super) fn analyze_code_strict(source: &str) -> SemanticResult<HirProgram> {
+/// Analyse `source` as a **stdlib module** — the other side of the seam
+/// [`analyze_code`] compiles.
+///
+/// The two differ in what a stdlib source is allowed to *name* (a `__`
+/// identifier, a prelude name, an exception class declared across the crate
+/// boundary). They no longer differ in the `!`/`?` error model: that is one
+/// contract, and `strict_errors::…_holds_in_a_stdlib_module_too` is what says
+/// so.
+pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> {
     let tokens = tokenize(source).map_err(|_| vec![])?;
     let program = parse(tokens).map_err(|_| vec![])?;
-    analyze_with_opts(
-        &program,
-        AnalyzeOptions::with_stdlib(stdlib_metadata())
-            .with_require_main(false)
-            .with_strict_error_model(true),
-    )
+    analyze_with_opts(&program, AnalyzeOptions::for_stdlib_with(stdlib_metadata()))
 }
 
 mod core;

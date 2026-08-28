@@ -14,8 +14,9 @@ use std::collections::HashSet;
 /// (named levels only), most-derived first. The id-chain drives catch /
 /// `throws` coverage (aligned with codegen's id-based dispatch, so a
 /// simple class name two crates share cannot spuriously cover a throw);
-/// the name-chain feeds the checked-family classification and the
-/// diagnostic display name. A single walk serves both, so a deep
+/// the name-chain is the diagnostic display name, and the term a
+/// trait-conformance throws check compares against a contract. A single walk
+/// serves both, so a deep
 /// hierarchy (`FileNotFoundException → IOException → Exception`) is traversed once.
 ///
 /// A free function (it reads only `program`) so both the visitor and the
@@ -38,36 +39,12 @@ pub(super) fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<Type
 }
 
 /// The class-name chain of `thrown` (named levels, most-derived first) —
-/// the name projection of [`thrown_chains`]. Used where only the display
-/// name or the checked-family verdict is needed (catch-target display,
-/// trait-conformance throws check).
+/// the name projection of [`thrown_chains`]. Used where only the name is
+/// needed (catch-target display, the trait-conformance throws check — which
+/// compares by name because a stdlib exception class synthesised in two units
+/// carries two distinct `TypeId`s).
 pub(super) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
     thrown_chains(program, thrown).1
-}
-
-/// `true` iff the exception whose ancestry is `chain` (most-derived first, the
-/// id projection of [`thrown_chains`]) is **checked**.
-///
-/// Read off the [`HirTypeDef::Exception::checked`] stamp, which an exception
-/// root declares with `@checked` in its own source. Only roots carry it; a
-/// subclass is checked because an ancestor is, which is what walking the chain
-/// answers — so `exception MyIo : IOException {}` is checked in user code
-/// exactly as `FileNotFoundException` is in the stdlib.
-///
-/// Nothing here holds a list of exception names. A library declares its own
-/// checked families, and renaming an exception cannot move one out of the
-/// family it declared — which a name match decides, silently, and with no
-/// diagnostic to report the contract it dropped.
-///
-/// Consulted only on the lenient (stdlib) path; user code is strict, where
-/// every throwable must be declared or caught regardless.
-pub(super) fn is_checked(program: &HirProgram, chain: &[TypeId]) -> bool {
-    chain.iter().any(|id| {
-        matches!(
-            program.type_def(*id),
-            HirTypeDef::Exception { checked: true, .. }
-        )
-    })
 }
 
 /// `true` iff any [`TypeId`] in `chain` (the thrown class plus every

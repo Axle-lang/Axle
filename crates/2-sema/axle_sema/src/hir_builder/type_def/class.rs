@@ -87,10 +87,6 @@ pub(in crate::hir_builder) fn class_def(
             traits,
             fields,
             methods: members.method_ids,
-            // The `@checked` marker is the author's, read where the
-            // declaration is lowered. A subclass says nothing: it inherits the
-            // verdict through its `base` chain.
-            checked: axle_ast::has_marker(&decl.annotations, axle_ast::CHECKED),
             span,
         };
     }

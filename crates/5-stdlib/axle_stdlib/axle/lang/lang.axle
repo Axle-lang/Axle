@@ -61,16 +61,16 @@ exception NoSuchElementException : RuntimeException {}
 /** A collection was mutated while being iterated. */
 exception ConcurrentModificationException : RuntimeException {}
 
-// ─── Checked exceptions ───────────────────────────────────────
+// ─── Recoverable failures ─────────────────────────────────────
 //
-// The IO branch plus the other top-level checked types. `@checked` says
-// every function that may throw one of these must declare it, and only
-// the *roots* say it: a subclass inherits the verdict through its base
-// chain, so `catch e : IOException` catches `FileNotFoundException` /
-// `EOFException` / etc. through the same closure that carries it.
+// The IO branch plus the other top-level failure roots. Every function
+// that may throw one of these declares it — as it does for any other
+// throwable, `RuntimeException` included — and a subclass is covered
+// through its base chain, so `catch e : IOException` catches
+// `FileNotFoundException` / `EOFException` / etc. through the same
+// closure that carries it.
 
 /** Root of the I/O failure branch. */
-@checked
 exception IOException {}
 
 /** The requested file or directory does not exist. */
@@ -89,15 +89,12 @@ exception ConnectException : IOException {}
 exception HttpException : IOException {}
 
 /** A blocking wait was interrupted before it could complete. */
-@checked
 exception InterruptedException {}
 
 /** A bounded wait expired before the operation finished. */
-@checked
 exception TimeoutException {}
 
 /** Input could not be parsed into the requested form. */
-@checked
 exception ParseException {}
 
 // ─── Default-method carrier ───────────────────────────────────

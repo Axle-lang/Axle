@@ -7,6 +7,7 @@
 use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::tables::NamingCache;
+use crate::hir_builder::types::UnknownExceptionPolicy;
 use crate::SemanticError;
 use crate::Transform;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -43,6 +44,15 @@ pub(crate) struct LowerCtx {
     /// user code may not. Defaulted to `false` in `LowerCtx::new()`;
     /// the stdlib loader flips it to `true`.
     pub is_stdlib_module: bool,
+    /// The module path this source declares its types under (`"std/net"`),
+    /// or `None` when the compilation carries no module identity.
+    ///
+    /// Stamped onto every type declared here
+    /// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)), so
+    /// a name minted into LLVM metadata still names one type after the stdlib's
+    /// per-module blobs are merged. Only the stdlib build sets it: a user
+    /// program is one compilation, where a bare name cannot collide.
+    pub module_path: Option<String>,
     /// `true` when the trivial-function HIR-level inliner should
     /// run after lowering. LSP / IDE callers set this to `false`
     /// so `Call` shapes survive for hover / signature-help. Default
@@ -61,11 +71,6 @@ pub(crate) struct LowerCtx {
     /// codegen turn this on; LSP / partial-edit analysis flips it
     /// off so mid-edit sources don't spam diagnostics.
     pub require_main: bool,
-    /// Force the strict error model (every throwable declared-or-caught,
-    /// E0005) on. OR-ed with `!is_stdlib_module` in
-    /// `pipeline::orchestrate`, so user code is strict regardless; this
-    /// flag only matters for forcing it on the stdlib path (tests).
-    pub strict_error_model: bool,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
@@ -149,11 +154,11 @@ impl LowerCtx {
             program: HirProgram::new(),
             errors: Vec::new(),
             is_stdlib_module: false,
+            module_path: None,
             inline_trivial: true,
             disabled_transforms: Vec::new(),
             run_optional_passes: true,
             require_main: true,
-            strict_error_model: false,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
@@ -168,6 +173,39 @@ impl LowerCtx {
             current_crate: CrateId::ROOT,
             dep_aliases: std::collections::HashMap::new(),
             exports: ExportTable::default(),
+        }
+    }
+
+    /// What an unresolved throwable name costs in this compilation.
+    ///
+    /// [`UnknownExceptionPolicy::Degrade`] only where there is provably no
+    /// table to resolve against: a stdlib-mode source whose metadata names no
+    /// module at all. That is the runtime's own `.axle` sources, which declare
+    /// `! IOException` against a class the stdlib declares while the stdlib is
+    /// built on top of them — and it is the predicate rather than a proxy for
+    /// one, because rejecting a name no table could hold rejects every
+    /// legitimate cross-module throwable.
+    ///
+    /// The stdlib's own build is handed the pre-discovery view of every
+    /// sibling module, so its metadata is never empty and a name that still
+    /// fails there is a name that is wrong. Degrading one puts a type with no
+    /// class id into an `!` set, which `exception_check` has nothing to compare
+    /// and skips in silence — the direction this refuses to run in.
+    pub(crate) fn unknown_exception_policy(&self) -> UnknownExceptionPolicy {
+        if self.is_stdlib_module && self.stdlib_meta.modules.is_empty() {
+            UnknownExceptionPolicy::Degrade
+        } else {
+            UnknownExceptionPolicy::Reject
+        }
+    }
+
+    /// Record that `id` is declared by the module being compiled — the case
+    /// where the declaring module and the compiling one are the same source.
+    /// A no-op when the compilation carries no module identity, which is what
+    /// leaves a user program's types on their bare names.
+    pub(crate) fn stamp_type_declared_here(&mut self, id: axle_hir::TypeId) {
+        if let Some(m) = self.module_path.clone() {
+            self.program.set_type_module(id, m);
         }
     }
 

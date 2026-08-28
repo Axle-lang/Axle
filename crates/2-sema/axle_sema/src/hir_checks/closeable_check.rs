@@ -50,12 +50,19 @@ struct Tracked {
 
 /// Run the Closeable-leak check on every user function.
 ///
-/// Gated to the strict (user-code) error model — the stdlib is lenient:
-/// its in-memory `Closeable`s reclaim their buffer through the destructor,
-/// so a missing `close()` there is not a leak. `strict_error_model` is the
-/// same user-vs-stdlib seam the `!`/`?` model uses.
+/// Off while the stdlib compiles itself, and that is a claim about the
+/// stdlib's own `Closeable`s rather than a licence: `ByteArrayOutputStream`
+/// and its kin hold no OS handle and their `close()` has an empty body, so a
+/// local one that is never closed releases its buffer through the destructor
+/// like any other object. Held to this check they would need a `close()` call
+/// that does nothing, written only to satisfy the checker.
+///
+/// The seam is the program's provenance ([`HirProgram::is_stdlib_build`]), not
+/// the `!`/`?` model: that model is now the same on both sides, so reading it
+/// here would turn this check on over the stdlib as a side effect of a
+/// decision about exceptions.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    if !program.strict_error_model {
+    if program.is_stdlib_build {
         return;
     }
     let Some(closeable_id) = lookup_closeable_trait(program) else {
@@ -252,6 +259,7 @@ impl<'a> HirVisit for CloseableVisitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorCode;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
@@ -271,8 +279,10 @@ mod tests {
     ///     whose locals are `locals`.
     fn program_with_user_fn(body_stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirProgram {
         let mut prog = HirProgram::default();
-        // The leak check runs only under the strict (user-code) model.
-        prog.strict_error_model = true;
+        // The leak check runs on a user program — `is_stdlib_build` false,
+        // which is `HirProgram::default()`'s value. Asserted rather than set,
+        // so the harness still names the side of the seam it builds.
+        assert!(!prog.is_stdlib_build);
 
         // Trait Closeable — index 0.
         let close_member = HirTraitMethod {
@@ -395,7 +405,7 @@ mod tests {
         let prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
         let errs = run(&prog);
         assert_eq!(errs.len(), 1, "{:?}", errs);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0511);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 
     #[test]
@@ -477,7 +487,7 @@ mod tests {
         locals: Vec<HirLocal>,
     ) -> HirProgram {
         let mut prog = HirProgram::default();
-        prog.strict_error_model = true;
+        assert!(!prog.is_stdlib_build);
 
         let close_member = HirTraitMethod {
             name: "close".to_string(),
@@ -554,7 +564,7 @@ mod tests {
         let prog = program_with_named_method("pre_close", stmts, vec![file_local(0, "f")]);
         let errs = run(&prog);
         assert_eq!(errs.len(), 1, "{:?}", errs);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0511);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 
     /// The exact contract method `File.close` clears tracking — the

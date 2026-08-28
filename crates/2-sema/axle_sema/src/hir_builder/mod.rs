@@ -72,6 +72,15 @@ pub struct AnalyzeOptions<'a> {
     /// that are referenced in `throws` clauses but not declared as
     /// classes in the same file.
     pub is_stdlib_module: bool,
+    /// The module path this source declares its types under (`"std/net"`).
+    ///
+    /// Carried onto every type declared here so a name written into LLVM
+    /// metadata still identifies one type after the stdlib's per-module
+    /// bitcode blobs are merged — see
+    /// [`HirProgram::type_modules`](axle_hir::HirProgram::type_modules). The
+    /// stdlib build is the only caller that has an answer; `None` leaves types
+    /// on their bare names, which is what a single-module compilation wants.
+    pub module_path: Option<&'a str>,
     /// `true` to run the trivial-function inliner. Default `true`
     /// for compilation paths (matches the "compile fast at -O0"
     /// goal). Disabled by LSP / hover / signature-help paths where
@@ -122,13 +131,6 @@ pub struct AnalyzeOptions<'a> {
     /// shouldn't flood diagnostics.
     pub require_main: bool,
 
-    /// Force the strict error model on: every thrown / propagated
-    /// exception (any family) must be declared in the enclosing `!` set
-    /// or caught, else E0005. Already on for user code by default
-    /// (`pipeline::orchestrate`); this opt-in additionally enables it
-    /// for the stdlib path, used by focused tests.
-    pub strict_error_model: bool,
-
     /// Optional pass profiler. When `Some`, the orchestrator records
     /// per-pass wall-clock time + process RSS into it (`axle build
     /// --verbose`). `None` — the default for every path except the
@@ -142,10 +144,10 @@ impl<'a> Default for AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: false,
+            module_path: None,
             inline_trivial: true,
             simd_capabilities: None,
             require_main: true,
-            strict_error_model: false,
             profiler: None,
             disabled_transforms: &[],
             run_optional_passes: true,
@@ -215,6 +217,13 @@ impl<'a> AnalyzeOptions<'a> {
         }
     }
 
+    /// Name the module this source declares its types under — see
+    /// [`AnalyzeOptions::module_path`].
+    pub fn in_module(mut self, module_path: &'a str) -> Self {
+        self.module_path = Some(module_path);
+        self
+    }
+
     /// Editor analysis path: user program against the real stdlib
     /// metadata, but with the optimisation-oriented relaxations the LSP
     /// needs in one place. The trivial-function inliner is off (so
@@ -250,15 +259,6 @@ impl<'a> AnalyzeOptions<'a> {
         self.require_main = enabled;
         self
     }
-
-    /// Builder-style toggle that forces the strict error model
-    /// (every throwable declared-or-caught, E0005) on even for the
-    /// stdlib path. User code already gets it by default; focused tests
-    /// use this to exercise the rule against a stdlib-style fragment.
-    pub fn with_strict_error_model(mut self, enabled: bool) -> Self {
-        self.strict_error_model = enabled;
-        self
-    }
 }
 
 /// Build a [`LowerCtx`] configured from `opts`. Single point where the
@@ -272,12 +272,12 @@ fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
         None => LowerCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
+    ctx.module_path = opts.module_path.map(str::to_string);
     ctx.inline_trivial = opts.inline_trivial;
     ctx.disabled_transforms = opts.disabled_transforms.to_vec();
     ctx.run_optional_passes = opts.run_optional_passes;
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
-    ctx.strict_error_model = opts.strict_error_model;
     ctx
 }
 
