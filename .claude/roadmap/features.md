@@ -253,6 +253,77 @@ hierarchies** for exhaustive catch arms — `match_expr` declines class
 exhaustiveness outright, and there is no `sealed` keyword; it needs RTTI
 dispatch plus a sealed-set closure analysis.
 
+#### 5.13 Les flux socket sont des handles, et n'ont pas besoin de l'être
+
+L'échec est désormais lisible : E0610 refuse la paire « un trait qu'un appel
+dispatche + un implémenteur à handle », là où la combinaison sortait de
+`module.verify()` en nommant un symbole mangé et ni la classe ni le trait. Le
+refus est sur la **paire** et pas sur la déclaration, parce que `: Closeable`
+sur `Socket` est légitime et porte le contrôle de fuite E0511.
+
+Ce qui reste, c'est de rendre le refus inutile pour les deux classes qui le
+provoquent. `SocketInputStream` / `SocketOutputStream` sont classées handle par
+`declares_native_instance_method`, et le raisonnement est circulaire : leur
+seule méthode d'instance native est `rawHandle`, qui n'existe **que** parce que
+la classe est un handle (« a handle class *is* its `i64`, so a body cannot name
+its own receiver »). Leurs `read` / `readBytes` / `skip` sont de l'Axle pur.
+
+Ce qu'il faudrait, mesuré sur le code :
+
+1. `close` est l'autre méthode d'instance native — elle passe en fonction libre
+   `streamClose(handle : i64)` + une enveloppe Axle, comme `rawHandle` passe en
+   `self.handle`.
+2. `Socket.getInputStream` est un shim natif qui **rend** la classe
+   (`handles::register(SocketInputStream::from_shared(...))`, un `Arc<TcpStream>`
+   cloné) : tant qu'il existe, la classe est possédée par le natif. Il devient
+   `fn getInputStream(self) : SocketInputStream { return new SocketInputStream(socketInputHandle(self)); }`
+   au-dessus d'une fonction libre qui rend l'`i64`.
+3. Les classes deviennent des classes tas ordinaires portant `handle : i64`, et
+   peuvent alors déclarer `: InputStream` / `: OutputStream`.
+
+**Le piège à traiter en même temps, sinon c'est une fuite silencieuse** : une
+classe à handle est démolie par `stdlib_handle_teardowns` (le `close` natif,
+appelé par `drop_insertion` en sortie de portée). Une classe tas ordinaire ne
+l'est pas — l'entrée du registre fuit si personne n'appelle `close()`. Il lui
+faut un destructeur, ou le mécanisme de teardown étendu aux classes qui portent
+un handle en champ.
+
+**Les points 1-3 sont implémentables et l'ont été** (patch validé, `socket_streams`
+vert), mais **le gain est bloqué en amont et la prémisse de cette entrée est
+fausse**. « Comme il accepte déjà un fichier » : il ne l'accepte pas. Un objet
+construit dans un blob stdlib porte une étiquette RTTI que le `switch` de
+l'utilisateur n'a jamais vue, et le programme abandonne sur `vtable drift`
+(§21.12). Le point 2 est précisément *« `getInputStream` devient un corps Axle
+faisant `new SocketInputStream(...)` »* — ce `new` est abaissé dans `stdlib.bc`,
+donc tout flux obtenu par la voie documentée serait indispatchable. §5.13 attend
+§21.12.
+
+**Et le teardown, une fois §21.12 levé, n'a qu'une forme.** Un destructeur écrit
+en `net.axle` ne marche pas : `HirClassExport` ne porte pas d'emplacement de
+destructeur et `class_method_names` ne filtre que `__ctor`. Donc « étendre le
+teardown » et « donner un destructeur » sont le **même** changement : `synth_dtor`
+gagne une forme de nettoyage — une méthode d'instance réservée non-levante sur
+une classe stdlib portant `handle : i64`, résolue par le même `method_tables` qui
+résout déjà `CLOSEABLE_RELEASE_METHOD`, et émise en `HirStmtKind::CloseStdlibHandle`,
+que `lower_close_stdlib_handle` abaisse génériquement — **codegen ne bouge pas**.
+L'idempotence vient du corps Axle (`if (self.handle != 0) { … self.handle = 0; }`),
+donc un `close()` explicite et le teardown composent. Le piège : une telle classe
+doit être estampée `Finalization::UserEffecting` et non le `FieldRelease` qu'un
+dtor synthétisé reçoit par défaut — un `shutdown()` de socket est observable, et
+`FieldRelease` autorise un tier à le sauter.
+
+**Et le garde ne peut pas s'écrire comme l'entrée le supposait** : E0511 refuse
+déjà « ouvre et lâche un flux sans `close()` » à la compilation, puisque les deux
+classes implémentent `Closeable`. Un échantillon de non-fuite de cette forme doit
+contourner E0511 (flux tenu en champ, ou paramètre `own`), ce qui change ce qu'il
+prouve.
+
+Ce qui n'est **pas** une piste : rendre les classes à handle dispatchables en
+général. Il faudrait leur donner un objet portant `__type_id` — c'est-à-dire
+faire, pour toutes, ce que les points 1-3 font pour deux, et perdre le tier
+handle qui existe pour qu'une instance stdlib soit un index et pas une
+allocation.
+
 #### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
 
 Source (folded) : sprint-01 sema checks audit (sema A1).
