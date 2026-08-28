@@ -126,7 +126,9 @@ export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21          # Linux
 export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 
 # The compile-AND-RUN corpus — the anti-double-free tripwire
-# (a double-free shows up as a wrong exit code / SIGSEGV)
+# (a double-free shows up as a wrong exit code / SIGSEGV).
+# The three staticlibs are separate targets: nothing builds them for you.
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls
 cargo test -p axle_cli --test integration
 
 # Inspect any intermediate pipeline stage
@@ -141,7 +143,11 @@ The full **definition of done** (fmt + clippy + test + every watchdog +
 [CONTRIBUTING.md](CONTRIBUTING.md). CI (`.github/workflows/ci.yml`) runs the same
 suite on every push/PR.
 
-**Gotchas** — stale staticlibs are the usual clean-tree failure:
+**Gotchas** — stale or missing staticlibs are the usual clean-tree failure:
+- `RuntimeLibNotFound` → the compiler passes **three** archives on every
+  link line (`axle_stdlib`, `axle_runtime`, `axle_tls`) and refuses to run
+  without any of them. `cargo test -p axle_cli` does not build a staticlib:
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls` first.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime` first.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI
   embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just
@@ -231,6 +237,16 @@ doc comment actively hid. They are not style advice.
   defaulting rule must name the failure it protects against *and* the one it opens.
 - **A justification that names a mechanism dies with it.** When you remove a
   mechanism, grep for the comments that justified working around it.
+- **A measured number does not belong in a comment (CONV-038).** Byte counts,
+  timings, symbol tallies — anything that came from *running* something is true
+  for one machine, one toolchain, one commit and one input, and it is stale the
+  day after with nothing to say so. A comment states the **mechanism and its
+  direction**: what is paid and why, never how much it measured here. Design
+  magnitudes — a named threshold, a buffer size, an ABI offset — are not
+  measurements and stay. The figure's home is the **ledger** entry, beside the
+  method that produced it and re-runnable, and the **commit message**, which is
+  dated by construction. Same rot as CONV-031's markers, and worse to read: an
+  absent number sends you to measure, a stale one is believed.
 - **A "fixed" ledger entry must name the guard that keeps it fixed.** Cite the
   sample or test, and make sure it fails without the fix.
 - **A map keyed by `HirNodeId` is a coupling to every pass that rebuilds a

@@ -13,20 +13,19 @@
 //! for *this* instantiation — key and value in one slot, one cache line, and one
 //! buffer where there were two.
 //!
-//! # What it actually buys, measured
+//! # What it actually buys
 //!
 //! Not what the cache-line argument predicts. On **one long-lived map** the gain
-//! is almost nothing, and it peaks in L3 rather than growing with size: 1.00× at
-//! a 0.13 MB table, 1.08× at 1.05 MB, 1.06× at 4.19 MB, 1.01× at 16.8 MB, 1.02×
-//! at 67 MB. Removing a cache line is worth little when that line comes from L2,
-//! and past L3 the probe pays back what the hit saves — it now pulls a 16-byte
-//! entry where it pulled 8 bytes of key.
+//! is almost nothing, and what there is peaks around L3 rather than growing with
+//! the table: removing a cache line is worth little when that line comes from
+//! L2, and past L3 the probe pays back what the hit saves — it now pulls a
+//! 16-byte entry where it pulled 8 bytes of key.
 //!
 //! The win is **map churn**: one `malloc` and one `free` per map instead of two,
 //! and one buffer to fill instead of two. A workload that creates and destroys
-//! maps gains 1.14× (thousands of L2-sized maps) to 1.39× (thousands of ~1 MB
-//! maps), and the single-map L2 case at 1.00× is the control that says so — same
-//! cache regime, no churn, no gain.
+//! maps gains, and gains more as the maps grow. The control that says the win is
+//! churn and not layout is the single long-lived map: same cache regime, no
+//! churn, no gain.
 //!
 //! Which is worth stating plainly: the layout argument that motivated this is
 //! real but small, and the allocation it removes is the part that pays.

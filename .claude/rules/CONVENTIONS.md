@@ -496,6 +496,37 @@ codegen", "in this commit …".
 audit markers) + `reviewer` (historical narration, which collides with
 legitimate present-tense English when grepped mechanically).
 
+### CONV-038 — No measured figure in a comment
+**Rule**: a comment carries **no number that came from running something**:
+no byte counts ("11 776 bytes", "9.7 %", "~250 KB smaller"), no timings
+("28 ms", "1.13 ms against 252 ms"), no symbol or instruction tallies
+("214 symbols", "68 raw calls", "1 555 bounds checks"), no
+allocation counts from a benchmark. State the **mechanism and its
+direction** instead: *what* is paid, and *why* it is paid, never *how
+much it measured here*.
+
+A magnitude that is part of the design — a named threshold, a buffer
+size, an ABI offset, a documented limit — is not a measurement and stays.
+The test is provenance, not the presence of a digit: did this number come
+from the design, or from a run?
+**Why**: a measured figure is true for one machine, one toolchain, one
+commit, and one input. It is stale the day after and the reader has no way
+to tell — which is worse than absent, because a wrong number is read with
+confidence. Same failure mode as CONV-031's markers: it rots and nothing
+goes red. The measurement's home is the **ledger** entry (where it sits
+beside the method that produced it and can be re-run) and the **commit
+message** (where it is dated by construction).
+**✅**: "A runtime guard cannot keep the cost off an unmeasured build:
+code that is unreachable at runtime is still linked. Only deciding at
+codegen lets the linker drop the chain."
+**✅**: `const MAX_READ_BYTES: usize = 65536;` — a design bound, named.
+**❌**: "the chain weighed 11 776 bytes in every binary", "costs ~5-15 ms
+with host CPU + features", "measured: 200 000 calls retained ~6 MB".
+**Enforcement**: `reviewer`. Not greppable: a digit beside a unit is
+legitimate in a threshold, a layout, and an error message, so a mechanical
+gate here would flag mostly correct code — and a gate that cries wolf is a
+gate somebody silences.
+
 ---
 
 ## 9. Tests
@@ -671,6 +702,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-035 | soft | `reviewer` + `coherence` |
 | CONV-036 | hard | `axle_doccheck` + `reviewer` + `coherence` |
 | CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
+| CONV-038 | soft | `reviewer` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
 (caps the `CodegenError::Unsupported` sites — each one is a feature sema
@@ -708,17 +740,34 @@ satisfied query also returns; `Subject::TailCall` and `Subject::ParameterAbi`
 both shipped with no producer, so "why is my recursion not a loop" answered
 nothing while the schedule observer called the pass opportunity-free. The gate
 reads the variants out of the enum rather than carrying a list, since a
-hand-kept list is the same failure one level up), `check_hash_seed_before_use.sh` (freezes the
+hand-kept list is the same failure one level up), `check_no_local_id_in_metadata_label.sh` (an LLVM metadata node label is
+built from a **name**, never from an id. A `TypeId` is minted in
+registration order within one compilation and this metadata outlives one:
+the stdlib compiles each `.axle` module to its own bitcode blob, the blobs
+are merged, and LLVM unifies TBAA type nodes by name. Spelled
+`axle_struct.{TypeId}`, one label named one class in one module and a
+different class in another — after the merge the two nodes became one, and
+every optimisation above `-O1` was told that two unrelated field accesses
+had the same type. The gate is on the *signature*, because that is what
+makes the mistake unwritable: a factory taking `&str` cannot be handed an
+id. Second rule: the prefix has one producer, so no second place can mint a
+label the factory never saw), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
 prologue and no pre-main static initialiser is emitted, so no `hash_key`
 ever hashes against the zero key — the HashDoS guard at the codegen
-boundary), `check_windows_cross.sh` (the
+boundary), `check_platform_cross.sh` (the
 platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
-`cargo check` for `x86_64-pc-windows-gnu`: every OS specific lives
-behind a single seam (`net/async_io_sys.rs`, `io_poller`'s
-`add_raw` / `modify_raw` / `delete_raw` raw-handle trio, …) and a
-unix-only import outside it must fail the gate, not break the other
-platform silently),
+`cargo check` for **both** `x86_64-pc-windows-gnu` and
+`x86_64-unknown-linux-gnu`: every OS specific lives behind a single
+seam (`os_thread`'s two `sys` blocks, `global_alloc`'s aligned pair,
+`net/async_io_sys.rs`, `io_poller`'s `add_raw` / `modify_raw` /
+`delete_raw` raw-handle trio, …) and an import outside it must fail
+the gate, not break the other platform silently. Both directions,
+because a Windows-only gate leaves every unix seam uncompiled on a
+Windows host — which is how a `pthread_create` handed an `unsafe fn`
+where the platform takes a safe one reached a green branch. `axle_tls`
+is out of scope: `ring` compiles C, so cross-*checking* it would need a
+cross `cc` and not just the target's rust-std),
 `check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
 `hir_builder/pipeline/`'s driver rather than as a row of a pass table is
 rejected. A row declares its tier, its `requires` / `forbids` edges and its
@@ -745,6 +794,20 @@ kernel's fallible `expect_*` value family and `expect_*_type` type family
 each surface a typed `IrError::Shape` that `?` propagates via
 `From<IrError>` instead of aborting the process; one documented
 `Option`-returning exemption in `hir_codegen/ops/mod.rs`),
+`check_object_emit_is_confined.sh` (LLVM's backend is invoked in exactly
+one place — `axle_codegen_kernel::emit::verify_and_write` — which verifies
+the module before writing it. The rule is on the *call*, not on the
+verification, because that is what makes the mistake unwritable: a gate
+saying "every emit path must verify" has nothing to grep, since a path
+that reached inkwell on its own is exactly the path with no `verify` line
+to find. `TargetMachine::write_to_file` accepts an invalid module, writes
+an object the linker takes, and the build stays green until the produced
+program does not — or until LLVM faults inside the write, which is what
+the kernel's own guard shows when the verification is removed. The bill:
+the split-binary path reused the pass pipeline's machine and called
+`write_to_file` on it inline, so every `-O ≥ 1` build of two or more
+codegen units skipped the verification a single-module build does, on the
+one path where every module is freshly lowered),
 `check_alloca_in_entry.sh` (every stack allocation is emitted in the
 function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
 `FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a
@@ -827,6 +890,7 @@ probed lazily only for the files a pattern actually flags.
 | `TypeId::new(0)` outside seeding | resolve via naming table / metadata | CONV-025 |
 | handwritten `HirFunction { may_throw: false, … }` | `..Default::default()` | CONV-026 |
 | `// audit B.7` / `// no longer …` / `// in this commit` | timeless description of the current state | CONV-031 |
+| `// 11 776 bytes smaller` / `// costs ~15 ms` | the mechanism and its direction; the figure goes in the ledger | CONV-038 |
 | out-of-sync area doc | update in the same commit | CONV-035 |
 
 ---

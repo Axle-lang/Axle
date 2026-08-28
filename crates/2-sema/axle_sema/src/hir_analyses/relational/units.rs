@@ -71,9 +71,10 @@ pub(super) fn build_units<'a>(
         // reaches *through* a place to a buffer field (`v.data[i]`). A body that
         // holds a container and only calls methods on it (`v.get(i)`) never names
         // `v.data`, so those edges bound nothing — and they are not free: they
-        // thicken the state the whole-program fixpoint re-solves every round. On
-        // `dijkstra_heap` seeding them unconditionally cost **70ms** for no
-        // elision, because `main` constructs a heap it only ever calls into.
+        // thicken the state the whole-program fixpoint re-solves every round.
+        // Seeding them unconditionally costs fixpoint time for no elision
+        // wherever a body constructs a container it only ever calls into —
+        // `dijkstra_heap`'s `main` is the shape.
         let reaches_place_fields = indexes_a_place_field(&f.body);
         let mut scan = Cfg::new_build(Some(size_ctx));
         // Thread the verified invariants so a `let v = new C()` construction seeds
@@ -143,9 +144,10 @@ fn instantiated_invariants(
     // *through* the parameter to a buffer field (`arr.data[i]`). A body that only
     // calls `arr.get(i)` never names `arr.data`, so those edges bound nothing —
     // and they are not free: every one of them thickens the state that the
-    // whole-program fixpoint re-solves each round. On `dijkstra_heap` seeding
-    // them unconditionally cost ~85ms for no elision, because `main` and the
-    // heap helpers hold containers they only ever call methods on.
+    // whole-program fixpoint re-solves each round. Seeding them
+    // unconditionally costs fixpoint time for no elision wherever the body
+    // holds a container it only ever calls methods on — `dijkstra_heap`'s
+    // `main` and its heap helpers are the shape.
     for (i, p) in f.params.iter().enumerate().filter(|_| reaches_param_fields) {
         if is_method && i == 0 {
             continue; // self — already covered above.

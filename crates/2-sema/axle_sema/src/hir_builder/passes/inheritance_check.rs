@@ -159,7 +159,7 @@ enum ChainVerdict {
 /// The budget is `MAX_INHERITANCE_DEPTH` steps, and a walk that spends the last
 /// one has no step left to ask the final class whether it has a parent — so the
 /// frontier is a chain of `MAX_INHERITANCE_DEPTH - 1` links proven rooted, one
-/// more refused (measured: 64 classes accepted, 65 refused).
+/// more refused.
 ///
 /// That frontier is not arbitrary, and it is why this check rejects rather than
 /// shrugging: `HirProgram::base_chain` is bounded by the **same** constant, so a

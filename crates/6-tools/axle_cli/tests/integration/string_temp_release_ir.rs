@@ -2,9 +2,8 @@
 //! must both still be released.
 //!
 //! Neither is visible in a program's output: the buffer is simply never freed,
-//! so the program is correct and grows. The measurements that found these
-//! were RSS deltas over a million iterations — 32 MB
-//! against a 1.7 MB floor — which no exit code and no sample harness reports. So
+//! so the program is correct and grows. What found them was an RSS delta over
+//! a long loop, which no exit code and no sample harness reports. So
 //! the guard is the emitted release: `axle_string_free` inside the loop that
 //! produced the buffer.
 //!

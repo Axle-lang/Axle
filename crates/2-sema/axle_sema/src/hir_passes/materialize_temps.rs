@@ -31,8 +31,8 @@
 //! That polarity is the point. A whitelist of eager shapes silently excludes
 //! every form nobody thought of — an owned `string` reached through `acc +
 //! I64::toString(j).length` was never descended, so it was never bound, so
-//! nothing freed it — 32 980 KB of RSS over 1 000 000 iterations against a
-//! 1 700 KB floor. A blocklist over an exhaustive
+//! nothing freed it — one buffer per iteration, growing without bound and
+//! invisible in the program's output. A blocklist over an exhaustive
 //! match fails the other way: a new `HirExprKind` breaks this file until someone
 //! states whether it defers.
 //!

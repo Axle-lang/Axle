@@ -150,13 +150,13 @@ impl OwnedStringFacts {
         if !self.callee_has_body(target) {
             return false;
         }
-        // A callee *with* a body: only a proof clears it. This is where the
-        // blanket "a method with a body is assumed to retain" used to sit —
-        // an assumption that leaked one string per call at every such site
-        // (measured: 200 000 calls of a method that merely reads its
-        // argument retained ~6 MB). Absent a proof — an async body, a carried
-        // stdlib body, an unresolvable target — this stays `true`, so the
-        // caller drops its free and leaks rather than dangles.
+        // A callee *with* a body: only a proof clears it. A blanket "a
+        // method with a body retains" is an assumption, not a fact, and it
+        // leaks one string **per call** at every such site — a cost that
+        // scales with how often the method runs, which is why it goes
+        // unnoticed until a hot loop. Absent a proof — an async body, a
+        // carried stdlib body, an unresolvable target — this stays `true`,
+        // so the caller drops its free and leaks rather than dangles.
         !self.param_proven_non_retaining(target, i)
     }
 }
@@ -178,9 +178,9 @@ impl OwnedStringFacts {
 /// A call argument captures, by default, because the callee might keep it.
 /// Under that default the proof clears almost nothing: reading a string
 /// *is* a call (`s.length` lowers to `__stringLength(s)`), so any method that
-/// so much as measures its argument would look retaining. Measured: 200 000
-/// calls of a method whose body is `self.n = self.n + s.length` retained
-/// ~6 MB.
+/// so much as measures its argument would look retaining — a method whose
+/// whole body is `self.n = self.n + s.length` among them, leaking its
+/// argument once per call.
 ///
 /// So the policy clears one case — an argument handed to a callee with **no
 /// body** whose declared parameter is not `own`. That is not a new trust:
@@ -207,9 +207,9 @@ impl OwnedStringFacts {
 /// function. A carried body is a *complete* lowered body — it arrives with its
 /// drop-insertion and refcount statements already in place, which is why the
 /// **mutating** transforms skip it; a read-only capture walk has no such reason.
-/// Skipping it cost one leaked buffer per call at every stdlib collection
-/// accessor: `m.getOrDefault(k, d)` retained ~31 MB over 1 000 000 calls,
-/// because an empty row reads as "retaining" for every parameter.
+/// Skipping it costs one leaked buffer per call at every stdlib collection
+/// accessor — `m.getOrDefault(k, d)` among them — because an empty row reads
+/// as "retaining" for every parameter.
 ///
 /// The genuinely unanalysable bodies keep the empty row rather than an optimistic
 /// one, for the same reasons `param_rc_convention` skips them: an `extern "C"` callee

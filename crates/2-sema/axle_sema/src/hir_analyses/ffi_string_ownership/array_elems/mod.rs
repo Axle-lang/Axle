@@ -5,8 +5,9 @@
 //! <producer>`. A local `string[]` had no answer at all: the scope-exit
 //! release frees the pointer buffer and never walks the strings, so a
 //! function that fills an array with `I64::toString(i)` and abandons it
-//! leaked every payload — 4.8 MB of RSS at 100 x 1 000 strings against
-//! 157.9 MB at 5 000 x 1 000, measured at `-O0`.
+//! leaks every payload — a cost that grows with the product of the array
+//! length and the number of arrays, so it is invisible on a small case and
+//! dominates RSS on a large one.
 //!
 //! # Which way conservative runs
 //!

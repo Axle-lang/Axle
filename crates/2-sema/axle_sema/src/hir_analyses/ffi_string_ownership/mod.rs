@@ -1098,8 +1098,8 @@ mod tests {
     /// The other half, and the leak that used to be: a method with an Axle
     /// body that does **not** store its argument keeps the caller's release.
     ///
-    /// Measured before the proof existed: 200 000 calls of a method whose body
-    /// merely reads the argument retained ~6 MB, one string per call. The
+    /// Without the proof, a method whose body merely reads the argument
+    /// retains one string per call — a leak that scales with call count. The
     /// end-to-end pair is `param_retention_ir.rs`.
     #[test]
     fn passed_to_bodied_method_that_only_reads_the_arg_is_flagged() {

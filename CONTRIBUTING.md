@@ -25,7 +25,13 @@ Windows: see [SETUP-WINDOWS.md](SETUP-WINDOWS.md).
 cargo build --release --workspace
 ```
 
-> **Gotcha:** `axle_rt_*` link failures on a clean tree mean a stale runtime staticlib — run `cargo build -p axle_runtime` first.
+> **Gotcha:** the compiler passes **three** static archives on every link line — `axle_stdlib`, `axle_runtime`, `axle_tls` — and refuses to run without any of them. A `cargo test` builds rlibs, not staticlibs, so build them explicitly first:
+>
+> ```bash
+> cargo build -p axle_stdlib -p axle_runtime -p axle_tls
+> ```
+>
+> A `RuntimeLibNotFound` means one is missing; an `axle_rt_*` link failure on a clean tree means one is stale.
 
 ---
 
