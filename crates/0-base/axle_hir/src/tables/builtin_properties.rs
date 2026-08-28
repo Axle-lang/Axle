@@ -1,5 +1,6 @@
 //! Built-in property surface — the compiler-known `.property` reads that are
-//! neither a user field nor a method: `arr.length`, `string.length`.
+//! neither a user field nor a method: `arr.length`, `string.length`,
+//! `string.byteLength`.
 //!
 //! The **single source of truth** for the "is this member a built-in
 //! property, and how does it lower?" decision, shared by sema's member-access
@@ -10,6 +11,7 @@
 //! each one lowers; adding one is a table entry, not a new special case.
 
 use crate::HirType;
+use axle_common::abi::fn_name as builtin_sym;
 use axle_common::abi::stdlib_text as sym;
 
 /// How a resolved built-in property lowers.
@@ -23,11 +25,20 @@ pub enum PropertyLowering {
     /// (the runtime owns the string layout, so the count is a stdlib call,
     /// not an intrinsic).
     StdlibCall { symbol: &'static str, ret: HirType },
+    /// A compiler builtin on the receiver, returning `ret`.
+    ///
+    /// Distinct from [`Self::StdlibCall`] because the two namespaces are
+    /// disjoint and neither resolves the other's names: a builtin has no
+    /// `HirFunction` to look up, and `axle_codegen`'s builtin dispatcher
+    /// intercepts it by id and lowers it without emitting a call at all.
+    /// `string.byteLength` is a header read, so paying a call to reach it
+    /// would cost more than the answer.
+    Builtin { name: &'static str, ret: HirType },
 }
 
 /// Every built-in property name the compiler knows — the enumeration domain
 /// for [`builtin_properties_for`]. Grows with the table.
-const BUILTIN_PROPERTY_NAMES: &[&str] = &["length"];
+const BUILTIN_PROPERTY_NAMES: &[&str] = &["length", "byteLength"];
 
 /// Resolve `field` as a built-in property on a receiver of type `ty`, or
 /// `None` when `field` is not a compiler-known property of that type — the
@@ -35,6 +46,7 @@ const BUILTIN_PROPERTY_NAMES: &[&str] = &["length"];
 pub fn builtin_property(field: &str, ty: &HirType) -> Option<PropertyLowering> {
     match field {
         "length" => length_property(ty),
+        "byteLength" => byte_length_property(ty),
         _ => None,
     }
 }
@@ -74,6 +86,25 @@ fn length_property(ty: &HirType) -> Option<PropertyLowering> {
         return Some(PropertyLowering::ArrayLen);
     }
     None
+}
+
+/// `byteLength` — a `string`'s length in octets, as an `i64`.
+///
+/// The bound of a `byteAt` walk. [`length_property`] counts **codepoints**, so
+/// on text that is not pure ASCII it is the wrong bound and stops short by the
+/// number of multi-byte characters — and until this existed there was no right
+/// one a user program could name: the builtin behind it is `__`-prefixed and
+/// refused by E0002, and `strByteLen` is an internal libc binding. The standard
+/// library had both spellings and user code had neither, which made `byteAt` an
+/// accessor shipped without its length.
+///
+/// `string` only. An array's byte size is its element count times a stride this
+/// property would have to guess at, and a `T[]` already answers `length`.
+fn byte_length_property(ty: &HirType) -> Option<PropertyLowering> {
+    matches!(ty, HirType::String).then(|| PropertyLowering::Builtin {
+        name: builtin_sym::STRING_BYTE_LEN,
+        ret: HirType::I64,
+    })
 }
 
 #[cfg(test)]
@@ -144,12 +175,36 @@ mod tests {
         assert!(builtin_property("size", &arr).is_none());
     }
 
+    /// The two length properties of a `string` answer different questions —
+    /// characters and bytes — so they must lower to different calls and both
+    /// must resolve.
+    #[test]
+    fn test_builtin_property_string_byte_length_is_a_builtin_call() {
+        assert!(matches!(
+            builtin_property("byteLength", &HirType::String),
+            Some(PropertyLowering::Builtin { ret, .. }) if ret == HirType::I64
+        ));
+    }
+
+    /// An array's byte size is its count times a stride this table would have
+    /// to guess at, so the property does not exist there.
+    #[test]
+    fn test_builtin_property_byte_length_is_not_an_array_property() {
+        let arr = array_of(HirType::I32, ArraySize::Dynamic);
+        assert!(builtin_property("byteLength", &arr).is_none());
+    }
+
     /// Completion enumerates exactly what resolution accepts — the two read
-    /// the same table, so a receiver with no length offers none.
+    /// the same table, so a receiver with no length offers none, and a
+    /// `string` offers both of the ones it answers.
     #[test]
     fn test_builtin_properties_for_matches_resolution() {
         let arr = array_of(HirType::I32, ArraySize::Dynamic);
         assert_eq!(builtin_properties_for(&arr), vec!["length"]);
+        assert_eq!(
+            builtin_properties_for(&HirType::String),
+            vec!["length", "byteLength"]
+        );
         let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
         assert!(builtin_properties_for(&object).is_empty());
     }

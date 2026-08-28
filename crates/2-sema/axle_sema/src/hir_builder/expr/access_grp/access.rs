@@ -8,14 +8,15 @@
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
 
+use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{lower_property_call, safe_nav};
+use crate::hir_builder::expr::dispatch::calls::safe_nav;
 use crate::hir_builder::null_scope::NullKey;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::builtin_properties::{builtin_property, PropertyLowering};
+use axle_hir::builtin_properties::builtin_property;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 /// Placeholder "type name" passed to [`SemanticError::field_not_found`]
@@ -75,46 +76,6 @@ pub(crate) fn field_access(
         ty,
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class_id)),
     )
-}
-
-/// `<receiver>.length` — the element count of an indexable, as `i64`.
-///
-/// The length source is read through the same classifier the indexed
-/// access uses, so `arr.length` and the guard on `arr[i]` can never mean
-/// different lengths. Shared with the array `for-of` desugar
-/// (`stmt::loops::for_of_array`), which builds the same read for its loop bound: one
-/// producer, so the bound the loop counts to is the bound the guard is
-/// proven against.
-pub(crate) fn array_len_of(ctx: &mut LowerCtx, receiver: HirExpr, span: Span) -> HirExpr {
-    let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
-    ctx.make_expr(
-        span,
-        HirType::I64,
-        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
-            receiver: Box::new(receiver),
-            len_source,
-        }),
-    )
-}
-
-/// Lower a resolved built-in property to its HIR form: the `ArrayLen`
-/// intrinsic (`i64`) for an indexable's element count, or a stdlib call on the
-/// receiver for a `StdlibCall` property (`string.length` → the codepoint-count
-/// helper). A `StdlibCall` whose helper isn't in scope (bootstrap harness)
-/// yields an error node of the property's return type.
-fn lower_builtin_property(
-    ctx: &mut LowerCtx,
-    receiver: HirExpr,
-    lowering: PropertyLowering,
-    span: Span,
-) -> HirExpr {
-    match lowering {
-        PropertyLowering::ArrayLen => array_len_of(ctx, receiver, span),
-        PropertyLowering::StdlibCall { symbol, ret } => {
-            lower_property_call(ctx, receiver, symbol, ret.clone(), span)
-                .unwrap_or_else(|| ctx.make_error(span, ret))
-        }
-    }
 }
 
 /// `tuple.name` — read the element the tuple's type named `name`.

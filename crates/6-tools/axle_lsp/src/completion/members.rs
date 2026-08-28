@@ -131,7 +131,8 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
 }
 
 /// Push a FIELD-kind completion per built-in property applicable to `ty`
-/// (`arr.length`, `string.length`) — a property read, so no call snippet.
+/// (`arr.length`, `string.length`, `string.byteLength`) — a property read, so
+/// no call snippet.
 /// Enumerated from `axle_hir::builtin_properties`, the SSOT sema resolves
 /// member access against.
 fn collect_builtin_properties(ty: &HirType, hir: &HirProgram, out: &mut Vec<CompletionItem>) {
@@ -142,6 +143,7 @@ fn collect_builtin_properties(ty: &HirType, hir: &HirProgram, out: &mut Vec<Comp
         let ret = match builtin_property(name, ty) {
             Some(PropertyLowering::ArrayLen) => HirType::I64,
             Some(PropertyLowering::StdlibCall { ret, .. }) => ret,
+            Some(PropertyLowering::Builtin { ret, .. }) => ret,
             None => continue,
         };
         out.push(CompletionItem {

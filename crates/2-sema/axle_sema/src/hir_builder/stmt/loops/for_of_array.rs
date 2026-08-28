@@ -32,6 +32,7 @@
 //! owns something.
 
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;
 use axle_ast::statement::Block as AstBlock;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
@@ -164,7 +165,7 @@ impl IterSource {
 /// so the bound the loop counts to is the bound the guard is proven against.
 fn index_range(ctx: &mut LowerCtx, iter: &IterSource, span: Span) -> HirExpr {
     let receiver = iter.read(ctx, span);
-    let len = crate::hir_builder::expr::access_grp::access::array_len_of(ctx, receiver, span);
+    let len = array_len_of(ctx, receiver, span);
     let lo = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(0));
     ctx.make_expr(
         span,
