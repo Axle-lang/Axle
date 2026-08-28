@@ -26,7 +26,8 @@
 //!   collection), E0605 (trait with no implementors used as a value type),
 //!   E0606 (a class relies on a trait default through structural conformance,
 //!   without an explicit `implements`), E0608 (type arguments on a non-generic
-//!   function) and E0609 (throwable implements a trait). E0607 stays open for a
+//!   function), E0609 (throwable implements a trait) and E0610 (a stdlib
+//!   handle class implements a trait). E0607 stays open for a
 //!   future monomorphisation diagnostic (ambiguous / orphan trait impl,
 //!   non-dyn-compatible `dyn Trait`, …) and carries no enum variant until
 //!   minted.
@@ -216,6 +217,16 @@ pub enum ErrorCode {
     /// throwable trait-implementor would have its first user field read as
     /// the type tag and miscompile. Rejected here in sema.
     E0609,
+    /// A stdlib **handle** class implements a trait. A handle class's
+    /// instances are `i64` registry indices — the native side owns the object
+    /// and the Axle value *is* the index — so there is no header to read a
+    /// `__type_id` from, and trait dispatch selects the concrete body by
+    /// loading exactly that tag from the receiver pointer. The two receiver
+    /// conventions cannot meet on one method: the declaration lowers its
+    /// receiver to `i64` and the call site passes a pointer. Rejected here
+    /// rather than in the LLVM verifier, which reports it as a parameter-type
+    /// mismatch on a mangled symbol.
+    E0610,
     /// Lambda / closure not yet implemented — sema rejects with a
     /// span before codegen sees the expression.
     E0700,
@@ -513,11 +524,11 @@ error_code_wire!(
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0034, E0035, E0036, E0037, E0038, E0281, E0282, E0283, E0292, E0293,
     E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0514, E0517,
-    E0518, E0519, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703,
-    E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718,
-    E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731,
-    E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744,
-    E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756,
+    E0518, E0519, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0610, E0700, E0701,
+    E0703, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717,
+    E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730,
+    E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743,
+    E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756,
 );
 
 impl fmt::Display for ErrorCode {

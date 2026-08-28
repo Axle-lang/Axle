@@ -102,6 +102,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0606` | A class satisfies a trait bound `<T: Trait>` only through *structural* conformance (its method shapes match) yet leans on a trait *default* for at least one method it omits,… | live | `error/msg/oop.rs` |
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
 | `E0609` | A throwable class (`extends Exception`, directly or transitively) implements a trait. Throwable classes are dispatched by name + `subclass_closure` and carry their `__type_id`… | live | `error/msg/oop.rs` |
+| `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
 | `E0700` | Lambda / closure not yet implemented — sema rejects with a span before codegen sees the expression. | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and `future.await()` are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
 | `E0703` | `try (resource) { body }` (try-with-resources) not yet implemented — the RAII-style resource cleanup is queued. | live | `error/msg/unsupported.rs` |
@@ -190,6 +191,16 @@ number in the table above is not.
 
 - **The table records where a code is *minted*, not every site that can raise it.** A factory called from three checks shows the factory's module.
 - **Status is derived from the presence of a factory**, so a code minted only from a test reads as reserved — which is the honest reading: no user program reaches it.
+- **A code whose reachable population is the standard library's own build has
+  no `compile_fail` fixture, and step 4 above cannot be followed for it.**
+  E0610 is the case: the shape it rejects — a trait dispatched to a handle-class
+  implementor — needs a source that *declares* the conformance, which only a
+  stdlib module can do, and the handle→trait coercion is already refused in user
+  code (E0001). Its guard is a pair of unit tests over the check
+  (`hir_checks::trait_handle_dispatch`) asserting both directions: the dispatched
+  pair rejected, and the declared-but-never-dispatched one accepted. The second
+  is not decoration — it is what keeps `Socket : Closeable` compiling, which
+  E0511 reads to know an unreleased local is a leak.
 - **Codegen errors are not `ErrorCode`s.** `CodegenError` is a separate typed enum with its own message factories; see [`codes/internal-and-codegen.md`](codes/internal-and-codegen.md).
 
 ## See also

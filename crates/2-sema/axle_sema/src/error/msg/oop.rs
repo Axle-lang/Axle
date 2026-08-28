@@ -125,6 +125,17 @@ impl SemanticError {
     );
 
     def_error!(
+        handle_class_implements_trait(class: &str, trait_name: &str) = E0610,
+        "trait `{trait_name}` is dispatched here and `{class}` implements it, \
+         but `{class}` is a handle class — its instances are `i64` registry \
+         indices owned by the native side, so they carry no runtime type tag \
+         for the dispatch to read",
+        hint = "Call the method on the concrete `{class}` type, or wrap it: a \
+                plain class holding the handle in a field can implement \
+                `{trait_name}` and delegate."
+    );
+
+    def_error!(
         method_not_in_trait_contract(trait_name: &str, method: &str) = E0030,
         "trait `{trait_name}` declares no method `{method}` — a value typed \
          as `{trait_name}` can only call methods in the trait contract",
