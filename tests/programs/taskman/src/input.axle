@@ -11,7 +11,7 @@
 
 use draw;
 use table;
-use sdl3::Scancode;
+use smalt::Scancode;
 use procs::Table;
 use procs::KEY_NAME;
 use procs::KEY_PID;
