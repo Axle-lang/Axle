@@ -111,6 +111,13 @@ pub(in crate::hir_codegen) fn field_tbaa_plan(
     origin: TypeId,
     logical_index: u32,
 ) -> Option<FieldTbaaPlan> {
+    // The node's identity is the type's declaring module plus its declared
+    // **name**, never its `TypeId`: ids are minted per compilation and this
+    // metadata outlives one — see `labels::ll_tbaa_struct_node`. A type with no
+    // name has no identity that survives the merge, so it keeps the flat
+    // scheme, and so does the second of two types that share one qualified name
+    // (`TbaaTree` refuses it rather than declaring them equal).
+    let type_name = read::class::qualified_name(cg, origin)?;
     let st = cg.resolve_struct_type(origin).ok()?;
     let fields = physical_field_descs(cg, origin, &st)?;
     let phys = cg.phys_field_index(origin, logical_index) as usize;
@@ -118,5 +125,5 @@ pub(in crate::hir_codegen) fn field_tbaa_plan(
         leaf: access,
         offset,
     } = fields.get(phys)?;
-    Some(FieldTbaaPlan::new(origin.0, fields, access, offset))
+    Some(FieldTbaaPlan::new(type_name, fields, access, offset))
 }

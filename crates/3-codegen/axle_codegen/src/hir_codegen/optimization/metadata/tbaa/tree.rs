@@ -22,7 +22,10 @@ use std::collections::HashMap;
 /// Carries the whole physical field list so the struct node can be built
 /// (and memoised) on first use.
 pub(in crate::hir_codegen) struct FieldTbaaPlan {
-    type_id: u32,
+    /// The type's declared name — the node's identity, and the only
+    /// spelling of it that survives a cross-module merge. See
+    /// [`crate::labels::ll_tbaa_struct_node`].
+    type_name: String,
     fields: Vec<FieldDesc>,
     access: AliasClass,
     offset: u64,
@@ -33,13 +36,13 @@ impl FieldTbaaPlan {
     /// the accessed field's leaf and byte offset (both read off the same
     /// descriptor list, so they cannot disagree with the struct node).
     pub(super) fn new(
-        type_id: u32,
+        type_name: String,
         fields: Vec<FieldDesc>,
         access: AliasClass,
         offset: u64,
     ) -> Self {
         Self {
-            type_id,
+            type_name,
             fields,
             access,
             offset,
@@ -56,11 +59,26 @@ pub(crate) struct TbaaTree<'ctx> {
     root: MdNode<'ctx>,
     leaves: HashMap<AliasClass, MdNode<'ctx>>,
     tags: HashMap<AliasClass, MdNode<'ctx>>,
-    /// Struct-path type descriptor per user `TypeId.0`.
-    struct_nodes: HashMap<u32, MdNode<'ctx>>,
-    /// Field access tag per `(TypeId.0, field byte offset)` — the stable
-    /// key a repeated access to the same field reuses (identity memo).
-    field_tags: HashMap<(u32, u64), MdNode<'ctx>>,
+    /// Struct-path type descriptor per type name, with the field list it
+    /// was built from — see [`StructNode`].
+    struct_nodes: HashMap<String, StructNode<'ctx>>,
+    /// Field access tag per type name, then per field byte offset — the
+    /// stable key a repeated access to the same field reuses (identity
+    /// memo). Nested rather than keyed on a `(String, u64)` pair so a
+    /// lookup borrows the name instead of cloning it: this runs once per
+    /// field access in the module, and a memo hit must cost nothing.
+    field_tags: HashMap<String, HashMap<u64, MdNode<'ctx>>>,
+}
+
+/// A memoised struct node and the layout it asserts.
+///
+/// The layout is kept so a second type arriving under the same name can be
+/// *detected*. Two declared types sharing a name are two types, and letting
+/// the second reuse the first's node would tell LLVM their fields are the
+/// same type — the disjointness would be asserted, not merely lost.
+struct StructNode<'ctx> {
+    node: MdNode<'ctx>,
+    fields: Vec<FieldDesc>,
 }
 
 impl<'ctx> TbaaTree<'ctx> {
@@ -101,21 +119,28 @@ impl<'ctx> TbaaTree<'ctx> {
         tag
     }
 
-    /// Struct-path type descriptor for `type_id`: `!{ !"axle_struct.N",
-    /// leaf0, i64 off0, leaf1, i64 off1, … }`, one metadata operand pair
-    /// per physical field. Memoised so every field of the same type
-    /// shares one base node (identity is what LLVM's struct-path AA
+    /// Struct-path type descriptor for `type_name`:
+    /// `!{ !"axle_struct.<name>", leaf0, i64 off0, leaf1, i64 off1, … }`,
+    /// one metadata operand pair per physical field. Memoised so every
+    /// field of the same type shares one base node (identity is what
+    /// LLVM's struct-path AA
     /// walks for containment).
+    /// `None` when the name is already taken by a type with a **different**
+    /// layout: two declared types share a spelling, and the caller must
+    /// fall back to the flat scheme rather than declare them identical.
+    /// A flat tag may-aliases the path-aware one, so what is lost there is
+    /// an optimisation and never a guarantee — which is the direction this
+    /// has to fail in.
     fn struct_node(
         &mut self,
         context: &'ctx Context,
-        type_id: u32,
+        type_name: &str,
         fields: &[FieldDesc],
-    ) -> MdNode<'ctx> {
-        if let Some(v) = self.struct_nodes.get(&type_id) {
-            return *v;
+    ) -> Option<MdNode<'ctx>> {
+        if let Some(v) = self.struct_nodes.get(type_name) {
+            return (v.fields == fields).then_some(v.node);
         }
-        let name = md_string(context, &crate::labels::ll_tbaa_struct_node(type_id));
+        let name = md_string(context, &crate::labels::ll_tbaa_struct_node(type_name));
         let i64_ty = context.i64_type();
         let mut ops: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + fields.len() * 2);
         ops.push(name.into());
@@ -125,24 +150,30 @@ impl<'ctx> TbaaTree<'ctx> {
             ops.push(i64_ty.const_int(d.offset, false).into());
         }
         let node = md_node(context, &ops);
-        self.struct_nodes.insert(type_id, node);
-        node
+        self.struct_nodes.insert(
+            type_name.to_string(),
+            StructNode {
+                node,
+                fields: fields.to_vec(),
+            },
+        );
+        Some(node)
     }
 
     /// Field access tag `!{ struct_node, field_leaf, i64 offset }`,
-    /// memoised on `(type_id, offset)`. The base operand is the struct
+    /// memoised on `(type_name, offset)`. The base operand is the struct
     /// node (containment); the middle operand is the field's scalar leaf
     /// (so the access still may-alias a plain scalar access of the same
     /// type).
     fn field_tag(
         &mut self,
         context: &'ctx Context,
-        type_id: u32,
+        type_name: &str,
         struct_node: MdNode<'ctx>,
         access: AliasClass,
         offset: u64,
     ) -> MdNode<'ctx> {
-        if let Some(v) = self.field_tags.get(&(type_id, offset)) {
+        if let Some(v) = self.field_tags.get(type_name).and_then(|m| m.get(&offset)) {
             return *v;
         }
         let leaf = self.leaf(context, access);
@@ -151,13 +182,23 @@ impl<'ctx> TbaaTree<'ctx> {
             context,
             &[struct_node.as_operand(), leaf.as_operand(), off.into()],
         );
-        self.field_tags.insert((type_id, offset), tag);
+        self.field_tags
+            .entry(type_name.to_string())
+            .or_default()
+            .insert(offset, tag);
         tag
     }
 
-    fn field_tag_for(&mut self, context: &'ctx Context, plan: &FieldTbaaPlan) -> MdNode<'ctx> {
-        let node = self.struct_node(context, plan.type_id, &plan.fields);
-        self.field_tag(context, plan.type_id, node, plan.access, plan.offset)
+    /// `None` when the plan's type name is ambiguous (see
+    /// [`Self::struct_node`]) — the caller keeps the flat tag it already
+    /// stamped.
+    fn field_tag_for(
+        &mut self,
+        context: &'ctx Context,
+        plan: &FieldTbaaPlan,
+    ) -> Option<MdNode<'ctx>> {
+        let node = self.struct_node(context, &plan.type_name, &plan.fields)?;
+        Some(self.field_tag(context, &plan.type_name, node, plan.access, plan.offset))
     }
 
     /// Stamp `!tbaa` on the load instruction backing `value`. No-op
@@ -222,7 +263,9 @@ impl<'ctx> TbaaTree<'ctx> {
         let Some(inst) = super::super::underlying_load(value) else {
             return Ok(());
         };
-        let tag = self.field_tag_for(context, plan);
+        let Some(tag) = self.field_tag_for(context, plan) else {
+            return Ok(());
+        };
         set_metadata(inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
         Ok(())
     }
@@ -240,7 +283,9 @@ impl<'ctx> TbaaTree<'ctx> {
         store_inst: InstructionValue<'ctx>,
         plan: &FieldTbaaPlan,
     ) -> Result<(), CodegenError> {
-        let tag = self.field_tag_for(context, plan);
+        let Some(tag) = self.field_tag_for(context, plan) else {
+            return Ok(());
+        };
         set_metadata(store_inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
         Ok(())
     }
@@ -248,6 +293,43 @@ impl<'ctx> TbaaTree<'ctx> {
 
 #[cfg(test)]
 mod tests {
+    /// `struct_node` for a name the test knows is unambiguous.
+    fn struct_node_of<'ctx>(
+        tree: &mut TbaaTree<'ctx>,
+        context: &'ctx Context,
+        name: &str,
+        fields: &[FieldDesc],
+    ) -> MdNode<'ctx> {
+        tree.struct_node(context, name, fields)
+            .expect("a name used by one layout is never ambiguous")
+    }
+
+    /// Two declared types under one name must NOT share a node: reusing
+    /// the first's would tell LLVM their fields are the same type, which
+    /// is an asserted disjointness and not merely a lost one. The second
+    /// falls back to the flat scheme instead.
+    #[test]
+    fn test_a_second_layout_under_one_name_is_refused() {
+        let context = Context::create();
+        let mut tree = TbaaTree::new(&context);
+        let one = vec![FieldDesc {
+            leaf: AliasClass::I64,
+            offset: 0,
+        }];
+        let other = vec![FieldDesc {
+            leaf: AliasClass::Ptr,
+            offset: 0,
+        }];
+        assert!(tree.struct_node(&context, "Clash", &one).is_some());
+        assert!(
+            tree.struct_node(&context, "Clash", &other).is_none(),
+            "a different layout under a taken name must fall back to flat"
+        );
+        // …and the first type keeps its node, since nothing it asserted
+        // was wrong.
+        assert!(tree.struct_node(&context, "Clash", &one).is_some());
+    }
+
     use super::*;
     use axle_hir::HirType;
     use inkwell::AddressSpace;
@@ -327,18 +409,18 @@ mod tests {
                 offset: 8,
             },
         ];
-        let node_a = tree.struct_node(&context, 7, &fields);
-        let node_a_again = tree.struct_node(&context, 7, &fields);
+        let node_a = struct_node_of(&mut tree, &context, "Probe7", &fields);
+        let node_a_again = struct_node_of(&mut tree, &context, "Probe7", &fields);
         assert_eq!(node_a, node_a_again, "struct node is memoised per type id");
 
-        let x0 = tree.field_tag(&context, 7, node_a, AliasClass::I32, 0);
-        let x0_again = tree.field_tag(&context, 7, node_a, AliasClass::I32, 0);
-        let y8 = tree.field_tag(&context, 7, node_a, AliasClass::Ptr, 8);
+        let x0 = tree.field_tag(&context, "Probe7", node_a, AliasClass::I32, 0);
+        let x0_again = tree.field_tag(&context, "Probe7", node_a, AliasClass::I32, 0);
+        let y8 = tree.field_tag(&context, "Probe7", node_a, AliasClass::Ptr, 8);
         assert_eq!(x0, x0_again, "same field reuses one memoised tag");
         assert_ne!(x0, y8, "distinct fields of one struct get distinct tags");
 
         // A different type id must not collapse onto A's node.
-        let node_b = tree.struct_node(&context, 9, &fields);
+        let node_b = struct_node_of(&mut tree, &context, "Probe9", &fields);
         assert_ne!(
             node_a, node_b,
             "distinct type ids get distinct struct nodes"
@@ -382,13 +464,13 @@ mod tests {
             },
         ];
         let plan_x = FieldTbaaPlan {
-            type_id: 3,
+            type_name: "Probe".to_string(),
             fields: fields.clone(),
             access: AliasClass::I32,
             offset: 0,
         };
         let plan_y = FieldTbaaPlan {
-            type_id: 3,
+            type_name: "Probe".to_string(),
             fields,
             access: AliasClass::I32,
             offset: 4,
@@ -430,5 +512,112 @@ mod tests {
         module
             .verify()
             .expect("module with path-aware !tbaa must verify");
+    }
+
+    /// One declared type labels the same way in every compilation.
+    ///
+    /// This is the shape that broke: the label was `axle_struct.{TypeId}`,
+    /// ids are minted per compilation, and the stdlib merges one module's
+    /// blob into another's. `axle_struct.7` then named one class here and
+    /// a different class there, LLVM unified the two nodes by name, and
+    /// every optimisation above `-O1` was told that two unrelated field
+    /// accesses had the same type. A name does not move between
+    /// compilations, which is what makes it the identity to key on.
+    #[test]
+    fn test_one_type_name_always_produces_one_label() {
+        assert_eq!(
+            crate::labels::ll_tbaa_struct_node("HttpBody"),
+            crate::labels::ll_tbaa_struct_node("HttpBody"),
+        );
+    }
+
+    /// …and two different types never collide, whatever order they were
+    /// registered in.
+    #[test]
+    fn test_two_type_names_get_two_labels() {
+        assert_ne!(
+            crate::labels::ll_tbaa_struct_node("HttpBody"),
+            crate::labels::ll_tbaa_struct_node("HttpHead"),
+        );
+    }
+
+    /// The label carries the name itself, so a reader of the emitted IR
+    /// can tell which type a node describes — and so two compilations of
+    /// the same declaration cannot disagree.
+    #[test]
+    fn test_the_label_names_the_type() {
+        let label = crate::labels::ll_tbaa_struct_node("HttpBody");
+        assert!(label.ends_with("HttpBody"), "{label}");
+        // The literal, deliberately: this pins the wire spelling that a
+        // reader of the emitted IR sees, so a rename of the constant
+        // cannot silently change it.
+        assert!(label.starts_with("axle_struct."), "{label}");
+    }
+
+    /// The node memo is keyed by name: asking twice hands back the *same*
+    /// metadata node, since LLVM compares TBAA metadata by pointer and a
+    /// second structurally-identical node would alias nothing.
+    #[test]
+    fn test_a_repeated_type_name_reuses_one_node() {
+        let context = Context::create();
+        let mut tree = TbaaTree::new(&context);
+        let fields = vec![FieldDesc {
+            leaf: AliasClass::I64,
+            offset: 0,
+        }];
+        let first = struct_node_of(&mut tree, &context, "Same", &fields);
+        let second = struct_node_of(&mut tree, &context, "Same", &fields);
+        assert_eq!(first.into_raw(), second.into_raw());
+    }
+
+    /// Two names produce two nodes — the property the whole scheme rests
+    /// on, since struct-path TBAA disjoins types by node identity.
+    #[test]
+    fn test_two_type_names_produce_two_nodes() {
+        let context = Context::create();
+        let mut tree = TbaaTree::new(&context);
+        let fields = vec![FieldDesc {
+            leaf: AliasClass::I64,
+            offset: 0,
+        }];
+        let a = struct_node_of(&mut tree, &context, "Left", &fields);
+        let b = struct_node_of(&mut tree, &context, "Right", &fields);
+        assert_ne!(a.into_raw(), b.into_raw());
+    }
+
+    /// A field tag is memoised per `(type name, offset)`: the same field
+    /// of the same type is one tag, and two offsets are two tags even
+    /// when the leaf class is identical.
+    #[test]
+    fn test_field_tags_key_on_the_name_and_the_offset() {
+        let context = Context::create();
+        let mut tree = TbaaTree::new(&context);
+        let fields = vec![
+            FieldDesc {
+                leaf: AliasClass::I64,
+                offset: 0,
+            },
+            FieldDesc {
+                leaf: AliasClass::I64,
+                offset: 8,
+            },
+        ];
+        let rec = struct_node_of(&mut tree, &context, "Rec", &fields);
+        let a0 = tree
+            .field_tag(&context, "Rec", rec, AliasClass::I64, 0)
+            .into_raw();
+        let a0_again = tree
+            .field_tag(&context, "Rec", rec, AliasClass::I64, 0)
+            .into_raw();
+        let a8 = tree
+            .field_tag(&context, "Rec", rec, AliasClass::I64, 8)
+            .into_raw();
+        let other = struct_node_of(&mut tree, &context, "Other", &fields);
+        let b0 = tree
+            .field_tag(&context, "Other", other, AliasClass::I64, 0)
+            .into_raw();
+        assert_eq!(a0, a0_again, "one field of one type is one tag");
+        assert_ne!(a0, a8, "two offsets are two tags");
+        assert_ne!(a0, b0, "two types are two tags at the same offset");
     }
 }

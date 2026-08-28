@@ -80,6 +80,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::struct_def(ctx, id, s, span);
             ctx.program.set_type(id, def);
+            ctx.stamp_type_declared_here(id);
             lower_struct_methods(ctx, s, id, span);
             // Fill each defaulted trait method the struct omits, into the
             // `FunctionId` pass 1 reserved for it. Runs after the struct's own
@@ -113,6 +114,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::class_def(ctx, id, c, span);
             ctx.program.set_type(id, def);
+            ctx.stamp_type_declared_here(id);
             lower_class_members(ctx, c, id, span);
             // Lower each `when T : Bound { … }` group into a gated method
             // template, recorded off the class's own method table so it is
@@ -153,6 +155,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let type_params: Vec<String> = t.generic_params.iter().map(|p| p.name.clone()).collect();
         let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
+        ctx.stamp_type_declared_here(id);
         // Record the exact types the trait's `impl Self` table covers, so
         // a primitive (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to
         // single-method traits, symmetric with `lower_impl_self_bodies`: only
@@ -188,6 +191,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         };
         let def = type_def::enum_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
+        ctx.stamp_type_declared_here(id);
         lower_enum_methods(ctx, e, id, span);
         // Fill each defaulted trait method the enum omits, into the
         // `FunctionId` pass 1 reserved for it. Runs after the enum's own

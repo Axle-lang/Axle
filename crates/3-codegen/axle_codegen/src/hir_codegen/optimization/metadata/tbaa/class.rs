@@ -34,7 +34,7 @@ pub(super) fn leaf_label(class: AliasClass) -> &'static str {
 
 /// One physical field of a struct laid out for its struct-path TBAA
 /// descriptor: its single-slot alias class and its exact byte offset.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FieldDesc {
     pub(super) leaf: AliasClass,
     pub(super) offset: u64,

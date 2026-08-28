@@ -360,7 +360,7 @@ fn run_pipeline() -> Result<(), String> {
         // `cargo:warning=` so a genuine syntax/sema error in a
         // runtime `.axle` isn't silently swallowed into a distant
         // linker error.
-        match parse_to_hir(&path) {
+        match parse_to_hir(&path, &module_path) {
             Ok((hir, trait_throws)) => compiled.push((module_path, hir, trait_throws)),
             Err(e) => println!(
                 "cargo:warning=axle_runtime: `{}` skipped (sema best-effort): {}",
@@ -392,6 +392,7 @@ fn run_pipeline() -> Result<(), String> {
 #[allow(clippy::type_complexity)]
 fn parse_to_hir(
     path: &std::path::Path,
+    module_path: &str,
 ) -> Result<
     (
         axle_hir::HirProgram,
@@ -406,8 +407,11 @@ fn parse_to_hir(
     // forward-referenced exception type is still named (post-sema it may be
     // `HirType::Unit`).
     let trait_throws = collect_trait_throws(&program);
-    let hir = axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
-        .map_err(|e| format!("{:?}", e))?;
+    // Name the module so every type declared here carries its declaration
+    // site into the bitcode, the same way each stdlib module does — the blobs
+    // are merged, and a bare class name would let LLVM equate two layouts.
+    let opts = axle_sema::AnalyzeOptions::for_stdlib().in_module(module_path);
+    let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|e| format!("{:?}", e))?;
     Ok((hir, trait_throws))
 }
 
@@ -471,7 +475,7 @@ fn emit_bitcode(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
     Compiler::new("axle_runtime")
-        .with_opt_level(axle_codegen::OptLevel::Os)
+        .with_opt_level(axle_codegen::OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| format!("merge_bitcodes: {:?}", errs))
 }

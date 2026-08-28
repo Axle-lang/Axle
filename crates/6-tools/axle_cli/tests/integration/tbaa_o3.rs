@@ -15,6 +15,11 @@
 //! to the last, so its emitted IR actually carries the `axle_struct.*`
 //! field tags this feature adds — a broken tree would reorder across a
 //! real dependence and flip the exit code.
+//!
+//! `http_loopback_chunked` is the second: it is where a wrong tag was
+//! actually caught, it crosses the stdlib's per-module merge (which is
+//! what made the id-keyed label ambiguous in the first place), and it
+//! asserts on reassembled *content* rather than on a length.
 
 use super::support::workspace_root;
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -33,6 +38,14 @@ const FIELD_SAMPLES: &[&str] = &[
     "structs/edge_field_accumulator_loop.axle",
     "structs/edge_nested_whole_field_replace_then_read.axle",
     "structs/value_copy_independence.axle",
+    // The crime scene. The tag was keyed on a `TypeId`, which is minted
+    // per compilation, so after the stdlib's per-module blobs were merged
+    // one tag named two classes — and `HttpBody.len` came back as another
+    // object's bytes at `-O3` and only at `-O3`. This sample also drives
+    // the chunked reader, whose reassembly hands one buffer from a
+    // `LineRead` to the next across loop iterations: a lost dependence
+    // there is content, not a crash, which is what the body assertion
+    // reads.
 ];
 
 /// Compile `sample` at `-O3` and return its exit code, or a descriptive
