@@ -47,13 +47,16 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 ## Orchestration (axle_cli::pipeline)
 
 The CLI runs a fixed 4-step sequence (`crates/6-tools/axle_cli/src/pipeline/`),
-preceded by **module resolution**: `axle_project::merge` (driven through
+preceded by **module resolution**: `axle_project::unit` (driven through
 `axle_cli::project`) resolves the entry file's local `use` closure
 (`crate::a::b` → `<root>/a/b.axle`, plus `axle.toml` path dependencies)
-and concatenates it dependencies-first into one source string — the
-CLI's single translation unit. A single-file input passes through
-byte-for-byte. The LSP consumes `axle_project::model` instead, keeping
-per-file spans for cross-file navigation.
+and renders it dependencies-first as one `UnitFile` per module. Each
+file's imports and alias qualifiers are blanked to equal-length spaces,
+so its byte offsets survive and the driver can lex and parse it under its
+own `SourceId` — which is what lets a diagnostic name the module it came
+from. The declarations are appended into one `Program`. The LSP builds
+its file set through `axle_project::model` instead, because an editor
+analyses files nobody imported yet.
 
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;

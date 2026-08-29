@@ -6,12 +6,15 @@
 //! drivers — `axle_cli` and `axle_lsp` — can share it without an L4→L4
 //! edge.
 //!
-//! Two consumers, two shapes:
-//! - the CLI compiles **one source string**, so it uses [`merge`] to
-//!   concatenate the import closure into a single translation unit;
-//! - the LSP keeps **per-file spans** for cross-file navigation, so it
-//!   uses [`model`] to discover the project and enumerate its files, then
-//!   lexes/parses each one itself.
+//! Both consumers want the same shape and ask for it differently. A file
+//! stays a file: [`unit`] renders each one separately, its imports and
+//! alias qualifiers blanked to spaces so every byte keeps its offset, and
+//! the driver lexes and parses each under its own `SourceId`. That is
+//! what lets a diagnostic name the module it came from.
+//!
+//! - the CLI walks from an entry with the build's ports ([`unit`]);
+//! - the LSP enumerates a project with the host's ([`model`]), because an
+//!   editor analyses files nobody imported yet.
 //!
 //! Both share the import-discovery [`graph`]: which file imports which,
 //! resolved against the new file structure (`<a>::<b>` → a sibling
@@ -42,7 +45,6 @@ pub mod layout {
 
 pub mod graph;
 pub mod manifest;
-pub mod merge;
 pub mod model;
 mod pathutil;
 pub mod ports;
@@ -54,7 +56,6 @@ pub mod workspace;
 
 pub use graph::{canon, disk_read, ResolveError};
 pub use manifest::{CrateKind, FmtSection, Manifest};
-pub use merge::{resolve_workspace, CrateSource};
 pub use model::{discover, file_context, file_set, Dep, ProjectModel};
 pub use ports::{
     ActivePorts, Port, PortError, PortResolveError, PortTable, SeamCoverage, SeamGap, SurfaceGap,

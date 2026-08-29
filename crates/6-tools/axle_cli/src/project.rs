@@ -1,9 +1,9 @@
-//! Local-module resolution — thin CLI wrapper over `axle_project::merge`.
+//! Local-module resolution — thin CLI wrapper over `axle_project::unit`.
 //!
-//! The pure resolution + import-discovery graph live in `axle_project`
-//! (shared with the LSP so neither driver depends on the other). This
+//! The resolution and import-discovery graph live in `axle_project`,
+//! shared with the LSP so neither driver depends on the other. This
 //! wrapper keeps the CLI's public API and renders any [`ResolveError`]
-//! against the offending file's own source, exactly as before.
+//! against the offending file's own source.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -260,17 +260,6 @@ pub fn unit_file(entry: &Path, facts: &TargetFacts) -> Result<Vec<axle_project::
     axle_project::unit_at(entry, &root, &ports)
         .map(|u| u.files)
         .map_err(report)
-}
-
-/// The same resolution, keeping the seams — the module paths portable
-/// code reached through the active port, which is what the completeness
-/// check compares every port against.
-#[allow(clippy::result_unit_err)]
-pub fn resolve_with_seams(
-    entry: &Path,
-    ports: &ActivePorts,
-) -> Result<(String, BTreeSet<(PathBuf, String)>), ()> {
-    axle_project::merge::resolve(entry, ports).map_err(report)
 }
 
 /// A resolved unit and the seams its portable code reached through the

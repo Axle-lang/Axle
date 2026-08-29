@@ -43,6 +43,19 @@ fn write(path: &Path, body: &str) {
     fs::write(path, body).expect("write module");
 }
 
+/// The unit's files as one text, for a marker search: which file carried
+/// a marker is the resolver's business (its own tests), not this one's.
+fn joined(files: &[axle_project::UnitFile]) -> String {
+    files
+        .iter()
+        .map(|f| f.sema_source.as_str())
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
 /// A project whose `main` imports one per-port module. `dirs` names the
 /// port directories to fill; one left out is the "not implemented by this
 /// port" case.
@@ -122,8 +135,8 @@ fn test_resolve_for_windows_takes_only_the_win32_port() {
     let dir = project_with("win", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
 
-    let (source, _) = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
-        .expect("resolve for windows");
+    let unit = axle_project::unit(&dir.join("src/main.axle"), &ports).expect("resolve for windows");
+    let source = joined(&unit.files);
 
     assert!(
         source.contains(WIN_MARKER),
@@ -141,8 +154,8 @@ fn test_resolve_for_linux_takes_only_the_x11_port() {
     let dir = project_with("lin", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
 
-    let (source, _) = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
-        .expect("resolve for linux");
+    let unit = axle_project::unit(&dir.join("src/main.axle"), &ports).expect("resolve for linux");
+    let source = joined(&unit.files);
 
     assert!(
         source.contains(X11_MARKER),
@@ -166,7 +179,11 @@ fn test_cross_target_emit_carries_the_active_ports_code() {
     let entry = dir.join("src/main.axle");
     let opts = opts_for(Platform::Linux);
 
-    let (source, _) = axle_project::merge::resolve(&entry, &ports).expect("resolve for linux");
+    let source = joined(
+        &axle_project::unit(&entry, &ports)
+            .expect("resolve for linux")
+            .files,
+    );
     let out = dir.join("ports.ll");
     let out_str = out.to_string_lossy().to_string();
     compile_emit_with_opts(
@@ -197,7 +214,7 @@ fn test_a_module_the_active_port_lacks_is_a_typed_error() {
     let dir = project_with("missing", &[("win32", WIN_MARKER)]);
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
 
-    let err = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
+    let err = axle_project::unit(&dir.join("src/main.axle"), &ports)
         .expect_err("a linux build of a win32-only module must fail");
 
     match err {
@@ -229,7 +246,7 @@ fn test_a_portable_module_shadowed_by_a_port_is_rejected() {
     );
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
 
-    let err = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
+    let err = axle_project::unit(&dir.join("src/main.axle"), &ports)
         .expect_err("two implementations of one path must fail");
 
     let ambiguous = matches!(
@@ -280,9 +297,11 @@ fn test_without_a_port_table_no_directory_belongs_to_a_port() {
          }\n",
     );
 
-    let (source, _) =
-        axle_project::merge::resolve(&dir.join("src/main.axle"), &ActivePorts::default())
-            .expect("resolution must not fail over an ordinary directory");
+    let source = joined(
+        &axle_project::unit(&dir.join("src/main.axle"), &ActivePorts::default())
+            .expect("resolution must not fail over an ordinary directory")
+            .files,
+    );
     assert!(
         !source.contains("captured"),
         "an undeclared `linux/` must not be reachable as a port directory"
@@ -307,8 +326,9 @@ fn test_an_incomplete_port_is_refused_once_the_project_promises_its_target() {
         "targets = [\"x86_64-pc-windows-msvc\", \"x86_64-unknown-linux-gnu\"]\n",
     );
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let (_, seams) = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
-        .expect("resolve for windows");
+    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+        .expect("resolve for windows")
+        .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
     let root = ws
         .crates
@@ -332,8 +352,9 @@ fn test_an_incomplete_port_is_refused_once_the_project_promises_its_target() {
 fn test_an_incomplete_port_is_accepted_while_nothing_is_promised() {
     let dir = project_promising("r8_unpromised", &[("win32", WIN_MARKER)], "");
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let (_, seams) = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
-        .expect("resolve for windows");
+    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+        .expect("resolve for windows")
+        .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
     let root = ws
         .crates
@@ -431,8 +452,11 @@ fn test_a_file_named_directly_resolves_in_its_projects_context() {
         "the crate root is the package's source directory, not the file's folder"
     );
 
-    let (source, _) =
-        axle_project::merge::resolve_at(&entry, &root, &ports).expect("resolve the named file");
+    let source = joined(
+        &axle_project::unit_at(&entry, &root, &ports)
+            .expect("resolve the named file")
+            .files,
+    );
     assert!(
         source.contains(WIN_MARKER),
         "the file's seam resolves through the project's port"
@@ -514,13 +538,10 @@ fn test_a_cross_check_analyses_the_other_ports_source() {
     let entry = dir.join("src/main.axle");
     let check = |platform: Platform| {
         let ports = ports_for(&dir, platform).expect("a port applies");
-        let (source, _) =
-            axle_project::merge::resolve(&entry, &ports).expect("resolution succeeds either way");
-        axle_cli::pipeline::run_check_pipeline_with_opts(
-            &source,
-            &entry.to_string_lossy(),
-            opts_for(platform),
-        )
+        let files = axle_project::unit(&entry, &ports)
+            .expect("resolution succeeds either way")
+            .files;
+        axle_cli::pipeline::run_check_pipeline_unit(&files, opts_for(platform))
     };
 
     assert!(
@@ -603,12 +624,12 @@ fn test_one_target_decides_both_the_port_and_the_declaration() {
     );
 
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
-    let (source, _) =
-        axle_project::merge::resolve(&dir.join("src/main.axle"), &ports).expect("resolve");
+    let files = axle_project::unit(&dir.join("src/main.axle"), &ports)
+        .expect("resolve")
+        .files;
     let out = dir.join("both.ll");
-    axle_cli::pipeline::compile_emit_with_opts(
-        &source,
-        &dir.join("src/main.axle").to_string_lossy(),
+    axle_cli::pipeline::compile_emit_unit(
+        &files,
         &out.to_string_lossy(),
         EmitKind::Llvm,
         opts_for(Platform::Linux),
@@ -678,8 +699,9 @@ fn test_two_ports_implementing_a_seam_differently_are_refused() {
     );
 
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let (_, seams) = axle_project::merge::resolve(&dir.join("src/main.axle"), &ports)
-        .expect("the host's port resolves — its file has the method");
+    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+        .expect("the host's port resolves — its file has the method")
+        .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
     let root = ws
         .crates
@@ -744,8 +766,9 @@ fn test_two_ports_agreeing_on_a_seams_surface_are_accepted() {
     }
 
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let (_, seams) =
-        axle_project::merge::resolve(&dir.join("src/main.axle"), &ports).expect("resolve");
+    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+        .expect("resolve")
+        .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
     let root = ws
         .crates

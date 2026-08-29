@@ -4,7 +4,7 @@
 //! `{inline}` a snippet, `{file}` a single `.axle`, or `{project}` a
 //! directory with an `axle.toml` — into one analysed [`Unit`]. Inline and
 //! file route through [`super::compile_once`]; project mirrors the CLI's
-//! `load_workspace → resolve_workspace → analyze_workspace` chain.
+//! `load_workspace → workspace_units → analyze_workspace` chain.
 //!
 //! Entry: `compile_input(args)` reads the request's JSON arguments and
 //! returns the analysed HIR or a [`CompileFail`].
@@ -12,10 +12,10 @@
 use super::{fail, CompileFail, Phase, Unit};
 use axle_diagnostics::SourceMap;
 use axle_lexer::tokenize_with_source;
-use axle_project::{load_workspace, resolve_workspace};
+use axle_project::{load_workspace, workspace_units};
 use axle_sema::{AnalyzeOptions, CrateInput};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Build a `TOOL`-class input failure (bad path / missing argument).
 fn input_fail(message: String) -> CompileFail {
@@ -77,35 +77,44 @@ fn compile_project(
         .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e:?}")))?;
     // The MCP server answers questions about a build on this machine, so
     // a module tree's ports resolve for the host.
-    let sources = resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
+    let sources = workspace_units(&ws, &axle_common::target::TargetFacts::host())
         .map_err(|e| input_fail(format!("cannot resolve project `{dir}`: {e:?}")))?;
     let root = ws.root;
 
     let mut crate_inputs = Vec::with_capacity(sources.len());
     let mut root_src = String::new();
-    // One map for every crate: a fresh one per iteration hands them all
-    // `SourceId(0)`, and two crates' spans stop being tellable apart.
+    // One map for the whole workspace: a fresh one per crate hands them
+    // all `SourceId(0)`, and two files' spans stop being tellable apart.
     let mut source_map = SourceMap::new();
-    for cs in &sources {
-        let pseudo = format!("{}/src", cs.name);
-        let source_id = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
-        let tokens = match tokenize_with_source(&cs.source, source_id) {
-            Ok(t) => t,
-            Err(errors) => return Err(fail(Phase::Lex(errors), &cs.source)),
-        };
-        let program = match axle_parser::parse(tokens) {
-            Ok(p) => p,
-            Err(errors) => return Err(fail(Phase::Parse(errors), &cs.source)),
-        };
-        if cs.id == root {
-            root_src = cs.source.clone();
+    for cu in &sources {
+        let mut declarations = Vec::new();
+        let mut link_libs = Vec::new();
+        let mut span = axle_diagnostics::Span::new(0, 0);
+        for (i, f) in cu.files.iter().enumerate() {
+            let id = source_map.add_file(f.path.clone(), f.original.clone());
+            if i == 0 {
+                span = axle_diagnostics::Span::with_source(id, 0, 0);
+                if cu.id == root {
+                    root_src = f.original.clone();
+                }
+            }
+            let tokens = match tokenize_with_source(&f.sema_source, id) {
+                Ok(t) => t,
+                Err(errors) => return Err(fail(Phase::Lex(errors), &f.original)),
+            };
+            let mut program = match axle_parser::parse(tokens) {
+                Ok(p) => p,
+                Err(errors) => return Err(fail(Phase::Parse(errors), &f.original)),
+            };
+            declarations.append(&mut program.declarations);
+            link_libs.extend(program.link_libs);
         }
         crate_inputs.push(CrateInput {
-            id: cs.id,
-            name: cs.name.clone(),
-            deps: cs.deps.clone(),
-            is_root: cs.id == root,
-            program,
+            id: cu.id,
+            name: cu.name.clone(),
+            deps: cu.deps.clone(),
+            is_root: cu.id == root,
+            program: axle_ast::Program::with_link_libs(declarations, span, link_libs),
         });
     }
 

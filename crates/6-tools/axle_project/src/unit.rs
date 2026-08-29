@@ -32,6 +32,7 @@ use crate::ports::ActivePorts;
 use crate::qualifiers::blank_qualifiers;
 
 /// One file of the compilation unit, in dependency-first order.
+#[derive(Debug)]
 pub struct UnitFile {
     /// Canonical path (also the `SourceMap` entry path).
     pub path: PathBuf,
@@ -44,6 +45,7 @@ pub struct UnitFile {
 
 /// One translation unit: its files dependency-first, and the seams the
 /// port checks compare every port against.
+#[derive(Debug)]
 pub struct FileUnit {
     pub files: Vec<UnitFile>,
     /// Module paths portable code reached **through a port**, as
