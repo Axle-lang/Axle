@@ -30,7 +30,7 @@ use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
 /// check picks the exception up via `axle_has_exception` and the
 /// chain unwinds frame by frame.
 ///
-/// Cleanups (emit_pending_cleanups / flush_pending_defers /
+/// Cleanups (emit_pending_cleanups / emit_owned_ffi_string_frees /
 /// emit_arena_rewind_if_used) are the caller's responsibility — this
 /// function only emits the terminator instruction so it can be
 /// shared between the direct-throw and post-call propagation
@@ -58,8 +58,8 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
     Ok(())
 }
 
-/// Emit the standard cleanup chain (synchronized unlocks, defers,
-/// arena rewind), re-arm the exception held in SSA via `__axle_throw`,
+/// Emit the standard cleanup chain (synchronized unlocks, owned-FFI
+/// string frees, arena rewind), re-arm the exception held in SSA via `__axle_throw`,
 /// then close the block with `emit_unwind_terminator`. Used by the
 /// post-call polling check when no try-scope is active.
 ///
@@ -93,13 +93,13 @@ pub(super) fn emit_unwind_propagation<'ctx>(
 /// the outer dispatch). Otherwise emit the runtime abort.
 ///
 /// On the propagation path (no outer try) the cleanup chain
-/// (`emit_pending_cleanups` + `flush_pending_defers` +
+/// (`emit_pending_cleanups` + `emit_owned_ffi_string_frees` +
 /// `emit_arena_rewind_if_used`) fires here: the originating throw
 /// only emitted the cleanups *above* its own try-scope depth, so
 /// any `synchronized` englobing the rethrown try is still pending
 /// and would otherwise leak. The runtime abort below never returns,
-/// so this is also the last chance to honour `defer free(p);`-style
-/// cleanups before the frame is unwound.
+/// so this is the last chance to release them before the frame is
+/// unwound.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: PointerValue<'ctx>,

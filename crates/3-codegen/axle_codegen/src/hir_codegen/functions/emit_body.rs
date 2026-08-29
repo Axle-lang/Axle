@@ -133,11 +133,6 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         }
     }
 
-    // Push a fresh defer frame for this function. `HirStmtKind::Defer`
-    // appends onto `.last_mut()` and both `lower_return` and the
-    // fallback below flush the frame in LIFO before the terminator.
-    emit.state.scopes.defer_stack.push(Vec::new());
-
     // Lower the body. When the source used an implicit tail
     // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
     // D4 lifted the tail into `block.result`), route the tail into
@@ -148,13 +143,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // Insert a fallback terminator if the body didn't branch/return.
     // `emit_default_return` routes Unit / main-promoted exits through
     // `emit_function_exit`, which owns the canonical
-    // defer → cleanup → arena rewind → ret chain.
+    // cleanup → arena rewind → ret chain.
     if body_result.is_ok() && !emit.current_block_is_terminated() {
         let effective_return = effective_return_type(f);
         emit_default_return(&mut emit, f, &effective_return)?;
     }
 
-    emit.state.scopes.defer_stack.pop();
     // Catch leaks at the leak site (this function's success tail),
     // not at the next `EmitFnCtx::new`'s pre-check. Only fires on
     // the success path — a panic in Drop would abort the process

@@ -4,10 +4,16 @@
 //! tail expression, and the fallback terminator inserted when a
 //! body falls off the end — runs the same ordered chain:
 //!
-//!   1. [`ProgramCodegen::flush_pending_defers`]   (LIFO over defer_stack)
-//!   2. [`ProgramCodegen::emit_pending_cleanups`]   (synchronized unlocks, …)
-//!   3. [`ProgramCodegen::emit_arena_rewind_if_used`]
-//!   4. terminator (`ret <value>` / `ret void`)
+//!   1. [`ProgramCodegen::emit_pending_cleanups`]   (synchronized unlocks, …)
+//!   2. [`ProgramCodegen::emit_arena_rewind_if_used`]
+//!   3. terminator (`ret <value>` / `ret void`)
+//!
+//! A source `defer` is **not** a step here: `hir_passes::drop_insertion`
+//! owns the schedule and has already emitted the deferred body into the
+//! HIR at every exit that reaches it, interleaved LIFO with the scope's
+//! releases. That interleaving is the whole point — a `defer b.close()`
+//! written under `let b` must run while `b` is still whole, and a chain
+//! that fires after the body cannot express it.
 //!
 //! Routing every site through [`ProgramCodegen::emit_function_exit`]
 //! makes step 2 impossible to forget: a tail-expression path that
@@ -19,7 +25,7 @@
 //!
 //! `Throw` is **not** routed through here. The unwind chain
 //! ([`super::ctx::cleanup::unwind_chain::run`]) uses the same
-//! defers → cleanups → arena rewind order as this clean-exit chain,
+//! cleanups → arena rewind order as this clean-exit chain,
 //! but the throw site still needs to branch on try-scope presence
 //! (dispatch vs propagate) before emitting the chain — folding it
 //! into [`ExitReason`] would obscure that branch without removing
@@ -28,8 +34,8 @@
 //! `unreachable` (used for sema-bug fall-through paths where no
 //! clean exit is possible) is also not in [`ExitReason`] — those
 //! call sites emit `cg.ir().unreachable()` directly. None
-//! of the clean-exit chain runs in that case (defers / cleanups /
-//! arena rewind would themselves be unreachable), so funnelling them
+//! of the clean-exit chain runs in that case (cleanups / arena
+//! rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -80,10 +86,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.current_block_is_terminated() {
             return Ok(());
         }
-        // Canonical clean-exit chain — defers first (they may read
-        // bindings the cleanup chain is about to invalidate), then
-        // synchronized unlocks, then the per-function arena rewind.
-        self.flush_pending_defers()?;
+        // Canonical clean-exit chain — synchronized unlocks, then the
+        // owned FFI buffers, then the per-function arena rewind.
         self.emit_pending_cleanups()?;
         self.emit_owned_ffi_string_frees()?;
         self.emit_arena_rewind_if_used()?;
@@ -98,16 +102,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
 
-        // The cleanup chain above can itself lower statements
-        // (`defer return;` lowers as a recursive call back through
-        // `lower_return → emit_function_exit`), and that recursion
-        // may have already terminated the block. Re-check now that
-        // every sub-emission is settled — the entry guard alone
-        // can't catch this because the block became terminated
-        // mid-`flush_pending_defers`.
-        if self.current_block_is_terminated() {
-            return Ok(());
-        }
         // Source-side widening (`return EXPR;` against an `i64` slot
         // when EXPR is `i32`) is handled by sema's
         // `transforms::return_widening`, so `Some(v)` / `TailExpr`

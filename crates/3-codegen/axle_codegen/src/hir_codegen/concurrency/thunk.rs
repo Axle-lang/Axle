@@ -15,13 +15,13 @@
 //! HIR-level user index; thunks deliberately stay outside it.
 //!
 //! **Why `build_return` here is not routed through
-//! `emit_function_exit`** — `EmitState` (defer / cleanup / arena
+//! `emit_function_exit`** — `EmitState` (cleanup / finally / arena
 //! stacks) belongs to the *outer* function that contains the
 //! `spawn` expression, not to the thunk body. Routing the thunk's
 //! terminator through the canonical exit chain would emit the
-//! outer function's defers and synchronized cleanups inside the
-//! thunk, which runs on a separate thread with no relationship to
-//! that state. The thunk owns no defers, no try-scope, no arena —
+//! outer function's synchronized cleanups inside the thunk, which
+//! runs on a separate thread with no relationship to that state.
+//! The thunk owns no cleanup frame, no try-scope, no arena —
 //! a bare `build_return` is the right shape, and the thunk's own
 //! cleanup (the `axle_spawn_args_free` of the args struct emitted just
 //! before the return below) is hand-written here precisely because

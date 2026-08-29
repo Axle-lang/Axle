@@ -1,9 +1,9 @@
-//! Cleanup-stack and defer-stack flushing on function-exit terminators.
+//! Cleanup-stack flushing on function-exit terminators.
 //!
-//! `synchronized` mutex unlocks live on `state.scopes.cleanup_stack`;
-//! `defer { stmt }` payloads on `state.scopes.defer_stack`. Both stacks
-//! must drain before any function-exit terminator (`return` /
-//! `throw`) so resources are released in source order.
+//! `synchronized` mutex unlocks live on `state.scopes.cleanup_stack`,
+//! owned FFI string buffers on `state.scopes.owned_ffi_strings`. Both
+//! must drain before any function-exit terminator (`return` / `throw`)
+//! so resources are released in source order.
 
 use super::cleanup;
 use super::ProgramCodegen;
@@ -114,113 +114,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.emit_owned_ffi_string_frees_above_depth(0)
     }
 
-    /// Emit every deferred statement registered in the current function
-    /// frame, in LIFO order, at one function-exit site.
-    ///
-    /// **The frame survives the emission**, because a body has one frame
-    /// and as many exits as it has `return`s, `throw`s and a
-    /// fall-through, and `defer` means *every* exit runs it. Draining
-    /// here would let the first exit emitted claim the frame and leave
-    /// every later one with nothing — the release silently skipped on
-    /// the path the source most often takes, since a guard clause is
-    /// usually written before the main return.
-    ///
-    /// It is held aside rather than iterated in place for two reasons at
-    /// once. A deferred body may re-enter this function — `defer
-    /// return;` lowers through `lower_return` → `emit_function_exit` →
-    /// here — and an empty frame is what stops that recursion. And
-    /// lowering needs `&mut self`, which a live borrow of the frame
-    /// would forbid. Anything a deferred body registers on the way
-    /// through is kept and stacked on top, so it fires first at the next
-    /// exit, as LIFO says it should.
-    ///
-    /// This is the same non-draining contract as
-    /// [`Self::emit_pending_cleanups`] and
-    /// [`Self::emit_owned_ffi_string_frees`]: every exit path reads the
-    /// stack, and the frame itself is popped by `functions::emit_body`
-    /// when the function is done.
-    pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
-        let Some(mut frame) = self.state.scopes.defer_stack.last_mut().map(std::mem::take) else {
-            return Ok(());
-        };
-        let mut result = Ok(());
-        for stmt in frame.iter().rev() {
-            // A deferred body that terminates the block (`defer return;`,
-            // `defer { …; return; }`, `defer break;` inside a loop)
-            // supersedes the source-earlier defers: nothing more may be
-            // emitted into a sealed block. Symmetric with the
-            // terminate-guard in `emit_finallies_above_depth` and the
-            // documented "an abrupt finally supersedes the in-flight
-            // transfer" semantics. Without it the next step would emit
-            // instructions after a terminator → malformed IR.
-            if self.current_block_is_terminated() {
-                break;
-            }
-            if let Err(e) = dispatch_stmt::lower(self, stmt) {
-                result = Err(e);
-                break;
-            }
-        }
-        if let Some(slot) = self.state.scopes.defer_stack.last_mut() {
-            let registered_during_flush = std::mem::take(slot);
-            frame.extend(registered_during_flush);
-            *slot = frame;
-        }
-        result
-    }
-
-    /// Total number of deferred statements pending across every
-    /// frame of `defer_stack`. Snapshotted at loop entry so
-    /// `lower_break` / `lower_continue` only fire the defers
-    /// registered inside the loop body.
-    pub(in crate::hir_codegen) fn current_defer_depth(&self) -> usize {
-        self.state.scopes.defer_stack.iter().map(|f| f.len()).sum()
-    }
-
-    /// Pop and emit every deferred statement registered strictly
-    /// above `floor`. Restores popped statements on error so the
-    /// stack stays coherent.
-    ///
-    /// This one **does** drain, and the asymmetry with
-    /// [`Self::flush_pending_defers`] is the point: `break` / `continue`
-    /// leave the loop body for good, so the statements registered inside
-    /// it run here — and must not run a second time at the function exit
-    /// that follows. The exit flush answers "every exit runs every
-    /// pending defer"; this one answers "this scope is over, its defers
-    /// are spent".
-    pub(in crate::hir_codegen) fn flush_pending_defers_above_depth(
-        &mut self,
-        floor: usize,
-    ) -> Result<(), CodegenError> {
-        loop {
-            // A deferred body that terminates the block supersedes the
-            // remaining defers — see `flush_pending_defers` for the full
-            // rationale. Guard before popping so a `defer return;` does
-            // not push instructions past the terminator it just emitted.
-            if self.current_block_is_terminated() {
-                return Ok(());
-            }
-            if self.current_defer_depth() <= floor {
-                return Ok(());
-            }
-            let Some(stmt) = self
-                .state
-                .scopes
-                .defer_stack
-                .last_mut()
-                .and_then(|frame| frame.pop())
-            else {
-                return Ok(());
-            };
-            if let Err(e) = dispatch_stmt::lower(self, &stmt) {
-                if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
-                    frame.push(stmt);
-                }
-                return Err(e);
-            }
-        }
-    }
-
     /// Emit `axle_string_free` for every owned `AxleString` registered
     /// strictly above `floor`, innermost-first. Bounds the function-exit
     /// sweep to the entries pushed inside an enclosing loop body (the
@@ -252,10 +145,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.scopes.finally_stack.len()
     }
 
-    /// Snapshot the four cleanup/defer/ffi-string/finally depths in one
+    /// Snapshot the cleanup / ffi-string / finally depths in one
     /// place and push a [`LoopContext`] onto `loop_stack`. Both loop
     /// engines (`HirLoopBuilder::build` and `range::for_of_range`) enter
-    /// a loop body through here so the four floors that `break` /
+    /// a loop body through here so the floors that `break` /
     /// `continue` unwind against are captured identically — a missed
     /// field on one engine would silently skip that cleanup for a whole
     /// loop family. Returns the `ffi_string_depth` snapshot, which the
@@ -269,7 +162,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
     ) -> usize {
         let cleanup_depth = self.current_cleanup_depth();
-        let defer_depth = self.current_defer_depth();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
         let finally_depth = self.current_finally_depth();
         self.state
@@ -279,7 +171,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 continue_block,
                 break_block,
                 cleanup_depth,
-                defer_depth,
                 ffi_string_depth,
                 finally_depth,
                 arena_mark,
