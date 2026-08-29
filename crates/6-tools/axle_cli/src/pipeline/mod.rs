@@ -367,6 +367,21 @@ pub fn run_check_pipeline_with_opts(
     result.map(|_| ())
 }
 
+/// [`run_check_pipeline_with_opts`] over a resolved unit — every module
+/// under its own `SourceId`, so a diagnostic names the file it came from
+/// and counts its lines from there.
+#[allow(clippy::result_unit_err)]
+pub fn run_check_pipeline_unit(
+    files: &[axle_project::UnitFile],
+    opts: PipelineOptions,
+) -> Result<(), ()> {
+    let prof = make_profiler(&opts);
+    let result =
+        run_analysis_pipeline_unit(files, opts.opt_level, &opts.target_facts(), &prof, true);
+    render(&prof);
+    result.map(|_| ())
+}
+
 /// Test-facing analysis driver: runs lex → parse → sema and returns
 /// **typed** errors instead of printing them, so a harness can assert
 /// on error codes (e.g. `EXPECT_ERROR: E0008`). The production path

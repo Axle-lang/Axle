@@ -263,6 +263,17 @@ pub fn resolve_file(entry: &Path, facts: &TargetFacts) -> Result<String, ()> {
         .map_err(report)
 }
 
+/// The same resolution, per file: each module kept separate with its own
+/// text, so a span addresses the file its author wrote instead of a
+/// concatenation of the closure.
+#[allow(clippy::result_unit_err)]
+pub fn unit_file(entry: &Path, facts: &TargetFacts) -> Result<Vec<axle_project::UnitFile>, ()> {
+    let (root, ports) = axle_project::file_context(entry, facts);
+    axle_project::unit_at(entry, &root, &ports)
+        .map(|u| u.files)
+        .map_err(report)
+}
+
 /// The same resolution, keeping the seams — the module paths portable
 /// code reached through the active port, which is what the completeness
 /// check compares every port against.

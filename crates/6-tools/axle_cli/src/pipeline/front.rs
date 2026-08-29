@@ -41,7 +41,7 @@ pub(super) fn parse_unit(
         .iter()
         .map(|f| FileFrame {
             id: map.add_file(f.path.clone(), f.original.clone()),
-            path: f.path.display().to_string(),
+            path: crate::project::readable(&f.path),
             original: f.original.clone(),
         })
         .collect();
@@ -86,4 +86,57 @@ pub(super) fn parse_unit(
         Program::with_link_libs(declarations, span, link_libs),
         frames,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn file(path: &str, text: &str) -> UnitFile {
+        UnitFile {
+            path: PathBuf::from(path),
+            original: text.to_string(),
+            sema_source: text.to_string(),
+        }
+    }
+
+    /// The property the whole per-file model exists for: a declaration
+    /// carries the id of the file that declared it, so a diagnostic can
+    /// name that file and a later pass can ask which module it belongs
+    /// to. The merged form gave every declaration one id per crate.
+    #[test]
+    fn test_parse_unit_stamps_each_declaration_with_its_own_file() {
+        let files = [
+            file("a.axle", "fn a() : i32 { return 1; }\n"),
+            file("b.axle", "fn b() : i32 { return 2; }\n"),
+        ];
+        let mut map = SourceMap::new();
+        let (program, frames) =
+            parse_unit(&files, &mut map, &Profiler::disabled()).expect("both files parse");
+
+        assert_ne!(frames[0].id, frames[1].id, "two files, two ids");
+        assert_eq!(
+            program
+                .declarations
+                .iter()
+                .map(|d| d.span.source())
+                .collect::<Vec<_>>(),
+            vec![frames[0].id, frames[1].id],
+            "each declaration points at the file it came from"
+        );
+    }
+
+    /// A unit of one file is what a single-file compilation is, and it
+    /// must stay indistinguishable from what the pipeline did before.
+    #[test]
+    fn test_parse_unit_of_one_file_uses_one_id() {
+        let files = [file("only.axle", "fn a() : i32 { return 1; }\n")];
+        let mut map = SourceMap::new();
+        let (program, frames) =
+            parse_unit(&files, &mut map, &Profiler::disabled()).expect("parses");
+        assert_eq!(frames.len(), 1);
+        assert_eq!(program.declarations.len(), 1);
+        assert_eq!(program.declarations[0].span.source(), frames[0].id);
+    }
 }

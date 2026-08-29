@@ -2,8 +2,8 @@
 //! and the LSP unit model.
 //!
 //! Kept separate from `graph` so the import-graph file stays about the
-//! graph: `canon` gives a stable cache key, and `clamp_to_char_boundary`
-//! keeps a `use`-span slice valid on a stale/overrun span.
+//! graph: `canon` gives a stable cache key that the same file reached by
+//! two spellings cannot split in two.
 
 use std::path::{Component, Path, PathBuf};
 

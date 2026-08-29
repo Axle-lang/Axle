@@ -30,17 +30,12 @@ pub(crate) fn check_command(input: &Path, opts: PipelineOptions) -> Result<(), S
 /// [`resolve_file`](axle_cli::project::resolve_file). A file with no
 /// manifest above it keeps the single-file behaviour it always had.
 fn check_file(input: &Path, opts: PipelineOptions) -> Result<(), String> {
-    let source =
-        axle_cli::project::resolve_file(input, &opts.target_facts()).map_err(|_| String::new())?;
-
-    let path = input
-        .to_str()
-        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
-        .to_string();
+    let files =
+        axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     // Pipeline prints errors directly to stderr; we just propagate
     // the failure marker (empty error to suppress double-reporting).
-    pipeline::run_check_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())
+    pipeline::run_check_pipeline_unit(&files, opts).map_err(|_| String::new())
 }
 
 /// A project: its crate graph, its ports, and sema over the whole thing.
