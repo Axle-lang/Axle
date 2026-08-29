@@ -85,7 +85,11 @@ platforms:
 axle new    <name>          Create a new project (manifest + src/main.axle)
 axle build  [input]         Compile a file or project to a native binary
 axle run    [input]         Compile + run a file or project
-axle check  <input>         Type-check only, no binary produced
+axle check  [input]         Type-check only, no binary produced.
+                            A directory (or nothing) checks that project;
+                            --target checks another platform's port.
+axle ports  [dir]           List a project's ports, its seams, and what
+                            each port still owes (--target to switch)
 axle fmt    [files]         Format .axle sources in place (--check to verify)
 axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
 axle profile <input>        Emit a perf flamegraph SVG (Linux only)

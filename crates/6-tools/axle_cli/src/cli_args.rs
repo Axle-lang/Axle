@@ -164,6 +164,14 @@ pub(crate) enum Commands {
         /// artefact.
         #[arg(long)]
         incremental: bool,
+
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated (`--features wayland`). A feature is declared in the
+        /// manifest it belongs to; this flag reaches the root crate and
+        /// no further, and a dependency's features are asked for in the
+        /// `[dependencies]` edge that names it.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
     },
 
     /// Compile and run an Axle source file or project
@@ -194,6 +202,11 @@ pub(crate) enum Commands {
         #[arg(long)]
         pie: bool,
 
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
+
         /// Arguments forwarded verbatim to the program, after `--`
         /// (e.g. `axle run app.axle -- input.txt --fast`). Read by
         /// `std::sys::process` (`argc` / `argAt`). The environment
@@ -204,8 +217,40 @@ pub(crate) enum Commands {
 
     /// Check syntax and semantics without generating code
     Check {
-        /// Input source file (.axle)
-        input: PathBuf,
+        /// Source file (.axle), or a project directory. Omitted = the
+        /// project in the current directory.
+        input: Option<PathBuf>,
+
+        /// Check the build for this target rather than the host (e.g.
+        /// `x86_64-unknown-linux-gnu`). The port that target selects is
+        /// the one whose source is analysed, so a machine of one kind
+        /// can tell whether another kind's port still compiles — no
+        /// code is generated either way.
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
+    },
+
+    /// List a project's ports: which backends it declares, which module
+    /// paths cross a port boundary, and what each port still owes
+    Ports {
+        /// Project directory. Omitted = the project in the current
+        /// directory.
+        input: Option<PathBuf>,
+
+        /// Report against this target rather than the host — it decides
+        /// which port is marked active and which sources are resolved.
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated. A port whose `when` requires one becomes active.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
     },
 
     /// Format Axle source files in place (or check formatting with `--check`)
