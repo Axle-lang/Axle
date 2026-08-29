@@ -348,11 +348,8 @@ Tout croise **sauf l'édition de liens**. Mesuré sur cette machine :
 
 - le codegen émet de l'ELF x86-64 depuis Windows, sans rien de plus ;
 - `cargo build -p axle_stdlib -p axle_runtime --target x86_64-unknown-linux-gnu`
-  passe tel quel — ce sont des archives, aucun linker n'est en jeu ;
-- `axle_tls` demande un `cc` croisé (`ring` compile du C). Avec
-  `CC_x86_64_unknown_linux_gnu` pointant sur un `zig cc -target
-  x86_64-linux-gnu` et `AR_x86_64_unknown_linux_gnu=llvm-ar`, il passe
-  aussi. Les trois `.a` ELF existent.
+  passe tel quel — ce sont des archives, aucun linker n'est en jeu.
+  Les deux `.a` ELF existent.
 
 C'est le driver de liens qui s'arrête, pour deux raisons distinctes dans
 [`binary/linker.rs`](../../crates/3-codegen/axle_codegen/src/binary/linker.rs) :

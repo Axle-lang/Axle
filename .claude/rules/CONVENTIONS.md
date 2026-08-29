@@ -755,7 +755,7 @@ label the factory never saw), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
 prologue and no pre-main static initialiser is emitted, so no `hash_key`
 ever hashes against the zero key — the HashDoS guard at the codegen
-boundary), `check_platform_cross.sh` (the
+boundary), `check_windows_cross.sh` (the
 platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
 `cargo check` for **both** `x86_64-pc-windows-gnu` and
 `x86_64-unknown-linux-gnu`: every OS specific lives behind a single
@@ -765,9 +765,7 @@ seam (`os_thread`'s two `sys` blocks, `global_alloc`'s aligned pair,
 the gate, not break the other platform silently. Both directions,
 because a Windows-only gate leaves every unix seam uncompiled on a
 Windows host — which is how a `pthread_create` handed an `unsafe fn`
-where the platform takes a safe one reached a green branch. `axle_tls`
-is out of scope: `ring` compiles C, so cross-*checking* it would need a
-cross `cc` and not just the target's rust-std),
+where the platform takes a safe one reached a green branch),
 `check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
 `hir_builder/pipeline/`'s driver rather than as a row of a pass table is
 rejected. A row declares its tier, its `requires` / `forbids` edges and its

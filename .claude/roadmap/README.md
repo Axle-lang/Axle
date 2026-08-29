@@ -132,7 +132,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
-| `§24` | Une feature ne se choisit qu'au manifeste | [`features.md`](features.md) |
+| `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 | `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |
 | `§26` | L'exclusion de R9 s'appuie sur une visibilité que sema n'applique pas encore | [`tooling.md`](tooling.md) |

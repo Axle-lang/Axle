@@ -750,32 +750,23 @@ collections, `StringBuilder` are pure Axle.) The live tracking is
 pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
 `handles.rs` / runtime.
 
-#### 24 Une feature ne se choisit qu'au manifeste
+#### 24 Aucune orthographe CLI pour éteindre une feature
 
-`[features]` déclare un nom et son état **par défaut**, et c'est le seul
-endroit où cet état se décide : rien côté CLI ne l'inverse pour un build.
-Un port spécialisé par `feature = "wayland"` s'active donc en éditant
-`axle.toml`, ce qui suffit à porter une bibliothèque mais pas à laisser
-un consommateur choisir son backend.
+`axle build --features <noms>` allume une feature du crate racine, et une
+arête `[dependencies]` en demande à sa dépendance — deux ensembles qui
+s'unissent quand deux dépendants divergent
+([`workspace::builder`](../../crates/6-tools/axle_project/src/workspace/builder.rs),
+gardes `test_root_features_flag_does_not_reach_a_dependency` et
+`test_dependency_edge_enables_a_feature_and_two_edges_union`).
 
-Ce qui manque, dans l'ordre de dépendance :
+Le mécanisme sait déjà éteindre : `fold_features(declared, requested)`
+lit `requested` avant le défaut déclaré, donc un `false` demandé gagne.
+Rien côté CLI ne sait l'écrire — pas de `--no-default-features`, pas de
+syntaxe de retrait dans `--features`. Une feature déclarée `true` par
+défaut ne peut donc être coupée qu'en éditant le manifeste.
 
-1. `axle build --feature <nom>` / `--no-default-features` — le drapeau
-   existe déjà côté code : `ports::enabled_features(manifest, requested)`
-   prend une table `requested` qui n'est jamais remplie que par
-   `BTreeMap::new()`. Un drapeau CLI la remplit, et la feature entre dans
-   les `TargetFacts` du build **et** dans la clé du cache incrémental (une
-   feature réécrit le programme : sans elle dans la clé, un `--incremental`
-   sert un binaire construit avec l'autre backend).
-2. La propagation aux dépendances : une feature est déclarée dans le
-   manifeste du crate qui la porte, et un dépendant ne la connaît pas.
-   Activer `smalt/wayland` depuis un jeu demande une syntaxe
-   (`smalt = { path = "…", features = ["wayland"] }`) et une règle
-   d'unification quand deux dépendants demandent des ensembles différents
-   — le point où Cargo a dû choisir entre union et refus.
-
-Tant que (1) n'existe pas, un port feature-gaté est utilisable mais pas
-sélectionnable sans édition ; c'est une limite, pas une faute, et elle est
-documentée comme telle dans `docs/src/getting-started/projects.md`.
+C'est étroit tant qu'aucune feature du corpus ne démarre allumée ; ça
+cesse de l'être au premier backend qu'une bibliothèque veut activer par
+défaut.
 
 ---
