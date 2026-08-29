@@ -75,6 +75,7 @@ pub mod attr_plan;
 pub mod attributes;
 pub mod builder;
 pub mod builtins;
+pub mod counted_loop;
 pub mod dense_map;
 pub mod diamond;
 pub mod globals;
@@ -110,8 +111,9 @@ pub use builder::{
     PrefetchSpec,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
+pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
-pub use diamond::Diamond;
+pub use diamond::{Diamond, NullGuard, NullGuardLabels};
 pub use globals::get_or_define_tls_global;
 pub use intrinsics::{get_or_create_internal_global, get_or_declare_fn};
 pub use layout::AbiLayout;

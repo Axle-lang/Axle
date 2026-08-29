@@ -9,6 +9,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::read;
 use crate::labels;
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, TypeId};
 
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
@@ -52,8 +53,17 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     let v = cg.lower_expr(operand)?;
     let arg = v.expect_pointer("free")?;
     if operand.ty.is_dynamic_array() {
+        // Guarded, like `FreeArray` and `DropOwnedObject`. The libc branch
+        // below needs no guard because `libc::free(NULL)` is a no-op; this
+        // one does, because it first walks back 16 bytes to the header and
+        // the huge tier reads the capacity out of it to size the `munmap`.
+        // A null buffer reaches here whenever a release already ran and
+        // cleared the slot — which is exactly what the clearing is for.
+        let guard = NullGuard::open(&cg.ir(), arg, array_free::null_guard_labels())?;
         let base = dynamic_array_alloc_base(cg, arg)?;
-        return array_free::free_dynamic_array_buffer(cg, &operand.ty, base);
+        array_free::free_dynamic_array_buffer(cg, &operand.ty, base)?;
+        guard.close(&cg.ir())?;
+        return Ok(());
     }
     // No header, and no tier to recover one from: a raw pointer or a single
     // owned object is the libc allocation itself.
@@ -89,15 +99,17 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
         return array_free::emit_dtor_then_free(cg, class_id, ptr);
     }
     // `if ptr != null { dtor; free; }` — `None` (null) frees nothing.
-    let function = cg.current_function()?;
-    let do_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_DO_BB);
-    let end_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_END_BB);
-    let is_null = cg.ir().is_null(ptr, labels::LL_DROP_OWNED_IS_NULL)?;
-    cg.ir().cond_br(is_null, end_bb, do_bb)?;
-    cg.ir().position(do_bb);
+    let guard = NullGuard::open(
+        &cg.ir(),
+        ptr,
+        NullGuardLabels {
+            test: labels::LL_DROP_OWNED_IS_NULL,
+            work: labels::LL_DROP_OWNED_DO_BB,
+            join: labels::LL_DROP_OWNED_END_BB,
+        },
+    )?;
     array_free::emit_dtor_then_free(cg, class_id, ptr)?;
-    cg.ir().br(end_bb)?;
-    cg.ir().position(end_bb);
+    guard.close(&cg.ir())?;
     Ok(())
 }
 
@@ -116,10 +128,25 @@ pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("drop_array")?;
+    // Null guard, as `DropOwnedObject` above and `FreeArray` both carry.
+    // A null buffer is reachable — a field whose release already ran and
+    // cleared the slot, a never-set array field zeroed by `zero_init` — and
+    // neither step below tolerates it: `has_header` computes `ptr - 16`, and
+    // the huge tier reads the capacity out of that header to size the
+    // `munmap`. `libc::free(NULL)` being a no-op does not save either one,
+    // which is why the guard is on the whole release and not on the call.
+    //
+    // This is the half of the slot-clearing contract that lives on the
+    // reader's side: `explicit_free` clears a field it releases so nothing
+    // releases it twice, and that only holds while every release skips a
+    // cleared slot.
+    let guard = NullGuard::open(&cg.ir(), arr_ptr, array_free::null_guard_labels())?;
     let base = if has_header {
         dynamic_array_alloc_base(cg, arr_ptr)?
     } else {
         arr_ptr
     };
-    emit_buffer_free(cg, base, free_size)
+    emit_buffer_free(cg, base, free_size)?;
+    guard.close(&cg.ir())?;
+    Ok(())
 }

@@ -546,6 +546,9 @@ pub const LL_ARR_FREE_HEADER_BB: &str = "arr.free.header";
 pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
 pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
 pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
+/// Where the two halves of the per-slot null test meet, before the
+/// iteration's latch.
+pub const LL_ARR_FREE_SLOT_DONE_BB: &str = "arr.free.slot.done";
 pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
 // Top-level null guard: a `FreeArray` on a null buffer (a zero-init'd,

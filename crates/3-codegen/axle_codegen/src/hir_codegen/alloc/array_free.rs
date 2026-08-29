@@ -33,16 +33,17 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels,
+};
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use inkwell::values::PointerValue;
-use inkwell::IntPredicate;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
 /// pointer (the `HirStmtKind::FreeArray` scope-exit / field-teardown site).
@@ -79,17 +80,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     // owned-array slot before its first store), so skip the whole teardown
     // when `arr_ptr` is null. `libc::free(NULL)` alone would be a no-op, but
     // the header GEP is not, hence the guard rather than relying on `free`.
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let work_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_WORK_BB);
-    let done_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_DONE_BB);
-    let is_null = cg.ir().is_null(arr_ptr, labels::LL_ARR_FREE_GUARD_NULL)?;
-    cg.ir().cond_br(is_null, done_bb, work_bb)?;
-
-    cg.ir().position(work_bb);
+    let guard = NullGuard::open(&cg.ir(), arr_ptr, null_guard_labels())?;
     match element_cleanup {
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::RefcountDec(class, atomicity) => {
@@ -135,12 +126,22 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     // `huge_free(base, n)` (munmap when huge, libc otherwise).
     let base = dynamic_array_alloc_base(cg, arr_ptr)?;
     free_dynamic_array_buffer(cg, arr_ty, base)?;
-    if !cg.current_block_is_terminated() {
-        cg.ir().br(done_bb)?;
-    }
-
-    cg.ir().position(done_bb);
+    guard.close(&cg.ir())?;
     Ok(())
+}
+
+/// The label triple every array-buffer release opens its null guard with.
+///
+/// One producer, because the three releases that reach the header
+/// (`FreeArray`, `DropArray`, the `T[]` branch of `free`) are the same
+/// operation seen from three statements, and reading the IR back is how
+/// their agreement is checked.
+pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
+    NullGuardLabels {
+        test: labels::LL_ARR_FREE_GUARD_NULL,
+        work: labels::LL_ARR_FREE_WORK_BB,
+        join: labels::LL_ARR_FREE_DONE_BB,
+    }
 }
 
 /// Tier-correct release of a dynamic-array backing buffer whose allocator is
@@ -280,36 +281,27 @@ where
         "dynamic-array length header is i64",
     )?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let header_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
-    let body_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_BODY_BB);
-    let cleanup_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CLEANUP_BB);
-    let cont_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CONT_BB);
-    let exit_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
-
     // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
     // dynamic array declared-and-freed each iteration), so a body-positioned
     // counter slot would re-allocate every iteration and overflow the stack.
-    // The per-invocation `store` below re-initialises it to 0.
+    // Where a slot lives is codegen's rule, so the slot is made here and the
+    // kernel loop is handed it; the loop re-initialises it to 0 on entry.
     let i_slot = cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
-    cg.ir().store(i_slot, i64_ty.const_zero())?;
-    cg.ir().br(header_bb)?;
-
-    cg.ir().position(header_bb);
-    let iv = expect_int(
-        cg.ir().load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?,
-        "array cleanup loop counter is i64",
+    let walk = CountedLoop::open(
+        &cg.ir(),
+        i_slot,
+        len_val,
+        CountedLoopLabels {
+            header: labels::LL_ARR_FREE_HEADER_BB,
+            body: labels::LL_ARR_FREE_BODY_BB,
+            cont: labels::LL_ARR_FREE_CONT_BB,
+            exit: labels::LL_ARR_FREE_EXIT_BB,
+            iv: labels::LL_ARR_FREE_IV,
+            test: labels::LL_ARR_FREE_IN_RANGE,
+            next: labels::LL_ARR_FREE_NEXT,
+        },
     )?;
-    let in_range =
-        cg.ir()
-            .int_compare(IntPredicate::SLT, iv, len_val, labels::LL_ARR_FREE_IN_RANGE)?;
-    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
-
-    cg.ir().position(body_bb);
+    let iv = walk.iv();
     // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
     // (this block only runs when `iv < len`), and `len_val` was read from
     // the buffer's own length header — which only a header-bearing dynamic
@@ -331,22 +323,20 @@ where
             .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
         "array element slot loads a pointer",
     )?;
-    let is_null = cg.ir().is_null(elem, labels::LL_ARR_FREE_IS_NULL)?;
-    cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
-
-    cg.ir().position(cleanup_bb);
+    // An unwritten capacity slot is zeroed, so a slot can hold null whatever
+    // its element type says; the release runs only on the ones that hold
+    // something.
+    let slot = NullGuard::open(
+        &cg.ir(),
+        elem,
+        NullGuardLabels {
+            test: labels::LL_ARR_FREE_IS_NULL,
+            work: labels::LL_ARR_FREE_CLEANUP_BB,
+            join: labels::LL_ARR_FREE_SLOT_DONE_BB,
+        },
+    )?;
     body(cg, elem)?;
-    if !cg.current_block_is_terminated() {
-        cg.ir().br(cont_bb)?;
-    }
-
-    cg.ir().position(cont_bb);
-    let next = cg
-        .ir()
-        .int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
-    cg.ir().store(i_slot, next)?;
-    cg.ir().br(header_bb)?;
-
-    cg.ir().position(exit_bb);
+    slot.close(&cg.ir())?;
+    walk.close(&cg.ir())?;
     Ok(())
 }
