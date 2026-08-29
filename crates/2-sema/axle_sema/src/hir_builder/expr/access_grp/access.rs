@@ -205,6 +205,10 @@ pub(crate) fn safe_field_access(
     else {
         return ctx.make_error(span, HirType::Unit);
     };
+    // `?.` reads the same field `.` reads, so it answers to the same
+    // visibility rule. The null guard changes when the load runs, never
+    // who may ask for it.
+    enforce_field_visibility(ctx, class_id, field, span);
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
     let ty = match base_ty {
