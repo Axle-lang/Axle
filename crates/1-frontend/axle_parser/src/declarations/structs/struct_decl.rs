@@ -67,11 +67,65 @@ impl Parser {
         let member_annotations = self.parse_annotations()?;
 
         match self.try_parse_method()? {
-            Some(DeclarationKind::Function(method)) => Ok(Some(StructBodyMember::Method(method))),
+            // A method carries its own annotations, as it does in a class
+            // body: they are what `@target` and the rest are read from,
+            // and a method that lost them applies everywhere.
+            Some(DeclarationKind::Function(mut method)) => {
+                method.annotations = member_annotations;
+                Ok(Some(StructBodyMember::Method(method)))
+            }
             Some(_) => Ok(None),
             None => Ok(Some(StructBodyMember::Field(
                 self.parse_struct_field(member_annotations)?,
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_ast::DeclarationKind;
+    use axle_lexer::tokenize;
+
+    fn parse_struct(src: &str) -> DeclarationKind {
+        let tokens = tokenize(src).expect("lex");
+        let program = crate::parse(tokens).expect("parse");
+        program
+            .declarations
+            .into_iter()
+            .next()
+            .expect("one declaration")
+            .kind
+    }
+
+    /// A struct method's annotations are parsed and must land on it: an
+    /// annotation nobody can read is a condition that decides nothing.
+    #[test]
+    fn test_parse_struct_method_keeps_its_annotations() {
+        let DeclarationKind::Struct(s) = parse_struct(
+            "struct S {\n    @target(os = linux)\n    fn go(self) : i32 { return 1; }\n}",
+        ) else {
+            panic!("expected a struct declaration");
+        };
+        let method = s.methods.first().expect("the method parses");
+        assert_eq!(
+            method.annotations.len(),
+            1,
+            "the annotation above a struct method belongs to it"
+        );
+        assert_eq!(method.annotations[0].name, "target");
+    }
+
+    /// And a field's still reach the field, which is the path that
+    /// already worked.
+    #[test]
+    fn test_parse_struct_field_keeps_its_annotations() {
+        let DeclarationKind::Struct(s) =
+            parse_struct("struct S {\n    @target(os = linux)\n    x : i32,\n}")
+        else {
+            panic!("expected a struct declaration");
+        };
+        let field = s.fields.first().expect("the field parses");
+        assert_eq!(field.annotations.len(), 1);
     }
 }
