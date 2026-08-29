@@ -1,7 +1,7 @@
 //! Workspace builds — many crates, one artefact.
 //!
 //! Pipeline role: the multi-crate counterpart of the single-source path in
-//! [`super`]. Entry: one [`axle_project::CrateSource`] per member plus the
+//! [`super`]. Entry: one [`axle_project::CrateUnit`] per member plus the
 //! root crate's id. Exit: the same artefact `--emit` names, produced from
 //! one `HirProgram` the crates were lowered into together.
 //!
@@ -16,9 +16,7 @@
 
 use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 use axle_diagnostics::SourceMap;
-use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
-use std::path::PathBuf;
 
 /// Compile a resolved workspace (≥2 crates) to the requested artefact.
 ///
@@ -37,15 +35,15 @@ use std::path::PathBuf;
 /// fails — diagnostics are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn compile_workspace_emit(
-    sources: &[axle_project::CrateSource],
+    units: &[axle_project::CrateUnit],
     root: axle_hir::CrateId,
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
-    let front = front(sources, root)?;
-    let index = source_index(sources, &front);
+    let front = front(units, root, &prof)?;
+    let index = source_index(&front);
     let hir = analyze(&front, &index, opts, &prof)?;
 
     // Appended to whatever the manifests and `--link-lib` already asked
@@ -80,13 +78,13 @@ pub fn compile_workspace_emit(
 /// are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn check_workspace(
-    sources: &[axle_project::CrateSource],
+    units: &[axle_project::CrateUnit],
     root: axle_hir::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
-    let front = front(sources, root)?;
-    let index = source_index(sources, &front);
+    let front = front(units, root, &prof)?;
+    let index = source_index(&front);
     analyze(&front, &index, opts, &prof)?;
     render(&prof);
     Ok(())
@@ -96,28 +94,33 @@ pub fn check_workspace(
 /// the diagnostics and the link line need afterwards.
 struct Front {
     crate_inputs: Vec<axle_sema::CrateInput>,
-    /// One pseudo-path per crate, in `sources` order — what a diagnostic
-    /// names.
-    paths: Vec<String>,
-    /// Each crate's `SourceId`, in `sources` order.
-    ids: Vec<axle_diagnostics::SourceId>,
-    /// Index of the root crate in `sources`.
+    /// One frame per **file**, across every crate, in walk order.
+    frames: Vec<super::front::FileFrame>,
+    /// Index of the root crate in `crate_inputs`.
     root_index: usize,
+    /// Index into `frames` of the root crate's first file — what a
+    /// synthesised node, carrying no file of its own, frames against.
+    root_frame: usize,
     /// Libraries the crates' own `extern "C" from "…"` blocks named.
     link_libs: Vec<String>,
 }
 
 impl Front {
-    /// The root crate's pseudo-path — what a synthesised node frames
-    /// against.
+    /// The root crate's entry file — the LLVM module name, and what a
+    /// synthesised node frames against.
     fn root_path(&self) -> &str {
-        self.paths[self.root_index].as_str()
+        self.frames
+            .get(self.root_frame)
+            .map(|f| f.path.as_str())
+            .unwrap_or("")
     }
 
-    /// The root crate's merged source — the text a span with no file of
-    /// its own frames against.
-    fn root_source<'a>(&self, sources: &'a [axle_project::CrateSource]) -> &'a str {
-        sources[self.root_index].source.as_str()
+    /// That file's text.
+    fn root_source(&self) -> &str {
+        self.frames
+            .get(self.root_frame)
+            .map(|f| f.original.as_str())
+            .unwrap_or("")
     }
 
     /// The root crate's parsed tree — what `--emit=ast` prints.
@@ -127,72 +130,62 @@ impl Front {
 }
 
 /// Lex and parse every crate into sema's input.
-fn front(sources: &[axle_project::CrateSource], root: axle_hir::CrateId) -> Result<Front, ()> {
-    let mut crate_inputs = Vec::with_capacity(sources.len());
+///
+/// One `SourceMap` for the whole workspace, so file *k* of crate *j* gets
+/// an id no other file shares — a fresh map per crate would hand every
+/// crate `SourceId(0)` and make two crates' spans indistinguishable.
+fn front(
+    units: &[axle_project::CrateUnit],
+    root: axle_hir::CrateId,
+    prof: &axle_common::Profiler,
+) -> Result<Front, ()> {
     let mut source_map = SourceMap::new();
-    let mut crate_ids = Vec::with_capacity(sources.len());
-    let mut paths = Vec::with_capacity(sources.len());
+    let mut crate_inputs = Vec::with_capacity(units.len());
+    let mut frames: Vec<super::front::FileFrame> = Vec::new();
     let mut root_index = 0usize;
+    let mut root_frame = 0usize;
     let mut link_libs: Vec<String> = Vec::new();
-    for (i, cs) in sources.iter().enumerate() {
-        let pseudo = format!("{}/src", cs.name);
-        let sid = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
-        let tokens = match tokenize_with_source(&cs.source, sid) {
-            Ok(t) => t,
-            Err(es) => {
-                errors::print_lex_errors(&pseudo, &cs.source, &es);
-                return Err(());
-            }
-        };
-        let program = match axle_parser::parse(tokens) {
-            Ok(p) => p,
-            Err(es) => {
-                errors::print_parse_errors(&pseudo, &cs.source, &es);
-                return Err(());
-            }
-        };
-        if cs.id == root {
+
+    for (i, cu) in units.iter().enumerate() {
+        let (program, mut crate_frames) =
+            super::front::parse_unit(&cu.files, &mut source_map, prof)?;
+        if cu.id == root {
             root_index = i;
+            root_frame = frames.len();
         }
-        crate_ids.push(sid);
-        paths.push(pseudo);
         // A crate that says where its symbols come from — `extern "C" from
         // "gdi32" { … }` — has answered the link line's question, and the
-        // answer is the *crate's*, not the root's. Collected here, from
-        // every member, because the artefact is one binary and the linker
-        // is asked once: a dependency's block would otherwise resolve at
-        // compile time and go missing at link time, which is the one place
-        // the author cannot see it was ever said.
+        // answer is the *crate's*, not the root's. Collected from every
+        // member, because the artefact is one binary and the linker is
+        // asked once: a dependency's block would otherwise resolve at
+        // compile time and go missing at link time.
         link_libs.extend(program.link_libs.iter().cloned());
+        frames.append(&mut crate_frames);
         crate_inputs.push(axle_sema::CrateInput {
-            id: cs.id,
-            name: cs.name.clone(),
-            deps: cs.deps.clone(),
-            is_root: cs.id == root,
+            id: cu.id,
+            name: cu.name.clone(),
+            deps: cu.deps.clone(),
+            is_root: cu.id == root,
             program,
         });
     }
     Ok(Front {
         crate_inputs,
-        paths,
-        ids: crate_ids,
+        frames,
         root_index,
+        root_frame,
         link_libs,
     })
 }
 
-/// Every crate registered against its own text, so a diagnostic raised
-/// in a dependency frames against that dependency's source rather than
-/// indexing one crate's byte offsets into another's. Synthesised nodes
-/// carry `SourceId::ANONYMOUS` and frame against the root crate.
-fn source_index<'a>(
-    sources: &'a [axle_project::CrateSource],
-    front: &'a Front,
-) -> errors::SourceIndex<'a> {
-    let mut index =
-        errors::SourceIndex::with_fallback(front.root_path(), front.root_source(sources));
-    for (i, cs) in sources.iter().enumerate() {
-        index.push(front.ids[i], front.paths[i].as_str(), cs.source.as_str());
+/// Every **file** registered against its own text, so a diagnostic
+/// raised in a dependency's third module frames against that module and
+/// counts its lines from it. Synthesised nodes carry
+/// `SourceId::ANONYMOUS` and frame against the root crate's entry.
+fn source_index<'a>(front: &'a Front) -> errors::SourceIndex<'a> {
+    let mut index = errors::SourceIndex::with_fallback(front.root_path(), front.root_source());
+    for f in &front.frames {
+        index.push(f.id, &f.path, &f.original);
     }
     index
 }

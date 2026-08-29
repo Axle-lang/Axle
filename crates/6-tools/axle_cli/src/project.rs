@@ -10,8 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use axle_common::target::TargetFacts;
 use axle_project::{
-    ActivePorts, CrateSource, PortError, PortResolveError, ResolveError, SurfaceGap, Workspace,
-    WorkspaceError,
+    ActivePorts, PortError, PortResolveError, ResolveError, SurfaceGap, Workspace, WorkspaceError,
 };
 
 use crate::errors;
@@ -242,8 +241,8 @@ fn join_lines(parts: impl Iterator<Item = String>) -> String {
     parts.collect::<Vec<_>>().join("\n")
 }
 
-/// Resolve one **file** — the `axle build <file>` path — in the context of
-/// whatever project owns it.
+/// Resolve one **file** — the `axle build <file>` path — in the context
+/// of whatever project owns it.
 ///
 /// A file inside a project is part of that project even when it is named
 /// directly: its `crate::` paths root at the package's source directory,
@@ -255,17 +254,6 @@ fn join_lines(parts: impl Iterator<Item = String>) -> String {
 ///
 /// A file with no manifest above it roots at its own directory with no
 /// ports, which is every sample and scratch file.
-#[allow(clippy::result_unit_err)]
-pub fn resolve_file(entry: &Path, facts: &TargetFacts) -> Result<String, ()> {
-    let (root, ports) = axle_project::file_context(entry, facts);
-    axle_project::merge::resolve_at(entry, &root, &ports)
-        .map(|(source, _)| source)
-        .map_err(report)
-}
-
-/// The same resolution, per file: each module kept separate with its own
-/// text, so a span addresses the file its author wrote instead of a
-/// concatenation of the closure.
 #[allow(clippy::result_unit_err)]
 pub fn unit_file(entry: &Path, facts: &TargetFacts) -> Result<Vec<axle_project::UnitFile>, ()> {
     let (root, ports) = axle_project::file_context(entry, facts);
@@ -350,8 +338,11 @@ pub fn load_workspace_with_features(
 /// crate `use` kept). Lex / parse failures are printed and surface as
 /// `Err(())`.
 #[allow(clippy::result_unit_err)]
-pub fn resolve_workspace(ws: &Workspace, facts: &TargetFacts) -> Result<Vec<CrateSource>, ()> {
-    axle_project::resolve_workspace(ws, facts).map_err(report)
+pub fn resolve_workspace(
+    ws: &Workspace,
+    facts: &TargetFacts,
+) -> Result<Vec<axle_project::CrateUnit>, ()> {
+    axle_project::workspace_units(ws, facts).map_err(report)
 }
 
 #[cfg(test)]

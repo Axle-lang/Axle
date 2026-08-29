@@ -27,7 +27,7 @@ pub(crate) fn check_command(input: &Path, opts: PipelineOptions) -> Result<(), S
 
 /// One file and its sibling-module closure, resolved in the context of
 /// whatever project owns it — see
-/// [`resolve_file`](axle_cli::project::resolve_file). A file with no
+/// [`unit_file`](axle_cli::project::unit_file). A file with no
 /// manifest above it keeps the single-file behaviour it always had.
 fn check_file(input: &Path, opts: PipelineOptions) -> Result<(), String> {
     let files =
@@ -69,12 +69,10 @@ fn check_project(project_dir: &Path, opts: PipelineOptions) -> Result<(), String
         let ports = axle_project::ActivePorts::select(root.ports.clone(), &root_facts)
             .map_err(|e| axle_cli::project::describe_ports(&root.manifest_dir, &e))?;
         let entry = manifest.entry_path(project_dir);
-        let (source, seams) =
-            axle_cli::project::resolve_with_seams(&entry, &ports).map_err(|_| String::new())?;
+        let (files, seams) =
+            axle_cli::project::unit_with_seams(&entry, &ports).map_err(|_| String::new())?;
         axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
-        let path = entry.to_string_lossy().to_string();
-        return pipeline::run_check_pipeline_with_opts(&source, &path, opts)
-            .map_err(|_| String::new());
+        return pipeline::run_check_pipeline_unit(&files, opts).map_err(|_| String::new());
     }
 
     let sources = axle_cli::project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;

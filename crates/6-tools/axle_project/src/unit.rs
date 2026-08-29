@@ -103,8 +103,31 @@ pub fn unit(entry: &Path, ports: &ActivePorts) -> Result<FileUnit, ResolveError>
 /// [`ResolveError`] when a module cannot be lexed / parsed / read, or
 /// when a path resolves to the wrong number of files.
 pub fn unit_at(entry: &Path, root: &Path, ports: &ActivePorts) -> Result<FileUnit, ResolveError> {
+    walk(entry, root, &HashSet::new(), ports, false)
+}
+
+/// One crate of a workspace: the same walk, told which names are
+/// dependencies so a `use <dep>::…` is classified as crossing the crate
+/// boundary — and kept, because sema resolves it there.
+fn crate_unit(
+    entry: &Path,
+    root: &Path,
+    dep_names: &HashSet<String>,
+    ports: &ActivePorts,
+) -> Result<FileUnit, ResolveError> {
+    walk(entry, root, dep_names, ports, true)
+}
+
+/// Parse the import closure from `entry` and render it.
+fn walk(
+    entry: &Path,
+    root: &Path,
+    dep_names: &HashSet<String>,
+    ports: &ActivePorts,
+    keep_cross_crate: bool,
+) -> Result<FileUnit, ResolveError> {
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
-    parse_file(entry, root, &mut cache, &HashSet::new(), ports, &disk_read)?;
+    parse_file(entry, root, &mut cache, dep_names, ports, &disk_read)?;
 
     let mut order: Vec<PathBuf> = Vec::new();
     let mut done: HashSet<PathBuf> = HashSet::new();
@@ -116,11 +139,77 @@ pub fn unit_at(entry: &Path, root: &Path, ports: &ActivePorts) -> Result<FileUni
         .flat_map(|f| f.seams.iter().cloned())
         .collect();
 
+    // Fresh per crate: one crate is one namespace, and a set carried
+    // across them would blank an import the second crate needs.
     let mut seen_use: HashSet<String> = HashSet::new();
     Ok(FileUnit {
-        files: render(&order, &cache, &mut seen_use, false),
+        files: render(&order, &cache, &mut seen_use, keep_cross_crate),
         seams,
     })
+}
+
+/// One crate of a workspace build, ready for sema's crate-aware front
+/// end: its files rendered separately, cross-crate `use` lines kept, plus
+/// the metadata sema needs to namespace and mangle it.
+pub struct CrateUnit {
+    /// Topological crate id (dependencies carry smaller ids).
+    pub id: axle_hir::CrateId,
+    /// Package name — the stable identity for symbol mangling.
+    pub name: String,
+    /// Whether the crate builds to a binary or a library.
+    pub kind: crate::manifest::CrateKind,
+    /// `(alias, target)` for each direct dependency.
+    pub deps: Vec<(String, axle_hir::CrateId)>,
+    /// The crate's files, dependency-first.
+    pub files: Vec<UnitFile>,
+    /// Native libraries this crate links.
+    pub libs: Vec<String>,
+    /// Native library search paths this crate adds.
+    pub lib_paths: Vec<String>,
+    /// The ports this crate declares, for the completeness check.
+    pub ports: crate::ports::PortTable,
+    /// The seams this crate's portable code reached through its active
+    /// port — what R8 compares every port against.
+    pub seams: BTreeSet<(PathBuf, String)>,
+}
+
+/// Every crate of `ws`, dependency-first.
+///
+/// # Errors
+/// [`ResolveError`] when a crate's port table cannot be selected for
+/// `facts`, or when one of its modules cannot be lexed / parsed / read.
+pub fn workspace_units(
+    ws: &crate::workspace::Workspace,
+    facts: &axle_common::target::TargetFacts,
+) -> Result<Vec<CrateUnit>, ResolveError> {
+    ws.crates
+        .iter()
+        .map(|node| {
+            let dep_names: HashSet<String> = node.deps.iter().map(|(n, _)| n.clone()).collect();
+            // Each crate selects its own port from its own features: both
+            // are declared in *its* manifest, and a dependent never learns
+            // either. Only the target axes come from the build.
+            let facts = facts.clone().with_features(node.features.clone());
+            let ports = ActivePorts::select(node.ports.clone(), &facts).map_err(|error| {
+                ResolveError::PortTable {
+                    dir: node.manifest_dir.clone(),
+                    error: Box::new(error),
+                }
+            })?;
+            let unit = crate_unit(&node.entry, &node.root, &dep_names, &ports)?;
+            Ok(CrateUnit {
+                id: node.id,
+                name: node.name.clone(),
+                kind: node.kind,
+                deps: node.deps.clone(),
+                files: unit.files,
+                libs: node.libs.clone(),
+                lib_paths: node.lib_paths.clone(),
+                ports: node.ports.clone(),
+                seams: unit.seams,
+            })
+        })
+        .collect()
 }
 
 /// Build the project's compilation unit reachable from the entry, its

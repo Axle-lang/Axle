@@ -270,16 +270,6 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟡 **Sur un build multi-crates, le *numéro* de ligne d'un diagnostic compte
-  encore depuis le texte mergé de son crate.** Le chemin mono-crate (`axle
-  build <fichier>`, `axle build <projet>` à un seul crate) passe désormais par
-  `axle_project::unit` : un `SourceId` par fichier, donc le bon fichier et la
-  bonne ligne dedans. Le chemin workspace
-  ([`pipeline/workspace.rs`](../../crates/6-tools/axle_cli/src/pipeline/workspace.rs))
-  appelle toujours `merge::resolve_workspace`, qui concatène les fichiers de
-  chaque crate — un `SourceId` par crate, numérotation depuis le haut du merge.
-  Ce qui manque est de le faire passer par `unit`, comme le mono-crate.
-
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" attend une mesure
   Linux.** L'agenda de perf de la section — tampon de réponse réutilisable /
   sur la pile, frame coroutine mutualisée — repose sur un écart que la seule

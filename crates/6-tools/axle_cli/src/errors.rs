@@ -38,11 +38,9 @@ use axle_diagnostics::{SourceId, Span};
 /// Spans that carry no file — `SourceId::ANONYMOUS`, stamped on the nodes
 /// sema synthesises — resolve to the fallback, which is the root crate.
 ///
-/// A single-crate build registers one `SourceId` per **file**
-/// (`axle_project::unit`), so a span resolves to the module that produced
-/// it. A workspace build still registers one per crate, its files
-/// concatenated — the report names the crate and shows the offending line
-/// verbatim, but its line *number* counts from that merge.
+/// One `SourceId` per **file** (`axle_project::unit`), across every crate
+/// of a workspace, so a span resolves to the module that produced it and
+/// its line number counts from that module's own text.
 pub struct SourceIndex<'a> {
     files: Vec<(SourceId, &'a str, &'a str)>,
     fallback: (&'a str, &'a str),
