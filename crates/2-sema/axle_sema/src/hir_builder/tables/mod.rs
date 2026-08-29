@@ -21,7 +21,7 @@ use crate::hir_builder::module_key::ModuleKey;
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// One record in a type's field layout.
 #[derive(Debug, Clone)]
@@ -90,23 +90,6 @@ struct NameMaps {
     module_aliases: HashMap<String, String>,
     /// Top-level `let`/`const` global → `(GlobalId, declared_ty)`.
     globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Mirror of `types_by_name`'s value set for O(1) `contains_local_type_id`.
-    type_ids: HashSet<TypeId>,
-}
-
-/// Whether a generic instantiation counts as declared in the unit being
-/// compiled — the input to the field-access rule.
-///
-/// A named type rather than a `bool`, because `insert(name, id, true)` at the
-/// call site says nothing about which way `true` runs (CONV-015).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InstanceLocality {
-    /// The template is a user declaration in this unit: its instantiation's
-    /// private fields are reachable, as the template's are.
-    DeclaredHere,
-    /// The template came from the stdlib (synthesised on `use`): its private
-    /// fields stay private, whatever the instantiation.
-    FromStdlib,
 }
 
 /// Phase-1 output: maps every top-level *name* to its identifier.
@@ -233,36 +216,14 @@ impl IdTable {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         let m = self.writable();
         m.types_by_name.insert(name, id);
-        m.type_ids.insert(id);
     }
 
     /// Insert `name → id` for a **generic instantiation's pretty name**
     /// (`HashMap<i64, i64>`), so a nested occurrence of that application
     /// resolves by name.
-    ///
-    /// `type_ids` means "declared in *this* unit" and is what grants `private` /
-    /// unpublished field access ([`Self::contains_local_type_id`]). Both
-    /// extremes are wrong for an instantiation: registering every one makes
-    /// `m.mask = …` on a stdlib `HashMap` legal (caught by
-    /// `compile_fail/classes/private_field_stdlib_container_write.axle`), and
-    /// registering none makes a user's own `struct Pair<A, B>` refuse `p.k`.
-    ///
-    /// The caller decides, because the distinction is not visible here: a stdlib
-    /// class is *synthesised into* the using unit on `use`, so its template sits
-    /// in `type_ids` exactly like a user declaration. What separates them is
-    /// `HirProgram::stdlib_classes`.
-    pub(crate) fn insert_instance_type_name(
-        &mut self,
-        name: String,
-        id: TypeId,
-        locality: InstanceLocality,
-    ) {
+    pub(crate) fn insert_instance_type_name(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_instance_type_name({:?})", name));
-        let m = self.writable();
-        m.types_by_name.insert(name, id);
-        if matches!(locality, InstanceLocality::DeclaredHere) {
-            m.type_ids.insert(id);
-        }
+        self.writable().types_by_name.insert(name, id);
     }
 
     /// Insert `name → id` and return `true` when the name was
@@ -272,7 +233,6 @@ impl IdTable {
         let taken = self.local.types_by_name.contains_key(&name)
             || self.base.types_by_name.contains_key(&name);
         let m = self.writable();
-        m.type_ids.insert(id);
         m.types_by_name.insert(name, id);
         taken
     }
@@ -336,15 +296,6 @@ impl IdTable {
     pub(crate) fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
         self.probe(|m| m.globals_by_name.get(name))
             .map(|(id, ty)| (*id, ty))
-    }
-
-    /// `true` if `id` is a type registered in the **local** view only — a
-    /// class declared in this unit, not a stdlib/prelude symbol from `base`.
-    /// Used by the field-visibility check so an unpublished access is
-    /// granted only to the owning unit (single-crate `base` is empty, so
-    /// `local` is the whole set there).
-    pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {
-        self.local.type_ids.contains(&id)
     }
 
     /// Look up `name` across **every** top-level identifier map (both

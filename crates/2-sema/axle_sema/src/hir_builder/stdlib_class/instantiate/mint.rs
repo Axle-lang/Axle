@@ -10,7 +10,6 @@
 //! That single divergence lives here so the shared path reads as shared.
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::tables::InstanceLocality;
 use axle_diagnostics::Span;
 use axle_hir::{ClassOrigin, HirField, HirType, HirTypeDef, TypeId};
 
@@ -94,19 +93,4 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
         ctx.program.set_type_module(id, m);
     }
     id
-}
-
-/// Whether the instantiation counts as declared in the unit being compiled.
-///
-/// A stdlib class is synthesised *into* the using unit on `use`, so its template
-/// sits in the local name table exactly like a user declaration;
-/// `stdlib_classes` is what separates them. The answer decides whether the
-/// instantiation's `private` fields are reachable, so it is read here rather than
-/// inferred from the name table.
-pub(super) fn locality(ctx: &LowerCtx, template_id: TypeId) -> InstanceLocality {
-    if ctx.program.stdlib_classes.contains(&template_id) {
-        InstanceLocality::FromStdlib
-    } else {
-        InstanceLocality::DeclaredHere
-    }
 }

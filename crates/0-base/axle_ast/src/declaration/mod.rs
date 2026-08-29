@@ -72,19 +72,6 @@ impl Visibility {
     pub fn is_exported(self) -> bool {
         matches!(self, Visibility::Public)
     }
-
-    /// Whether every file of the declaring crate may name this — `pub`
-    /// and `pub(crate)`. `pub(derived)` is not among them: it answers a
-    /// question about types, and a file is not one.
-    pub fn reaches_crate(self) -> bool {
-        matches!(self, Visibility::Public | Visibility::Crate)
-    }
-
-    /// Whether a sibling declaration in the same file may name this.
-    /// Everything but the two that stop at the declaration itself.
-    pub fn reaches_file(self) -> bool {
-        self.reaches_crate() || matches!(self, Visibility::File)
-    }
 }
 
 impl std::fmt::Display for Visibility {

@@ -433,14 +433,9 @@ fn try_instantiate_inner(
     // — it carries `<`, `>` and a space — and the pretty name is already
     // load-bearing elsewhere (the ctor key `Box<i32>::__ctor`).
     if let Some(pretty) = queries::type_name(ctx, instance_id) {
-        // A stdlib template is synthesised *into* this unit on `use`, so its id
-        // sits in the local name table exactly like a user declaration —
-        // `stdlib_classes` is what tells them apart, and the answer decides
-        // whether the instantiation's `private` fields are reachable.
-        let locality = mint::locality(ctx, template_id);
         ctx.naming
             .ids
-            .insert_instance_type_name(pretty, instance_id, locality);
+            .insert_instance_type_name(pretty, instance_id);
     }
     Some(wrap_class_or_handle(ctx, instance_id))
 }

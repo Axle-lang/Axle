@@ -254,34 +254,36 @@ fn resolve_field_or_error(
     }
 }
 
-/// Visibility check. "Same module" collapses to "declared in the current
-/// compile unit" since sema is single-file; a real cross-module check lands
-/// with `ctx.current_module`.
+/// Whether the access being lowered may see a field of that visibility,
+/// declared in that module.
+///
+/// The marker answers three of the five rungs outright. The two that
+/// stop at the declaration are the ones that need to know where it was
+/// written, and the module key answers that exactly — where the previous
+/// rule asked whether the owning type was registered in this compilation
+/// unit, which is a proxy that leaks: a stdlib class with no type
+/// parameters *is* in that set on a single-crate build, so its
+/// implementation fields were reachable from user code.
 fn is_field_visible_here(
     ctx: &LowerCtx,
-    owner: TypeId,
     visibility: axle_ast::Visibility,
-    _declared_in: ModuleKey,
+    declared_in: ModuleKey,
 ) -> bool {
     match visibility {
-        // `pub(file)` and `pub(crate)` are wider than what this check can
-        // refuse: it knows the compilation unit, not the file a
-        // declaration came from, so it has no boundary to hold them to.
-        // They pass until the module rule lands.
+        // Wider than the boundary this check knows about. `pub(file)` and
+        // `pub(crate)` are held to the module rule, which needs the
+        // corpus annotated before it can refuse.
         axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
             true
         }
         axle_ast::Visibility::Private | axle_ast::Visibility::Derived => {
+            // The stdlib compiling itself reaches its own fields; the flag
+            // is set only when the *source* being compiled is a stdlib
+            // module, so it grants user code nothing.
             if ctx.is_stdlib_module {
                 return true;
             }
-            // Only a class declared in *this* unit (the `local` view) may
-            // reach its own unmarked field — a stdlib class
-            // pulled in through `base` (populated on a workspace build) must
-            // not have its private fields readable from user code. On a
-            // single-crate build `base` is empty, so `local` is the whole
-            // set and behaviour is unchanged.
-            ctx.naming.ids.contains_local_type_id(owner)
+            declared_in != ModuleKey::Stdlib
         }
     }
 }
@@ -310,7 +312,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .enumerate()
         .find(|(_, e)| e.name == name)
         .map(|(idx, e)| (idx as u32, e.ty.clone(), e.visibility, e.declared_in))?;
-    if !is_field_visible_here(ctx, id, visibility, declared_in) {
+    if !is_field_visible_here(ctx, visibility, declared_in) {
         ctx.err(SemanticError::field_not_visible(name, visibility, span));
     }
     Some((index, ty))

@@ -155,9 +155,9 @@ fn test_generic_param() {
     assert_eq!(param.constraints.len(), 1);
 }
 
-/// The ladder, as a table. Four of the five rungs nest — a wider one
-/// grants everything a narrower one does — and `pub(derived)` sits
-/// outside that nesting because it names types, not places.
+/// The two questions the ladder answers today: what leaves the crate,
+/// and how each rung spells itself. The rest of the ordering is stated by
+/// the check that reads it, where it has a caller to be right for.
 mod visibility_ladder {
     use crate::Visibility::{Crate, Derived, File, Private, Public};
 
@@ -166,27 +166,6 @@ mod visibility_ladder {
         assert!(Public.is_exported());
         for v in [Crate, File, Derived, Private] {
             assert!(!v.is_exported(), "{v} must not leave its crate");
-        }
-    }
-
-    #[test]
-    fn test_pub_and_pub_crate_reach_every_file_of_the_crate() {
-        for v in [Public, Crate] {
-            assert!(v.reaches_crate(), "{v} reaches the crate");
-        }
-        for v in [File, Derived, Private] {
-            assert!(!v.reaches_crate(), "{v} stops short of the crate");
-        }
-    }
-
-    /// `pub(derived)` grants nothing to a neighbour: it answers a
-    /// question about types, and a file is not one.
-    #[test]
-    fn test_derived_does_not_reach_its_own_file() {
-        assert!(!Derived.reaches_file());
-        assert!(!Private.reaches_file());
-        for v in [File, Crate, Public] {
-            assert!(v.reaches_file(), "{v} reaches its file");
         }
     }
 
