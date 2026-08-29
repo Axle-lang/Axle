@@ -25,7 +25,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use axle_common::redact::{redact, Redaction};
+use axle_common::redact::redact;
 
 use crate::graph::{disk_read, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use crate::ports::ActivePorts;
@@ -88,10 +88,7 @@ fn render(
             seen_use,
             cross_crate == CrossCrateUse::Kept,
         );
-        let sema_source = blank_qualifiers(
-            &redact(&info.source, blank, Redaction::Blanked),
-            &info.aliases,
-        );
+        let sema_source = blank_qualifiers(&redact(&info.source, blank), &info.aliases);
         out.push(UnitFile {
             path: path.clone(),
             original: info.source.clone(),
