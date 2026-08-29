@@ -13,6 +13,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
+use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::null_scope::NullKey;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -70,7 +71,6 @@ pub(crate) fn field_access(
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };
-    enforce_field_visibility(ctx, class_id, field, span);
     ctx.make_expr(
         span,
         ty,
@@ -205,10 +205,6 @@ pub(crate) fn safe_field_access(
     else {
         return ctx.make_error(span, HirType::Unit);
     };
-    // `?.` reads the same field `.` reads, so it answers to the same
-    // visibility rule. The null guard changes when the load runs, never
-    // who may ask for it.
-    enforce_field_visibility(ctx, class_id, field, span);
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
     let ty = match base_ty {
@@ -245,7 +241,7 @@ fn resolve_field_or_error(
         ));
         return None;
     };
-    match lookup_field(ctx, class_id, field) {
+    match lookup_field(ctx, class_id, field, span) {
         Some((idx, ty)) => Some((idx, ty, class_id)),
         None => {
             ctx.err(SemanticError::field_not_found(
@@ -258,37 +254,15 @@ fn resolve_field_or_error(
     }
 }
 
-/// Visibility enforcement. The field is reachable if either:
-/// public, we're inside the stdlib, or the owning type was
-/// declared in the current compile unit (single-file sema keeps
-/// this via `ctx.naming.ids.types_by_name`). The last clause
-/// becomes a real cross-module check once sema tracks multi-
-/// module state.
-pub(in crate::hir_builder::expr) fn enforce_field_visibility(
-    ctx: &mut LowerCtx,
-    class_id: TypeId,
-    field: &str,
-    span: Span,
-) {
-    let Some(entry) = ctx
-        .naming
-        .sigs
-        .field_layouts
-        .get(&class_id)
-        .and_then(|layout| layout.iter().find(|e| e.name == field))
-    else {
-        return;
-    };
-    if !is_field_visible_here(ctx, class_id, entry.visibility) {
-        let visibility = entry.visibility;
-        ctx.err(SemanticError::field_not_visible(field, visibility, span));
-    }
-}
-
 /// Visibility check. "Same module" collapses to "declared in the current
 /// compile unit" since sema is single-file; a real cross-module check lands
 /// with `ctx.current_module`.
-fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
+fn is_field_visible_here(
+    ctx: &LowerCtx,
+    owner: TypeId,
+    visibility: axle_ast::Visibility,
+    _declared_in: ModuleKey,
+) -> bool {
     match visibility {
         // `pub(file)` and `pub(crate)` are wider than what this check can
         // refuse: it knows the compilation unit, not the file a
@@ -312,17 +286,34 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
     }
 }
 
+/// The field's index and type — with its visibility already answered.
+///
+/// The check lives here, not at the call sites, because a call site can
+/// forget one: `obj?.field` did, and so does a destructuring pattern.
+/// Every path that reaches a field's index comes through this function,
+/// so there is nowhere left to forget it.
+///
+/// A refused field still resolves: lowering continues on the index it
+/// found, so one access yields one diagnostic rather than a cascade.
 pub(in crate::hir_builder::expr) fn lookup_field(
-    ctx: &LowerCtx,
+    ctx: &mut LowerCtx,
     id: TypeId,
     name: &str,
+    span: Span,
 ) -> Option<(u32, HirType)> {
-    let layout = ctx.naming.sigs.field_layouts.get(&id)?;
-    layout
+    let (index, ty, visibility, declared_in) = ctx
+        .naming
+        .sigs
+        .field_layouts
+        .get(&id)?
         .iter()
         .enumerate()
         .find(|(_, e)| e.name == name)
-        .map(|(idx, e)| (idx as u32, e.ty.clone()))
+        .map(|(idx, e)| (idx as u32, e.ty.clone(), e.visibility, e.declared_in))?;
+    if !is_field_visible_here(ctx, id, visibility, declared_in) {
+        ctx.err(SemanticError::field_not_visible(name, visibility, span));
+    }
+    Some((index, ty))
 }
 
 /// `true` iff the field at `index` of type `id` was declared `readonly`.
@@ -365,7 +356,7 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
 ) -> Option<SelfFieldRef> {
     let class_id = ctx.fn_ctx.current_class?;
     let self_id = ctx.fn_ctx.current_self_param?;
-    let (index, field_ty) = lookup_field(ctx, class_id, name)?;
+    let (index, field_ty) = lookup_field(ctx, class_id, name, span)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
     let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(self_id));
     Some(SelfFieldRef {
