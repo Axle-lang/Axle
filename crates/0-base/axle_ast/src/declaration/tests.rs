@@ -154,3 +154,48 @@ fn test_generic_param() {
     assert_eq!(param.name, "T");
     assert_eq!(param.constraints.len(), 1);
 }
+
+/// The ladder, as a table. Four of the five rungs nest — a wider one
+/// grants everything a narrower one does — and `protected` sits outside
+/// that nesting because it names types, not places.
+mod visibility_ladder {
+    use crate::Visibility::{Crate, File, Private, Protected, Public};
+
+    #[test]
+    fn test_only_pub_crosses_the_crate_boundary() {
+        assert!(Public.is_exported());
+        for v in [Crate, File, Protected, Private] {
+            assert!(!v.is_exported(), "{v} must not leave its crate");
+        }
+    }
+
+    #[test]
+    fn test_pub_and_pub_crate_reach_every_file_of_the_crate() {
+        for v in [Public, Crate] {
+            assert!(v.reaches_crate(), "{v} reaches the crate");
+        }
+        for v in [File, Protected, Private] {
+            assert!(!v.reaches_crate(), "{v} stops short of the crate");
+        }
+    }
+
+    /// `protected` grants nothing to a neighbour — the divergence from
+    /// Java, where the same word also opens the package.
+    #[test]
+    fn test_protected_does_not_reach_its_own_file() {
+        assert!(!Protected.reaches_file());
+        assert!(!Private.reaches_file());
+        for v in [File, Crate, Public] {
+            assert!(v.reaches_file(), "{v} reaches its file");
+        }
+    }
+
+    #[test]
+    fn test_each_rung_spells_itself_as_the_author_would_write_it() {
+        assert_eq!(Public.to_string(), "pub");
+        assert_eq!(Crate.to_string(), "pub(crate)");
+        assert_eq!(File.to_string(), "pub(file)");
+        assert_eq!(Protected.to_string(), "protected");
+        assert_eq!(Private.to_string(), "private");
+    }
+}

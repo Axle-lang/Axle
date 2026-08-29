@@ -35,37 +35,69 @@ pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKin
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
-/// Visibility of a top-level item or a struct/class field.
+/// How far a declaration reaches.
 ///
-/// The canonical surface keyword is `pub` (→ [`Visibility::Public`]);
-/// `public` / `private` / `protected` are the deprecated Java-style
-/// spellings still accepted during migration. On a **top-level item**
-/// `Public` means *exported across the crate boundary*; the absence of a
-/// marker is `Private`, i.e. crate-private — visible only within the
-/// declaring crate.
+/// Four of the five name a **place**, nested: the declaring class, its
+/// file, its crate, everywhere. [`Visibility::Protected`] is the one that
+/// names a set of *types* instead — the declaring type and everything
+/// that derives from it, whether by extending a class or implementing a
+/// trait — so it is not comparable with `File` or `Crate` and is spelled
+/// outside the `pub(…)` grammar for that reason.
+///
+/// The absence of a marker is [`Visibility::Private`]: the smallest scope
+/// that encloses the declaration — its class for a member, its file for a
+/// top-level item.
+///
+/// Unlike Java's, `protected` grants nothing to the file or the crate. If
+/// a neighbour should see it too, that is `pub(file)` or `pub(crate)`,
+/// written as well and read as such.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
-    Public,
+    /// No marker — the smallest scope enclosing the declaration.
     Private,
+    /// `protected` — the declaring type and its derivations.
     Protected,
+    /// `pub(file)` — every declaration in the same file.
+    File,
+    /// `pub(crate)` — every file of the declaring crate.
+    Crate,
+    /// `pub` — everywhere, other crates included.
+    Public,
 }
 
 impl Visibility {
-    /// Whether this item crosses the boundary of the module that
+    /// Whether this item crosses the boundary of the **crate** that
     /// declares it — `pub`, and nothing else. The one place that answers
     /// it, so no consumer re-spells the comparison and drifts from what
     /// the keyword means.
     pub fn is_exported(self) -> bool {
         matches!(self, Visibility::Public)
     }
+
+    /// Whether every file of the declaring crate may name this — `pub`
+    /// and `pub(crate)`. `protected` is not among them: it answers a
+    /// question about types, and a file is not one.
+    pub fn reaches_crate(self) -> bool {
+        matches!(self, Visibility::Public | Visibility::Crate)
+    }
+
+    /// Whether a sibling declaration in the same file may name this.
+    /// Everything but the two that stop at the declaration itself.
+    pub fn reaches_file(self) -> bool {
+        self.reaches_crate() || matches!(self, Visibility::File)
+    }
 }
 
 impl std::fmt::Display for Visibility {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The source spelling, so a diagnostic quotes what the author
+        // would have to write to change the answer.
         let s = match self {
-            Visibility::Public => "public",
             Visibility::Private => "private",
             Visibility::Protected => "protected",
+            Visibility::File => "pub(file)",
+            Visibility::Crate => "pub(crate)",
+            Visibility::Public => "pub",
         };
         f.write_str(s)
     }

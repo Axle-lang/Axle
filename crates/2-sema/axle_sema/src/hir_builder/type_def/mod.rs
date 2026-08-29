@@ -65,9 +65,17 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// its own `axle_hir::Visibility` rather than `axle_ast::Visibility`,
 /// keeping the dependency direction one-way (`axle_hir` never depends on
 /// `axle_ast`, though both are base crates).
+/// The HIR's three crans are coarser than the source ladder on purpose:
+/// this enum is the one serialised into `stdlib_meta.bin`, and its
+/// `Private` answers a different question — whether a member is a
+/// `__`-prefixed helper (E0519). A field that reaches its file or its
+/// crate is not that, so both flatten to `Public` here; the finer answer
+/// is read from `axle_ast::Visibility`, which sema keeps.
 pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir::Visibility {
     match v {
-        axle_ast::Visibility::Public => axle_hir::Visibility::Public,
+        axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
+            axle_hir::Visibility::Public
+        }
         axle_ast::Visibility::Protected => axle_hir::Visibility::Protected,
         axle_ast::Visibility::Private => axle_hir::Visibility::Private,
     }

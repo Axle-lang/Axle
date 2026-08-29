@@ -290,7 +290,13 @@ pub(in crate::hir_builder::expr) fn enforce_field_visibility(
 /// with `ctx.current_module`.
 fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
     match visibility {
-        axle_ast::Visibility::Public => true,
+        // `pub(file)` and `pub(crate)` are wider than what this check can
+        // refuse: it knows the compilation unit, not the file a
+        // declaration came from, so it has no boundary to hold them to.
+        // They pass until the module rule lands.
+        axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
+            true
+        }
         axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
             if ctx.is_stdlib_module {
                 return true;
