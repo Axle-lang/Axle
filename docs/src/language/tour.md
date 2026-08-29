@@ -808,12 +808,16 @@ fn firstLine(path : string) : string ! IOException, FileNotFoundException {
 }
 ```
 
-`defer` registers a statement to run when the **enclosing function**
-exits — through a normal return, an uncaught throw, or fall-through
-at the end of the body. Multiple defers fire in LIFO order.
+`defer` registers a statement to run when the **enclosing block**
+exits — through a return, an uncaught throw, a `break` / `continue`
+leaving it, or fall-through at its end. At the top level of a function
+body that is function exit. Multiple defers fire in LIFO order, and in
+that same order relative to the compiler's own cleanup: a `defer`
+written under a declaration runs before that binding is destroyed, so
+the object it names is still whole.
 
-A `defer` written inside a nested block (`if`, `for`, `{ … }`)
-still runs at function exit, not at the inner block's end.
+A `defer` written inside a nested block (`if`, `for`, `{ … }`) runs at
+the end of that block, where what it names is still in scope.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 

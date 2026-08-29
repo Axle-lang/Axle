@@ -94,6 +94,15 @@ pub(crate) struct LowerCtx {
     /// baseline through `SimdCapabilities::baseline()`.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 
+    /// What this build is compiling for.
+    ///
+    /// Read by `target::os` / `target::arch`, which lower to a constant
+    /// of it. The same value `@target(…)` filtered the declarations
+    /// with — one fallback, applied in `build_facts`, because an
+    /// annotation that kept one body and a constant that named another
+    /// target would be a program with no reading at all.
+    pub target_facts: axle_common::target::TargetFacts,
+
     /// The HIR node-id minter (the same `NodeIdAllocator` the post-lowering
     /// passes use, so both halves of sema share one fresh-id mechanism).
     pub(super) node_ids: NodeIdAllocator,
@@ -162,6 +171,7 @@ impl LowerCtx {
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
+            target_facts: axle_common::target::TargetFacts::host(),
             node_ids: NodeIdAllocator::new(axle_hir::HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),

@@ -11,16 +11,30 @@ use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
 
+/// The reserved namespace a target axis is read through.
+const TARGET_NAMESPACE: &str = "target";
+
+/// The stdlib enums the two axes lower to (`std/sys/target`).
+const TARGET_OS_ENUM: &str = "TargetOs";
+const TARGET_ARCH_ENUM: &str = "TargetArch";
+
 pub(crate) fn check(
     ctx: &mut LowerCtx,
     namespace: &AstExpression,
     name: &str,
     span: Span,
 ) -> HirExpr {
-    // Typical shape is `Color::Red` — a bare `Identifier` holding the
-    // enum / class name, resolved (or synthesised) by `resolve_namespace`.
+    // The namespace and the name to build from. `target::os` answers with
+    // a stdlib enum and a variant; everything else is the typical shape
+    // `Color::Red` — a bare `Identifier` holding the enum / class name,
+    // resolved (or synthesised) by `resolve_namespace`.
+    let resolved = match target_axis(ctx, namespace, name, span) {
+        TargetAxis::NotTarget => resolve_namespace(ctx, namespace).map(|id| (id, name)),
+        TargetAxis::Value { enum_id, variant } => Some((enum_id, variant)),
+        TargetAxis::Refused => None,
+    };
     // On miss we return `HirExpr::Error` rather than a sentinel `TypeId(0)`.
-    let Some(ns_id) = resolve_namespace(ctx, namespace) else {
+    let Some((ns_id, name)) = resolved else {
         return ctx.make_error(span, HirType::Unit);
     };
     // A payload-bearing enum's value is the `{ tag, storage }` union, so
@@ -65,6 +79,96 @@ pub(crate) fn check(
             name: name.to_string(),
         },
     )
+}
+
+/// What the namespace `target` resolved to.
+enum TargetAxis {
+    /// Not `target::…` — an ordinary path.
+    NotTarget,
+    /// The stdlib enum and the variant this build's facts name.
+    Value {
+        enum_id: TypeId,
+        variant: &'static str,
+    },
+    /// `target::…` naming no axis, or an enum that could not be found;
+    /// the diagnostic is already filed.
+    Refused,
+}
+
+/// The reserved namespace `target` — the build's own axes, as values.
+///
+/// `target::os` and `target::arch` answer with a variant of `TargetOs` /
+/// `TargetArch`, so a `match` over one is an ordinary match over a
+/// payload-free enum: exhaustive with no `_` arm, and a spelling no
+/// target has is an unknown-variant error rather than an arm quietly
+/// never taken.
+///
+/// It is asked before the type table so a program cannot shadow the
+/// namespace: what these answer is what `@target(…)` filtered the
+/// declarations with, and one build with two readings of its own target
+/// is the failure the whole mechanism exists to prevent.
+fn target_axis(
+    ctx: &mut LowerCtx,
+    namespace: &AstExpression,
+    name: &str,
+    span: Span,
+) -> TargetAxis {
+    let ExpressionKind::Identifier(ns_name) = &namespace.kind else {
+        return TargetAxis::NotTarget;
+    };
+    if ns_name != TARGET_NAMESPACE {
+        return TargetAxis::NotTarget;
+    }
+    let (enum_name, variant) = match name {
+        "os" => (TARGET_OS_ENUM, platform_variant(ctx.target_facts.os)),
+        "arch" => (TARGET_ARCH_ENUM, arch_variant(ctx.target_facts.arch)),
+        // A closed set, like the axes a `when` may name: an unknown one
+        // would be a value that is silently nothing rather than a typo
+        // somebody is told about.
+        _ => {
+            ctx.err(SemanticError::target_axis_unknown(name, "os, arch", span));
+            return TargetAxis::Refused;
+        }
+    };
+    match axis_enum(ctx, enum_name, span) {
+        Some(enum_id) => TargetAxis::Value { enum_id, variant },
+        None => TargetAxis::Refused,
+    }
+}
+
+/// The enum a target axis reads as, from the type table or materialised
+/// out of the stdlib metadata the way any cross-module enum is.
+fn axis_enum(ctx: &mut LowerCtx, enum_name: &str, span: Span) -> Option<TypeId> {
+    if let Some(id) = ctx.naming.ids.lookup_type(enum_name) {
+        return Some(id);
+    }
+    if ctx.stdlib_meta.find_enum_any_module(enum_name).is_some() {
+        return crate::hir_builder::stdlib_class::synthesize_enum(ctx, enum_name, span);
+    }
+    // Only reachable with no stdlib metadata at all — a bare-bones test
+    // harness. Reported rather than silently typed as something else.
+    ctx.err(SemanticError::undefined_namespace(enum_name, span));
+    None
+}
+
+/// `TargetOs`'s variant for a platform. Exhaustive on purpose: a fourth
+/// platform must not compile until it has a name here.
+fn platform_variant(platform: axle_common::target::Platform) -> &'static str {
+    use axle_common::target::Platform;
+    match platform {
+        Platform::Windows => "WINDOWS",
+        Platform::MacOs => "MACOS",
+        Platform::Linux => "LINUX",
+    }
+}
+
+/// `TargetArch`'s variant, for the same reason.
+fn arch_variant(arch: axle_common::target::Arch) -> &'static str {
+    use axle_common::target::Arch;
+    match arch {
+        Arch::X86_64 => "X86_64",
+        Arch::Aarch64 => "AARCH64",
+    }
 }
 
 /// Resolve the namespace of a `Namespace::name` path to its `TypeId`.

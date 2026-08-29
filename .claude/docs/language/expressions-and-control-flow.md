@@ -92,22 +92,22 @@ those over `0..items.length` instead. What the loop accepts is what the type
 excludes a pointer to one heap object: iterating the latter would walk off
 the end of it.
 
-### `defer` is function-scoped
+### `defer` is block-scoped
 
-`defer stmt;` registers `stmt` to run when the **enclosing function** exits — return, throw, or end-of-body. A `defer` written inside a nested block (`if`, `for`, `{ … }`, …) still fires at function exit, not at the inner block's end. This matches Go's defer semantics and the codegen implementation (`emit_state::defer_stack` is per-function, not per-block).
+`defer stmt;` registers `stmt` to run when the **enclosing block** exits — a `return` or `throw` through it, a `break` / `continue` leaving it, or its own fall-through. At the top level of a function body that is function exit; inside a nested block (`if`, `for`, `{ … }`, …) it is the end of that block, where what the deferred statement names is still in scope.
 
 ```axle
 fn read(path : string) : string ! IOException {
     let f = openFile(path);
     if (someGuard) {
-        defer f.close();         // fires when `read` returns or throws
+        defer f.close();         // fires when this `if` block is left
         return f.readAll();       // close() runs after readAll, before the return value escapes
     }
     return "";                    // f.close() did NOT register on this path
 }
 ```
 
-Multiple defers in the same function fire in LIFO order (last registered → first to run).
+Multiple defers in the same block fire in LIFO order (last registered → first to run), and they share that order with the compiler's own scope cleanup: `hir_passes::drop_insertion` holds both in one per-block list, so a `defer` written under a declaration runs before that binding is released. That interleaving is the point — a schedule that ran every deferred body after the block's releases would hand `defer b.close()` an object whose owned buffers are already back with the allocator.
 
 ## See also
 
