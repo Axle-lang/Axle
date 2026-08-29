@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use axle_common::redact::{redact, Redaction};
 use axle_hir::CrateId;
 
 use crate::graph::{canon, disk_read, parse_file, visit, FileInfo, ResolveError, UseSite};
@@ -34,26 +35,7 @@ fn strip_uses(
     keep_cross_crate: bool,
 ) -> String {
     let remove = crate::graph::suppressed_use_ranges(uses, seen, keep_cross_crate);
-    if remove.is_empty() {
-        return src.to_string();
-    }
-    let mut out = String::with_capacity(src.len());
-    let mut pos = 0usize;
-    for (start, end) in remove {
-        // Snap to char boundaries (and clamp to length): a stale or overrun
-        // `use` span must not slice out of bounds or mid-character (mirror
-        // of `blank_uses`).
-        let start = crate::graph::clamp_to_char_boundary(src, start);
-        let end = crate::graph::clamp_to_char_boundary(src, end);
-        if start > pos {
-            out.push_str(&src[pos..start]);
-        }
-        pos = end.max(pos);
-    }
-    if pos < src.len() {
-        out.push_str(&src[pos..]);
-    }
-    out
+    redact(src, remove, Redaction::Removed)
 }
 
 /// Concatenate the cached files in `order` into one source, stripping

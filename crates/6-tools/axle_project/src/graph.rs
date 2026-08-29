@@ -34,11 +34,9 @@ use crate::ports::resolve::PortResolveError;
 use crate::ports::ActivePorts;
 use crate::use_paths::{scan_uses, UseScan};
 
-// Path utilities live in `pathutil`; re-exported so `graph::canon` /
-// `graph::clamp_to_char_boundary` keep resolving for existing callers and
-// are in scope for this module's own use.
+// Path utilities live in `pathutil`; re-exported so `graph::canon` keeps
+// resolving for existing callers and is in scope for this module's own use.
 pub use crate::pathutil::canon;
-pub(crate) use crate::pathutil::clamp_to_char_boundary;
 
 /// A lex / parse / read failure for one module, returned as data so the
 /// caller (CLI or LSP) renders it however it likes.

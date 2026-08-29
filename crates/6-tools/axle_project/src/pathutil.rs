@@ -36,16 +36,3 @@ fn lexical_normalize(p: &Path) -> PathBuf {
     }
     out
 }
-
-/// Snap `i` down to the nearest UTF-8 char boundary at or below it, also
-/// clamping to `s.len()`. A `use`-span byte index restored from a stale or
-/// overrun edit could otherwise fall mid-character and panic a `&s[..i]`
-/// slice; snapping keeps the slice valid. Spans normally land on ASCII
-/// `use`…`;` boundaries, so this is a no-op on well-formed input.
-pub(crate) fn clamp_to_char_boundary(s: &str, i: usize) -> usize {
-    let mut i = i.min(s.len());
-    while i > 0 && !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}

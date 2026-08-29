@@ -21,6 +21,8 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use axle_common::redact::{redact, Redaction};
+
 use crate::graph::{canon, FileInfo, ReadFn, ResolveError};
 use crate::model::ProjectModel;
 use crate::qualifiers::blank_qualifiers;
@@ -67,43 +69,13 @@ pub fn compilation_unit(
 }
 
 /// Replace local `use` lines and duplicate stdlib `use` lines with
-/// equal-length blanks (spaces, newlines preserved). The first occurrence
-/// of each stdlib import survives so the merged program imports each
-/// stdlib symbol once.
+/// equal-length blanks. The first occurrence of each stdlib import
+/// survives so the merged program imports each stdlib symbol once.
 fn blank_uses(src: &str, info: &FileInfo, seen: &mut HashSet<String>) -> String {
     // The LSP per-file model does not yet do cross-crate resolution, so
     // it folds cross-crate imports in like the legacy merge
     // (`keep_cross_crate = false`); span-preserving cross-crate support
     // is a later step.
     let blank = crate::graph::suppressed_use_ranges(&info.uses, seen, false);
-    if blank.is_empty() {
-        return src.to_string();
-    }
-    let bytes = src.as_bytes();
-    let mut out = String::with_capacity(src.len());
-    let mut pos = 0usize;
-    for (start, end) in blank {
-        // Snap to char boundaries (and clamp to length) so a stale/overrun
-        // span can neither slice mid-character nor out of bounds.
-        let start = crate::graph::clamp_to_char_boundary(src, start);
-        let end = crate::graph::clamp_to_char_boundary(src, end);
-        if start > pos {
-            out.push_str(&src[pos..start]);
-        }
-        // Guard the blank-fill range: an overlapping/nested later span can
-        // leave `end < start.max(pos)`, and an unguarded `bytes[from..end]`
-        // would panic (`slice starts at N but ends at M`). Mirror the copy
-        // guard above — only fill when the range is non-empty.
-        let from = start.max(pos);
-        if end > from {
-            for &b in &bytes[from..end] {
-                out.push(if b == b'\n' { '\n' } else { ' ' });
-            }
-        }
-        pos = end.max(pos);
-    }
-    if pos < src.len() {
-        out.push_str(&src[pos..]);
-    }
-    out
+    redact(src, blank, Redaction::Blanked)
 }

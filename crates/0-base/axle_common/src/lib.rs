@@ -31,6 +31,7 @@ pub mod lang;
 pub mod limits;
 pub mod node_id;
 pub mod profiling;
+pub mod redact;
 pub mod strength_reduce;
 pub mod target;
 pub mod target_features;
