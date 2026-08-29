@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 42
+// A base-class method writes a **scalar** field, and the caller is a method
+// of the DERIVED class. The write has to be visible when control comes back.
+//
+// It was not. `field_layout` permutes a record's fields to close padding
+// holes, and it permuted a base and its subclass *independently* — so one
+// inherited field sat at two different slots, and a base method's write
+// landed at whichever the callee had been compiled against. The derived
+// class then read its own slot and got whatever was there.
+//
+// Nothing goes red for this. The write happens, the program runs, and the
+// value is simply wrong — which is why the guard is a sample that RUNS and
+// reports through its exit code, not a compile check.
+//
+// The two field kinds are both here on purpose. `pos.y` (a struct field,
+// reached through a pointer) survived the bug and `flag` (a scalar, read at
+// its slot) did not, so a test carrying only one of them can pass over the
+// defect. `42` is `flag * 2 + landed`, so a lost write cannot be masked by
+// the other assertion.
+
+struct Point {
+    x : f64;
+    y : f64;
+}
+
+class Body {
+    pos : Point,
+    vel : f64,
+    flag : i32,
+
+    constructor(y : f64) {
+        self.pos = Point { x: 0.0, y: y };
+        self.vel = 0.0;
+        self.flag = 0;
+    }
+
+    /** The write under test: a scalar field, set by the base. */
+    fn land(mut self) : void {
+        self.pos.y = 54.5;
+        self.vel = 0.0;
+        self.flag = 20;
+    }
+
+    /** One frame of base-class work, as a subclass would drive it. */
+    fn step(mut self) : void {
+        self.land();
+    }
+}
+
+class Walker : Body {
+    yaw : f64,
+    hp : i32,
+    name : string,
+
+    constructor(y : f64) {
+        super(y);
+        self.yaw = 0.0;
+        self.hp = 20;
+        self.name = "w";
+    }
+
+    /**
+     * Drive the base's work, then read both fields back.
+     *
+     * The read happens **here**, in the derived class, which is the half
+     * that was broken: inside `Body` the value was right the whole time.
+     */
+    fn frame(mut self) : i32 {
+        self.step();
+        let landed : i32 = 0;
+        if (self.pos.y == 54.5) {
+            landed = 2;
+        }
+        return self.flag * 2 + landed;
+    }
+}
+
+fn main() : i32 {
+    let w : Walker = new Walker(54.0);
+    return w.frame();
+}
