@@ -83,9 +83,11 @@ fn compile_project(
 
     let mut crate_inputs = Vec::with_capacity(sources.len());
     let mut root_src = String::new();
+    // One map for every crate: a fresh one per iteration hands them all
+    // `SourceId(0)`, and two crates' spans stop being tellable apart.
+    let mut source_map = SourceMap::new();
     for cs in &sources {
         let pseudo = format!("{}/src", cs.name);
-        let mut source_map = SourceMap::new();
         let source_id = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
         let tokens = match tokenize_with_source(&cs.source, source_id) {
             Ok(t) => t,
