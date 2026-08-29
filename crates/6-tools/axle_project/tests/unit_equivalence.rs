@@ -57,7 +57,16 @@ fn assert_same_token_stream(tag: &str, files: &[(&str, &str)]) {
     let entry = root.join("src/main.axle");
 
     let (merged, _) = merge::resolve(&entry, &ActivePorts::default()).expect("merge resolves");
-    let unit = compilation_unit(&model::discover(&entry), &[], &disk_read).expect("unit resolves");
+    // Both consumers of the per-file model, against the one text the
+    // build produces today: the editor's builder, and the build's own.
+    let lsp = compilation_unit(&model::discover(&entry), &[], &disk_read).expect("lsp unit");
+    let built = axle_project::unit(&entry, &ActivePorts::default()).expect("build unit");
+    assert_eq!(
+        built.files.iter().map(|f| &f.path).collect::<Vec<_>>(),
+        lsp.iter().map(|f| &f.path).collect::<Vec<_>>(),
+        "`{tag}`: the two builders disagree on the file set or its order"
+    );
+    let unit = built.files;
 
     // The blanking preserves every byte offset, which is the whole reason
     // a span can point into the file the author wrote. Nothing else in

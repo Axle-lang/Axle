@@ -59,7 +59,7 @@ pub use model::{discover, file_context, file_set, Dep, ProjectModel};
 pub use ports::{
     ActivePorts, Port, PortError, PortResolveError, PortTable, SeamCoverage, SeamGap, SurfaceGap,
 };
-pub use unit::{compilation_unit, UnitFile};
+pub use unit::{compilation_unit, unit, unit_at, FileUnit, UnitFile};
 pub use use_paths::module_dir_for;
 pub use workspace::{
     load_workspace, load_workspace_with_features, CrateNode, Workspace, WorkspaceError,
