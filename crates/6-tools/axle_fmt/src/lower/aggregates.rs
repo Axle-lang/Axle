@@ -17,7 +17,7 @@ use crate::lower::{
 };
 use axle_ast::{
     AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
-    StructDecl, StructField, Visibility,
+    StructDecl, StructField,
 };
 
 /// Lower a `class` (or desugared `exception`) and its members.
@@ -154,8 +154,9 @@ fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
 /// this to a shared width across a run of sibling fields.
 fn field_prefix(f: &StructField) -> String {
     let mut head = String::new();
-    if f.visibility == Visibility::Public {
-        head.push_str("pub ");
+    if let Some(marker) = f.visibility.marker() {
+        head.push_str(marker);
+        head.push(' ');
     }
     if f.mutability == Mutability::Const {
         head.push_str("const ");

@@ -72,6 +72,21 @@ impl Visibility {
     pub fn is_exported(self) -> bool {
         matches!(self, Visibility::Public)
     }
+
+    /// The keyword an author writes for this rung, or `None` for the one
+    /// that has none — the absence of a marker *is* how `Private` is
+    /// spelled. Anything that re-emits source reads it here, so a rung
+    /// added to the ladder cannot be silently dropped by a printer that
+    /// only knew about `pub`.
+    pub fn marker(self) -> Option<&'static str> {
+        match self {
+            Visibility::Private => None,
+            Visibility::Derived => Some("pub(derived)"),
+            Visibility::File => Some("pub(file)"),
+            Visibility::Crate => Some("pub(crate)"),
+            Visibility::Public => Some("pub"),
+        }
+    }
 }
 
 impl std::fmt::Display for Visibility {

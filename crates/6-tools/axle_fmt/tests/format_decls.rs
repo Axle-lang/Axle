@@ -411,3 +411,34 @@ fn test_statement_match_takes_no_semicolon() {
         "no terminator after the match's brace: {out}"
     );
 }
+
+/// Every rung of the visibility ladder survives a round trip.
+///
+/// The formatter rebuilds a declaration from the AST, so a rung it does
+/// not know how to print is a rung it silently deletes — and it reports
+/// success while doing it. That is the one failure mode a formatter has
+/// that cannot be noticed by reading its output: the marker is simply not
+/// there any more.
+#[test]
+fn test_every_visibility_rung_survives_formatting() {
+    for marker in ["", "pub(derived) ", "pub(file) ", "pub(crate) ", "pub "] {
+        // A field, where the `:`-alignment pass also has to make room.
+        let src = format!("class C {{\n    {marker}a : i64;\n}}\n");
+        let out = fmt(&src);
+        assert!(
+            out.contains(&format!("{marker}a")),
+            "field marker `{marker}` was dropped:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+    for marker in ["", "pub(crate) ", "pub(file) ", "pub "] {
+        // A top-level item, which takes a different path.
+        let src = format!("{marker}fn f() : i64 {{\n    return 1;\n}}\n");
+        let out = fmt(&src);
+        assert!(
+            out.starts_with(marker.trim_end()),
+            "item marker `{marker}` was dropped:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+}

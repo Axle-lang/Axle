@@ -13,7 +13,7 @@ use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
-    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
+    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
     SELF_RECEIVER_NAME,
 };
 
@@ -35,8 +35,8 @@ pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
         parts.push(annotation_doc(cx, ann));
         parts.push(Doc::HardLine);
     }
-    if decl.visibility == Visibility::Public {
-        parts.push(text("pub "));
+    if let Some(marker) = decl.visibility.marker() {
+        parts.push(text(format!("{marker} ")));
     }
     parts.push(lower_decl_kind(cx, &decl.kind, decl.span));
     concat(parts)
