@@ -40,20 +40,20 @@ trait World {
  * rule — movement, blocks, coins, stomps, deaths, and the goal.
  */
 class Game : World {
-    level      : Level;
-    player     : Player;
-    enemies    : Enemies;
-    camX       : i32;
-    score      : i32;
-    coins      : i32;
-    lives      : i32;
-    state      : GameState;
-    startX     : i32;
-    startY     : i32;
-    inDir      : i32;
-    inTimer    : i32;
-    jumpBuffer : i32;
-    coyote     : i32;
+    pub(crate) level  : Level;
+    pub(crate) player : Player;
+    enemies           : Enemies;
+    pub(crate) camX   : i32;
+    pub(crate) score  : i32;
+    pub(crate) coins  : i32;
+    pub(crate) lives  : i32;
+    pub(crate) state  : GameState;
+    startX            : i32;
+    startY            : i32;
+    inDir             : i32;
+    inTimer           : i32;
+    jumpBuffer        : i32;
+    coyote            : i32;
 
     /** A fresh game: level built, hero and goombas placed. */
     constructor() {

@@ -10,12 +10,12 @@ use crate::config::enemySpeed;
 
 /** The goombas as parallel fixed-point arrays; `world` drives their step. */
 class Enemies {
-    ex    : i32[];
-    ey    : i32[];
-    evx   : i32[];
-    evy   : i32[];
-    live  : i32[];
-    count : i32;
+    pub(crate) ex    : i32[];
+    pub(crate) ey    : i32[];
+    pub(crate) evx   : i32[];
+    pub(crate) evy   : i32[];
+    pub(crate) live  : i32[];
+    pub(crate) count : i32;
 
     /** Allocate the parallel arrays for up to `maxEnemies` goombas. */
     constructor() {

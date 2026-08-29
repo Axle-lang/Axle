@@ -33,27 +33,27 @@ const SAY_GONE : i32 = 5;
 const SAY_TICKS : i32 = 4;
 
 class App {
-    key : i32,
-    desc : bool,
-    selPid : i64,
-    scroll : i32,
-    hover : i32,
-    mouseX : i32,
-    mouseY : i32,
+    pub(crate) key    : i32,
+    pub(crate) desc   : bool,
+    pub(crate) selPid : i64,
+    pub(crate) scroll : i32,
+    pub(crate) hover  : i32,
+    pub(crate) mouseX : i32,
+    pub(crate) mouseY : i32,
 
-    filter : i64,
-    filterLen : i32,
-    typing : bool,
+    pub(crate) filter    : i64,
+    pub(crate) filterLen : i32,
+    pub(crate) typing    : bool,
 
-    modal : bool,
-    modalPid : i64,
-    swallow : bool,
+    pub(crate) modal    : bool,
+    pub(crate) modalPid : i64,
+    pub(crate) swallow  : bool,
 
-    scratch : i64,
-    say : i32,
-    sayLeft : i32,
-    paused : bool,
-    dirty : bool,
+    pub(crate) scratch : i64,
+    pub(crate) say     : i32,
+    sayLeft            : i32,
+    pub(crate) paused  : bool,
+    pub(crate) dirty   : bool,
 
     constructor() {
         self.key = KEY_CPU;
