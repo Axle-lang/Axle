@@ -187,15 +187,17 @@ fn test_qualifier_keywords() {
 
 #[test]
 fn test_visibility_keyword() {
-    // `pub` is the sole visibility keyword.
+    // One word for the whole ladder: the rung is read out of the
+    // parentheses that follow, so no rung costs a reserved word.
     let tokens = tokenize("pub").unwrap();
     assert_eq!(tokens[0].token, Token::Pub);
 }
 
 #[test]
 fn test_java_visibility_spellings_are_plain_identifiers() {
-    // The Java-style `public` / `private` / `protected` spellings were
-    // removed; they now lex as ordinary identifiers.
+    // Axle has no `public` / `private` / `protected` ladder: `pub(…)`
+    // spells every rung, so all three stay ordinary identifiers and
+    // porting code that uses one as a name costs nothing.
     let tokens = tokenize("public private protected").unwrap();
     assert!(matches!(tokens[0].token, Token::Identifier(_)));
     assert!(matches!(tokens[1].token, Token::Identifier(_)));

@@ -156,15 +156,15 @@ fn test_generic_param() {
 }
 
 /// The ladder, as a table. Four of the five rungs nest — a wider one
-/// grants everything a narrower one does — and `protected` sits outside
-/// that nesting because it names types, not places.
+/// grants everything a narrower one does — and `pub(derived)` sits
+/// outside that nesting because it names types, not places.
 mod visibility_ladder {
-    use crate::Visibility::{Crate, File, Private, Protected, Public};
+    use crate::Visibility::{Crate, Derived, File, Private, Public};
 
     #[test]
     fn test_only_pub_crosses_the_crate_boundary() {
         assert!(Public.is_exported());
-        for v in [Crate, File, Protected, Private] {
+        for v in [Crate, File, Derived, Private] {
             assert!(!v.is_exported(), "{v} must not leave its crate");
         }
     }
@@ -174,16 +174,16 @@ mod visibility_ladder {
         for v in [Public, Crate] {
             assert!(v.reaches_crate(), "{v} reaches the crate");
         }
-        for v in [File, Protected, Private] {
+        for v in [File, Derived, Private] {
             assert!(!v.reaches_crate(), "{v} stops short of the crate");
         }
     }
 
-    /// `protected` grants nothing to a neighbour — the divergence from
-    /// Java, where the same word also opens the package.
+    /// `pub(derived)` grants nothing to a neighbour — the divergence
+    /// from Java's `protected`, which also opens the package.
     #[test]
-    fn test_protected_does_not_reach_its_own_file() {
-        assert!(!Protected.reaches_file());
+    fn test_derived_does_not_reach_its_own_file() {
+        assert!(!Derived.reaches_file());
         assert!(!Private.reaches_file());
         for v in [File, Crate, Public] {
             assert!(v.reaches_file(), "{v} reaches its file");
@@ -195,7 +195,7 @@ mod visibility_ladder {
         assert_eq!(Public.to_string(), "pub");
         assert_eq!(Crate.to_string(), "pub(crate)");
         assert_eq!(File.to_string(), "pub(file)");
-        assert_eq!(Protected.to_string(), "protected");
+        assert_eq!(Derived.to_string(), "pub(derived)");
         assert_eq!(Private.to_string(), "private");
     }
 }

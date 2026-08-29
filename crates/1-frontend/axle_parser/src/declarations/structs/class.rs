@@ -164,7 +164,7 @@ impl Parser {
         annotations: Vec<Annotation>,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
-        let mods = self.parse_field_modifiers();
+        let mods = self.parse_field_modifiers()?;
 
         // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;

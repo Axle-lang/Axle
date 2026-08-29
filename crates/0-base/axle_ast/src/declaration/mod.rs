@@ -38,25 +38,25 @@ use axle_diagnostics::Span;
 /// How far a declaration reaches.
 ///
 /// Four of the five name a **place**, nested: the declaring class, its
-/// file, its crate, everywhere. [`Visibility::Protected`] is the one that
+/// file, its crate, everywhere. [`Visibility::Derived`] is the one that
 /// names a set of *types* instead — the declaring type and everything
 /// that derives from it, whether by extending a class or implementing a
-/// trait — so it is not comparable with `File` or `Crate` and is spelled
-/// outside the `pub(…)` grammar for that reason.
+/// trait — so it is not comparable with `File` or `Crate`.
 ///
 /// The absence of a marker is [`Visibility::Private`]: the smallest scope
 /// that encloses the declaration — its class for a member, its file for a
 /// top-level item.
 ///
-/// Unlike Java's, `protected` grants nothing to the file or the crate. If
-/// a neighbour should see it too, that is `pub(file)` or `pub(crate)`,
-/// written as well and read as such.
+/// `pub(derived)` grants nothing to the file or the crate — the divergence
+/// from Java's `protected`, which also opens the package. A neighbour
+/// that should see it too is `pub(file)` or `pub(crate)`, written as
+/// well and read as such.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     /// No marker — the smallest scope enclosing the declaration.
     Private,
-    /// `protected` — the declaring type and its derivations.
-    Protected,
+    /// `pub(derived)` — the declaring type and its derivations.
+    Derived,
     /// `pub(file)` — every declaration in the same file.
     File,
     /// `pub(crate)` — every file of the declaring crate.
@@ -75,7 +75,7 @@ impl Visibility {
     }
 
     /// Whether every file of the declaring crate may name this — `pub`
-    /// and `pub(crate)`. `protected` is not among them: it answers a
+    /// and `pub(crate)`. `pub(derived)` is not among them: it answers a
     /// question about types, and a file is not one.
     pub fn reaches_crate(self) -> bool {
         matches!(self, Visibility::Public | Visibility::Crate)
@@ -94,7 +94,7 @@ impl std::fmt::Display for Visibility {
         // would have to write to change the answer.
         let s = match self {
             Visibility::Private => "private",
-            Visibility::Protected => "protected",
+            Visibility::Derived => "pub(derived)",
             Visibility::File => "pub(file)",
             Visibility::Crate => "pub(crate)",
             Visibility::Public => "pub",

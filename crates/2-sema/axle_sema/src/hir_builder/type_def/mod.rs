@@ -76,7 +76,7 @@ pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir::Visibi
         axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
             axle_hir::Visibility::Public
         }
-        axle_ast::Visibility::Protected => axle_hir::Visibility::Protected,
+        axle_ast::Visibility::Derived => axle_hir::Visibility::Protected,
         axle_ast::Visibility::Private => axle_hir::Visibility::Private,
     }
 }

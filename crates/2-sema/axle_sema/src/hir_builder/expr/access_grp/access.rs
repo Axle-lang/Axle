@@ -297,7 +297,7 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
         axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
             true
         }
-        axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
+        axle_ast::Visibility::Private | axle_ast::Visibility::Derived => {
             if ctx.is_stdlib_module {
                 return true;
             }
