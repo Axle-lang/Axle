@@ -7,6 +7,7 @@ use axle_ast::*;
 #[test]
 fn test_decl_function_simple() {
     let func = FunctionDecl {
+        extern_from: None,
         name: "hello".to_string(),
         params: vec![],
         return_type: AxleType::Void,
@@ -47,6 +48,7 @@ fn test_decl_function_with_params() {
         },
     ];
     let func = FunctionDecl {
+        extern_from: None,
         name: "add".to_string(),
         params,
         return_type: AxleType::I32,

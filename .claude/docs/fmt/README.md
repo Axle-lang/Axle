@@ -50,7 +50,7 @@ newline.
 
 | Module | Owns |
 |---|---|
-| `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`), blank-line preservation, the `punctuated` list helpers |
+| `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`, `SeqLevel`), blank-line preservation, the `punctuated` list helpers |
 | `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker |
 | `lower/aggregates.rs` | `class` / `struct` / `trait` / `enum` and their members |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
@@ -103,6 +103,21 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
   forced blank still honours `max_blank_lines`, so a project banning blank
   lines is left untouched. The blank lands above any leading comment block,
   not between a comment and its node.
+- **Documented-item separation** (`lower_seq_spaced`) — an item whose
+  leading comments include documentation (`Comment::is_doc`: a `///` run or
+  a `/** … */` block, mirroring `axle_lexer::doc_scan`'s opener test) is
+  guaranteed a blank line above it. A doc comment opens a new documented
+  unit, so `;` immediately followed by `/**` would otherwise read as one run
+  of fields with the comment glued to the wrong side of the boundary. Three
+  bounds keep the rule from spreading: it applies only at
+  [`SeqLevel::Item`](../../../crates/6-tools/axle_fmt/src/lower/mod.rs)
+  (declarations, aggregate members, enum variants — inside a block a doc
+  comment is a remark on the next statement and its spacing is the
+  author's), never before the first entry of a body or file (`push_sep`
+  emits no separator there), and never for an *undocumented* member, so a
+  plain run of fields — or one carrying an ordinary `//` / `/* … */` remark
+  — stays tight. Like the field/method blank it shares the forcing path, so
+  `max_blank_lines` stays authoritative for the cap.
 - **`match type`** (`exprs/matching.rs`) — the compile-time type switch is
   rebuilt arm-by-arm (`Pattern => body,`) rather than sliced verbatim, so a
   nested switch re-indents and the output stays idempotent. A `_ where

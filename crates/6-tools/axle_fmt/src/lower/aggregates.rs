@@ -12,7 +12,8 @@ use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{
-    blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, ALIGN_MAX_SPREAD,
+    blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, SeqLevel,
+    ALIGN_MAX_SPREAD,
 };
 use axle_ast::{
     AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
@@ -34,6 +35,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
         member_doc,
         body_end,
         |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -48,8 +50,15 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
     for m in &s.methods {
         items.push(StructItem::Method(m));
     }
+    // The `extern "C"` marker is part of the declaration, not decoration:
+    // it says the layout belongs to the other side of an ABI boundary.
+    // Printing the struct without it would hand back a source that
+    // compiles and describes different memory.
     let head = text(format!(
-        "struct {}{}{}",
+        "{}struct {}{}{}",
+        s.extern_abi
+            .map(|abi| format!("extern \"{}\" ", abi.spelling()))
+            .unwrap_or_default(),
         s.name,
         generic_params(&s.generic_params),
         supertype_suffix(&s.implements)
@@ -62,6 +71,7 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         struct_item_doc,
         body_end,
         |prev, cur| matches!(prev, StructItem::Field(_)) && matches!(cur, StructItem::Method(_)),
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -87,6 +97,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         |v| zero(v.span.start()),
         variant_doc,
         body_end,
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -163,7 +174,7 @@ fn field_prefix(f: &StructField) -> String {
 /// preceding lines. The name part is padded to `cx.field_align` (when the
 /// field is part of an aligned run) so a block of fields lines their `:` —
 /// and therefore their types — up.
-fn field_doc(cx: &LowerCtx, f: &StructField) -> Doc {
+fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
     let mut parts: Vec<Doc> = Vec::new();
     for ann in &f.annotations {
         // Field annotations carry no arguments in the parsed surface, so
@@ -182,8 +193,15 @@ fn field_doc(cx: &LowerCtx, f: &StructField) -> Doc {
         head.push_str("shared ");
     }
     head.push_str(&type_str(&f.field_type));
-    head.push(';');
     parts.push(text(head));
+    // A field's default is not decoration: it is what makes the field
+    // optional in a brace literal, so dropping it turns every `T { … }`
+    // that omitted the field into an E0743.
+    if let Some(default) = &f.default {
+        parts.push(text(" = "));
+        parts.push(lower_expr(cx, default));
+    }
+    parts.push(text(";"));
     concat(parts)
 }
 

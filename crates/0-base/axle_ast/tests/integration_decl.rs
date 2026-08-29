@@ -5,6 +5,7 @@ use axle_ast::*;
 #[test]
 fn test_declaration_function() {
     let func = FunctionDecl {
+        extern_from: None,
         name: "test".to_string(),
         params: vec![],
         return_type: AxleType::Void,

@@ -7,7 +7,7 @@
 //!
 //! - **Functions**: `parse_fn_function_decl`, `build_function_decl`
 //! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
-//!   `parse_struct_field`, `parse_class_field`
+//!   `parse_struct_field`
 //! - **Other types**: `parse_enum_decl`, `parse_trait_decl`,
 //!   `parse_type_alias`
 //! - **Modules**: `parse_use`

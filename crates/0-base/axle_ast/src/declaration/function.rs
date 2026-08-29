@@ -68,6 +68,18 @@ pub struct FunctionDecl {
     /// AST so the future static-dispatch pass has the flag available.
     pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
+    /// The library an `extern "<abi>" from "<lib>" { … }` block named,
+    /// for the imports it expanded to.
+    ///
+    /// The block is sugar — each member becomes an ordinary
+    /// [`ExternLink::Import`](crate::ExternLink) declaration, which is what
+    /// keeps sema and codegen from needing a second path — and the library
+    /// is the one thing the long form cannot say. Carried here so the
+    /// desugaring is *reversible*: a formatter that could not tell which
+    /// block a declaration came from would print the long form and drop
+    /// the name, which is the link line's only source.
+    pub extern_from: Option<String>,
+
     /// Annotations written above this function.
     ///
     /// A free function's also sit on its enclosing [`crate::Declaration`]; a

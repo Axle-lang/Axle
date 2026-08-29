@@ -148,14 +148,17 @@ impl Parser {
                 Ok(BodyItem::Member(ClassMember::Method(method)))
             }
             Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+            // A field's annotations are carried, not dropped: sema
+            // refuses the ones it does not read, and it can only refuse
+            // what reaches it.
             None => Ok(BodyItem::Member(ClassMember::Field(
-                self.parse_class_field()?,
+                self.parse_struct_field(member_annotations)?,
             ))),
         }
     }
 
     /// Parse a struct/class field: [visibility] [const] [volatile] name : [own|shared] type
-    /// Shared by struct fields (with annotations) and class fields (without).
+    /// Shared by struct and class fields; both carry their annotations.
     pub(crate) fn parse_struct_field(
         &mut self,
         annotations: Vec<Annotation>,
@@ -208,10 +211,6 @@ impl Parser {
     }
     /// Parse a class field declaration: [visibility] [const] [volatile] name : type
     /// Wrapper around parse_struct_field with empty annotations.
-    pub(crate) fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
-        self.parse_struct_field(vec![])
-    }
-
     /// Parse `constructor(params) { body }`. A base constructor is
     /// invoked from inside the body with a `super(args);` statement (the
     /// first statement of a derived constructor), never as an initializer.

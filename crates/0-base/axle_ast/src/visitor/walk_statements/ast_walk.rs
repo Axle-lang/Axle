@@ -769,6 +769,7 @@ mod tests {
     #[test]
     fn test_walk_statement_declaration_recurses_into_the_nested_function() {
         let inner_func = FunctionDecl {
+            extern_from: None,
             name: "helper".to_string(),
             params: vec![],
             return_type: AxleType::Void,
@@ -1016,6 +1017,7 @@ mod tests {
     #[test]
     fn test_walk_statement_declaration_function_throws_not_walked_documents_gap() {
         let func = FunctionDecl {
+            extern_from: None,
             name: "risky".to_string(),
             params: vec![],
             return_type: AxleType::Void,
