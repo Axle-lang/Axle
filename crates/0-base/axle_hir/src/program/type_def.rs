@@ -19,9 +19,8 @@ pub struct HirField {
     /// Source-declared visibility (`pub` → `Public`, bare → `Private`).
     /// Carried onto the field so the stdlib metadata export
     /// (`export_fields`) records the true visibility instead of
-    /// hard-coding `Public`; the user-compilation field-access /
-    /// field-write checks (`enforce_field_visibility`) then enforce
-    /// an unmarked visibility on a container's implementation fields.
+    /// hard-coding `Public`; sema's field lookup then holds a container's
+    /// implementation fields to it.
     /// Compiler-synthesised fields default to `Public` — user code
     /// cannot name them, so the field never gates their access.
     pub visibility: Visibility,
