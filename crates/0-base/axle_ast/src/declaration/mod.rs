@@ -50,6 +50,16 @@ pub enum Visibility {
     Protected,
 }
 
+impl Visibility {
+    /// Whether this item crosses the boundary of the module that
+    /// declares it — `pub`, and nothing else. The one place that answers
+    /// it, so no consumer re-spells the comparison and drifts from what
+    /// the keyword means.
+    pub fn is_exported(self) -> bool {
+        matches!(self, Visibility::Public)
+    }
+}
+
 impl std::fmt::Display for Visibility {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {

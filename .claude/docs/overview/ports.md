@@ -125,10 +125,29 @@ of the arguments a caller writes. Arity is part of the shape; parameter
 site when that target is built, with both types named, which is a better
 message than this comparison could produce.
 
+What is compared is what a caller reads off the seam — the types the
+file declares, their method shapes, an enum's variants, a free function's
+arity — and, of the two kinds a port can keep to itself, the ones it
+marks `pub`:
+
+- **A field and a value are gated on `pub`.** Two ports answer one seam
+  by holding different things: each keeps the handle its own OS hands
+  out, and a `const` a file names for its own use is spelled nowhere
+  else. Marked `pub`, either is published and every port owes one;
+  unmarked, it is that port's own business. Requiring two ports to hold
+  the same unpublished state would require them to be the same
+  implementation, which is the opposite of what a port is.
+- **A type and its methods never are.** A method carries no visibility of
+  its own, and a seam class is routinely declared without `pub`, so
+  gating those would compare nothing at all for such a seam and report
+  success for it. It is also where the comparison earns the most: a
+  method arrives with its type and is never spelled at an import, so
+  nothing else catches a port that renamed one.
+
 One design rule follows, and it is worth stating because R9 enforces it:
 **a port's helper does not belong on a seam's class.** Nothing outside a
 port imports a port-private module, so a helper put in one is not a seam
-and owes nothing to anybody; a helper put on the seam's class is part of
+and owes nothing to anybody; a method put on the seam's class is part of
 the shape every other port must then declare.
 
 A **seam** is a path that code *outside* every port directory imports and
@@ -181,7 +200,7 @@ easier:
   edge that names it, which is the only place that knows which crate is
   meant.
 * **The fold happens after the whole graph is walked**
-  ([`Builder::settle_features`](../../../crates/6-tools/axle_project/src/workspace.rs)).
+  ([`Builder::settle_features`](../../../crates/6-tools/axle_project/src/workspace/builder.rs)).
   A crate two dependents reach is loaded once, so the second edge's
   request arrives when its node already exists — folding at load time
   would hand that crate whichever set the *first* dependent asked for,

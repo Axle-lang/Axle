@@ -13,7 +13,7 @@ use crate::hir_builder::ctx::IdTable;
 use crate::hir_builder::exports::CrateExports;
 use crate::hir_builder::{passes, synthesis};
 use axle_ast::declaration::UseDecl;
-use axle_ast::{DeclarationKind, Program, Visibility};
+use axle_ast::{DeclarationKind, Program};
 use axle_hir::CrateId;
 
 impl SemaPipeline<'_> {
@@ -90,7 +90,7 @@ impl SemaPipeline<'_> {
     fn record_exports(&mut self, ast: &Program, id: CrateId) {
         let mut exports = CrateExports::default();
         for decl in crate::hir_builder::declaration_visitor::non_synthetic_declarations(ast) {
-            let public = decl.visibility == Visibility::Public;
+            let public = decl.visibility.is_exported();
             match &decl.kind {
                 DeclarationKind::Function(f) => {
                     if let Some(fid) = self.ctx.naming.ids.lookup_function(&f.name) {

@@ -17,11 +17,29 @@
 //! is a call that compiles for one target and fails for the other — which
 //! of the two is "right" is not the compiler's to guess.
 //!
-//! The consequence is a design rule worth stating: a port's helper does
-//! not belong on a seam's class. Nothing outside the port imports a
-//! port-private module, so a helper put in one is not a seam and owes
-//! nothing to anybody; a helper put on the seam's class is part of the
-//! shape every other port must then declare.
+//! What is compared is what a caller reads off the seam: the types the
+//! file declares, their method shapes, an enum's variants, a free
+//! function's arity — and, of the two kinds a port can keep to itself,
+//! the ones it marks `pub`.
+//!
+//! **A field and a value are gated on `pub`.** Two ports answer one seam
+//! by holding different things — each keeps the handle its own OS hands
+//! out — and a `const` a file names for its own use is spelled nowhere
+//! else. Marked `pub`, either is published and every port owes one;
+//! unmarked, it is that port's own business.
+//!
+//! **A type and its methods never are.** A method carries no visibility
+//! of its own, and a seam class is routinely declared without `pub`, so
+//! gating those would compare nothing at all for such a seam and report
+//! success for it. It is also where the comparison earns the most: a
+//! method arrives with its type and is never spelled at an import, so
+//! nothing else catches a port that renamed one.
+//!
+//! The design rule that survives is worth stating, because R9 enforces
+//! it: a port's helper does not belong on a seam's *class*. Nothing
+//! outside the port imports a port-private module, so a helper put in
+//! one owes nothing to anybody; a method put on the seam's class is part
+//! of the shape every other port must then declare.
 //!
 //! Entry/exit: parses each port's seam file (recovering, so a file that
 //! does not parse is compared as far as it read rather than reported
@@ -118,7 +136,8 @@ impl PortTable {
     }
 }
 
-/// Every name a source declares, spelled the way a caller writes it.
+/// The names a caller reads off this source, spelled the way it writes
+/// them — fields and top-level values excluded (see the module header).
 ///
 /// A method carries its arity — `SysClock.counter()` and
 /// `SysClock.counter(_)` are two different things to a caller, and a
@@ -150,8 +169,12 @@ fn names_of(program: &Program) -> BTreeSet<String> {
                 names.insert(class.name.clone());
                 for member in &class.members {
                     match member {
+                        // Unpublished state is the port's own: the two
+                        // hold different handles by construction.
                         ClassMember::Field(f) => {
-                            names.insert(format!("{}.{}", class.name, f.name));
+                            if f.visibility.is_exported() {
+                                names.insert(format!("{}.{}", class.name, f.name));
+                            }
                         }
                         ClassMember::Method(m) => {
                             names.insert(format!(
@@ -169,7 +192,9 @@ fn names_of(program: &Program) -> BTreeSet<String> {
             DeclarationKind::Struct(s) => {
                 names.insert(s.name.clone());
                 for field in &s.fields {
-                    names.insert(format!("{}.{}", s.name, field.name));
+                    if field.visibility.is_exported() {
+                        names.insert(format!("{}.{}", s.name, field.name));
+                    }
                 }
                 for m in &s.methods {
                     names.insert(format!(
@@ -191,8 +216,11 @@ fn names_of(program: &Program) -> BTreeSet<String> {
             DeclarationKind::Function(f) => {
                 names.insert(call_shape(&f.name, f.params.len(), f.receiver_kind()));
             }
+            // A value a port keeps to itself is not bound from outside.
             DeclarationKind::Variable(v) => {
-                names.insert(v.name.clone());
+                if decl.visibility.is_exported() {
+                    names.insert(v.name.clone());
+                }
             }
             DeclarationKind::TypeAlias(a) => {
                 names.insert(a.name.clone());
@@ -321,6 +349,111 @@ mod tests {
         // One error for the seam, carrying both ports' halves.
         match t
             .seam_surface_gaps(&seams(&root, "sys_clock"), &disk)
+            .as_slice()
+        {
+            [PortError::SeamSurfaceGap { gaps, .. }] => assert_eq!(gaps.len(), 2),
+            other => panic!("expected one seam error, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A port's own state and its own named numbers are not the shape
+    /// its callers see. Neither is filtered on `pub`: a seam class is
+    /// routinely declared without it, and a rule keyed on visibility
+    /// would compare nothing for such a seam at all.
+    #[test]
+    fn test_seam_surface_gaps_ignores_a_ports_state_and_its_own_constants() {
+        let root = scratch("private");
+        write(
+            &root.join("platform/win32/sys_clock.axle"),
+            "const TICK_MS : i32 = 1;
+             class SysClock {
+                 device : i64;
+                 fn frequency(self) : i64 { return TICK_MS; }
+             }
+",
+        );
+        write(
+            &root.join("platform/x11/sys_clock.axle"),
+            "const NANOS : i64 = 1000000000;
+             class SysClock {
+                 fd : i64;
+                 fn frequency(self) : i64 { return NANOS; }
+             }
+",
+        );
+        let t = PortTable::from_manifest(&two_ports()).expect("valid");
+        assert!(
+            t.seam_surface_gaps(&seams(&root, "sys_clock"), &disk)
+                .is_empty(),
+            "state and values are not what a caller reads off the seam"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The other half: `pub` on a field or a value means "I publish
+    /// this", so it is surface and a port that does not declare it owes
+    /// one. Without this the exclusion above could pass by the
+    /// comparison having stopped reading either kind.
+    #[test]
+    fn test_seam_surface_gaps_names_the_published_field_and_value_a_port_lacks() {
+        let root = scratch("published");
+        write(
+            &root.join("platform/win32/sys_clock.axle"),
+            "pub const TICK_MS : i32 = 1;
+             class SysClock {
+                 pub epoch : i64;
+             }
+",
+        );
+        write(
+            &root.join("platform/x11/sys_clock.axle"),
+            "class SysClock {}
+",
+        );
+        let t = PortTable::from_manifest(&two_ports()).expect("valid");
+        match t
+            .seam_surface_gaps(&seams(&root, "sys_clock"), &disk)
+            .as_slice()
+        {
+            [PortError::SeamSurfaceGap { gaps, .. }] => {
+                assert_eq!(
+                    gaps.len(),
+                    1,
+                    "one port is missing what the other publishes"
+                );
+                let missing: Vec<&str> = gaps[0].missing.iter().map(|(n, _)| n.as_str()).collect();
+                assert_eq!(missing, vec!["SysClock.epoch", "TICK_MS"]);
+            }
+            other => panic!("expected one seam error, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The non-vacuity half of the rule above: a class carrying no `pub`
+    /// is still compared, methods and all. Two of the demo library's
+    /// seams are declared that way, so a visibility-keyed rule would
+    /// have left them uncovered while reporting success.
+    #[test]
+    fn test_seam_surface_gaps_compares_a_class_declared_without_pub() {
+        let root = scratch("no_pub");
+        write(
+            &root.join("platform/win32/sys_cursor.axle"),
+            "class SysCursor {
+    fn hide(self) : void {}
+}
+",
+        );
+        write(
+            &root.join("platform/x11/sys_cursor.axle"),
+            "class SysCursor {
+    fn conceal(self) : void {}
+}
+",
+        );
+        let t = PortTable::from_manifest(&two_ports()).expect("valid");
+        match t
+            .seam_surface_gaps(&seams(&root, "sys_cursor"), &disk)
             .as_slice()
         {
             [PortError::SeamSurfaceGap { gaps, .. }] => assert_eq!(gaps.len(), 2),
