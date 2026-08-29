@@ -349,6 +349,49 @@ mod tests {
         let _ = fs::remove_dir_all(src.parent().unwrap());
     }
 
+    /// A `pub use` is suppressed together with its `pub`. The `use`
+    /// node's span opens at the keyword, so a range taken from it left
+    /// the marker behind to bind to whatever declaration followed — the
+    /// next function exported without anyone writing `pub` on it.
+    #[test]
+    fn test_resolve_pub_use_does_not_export_the_next_declaration() {
+        let src = scratch_src("pub_use");
+        fs::write(
+            src.join("helper.axle"),
+            "fn aide() : i32 { return 1; }
+",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "pub use crate::helper::aide;
+             fn secret() : i32 { return 2; }
+             fn main() : i32 { return aide() + secret(); }
+",
+        )
+        .unwrap();
+
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
+        let (tokens, _) =
+            axle_lexer::tokenize_recovering(&merged, axle_diagnostics::SourceId::ANONYMOUS);
+        let (program, _) = axle_parser::parse_recovering(tokens);
+        let secret = program
+            .declarations
+            .iter()
+            .find(
+                |d| matches!(&d.kind, axle_ast::DeclarationKind::Function(f) if f.name == "secret"),
+            )
+            .expect("`secret` survives the merge");
+        assert_eq!(
+            secret.visibility,
+            axle_ast::Visibility::Private,
+            "an unmarked fn after a `pub use` must not inherit its marker"
+        );
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
     #[test]
     fn test_resolve_module_alias_strips_qualifier_keeps_strings() {
         // `use crate::config;` binds `config` as a namespace: `config::X`

@@ -252,7 +252,14 @@ pub(crate) fn scan_uses(
     for decl in &program.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
-            let start = u.span.start() as usize;
+            // From the declaration's first token, not from `use`: the
+            // `use` node's span opens at the keyword, so a leading `pub`
+            // or an annotation would survive the suppression and bind to
+            // whatever declaration follows — a `pub use` silently
+            // exporting the next function. The end stays the `use`
+            // node's, since a `Declaration`'s span is its first token
+            // rather than a range over the whole item.
+            let start = decl.span.start() as usize;
             let end = u.span.end() as usize;
             let sig = crate::use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
 
