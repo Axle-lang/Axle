@@ -448,7 +448,8 @@ pub struct GenericBodyRefs {
 pub enum Visibility {
     #[default]
     Public,
-    Protected,
+    /// The source ladder's `pub(derived)`, carried across the blob.
+    Derived,
     Private,
 }
 

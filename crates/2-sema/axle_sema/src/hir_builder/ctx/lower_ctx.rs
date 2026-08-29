@@ -6,6 +6,7 @@
 
 use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable};
+use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::UnknownExceptionPolicy;
 use crate::SemanticError;
@@ -155,6 +156,16 @@ pub(crate) struct LowerCtx {
     /// before lowering; read by cross-crate resolution. Empty on the
     /// single-crate path.
     pub exports: ExportTable,
+
+    /// The module whose declarations are being lowered — set once per
+    /// top-level declaration by `declaration_visitor::walk_declarations`,
+    /// which is the one seam every pass goes through.
+    ///
+    /// Read at an access site rather than the expression's own span: a
+    /// trait's default body and a `when` method are grafted onto a class
+    /// in another file, so the span names the trait's file while the
+    /// module being lowered is the class's.
+    pub current_module: ModuleKey,
 }
 
 impl LowerCtx {
@@ -183,6 +194,7 @@ impl LowerCtx {
             current_crate: CrateId::ROOT,
             dep_aliases: std::collections::HashMap::new(),
             exports: ExportTable::default(),
+            current_module: Default::default(),
         }
     }
 
@@ -227,6 +239,10 @@ impl LowerCtx {
     pub(crate) fn enter_crate(&mut self, id: CrateId, deps: &[(String, CrateId)]) {
         self.current_crate = id;
         self.dep_aliases = deps.iter().cloned().collect();
+        // The prelude and import synthesis run outside the declaration
+        // walk, so a value left over from the previous crate would follow
+        // them here.
+        self.current_module = Default::default();
     }
 
     /// Resolve a bare `item` name exported by the dependency aliased

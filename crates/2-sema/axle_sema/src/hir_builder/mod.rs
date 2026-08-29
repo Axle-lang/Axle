@@ -14,6 +14,7 @@ pub mod exports;
 pub mod expr;
 pub mod function;
 pub mod int_eval;
+mod module_key;
 pub mod null_propagate;
 pub mod null_scope;
 mod passes;

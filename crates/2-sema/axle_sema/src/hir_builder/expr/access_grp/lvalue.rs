@@ -107,7 +107,7 @@ fn field_access_lvalue(
         ));
         return HirLValue::Error;
     };
-    // A write to a private/protected field is gated by the same unit-level
+    // A write to an unpublished field is gated by the same unit-level
     // visibility rule as a read (`enforce_field_visibility`): user code cannot
     // store to a stdlib container's private `cap`/`mask` (a reproduced OOB
     // otherwise). Soundness of a *user*-class invariant against a same-unit

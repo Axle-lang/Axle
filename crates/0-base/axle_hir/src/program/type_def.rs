@@ -21,7 +21,7 @@ pub struct HirField {
     /// (`export_fields`) records the true visibility instead of
     /// hard-coding `Public`; the user-compilation field-access /
     /// field-write checks (`enforce_field_visibility`) then enforce
-    /// `Private`/`Protected` on a container's implementation fields.
+    /// an unmarked visibility on a container's implementation fields.
     /// Compiler-synthesised fields default to `Public` — user code
     /// cannot name them, so the field never gates their access.
     pub visibility: Visibility,

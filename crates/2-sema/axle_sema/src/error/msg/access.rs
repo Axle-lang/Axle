@@ -72,7 +72,7 @@ impl SemanticError {
     );
 
     /// E0004 — visibility violation on a field access. The owning
-    /// class declares the field as `private` / `protected` and the
+    /// class declares the field without a marker wide enough, and the
     /// access site lies outside the class's compilation unit.
     pub fn field_not_visible(field: &str, visibility: Visibility, span: Span) -> Self {
         Self::new(

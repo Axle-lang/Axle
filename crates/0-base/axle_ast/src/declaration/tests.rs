@@ -179,8 +179,8 @@ mod visibility_ladder {
         }
     }
 
-    /// `pub(derived)` grants nothing to a neighbour — the divergence
-    /// from Java's `protected`, which also opens the package.
+    /// `pub(derived)` grants nothing to a neighbour: it answers a
+    /// question about types, and a file is not one.
     #[test]
     fn test_derived_does_not_reach_its_own_file() {
         assert!(!Derived.reaches_file());

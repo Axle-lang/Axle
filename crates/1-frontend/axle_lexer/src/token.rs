@@ -88,7 +88,8 @@ pub enum Token {
     // === KEYWORDS: VISIBILITY ===
     /// The visibility keyword. On a top-level item it exports across the
     /// crate boundary; on a field it is the public marker. It is the only
-    /// one: `public` / `private` / `protected` carry no token and lex as
+    /// one: the rung is read out of the `pub(…)` parentheses, and
+    /// `public` / `private` / `protected` carry no token — they lex as
     /// ordinary identifiers.
     #[token("pub")]
     Pub,

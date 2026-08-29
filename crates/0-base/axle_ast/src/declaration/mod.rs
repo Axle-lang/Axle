@@ -47,8 +47,7 @@ use axle_diagnostics::Span;
 /// that encloses the declaration — its class for a member, its file for a
 /// top-level item.
 ///
-/// `pub(derived)` grants nothing to the file or the crate — the divergence
-/// from Java's `protected`, which also opens the package. A neighbour
+/// `pub(derived)` grants nothing to the file or the crate. A neighbour
 /// that should see it too is `pub(file)` or `pub(crate)`, written as
 /// well and read as such.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,11 +110,10 @@ pub struct Declaration {
     pub id: NodeId,
     pub annotations: Vec<Annotation>,
     /// Item-level visibility, stamped by the parser from an optional
-    /// leading `pub`. [`Visibility::Private`] (crate-private) is the
-    /// default; [`Visibility::Public`] marks an item exported across the
-    /// crate boundary. Read by sema's workspace resolution to gate
-    /// cross-crate access. `Protected` is never produced here (it is a
-    /// field-only marker).
+    /// leading marker. [`Visibility::Private`] is the default;
+    /// [`Visibility::Public`] marks an item exported across the crate
+    /// boundary. Read by sema's workspace resolution to gate cross-crate
+    /// access.
     pub visibility: Visibility,
 }
 

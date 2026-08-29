@@ -33,6 +33,7 @@ pub(in crate::hir_builder) fn struct_def(
             name: hir_field.name.clone(),
             ty: hir_field.ty.clone(),
             visibility: ast_field.visibility,
+            declared_in: ctx.current_module,
             is_readonly: ast_field.is_readonly,
             default: ast_field.default.as_deref().cloned(),
         })

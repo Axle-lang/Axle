@@ -17,6 +17,7 @@
 //!   directly.
 
 mod signatures;
+use crate::hir_builder::module_key::ModuleKey;
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
@@ -28,9 +29,13 @@ pub(crate) struct FieldLayoutEntry {
     pub name: String,
     pub ty: HirType,
     /// Captured from the AST `StructField.visibility` at registration
-    /// time so `access::field_access` can enforce the `Private` /
-    /// `Protected` rules.
+    /// time so the field-access and field-write paths can enforce it.
     pub visibility: axle_ast::Visibility,
+    /// The module that **declared** this field — not the module of the
+    /// class the layout is keyed on. A flattened layout carries a base's
+    /// fields, and a private field belongs to whoever wrote it rather
+    /// than to whichever subclass inherited it across a file boundary.
+    pub declared_in: ModuleKey,
     /// `readonly` field — `lvalue::convert` rejects writes outside the
     /// owning class's constructor.
     pub is_readonly: bool,
@@ -90,7 +95,7 @@ struct NameMaps {
 }
 
 /// Whether a generic instantiation counts as declared in the unit being
-/// compiled — the input to the `private` / `protected` field-access rule.
+/// compiled — the input to the field-access rule.
 ///
 /// A named type rather than a `bool`, because `insert(name, id, true)` at the
 /// call site says nothing about which way `true` runs (CONV-015).
@@ -236,7 +241,7 @@ impl IdTable {
     /// resolves by name.
     ///
     /// `type_ids` means "declared in *this* unit" and is what grants `private` /
-    /// `protected` field access ([`Self::contains_local_type_id`]). Both
+    /// unpublished field access ([`Self::contains_local_type_id`]). Both
     /// extremes are wrong for an instantiation: registering every one makes
     /// `m.mask = …` on a stdlib `HashMap` legal (caught by
     /// `compile_fail/classes/private_field_stdlib_container_write.axle`), and
@@ -335,7 +340,7 @@ impl IdTable {
 
     /// `true` if `id` is a type registered in the **local** view only — a
     /// class declared in this unit, not a stdlib/prelude symbol from `base`.
-    /// Used by the field-visibility check so `private`/`protected` access is
+    /// Used by the field-visibility check so an unpublished access is
     /// granted only to the owning unit (single-crate `base` is empty, so
     /// `local` is the whole set there).
     pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {

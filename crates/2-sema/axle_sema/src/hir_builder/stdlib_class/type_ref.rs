@@ -191,7 +191,7 @@ pub(super) fn stdlib_visibility_to_ast(
 ) -> axle_ast::Visibility {
     match v {
         axle_hir::stdlib_metadata::Visibility::Public => axle_ast::Visibility::Public,
-        axle_hir::stdlib_metadata::Visibility::Protected => axle_ast::Visibility::Derived,
+        axle_hir::stdlib_metadata::Visibility::Derived => axle_ast::Visibility::Derived,
         axle_hir::stdlib_metadata::Visibility::Private => axle_ast::Visibility::Private,
     }
 }
@@ -485,7 +485,7 @@ mod tests {
             axle_ast::Visibility::Public
         );
         assert_eq!(
-            stdlib_visibility_to_ast(SV::Protected),
+            stdlib_visibility_to_ast(SV::Derived),
             axle_ast::Visibility::Derived
         );
         assert_eq!(

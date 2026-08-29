@@ -302,7 +302,7 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
                 return true;
             }
             // Only a class declared in *this* unit (the `local` view) may
-            // reach its own `private`/`protected` field — a stdlib class
+            // reach its own unmarked field — a stdlib class
             // pulled in through `base` (populated on a workspace build) must
             // not have its private fields readable from user code. On a
             // single-crate build `base` is empty, so `local` is the whole
@@ -437,6 +437,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     visibility: axle_ast::Visibility::Public,
+                    declared_in: Default::default(),
                     is_readonly: false,
                     default: None,
                 },
@@ -444,6 +445,7 @@ mod tests {
                     name: "y".into(),
                     ty: HirType::I64,
                     visibility: axle_ast::Visibility::Public,
+                    declared_in: Default::default(),
                     is_readonly: false,
                     default: None,
                 },

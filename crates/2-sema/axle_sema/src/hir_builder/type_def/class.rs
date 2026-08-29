@@ -239,6 +239,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                     name: hir_field.name.clone(),
                     ty: hir_field.ty.clone(),
                     visibility: f.visibility,
+                    declared_in: ctx.current_module,
                     is_readonly: f.is_readonly,
                     // See `passes::field_layouts`: a class field has no default.
                     default: None,
