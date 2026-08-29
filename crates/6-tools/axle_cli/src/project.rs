@@ -285,6 +285,20 @@ pub fn resolve_with_seams(
     axle_project::merge::resolve(entry, ports).map_err(report)
 }
 
+/// A resolved unit and the seams its portable code reached through the
+/// active port.
+pub type UnitWithSeams = (Vec<axle_project::UnitFile>, BTreeSet<(PathBuf, String)>);
+
+/// The per-file unit, keeping the seams — the module paths portable code
+/// reached through the active port, which is what the completeness check
+/// compares every port against.
+#[allow(clippy::result_unit_err)]
+pub fn unit_with_seams(entry: &Path, ports: &ActivePorts) -> Result<UnitWithSeams, ()> {
+    axle_project::unit(entry, ports)
+        .map(|u| (u.files, u.seams))
+        .map_err(report)
+}
+
 /// Render a workspace-resolution error.
 fn report_ws(e: WorkspaceError) {
     match e {

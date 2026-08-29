@@ -20,8 +20,8 @@ pub(crate) fn build_command(
     // roots at that project's `src/` and reaches its seams through the
     // port this build compiles. A file with no manifest above it keeps the
     // single-file behaviour it always had.
-    let source =
-        axle_cli::project::resolve_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files =
+        axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     let path = input
         .to_str()
@@ -36,7 +36,7 @@ pub(crate) fn build_command(
     // edit is seen) plus every codegen-affecting option; a cache hit skips
     // the expensive codegen + link. A miss always rebuilds.
     let cache_key =
-        incremental.then(|| axle_cli::build_cache::build_key(&source, &path, output, emit, &opts));
+        incremental.then(|| axle_cli::build_cache::build_key(&files, &path, output, emit, &opts));
     if let Some(key) = &cache_key {
         if axle_cli::build_cache::up_to_date(output, key) {
             use colored::*;
@@ -45,8 +45,7 @@ pub(crate) fn build_command(
         }
     }
 
-    pipeline::compile_emit_with_opts(&source, &path, output, emit, opts)
-        .map_err(|_| String::new())?;
+    pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())?;
 
     if let Some(key) = &cache_key {
         if let Err(e) = axle_cli::build_cache::record(output, key) {
@@ -167,16 +166,16 @@ pub(crate) fn build_project_command(
         // Single crate, no dependencies — the legacy local-merge path,
         // byte-for-byte identical to before the workspace machinery.
         let entry = manifest.entry_path(project_dir);
-        let (source, seams) = axle_cli::project::resolve_with_seams(&entry, &root_ports)
-            .map_err(|_| String::new())?;
+        let (files, seams) =
+            axle_cli::project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
         axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
         let path = entry.to_string_lossy().to_string();
 
         // Incremental caching covers the single-crate path (one resolved
         // source feeds the key). The multi-crate path is not yet wired —
         // its key would need every crate's merged source folded in.
-        let cache_key = incremental
-            .then(|| axle_cli::build_cache::build_key(&source, &path, &out, emit, &opts));
+        let cache_key =
+            incremental.then(|| axle_cli::build_cache::build_key(&files, &path, &out, emit, &opts));
         if let Some(key) = &cache_key {
             if axle_cli::build_cache::up_to_date(&out, key) {
                 use colored::*;
@@ -185,8 +184,7 @@ pub(crate) fn build_project_command(
             }
         }
 
-        pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
-            .map_err(|_| String::new())?;
+        pipeline::compile_emit_unit(&files, &out, emit, opts).map_err(|_| String::new())?;
 
         if let Some(key) = &cache_key {
             if let Err(e) = axle_cli::build_cache::record(&out, key) {

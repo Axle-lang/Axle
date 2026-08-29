@@ -38,12 +38,11 @@ use axle_diagnostics::{SourceId, Span};
 /// Spans that carry no file — `SourceId::ANONYMOUS`, stamped on the nodes
 /// sema synthesises — resolve to the fallback, which is the root crate.
 ///
-/// One `SourceId` covers a whole crate, not a file: `axle_project::merge`
-/// concatenates a crate's files into one text before lexing. The report
-/// therefore names the crate and shows the offending line verbatim, but
-/// its line *number* counts from the merged text, which carries a
-/// `// ==== module: … ====` marker per file. Per-file numbering needs the
-/// per-file source model `axle_project::unit` already builds for the LSP.
+/// A single-crate build registers one `SourceId` per **file**
+/// (`axle_project::unit`), so a span resolves to the module that produced
+/// it. A workspace build still registers one per crate, its files
+/// concatenated — the report names the crate and shows the offending line
+/// verbatim, but its line *number* counts from that merge.
 pub struct SourceIndex<'a> {
     files: Vec<(SourceId, &'a str, &'a str)>,
     fallback: (&'a str, &'a str),

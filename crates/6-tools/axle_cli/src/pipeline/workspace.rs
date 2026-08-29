@@ -57,7 +57,7 @@ pub fn compile_workspace_emit(
     let outcome = super::emit::emit_hir(
         &hir,
         &index,
-        front.root_source(sources),
+        front.root_program(),
         front.root_path(),
         output,
         emit,
@@ -114,9 +114,15 @@ impl Front {
         self.paths[self.root_index].as_str()
     }
 
-    /// The root crate's merged source.
+    /// The root crate's merged source — the text a span with no file of
+    /// its own frames against.
     fn root_source<'a>(&self, sources: &'a [axle_project::CrateSource]) -> &'a str {
         sources[self.root_index].source.as_str()
+    }
+
+    /// The root crate's parsed tree — what `--emit=ast` prints.
+    fn root_program(&self) -> &axle_ast::Program {
+        &self.crate_inputs[self.root_index].program
     }
 }
 

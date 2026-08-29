@@ -22,17 +22,23 @@ use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_lexer::{tokenize_with_source, SpannedToken};
 use axle_project::UnitFile;
 
+use std::path::PathBuf;
+
+use axle_common::target::TargetFacts;
+use axle_hir::HirProgram;
+
+use super::{stdlib_metadata, AnalyzeOptions, OptLevel};
 use crate::errors;
 
 /// One file's identity, for framing a diagnostic against its own text.
-pub(super) struct FileFrame {
+pub(crate) struct FileFrame {
     pub id: SourceId,
     pub path: String,
     pub original: String,
 }
 
 /// Register, lex and parse every file of `files` into one `Program`.
-pub(super) fn parse_unit(
+pub(crate) fn parse_unit(
     files: &[UnitFile],
     map: &mut SourceMap,
     prof: &Profiler,
@@ -88,10 +94,123 @@ pub(super) fn parse_unit(
     ))
 }
 
+/// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+///
+/// # Returns
+/// `Ok((program, hir))` if all passes succeed
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub(crate) fn run_analysis_pipeline(
+    source: &str,
+    path: &str,
+    opt: OptLevel,
+    facts: &TargetFacts,
+    prof: &axle_common::Profiler,
+) -> Result<(Program, HirProgram), ()> {
+    run_analysis_pipeline_with_entry(source, path, opt, facts, prof, true)
+}
+
+/// The same pipeline, told whether an entry point is required.
+///
+/// `require_entry` is false for the artefact that *is* a library: an
+/// object file. Demanding `main` there would be demanding an entry point
+/// of something whose whole purpose is to be linked into someone else's —
+/// and the refusal arrives with a hint ("add `fn main()`") that is wrong
+/// for what the author asked for.
+pub(crate) fn run_analysis_pipeline_with_entry(
+    source: &str,
+    path: &str,
+    opt: OptLevel,
+    facts: &TargetFacts,
+    prof: &axle_common::Profiler,
+    require_entry: bool,
+) -> Result<(Program, HirProgram), ()> {
+    let one = [axle_project::UnitFile {
+        path: PathBuf::from(path),
+        original: source.to_string(),
+        sema_source: source.to_string(),
+    }];
+    run_analysis_pipeline_unit(&one, opt, facts, prof, require_entry)
+}
+
+/// The analysis pipeline over a whole unit: every file lexed and parsed
+/// under its own `SourceId`, then one sema run over the appended
+/// declarations.
+pub(crate) fn run_analysis_pipeline_unit(
+    files: &[axle_project::UnitFile],
+    opt: OptLevel,
+    facts: &TargetFacts,
+    prof: &axle_common::Profiler,
+    require_entry: bool,
+) -> Result<(Program, HirProgram), ()> {
+    analyse_unit(files, opt, facts, prof, require_entry).map(|(p, h, _)| (p, h))
+}
+
+/// The same, handing back the per-file frames so a caller that renders
+/// its own diagnostics — codegen's — can frame them against the file each
+/// span belongs to.
+pub(crate) fn analyse_unit(
+    files: &[axle_project::UnitFile],
+    opt: OptLevel,
+    facts: &TargetFacts,
+    prof: &axle_common::Profiler,
+    require_entry: bool,
+) -> Result<(Program, HirProgram, Vec<FileFrame>), ()> {
+    let mut source_map = SourceMap::new();
+    let (program, frames) = parse_unit(files, &mut source_map, prof)?;
+
+    // Pass 3: Semantic analysis. Sema consumes the deserialised
+    // stdlib metadata so user code sees real stdlib signatures;
+    // `stdlib_metadata()` panics if the embedded blob is
+    // unreadable rather than silently degrading to an inline shim.
+    // The profiler is threaded in so each sema pass / analysis reports
+    // its own time + RSS (depth 1/2 under the `sema` total below).
+    // The level reaches sema here and nowhere else: `enables_hir_transforms`
+    // is what makes `-O0` one fewer HIR rewrite rather than only a smaller
+    // LLVM pipeline.
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+        .with_profiler(prof)
+        .with_optional_passes(opt.enables_hir_transforms());
+    // Detect host SIMD capabilities so sema can reject
+    // `@vectorize(width: N)` requests the target can't satisfy
+    // (E0292). Cross-compilation via `--target` already routes
+    // through codegen's TargetMachine; the per-triple feature
+    // detection lands when the explicit-target path needs it.
+    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    // The same facts that pick a port's files pick a declaration's
+    // `@target`: one target, one program, whichever granularity the
+    // author wrote the condition at.
+    analyze_opts.target = Some(facts.clone());
+    analyze_opts = analyze_opts.with_require_main(require_entry);
+    let sema_result = prof.time("sema", 0, || {
+        axle_sema::analyze_with_opts(&program, analyze_opts)
+    });
+    let hir = match sema_result {
+        Ok(hir) => hir,
+        Err(sema_errors) => {
+            let (path, text): (&str, &str) = frames
+                .first()
+                .map(|f| (f.path.as_str(), f.original.as_str()))
+                .unwrap_or(("", ""));
+            let mut index = errors::SourceIndex::with_fallback(path, text);
+            for f in &frames {
+                index.push(f.id, &f.path, &f.original);
+            }
+            errors::print_semantic_errors(&index, &sema_errors);
+            return Err(());
+        }
+    };
+
+    Ok((program, hir, frames))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn file(path: &str, text: &str) -> UnitFile {
         UnitFile {

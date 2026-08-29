@@ -270,15 +270,15 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟡 **Un diagnostic multi-fichiers nomme le bon crate et la bonne ligne de
-  code, mais son *numéro* de ligne compte depuis le texte mergé.**
-  `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne,
-  donc un `SourceId` couvre un crate entier et la numérotation part du haut du
-  merge (marqueur `// ==== module: … ====` par fichier). Le rendu par
-  `SourceId` est en place (`axle_cli::errors::SourceIndex`) ; ce qui manque est
-  la numérotation par fichier, qui exige le modèle par-fichier que
-  `axle_project::unit` construit déjà pour la LSP. Vivait dans
-  [`optimisations.md`](optimisations.md), où ce n'est pas une optimisation.
+- 🟡 **Sur un build multi-crates, le *numéro* de ligne d'un diagnostic compte
+  encore depuis le texte mergé de son crate.** Le chemin mono-crate (`axle
+  build <fichier>`, `axle build <projet>` à un seul crate) passe désormais par
+  `axle_project::unit` : un `SourceId` par fichier, donc le bon fichier et la
+  bonne ligne dedans. Le chemin workspace
+  ([`pipeline/workspace.rs`](../../crates/6-tools/axle_cli/src/pipeline/workspace.rs))
+  appelle toujours `merge::resolve_workspace`, qui concatène les fichiers de
+  chaque crate — un `SourceId` par crate, numérotation depuis le haut du merge.
+  Ce qui manque est de le faire passer par `unit`, comme le mono-crate.
 
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" attend une mesure
   Linux.** L'agenda de perf de la section — tampon de réponse réutilisable /

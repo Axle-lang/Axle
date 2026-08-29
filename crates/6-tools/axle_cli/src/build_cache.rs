@@ -90,6 +90,26 @@ fn file_mtime_nanos(path: &Path) -> Option<u64> {
     u64::try_from(dur.as_nanos()).ok()
 }
 
+/// One length-prefixed field folded into the running hash. The length
+/// goes in first so concatenation ambiguities — `["ab"]` against
+/// `["a", "b"]` — cannot collide.
+fn field(hash: u64, bytes: &[u8]) -> u64 {
+    fnv1a(fnv1a(hash, &(bytes.len() as u64).to_le_bytes()), bytes)
+}
+
+/// The unit: each file's path and the text the compiler consumes.
+///
+/// `sema_source` rather than `original`, because that is what codegen
+/// sees — an edit confined to a suppressed `use` line changes neither.
+/// The path is folded too: the same texts under different module names
+/// are a different program.
+fn fold_unit(hash: u64, files: &[axle_project::UnitFile]) -> u64 {
+    files.iter().fold(hash, |h, f| {
+        let h = field(h, f.path.to_string_lossy().as_bytes());
+        field(h, f.sema_source.as_bytes())
+    })
+}
+
 /// Content-addressed key of every input that determines this build's
 /// output bytes. Two builds share a key exactly when they must produce the
 /// same artefact.
@@ -97,22 +117,17 @@ fn file_mtime_nanos(path: &Path) -> Option<u64> {
 /// Framed field-by-field (a length-prefixed feed) so concatenation
 /// ambiguities — `link_libs = ["ab"]` vs `["a", "b"]` — cannot collide.
 pub fn build_key(
-    source: &str,
+    files: &[axle_project::UnitFile],
     path: &str,
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
 ) -> String {
     let mut hash = FNV_OFFSET_BASIS;
-    let field = |h: u64, bytes: &[u8]| -> u64 {
-        let with_len = fnv1a(h, &(bytes.len() as u64).to_le_bytes());
-        fnv1a(with_len, bytes)
-    };
-
     hash = field(hash, env!("AXLE_VERSION_STRING").as_bytes());
     hash = field(hash, axle_stdlib::STDLIB_SOURCE_FINGERPRINT.as_bytes());
     hash = field(hash, &compiler_identity().to_le_bytes());
-    hash = field(hash, source.as_bytes());
+    hash = fold_unit(hash, files);
     hash = field(hash, path.as_bytes());
     hash = field(hash, output.as_bytes());
     hash = field(hash, emit_tag(emit).as_bytes());
@@ -182,6 +197,15 @@ pub fn record(output: &str, key: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// A one-file unit, which is what every key test compares.
+    fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
+        vec![axle_project::UnitFile {
+            path: std::path::PathBuf::from("m.axle"),
+            original: src.to_string(),
+            sema_source: src.to_string(),
+        }]
+    }
+
     use super::*;
     use axle_codegen::TargetSpec;
 
@@ -191,17 +215,35 @@ mod tests {
 
     #[test]
     fn test_build_key_is_stable_for_identical_inputs() {
-        let a = build_key("fn main(){}", "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key("fn main(){}", "m.axle", "m", EmitKind::Binary, &base_opts());
+        let a = build_key(
+            &unit_of("fn main(){}"),
+            "m.axle",
+            "m",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        let b = build_key(
+            &unit_of("fn main(){}"),
+            "m.axle",
+            "m",
+            EmitKind::Binary,
+            &base_opts(),
+        );
         assert_eq!(a, b, "same inputs must yield the same key");
         assert_eq!(a.len(), 16, "key is a 16-hex-digit FNV-1a 64 digest");
     }
 
     #[test]
     fn test_build_key_changes_when_source_changes() {
-        let a = build_key("fn main(){}", "m.axle", "m", EmitKind::Binary, &base_opts());
+        let a = build_key(
+            &unit_of("fn main(){}"),
+            "m.axle",
+            "m",
+            EmitKind::Binary,
+            &base_opts(),
+        );
         let b = build_key(
-            "fn main(){ }",
+            &unit_of("fn main(){ }"),
             "m.axle",
             "m",
             EmitKind::Binary,
@@ -214,15 +256,15 @@ mod tests {
     fn test_build_key_changes_when_opt_level_changes() {
         let mut hi = base_opts();
         hi.opt_level = axle_codegen::OptLevel::O3;
-        let a = build_key("s", "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key("s", "m.axle", "m", EmitKind::Binary, &hi);
+        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &hi);
         assert_ne!(a, b, "-O change must invalidate the key");
     }
 
     #[test]
     fn test_build_key_changes_when_emit_changes() {
-        let a = build_key("s", "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key("s", "m.axle", "m", EmitKind::Llvm, &base_opts());
+        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Llvm, &base_opts());
         assert_ne!(a, b, "--emit change must invalidate the key");
     }
 
@@ -231,8 +273,8 @@ mod tests {
         let mut cross = base_opts();
         cross.target = TargetSpec::from_triple_str("aarch64-apple-darwin");
         assert!(cross.target.is_some(), "fixture triple must parse");
-        let a = build_key("s", "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key("s", "m.axle", "m", EmitKind::Binary, &cross);
+        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &cross);
         assert_ne!(a, b, "cross-target must invalidate the key");
     }
 
@@ -242,8 +284,8 @@ mod tests {
         one.link_libs = vec!["ab".to_string()];
         let mut two = base_opts();
         two.link_libs = vec!["a".to_string(), "b".to_string()];
-        let a = build_key("s", "m.axle", "m", EmitKind::Binary, &one);
-        let b = build_key("s", "m.axle", "m", EmitKind::Binary, &two);
+        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &one);
+        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &two);
         assert_ne!(a, b, "length-framed fields must not collide on concat");
     }
 

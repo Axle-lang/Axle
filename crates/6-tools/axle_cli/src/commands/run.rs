@@ -15,15 +15,10 @@ pub(crate) fn run_command(
     opts: PipelineOptions,
     args: &[String],
 ) -> Result<(), String> {
-    let source =
-        axle_cli::project::resolve_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files =
+        axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
-    let path = input
-        .to_str()
-        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
-        .to_string();
-
-    let ir = pipeline::run_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())?;
+    let ir = pipeline::run_pipeline_unit(&files, opts).map_err(|_| String::new())?;
     execute_ir_with_lli(&ir, args)
 }
 
