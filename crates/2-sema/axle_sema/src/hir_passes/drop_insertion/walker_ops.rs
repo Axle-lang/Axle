@@ -9,13 +9,9 @@
 
 use std::collections::HashSet;
 
-use super::{
-    collectors::{collect_exit_escaping_locals, collect_locals},
-    Walker,
-};
+use super::{collectors::collect_locals, CleanupEntry, Walker};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
-use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId,
@@ -29,17 +25,56 @@ fn ret_temp_name(id: LocalId) -> String {
 }
 
 impl Walker<'_> {
-    /// The owning bindings to release, in LIFO drop order (innermost
-    /// scope first, reverse registration within each scope), across scopes
-    /// `[from..]` and keeping only those `keep` accepts. Shared core of the
-    /// three scope-exit dec emitters.
-    fn decs_to_emit(&self, from: usize, keep: impl Fn(LocalId) -> bool) -> Vec<LocalId> {
+    /// What runs at a scope exit, in LIFO order (innermost scope first,
+    /// reverse registration within each scope), across scopes `[from..]`.
+    ///
+    /// `keep` filters the *releases* only. A deferred body always runs: it
+    /// is source the user wrote for this exit, and the escape analysis that
+    /// spares a binding the exit value aliases has nothing to say about it.
+    /// Shared core of the three scope-exit emitters.
+    fn entries_to_emit(&self, from: usize, keep: impl Fn(LocalId) -> bool) -> Vec<CleanupEntry> {
         self.scopes[from..]
             .iter()
             .rev()
-            .flat_map(|s| s.entries.iter().rev().copied())
-            .filter(|&id| keep(id))
+            .flat_map(|s| s.entries.iter().rev().cloned())
+            .filter(|e| match e {
+                CleanupEntry::Release(id) => keep(*id),
+                CleanupEntry::Defer(_) => true,
+            })
             .collect()
+    }
+
+    /// Append one frame entry to `out` and report whether it left the
+    /// function.
+    ///
+    /// A deferred body may itself be a `return` / `throw` / `break`. It
+    /// supersedes everything registered before it — an exit taken from
+    /// inside the exit chain is still an exit — so the emitter stops there
+    /// rather than trailing statements no path can reach.
+    pub(super) fn push_entry(
+        &mut self,
+        out: &mut Vec<HirStmt>,
+        entry: CleanupEntry,
+        span: Span,
+    ) -> bool {
+        match entry {
+            CleanupEntry::Release(local) => {
+                let dec = self.mk_dec_stmt(local, span);
+                out.push(dec);
+                false
+            }
+            CleanupEntry::Defer(body) => {
+                let mut body = *body;
+                // One registration, one copy per exit it reaches. Each copy
+                // takes fresh node ids: a fact keyed by `HirNodeId` must name
+                // one statement, and two copies sharing an id would have the
+                // same entry answer for both.
+                axle_hir::build::refresh_stmt_ids(&mut body, self.ids);
+                let exits = super::terminates::stmt_exits(&body);
+                out.push(body);
+                exits
+            }
+        }
     }
 
     /// Emit decs for every owning binding in scope, LIFO, skipping any
@@ -51,8 +86,10 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        for local in self.decs_to_emit(0, |id| !skip.contains(&id)) {
-            out.push(self.mk_dec_stmt(local, span));
+        for entry in self.entries_to_emit(0, |id| !skip.contains(&id)) {
+            if self.push_entry(out, entry, span) {
+                return;
+            }
         }
     }
 
@@ -63,10 +100,13 @@ impl Walker<'_> {
     /// Each call mints fresh node ids, so two call sites get
     /// independent statement copies.
     fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
-        self.decs_to_emit(0, |_| true)
-            .into_iter()
-            .map(|local| self.mk_dec_stmt(local, span))
-            .collect()
+        let mut out = Vec::new();
+        for entry in self.entries_to_emit(0, |_| true) {
+            if self.push_entry(&mut out, entry, span) {
+                break;
+            }
+        }
+        out
     }
 
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
@@ -91,139 +131,6 @@ impl Walker<'_> {
         }
     }
 
-    /// Stamp the throwing call(s) in a block's tail-expression
-    /// (`block.result`) with the unwind cleanups active *now*. The caller
-    /// times the invocation against the scope stack: with this block's
-    /// frame still pushed when the result is evaluated before its decs
-    /// (hoist), or after the pop when the fall-through decs already
-    /// released the frame — so the snapshot never re-frees a local the
-    /// fall-through path already dropped.
-    pub(super) fn stamp_tail_throw(&mut self, block: &HirBlock) {
-        if let Some(result) = &block.result {
-            let result = result.clone();
-            self.stamp_throwing_calls(&result, block.span);
-        }
-    }
-
-    /// Finalize a block after its statements are rewritten: stamp the
-    /// tail-expression's throwing calls, pop this scope frame, then emit
-    /// its fall-through decs (or hoist the result past them). Splits the
-    /// scope-exit mechanics out of [`super::Walker::rewrite_block`].
-    pub(super) fn finalize_block_tail(
-        &mut self,
-        block: &mut HirBlock,
-        rewritten: &mut Vec<HirStmt>,
-    ) {
-        // A trailing statement that diverges on every path means control
-        // never reaches the fall-through — its inner `return` already
-        // flushed the decs, so appending decs here would be unreachable IR
-        // (and a spurious missing-return). See [`super::terminates::stmt_exits`].
-        let ends_on_terminator = rewritten.last().is_some_and(super::terminates::stmt_exits);
-
-        // `hoist`: the tail result reads a binding this frame drops, so it
-        // is evaluated *before* those decs (bound into a temp first). The
-        // same flag says whether this frame's owned locals are still live
-        // if the result's call throws. Computed off the still-pushed frame.
-        // A returnable-POD tail reading through *any* local of this frame is
-        // hoisted too: the local may borrow-alias an owned binding's heap
-        // storage (`{ let p = b.get(); p.x }`), and a scalar copy bound
-        // before the decs cannot dangle — mirror of the `Return` POD hoist.
-        let hoist = !ends_on_terminator
-            && block.result.as_ref().is_some_and(|r| {
-                let read = collect_locals(r);
-                let reads_something = !read.is_empty() || self.exit_may_read_adopted();
-                self.scopes.last().is_some_and(|s| {
-                    s.entries.iter().any(|id| read.contains(id))
-                        || (!s.entries.is_empty() && reads_something && r.ty.is_value_primitive())
-                })
-            });
-
-        // Stamp the tail-expression's throwing call so its owned-local
-        // cleanups run on the unwind edge instead of leaking. Hoist case:
-        // the frame is still live, stamp before the pop. Otherwise the
-        // fall-through decs already released this frame — stamp after the
-        // pop, enclosing scopes only, or a restamp would double-free.
-        if hoist {
-            self.stamp_tail_throw(block);
-        }
-        let scope = match self.scopes.pop() {
-            Some(s) => s,
-            None => {
-                self.errors
-                    .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
-                        self.fn_span,
-                    ));
-                crate::hir_passes::drop_insertion::CleanupScope {
-                    serial: u32::MAX,
-                    entries: Vec::new(),
-                }
-            }
-        };
-        if !ends_on_terminator && !hoist {
-            self.stamp_tail_throw(block);
-        }
-        if ends_on_terminator {
-            return;
-        }
-        // The result is evaluated AFTER these statements, so a scope-exit
-        // drop emitted here runs BEFORE it — freeing a binding the result
-        // still reads (UAF). When the result reads such a binding, hoist it
-        // into a temp first, then drop, then yield the temp (mirror of the
-        // `Return` hoist in `handle_stmt`).
-        if hoist {
-            self.hoist_result_past_decs(block, &scope.entries, rewritten);
-        } else {
-            for &local in scope.entries.iter().rev() {
-                let dec = self.mk_dec_stmt(local, block.span);
-                rewritten.push(dec);
-            }
-        }
-    }
-
-    /// Bind the block result into a temp, emit this frame's fall-through
-    /// decs, and replace the result with a read of the temp. A self-contained
-    /// scalar result (`is_returnable_pod`, e.g. a tail `s.n`) is a copy that
-    /// cannot alias the freed storage, so every owning binding is released;
-    /// any other result may alias an owning binding, so the bindings it
-    /// escapes through are kept alive (ownership transfers into the temp).
-    /// Mirror of the `Return` hoist in [`super::handle_stmt`].
-    fn hoist_result_past_decs(
-        &mut self,
-        block: &mut HirBlock,
-        scope: &[LocalId],
-        rewritten: &mut Vec<HirStmt>,
-    ) {
-        let Some(result) = block.result.take() else {
-            return;
-        };
-        let ty = result.ty.clone();
-        let mut skip = if ty.is_value_primitive() {
-            HashSet::new()
-        } else {
-            collect_exit_escaping_locals(&result, self.facts)
-        };
-        // A non-scalar result may read through an adopted `own` parameter, and
-        // no `LocalId`-keyed test can see that (`exit_may_read_adopted`). Keep
-        // those bindings — the leak this restores is the one that was there
-        // before the binding existed.
-        if !ty.is_value_primitive() && self.exit_may_read_adopted() {
-            skip.extend(self.adopted_params.iter().copied());
-        }
-        let (tmp, decl) = self.hoist_into_temp(*result, block.span);
-        rewritten.push(decl);
-        for &local in scope.iter().rev() {
-            if skip.contains(&local) {
-                continue;
-            }
-            rewritten.push(self.mk_dec_stmt(local, block.span));
-        }
-        block.result = Some(Box::new(self.build_expr(
-            block.span,
-            ty,
-            HirExprKind::Local(tmp),
-        )));
-    }
-
     /// Walk a loop body : push the current scope depth so any
     /// `Break` / `Continue` inside the body knows where the loop
     /// frame starts, then walk normally. The pop runs even if the
@@ -245,9 +152,10 @@ impl Walker<'_> {
         let Some(&floor) = self.loop_scope_depth.last() else {
             return;
         };
-        for local in self.decs_to_emit(floor, |_| true) {
-            let dec = self.mk_dec_stmt(local, span);
-            out.push(dec);
+        for entry in self.entries_to_emit(floor, |_| true) {
+            if self.push_entry(out, entry, span) {
+                return;
+            }
         }
     }
     /// Mint a fresh local of type `ty`, registering it for append to the
@@ -293,7 +201,25 @@ impl Walker<'_> {
     /// an aliasing relation this conservative pass does not track. Drives
     /// the return-value POD hoist.
     pub(super) fn has_owning_binding_in_scope(&self) -> bool {
-        self.scopes.iter().flat_map(|s| &s.entries).next().is_some()
+        self.scopes
+            .iter()
+            .flat_map(|s| s.releases())
+            .next()
+            .is_some()
+    }
+
+    /// `true` when some open frame still owes a deferred body at this exit.
+    ///
+    /// The exits that carry a value ask this before deciding where that
+    /// value is computed: a deferred body is user code that runs as part of
+    /// the exit chain, so an expression left in the terminator would be
+    /// evaluated after it, and `return x` would report what the deferred
+    /// body wrote rather than what the source read.
+    pub(super) fn has_pending_defer(&self) -> bool {
+        self.scopes
+            .iter()
+            .flat_map(|s| s.entries.iter())
+            .any(|e| matches!(e, CleanupEntry::Defer(_)))
     }
 
     /// `true` when `expr` reads an owning binding that does **not** alias
@@ -308,8 +234,8 @@ impl Walker<'_> {
         let read = collect_locals(expr);
         self.scopes
             .iter()
-            .flat_map(|s| &s.entries)
-            .any(|id| read.contains(id) && !escaping.contains(id))
+            .flat_map(|s| s.releases())
+            .any(|id| read.contains(&id) && !escaping.contains(&id))
     }
 
     /// `true` when `init` is a `Call` to a function that provably returns
@@ -590,7 +516,7 @@ mod tests {
                 .map(
                     |(i, entries)| crate::hir_passes::drop_insertion::CleanupScope {
                         serial: i as u32,
-                        entries,
+                        entries: entries.into_iter().map(CleanupEntry::Release).collect(),
                     },
                 )
                 .collect();

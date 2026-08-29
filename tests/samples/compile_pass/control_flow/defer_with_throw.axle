@@ -1,13 +1,13 @@
 // `defer` fires before a runtime `throw` aborts.
 //
-// A `throw` outside a try-scope flushes the defer_stack (and runs
-// `emit_arena_reset_if_used`) before the runtime call, so a
-// `defer free(p);` followed by a `throw` still runs its defers.
+// A `throw` is an exit of every block it leaves, so `drop_insertion`
+// emits the bodies those blocks deferred ahead of it, LIFO with their
+// releases — the same chain a `return` from the same body gets.
 //
-// This sample exercises the abort path: no enclosing try, so the
-// throw goes through `__axle_throw`. `exceptions::throw_stmt` flushes
-// pending defers before the runtime call; the codegen test below
-// checks the emitted IR for that ordering.
+// This sample exercises the abort path: no enclosing try, so the throw
+// goes through `__axle_throw` and never comes back. The deferred
+// `println` must still have run: its line is on stdout before the
+// runtime's unhandled-exception report.
 
 exception FatalError {}
 

@@ -920,3 +920,90 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
          {trivial} trivial and {effecting} effecting"
     );
 }
+
+/// **Invariant**: `drop_insertion` owns the schedule of a source
+/// `defer` — it consumes the `HirStmtKind::Defer` and emits the body at
+/// the exits of the frame that registered it, ahead of that frame's own
+/// releases.
+///
+/// The two halves are one fact and both are asserted here, because
+/// either one alone is satisfied by a broken pass: a program with no
+/// `Defer` left could have dropped the body on the floor, and a body
+/// emitted *after* the scope destructor is exactly the double free the
+/// idiom `defer b.close()` was written to avoid — `close` hands the
+/// allocator a buffer the destructor has already returned.
+///
+/// Downstream this is also what lets codegen refuse a `Defer` outright
+/// instead of picking a position for it: the only position available at
+/// a terminator is "after the whole body", which is the wrong one.
+#[test]
+fn defer_body_is_scheduled_before_the_scope_release() {
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirExprKind, HirStmt, HirStmtKind};
+
+    let hir = analyze_hir(
+        r#"
+class Buffer {
+    cells : i32[];
+    constructor(n : i64) { self.cells = malloc<i32>(n); }
+    fn close(self) : void { free(self.cells); }
+}
+
+fn main() : i32 {
+    let b = new Buffer(8);
+    defer b.close();
+    return 0;
+}
+"#,
+    );
+
+    #[derive(Default)]
+    struct NoDefer {
+        survivors: usize,
+    }
+    impl HirVisit for NoDefer {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(stmt.kind, HirStmtKind::Defer(_)) {
+                self.survivors += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let mut scan = NoDefer::default();
+    scan.visit_program(&hir);
+    assert_eq!(
+        scan.survivors, 0,
+        "`drop_insertion` must consume every `Defer`; codegen has no \
+         lowering for one"
+    );
+
+    let main = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("the fixture declares `main`");
+    // The deferred `b.close()` is the only call in statement position:
+    // the constructor call sits inside the declaration's initialiser.
+    let call = main.body.stmts.iter().position(
+        |s| matches!(&s.kind, HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Call(_))),
+    );
+    let release = main
+        .body
+        .stmts
+        .iter()
+        .position(|s| matches!(s.kind, HirStmtKind::StackDtor { .. }));
+    let (call, release) = match (call, release) {
+        (Some(c), Some(r)) => (c, r),
+        // Non-vacuity: neither position may be missing, or the ordering
+        // assertion below would hold over a fixture that proves nothing.
+        other => panic!(
+            "the fixture must lower to both a deferred call and a scope \
+             release, got {other:?}"
+        ),
+    };
+    assert!(
+        call < release,
+        "the deferred body must run while the binding is still whole: \
+         call at {call}, scope release at {release}"
+    );
+}

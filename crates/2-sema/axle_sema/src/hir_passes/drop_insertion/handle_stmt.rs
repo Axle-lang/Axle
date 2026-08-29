@@ -9,13 +9,11 @@
 
 use super::collectors::{lvalue_field_key, AssignPairs};
 use super::release::{Backed, ReleasePlan};
-use super::{collect_exit_escaping_locals, collect_locals, Walker};
+use super::{collect_locals, CleanupEntry, Walker};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
-use axle_hir::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
-use std::collections::HashSet;
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
@@ -24,7 +22,23 @@ impl Walker<'_> {
     /// per-binding handlers in `handle_decl` register through it.
     pub(super) fn register_cleanup(&mut self, local: LocalId) {
         match self.scopes.last_mut().map(|s| &mut s.entries) {
-            Some(scope) => scope.push(local),
+            Some(scope) => scope.push(CleanupEntry::Release(local)),
+            None => self
+                .errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
+    /// Take over a source `defer` and push its body onto the innermost
+    /// cleanup scope, at the position the source registered it.
+    ///
+    /// The pass owns the schedule from here on: the body is emitted by the
+    /// exit emitters, LIFO among the releases of the same frame, so a
+    /// `defer b.close()` written under `let b` runs while `b` is still
+    /// whole. Codegen sees no `Defer` statement at all.
+    fn register_defer(&mut self, body: HirStmt) {
+        match self.scopes.last_mut() {
+            Some(scope) => scope.entries.push(CleanupEntry::Defer(Box::new(body))),
             None => self
                 .errors
                 .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
@@ -82,7 +96,7 @@ impl Walker<'_> {
     /// release is owed when *that* local's block exits, and nowhere else.
     fn register_cleanup_in(&mut self, local: LocalId, serial: u32) {
         match self.scopes.iter_mut().find(|s| s.serial == serial) {
-            Some(scope) => scope.entries.push(local),
+            Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
             None => self
                 .errors
                 .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
@@ -97,82 +111,9 @@ impl Walker<'_> {
     /// emitted.
     pub(super) fn drop_scope_entry(&mut self, local: LocalId) {
         for scope in &mut self.scopes {
-            scope.entries.retain(|&l| l != local);
-        }
-    }
-
-    /// Flush the cleanup chain at a `return`. The returned value is
-    /// evaluated *after* the scope-exit frees, so a binding it reads must
-    /// either outlive the frees (it aliases the result) or be hoisted into
-    /// a temp computed *before* them. Three cases, freeing as much as is
-    /// provably safe.
-    ///
-    /// The block-tail mirror is `walker_ops::hoist_result_past_decs`: same
-    /// rules (`is_returnable_pod` ⇒ free every owning binding, since a
-    /// scalar copy cannot alias freed storage; else keep the
-    /// `collect_exit_escaping_locals` set alive), but applied to the single
-    /// block frame rather than the whole scope stack — a `return` flushes
-    /// every frame, a fall-through tail flushes only its own.
-    fn handle_return(&mut self, expr: Option<HirExpr>, span: Span, out: &mut Vec<HirStmt>) {
-        // A throwing call in the returned expression (`return g();`)
-        // unwinds the still-live owned locals.
-        if let Some(e) = &expr {
-            self.stamp_throwing_calls(e, span);
-        }
-        match expr {
-            // POD value reading through a local while owning bindings are
-            // live: a scalar copy can't alias freed storage — hoist it, free
-            // EVERY owning binding, return the temp. This fires not only for
-            // a direct read of an owning binding (`return c.n;`) but also for
-            // a read through a local that may *borrow-alias* one
-            // (`let p = b.get(); return p.x;`, where `p` shares `b`'s owned
-            // field) — a relation this conservative pass does not track, so
-            // hoisting the scalar before the frees is the sound default.
-            Some(e)
-                if e.ty.is_value_primitive()
-                    && self.has_owning_binding_in_scope()
-                    && (!collect_locals(&e).is_empty() || self.exit_may_read_adopted()) =>
-            {
-                let ty = e.ty.clone();
-                let (tmp, decl) = self.hoist_into_temp(e, span);
-                out.push(decl);
-                self.emit_exit_decs(out, &HashSet::new(), span);
-                let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
-            }
-            Some(e) => {
-                // Locals that may alias the value (everything except a
-                // scratch passed borrowed into the returned call, which
-                // E0513 forbids the callee from handing back).
-                let mut escaping = collect_exit_escaping_locals(&e, self.facts);
-                // Not a scalar, so the value may carry a pointer read through
-                // an adopted `own` parameter — a relation no `LocalId`-keyed
-                // test can see. Keep those bindings (see
-                // [`Walker::exit_may_read_adopted`]).
-                escaping.extend(self.adopted_params.iter().copied());
-                if self.reads_freeable_owning_binding(&e, &escaping) {
-                    // A freeable scratch hides in the value: hoist the value,
-                    // free every owning binding except the ones it aliases,
-                    // return the temp.
-                    let ty = e.ty.clone();
-                    let (tmp, decl) = self.hoist_into_temp(e, span);
-                    out.push(decl);
-                    self.emit_exit_decs(out, &escaping, span);
-                    let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                    out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
-                } else {
-                    // Every read may alias the result: skip it and return the
-                    // value directly.
-                    let mut referenced = collect_locals(&e);
-                    referenced.extend(self.adopted_params.iter().copied());
-                    self.emit_exit_decs(out, &referenced, span);
-                    out.push(HirStmt::new(HirStmtKind::Return(Some(e)), span));
-                }
-            }
-            None => {
-                self.emit_exit_decs(out, &HashSet::new(), span);
-                out.push(HirStmt::new(HirStmtKind::Return(None), span));
-            }
+            scope
+                .entries
+                .retain(|e| !matches!(e, CleanupEntry::Release(l) if *l == local));
         }
     }
 
@@ -350,6 +291,12 @@ impl Walker<'_> {
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
             }
+            // A `defer` is a registration, not an instruction: it emits
+            // nothing here and its body is scheduled onto the current frame.
+            // Deliberately no descent into the body — the walk that re-emitted
+            // this statement never entered it either, so what the body owns is
+            // unchanged by the move.
+            HirStmtKind::Defer(body) => self.register_defer(*body),
             HirStmtKind::Break => {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Break, span));
@@ -361,7 +308,7 @@ impl Walker<'_> {
             }
             // If / Block / TryCatch / Synchronized recurse into their
             // sub-blocks (via the scope-managing `rewrite_block`);
-            // TryResources / Defer / leaves re-emit verbatim through the
+            // TryResources / leaves re-emit verbatim through the
             // exhaustive default walk (`walk_stmt_rewrite`).
             //
             // An expression statement holding an aliasing reassignment
@@ -392,7 +339,6 @@ impl Walker<'_> {
             | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Defer(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
@@ -430,6 +376,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::NodeIdAllocator;
     use std::collections::HashMap;
+    use std::collections::HashSet;
 
     /// Build a bare walker over owned scratch state, hand it to `body`, and
     /// return whatever diagnostics it recorded. The walker borrows half a

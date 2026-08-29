@@ -1,9 +1,10 @@
 // EXPECTED_EXIT: 30
-// defer is per-FUNCTION (fires at fn exit); finally is per-CONSTRUCT
-// (fires when the try exits). On a normal path the finally runs at
-// the end of the try (x: 0 → 10), then the function-exit defer runs
-// after the return value is computed: returning x*3 sees 10 → 30,
-// and the defer's mutation cannot affect the already-computed value.
+// Both hooks fire when the block that registered them exits — the
+// `finally` when the try exits, the `defer` when the function body
+// does. On a normal path the finally runs at the end of the try
+// (x: 0 → 10), then the defer runs at the `return`, after the returned
+// value is computed: `x * 3` sees 10 → 30, and the defer's mutation
+// cannot reach a value already bound.
 fn run() : i32 {
     let x : i32 = 0;
     defer x = x + 1000;

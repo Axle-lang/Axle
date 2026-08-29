@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// A `defer` releases a resource the scope destructor is also about to
+// release. Both are real, both are owed at the same exit, and only one
+// order is correct: the deferred body runs while the binding is still
+// whole, so `close` frees the buffer and clears the slot, and the
+// destructor that follows finds an empty slot and does nothing.
+//
+// The reverse order is not a style question — the destructor returns
+// `cells` to the allocator and the deferred `close` then hands the same
+// address back to it. Under glibc that is "double free detected in
+// tcache 2"; under the Windows allocator it is a silent exit 127. The
+// assertion here is survival with the expected exit code: the sample
+// fails on the crash, on either platform.
+//
+// Two buffers, so the schedule is exercised where it can actually go
+// wrong: declaration, defer, declaration, defer — one LIFO list, and
+// each `close` must land ahead of the destructor of its own binding
+// rather than after both of them.
+//
+// exit codes:
+//  101 — a close ran without freeing (the sizes disagree)
+
+class Buffer {
+    cells : i32[];
+    size : i64;
+
+    constructor(n : i64) {
+        self.cells = malloc<i32>(n);
+        self.size = n;
+    }
+
+    fn close(self) : void {
+        free(self.cells);
+    }
+}
+
+fn main() : i32 {
+    let first = new Buffer(8);
+    defer first.close();
+
+    let second = new Buffer(16);
+    defer second.close();
+
+    second.cells[0] = 42;
+    first.cells[0] = second.cells[0];
+
+    if (first.size + second.size != 24) {
+        exit(101);
+    }
+    return 0;
+}

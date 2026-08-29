@@ -182,15 +182,59 @@ See [`../tiers/arena.md`](../tiers/arena.md) §"Destructors on rewind".
 
 ## `defer`
 
-`defer stmt` registers a `HirStmt` on the enclosing function's `defer_stack`. Flushed LIFO before each `return` via `flush_pending_defers`, and before the default tail terminator.
+`defer stmt` is a **registration**, and `hir_passes::drop_insertion` is
+what it registers with. The pass takes the `HirStmtKind::Defer` over at
+the point the source wrote it and pushes the body onto the enclosing
+block's cleanup frame — the same frame that holds that block's releases,
+in the same list. Every exit of that block (fall-through, `return`,
+`throw`, `break`, `continue`) then emits the frame in reverse
+registration order. Codegen never sees the statement.
 
 ```axle
 fn process(path : string) {
     let f = openFile(path);
-    defer f.close();                 // runs at any return
+    defer f.close();                 // runs at any exit of this block
     if (error) { return; }           // close() called here
 }                                     // close() called here
 ```
+
+**One list, because there is only one correct interleaving.** A `defer`
+written *after* a declaration is, by construction, code that may read
+what was declared — so it runs before that binding is released. A
+declaration written *after* a `defer` creates a resource that `defer`
+cannot name — so releasing it first is right. Reverse registration order
+gives both, and no pair of separate lists can: the ordering question is
+between the two kinds, not within either.
+
+That is the whole content of the fix. Scheduling the deferred body at
+the terminator instead — the only position a codegen-side defer stack
+can offer — puts it after every release of its own scope, so
+`defer b.close()` frees a field the destructor of `b` has already
+returned to the allocator.
+
+```axle
+class Buffer {
+    cells : i32[];
+    constructor(n : i64) { self.cells = malloc<i32>(n); }
+    fn close(self) : void { free(self.cells); }
+}
+
+fn main() : i32 {
+    let b = new Buffer(8);
+    defer b.close();     // must run BEFORE b's destructor
+    return 0;            // …or glibc reports a double free
+}
+```
+
+**A value leaving the block is bound first.** A deferred body is
+arbitrary user code that runs as part of the exit, and both an exit
+expression (`return x * 3`) and a block's tail result are evaluated
+*after* the statements preceding them — so leaving one in place would
+report what the deferred body wrote. When a frame owes a deferred body,
+the value is hoisted into a temp before the chain and the temp is what
+leaves; a `Unit` tail is demoted to a statement instead, there being no
+value to bind. Guard:
+`tests/samples/compile_pass/control_flow/try_finally_with_defer.axle`.
 
 ## `try-resources`
 
@@ -206,14 +250,13 @@ cleanup is written with plain `try` + `defer`.
 A single chain fires at every function-exit terminator (`Return` / `Throw` / unwind), in this order :
 
 ```
-flush_pending_defers         (LIFO over defer_stack)
-  → emit_pending_cleanups    (synchronized unlocks, MutexDestroy, …)
+emit_pending_cleanups        (synchronized unlocks, MutexDestroy, …)
   → emit_owned_ffi_string_frees
   → emit_arena_rewind_if_used (rewinds to the frame's mark via axle_arena_reset_to_mark; per-loop scopes call emit_arena_reset_to_mark directly)
   → terminator               (ret / resume)
 ```
 
-`Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. `defer` bodies always fire before any other cleanup at their scope's exit so a `defer free(p)` runs before the `synchronized` unlock that englobes it.
+`Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. The deferred bodies and the scope releases are not steps of this chain at all — they are HIR statements sema already placed ahead of the terminator, which is why a `defer free(p)` runs before the `synchronized` unlock that englobes it.
 
 ### Freeing a scratch read by the returned value
 
@@ -244,7 +287,7 @@ leak / leave the refcount imbalanced.
    cleanups active *at that point* in LIFO order, into
    `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
 2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
-   path runs the active `defer`s / `finally`s, then re-emits the stamped
+   path runs the active `finally`s, then re-emits the stamped
    cleanups (`emit_call_site_unwind_cleanups`) before
    `emit_unwind_propagation`. For a throwing constructor, `invoke_ctor`
    passes the alloc expr's node id into the same post-call unwind check,
@@ -257,8 +300,8 @@ leak / leave the refcount imbalanced.
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and
-the set it re-emits is disjoint from the defer / synchronized / FFI-string
-/ arena cleanups handled separately on the same edge.
+the set it re-emits is disjoint from the synchronized / FFI-string /
+arena cleanups handled separately on the same edge.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs one more step: `drop_insertion` stamped it
