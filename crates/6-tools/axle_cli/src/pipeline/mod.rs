@@ -18,6 +18,7 @@
 //!   unchanged.
 
 mod emit;
+mod front;
 mod header;
 mod workspace;
 
@@ -195,29 +196,26 @@ pub(super) fn run_analysis_pipeline_with_entry(
     prof: &axle_common::Profiler,
     require_entry: bool,
 ) -> Result<(Program, HirProgram), ()> {
-    // Register the main source file so every emitted span carries a
-    // real SourceId. The map is discarded after parse — diagnostic
-    // rendering reads the raw `source` string directly.
+    let one = [axle_project::UnitFile {
+        path: PathBuf::from(path),
+        original: source.to_string(),
+        sema_source: source.to_string(),
+    }];
+    run_analysis_pipeline_unit(&one, opt, facts, prof, require_entry)
+}
+
+/// The analysis pipeline over a whole unit: every file lexed and parsed
+/// under its own `SourceId`, then one sema run over the appended
+/// declarations.
+pub(super) fn run_analysis_pipeline_unit(
+    files: &[axle_project::UnitFile],
+    opt: OptLevel,
+    facts: &TargetFacts,
+    prof: &axle_common::Profiler,
+    require_entry: bool,
+) -> Result<(Program, HirProgram), ()> {
     let mut source_map = SourceMap::new();
-    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
-
-    // Pass 1: Tokenize
-    let tokens = match prof.time("lex", 0, || tokenize_with_source(source, source_id)) {
-        Ok(t) => t,
-        Err(lex_errors) => {
-            errors::print_lex_errors(path, source, &lex_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 2: Parse
-    let program = match prof.time("parse", 0, || axle_parser::parse(tokens)) {
-        Ok(p) => p,
-        Err(parse_errors) => {
-            errors::print_parse_errors(path, source, &parse_errors);
-            return Err(());
-        }
-    };
+    let (program, frames) = front::parse_unit(files, &mut source_map, prof)?;
 
     // Pass 3: Semantic analysis. Sema consumes the deserialised
     // stdlib metadata so user code sees real stdlib signatures;
@@ -248,7 +246,15 @@ pub(super) fn run_analysis_pipeline_with_entry(
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
-            errors::print_semantic_errors(&errors::SourceIndex::single(path, source), &sema_errors);
+            let (path, text) = frames
+                .first()
+                .map(|f| (f.path.as_str(), f.original.as_str()))
+                .unwrap_or(("", ""));
+            let mut index = errors::SourceIndex::with_fallback(path, text);
+            for f in &frames {
+                index.push(f.id, &f.path, &f.original);
+            }
+            errors::print_semantic_errors(&index, &sema_errors);
             return Err(());
         }
     };
