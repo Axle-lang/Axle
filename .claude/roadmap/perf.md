@@ -270,3 +270,24 @@ profile data) deserves a dedicated tracking pass when -O0 perf
 work resumes.
 
 ---
+
+#### 6.10 La densité d'une hiérarchie de classes est laissée sur la table
+
+`field_layout` ne permute plus **aucun** des deux bouts d'une arête
+d'héritage : une méthode de base adresse ses champs via la disposition de
+la base et tourne sur une instance dérivée, donc deux permutations
+indépendantes plaçaient un champ hérité à deux offsets (miscompile
+silencieux, corrigé — garde
+`compile_pass/oop/inherited_field_write_survives_the_return.axle`).
+
+Le prix est le rembourrage : toute classe d'une hiérarchie est disposée
+telle que déclarée. La densité se récupère sans rouvrir le bug en
+permutant les champs **propres** de la dérivée tout en épinglant le
+préfixe hérité sur la disposition de la base — ce qui demande que
+`slots_for` prenne un préfixe imposé et que la base soit traitée avant
+ses dérivées (un tri topologique sur `base`). Ni mesuré ni chiffré ici :
+l'entrée existe pour que la conservativité soit un choix visible plutôt
+qu'un oubli.
+
+---
+
