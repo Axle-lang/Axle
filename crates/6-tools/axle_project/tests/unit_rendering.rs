@@ -14,7 +14,7 @@
 //! different questions and must still render a file identically.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use axle_project::ports::ActivePorts;
@@ -26,10 +26,7 @@ fn scratch(tag: &str) -> PathBuf {
     fs::create_dir_all(dir.join("src")).expect("create scratch src");
     fs::write(
         dir.join("axle.toml"),
-        "[package]
-name = \"unitfx\"
-version = \"0.1.0\"
-",
+        "[package]\nname = \"unitfx\"\nversion = \"0.1.0\"\n",
     )
     .expect("write manifest");
     dir
@@ -73,10 +70,7 @@ fn assert_unit_renders(tag: &str, files: &[(&str, &str)], expect: &[(&str, usize
         .iter()
         .map(|f| f.sema_source.as_str())
         .collect::<Vec<_>>()
-        .join(
-            "
-",
-        );
+        .join("\n");
     for (needle, times) in expect {
         assert_eq!(
             whole.matches(needle).count(),
@@ -88,9 +82,9 @@ fn assert_unit_renders(tag: &str, files: &[(&str, &str)], expect: &[(&str, usize
     let _ = fs::remove_dir_all(&root);
 }
 
-/// A file's identity for the builder comparison: where it came from and
-/// what the compiler will read from it.
-fn render_of(f: &UnitFile) -> (&PathBuf, &String) {
+/// A file as the comparison sees it: where it came from, and what the
+/// compiler will read from it.
+fn render_of(f: &UnitFile) -> (&Path, &str) {
     (&f.path, &f.sema_source)
 }
 
@@ -142,9 +136,9 @@ fn test_module_alias_qualifier_renders() {
     );
 }
 
-/// A qualifier inside a string or a comment is text, not a reference.
-/// Both rewrites copy literals verbatim before reaching the identifier
-/// branch; if one ever stops, this is where it shows.
+/// A qualifier inside a string or a comment is text, not a reference:
+/// the scanner copies both verbatim before it can reach the identifier
+/// branch, so only the real read is blanked.
 #[test]
 fn test_qualifier_inside_literal_and_comment_renders() {
     assert_unit_renders(
@@ -165,8 +159,8 @@ fn test_qualifier_inside_literal_and_comment_renders() {
     );
 }
 
-/// A qualifier opening a line becomes leading blanks in one rendering and
-/// disappears in the other.
+/// A qualifier opening a line becomes leading blanks, so the line keeps
+/// its length and the token after it keeps its column.
 #[test]
 fn test_qualifier_at_line_start_renders() {
     assert_unit_renders(
@@ -187,9 +181,9 @@ fn test_qualifier_at_line_start_renders() {
     );
 }
 
-/// The `pub` of a `pub use` is part of the suppressed range. If the two
-/// renderings disagree on where that range opens, one of them leaves a
-/// stray `Pub` token bound to the next declaration.
+/// The `pub` of a `pub use` is inside the suppressed range. A range that
+/// opened at the `use` keyword instead would leave the marker behind,
+/// bound to whatever declaration follows.
 #[test]
 fn test_pub_use_renders() {
     assert_unit_renders(
@@ -230,9 +224,7 @@ fn test_repeated_stdlib_use_renders() {
     );
 }
 
-/// A module in a subdirectory, reached through a `crate::`-rooted path —
-/// the walk order the comparison depends on is the same one `visit`
-/// produces for both renderings.
+/// A module in a subdirectory, reached through a `crate::`-rooted path.
 #[test]
 fn test_subdirectory_module_renders() {
     assert_unit_renders(

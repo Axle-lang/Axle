@@ -87,18 +87,28 @@ fn compile_project(
     // all `SourceId(0)`, and two files' spans stop being tellable apart.
     let mut source_map = SourceMap::new();
     for cu in &sources {
+        let ids: Vec<_> = cu
+            .files
+            .iter()
+            .map(|f| source_map.add_file(f.path.clone(), f.original.clone()))
+            .collect();
+        // The import walk is post-order, so a crate's entry is its *last*
+        // file — the one the author named, and the text a diagnostic with
+        // no file of its own frames against.
+        let span = ids
+            .last()
+            .map(|id| axle_diagnostics::Span::with_source(*id, 0, 0))
+            .unwrap_or_else(|| axle_diagnostics::Span::new(0, 0));
+        if cu.id == root {
+            if let Some(entry) = cu.files.last() {
+                root_src = entry.original.clone();
+            }
+        }
+
         let mut declarations = Vec::new();
         let mut link_libs = Vec::new();
-        let mut span = axle_diagnostics::Span::new(0, 0);
-        for (i, f) in cu.files.iter().enumerate() {
-            let id = source_map.add_file(f.path.clone(), f.original.clone());
-            if i == 0 {
-                span = axle_diagnostics::Span::with_source(id, 0, 0);
-                if cu.id == root {
-                    root_src = f.original.clone();
-                }
-            }
-            let tokens = match tokenize_with_source(&f.sema_source, id) {
+        for (f, id) in cu.files.iter().zip(&ids) {
+            let tokens = match tokenize_with_source(&f.sema_source, *id) {
                 Ok(t) => t,
                 Err(errors) => return Err(fail(Phase::Lex(errors), &f.original)),
             };

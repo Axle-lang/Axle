@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use axle_common::redact::{redact, Redaction};
 
-use crate::graph::{canon, disk_read, parse_file, visit, FileInfo, ReadFn, ResolveError};
+use crate::graph::{disk_read, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use crate::ports::ActivePorts;
 use crate::qualifiers::blank_qualifiers;
 
@@ -53,6 +53,15 @@ pub struct FileUnit {
     pub seams: BTreeSet<(PathBuf, String)>,
 }
 
+/// What becomes of a `use <dep>::…` line when a file is rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CrossCrateUse {
+    /// Kept in the text: sema resolves it across the crate boundary.
+    Kept,
+    /// Blanked like a local import — there is one namespace to fold into.
+    Folded,
+}
+
 /// Render `order` into per-file sources.
 ///
 /// `seen_use` is threaded across files in walk order, so the first
@@ -64,14 +73,21 @@ fn render(
     order: &[PathBuf],
     cache: &HashMap<PathBuf, FileInfo>,
     seen_use: &mut HashSet<String>,
-    keep_cross_crate: bool,
+    cross_crate: CrossCrateUse,
 ) -> Vec<UnitFile> {
     let mut out = Vec::with_capacity(order.len());
     for path in order {
-        let Some(info) = cache.get(&canon(path)) else {
+        // `order` and the cache are both keyed by the canonical path the
+        // walk minted, so re-canonicalising here would be a filesystem
+        // call per file for the answer already in hand.
+        let Some(info) = cache.get(path) else {
             continue;
         };
-        let blank = crate::graph::suppressed_use_ranges(&info.uses, seen_use, keep_cross_crate);
+        let blank = crate::graph::suppressed_use_ranges(
+            &info.uses,
+            seen_use,
+            cross_crate == CrossCrateUse::Kept,
+        );
         let sema_source = blank_qualifiers(
             &redact(&info.source, blank, Redaction::Blanked),
             &info.aliases,
@@ -105,19 +121,7 @@ pub fn unit(entry: &Path, ports: &ActivePorts) -> Result<FileUnit, ResolveError>
 /// [`ResolveError`] when a module cannot be lexed / parsed / read, or
 /// when a path resolves to the wrong number of files.
 pub fn unit_at(entry: &Path, root: &Path, ports: &ActivePorts) -> Result<FileUnit, ResolveError> {
-    walk(entry, root, &HashSet::new(), ports, false)
-}
-
-/// One crate of a workspace: the same walk, told which names are
-/// dependencies so a `use <dep>::…` is classified as crossing the crate
-/// boundary — and kept, because sema resolves it there.
-fn crate_unit(
-    entry: &Path,
-    root: &Path,
-    dep_names: &HashSet<String>,
-    ports: &ActivePorts,
-) -> Result<FileUnit, ResolveError> {
-    walk(entry, root, dep_names, ports, true)
+    walk(entry, root, &HashSet::new(), ports, CrossCrateUse::Folded)
 }
 
 /// Parse the import closure from `entry` and render it.
@@ -126,7 +130,7 @@ fn walk(
     root: &Path,
     dep_names: &HashSet<String>,
     ports: &ActivePorts,
-    keep_cross_crate: bool,
+    cross_crate: CrossCrateUse,
 ) -> Result<FileUnit, ResolveError> {
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
     parse_file(entry, root, &mut cache, dep_names, ports, &disk_read)?;
@@ -145,7 +149,7 @@ fn walk(
     // across them would blank an import the second crate needs.
     let mut seen_use: HashSet<String> = HashSet::new();
     Ok(FileUnit {
-        files: render(&order, &cache, &mut seen_use, keep_cross_crate),
+        files: render(&order, &cache, &mut seen_use, cross_crate),
         seams,
     })
 }
@@ -198,7 +202,16 @@ pub fn workspace_units(
                     error: Box::new(error),
                 }
             })?;
-            let unit = crate_unit(&node.entry, &node.root, &dep_names, &ports)?;
+            // A dependency's `use <dep>::…` stays in the text: sema
+            // resolves it across the crate boundary, which is the whole
+            // difference between a workspace member and a lone file.
+            let unit = walk(
+                &node.entry,
+                &node.root,
+                &dep_names,
+                &ports,
+                CrossCrateUse::Kept,
+            )?;
             Ok(CrateUnit {
                 id: node.id,
                 name: node.name.clone(),
@@ -228,5 +241,5 @@ pub fn compilation_unit(
     // Cross-crate imports fold in like locals here: the editor's model
     // holds every crate in one namespace, so `use <dep>::…` has nothing
     // to resolve against.
-    Ok(render(&order, &cache, &mut seen_use, false))
+    Ok(render(&order, &cache, &mut seen_use, CrossCrateUse::Folded))
 }

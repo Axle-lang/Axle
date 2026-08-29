@@ -235,19 +235,14 @@ pub fn run_pipeline_unit(
     let (_program, hir, frames) =
         front::analyse_unit(files, opts.opt_level, &opts.target_facts(), &prof, true)?;
 
-    let (path, text): (&str, &str) = frames
-        .first()
-        .map(|f| (f.path.as_str(), f.original.as_str()))
-        .unwrap_or(("", ""));
+    let Some(entry) = front::entry_frame(&frames) else {
+        return Err(());
+    };
     // Pass 5: Code generation — HIR in, LLVM IR out.
-    let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
+    let ir = match make_compiler(&entry.path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
-            let mut sources = errors::SourceIndex::with_fallback(path, text);
-            for f in &frames {
-                sources.push(f.id, &f.path, &f.original);
-            }
-            errors::print_codegen_errors(&sources, &codegen_errors);
+            errors::print_codegen_errors(&front::source_index(&frames, entry), &codegen_errors);
             return Err(());
         }
     };

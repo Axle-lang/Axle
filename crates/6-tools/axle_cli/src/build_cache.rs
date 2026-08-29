@@ -118,7 +118,6 @@ fn fold_unit(hash: u64, files: &[axle_project::UnitFile]) -> u64 {
 /// ambiguities — `link_libs = ["ab"]` vs `["a", "b"]` — cannot collide.
 pub fn build_key(
     files: &[axle_project::UnitFile],
-    path: &str,
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
@@ -128,7 +127,6 @@ pub fn build_key(
     hash = field(hash, axle_stdlib::STDLIB_SOURCE_FINGERPRINT.as_bytes());
     hash = field(hash, &compiler_identity().to_le_bytes());
     hash = fold_unit(hash, files);
-    hash = field(hash, path.as_bytes());
     hash = field(hash, output.as_bytes());
     hash = field(hash, emit_tag(emit).as_bytes());
     hash = field(hash, &[opts.opt_level as u8]);
@@ -215,36 +213,17 @@ mod tests {
 
     #[test]
     fn test_build_key_is_stable_for_identical_inputs() {
-        let a = build_key(
-            &unit_of("fn main(){}"),
-            "m.axle",
-            "m",
-            EmitKind::Binary,
-            &base_opts(),
-        );
-        let b = build_key(
-            &unit_of("fn main(){}"),
-            "m.axle",
-            "m",
-            EmitKind::Binary,
-            &base_opts(),
-        );
+        let a = build_key(&unit_of("fn main(){}"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("fn main(){}"), "m", EmitKind::Binary, &base_opts());
         assert_eq!(a, b, "same inputs must yield the same key");
         assert_eq!(a.len(), 16, "key is a 16-hex-digit FNV-1a 64 digest");
     }
 
     #[test]
     fn test_build_key_changes_when_source_changes() {
-        let a = build_key(
-            &unit_of("fn main(){}"),
-            "m.axle",
-            "m",
-            EmitKind::Binary,
-            &base_opts(),
-        );
+        let a = build_key(&unit_of("fn main(){}"), "m", EmitKind::Binary, &base_opts());
         let b = build_key(
             &unit_of("fn main(){ }"),
-            "m.axle",
             "m",
             EmitKind::Binary,
             &base_opts(),
@@ -256,15 +235,15 @@ mod tests {
     fn test_build_key_changes_when_opt_level_changes() {
         let mut hi = base_opts();
         hi.opt_level = axle_codegen::OptLevel::O3;
-        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &hi);
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &hi);
         assert_ne!(a, b, "-O change must invalidate the key");
     }
 
     #[test]
     fn test_build_key_changes_when_emit_changes() {
-        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Llvm, &base_opts());
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Llvm, &base_opts());
         assert_ne!(a, b, "--emit change must invalidate the key");
     }
 
@@ -273,8 +252,8 @@ mod tests {
         let mut cross = base_opts();
         cross.target = TargetSpec::from_triple_str("aarch64-apple-darwin");
         assert!(cross.target.is_some(), "fixture triple must parse");
-        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &base_opts());
-        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &cross);
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &cross);
         assert_ne!(a, b, "cross-target must invalidate the key");
     }
 
@@ -284,8 +263,8 @@ mod tests {
         one.link_libs = vec!["ab".to_string()];
         let mut two = base_opts();
         two.link_libs = vec!["a".to_string(), "b".to_string()];
-        let a = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &one);
-        let b = build_key(&unit_of("s"), "m.axle", "m", EmitKind::Binary, &two);
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &one);
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &two);
         assert_ne!(a, b, "length-framed fields must not collide on concat");
     }
 

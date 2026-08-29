@@ -154,15 +154,20 @@ pub fn compile_emit_unit(
         &prof,
         needs_entry,
     )?;
-    let (path, text): (&str, &str) = frames
-        .first()
-        .map(|f| (f.path.as_str(), f.original.as_str()))
-        .unwrap_or(("", ""));
-    let mut sources = errors::SourceIndex::with_fallback(path, text);
-    for f in &frames {
-        sources.push(f.id, &f.path, &f.original);
-    }
-    let outcome = emit_hir(&hir, &sources, &program, path, output, emit, &opts, &prof);
+    let Some(entry) = super::front::entry_frame(&frames) else {
+        return Err(());
+    };
+    let sources = super::front::source_index(&frames, entry);
+    let outcome = emit_hir(
+        &hir,
+        &sources,
+        &program,
+        &entry.path,
+        output,
+        emit,
+        &opts,
+        &prof,
+    );
     render(&prof);
     outcome
 }

@@ -50,10 +50,7 @@ fn joined(files: &[axle_project::UnitFile]) -> String {
         .iter()
         .map(|f| f.sema_source.as_str())
         .collect::<Vec<_>>()
-        .join(
-            "
-",
-        )
+        .join("\n")
 }
 
 /// A project whose `main` imports one per-port module. `dirs` names the

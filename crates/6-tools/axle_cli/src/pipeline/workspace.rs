@@ -43,7 +43,10 @@ pub fn compile_workspace_emit(
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
     let front = front(units, root, &prof)?;
-    let index = source_index(&front);
+    let Some(entry) = front.root_frame() else {
+        return Err(());
+    };
+    let index = super::front::source_index(&front.frames, entry);
     let hir = analyze(&front, &index, opts, &prof)?;
 
     // Appended to whatever the manifests and `--link-lib` already asked
@@ -56,7 +59,7 @@ pub fn compile_workspace_emit(
         &hir,
         &index,
         front.root_program(),
-        front.root_path(),
+        &entry.path,
         output,
         emit,
         &opts,
@@ -84,7 +87,10 @@ pub fn check_workspace(
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
     let front = front(units, root, &prof)?;
-    let index = source_index(&front);
+    let Some(entry) = front.root_frame() else {
+        return Err(());
+    };
+    let index = super::front::source_index(&front.frames, entry);
     analyze(&front, &index, opts, &prof)?;
     render(&prof);
     Ok(())
@@ -98,29 +104,18 @@ struct Front {
     frames: Vec<super::front::FileFrame>,
     /// Index of the root crate in `crate_inputs`.
     root_index: usize,
-    /// Index into `frames` of the root crate's first file — what a
-    /// synthesised node, carrying no file of its own, frames against.
+    /// Index into `frames` of the root crate's **entry** — the last file
+    /// of its post-order walk, which is what a synthesised node frames
+    /// against and what names the LLVM module.
     root_frame: usize,
     /// Libraries the crates' own `extern "C" from "…"` blocks named.
     link_libs: Vec<String>,
 }
 
 impl Front {
-    /// The root crate's entry file — the LLVM module name, and what a
-    /// synthesised node frames against.
-    fn root_path(&self) -> &str {
-        self.frames
-            .get(self.root_frame)
-            .map(|f| f.path.as_str())
-            .unwrap_or("")
-    }
-
-    /// That file's text.
-    fn root_source(&self) -> &str {
-        self.frames
-            .get(self.root_frame)
-            .map(|f| f.original.as_str())
-            .unwrap_or("")
+    /// The root crate's entry file.
+    fn root_frame(&self) -> Option<&super::front::FileFrame> {
+        self.frames.get(self.root_frame)
     }
 
     /// The root crate's parsed tree — what `--emit=ast` prints.
@@ -149,10 +144,6 @@ fn front(
     for (i, cu) in units.iter().enumerate() {
         let (program, mut crate_frames) =
             super::front::parse_unit(&cu.files, &mut source_map, prof)?;
-        if cu.id == root {
-            root_index = i;
-            root_frame = frames.len();
-        }
         // A crate that says where its symbols come from — `extern "C" from
         // "gdi32" { … }` — has answered the link line's question, and the
         // answer is the *crate's*, not the root's. Collected from every
@@ -161,6 +152,12 @@ fn front(
         // compile time and go missing at link time.
         link_libs.extend(program.link_libs.iter().cloned());
         frames.append(&mut crate_frames);
+        if cu.id == root {
+            root_index = i;
+            // After the append, so this is the crate's *entry* rather
+            // than its first dependency module.
+            root_frame = frames.len().saturating_sub(1);
+        }
         crate_inputs.push(axle_sema::CrateInput {
             id: cu.id,
             name: cu.name.clone(),
@@ -176,18 +173,6 @@ fn front(
         root_frame,
         link_libs,
     })
-}
-
-/// Every **file** registered against its own text, so a diagnostic
-/// raised in a dependency's third module frames against that module and
-/// counts its lines from it. Synthesised nodes carry
-/// `SourceId::ANONYMOUS` and frame against the root crate's entry.
-fn source_index<'a>(front: &'a Front) -> errors::SourceIndex<'a> {
-    let mut index = errors::SourceIndex::with_fallback(front.root_path(), front.root_source());
-    for f in &front.frames {
-        index.push(f.id, &f.path, &f.original);
-    }
-    index
 }
 
 /// Lower every crate into one `HirProgram`, printing sema's diagnostics

@@ -31,16 +31,15 @@ use axle_diagnostics::{SourceId, Span};
 ///
 /// A `Span` is a byte offset *within one file*. Rendering it against a
 /// different file lands somewhere arbitrary — the report shows a real
-/// line of a real file, just not the one the error is about. A workspace
-/// build has one entry per crate, so an error raised in a dependency is
-/// framed by the dependency's own text.
+/// line of a real file, just not the one the error is about.
+///
+/// There is one entry per **file** (`axle_project::unit`), across every
+/// crate of a workspace, so an error raised in a dependency's third
+/// module is framed by that module and its line number counts from it.
 ///
 /// Spans that carry no file — `SourceId::ANONYMOUS`, stamped on the nodes
-/// sema synthesises — resolve to the fallback, which is the root crate.
-///
-/// One `SourceId` per **file** (`axle_project::unit`), across every crate
-/// of a workspace, so a span resolves to the module that produced it and
-/// its line number counts from that module's own text.
+/// sema synthesises — resolve to the fallback, which is the root crate's
+/// entry.
 pub struct SourceIndex<'a> {
     files: Vec<(SourceId, &'a str, &'a str)>,
     fallback: (&'a str, &'a str),

@@ -169,9 +169,9 @@ fn names_of(program: &Program) -> BTreeSet<String> {
                 names.insert(class.name.clone());
                 for member in &class.members {
                     match member {
-                        // Unpublished state is the port's own: the two
-                        // hold different handles by construction.
                         ClassMember::Field(f) => {
+                            // Unmarked state is the port's own: two ports
+                            // hold different handles by construction.
                             if f.visibility.is_exported() {
                                 names.insert(format!("{}.{}", class.name, f.name));
                             }

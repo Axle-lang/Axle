@@ -23,11 +23,6 @@ pub(crate) fn build_command(
     let files =
         axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
-    let path = input
-        .to_str()
-        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
-        .to_string();
-
     // Create the output's parent directory (`-o out/x.ll` with no `out/`)
     // before emitting, mirroring the project build.
     ensure_output_parent(output)?;
@@ -36,7 +31,7 @@ pub(crate) fn build_command(
     // edit is seen) plus every codegen-affecting option; a cache hit skips
     // the expensive codegen + link. A miss always rebuilds.
     let cache_key =
-        incremental.then(|| axle_cli::build_cache::build_key(&files, &path, output, emit, &opts));
+        incremental.then(|| axle_cli::build_cache::build_key(&files, output, emit, &opts));
     if let Some(key) = &cache_key {
         if axle_cli::build_cache::up_to_date(output, key) {
             use colored::*;
@@ -169,13 +164,11 @@ pub(crate) fn build_project_command(
         let (files, seams) =
             axle_cli::project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
         axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
-        let path = entry.to_string_lossy().to_string();
-
         // Incremental caching covers the single-crate path (one resolved
         // source feeds the key). The multi-crate path is not yet wired —
         // its key would need every crate's merged source folded in.
         let cache_key =
-            incremental.then(|| axle_cli::build_cache::build_key(&files, &path, &out, emit, &opts));
+            incremental.then(|| axle_cli::build_cache::build_key(&files, &out, emit, &opts));
         if let Some(key) = &cache_key {
             if axle_cli::build_cache::up_to_date(&out, key) {
                 use colored::*;
