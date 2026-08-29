@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0757
+// A value the axis does not have is refused, never read as "applies
+// nowhere". The silent reading is the failure that costs the most: the
+// declaration disappears, the program still compiles, and the function is
+// simply missing — which is what Rust's open `cfg` key space allowed for
+// a decade before `check-cfg`.
+
+@target(os = linex)
+fn pick() : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    return pick();
+}

@@ -248,14 +248,22 @@ fn copyFile(src : string, dst : string)
 }
 ```
 
-`defer` runs at **function exit**, not block exit — regardless of
-whether the exit is a `return`, an uncaught throw, or fall-through.
-Defers fire in LIFO order, so `defer input.close()` followed by
-`defer output.close()` closes `output` first, then `input`.
+`defer` runs when the **block that registered it** exits — whether the
+exit is a `return`, an uncaught throw, a `break` / `continue` out of it,
+or plain fall-through. Written at the top level of a function body, that
+is function exit. Defers fire in LIFO order, so `defer input.close()`
+followed by `defer output.close()` closes `output` first, then `input`.
 
-A `defer` written inside a nested `if` / `for` / `{ … }` block still
-fires at function exit, not at the block's end. If you need
-block-local cleanup, wrap the block in a helper fn.
+The same LIFO order interleaves your defers with the compiler's own
+scope cleanup, and that is what makes the idiom above safe: a `defer`
+written under a declaration runs *before* that binding is torn down, so
+`close()` sees a live object rather than one whose buffers have already
+gone back to the allocator.
+
+A `defer` written inside a nested `if` / `for` / `{ … }` block fires at
+the end of that block, where the resource it names is still in scope.
+Cleanup that has to outlive the block belongs beside the acquisition,
+one level up.
 
 ## Concurrency idioms
 

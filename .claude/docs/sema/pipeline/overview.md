@@ -230,7 +230,7 @@ gets E0028 ("exists but is not `pub`") rather than E0036.
 |---|---|
 | `pub fn` | its `FunctionId`, under its own name |
 | `pub class` / `struct` / `enum` / `trait` / `type` alias | its `TypeId`, under its own name |
-| `pub` top-level global | its **name only** — `CrateExports` carries no global slot, so an actual `use dep::<name>` resolving to it surfaces E0035 at the import site |
+| `pub` top-level global | its slot and type — a workspace lowers every crate into one program, so a dependent's `use dep::<name>` binds the declaring crate's own storage |
 | `pub use dep::item;` | the leaf's id, under **the alias** |
 | bare `use` | nothing — bringing a name into this file's scope says nothing about what the crate hands on |
 

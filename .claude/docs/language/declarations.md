@@ -111,9 +111,11 @@ type contradicts the annotation is **E0001**. Sema evaluates the value and
 codegen materialises it inline at each read (constants carry no runtime
 storage). A top-level constant is visible to any module that imports it
 (`use crate::config::SCREEN_W;`), so it is the idiomatic way to **export**
-shared tunables across a project — within one crate. Across a crate
-boundary a public global has no export slot, and the importing line reports
-**E0035** (see [Crates & workspaces](interop-and-crates.md#crates--workspaces)).
+shared tunables across a project, and a `pub` one crosses a crate
+boundary like any other item: a dependent writes `use dep::SCREEN_W;` and
+binds the dependency's own slot. A non-`pub` global stays private to its
+crate and reads as **E0028**, which says "you may not" rather than "it is
+not there".
 
 ## Function declarations
 

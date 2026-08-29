@@ -29,6 +29,7 @@ mod inheritance_check;
 mod lower_decls;
 mod preregister_ids;
 mod preregister_signatures;
+pub(crate) mod target_filter;
 mod use_tree;
 mod xcrate;
 
