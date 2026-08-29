@@ -17,10 +17,9 @@ use std::path::{Path, PathBuf};
 
 use axle_hir::CrateId;
 
-use crate::graph::{
-    canon, collect_axle_files, disk_read, parse_file, visit, FileInfo, ResolveError, UseSite,
-};
+use crate::graph::{canon, disk_read, parse_file, visit, FileInfo, ResolveError, UseSite};
 use crate::manifest::CrateKind;
+use crate::ports::ActivePorts;
 use crate::qualifiers::strip_qualifiers;
 use crate::workspace::Workspace;
 
@@ -79,75 +78,57 @@ fn concat(order: &[PathBuf], cache: &HashMap<PathBuf, FileInfo>, keep_cross_crat
 /// Resolve `entry` and its local sibling modules into one source string.
 /// Returns the entry's own source unchanged when it imports no local
 /// modules. Lex / parse / read failures surface as [`ResolveError`].
-pub fn resolve(entry: &Path) -> Result<String, ResolveError> {
+pub fn resolve(
+    entry: &Path,
+    ports: &ActivePorts,
+) -> Result<(String, std::collections::BTreeSet<(PathBuf, String)>), ResolveError> {
     let dir = entry
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
+    resolve_at(entry, &dir, ports)
+}
+
+/// [`resolve`] with the crate root given rather than assumed.
+///
+/// A `crate::`-rooted path resolves from `root`, which for a file inside
+/// a project is the package's source directory and not the file's own
+/// folder — the two differ as soon as the file is nested, and a seam
+/// resolves against the wrong tree if the caller guesses.
+///
+/// # Errors
+/// [`ResolveError`] when a module can't be lexed / parsed / read, or when
+/// a path resolves to the wrong number of files.
+pub fn resolve_at(
+    entry: &Path,
+    root: &Path,
+    ports: &ActivePorts,
+) -> Result<(String, std::collections::BTreeSet<(PathBuf, String)>), ResolveError> {
     let entry_key = canon(entry);
 
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
-    parse_file(entry, &dir, &mut cache, &HashSet::new(), &disk_read)?;
+    parse_file(entry, root, &mut cache, &HashSet::new(), ports, &disk_read)?;
 
     let mut order: Vec<PathBuf> = Vec::new();
     let mut done: HashSet<PathBuf> = HashSet::new();
     let mut on_stack: HashSet<PathBuf> = HashSet::new();
     visit(entry, &cache, &mut order, &mut done, &mut on_stack);
+
+    let seams = cache
+        .values()
+        .flat_map(|f| f.seams.iter().cloned())
+        .collect();
 
     // No local modules → identical to the single-file path.
     if order.len() == 1 {
-        return Ok(cache
+        let source = cache
             .remove(&entry_key)
             .map(|f| f.source)
-            .unwrap_or_default());
+            .unwrap_or_default();
+        return Ok((source, seams));
     }
 
-    Ok(concat(&order, &cache, false))
-}
-
-/// Resolve a project: every dependency's source tree merged first
-/// (deps-first), then `entry` and its local-sibling closure, into one
-/// translation unit. `deps` is `(name, src-root)` — the names let a
-/// `use <dep>::Symbol;` be recognised and stripped like a local import,
-/// since the dependency's code is folded into the same unit. A
-/// dependency's own `main.axle` is skipped so it can't collide with the
-/// project's `main`. Only `std::…` imports survive into the output.
-pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<String, ResolveError> {
-    if deps.is_empty() {
-        return resolve(entry);
-    }
-    let dep_names: HashSet<String> = deps.iter().map(|(n, _)| n.clone()).collect();
-
-    let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
-    let mut order: Vec<PathBuf> = Vec::new();
-    let mut done: HashSet<PathBuf> = HashSet::new();
-    let mut on_stack: HashSet<PathBuf> = HashSet::new();
-
-    for (_, root) in deps {
-        let files: Vec<PathBuf> = collect_axle_files(root)
-            .into_iter()
-            .filter(|f| {
-                f.file_name()
-                    .map(|n| n != crate::layout::ENTRY_FILE)
-                    .unwrap_or(true)
-            })
-            .collect();
-        for f in &files {
-            parse_file(f, root, &mut cache, &dep_names, &disk_read)?;
-        }
-        for f in &files {
-            visit(f, &cache, &mut order, &mut done, &mut on_stack);
-        }
-    }
-
-    let entry_dir = entry
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    parse_file(entry, &entry_dir, &mut cache, &dep_names, &disk_read)?;
-    visit(entry, &cache, &mut order, &mut done, &mut on_stack);
-
-    Ok(concat(&order, &cache, false))
+    Ok((concat(&order, &cache, false), seams))
 }
 
 /// One crate of a workspace build, ready for sema's crate-aware
@@ -172,6 +153,11 @@ pub struct CrateSource {
     pub libs: Vec<String>,
     /// Native library search paths this crate adds.
     pub lib_paths: Vec<String>,
+    /// The ports this crate declares, for the completeness check.
+    pub ports: crate::ports::PortTable,
+    /// The seams this crate's portable code reached through its active
+    /// port — what R8 compares every port against.
+    pub seams: std::collections::BTreeSet<(PathBuf, String)>,
 }
 
 /// Resolve every crate of a [`Workspace`] into its own [`CrateSource`],
@@ -182,11 +168,24 @@ pub struct CrateSource {
 ///
 /// # Errors
 /// [`ResolveError`] when a crate's source can't be lexed / parsed / read.
-pub fn resolve_workspace(ws: &Workspace) -> Result<Vec<CrateSource>, ResolveError> {
+pub fn resolve_workspace(
+    ws: &Workspace,
+    facts: &axle_common::target::TargetFacts,
+) -> Result<Vec<CrateSource>, ResolveError> {
     let mut out = Vec::with_capacity(ws.crates.len());
     for node in &ws.crates {
         let dep_names: HashSet<String> = node.deps.iter().map(|(n, _)| n.clone()).collect();
-        let source = resolve_one_crate(&node.entry, &node.root, &dep_names)?;
+        // Each crate selects its own port from its own features: both
+        // are declared in *its* manifest, and a dependent never learns
+        // either. Only the target axes come from the build.
+        let facts = facts.clone().with_features(node.features.clone());
+        let ports = ActivePorts::select(node.ports.clone(), &facts).map_err(|error| {
+            ResolveError::PortTable {
+                dir: node.manifest_dir.clone(),
+                error: Box::new(error),
+            }
+        })?;
+        let (source, seams) = resolve_one_crate(&node.entry, &node.root, &dep_names, &ports)?;
         out.push(CrateSource {
             id: node.id,
             name: node.name.clone(),
@@ -195,6 +194,8 @@ pub fn resolve_workspace(ws: &Workspace) -> Result<Vec<CrateSource>, ResolveErro
             source,
             libs: node.libs.clone(),
             lib_paths: node.lib_paths.clone(),
+            ports: node.ports.clone(),
+            seams,
         });
     }
     Ok(out)
@@ -207,22 +208,28 @@ fn resolve_one_crate(
     entry: &Path,
     root: &Path,
     dep_names: &HashSet<String>,
-) -> Result<String, ResolveError> {
+    ports: &ActivePorts,
+) -> Result<(String, std::collections::BTreeSet<(PathBuf, String)>), ResolveError> {
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
-    parse_file(entry, root, &mut cache, dep_names, &disk_read)?;
+    parse_file(entry, root, &mut cache, dep_names, ports, &disk_read)?;
 
     let mut order: Vec<PathBuf> = Vec::new();
     let mut done: HashSet<PathBuf> = HashSet::new();
     let mut on_stack: HashSet<PathBuf> = HashSet::new();
     visit(entry, &cache, &mut order, &mut done, &mut on_stack);
 
-    Ok(concat(&order, &cache, true))
+    let seams = cache
+        .values()
+        .flat_map(|f| f.seams.iter().cloned())
+        .collect();
+    Ok((concat(&order, &cache, true), seams))
 }
 
 #[cfg(test)]
 mod workspace_merge_tests {
     use super::*;
     use crate::workspace::load_workspace;
+    use axle_common::target::TargetFacts;
     use std::fs;
     use std::process;
 
@@ -271,7 +278,7 @@ mod workspace_merge_tests {
         .unwrap();
 
         let resolved = load_workspace(&app).expect("workspace");
-        let sources = resolve_workspace(&resolved).expect("resolve");
+        let sources = resolve_workspace(&resolved, &TargetFacts::host()).expect("resolve");
 
         let app_src = sources.iter().find(|c| c.name == "app").expect("app crate");
         // Cross-crate import survives for sema; intra-crate import is folded out.
@@ -333,7 +340,8 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
         // The subfolder module is folded in, and the local `use` is stripped.
         assert!(merged.contains("fn val()"));
         assert!(!merged.contains("use crate::world::thing"));
@@ -354,7 +362,8 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
         assert!(merged.contains("const WIDTH"));
         assert!(!merged.contains("use crate::config"));
         // The qualified read became a bare reference …
@@ -387,7 +396,8 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
         assert!(merged.contains("fn helped()"));
         assert!(merged.contains("fn val()"));
 
@@ -406,7 +416,8 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
         // Single-file unit → returned unchanged, the `use` still present.
         assert!(merged.contains("use crate::world::absent::val"));
 
@@ -431,7 +442,8 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let (merged, _) =
+            resolve(&src.join("main.axle"), &ActivePorts::default()).expect("resolve ok");
         let occurrences = merged.matches("use std::io::println;").count();
         assert_eq!(
             occurrences, 1,

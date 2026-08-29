@@ -92,7 +92,8 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
+    let (program, hir) =
+        run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof)?;
     // A source that says where its symbols come from (`extern "C" from
     // "user32" { … }`) has answered the link line's question, and this is
     // where that answer is spent. Appended to whatever the manifest and
@@ -129,8 +130,14 @@ pub fn compile_emit_with_opts(
     // and that program brings the entry point. Requiring one here would
     // refuse the artefact for lacking the very thing its consumer supplies.
     let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
-    let (_program, hir) =
-        super::run_analysis_pipeline_with_entry(source, path, opts.opt_level, &prof, needs_entry)?;
+    let (_program, hir) = super::run_analysis_pipeline_with_entry(
+        source,
+        path,
+        opts.opt_level,
+        &opts.target_facts(),
+        &prof,
+        needs_entry,
+    )?;
     let sources = errors::SourceIndex::single(path, source);
     let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
     render(&prof);

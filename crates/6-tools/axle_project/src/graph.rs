@@ -13,6 +13,13 @@
 //! the remaining segments from the package source `root` instead:
 //! `crate::<a>::<b>` → `<root>/a/b.axle`.
 //!
+//! Turning one `use` path into a file is [`use_paths`](crate::use_paths)'
+//! job, including the active port's files: the same path also reaches
+//! `<root>/a/<port-dir>/b.axle`, so a portable file's imports never name
+//! a backend. The ways that can go wrong — a path answered twice, or by
+//! no port this build compiles — arrive here as
+//! [`ResolveError::PortResolve`], not as a silent choice.
+//!
 //! Entry/exit: pure over a `read` closure (so the LSP can feed an unsaved
 //! buffer for the active file); failures surface as [`ResolveError`] data,
 //! never printed here.
@@ -20,9 +27,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use axle_ast::DeclarationKind;
 use axle_diagnostics::SourceId;
 use axle_lexer::tokenize_recovering;
+
+use crate::ports::resolve::PortResolveError;
+use crate::ports::ActivePorts;
+use crate::use_paths::{scan_uses, UseScan};
 
 // Path utilities live in `pathutil`; re-exported so `graph::canon` /
 // `graph::clamp_to_char_boundary` keep resolving for existing callers and
@@ -53,6 +63,25 @@ pub enum ResolveError {
     /// deep *acyclic* chain — a guard against a stack-overflow DoS rather
     /// than a real project shape.
     ImportTooDeep { path: PathBuf, depth: u32 },
+    /// A `use` in `path` names a module that resolves to two files, or
+    /// to none the port this build compiles has. Both are the author's to
+    /// settle: picking one would make the choice depend on which machine
+    /// ran the build.
+    PortResolve {
+        path: PathBuf,
+        /// Boxed: this is the rarest variant and the widest by far —
+        /// three paths and two lists — and an unboxed copy would set the
+        /// size of every `Result` the resolver returns.
+        error: Box<PortResolveError>,
+    },
+    /// A crate's `[port.*]` table does not describe a buildable project.
+    /// Raised at resolution because that is where each crate's own table
+    /// is turned into the one active port.
+    PortTable {
+        dir: PathBuf,
+        /// Boxed for the same reason as [`ResolveError::PortResolve`]'s.
+        error: Box<crate::ports::PortError>,
+    },
 }
 
 /// Reads a file's text. Defaults to disk; the LSP overrides it so the
@@ -98,6 +127,8 @@ pub(crate) struct FileInfo {
     /// `config`). Each one's `alias::` qualifier is stripped from this
     /// file's source at merge time, since the unit is one flat namespace.
     pub aliases: Vec<String>,
+    /// Seams this file reached through a port — see [`UseScan::seams`].
+    pub seams: std::collections::BTreeSet<(PathBuf, String)>,
 }
 
 /// Byte ranges of the `use` declarations to suppress when forming a
@@ -127,139 +158,6 @@ pub(crate) fn suppressed_use_ranges(
         .collect()
 }
 
-/// The directory a `use` path's segments name, for enumerating modules.
-/// A `crate`-rooted path resolves from the package `root`; any other path
-/// resolves relative to the importing file's `dir`. The `std` root has no
-/// local directory.
-pub fn module_dir_for(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
-    let first = *segs.first()?;
-    if first == crate::layout::SEG_STD {
-        return None;
-    }
-    let (base, parts): (&Path, &[&str]) = if first == crate::layout::SEG_CRATE {
-        (root, &segs[1..])
-    } else {
-        (dir, segs)
-    };
-    let mut p = base.to_path_buf();
-    for s in parts {
-        p.push(s);
-    }
-    Some(p)
-}
-
-/// The file a `use` path resolves to, or `None` when the path is a
-/// stdlib import (`std::…`) or no matching file exists. Segments map to
-/// `<base>/<seg>/…/<seg>.axle`.
-pub(crate) fn local_module_file(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
-    let mut p = module_dir_for(dir, root, segs)?;
-    p.set_extension(crate::layout::AXLE_EXT);
-    if p.is_file() {
-        Some(p)
-    } else {
-        None
-    }
-}
-
-/// The immutable resolution environment threaded through a `use` tree
-/// walk: the importing file's own directory (for relative imports), the
-/// package source root (for `crate`-rooted imports), and the set of
-/// declared cross-crate dependency names.
-struct UseResolveCtx<'a> {
-    dir: &'a Path,
-    root: &'a Path,
-    dep_names: &'a HashSet<String>,
-}
-
-/// Classify one terminal `use` endpoint `prefix::name`, pushing every
-/// resolved local module into `deps` (and its binding name / `as` alias
-/// into `aliases` for a plain module import). A module import — the whole
-/// `prefix::name` names a sibling `.axle` file — returns [`UseKind::Local`].
-/// Otherwise `prefix` names the module and `name` a symbol inside it: a
-/// resolvable sibling module is `Local` (folded in), a leading declared
-/// dependency is [`UseKind::CrossCrate`], anything else is [`UseKind::Kept`].
-fn classify_leaf(
-    name: &str,
-    alias: &Option<String>,
-    prefix: &[&str],
-    ctx: &UseResolveCtx<'_>,
-    deps: &mut Vec<PathBuf>,
-    aliases: &mut Vec<String>,
-) -> UseKind {
-    let mut full = prefix.to_vec();
-    full.push(name);
-    if let Some(mf) = local_module_file(ctx.dir, ctx.root, &full) {
-        deps.push(canon(&mf));
-        aliases.push(alias.clone().unwrap_or_else(|| name.to_string()));
-        return UseKind::Local;
-    }
-    if let Some(mf) = local_module_file(ctx.dir, ctx.root, prefix) {
-        deps.push(canon(&mf));
-        return UseKind::Local;
-    }
-    if prefix
-        .first()
-        .map(|s| ctx.dep_names.contains(*s))
-        .unwrap_or(false)
-    {
-        UseKind::CrossCrate
-    } else {
-        UseKind::Kept
-    }
-}
-
-/// The strip kind for a whole `{ … }` group from its endpoints' kinds:
-/// `Local` only when every endpoint is local (the line folds in and is
-/// stripped), `CrossCrate` when they are uniformly cross-crate, and
-/// `Kept` for a mixed or unresolved group (kept verbatim so the
-/// unresolved paths surface as ordinary sema errors). An empty group —
-/// rejected upstream by the parser — degenerates to `Local`.
-fn reduce_group_kind(kinds: &[UseKind]) -> UseKind {
-    if kinds.iter().all(|k| *k == UseKind::Local) {
-        UseKind::Local
-    } else if kinds.iter().all(|k| *k == UseKind::CrossCrate) {
-        UseKind::CrossCrate
-    } else {
-        UseKind::Kept
-    }
-}
-
-/// Recursively classify every endpoint of a `use` tree, folding each
-/// resolved local module into `deps`/`aliases` and returning the strip
-/// [`UseKind`] for the whole declaration. `prefix` is the segment path
-/// shared by every endpoint — the declaration's `path`, extended by each
-/// `Nested` segment as the walk descends a `{ … }` group. A bare `Leaf`
-/// (e.g. `use crate::config;`) and a group leaf are classified
-/// identically; a group's kind is folded via [`reduce_group_kind`].
-fn classify_use_tree(
-    tree: &axle_ast::declaration::UseTree,
-    prefix: &[&str],
-    ctx: &UseResolveCtx<'_>,
-    deps: &mut Vec<PathBuf>,
-    aliases: &mut Vec<String>,
-) -> UseKind {
-    use axle_ast::declaration::{UseItem, UseTree};
-    match tree {
-        UseTree::Leaf { name, alias, .. } => classify_leaf(name, alias, prefix, ctx, deps, aliases),
-        UseTree::Group(items) => {
-            let kinds: Vec<UseKind> = items
-                .iter()
-                .map(|item| match item {
-                    UseItem::Leaf { name, alias, .. } => {
-                        classify_leaf(name, alias, prefix, ctx, deps, aliases)
-                    }
-                    UseItem::Nested { segment, tree } => {
-                        let mut nested = prefix.to_vec();
-                        nested.push(segment.name.as_str());
-                        classify_use_tree(tree, &nested, ctx, deps, aliases)
-                    }
-                })
-                .collect();
-            reduce_group_kind(&kinds)
-        }
-    }
-}
-
 /// Lex + parse one file, recording its `use` sites and local
 /// dependencies, then recurse into those dependencies. Relative imports
 /// resolve against the file's own folder; `crate`-rooted imports resolve
@@ -271,9 +169,10 @@ pub(crate) fn parse_file(
     root: &Path,
     cache: &mut HashMap<PathBuf, FileInfo>,
     dep_names: &HashSet<String>,
+    ports: &ActivePorts,
     read: &ReadFn<'_>,
 ) -> Result<(), ResolveError> {
-    parse_file_at_depth(file, root, cache, dep_names, read, 0)
+    parse_file_at_depth(file, root, cache, dep_names, ports, read, 0)
 }
 
 /// Hard cap on the file-import chain depth (`a use b; b use c; …`). Import
@@ -294,6 +193,7 @@ fn parse_file_at_depth(
     root: &Path,
     cache: &mut HashMap<PathBuf, FileInfo>,
     dep_names: &HashSet<String>,
+    ports: &ActivePorts,
     read: &ReadFn<'_>,
     depth: u32,
 ) -> Result<(), ResolveError> {
@@ -332,38 +232,28 @@ fn parse_file_at_depth(
     let (tokens, _lex_errors) = tokenize_recovering(&source, SourceId::ANONYMOUS);
     let (program, _parse_errors) = axle_parser::parse_recovering(tokens);
 
-    let mut uses = Vec::new();
-    let mut deps = Vec::new();
-    let mut aliases = Vec::new();
-    let ctx = UseResolveCtx {
-        dir: &dir,
-        root,
-        dep_names,
-    };
-    for decl in &program.declarations {
-        if let DeclarationKind::Use(u) = &decl.kind {
-            let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
-            let start = u.span.start() as usize;
-            let end = u.span.end() as usize;
-            let sig = crate::use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
+    // Every `use` in the file, classified in one pass: which sites the
+    // merge suppresses, which modules the walk below follows, and which
+    // port conflicts stop it.
+    let (uses, scan) = scan_uses(&program, &dir, root, dep_names, ports);
 
-            // Classify the whole `use` tree from the shared `path` prefix.
-            // A bare `Leaf` (`use crate::config;` / `use crate::config::X;`)
-            // and every endpoint of a braced group (`use crate::{a, b};`) go
-            // through the same module-vs-symbol logic, so a group's local
-            // modules are all folded in as deps — not lost to the symbol
-            // path. The returned kind drives suppression of this one
-            // declaration's byte range.
-            let kind = classify_use_tree(&u.tree, &segs, &ctx, &mut deps, &mut aliases);
-            uses.push(UseSite {
-                start,
-                end,
-                kind,
-                sig,
-            });
-        }
+    // A conflict stops the walk here rather than at the end:
+    // the unit this file would join is not a unit anyone can compile, and
+    // recursing into its imports would report the same missing platform
+    // once per file that mentions it.
+    if let Some(error) = scan.issues.first().cloned() {
+        return Err(ResolveError::PortResolve {
+            path: file.to_path_buf(),
+            error: Box::new(error),
+        });
     }
 
+    let UseScan {
+        deps,
+        aliases,
+        seams,
+        ..
+    } = scan;
     let dep_files = deps.clone();
     cache.insert(
         key,
@@ -372,10 +262,11 @@ fn parse_file_at_depth(
             uses,
             deps,
             aliases,
+            seams,
         },
     );
     for dep in dep_files {
-        parse_file_at_depth(&dep, root, cache, dep_names, read, depth + 1)?;
+        parse_file_at_depth(&dep, root, cache, dep_names, ports, read, depth + 1)?;
     }
     Ok(())
 }
@@ -473,7 +364,15 @@ mod tests {
         .unwrap();
 
         let mut cache = HashMap::new();
-        parse_file(&main, &src, &mut cache, &HashSet::new(), &disk_read).expect("parse_file ok");
+        parse_file(
+            &main,
+            &src,
+            &mut cache,
+            &HashSet::new(),
+            &ActivePorts::default(),
+            &disk_read,
+        )
+        .expect("parse_file ok");
 
         let info = cache.get(&canon(&main)).expect("main cached");
         assert!(
@@ -505,7 +404,15 @@ mod tests {
         .unwrap();
 
         let mut cache = HashMap::new();
-        parse_file(&main, &src, &mut cache, &HashSet::new(), &disk_read).expect("parse_file ok");
+        parse_file(
+            &main,
+            &src,
+            &mut cache,
+            &HashSet::new(),
+            &ActivePorts::default(),
+            &disk_read,
+        )
+        .expect("parse_file ok");
 
         let info = cache.get(&canon(&main)).expect("main cached");
         assert!(info.deps.is_empty(), "no backing files → no deps");

@@ -117,18 +117,27 @@ impl SemaPipeline<'_> {
                     }
                 }
                 DeclarationKind::Variable(v) => {
-                    // `CrateExports` holds only functions and types, so a
-                    // `pub` top-level global (a `const` / type-first variable)
-                    // has no cross-crate export slot. Record its name instead of
-                    // flagging the declaration: an intra-crate `pub const` — the
-                    // overwhelmingly common case, and this table is unconsulted
-                    // on the single-crate path — is perfectly legal and must not
-                    // error; only an *actual* `use dep::<name>` resolving to this
-                    // global surfaces E0035 (at the import site, in `xcrate`).
-                    if public {
-                        exports.globals.insert(v.name.clone());
-                    } else {
-                        exports.private_globals.insert(v.name.clone());
+                    // A workspace lowers every crate into one program, so a
+                    // dependency's global already has a slot a dependent
+                    // could read; the export entry is what lets a `use
+                    // dep::NAME` find it. Recorded with its id and type,
+                    // which is what an import binds the local name to.
+                    match self.ctx.naming.ids.lookup_global(&v.name) {
+                        Some((gid, ty)) => {
+                            let entry = (gid, ty.clone());
+                            if public {
+                                exports.globals.insert(v.name.clone(), entry);
+                            } else {
+                                exports.private_globals.insert(v.name.clone());
+                            }
+                        }
+                        // A global the id table never saw is one whose own
+                        // declaration failed; the error for that is already
+                        // filed, and exporting a name with no slot would
+                        // turn it into a second, misleading one.
+                        None => {
+                            exports.private_globals.insert(v.name.clone());
+                        }
                     }
                 }
                 DeclarationKind::Use(u) => {

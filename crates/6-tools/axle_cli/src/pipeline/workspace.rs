@@ -8,6 +8,11 @@
 //! Split from the single-source pipeline because the two differ in
 //! exactly one thing — how the HIR is produced — and everything after
 //! that point is [`super::emit::emit_hir`], shared by both.
+//!
+//! [`check_workspace`] stops where the HIR is produced: `axle check` asks
+//! the front end's question and nothing after it, and asks it of the same
+//! function a build does, so a project that checks green is a project
+//! whose sema a build has already agreed with.
 
 use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 use axle_diagnostics::SourceMap;
@@ -39,6 +44,84 @@ pub fn compile_workspace_emit(
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
+    let front = front(sources, root)?;
+    let index = source_index(sources, &front);
+    let hir = analyze(&front, &index, opts, &prof)?;
+
+    // Appended to whatever the manifests and `--link-lib` already asked
+    // for; `link_flags` de-duplicates, so a library named in both places
+    // reaches the linker once.
+    let mut opts = opts.clone();
+    opts.link_libs.extend(front.link_libs.iter().cloned());
+
+    let outcome = super::emit::emit_hir(
+        &hir,
+        &index,
+        front.root_source(sources),
+        front.root_path(),
+        output,
+        emit,
+        &opts,
+        &prof,
+    );
+    render(&prof);
+    outcome
+}
+
+/// Run a resolved workspace through lex / parse / sema and stop.
+///
+/// `axle check`'s multi-crate path. It shares [`front`] and [`analyze`]
+/// with the build above rather than re-deriving them: a check that ran a
+/// different front end from the build's would be a check that can pass
+/// on a program the build rejects.
+///
+/// # Errors
+/// `Err(())` if any crate fails to lex / parse / analyse — diagnostics
+/// are printed to stderr first.
+#[allow(clippy::result_unit_err)]
+pub fn check_workspace(
+    sources: &[axle_project::CrateSource],
+    root: axle_hir::CrateId,
+    opts: &PipelineOptions,
+) -> Result<(), ()> {
+    let prof = make_profiler(opts);
+    let front = front(sources, root)?;
+    let index = source_index(sources, &front);
+    analyze(&front, &index, opts, &prof)?;
+    render(&prof);
+    Ok(())
+}
+
+/// What lexing and parsing every crate produced: sema's input, plus what
+/// the diagnostics and the link line need afterwards.
+struct Front {
+    crate_inputs: Vec<axle_sema::CrateInput>,
+    /// One pseudo-path per crate, in `sources` order — what a diagnostic
+    /// names.
+    paths: Vec<String>,
+    /// Each crate's `SourceId`, in `sources` order.
+    ids: Vec<axle_diagnostics::SourceId>,
+    /// Index of the root crate in `sources`.
+    root_index: usize,
+    /// Libraries the crates' own `extern "C" from "…"` blocks named.
+    link_libs: Vec<String>,
+}
+
+impl Front {
+    /// The root crate's pseudo-path — what a synthesised node frames
+    /// against.
+    fn root_path(&self) -> &str {
+        self.paths[self.root_index].as_str()
+    }
+
+    /// The root crate's merged source.
+    fn root_source<'a>(&self, sources: &'a [axle_project::CrateSource]) -> &'a str {
+        sources[self.root_index].source.as_str()
+    }
+}
+
+/// Lex and parse every crate into sema's input.
+fn front(sources: &[axle_project::CrateSource], root: axle_hir::CrateId) -> Result<Front, ()> {
     let mut crate_inputs = Vec::with_capacity(sources.len());
     let mut source_map = SourceMap::new();
     let mut crate_ids = Vec::with_capacity(sources.len());
@@ -83,45 +166,53 @@ pub fn compile_workspace_emit(
             program,
         });
     }
-    let root_path = paths[root_index].as_str();
-    let root_src = sources[root_index].source.as_str();
-    // Synthesised nodes carry `SourceId::ANONYMOUS`; frame those against
-    // the root crate rather than dropping the report.
-    let mut source_index = errors::SourceIndex::with_fallback(root_path, root_src);
-    for (i, cs) in sources.iter().enumerate() {
-        source_index.push(crate_ids[i], paths[i].as_str(), cs.source.as_str());
-    }
+    Ok(Front {
+        crate_inputs,
+        paths,
+        ids: crate_ids,
+        root_index,
+        link_libs,
+    })
+}
 
+/// Every crate registered against its own text, so a diagnostic raised
+/// in a dependency frames against that dependency's source rather than
+/// indexing one crate's byte offsets into another's. Synthesised nodes
+/// carry `SourceId::ANONYMOUS` and frame against the root crate.
+fn source_index<'a>(
+    sources: &'a [axle_project::CrateSource],
+    front: &'a Front,
+) -> errors::SourceIndex<'a> {
+    let mut index =
+        errors::SourceIndex::with_fallback(front.root_path(), front.root_source(sources));
+    for (i, cs) in sources.iter().enumerate() {
+        index.push(front.ids[i], front.paths[i].as_str(), cs.source.as_str());
+    }
+    index
+}
+
+/// Lower every crate into one `HirProgram`, printing sema's diagnostics
+/// against `index` on failure.
+fn analyze(
+    front: &Front,
+    index: &errors::SourceIndex<'_>,
+    opts: &PipelineOptions,
+    prof: &axle_common::Profiler,
+) -> Result<axle_hir::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
-        .with_profiler(&prof)
+        .with_profiler(prof)
         .with_optional_passes(opts.opt_level.enables_hir_transforms());
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-    let hir = match prof.time("sema", 0, || {
-        axle_sema::analyze_workspace(&crate_inputs, analyze_opts)
+    // Every crate's `@target` declarations are selected by the build's
+    // target, the same one that selected each crate's port.
+    analyze_opts.target = Some(opts.target_facts());
+    match prof.time("sema", 0, || {
+        axle_sema::analyze_workspace(&front.crate_inputs, analyze_opts)
     }) {
-        Ok(h) => h,
+        Ok(hir) => Ok(hir),
         Err(es) => {
-            errors::print_semantic_errors(&source_index, &es);
-            return Err(());
+            errors::print_semantic_errors(index, &es);
+            Err(())
         }
-    };
-
-    // Appended to whatever the manifests and `--link-lib` already asked
-    // for; `link_flags` de-duplicates, so a library named in both places
-    // reaches the linker once.
-    let mut opts = opts.clone();
-    opts.link_libs.extend(link_libs);
-
-    let outcome = super::emit::emit_hir(
-        &hir,
-        &source_index,
-        root_src,
-        root_path,
-        output,
-        emit,
-        &opts,
-        &prof,
-    );
-    render(&prof);
-    outcome
+    }
 }

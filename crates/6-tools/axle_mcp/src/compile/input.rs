@@ -75,7 +75,9 @@ fn compile_project(
 
     let ws = load_workspace(Path::new(dir))
         .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e:?}")))?;
-    let sources = resolve_workspace(&ws)
+    // The MCP server answers questions about a build on this machine, so
+    // a module tree's ports resolve for the host.
+    let sources = resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
         .map_err(|e| input_fail(format!("cannot resolve project `{dir}`: {e:?}")))?;
     let root = ws.root;
 

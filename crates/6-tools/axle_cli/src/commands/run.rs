@@ -15,7 +15,8 @@ pub(crate) fn run_command(
     opts: PipelineOptions,
     args: &[String],
 ) -> Result<(), String> {
-    let source = axle_cli::project::resolve(input).map_err(|_| String::new())?;
+    let source =
+        axle_cli::project::resolve_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     let path = input
         .to_str()

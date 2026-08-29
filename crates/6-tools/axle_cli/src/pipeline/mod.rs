@@ -21,7 +21,7 @@ mod emit;
 mod header;
 mod workspace;
 
-pub use workspace::compile_workspace_emit;
+pub use workspace::{check_workspace, compile_workspace_emit};
 mod profiling;
 
 pub use emit::{compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts, EmitKind};
@@ -30,6 +30,7 @@ pub(crate) use profiling::{make_profiler, render};
 use crate::errors;
 use axle_ast::Program;
 use axle_codegen::{OptLevel, TargetSpec};
+use axle_common::target::TargetFacts;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -84,6 +85,38 @@ pub struct PipelineOptions {
     /// stand-ins, which report at exit. Default `false`, and `false` produces
     /// exactly the code it always did — the redirect *is* the instrumentation.
     pub alloc_stats: bool,
+    /// How many object files the binary path builds the program from
+    /// (`--codegen-units`). `None` lets codegen size the split from the
+    /// program's weight and the machine's parallelism; `Some(1)` pins the
+    /// single-module build.
+    /// Features `--features` asks the **root** crate to enable.
+    ///
+    /// The root and no further: a feature is declared in the manifest it
+    /// belongs to, so a flag that enabled one everywhere would turn on a
+    /// name in a crate that means something else by it. A dependency's
+    /// features are asked for in the `[dependencies]` edge that names it.
+    pub features: Vec<String>,
+}
+
+impl PipelineOptions {
+    /// What this build *is* — the facts a port's `when` is tested against.
+    ///
+    /// The same value decides two things that must never disagree: which
+    /// triple codegen emits against, and which port of a module tree
+    /// `axle_project` puts in the compilation unit. An explicit
+    /// `--target` wins; with none, a build is for the host.
+    ///
+    /// Features are not in here, and deliberately: they are folded in
+    /// per crate by the resolver, because a dependency's are declared in
+    /// its manifest and asked for by the edge that names it. What the
+    /// build's flags carry is [`PipelineOptions::features`], addressed to
+    /// the root crate alone.
+    pub fn target_facts(&self) -> TargetFacts {
+        match self.target.as_ref() {
+            Some(t) => TargetFacts::new(t.platform, t.arch),
+            None => TargetFacts::host(),
+        }
+    }
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -141,9 +174,10 @@ pub(super) fn run_analysis_pipeline(
     source: &str,
     path: &str,
     opt: OptLevel,
+    facts: &TargetFacts,
     prof: &axle_common::Profiler,
 ) -> Result<(Program, HirProgram), ()> {
-    run_analysis_pipeline_with_entry(source, path, opt, prof, true)
+    run_analysis_pipeline_with_entry(source, path, opt, facts, prof, true)
 }
 
 /// The same pipeline, told whether an entry point is required.
@@ -157,6 +191,7 @@ pub(super) fn run_analysis_pipeline_with_entry(
     source: &str,
     path: &str,
     opt: OptLevel,
+    facts: &TargetFacts,
     prof: &axle_common::Profiler,
     require_entry: bool,
 ) -> Result<(Program, HirProgram), ()> {
@@ -202,6 +237,10 @@ pub(super) fn run_analysis_pipeline_with_entry(
     // through codegen's TargetMachine; the per-triple feature
     // detection lands when the explicit-target path needs it.
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    // The same facts that pick a port's files pick a declaration's
+    // `@target`: one target, one program, whichever granularity the
+    // author wrote the condition at.
+    analyze_opts.target = Some(facts.clone());
     analyze_opts = analyze_opts.with_require_main(require_entry);
     let sema_result = prof.time("sema", 0, || {
         axle_sema::analyze_with_opts(&program, analyze_opts)
@@ -276,6 +315,7 @@ pub fn run_pipeline_with_opts(
         source,
         path,
         opts.opt_level,
+        &opts.target_facts(),
         &axle_common::Profiler::disabled(),
     )?;
 
@@ -316,7 +356,7 @@ pub fn run_check_pipeline_with_opts(
     // `axle check --verbose` reports the front-end pass timings (lex /
     // parse / sema sub-passes); there's no codegen on this path.
     let prof = make_profiler(&opts);
-    let result = run_analysis_pipeline(source, path, opts.opt_level, &prof);
+    let result = run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof);
     render(&prof);
     result.map(|_| ())
 }

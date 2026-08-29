@@ -16,7 +16,12 @@ pub(crate) fn build_command(
     // Resolve local sibling-module imports into one translation unit
     // (a single-file program is returned unchanged). Lex / parse errors
     // in any module are printed by the resolver itself.
-    let source = axle_cli::project::resolve(input).map_err(|_| String::new())?;
+    // Named directly, but resolved as what it is: a file inside a project
+    // roots at that project's `src/` and reaches its seams through the
+    // port this build compiles. A file with no manifest above it keeps the
+    // single-file behaviour it always had.
+    let source =
+        axle_cli::project::resolve_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     let path = input
         .to_str()
@@ -112,7 +117,8 @@ pub(crate) fn build_project_command(
 
     // The crate graph: the root package plus every transitive path
     // dependency (and `[workspace]` member), dependency-first.
-    let ws = axle_cli::project::load_workspace(project_dir).map_err(|_| String::new())?;
+    let ws = axle_cli::project::load_workspace_with_features(project_dir, &opts.features)
+        .map_err(|_| String::new())?;
 
     // Native libraries: the union over every crate in the build, plus the
     // CLI-supplied extras.
@@ -137,11 +143,33 @@ pub(crate) fn build_project_command(
     });
     ensure_output_parent(&out)?;
 
+    // The root crate's one active port. Selected here rather than inside
+    // the resolver because R2 / R3 are questions about the *manifest* —
+    // they have an answer before any file is read, and a build that
+    // cannot name its port should say so before it parses anything.
+    let facts = opts.target_facts();
+    let root = ws
+        .crates
+        .iter()
+        .find(|c| c.id == ws.root)
+        .ok_or_else(|| "the workspace has no root crate".to_string())?;
+    let root_facts = facts.clone().with_features(root.features.clone());
+    let root_ports = axle_project::ActivePorts::select(root.ports.clone(), &root_facts)
+        .map_err(|e| axle_cli::project::describe_ports(&root.manifest_dir, &e))?;
+    // The checks that do not need a translation unit, over **every**
+    // crate: the crate that declares the ports is usually the dependency
+    // — a platform library declares them all, and the program that uses
+    // it declares none.
+    axle_cli::port_audit::declared_directories(&ws)?;
+    axle_cli::port_audit::promised_coverage(&ws)?;
+
     if ws.crates.len() == 1 {
         // Single crate, no dependencies — the legacy local-merge path,
         // byte-for-byte identical to before the workspace machinery.
         let entry = manifest.entry_path(project_dir);
-        let source = axle_cli::project::resolve(&entry).map_err(|_| String::new())?;
+        let (source, seams) = axle_cli::project::resolve_with_seams(&entry, &root_ports)
+            .map_err(|_| String::new())?;
+        axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
         let path = entry.to_string_lossy().to_string();
 
         // Incremental caching covers the single-crate path (one resolved
@@ -168,7 +196,14 @@ pub(crate) fn build_project_command(
     } else {
         // Multi-crate: each crate keeps its own namespace; sema resolves
         // cross-crate `use` and mangles per-crate symbols.
-        let sources = axle_cli::project::resolve_workspace(&ws).map_err(|_| String::new())?;
+        let sources =
+            axle_cli::project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
+        for crate_source in &sources {
+            let Some(node) = ws.crates.iter().find(|c| c.id == crate_source.id) else {
+                continue;
+            };
+            axle_cli::port_audit::completeness(node, &crate_source.ports, &crate_source.seams)?;
+        }
         pipeline::compile_workspace_emit(&sources, ws.root, &out, emit, &opts)
             .map_err(|_| String::new())?;
     }

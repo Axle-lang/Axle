@@ -74,14 +74,13 @@ pointing at a module.
 **Exact wins over below**, so a symbol declared in an umbrella module is never
 shadowed by a same-named one in a child.
 
-**And the module you name is the declaration you get.** `std/io` declares
-`trait InputStream`; `std/net` declares a `class` of the same name. A search of
-the library answers with whichever module comes first, so the path is what tells
-them apart:
+**And the module you name is the declaration you get.** Two modules may declare
+the same name; a search of the library answers with whichever module comes
+first, so the path is what tells them apart:
 
 ```axle
-use std::io::InputStream;         // the trait  — read(self) : i32
-use std::net::InputStream;        // the class  — read(self, max : i32) : string
+use std::io::InputStream;             // the byte-stream trait
+use std::io::path::Path;              // the class, from a child module
 ```
 
 The selection happens where the declaration is materialised, from the same
@@ -170,9 +169,30 @@ A bare `use` is left alone — it brings a name into this file's scope and says
 nothing about what the crate hands on, which is the whole distinction `pub`
 draws here.
 
-A `pub use` of a **global** inherits the cross-crate limitation on public
-globals: a `const` / type-first variable has no cross-crate export slot, and the
-import reports **E0035** at its own line.
+A `pub use` of a **global** re-exports it like any other item: a `const`
+or type-first variable carries its slot into the export table, so a
+dependent's `use` binds the declaring crate's own storage.
+
+## A path may resolve to a per-backend file
+
+A `crate`-rooted path names a module of the project, and which *file* that
+module is may depend on the target. A crate that declares a
+[port](../overview/ports.md) in its `axle.toml` puts that backend's code in
+the port's directories, and `crate::platform::sys_clock` resolves to
+`platform/sys_clock.axle` or to the active port's
+`platform/<dir>/sys_clock.axle`.
+
+The importing file never changes:
+
+```axle
+use crate::platform::sys_clock::SysClock;   // portable, and reads as portable
+```
+
+That invariance is the whole point — if the path carried the backend, every
+portable caller of a seam would name one. Nothing is reserved: a crate with no
+`[port]` table has no port directories, so a `probes/linux/` is an ordinary
+directory. Two implementations of one path, or none for the target being built,
+are refused rather than resolved by precedence.
 
 ## What needs no `use` at all
 
@@ -210,5 +230,5 @@ either — they are part of the type's surface. See
 - [`interop-and-crates.md`](interop-and-crates.md) — crates, workspaces, `axle.toml`
 - [`declarations.md`](declarations.md#top-level-constants) — top-level constants, the idiomatic shared tunable
 - [`types.md`](types.md) — Types
-- [`../errors/codes/types-and-members.md`](../errors/codes/types-and-members.md) — E0756, E0028, E0035, E0036
+- [`../errors/codes/types-and-members.md`](../errors/codes/types-and-members.md) — E0756, E0028, E0036
 - [`../sema/pipeline/pre-passes.md`](../sema/pipeline/pre-passes.md) — where a `use` is classified and checked
