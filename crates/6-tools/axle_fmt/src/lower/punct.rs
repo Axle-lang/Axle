@@ -34,8 +34,8 @@ pub fn punctuated_with_trailing(cx: &LowerCtx, items: Vec<Doc>, open: &str, clos
 /// author knows which it is. So a list whose opening delimiter is
 /// followed by a newline in the source stays broken, and every other
 /// list is laid out by width as before.
-pub fn punctuated_kept(items: Vec<Doc>, open: &str, close: &str, broken: bool) -> Doc {
-    if !broken {
+pub fn punctuated_kept(items: Vec<Doc>, open: &str, close: &str, layout: Layout) -> Doc {
+    if layout == Layout::ByWidth {
         return punctuated_inner(items, open, close, false);
     }
     if items.is_empty() {
@@ -50,11 +50,24 @@ pub fn punctuated_kept(items: Vec<Doc>, open: &str, close: &str, broken: bool) -
     ])
 }
 
-/// `true` when the source between `open_after` and `first` holds a
-/// newline — the author's own decision to stack the list.
-pub fn author_broke(src: &str, open_after: u32, first: u32) -> bool {
+/// How a list is laid out: by what fits, or by what its author wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Flat if it fits, broken if it does not.
+    ByWidth,
+    /// Broken, because the author broke it.
+    AsAuthored,
+}
+
+/// [`Layout::AsAuthored`] when the source between `open_after` and
+/// `first` holds a newline — the author's own decision to stack.
+pub fn authored_layout(src: &str, open_after: u32, first: u32) -> Layout {
     let (a, b) = (open_after as usize, first as usize);
-    b <= src.len() && a <= b && src[a..b].contains('\n')
+    if b <= src.len() && a <= b && src[a..b].contains('\n') {
+        Layout::AsAuthored
+    } else {
+        Layout::ByWidth
+    }
 }
 
 /// Shared body of the two punctuated forms.

@@ -24,4 +24,6 @@ pub(crate) use snapshot::LowerFnCtx;
 // Re-export the naming-table types on `ctx`'s public surface so call
 // sites that read `super::ctx::IdTable` resolve without naming
 // `super::tables` directly.
-pub(crate) use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, SignatureTable};
+pub(crate) use super::tables::{
+    FieldLayoutEntry, FieldSight, IdTable, MethodEntry, SignatureTable,
+};

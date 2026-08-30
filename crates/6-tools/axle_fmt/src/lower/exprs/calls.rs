@@ -9,7 +9,7 @@
 //! `Doc`; none of them decides a break by width.
 
 use crate::doc::{concat, group, if_break, indent, join, text, Doc};
-use crate::lower::{author_broke, punctuated_kept, LowerCtx};
+use crate::lower::{authored_layout, punctuated_kept, Layout, LowerCtx};
 use axle_ast::{Expression, FieldInit};
 
 use super::{lower_expr, sub};
@@ -31,11 +31,11 @@ pub(super) fn method_call(
 pub(super) fn lower_args(cx: &mut LowerCtx, args: &[Expression]) -> Doc {
     // Measured before lowering: `cx` is borrowed mutably below, and the
     // source it points at does not change under it.
-    let broken = args
-        .first()
-        .is_some_and(|a| author_broke(cx.src, open_paren_after(cx.src, a), a.span.start()));
+    let layout = args.first().map_or(Layout::ByWidth, |a| {
+        authored_layout(cx.src, open_paren_after(cx.src, a), a.span.start())
+    });
     let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
-    punctuated_kept(docs, "(", ")", broken)
+    punctuated_kept(docs, "(", ")", layout)
 }
 
 /// The offset just past the `(` opening the list whose first item starts

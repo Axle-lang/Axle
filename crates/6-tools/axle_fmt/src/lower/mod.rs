@@ -18,7 +18,7 @@ mod extern_block;
 mod punct;
 pub mod stmts;
 
-pub use punct::{author_broke, punctuated, punctuated_kept, punctuated_with_trailing};
+pub use punct::{authored_layout, punctuated, punctuated_kept, punctuated_with_trailing, Layout};
 pub mod types;
 
 use std::collections::HashMap;

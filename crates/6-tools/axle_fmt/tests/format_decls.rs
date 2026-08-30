@@ -377,7 +377,7 @@ fn test_formatting_an_extern_block_twice_changes_nothing() {
 
 /// A field's default is what makes it optional in a brace literal.
 /// Dropping it turns every `T { … }` that omitted the field into an
-/// E0743 — a source that formatted cleanly and no longer compiles.
+/// E0743 — a source the formatter accepted and the compiler refuses.
 #[test]
 fn test_struct_field_keeps_its_default() {
     let src = "pub struct Event {\n\

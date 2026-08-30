@@ -10,7 +10,7 @@
 
 use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{FieldSight, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
 use crate::hir_builder::module_key::ModuleKey;
@@ -265,12 +265,7 @@ fn resolve_field_or_error(
 /// declaring file for a `struct` one; the two are told apart when the
 /// declaration is lowered, so what arrives here is already the resolved
 /// rung.
-fn is_field_visible_here(
-    ctx: &LowerCtx,
-    visibility: axle_ast::Visibility,
-    declared_in: ModuleKey,
-    declared_by: Option<TypeId>,
-) -> bool {
+fn is_field_visible_here(ctx: &LowerCtx, sight: FieldSight) -> bool {
     // The stdlib compiling itself reaches its own fields. The flag is set
     // only when the *source* being compiled is a stdlib module, so it
     // grants user code nothing — and it is what keeps 44 files that
@@ -278,6 +273,11 @@ fn is_field_visible_here(
     if ctx.is_stdlib_module {
         return true;
     }
+    let FieldSight {
+        visibility,
+        declared_in,
+        declared_by,
+    } = sight;
     match visibility {
         axle_ast::Visibility::Public => true,
         axle_ast::Visibility::Crate => match (declared_in, ctx.current_module) {
@@ -287,6 +287,11 @@ fn is_field_visible_here(
             _ => false,
         },
         axle_ast::Visibility::File => declared_in == ctx.current_module,
+        // The two rungs below refuse on a missing owner rather than
+        // admitting: an unattributable field is one the compiler
+        // synthesised, and no user source names one. Refusing costs a
+        // diagnostic nobody can trigger; admitting would open every
+        // synthesised field to every module.
         // The class being lowered, or one that derives from the declaring
         // one — `is_subclass_or_same` answers for a subclass and for a
         // trait implementer alike.
@@ -320,7 +325,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
     name: &str,
     span: Span,
 ) -> Option<(u32, HirType)> {
-    let (index, ty, visibility, declared_in, declared_by) = ctx
+    let (index, ty, sight) = ctx
         .naming
         .sigs
         .field_layouts
@@ -328,27 +333,22 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .iter()
         .enumerate()
         .find(|(_, e)| e.name == name)
-        .map(|(idx, e)| {
-            (
-                idx as u32,
-                e.ty.clone(),
-                e.visibility,
-                e.declared_in,
-                e.declared_by,
-            )
-        })?;
-    if !is_field_visible_here(ctx, visibility, declared_in, declared_by) {
+        .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
+    if !is_field_visible_here(ctx, sight) {
         // The class to name is the one that *wrote* the field, not the one
         // the access went through: a flattened layout carries a base's
         // fields, and the declaration the reader must go widen is the
         // base's.
         let owner = ctx
             .program
-            .type_def(declared_by.unwrap_or(id))
+            .type_def(sight.declared_by.unwrap_or(id))
             .name()
             .to_string();
         ctx.err(SemanticError::field_not_visible(
-            name, &owner, visibility, span,
+            name,
+            &owner,
+            sight.visibility,
+            span,
         ));
     }
     Some((index, ty))

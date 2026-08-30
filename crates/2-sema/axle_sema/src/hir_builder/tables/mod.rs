@@ -23,6 +23,22 @@ pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
 use std::collections::HashMap;
 
+/// The three facts that answer who may see a field, together and `Copy`.
+///
+/// They travel as a unit from the layout entry to the rule and on to the
+/// diagnostic, and they are the only part of an entry either of those
+/// reads — so they cross as one value rather than as three positionals
+/// out of a borrow the diagnostic cannot outlive.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FieldSight {
+    /// The rung, already resolved for the declaration form.
+    pub visibility: axle_ast::Visibility,
+    /// The module that declared the field.
+    pub declared_in: ModuleKey,
+    /// The class that declared it, or `None` for a synthesised field.
+    pub declared_by: Option<TypeId>,
+}
+
 /// One record in a type's field layout.
 #[derive(Debug, Clone)]
 pub(crate) struct FieldLayoutEntry {
@@ -54,6 +70,17 @@ pub(crate) struct FieldLayoutEntry {
     /// once at the declaration would share one node across every site, and a
     /// shared `HirNodeId` collides in any pass that memoises on one.
     pub default: Option<axle_ast::Expression>,
+}
+
+impl FieldLayoutEntry {
+    /// The visibility facts, lifted out of the borrow.
+    pub(crate) fn sight(&self) -> FieldSight {
+        FieldSight {
+            visibility: self.visibility,
+            declared_in: self.declared_in,
+            declared_by: self.declared_by,
+        }
+    }
 }
 
 /// One record in a class's method table.
