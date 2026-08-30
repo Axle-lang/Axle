@@ -83,10 +83,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         return;
     }
     let frames = async_frames(program);
+    let inherited = inheritance_chains(program);
     let permuted: Vec<(TypeId, Vec<u32>)> = program
         .types
         .iter()
-        .filter(|(id, def)| permutable(program, *id, def) && !frames.contains(id))
+        .filter(|(id, def)| {
+            permutable(program, *id, def) && !frames.contains(id) && !inherited.contains(id)
+        })
         .filter_map(|(id, def)| slots_for(program, *id, fields_of(def)?).map(|slots| (*id, slots)))
         .collect();
     program.field_slots.extend(permuted);
@@ -106,6 +109,41 @@ fn async_frames(program: &HirProgram) -> HashSet<TypeId> {
         .iter()
         .filter_map(|f| f.async_frame)
         .collect()
+}
+
+/// Every class that stands in an inheritance chain — one that has a base,
+/// and one that *is* a base.
+///
+/// A base's methods address its fields through the base's own arrangement
+/// and are called with a derived instance. Permuting the two types
+/// independently puts one field at two offsets, and the write lands at
+/// whichever the *callee* was compiled against: a base method sets a flag
+/// the derived class then reads from a different slot, and reads garbage
+/// from its own. Nothing goes red — the write happens, to the wrong
+/// bytes.
+///
+/// The exclusion is both ends of every edge, not just the derived one: a
+/// base permuted alone moves the very fields the derived is obliged to
+/// keep in place.
+///
+/// Conservative in the direction of **correctness against density**. A
+/// class in a hierarchy is laid out as declared, which costs padding and
+/// nothing else; the alternative costs a silent miscompile. Recovering
+/// the density means permuting the derived's *own* fields while pinning
+/// the inherited prefix to the base's arrangement — a bigger change than
+/// the one that stops the bug.
+fn inheritance_chains(program: &HirProgram) -> HashSet<TypeId> {
+    let mut chained = HashSet::new();
+    for (id, def) in program.types.iter() {
+        if let HirTypeDef::Class {
+            base: Some(parent), ..
+        } = def
+        {
+            chained.insert(*id);
+            chained.insert(*parent);
+        }
+    }
+    chained
 }
 
 /// Whether this type's fields may be reordered at all.
@@ -301,5 +339,103 @@ mod tests {
         let first = p.field_slots.clone();
         run(&mut p);
         assert_eq!(first, p.field_slots);
+    }
+
+    /// A class and its base, both with a packable field list.
+    fn program_with_hierarchy() -> HirProgram {
+        let mut p = HirProgram::default();
+        let base_fields = vec![
+            field("a", HirType::I8),
+            field("b", HirType::I64),
+            field("c", HirType::I8),
+        ];
+        p.types.push((
+            TypeId::new(1),
+            HirTypeDef::Class {
+                name: "Base".into(),
+                base: None,
+                traits: Vec::new(),
+                fields: base_fields.clone(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                facts: Default::default(),
+                span: Span::dummy(),
+            },
+        ));
+        let mut derived_fields = base_fields;
+        derived_fields.push(field("d", HirType::I64));
+        p.types.push((
+            TypeId::new(2),
+            HirTypeDef::Class {
+                name: "Derived".into(),
+                base: Some(TypeId::new(1)),
+                traits: Vec::new(),
+                fields: derived_fields,
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                facts: Default::default(),
+                span: Span::dummy(),
+            },
+        ));
+        p
+    }
+
+    /// Neither end of an inheritance edge is permuted.
+    ///
+    /// A base method addresses its fields through the base's arrangement
+    /// and runs on a derived instance. Two independent permutations put
+    /// one field at two offsets, and the write lands wherever the callee
+    /// was compiled against — a flag set by the base that the derived
+    /// class reads from a different slot. Nothing goes red, which is why
+    /// the exclusion is a test and not a comment.
+    #[test]
+    fn test_run_leaves_both_ends_of_an_inheritance_edge_as_declared() {
+        let mut p = program_with_hierarchy();
+        run(&mut p);
+        assert!(
+            !p.field_slots.contains_key(&TypeId::new(1)),
+            "a class that IS a base must keep its declared arrangement"
+        );
+        assert!(
+            !p.field_slots.contains_key(&TypeId::new(2)),
+            "a class that HAS a base must keep its declared arrangement"
+        );
+    }
+
+    /// The exclusion is about the edge, not about being a class: the same
+    /// field list in a class with no base and no subclass is still packed,
+    /// so the guard above cannot pass by the pass having stopped working.
+    #[test]
+    fn test_run_still_permutes_a_class_outside_any_hierarchy() {
+        let mut p = HirProgram::default();
+        p.types.push((
+            TypeId::new(1),
+            HirTypeDef::Class {
+                name: "Alone".into(),
+                base: None,
+                traits: Vec::new(),
+                fields: vec![
+                    field("a", HirType::I8),
+                    field("b", HirType::I64),
+                    field("c", HirType::I8),
+                ],
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                facts: Default::default(),
+                span: Span::dummy(),
+            },
+        ));
+        run(&mut p);
+        assert_eq!(
+            p.field_slots.get(&TypeId::new(1)),
+            Some(&vec![1, 0, 2]),
+            "a class in no hierarchy is packed like any other record"
+        );
     }
 }

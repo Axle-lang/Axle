@@ -18,7 +18,7 @@
 // whose arguments are computed — the receiver is implicit either way.
 
 class Base {
-    tag : i64;
+    pub(file) tag : i64;
 
     constructor(tag : i64) {
         self.tag = tag;
@@ -36,7 +36,7 @@ class Mid : Base {
 }
 
 class Top : Mid {
-    extra : i64;
+    pub(file) extra : i64;
 
     constructor(tag : i64) {
         super(tag * 2);

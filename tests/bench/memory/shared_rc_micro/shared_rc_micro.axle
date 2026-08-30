@@ -25,7 +25,7 @@
 use std::sys::process::argc;
 
 class Node {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;

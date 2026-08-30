@@ -14,14 +14,18 @@
 pub mod aggregates;
 pub mod decls;
 pub mod exprs;
+mod extern_block;
+mod punct;
 pub mod stmts;
+
+pub use punct::{authored_layout, punctuated, punctuated_kept, punctuated_with_trailing, Layout};
 pub mod types;
 
 use std::collections::HashMap;
 
 use crate::comments::{comment_doc, Comment, Trivia};
 use crate::config::FmtConfig;
-use crate::doc::{concat, group, if_break, indent, join, layout, text, Doc};
+use crate::doc::{concat, indent, layout, text, Doc};
 use axle_ast::{Block, Program, Span};
 
 /// Largest width spread (longest minus shortest entry) within a run for which
@@ -30,6 +34,20 @@ use axle_ast::{Block, Program, Span};
 /// so each falls back to its natural width. Keeps `x = 1; // a` next to
 /// `longCall(a, b); // b` from pushing the first comment 20 columns right.
 pub(crate) const ALIGN_MAX_SPREAD: usize = 24;
+
+/// What a sequence's entries are, which decides whether documentation above
+/// an entry earns a blank line of its own.
+///
+/// A doc comment opens a documented *item*, so it is separated from the item
+/// before it. Inside a block the same comment is a remark on the next
+/// statement and stays exactly where the author put it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SeqLevel {
+    /// A top-level declaration, an aggregate member, or an enum variant.
+    Item,
+    /// A statement within a brace-delimited block.
+    Statement,
+}
 
 /// Threaded lowering state: the resolved config, the verbatim source (for
 /// blank-line gaps), and the source-ordered comment cursor.
@@ -54,12 +72,17 @@ pub struct LowerCtx<'a> {
 /// The renderer guarantees a single trailing newline, so the program body
 /// needs no explicit terminator here.
 pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
+    // Grouped first: an `extern "<abi>" from "<lib>" { … }` block reaches
+    // the AST desugared into one declaration per member, and the library
+    // it named has no other spelling. See [`extern_block`].
+    let items = extern_block::group(&program.declarations, cx.src);
     lower_seq(
         cx,
-        &program.declarations,
-        |d| d.span,
-        decls::lower_decl,
+        &items,
+        extern_block::TopItem::span,
+        extern_block::top_item_doc,
         u32::MAX,
+        SeqLevel::Item,
     )
 }
 
@@ -73,6 +96,7 @@ pub fn lower_block(cx: &mut LowerCtx, block: &Block) -> Doc {
         |s| s.span,
         stmts::lower_stmt,
         block.span.end(),
+        SeqLevel::Statement,
     );
     if let Doc::Concat(parts) = &inner {
         if parts.is_empty() {
@@ -99,8 +123,9 @@ pub(crate) fn lower_seq<T>(
     span_of: impl Fn(&T) -> Span,
     lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
     end_pos: u32,
+    level: SeqLevel,
 ) -> Doc {
-    lower_seq_spaced(cx, items, span_of, lower_one, end_pos, |_, _| false)
+    lower_seq_spaced(cx, items, span_of, lower_one, end_pos, |_, _| false, level)
 }
 
 /// [`lower_seq`] with an extra rule: when `force_blank_between(prev, cur)`
@@ -108,6 +133,10 @@ pub(crate) fn lower_seq<T>(
 /// even if the author wrote none (a class separates its field block from
 /// its methods this way). The forced blank still honours `max_blank_lines`,
 /// so a project that bans blank lines is left untouched.
+///
+/// A [`SeqLevel::Item`] entry carrying documentation is forced apart the
+/// same way, so a doc comment always opens a visually separate item instead
+/// of gluing onto the run of members above it.
 pub(crate) fn lower_seq_spaced<T>(
     cx: &mut LowerCtx,
     items: &[T],
@@ -115,6 +144,7 @@ pub(crate) fn lower_seq_spaced<T>(
     lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
     end_pos: u32,
     force_blank_between: impl Fn(&T, &T) -> bool,
+    level: SeqLevel,
 ) -> Doc {
     let max_blank = cx.cfg.max_blank_lines;
 
@@ -127,7 +157,9 @@ pub(crate) fn lower_seq_spaced<T>(
     for (k, item) in items.iter().enumerate() {
         let node_start = span_of(item).start();
         let mut leading = Vec::new();
+        let mut documented = false;
         for c in cx.trivia.take_before(node_start) {
+            documented |= level == SeqLevel::Item && c.is_doc();
             leading.push((
                 blank_lines_before(cx.src, c.start, max_blank),
                 comment_doc(&c),
@@ -141,6 +173,7 @@ pub(crate) fn lower_seq_spaced<T>(
         entries.push(SeqEntry {
             leading,
             node_blanks,
+            documented,
             force_blank_before,
             node,
             width,
@@ -164,11 +197,12 @@ pub(crate) fn lower_seq_spaced<T>(
     let mut parts: Vec<Doc> = Vec::new();
     let mut first = true;
     for (i, e) in entries.iter().enumerate() {
-        // A forced field/method separation applies to whichever separator
-        // comes first in the entry — the first leading comment if any, else
-        // the node itself — so the blank lands above the comment block, not
-        // between the comment and its node.
-        let mut forced = e.force_blank_before;
+        // A forced separation — a field/method boundary, or an item opened
+        // by documentation — applies to whichever separator comes first in
+        // the entry: the first leading comment if any, else the node itself.
+        // The blank therefore lands above the comment block, never between a
+        // comment and the node it belongs to.
+        let mut forced = e.force_blank_before || e.documented;
         let bump = |blanks: usize, forced: &mut bool| -> usize {
             if *forced {
                 *forced = false;
@@ -211,6 +245,9 @@ struct SeqEntry {
     leading: Vec<(usize, Doc)>,
     /// Blank lines between the previous unit and this node.
     node_blanks: usize,
+    /// The entry is an item whose leading comments document it, so it opens
+    /// a new documented unit and is separated from the entry above.
+    documented: bool,
     /// Force at least one blank line before this entry (a class field/method
     /// boundary) regardless of what the author wrote.
     force_blank_before: bool,
@@ -377,40 +414,6 @@ pub(crate) fn verbatim_lines(cx: &LowerCtx, start: u32, end: u32) -> Doc {
         parts.push(text(line.trim_end().to_string()));
     }
     concat(parts)
-}
-
-/// A comma-separated list inside `open`/`close` delimiters that lays out
-/// flat (`(a, b)`) or one-per-line when it overflows. No trailing comma:
-/// the surface grammar rejects one in a call-argument / parameter / tuple
-/// list, so this form stays universally valid.
-pub fn punctuated(_cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, false)
-}
-
-/// Like [`punctuated`], but emits a trailing comma on the broken form
-/// when [`FmtConfig::trailing_comma`] is set. Used only where the grammar
-/// accepts one — brace-delimited array and struct-literal lists.
-pub fn punctuated_with_trailing(cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, cx.cfg.trailing_comma)
-}
-
-/// Shared body of the two punctuated forms.
-fn punctuated_inner(items: Vec<Doc>, open: &str, close: &str, trailing: bool) -> Doc {
-    if items.is_empty() {
-        return text(format!("{}{}", open, close));
-    }
-    let body = join(items, concat(vec![text(","), Doc::Line]));
-    let tail = if trailing {
-        if_break(text(","), Doc::Nil)
-    } else {
-        Doc::Nil
-    };
-    group(concat(vec![
-        text(open),
-        indent(concat(vec![Doc::SoftLine, body, tail])),
-        Doc::SoftLine,
-        text(close),
-    ]))
 }
 
 #[cfg(test)]

@@ -41,8 +41,8 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────
         // Control stays in the same function; the dispatch BB
-        // takes over. Defers and the arena rewind must NOT fire
-        // here — the enclosing `try` englobes them, and the
+        // takes over. The cleanups and the arena rewind must NOT
+        // fire here — the enclosing `try` englobes them, and the
         // arena is only torn down at function exit. This mirrors
         // how `lower_block` handles a `break` (control flows out
         // of a child scope without quitting the function).
@@ -71,12 +71,11 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     }
 
     // ── Abort path ───────────────────────────────────────────────
-    // The runtime never returns. Flush cleanups + defers and
-    // reset the arena before the call, mirroring `lower_return`
-    // so a `defer free(p);` reliably fires before the program
-    // aborts. Without this, an uncaught throw silently skips
-    // `free(p)` even though the source-level expectation matches
-    // a `return`.
+    // The runtime never returns. Flush the cleanups and reset the
+    // arena before the call, mirroring `lower_return` so a
+    // `synchronized` lock is released before the program aborts.
+    // Without this, an uncaught throw silently skips the unlock
+    // even though the source-level expectation matches a `return`.
     //
     // Run every active `finally` first — the throw is leaving the whole
     // function with no try-scope to catch it. A finally that exits

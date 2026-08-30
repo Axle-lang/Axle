@@ -22,7 +22,7 @@
 // used only through field reads is stack-promoted instead, and would
 // leave this guard testing nothing.
 class Wrap {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;
@@ -33,7 +33,7 @@ class Wrap {
 // nothing and carries no destructor — both preconditions for its
 // arguments to be arena-promotable.
 class Pair {
-    n : i64;
+    pub(file) n : i64;
 
     constructor(a : Wrap, b : Wrap) {
         self.n = a.value + b.value;

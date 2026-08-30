@@ -99,7 +99,7 @@ fn field_access_lvalue(
         ));
         return HirLValue::Error;
     };
-    let Some((index, _ty)) = access::lookup_field(ctx, id, field) else {
+    let Some((index, _ty)) = access::lookup_field(ctx, id, field, span) else {
         ctx.err(SemanticError::field_not_found(
             &ctx.pretty_type_id(id),
             field,
@@ -107,15 +107,13 @@ fn field_access_lvalue(
         ));
         return HirLValue::Error;
     };
-    // A write to a private/protected field is gated by the same unit-level
-    // visibility rule as a read (`enforce_field_visibility`): user code cannot
-    // store to a stdlib container's private `cap`/`mask` (a reproduced OOB
-    // otherwise). Soundness of a *user*-class invariant against a same-unit
-    // sibling write is enforced structurally in the relational engine, which
-    // drops any invariant whose fields are written from outside the class —
-    // rather than tightening the language surface (fields are private by
-    // default and are legitimately written cross-object).
-    access::enforce_field_visibility(ctx, id, field, span);
+    // The write is gated by the same rule as the read, which
+    // `lookup_field` already answered above: user code cannot store to a
+    // stdlib container's unpublished `cap`/`mask` (a reproduced OOB
+    // otherwise). Soundness of a *user*-class invariant against a
+    // same-module sibling write is enforced structurally in the
+    // relational engine, which drops any invariant whose fields are
+    // written from outside the class.
     enforce_field_writable(ctx, id, index, receiver_is_self, field, span);
     HirLValue::Field {
         receiver: Box::new(receiver),

@@ -8,6 +8,7 @@
 //! variant fails to compile until every visitor picks it up.
 
 use super::ctx::LowerCtx;
+use super::module_key::ModuleKey;
 use axle_ast::declaration::{
     ClassDecl, EnumDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl, UseDecl, VariableDecl,
 };
@@ -79,6 +80,10 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
     visitor: &mut V,
 ) {
     for decl in non_synthetic_declarations(ast) {
+        ctx.current_module = ModuleKey::User {
+            krate: ctx.current_crate,
+            file: decl.span.source(),
+        };
         match &decl.kind {
             DeclarationKind::Function(f) => visitor.on_function(ctx, decl, f, decl.span),
             DeclarationKind::Struct(s) => visitor.on_struct(ctx, decl, s, decl.span),

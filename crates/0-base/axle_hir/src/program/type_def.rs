@@ -19,9 +19,8 @@ pub struct HirField {
     /// Source-declared visibility (`pub` → `Public`, bare → `Private`).
     /// Carried onto the field so the stdlib metadata export
     /// (`export_fields`) records the true visibility instead of
-    /// hard-coding `Public`; the user-compilation field-access /
-    /// field-write checks (`enforce_field_visibility`) then enforce
-    /// `Private`/`Protected` on a container's implementation fields.
+    /// hard-coding `Public`; sema's field lookup then holds a container's
+    /// implementation fields to it.
     /// Compiler-synthesised fields default to `Public` — user code
     /// cannot name them, so the field never gates their access.
     pub visibility: Visibility,
@@ -182,6 +181,21 @@ pub enum HirTypeDef {
 }
 
 impl HirTypeDef {
+    /// The declared name, which every shape carries.
+    ///
+    /// Total rather than fallible: a definition with no name cannot be
+    /// built, so a caller that wants to print one has nothing to handle.
+    pub fn name(&self) -> &str {
+        match self {
+            HirTypeDef::Class { name, .. }
+            | HirTypeDef::Struct { name, .. }
+            | HirTypeDef::Exception { name, .. }
+            | HirTypeDef::Trait { name, .. }
+            | HirTypeDef::Enum { name, .. }
+            | HirTypeDef::Alias { name, .. } => name,
+        }
+    }
+
     /// The sema-decided facts of a class definition, or `None` for a type
     /// that carries none.
     ///

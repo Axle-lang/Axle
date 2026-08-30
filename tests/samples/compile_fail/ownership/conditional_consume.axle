@@ -5,8 +5,9 @@
 // `MaybeConsumed` and any subsequent read is a conditional UAF.
 
 class Box {
-    value: i32,
-    constructor(v: i32) {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
         self.value = v;
     }
 }

@@ -76,6 +76,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.5` | Codegen emission shape | [`perf.md`](perf.md) |
 | `§6.8` | Le temps de build est le backend LLVM, et le backend est les bounds-checks | [`perf.md`](perf.md) |
 | `§6.9` | Le plancher d'un binaire : 27 arêtes vers `std` | [`perf.md`](perf.md) |
+| `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -131,7 +132,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
+| `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
+| `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |
+| `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | [`tooling.md`](tooling.md) |
+| `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`bugs.md`](bugs.md) |
+| `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

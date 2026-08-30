@@ -4,10 +4,15 @@
 // construction seeds nothing provable, and `v.data[i]` keeps its check. Same
 // result (three adds, `count = 3 <= cap = 8`, every access in fact in bounds).
 class Ring {
-    data  : i64[];
-    count : i64;
-    cap   : i64;
-    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    pub(file) data  : i64[];
+    pub(file) count : i64;
+    cap             : i64;
+
+    constructor() {
+        self.cap = 8;
+        self.count = 0;
+        self.data = malloc<i64>(self.cap);
+    }
     fn add(mut self, v : i64) : void {
         self.data[self.count] = v;
         self.count = self.count + 1;

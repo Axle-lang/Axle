@@ -61,7 +61,7 @@ and unsubstituted generic-class template methods):
 2. Creates the entry block
 3. Binds parameters via `alloca` + `store`
 4. Dispatches the body through the exhaustive `stmt::dispatcher` / `expr::dispatcher`
-5. Runs the `emit_function_exit` chain (`exit.rs`) on every exit edge — in order: active `finally` bodies, then `defer`s (LIFO), then the cleanup chain (`synchronized` unlocks), then owned-FFI-string frees, then the per-function arena rewind, then alloca-lifetime close, then the default terminator (`ret void` / `ret value` / `unreachable`)
+5. Runs the `emit_function_exit` chain (`exit.rs`) on every exit edge — in order: active `finally` bodies, then the cleanup chain (`synchronized` unlocks), then owned-FFI-string frees, then the per-function arena rewind, then alloca-lifetime close, then the default terminator (`ret void` / `ret value` / `unreachable`). A source `defer` is not a step: `hir_passes::drop_insertion` already placed its body in the HIR ahead of the exit, interleaved with the scope's releases
 
 ## The L0 IR kernel — `cg.ir()`
 

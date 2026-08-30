@@ -10,15 +10,21 @@
 use std::sys::process::argc;
 
 class Wrap {
-    value : i64;
-    constructor(v : i64) { self.value = v; }
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
 }
 
 // A borrowed constructor argument does not take ownership, so `Wrap`
 // stays destructor-free and its instances are arena-promotable.
 class Pair {
-    n : i64;
-    constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
+    pub(file) n : i64;
+
+    constructor(a : Wrap, b : Wrap) {
+        self.n = a.value + b.value;
+    }
 }
 
 // Arena-using callee: it allocates, then returns.

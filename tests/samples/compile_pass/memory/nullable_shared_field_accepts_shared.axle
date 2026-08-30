@@ -9,8 +9,8 @@
 // alias each release once — exit 7 proves the strong count stays
 // balanced (a miscount would double-free → SIGSEGV).
 class Node {
-    v : i32;
-    next : Shared<Node> | null;
+    pub(file) v    : i32;
+    pub(file) next : Shared<Node> | null;
 
     constructor(val : i32) {
         self.v = val;

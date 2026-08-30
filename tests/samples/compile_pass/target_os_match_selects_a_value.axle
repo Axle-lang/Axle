@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 3
+// `target::os` is the value-level half of the pair `@target(…)` is the
+// declaration-level half of. A `match` over it chooses between values
+// whose arms all typecheck on every target — the separator, a default
+// name, a size — and that is the whole difference: a declaration the
+// annotation removed may name an API no other target has, while an arm
+// here may not.
+//
+// It runs on any host because every arm answers 3. What it proves is
+// that the scrutinee is a real value of a real enum: the match is
+// exhaustive with no `_` arm, which only holds because `TargetOs`'s
+// variants are the axis's whole closed set, and a spelling no target has
+// would be an unknown-variant error rather than an arm quietly never
+// taken.
+//
+// Which variant a given target yields is asserted where it can be seen:
+// `axle_cli`'s integration `ports.rs` compiles this shape for one target
+// and then the other and reads the answer back.
+
+fn width() : i32 {
+    return match target::os {
+        TargetOs::WINDOWS => 3,
+        TargetOs::MACOS => 3,
+        TargetOs::LINUX => 3,
+    };
+}
+
+fn wordBytes() : i32 {
+    return match target::arch {
+        TargetArch::X86_64 => 8,
+        TargetArch::AARCH64 => 8,
+    };
+}
+
+fn main() : i32 {
+    if (wordBytes() != 8) {
+        return 1;
+    }
+    return width();
+}

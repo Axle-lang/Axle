@@ -1,6 +1,6 @@
 // Test: Class with constructor, field initialization via this
 class Counter {
-    value : i32;
+    pub(file) value : i32;
 
     constructor(initial : i32) {
         self.value = initial;
@@ -43,9 +43,7 @@ fn main() : void {
     let otherC : Counter = c;
     c.value = 99;
     v = otherC.value;
-    println(
-        "Copy c reference to otherC. Set c.value to 99, and supposed otherC.value is same 99"
-    );
+    println("Copy c reference to otherC. Set c.value to 99, and supposed otherC.value is same 99");
     println(v);
 
     if (v != 99) {

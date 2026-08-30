@@ -4,8 +4,9 @@
 // shape and fires E0506 (use-after-free). `free` needs a pointer-like
 // operand, so a class instance drives the ownership path.
 class Box {
-    value: i32,
-    constructor(v: i32) {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
         self.value = v;
     }
 }
@@ -13,5 +14,5 @@ class Box {
 fn main() : i32 {
     let x : Box = new Box(42);
     free(x);
-    return x.value;          // use after free
+    return x.value; // use after free
 }

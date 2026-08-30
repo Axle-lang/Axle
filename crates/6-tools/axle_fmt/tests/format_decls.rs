@@ -167,3 +167,348 @@ fn test_unknown_derive_trait_is_a_format_error() {
         result
     );
 }
+
+#[test]
+fn test_documented_field_after_field_run_gets_a_blank_line() {
+    // A doc comment opens a new documented member, so it must not be glued
+    // to the `;` of the field above it.
+    let src = "class W {\n    display : ptr;\n    window : i64;\n    /**\n     * The cursor that draws nothing.\n     */\n    blank : i64;\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("window  : i64;\n\n    /**"),
+        "a blank line separates the field run from the documented field:\n{out}"
+    );
+    assert_eq!(fmt(&out), out, "the inserted blank is idempotent");
+}
+
+#[test]
+fn test_documented_field_line_doc_form_gets_a_blank_line() {
+    // The `///` line form documents an item exactly as `/** … */` does. The
+    // member is a field on both sides of the boundary, so the field/method
+    // rule cannot account for the blank.
+    let src = "class C {
+    a : i32;
+    /// The width.
+    w : i32;
+}
+";
+    let out = fmt(src);
+    assert!(
+        out.contains(
+            "a : i32;
+
+    /// The width."
+        ),
+        "a `///` run also opens a separated member:
+{out}"
+    );
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_documented_toplevel_decl_after_another_gets_a_blank_line() {
+    let out = fmt("fn a() : void {}\n/** Does b. */\nfn b() : void {}\n");
+    assert_eq!(
+        out,
+        "fn a() : void {}\n\n/** Does b. */\nfn b() : void {}\n"
+    );
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_undocumented_member_run_stays_tight() {
+    // The rule keys on documentation, not on comments: a plain `//` or
+    // `/* … */` remark leaves the run glued, which is what keeps a block of
+    // fields reading as one block.
+    let src = "class C {\n    a : i32;\n    b : i32;\n    /* plain */\n    c : i32;\n    // note\n    d : i32;\n}\n";
+    let out = fmt(src);
+    assert!(!out.contains("\n\n"), "no blank line is invented:\n{out}");
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_documented_first_member_keeps_no_leading_blank() {
+    // Nothing precedes the first member of a body, nor the first
+    // declaration of a file — there is no boundary to mark.
+    let out = fmt("/** Head. */\nclass C {\n    /** Doc. */\n    a : i32;\n    b : i32;\n}\n");
+    assert_eq!(
+        out,
+        "/** Head. */\nclass C {\n    /** Doc. */\n    a : i32;\n    b : i32;\n}\n"
+    );
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_documented_member_honours_max_blank_lines_zero() {
+    // A project that bans blank lines keeps the last word: the forced
+    // separation is capped by `max_blank_lines` like every other blank.
+    let cfg = FmtConfig::from_overrides(&FmtOverrides {
+        max_blank_lines: Some(0),
+        ..Default::default()
+    });
+    let src = "class C {\n    a : i32;\n    /** Doc. */\n    b : i32;\n}\n";
+    let out = format_source(src, &cfg).expect("format");
+    assert!(!out.contains("\n\n"), "no blank line is forced in:\n{out}");
+}
+
+#[test]
+fn test_documented_statement_in_a_block_keeps_author_spacing() {
+    // Inside a body a doc block is a remark on the next statement, not a
+    // new documented item, so the formatter leaves the spacing alone.
+    let src = "fn f() : void {\n    let a : i32 = 1;\n    /** note */\n    let b : i32 = 2;\n}\n";
+    assert_formats(src, src);
+}
+
+#[test]
+fn test_documented_method_after_a_method_gets_a_blank_line() {
+    // Both members are methods, so the field/method boundary rule does not
+    // apply — the documentation alone earns the separation.
+    let src = "class C {\n    fn m(self) : i32 { return 1; }\n    /** Doubles it. */\n    fn n(self) : i32 { return 2; }\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("    }\n\n    /** Doubles it. */"),
+        "a documented method is separated from the method above:\n{out}"
+    );
+    assert_eq!(fmt(&out), out);
+}
+
+/// The formatter's one absolute rule: what it hands back must be the same
+/// program. An `extern "C"` on a struct says the layout belongs to the
+/// other side of an ABI boundary, and dropping it returns a source that
+/// compiles and describes different memory — a failure nothing downstream
+/// can catch, because both versions are valid.
+#[test]
+fn test_extern_struct_keeps_its_abi_marker() {
+    let src = "pub extern \"C\" struct timespec {\n\
+               \x20   pub tv_sec : i64;\n\
+               }\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("pub extern \"C\" struct timespec"),
+        "the marker must survive a reformat: {out}"
+    );
+}
+
+/// The library an `extern … from` block names is the link line's only
+/// source, and the long form has no way to say it. The block is sugar the
+/// parser desugars, so the formatter has to be able to put it back.
+#[test]
+fn test_extern_block_is_printed_back_with_its_library() {
+    let src = "extern \"C\" from \"X11\" {\n\
+               \x20   fn XFlush(display : ptr) : i32;\n\
+               \x20   fn XSync(display : ptr, discard : i32) : i32;\n\
+               }\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("extern \"C\" from \"X11\" {"),
+        "the block and its library must survive: {out}"
+    );
+    assert!(
+        !out.contains("extern \"C\" fn XFlush"),
+        "a member must not be flattened to the long form, which cannot \
+         name the library: {out}"
+    );
+    assert_eq!(
+        out.matches("extern \"C\"").count(),
+        1,
+        "the marker belongs to the block, not to each member: {out}"
+    );
+}
+
+/// A comment between the `{` and the first member belongs inside the
+/// block. The members' spans start after it, so a block whose span opened
+/// at its first member would let the enclosing sequence drain the comment
+/// out — printing it above the block, attached to nothing.
+#[test]
+fn test_extern_block_keeps_a_members_doc_inside() {
+    let src = "extern \"C\" from \"c\" {\n\
+               \x20   /** The monotonic clock. */\n\
+               \x20   fn clock_gettime(clock : i32, out : ptr) : i32;\n\
+               }\n";
+    let out = fmt(src);
+    let block_at = out.find("extern \"C\" from").expect("the block is printed");
+    let doc_at = out
+        .find("/** The monotonic clock. */")
+        .expect("the doc survives");
+    assert!(doc_at > block_at, "the doc stays inside the block: {out}");
+}
+
+/// Two blocks over one library, written apart, stay two: the grouping
+/// follows the author's, and a run ends where they ended it.
+#[test]
+fn test_two_blocks_over_one_library_are_not_merged() {
+    let src = "extern \"C\" from \"c\" {\n\
+               \x20   fn getpid() : i32;\n\
+               }\n\
+               \n\
+               fn between() : i32 {\n\
+               \x20   return 0;\n\
+               }\n\
+               \n\
+               extern \"C\" from \"c\" {\n\
+               \x20   fn getppid() : i32;\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(
+        out.matches("extern \"C\" from \"c\" {").count(),
+        2,
+        "a declaration between two blocks ends the run: {out}"
+    );
+}
+
+/// Formatting is idempotent: the second pass changes nothing. Without
+/// this a round-trip bug can hide as "it settles after a few runs".
+#[test]
+fn test_formatting_an_extern_block_twice_changes_nothing() {
+    let src = "pub extern \"C\" struct XColor {\n\
+               \x20   pub pixel : u64;\n\
+               }\n\
+               \n\
+               extern \"C\" from \"X11\" {\n\
+               \x20   fn XFlush(display : ptr) : i32;\n\
+               }\n";
+    let once = fmt(src);
+    assert_eq!(
+        fmt(&once),
+        once,
+        "the formatter has reached its fixed point"
+    );
+}
+
+/// A field's default is what makes it optional in a brace literal.
+/// Dropping it turns every `T { … }` that omitted the field into an
+/// E0743 — a source the formatter accepted and the compiler refuses.
+#[test]
+fn test_struct_field_keeps_its_default() {
+    let src = "pub struct Event {\n\
+               \x20   pub kind : i32;\n\
+               \x20   pub repeat : bool = false;\n\
+               \x20   pub scale : f64 = 1.5;\n\
+               }\n";
+    let out = fmt(src);
+    assert!(out.contains("= false;"), "the bool default survives: {out}");
+    assert!(out.contains("= 1.5;"), "and the float one: {out}");
+}
+
+/// A `match` in statement position ends with its own `}`. Appending the
+/// expression statement's `;` hands back a source the parser refuses —
+/// the formatter's output has to be a program, not just text.
+#[test]
+fn test_statement_match_takes_no_semicolon() {
+    let src = "fn main() : i32 {\n\
+               \x20   let x : i32 = 1;\n\
+               \x20   match x {\n\
+               \x20       1 => {\n\
+               \x20           x = 2;\n\
+               \x20       },\n\
+               \x20       _ => {},\n\
+               \x20   }\n\
+               \x20   return x;\n\
+               }\n";
+    let out = fmt(src);
+    assert!(
+        !out.contains("};\n    return"),
+        "no terminator after the match's brace: {out}"
+    );
+}
+
+/// Every rung of the visibility ladder survives a round trip.
+///
+/// The formatter rebuilds a declaration from the AST, so a rung it does
+/// not know how to print is a rung it silently deletes — and it reports
+/// success while doing it. That is the one failure mode a formatter has
+/// that cannot be noticed by reading its output: the marker is simply not
+/// there any more.
+#[test]
+fn test_every_visibility_rung_survives_formatting() {
+    for marker in ["", "pub(derived) ", "pub(file) ", "pub(crate) ", "pub "] {
+        // A field, where the `:`-alignment pass also has to make room.
+        let src = format!("class C {{\n    {marker}a : i64;\n}}\n");
+        let out = fmt(&src);
+        assert!(
+            out.contains(&format!("{marker}a")),
+            "field marker `{marker}` was dropped:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+    for marker in ["", "pub(crate) ", "pub(file) ", "pub "] {
+        // A top-level item, which takes a different path.
+        let src = format!("{marker}fn f() : i64 {{\n    return 1;\n}}\n");
+        let out = fmt(&src);
+        assert!(
+            out.starts_with(marker.trim_end()),
+            "item marker `{marker}` was dropped:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+}
+
+/// A brace literal's `..base` survives a round trip.
+///
+/// Same failure as a dropped visibility rung and the same reason: the
+/// formatter rebuilds the expression from the AST, and `StructInit`'s
+/// pattern matched `..`, so the spread was never read and never printed.
+/// What it deletes is the initialiser for every field the literal does
+/// not name, which the compiler then refuses — or, where the fields all
+/// have defaults, silently changes the value.
+#[test]
+fn test_struct_literal_spread_survives_formatting() {
+    for src in [
+        "fn f() : i64 {\n    let s = S { ..base() };\n    return 0;\n}\n",
+        "fn f() : i64 {\n    let s = S { a: 1, ..base() };\n    return 0;\n}\n",
+    ] {
+        let out = fmt(src);
+        assert!(out.contains("..base()"), "spread was dropped:\n{out}");
+        assert!(
+            !out.contains(",\n}") && !out.contains(", }"),
+            "no comma may follow the spread, which closes the literal:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+}
+
+/// A blank line the author wrote between two members survives.
+///
+/// A method, a constructor and a destructor anchor on their body's `{`,
+/// which is where their trivia is drained from — and there is never a
+/// blank line between a signature and its own brace, so measuring the
+/// separation there reads every member as glued to the one above it.
+#[test]
+fn test_blank_line_between_members_survives_formatting() {
+    let src = "class N {\n\
+               \x20   pub(file) id : i64;\n\
+               \n\
+               \x20   constructor(v : i64) {\n\
+               \x20       self.id = v;\n\
+               \x20   }\n\
+               \n\
+               \x20   drop() {\n\
+               \x20       println(self.id);\n\
+               \x20   }\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(out, src, "the author's separation was rewritten");
+    assert_eq!(fmt(&out), out, "formatting must be idempotent");
+}
+
+/// An argument list the author stacked stays stacked, even when it fits.
+///
+/// Width is not the only thing a list is judged on: three parallel
+/// expressions read as a table stacked and as a wall inlined, and only
+/// the author knows which was meant.
+#[test]
+fn test_author_broken_argument_list_stays_broken() {
+    let src = "fn mix(a : i32, b : i32, c : i32) : i32 {\n\
+               \x20   return rgb(\n\
+               \x20       a + b,\n\
+               \x20       b + c,\n\
+               \x20       c + a\n\
+               \x20   );\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(out, src, "the author's stacking was collapsed");
+    assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    // The converse: a list written flat and fitting is left flat.
+    let flat = "fn f() : i32 {\n    return g(1, 2, 3);\n}\n";
+    assert_eq!(fmt(flat), flat, "a flat list must not be stacked");
+}

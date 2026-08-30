@@ -13,8 +13,11 @@
 // wide rather than incidental. Exit 0 means the count survived 400000 racing
 // updates, which only the `atomicrmw` path delivers.
 class Cell {
-    v : i32;
-    constructor(v : i32) { self.v = v; }
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
 }
 
 fn churn(c : Shared<Cell>) : i32 {

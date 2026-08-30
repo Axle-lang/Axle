@@ -12,8 +12,8 @@
 // The value assertion is the whole test: an exit-0-regardless sample would not
 // notice the zero-init going missing.
 class Rec {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(x : i32, setB : bool) {
         self.a = x;

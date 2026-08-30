@@ -13,8 +13,11 @@
 use std::sys::process::argc;
 
 class Cell {
-    v : i64;
-    constructor(v : i64) { self.v = v; }
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
 }
 
 fn step(i : i64) : i64 {

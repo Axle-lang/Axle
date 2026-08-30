@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0004
+// `?.` reads the same field `.` reads, so it answers to the same
+// visibility rule. The null guard decides when the load runs, never who
+// may ask for it — without that, one character reached a stdlib
+// container's implementation field the write path already refused.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let leaked = m?.mask;
+    return 0;
+}

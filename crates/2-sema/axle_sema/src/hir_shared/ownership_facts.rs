@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn test_ctor_retains_arg_reads_the_body_when_the_convention_says_borrowed() {
         let src = "class Holder {
-    data : i64[];
+    pub(file) data : i64[];
 
     constructor(xs : i64[]) {
         self.data = xs;

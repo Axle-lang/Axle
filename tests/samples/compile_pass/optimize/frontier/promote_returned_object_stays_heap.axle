@@ -12,8 +12,11 @@
 use std::sys::process::argc;
 
 class Cell {
-    v : i64;
-    constructor(v : i64) { self.v = v; }
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
 }
 
 fn make(i : i64) : Cell {

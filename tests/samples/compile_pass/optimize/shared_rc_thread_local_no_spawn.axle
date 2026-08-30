@@ -10,8 +10,8 @@
 // sample where an identical shape stays on the atomic path because a
 // `spawn` hands the handle to another thread).
 class Node {
-    v : i32;
-    next : Shared<Node> | null;
+    pub(file) v    : i32;
+    pub(file) next : Shared<Node> | null;
 
     constructor(val : i32) {
         self.v = val;

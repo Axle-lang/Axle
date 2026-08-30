@@ -5,9 +5,9 @@
 // ownership-flow lattice (mirror of `Shared::wrap`, which already
 // consumes its operand).
 class Cell {
-    n: i32,
+    pub(file) n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         self.n = v;
     }
 }
@@ -15,5 +15,5 @@ class Cell {
 fn main() : i32 {
     let s : Shared<Cell> = new shared Cell(1);
     let r = Shared::try_unwrap(s);
-    return s.n;   // E0501: `s` was consumed by try_unwrap
+    return s.n; // E0501: `s` was consumed by try_unwrap
 }

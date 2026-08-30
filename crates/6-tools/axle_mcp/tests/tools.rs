@@ -1374,8 +1374,8 @@ fn test_every_recorded_pass_name_matches_a_scheduled_pass() {
 /// stack value and a heap value was invisible in every report.
 const ESCAPE_PAIR: &str = r#"
 class Point {
-    x : i64;
-    y : i64;
+    pub(file) x : i64;
+    pub(file) y : i64;
 }
 
 fn confined() : i64 {
@@ -1545,7 +1545,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 /// every pass busy.
 #[test]
 fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
-    const OWNS_HEAP: &str = "class Bag { items : i64[]; \
+    const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
                              constructor() { self.items = malloc<i64>(4); } }\n\
                              fn main() : i32 { let b : Bag = new Bag(); \
                              return b.items.length as i32; }";

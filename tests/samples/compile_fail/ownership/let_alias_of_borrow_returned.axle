@@ -3,13 +3,16 @@
 // of the same second-class reference — returning `r` escapes the borrow
 // just as returning `b` would. The check follows the alias.
 class Box {
-    n: i32,
-    constructor(v: i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn leak(b : Box) : Box {
-    let r = b;   // r aliases the borrow b
-    return r;    // E0513: the borrow alias escapes
+    let r = b; // r aliases the borrow b
+    return r;  // E0513: the borrow alias escapes
 }
 
 fn main() : i32 {

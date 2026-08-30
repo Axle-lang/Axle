@@ -11,7 +11,7 @@
 // abort. Looping 30 times turns any rare corruption into a non-zero exit;
 // a clean exit 0 proves the contended release is leak- and crash-free.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

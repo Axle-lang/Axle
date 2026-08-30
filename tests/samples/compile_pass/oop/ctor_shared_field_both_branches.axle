@@ -6,20 +6,27 @@
 // the `if` assign `self.child`, so the join proves coverage — this compiles
 // and runs, and the count stays balanced (exit 2 = the child's value).
 class Node {
-    v : i32;
-    constructor(x : i32) { self.v = x; }
+    pub(file) v : i32;
+
+    constructor(x : i32) {
+        self.v = x;
+    }
 }
 class Holder {
     child : Shared<Node>;
+
     constructor(pick : bool) {
-        if (pick) { self.child = new shared Node(1); }
-        else      { self.child = new shared Node(2); }
+        if (pick) {
+            self.child = new shared Node(1);
+        } else {
+            self.child = new shared Node(2);
+        }
     }
     fn value(self) : i32 {
         return self.child.v;
     }
 }
 fn main() : i32 {
-    let h : Holder = new Holder(false);   // takes the else branch → child.v == 2
+    let h : Holder = new Holder(false); // takes the else branch → child.v == 2
     return h.value();
 }

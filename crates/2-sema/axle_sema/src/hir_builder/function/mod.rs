@@ -438,6 +438,7 @@ mod tests {
         body: Block,
     ) -> AstFunctionDecl {
         AstFunctionDecl {
+            extern_from: None,
             name: name.into(),
             params,
             return_type,

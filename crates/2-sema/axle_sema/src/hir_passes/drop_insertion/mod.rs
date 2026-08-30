@@ -92,11 +92,13 @@
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
 
+mod block_tail;
 mod classify;
 mod collectors;
 mod emit_dec;
 mod explicit_free;
 mod handle_decl;
+mod handle_return;
 mod handle_stmt;
 mod local_cfg;
 mod local_flow;
@@ -116,9 +118,8 @@ pub(crate) use walker_ops::collect_throwing_site_ids;
 use std::collections::{HashMap, HashSet};
 
 use collectors::{
-    collect_exit_escaping_locals, collect_explicit_freed, collect_explicit_handle_closes,
-    collect_locals, collect_moved_out, collect_owning_enums, collect_transition_consumed,
-    PlaceRoot, TeardownFacts,
+    collect_explicit_freed, collect_explicit_handle_closes, collect_locals, collect_moved_out,
+    collect_owning_enums, collect_transition_consumed, PlaceRoot, TeardownFacts,
 };
 
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
@@ -762,8 +763,40 @@ pub(super) struct CleanupScope {
     /// Unique for the lifetime of one function walk, so "is that block still
     /// open" is a lookup rather than an assumption.
     pub(super) serial: u32,
-    /// The bindings this block releases at exit, in registration order.
-    pub(super) entries: Vec<LocalId>,
+    /// What this block owes at exit, in registration order.
+    pub(super) entries: Vec<CleanupEntry>,
+}
+
+/// One thing a block owes at exit.
+///
+/// The two kinds share one list because "which of them runs first" has
+/// exactly one correct answer — **registration order, reversed** — and no
+/// separate list can express it. A `defer` written after a declaration is,
+/// by construction, code that may read what was declared, so it runs before
+/// that binding is released; a declaration written after a `defer` creates a
+/// resource that `defer` cannot name, so releasing it first is right. One
+/// LIFO gives both.
+#[derive(Debug, Clone)]
+pub(super) enum CleanupEntry {
+    /// A binding this block releases. The release *shape* is resolved at
+    /// emit time from `local_tys` and the plan the ledger holds.
+    Release(LocalId),
+    /// The body of a source `defer`, taken over at its registration point.
+    /// It is emitted at every exit this frame reaches, ahead of every
+    /// release registered before it.
+    Defer(Box<HirStmt>),
+}
+
+impl CleanupScope {
+    /// The bindings this frame releases, in registration order — the view
+    /// every caller that reasons about *locals* wants, with the deferred
+    /// bodies filtered out.
+    pub(super) fn releases(&self) -> impl DoubleEndedIterator<Item = LocalId> + '_ {
+        self.entries.iter().filter_map(|e| match e {
+            CleanupEntry::Release(id) => Some(*id),
+            CleanupEntry::Defer(_) => None,
+        })
+    }
 }
 
 impl NodeBuilder for Walker<'_> {

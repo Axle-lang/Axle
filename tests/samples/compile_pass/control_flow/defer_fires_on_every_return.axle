@@ -19,12 +19,11 @@
 //  102 — a defer ran more than once (count above 4)
 
 class Tally {
-    count : i32;
+    pub(file) count : i32;
 
     constructor() {
         self.count = 0;
     }
-
     fn bump(mut self) : void {
         self.count = self.count + 1;
     }
@@ -52,10 +51,10 @@ fn pick(t : Tally, n : i32) : i32 {
 fn main() : i32 {
     let t : Tally = new Tally();
 
-    guard(t, -1);   // early return
-    guard(t, 7);    // fall-through return
-    pick(t, -3);    // then-arm return
-    pick(t, 5);     // else-arm return
+    guard(t, -1); // early return
+    guard(t, 7);  // fall-through return
+    pick(t, -3);  // then-arm return
+    pick(t, 5);   // else-arm return
 
     if (t.count < 4) { exit(101); }
     if (t.count > 4) { exit(102); }

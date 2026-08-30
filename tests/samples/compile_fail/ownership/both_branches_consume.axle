@@ -4,8 +4,9 @@
 // use-after-consume (E0501). This shape previously panicked the flow
 // lattice `meet` on the `Consumed × Consumed` pair (distinct spans).
 class Widget {
-    id: i32,
-    constructor(v: i32) {
+    pub(file) id : i32;
+
+    constructor(v : i32) {
         self.id = v;
     }
 }
@@ -20,7 +21,7 @@ fn drop_both(cond : bool, own w : Widget) : void {
     } else {
         take(w);
     }
-    println(w.id);   // w moved on both branches → E0501
+    println(w.id); // w moved on both branches → E0501
 }
 
 fn main() : void {

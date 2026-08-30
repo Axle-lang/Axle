@@ -7,7 +7,7 @@
 // writes flow correctly through a 3-deep chain.
 
 class Vehicle {
-    wheels : i32;
+    pub(file) wheels : i32;
 
     constructor(wheels : i32) {
         self.wheels = wheels;
@@ -15,7 +15,7 @@ class Vehicle {
 }
 
 class Car : Vehicle {
-    doors : i32;
+    pub(file) doors : i32;
 
     constructor(doors : i32) {
         self.doors = doors;
@@ -23,7 +23,7 @@ class Car : Vehicle {
 }
 
 class SportsCar : Car {
-    topSpeed : i32;
+    pub(file) topSpeed : i32;
 
     constructor(topSpeed : i32) {
         self.topSpeed = topSpeed;

@@ -188,54 +188,35 @@ fn sparse_local_ids_resolve_to_correct_binding() {
     run(f);
 }
 
-/// A `defer` whose body terminates the block (`defer return;`) is a
-/// source-legal program: the deferred `return` runs at function exit
-/// and supersedes any earlier-source defers. Before the
-/// `flush_pending_defers` terminator guard, the second defer was
-/// lowered *after* the terminator the first one emitted, producing
-/// "Terminator found in the middle of a basic block" at `verify()`.
-/// This must now compile and verify cleanly.
+/// `HirStmtKind::Defer` reaching codegen is a sema↔codegen drift:
+/// `hir_passes::drop_insertion` takes the deferred body over and emits
+/// it at every exit of its frame, so a surviving `Defer` means the pass
+/// did not run. Lowering it here is the one thing codegen must not do —
+/// the only position it could pick is "after the whole body", which is
+/// exactly the ordering that frees a resource before the deferred call
+/// that reads it. The dispatcher must surface a typed `internal_err`.
 #[test]
-fn test_defer_with_return_produces_valid_ir() {
-    // fn f() : void { defer { return; } defer { return; } }
-    let deferred_return = || {
-        HirStmt::new(
-            HirStmtKind::Defer(Box::new(HirStmt::new(
-                HirStmtKind::Return(None),
-                Span::dummy(),
-            ))),
-            Span::dummy(),
-        )
-    };
-    let stmts = vec![deferred_return(), deferred_return()];
-    run(mk("f", HirType::Unit, stmts));
-}
+fn test_dispatch_defer_returns_internal_err() {
+    use crate::error::CodegenError;
 
-/// Two `defer` statements flush in LIFO order at function exit. The
-/// emitted module must verify (the flush ordering is exercised through
-/// the function-exit sweep) — locks that the defer frame drains
-/// without leaving the block in a malformed state.
-#[test]
-fn test_defer_runs_at_function_exit_lifo() {
-    // fn f() : void { defer { let _a; } defer { let _b; } }
-    use axle_hir::{HirVariableDecl, LocalId};
-    let deferred_decl = |id: u32| {
-        HirStmt::new(
-            HirStmtKind::Defer(Box::new(HirStmt::new(
-                HirStmtKind::VariableDecl(HirVariableDecl {
-                    local: LocalId::new(id),
-                    name: format!("d{id}"),
-                    ty: HirType::I32,
-                    init: Some(int_lit(i128::from(id))),
-                    mutability: axle_common::Mutability::Mutable,
-                }),
-                Span::dummy(),
-            ))),
+    let stmts = vec![HirStmt::new(
+        HirStmtKind::Defer(Box::new(HirStmt::new(
+            HirStmtKind::Return(None),
             Span::dummy(),
-        )
-    };
-    let stmts = vec![deferred_decl(0), deferred_decl(1)];
-    run(mk("f", HirType::Unit, stmts));
+        ))),
+        Span::dummy(),
+    )];
+    let f = mk("f", HirType::Unit, stmts);
+    let ctx = Context::create();
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let errs =
+        compile_hir_to_module(&hir, &ctx, "t").expect_err("Defer reaching codegen must bail out");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "Defer must produce a typed internal error, got {errs:?}"
+    );
 }
 
 /// `HirStmtKind::TryResources` reaching codegen is a sema↔codegen

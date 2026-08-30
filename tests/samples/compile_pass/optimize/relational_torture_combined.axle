@@ -9,38 +9,48 @@ use std::collections::arraylist::ArrayList;
 
 // A user container: field-backed array + field length + power-of-2 mask.
 class Ring {
-    data : i64[];
-    len  : i64;
-    cap  : i64;
-    mask : i64;
+    data          : i64[];
+    pub(file) len : i64;
+    cap           : i64;
+    mask          : i64;
+
     constructor() {
-        self.cap = 16; self.mask = 15; self.len = 0; self.data = malloc<i64>(16);
+        self.cap = 16;
+        self.mask = 15;
+        self.len = 0;
+        self.data = malloc<i64>(16);
         // `malloc` does not zero. `slot()` reads `h & mask` over the WHOLE
         // [0, cap) range while `push` only ever writes [0, len) — so without
         // this fill the masked reads land on uninitialised heap and the
         // program's result varies run to run, which made this sample's
         // EXPECTED_EXIT a coin flip rather than a gate.
         let z : i64 = 0;
-        while (z < 16) { self.data[z] = 0; z = z + 1; }
+        while (z < 16) {
+            self.data[z] = 0;
+            z = z + 1;
+        }
     }
     fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) { return; }
-        self.data[self.len] = v;            // self.data[i] under i < len <= cap == data.length
+        self.data[self.len] = v; // self.data[i] under i < len <= cap == data.length
         self.len = self.len + 1;
     }
     fn at(self, i : i64) : i64 {
         if (i < 0 || i >= self.len) { return -1; }
-        return self.data[i];                // elides via len <= cap invariant
+        return self.data[i]; // elides via len <= cap invariant
     }
     fn slot(self, h : i64) : i64 {
-        return self.data[h & self.mask];    // masked index in [0, mask] < cap == data.length
+        return self.data[h & self.mask]; // masked index in [0, mask] < cap == data.length
     }
 }
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let r : Ring = new Ring();
     let k : i64 = 0;
-    while (k < 12) { r.push(k * 7); k = k + 1; }   // r.len = 12
+    while (k < 12) {
+        r.push(k * 7); // r.len = 12
+        k = k + 1;
+    }
 
     let buf : ArrayList<i64> = new ArrayList<i64>();
     let acc : i64 = 0;
@@ -48,7 +58,11 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // get/set loop-carried: build buf, index by growing size
     let s : i32 = 0;
     while (s < 10) {
-        if (s < buf.size()) { buf.set(s, r.at(s as i64)); } else { buf.add(r.at(s as i64)); }
+        if (s < buf.size()) {
+            buf.set(s, r.at(s as i64));
+        } else {
+            buf.add(r.at(s as i64));
+        }
         acc = acc + (buf.get(s) ?? 0);
         s = s + 1;
     }
@@ -57,15 +71,15 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let i : i64 = (buf.size() as i64) - 1;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
-        acc = acc + (buf.get(parent as i32) ?? 0);   // parent < i < buf.size()
+        acc = acc + (buf.get(parent as i32) ?? 0); // parent < i < buf.size()
         i = i - 1;
     }
 
     // modulo index over the ring's data via at(), nested with masked slot
     let j : i64 = 0;
     while (j < 20) {
-        acc = acc + r.slot(j * 2654435761);          // masked, always in bounds
-        acc = acc + r.at(j % r.len);                 // modulo < len
+        acc = acc + r.slot(j * 2654435761); // masked, always in bounds
+        acc = acc + r.at(j % r.len);        // modulo < len
         j = j + 1;
     }
 

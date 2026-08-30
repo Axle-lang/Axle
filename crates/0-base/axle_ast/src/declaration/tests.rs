@@ -6,6 +6,7 @@ use axle_diagnostics::Span;
 #[test]
 fn test_declaration_creation() {
     let func = FunctionDecl {
+        extern_from: None,
         name: "foo".to_string(),
         params: vec![],
         return_type: AxleType::Void,
@@ -60,6 +61,7 @@ fn test_struct_decl() {
 #[test]
 fn test_function_decl() {
     let func = FunctionDecl {
+        extern_from: None,
         name: "add".to_string(),
         params: vec![
             Parameter {
@@ -151,4 +153,32 @@ fn test_generic_param() {
     };
     assert_eq!(param.name, "T");
     assert_eq!(param.constraints.len(), 1);
+}
+
+/// The two questions the ladder answers today: what leaves the crate,
+/// and how each rung spells itself. The rest of the ordering is stated by
+/// the check that reads it, where it has a caller to be right for.
+mod visibility_ladder {
+    use crate::Visibility::{Crate, Derived, File, Private, Public};
+
+    #[test]
+    fn test_only_pub_crosses_the_crate_boundary() {
+        assert!(Public.is_exported());
+        for v in [Crate, File, Derived, Private] {
+            assert!(!v.is_exported(), "{v} must not leave its crate");
+        }
+    }
+
+    /// Every rung that has a spelling renders it, and the one that has
+    /// none says so rather than naming a keyword the language lacks —
+    /// a diagnostic quoting `private` sends the reader looking for it.
+    #[test]
+    fn test_each_rung_spells_itself_as_the_author_would_write_it() {
+        assert_eq!(Public.to_string(), "pub");
+        assert_eq!(Crate.to_string(), "pub(crate)");
+        assert_eq!(File.to_string(), "pub(file)");
+        assert_eq!(Derived.to_string(), "pub(derived)");
+        assert_eq!(Private.to_string(), "unmarked");
+        assert_eq!(Private.marker(), None, "and nothing to write for it");
+    }
 }

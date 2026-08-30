@@ -79,6 +79,7 @@ impl Parser {
         self.expect(Token::Semicolon)?;
         Ok(axle_ast::DeclarationKind::Function(
             axle_ast::FunctionDecl {
+                extern_from: None,
                 name,
                 params,
                 return_type,
@@ -148,6 +149,12 @@ impl Parser {
             decl.annotations = annotations;
             if let DeclarationKind::Function(f) = &mut decl.kind {
                 f.annotations.clone_from(&decl.annotations);
+                // The library the block named, kept per declaration so the
+                // desugaring is reversible: a formatter that could not tell
+                // which block a declaration came from would print the long
+                // form and drop the name, which is the link line's only
+                // source.
+                f.extern_from = Some(lib.clone());
             }
             decls.push(decl);
         }

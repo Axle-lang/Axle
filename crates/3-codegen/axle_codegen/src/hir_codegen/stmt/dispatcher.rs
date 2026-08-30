@@ -147,20 +147,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             synchronized::lower_synchronized(cg, lock.as_ref(), body)
         }
-        HirStmtKind::Defer(inner) => {
-            // Push onto the current function's defer frame. Flushed
-            // in LIFO order by `lower_return` / `emit_body` fallback.
-            // `emit_body` pushes exactly one frame per function body before
-            // lowering, so a missing frame means the push/pop discipline
-            // broke — fail loudly rather than silently dropping the deferred
-            // body (a leaked resource / never-released lock).
-            let Some(frame) = cg.state.scopes.defer_stack.last_mut() else {
-                return Err(internal_err(msg::DEFER_WITHOUT_FRAME));
-            };
-            frame.push((**inner).clone());
-            // Statement itself emits no IR — the body is deferred.
-            Ok(())
-        }
+        // `hir_passes::drop_insertion` takes the deferred body over and
+        // emits it into the HIR at every exit of its frame, interleaved
+        // LIFO with that frame's releases — the interleaving is why the
+        // schedule cannot live here, where the only position available is
+        // "after the whole body". That pass is `PassTier::Lower`, so a
+        // surviving `Defer` is a pass that did not run, not a shape
+        // codegen may lower on its own.
+        HirStmtKind::Defer(_) => Err(internal_err(msg::DEFER_LEAKED_PAST_SEMA)),
         HirStmtKind::SuperCall(sc) => super_call::lower_super_call(cg, sc),
         // Memset / memcpy / memmove idioms recognised by sema's
         // `transforms::array_idioms`.

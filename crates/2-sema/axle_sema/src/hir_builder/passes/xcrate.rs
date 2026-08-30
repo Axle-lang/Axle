@@ -23,15 +23,9 @@ pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &Us
         match ctx.resolve_crate_item(dep_alias, &item) {
             Some(CrateItem::Function(fid)) => ctx.naming.ids.insert_function(local, fid),
             Some(CrateItem::Type(tid)) => ctx.naming.ids.insert_type(local, tid),
-            // A `pub` global exists but has no cross-crate export representation:
-            // the real limitation, surfaced here at the *actual* import site (an
-            // intra-crate `pub const` never reaches this path).
-            Some(CrateItem::Global) => {
-                ctx.errors
-                    .push(SemanticError::cross_crate_pub_global_unsupported(
-                        &item, span,
-                    ))
-            }
+            // The dependency's global is in the same merged program, so
+            // binding the local name to its slot is all an import is.
+            Some(CrateItem::Global(gid, ty)) => ctx.naming.ids.insert_global(local, gid, ty),
             Some(CrateItem::Private) => ctx
                 .errors
                 .push(SemanticError::crate_item_not_public(dep_alias, &item, span)),

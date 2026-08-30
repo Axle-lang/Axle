@@ -12,11 +12,12 @@ use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{
-    blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, ALIGN_MAX_SPREAD,
+    blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, SeqLevel,
+    ALIGN_MAX_SPREAD,
 };
 use axle_ast::{
     AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
-    StructDecl, StructField, Visibility,
+    StructDecl, StructField,
 };
 
 /// Lower a `class` (or desugared `exception`) and its members.
@@ -34,6 +35,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
         member_doc,
         body_end,
         |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -48,8 +50,15 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
     for m in &s.methods {
         items.push(StructItem::Method(m));
     }
+    // The `extern "C"` marker is part of the declaration, not decoration:
+    // it says the layout belongs to the other side of an ABI boundary.
+    // Printing the struct without it would hand back a source that
+    // compiles and describes different memory.
     let head = text(format!(
-        "struct {}{}{}",
+        "{}struct {}{}{}",
+        s.extern_abi
+            .map(|abi| format!("extern \"{}\" ", abi.spelling()))
+            .unwrap_or_default(),
         s.name,
         generic_params(&s.generic_params),
         supertype_suffix(&s.implements)
@@ -62,6 +71,7 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         struct_item_doc,
         body_end,
         |prev, cur| matches!(prev, StructItem::Field(_)) && matches!(cur, StructItem::Method(_)),
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -87,6 +97,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         |v| zero(v.span.start()),
         variant_doc,
         body_end,
+        SeqLevel::Item,
     );
     braced(cx, head, inner)
 }
@@ -143,8 +154,9 @@ fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
 /// this to a shared width across a run of sibling fields.
 fn field_prefix(f: &StructField) -> String {
     let mut head = String::new();
-    if f.visibility == Visibility::Public {
-        head.push_str("pub ");
+    if let Some(marker) = f.visibility.marker() {
+        head.push_str(marker);
+        head.push(' ');
     }
     if f.mutability == Mutability::Const {
         head.push_str("const ");
@@ -163,7 +175,7 @@ fn field_prefix(f: &StructField) -> String {
 /// preceding lines. The name part is padded to `cx.field_align` (when the
 /// field is part of an aligned run) so a block of fields lines their `:` —
 /// and therefore their types — up.
-fn field_doc(cx: &LowerCtx, f: &StructField) -> Doc {
+fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
     let mut parts: Vec<Doc> = Vec::new();
     for ann in &f.annotations {
         // Field annotations carry no arguments in the parsed surface, so
@@ -182,8 +194,15 @@ fn field_doc(cx: &LowerCtx, f: &StructField) -> Doc {
         head.push_str("shared ");
     }
     head.push_str(&type_str(&f.field_type));
-    head.push(';');
     parts.push(text(head));
+    // A field's default is not decoration: it is what makes the field
+    // optional in a brace literal, so dropping it turns every `T { … }`
+    // that omitted the field into an E0743.
+    if let Some(default) = &f.default {
+        parts.push(text(" = "));
+        parts.push(lower_expr(cx, default));
+    }
+    parts.push(text(";"));
     concat(parts)
 }
 
@@ -281,10 +300,45 @@ fn struct_item_start(src: &str, it: &StructItem) -> u32 {
 fn member_start(src: &str, m: &ClassMember) -> u32 {
     match m {
         ClassMember::Field(f) => f.span.start(),
-        ClassMember::Method(fd) => method_start(src, fd),
-        ClassMember::Constructor(c) => c.body.span.start(),
-        ClassMember::Destructor(b) => b.span.start(),
+        ClassMember::Method(fd) => decl_start(src, method_start(src, fd)),
+        ClassMember::Constructor(c) => decl_start(src, c.body.span.start()),
+        ClassMember::Destructor(b) => decl_start(src, b.span.start()),
     }
+}
+
+/// The first byte of the member whose body opens at `anchor`.
+///
+/// A method, a constructor and a destructor are all anchored on their
+/// body's `{`, which is where their trivia is drained from. That is the
+/// wrong place to count blank lines from: the author's blank line sits
+/// before the `fn` / `constructor` / `drop` keyword, and there is never
+/// one between a signature and its own brace — so measuring at the brace
+/// reads every member as glued to the one above it and deletes the
+/// separation the author wrote.
+fn decl_start(src: &str, anchor: u32) -> u32 {
+    let b = src.as_bytes();
+    let mut i = prev_boundary(src, anchor) as usize;
+    let stop = (anchor as usize).min(b.len());
+    while i < stop {
+        if (b[i] as char).is_ascii_whitespace() {
+            i += 1;
+        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'/' {
+            // A line comment before the keyword is trivia the sequence
+            // drains itself; stepping over it keeps `take_before` able to.
+            while i < stop && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < stop && !(b[i] == b'*' && b[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(stop);
+        } else {
+            break;
+        }
+    }
+    i as u32
 }
 
 /// A method's start offset for sequencing. A concrete method anchors on

@@ -289,6 +289,7 @@ mod tests {
 
     fn empty_function(name: &str) -> FunctionDecl {
         FunctionDecl {
+            extern_from: None,
             name: name.to_string(),
             params: vec![],
             return_type: AxleType::Void,

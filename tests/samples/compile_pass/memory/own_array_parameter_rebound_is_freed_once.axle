@@ -22,7 +22,7 @@
 // 200 turns, because a double free is a crash only once the allocator notices.
 
 class Holder {
-    buf : i64[];
+    pub(file) buf : i64[];
 
     constructor(buf : i64[]) {
         self.buf = buf;

@@ -4,8 +4,9 @@
 // count.
 
 class Pair {
-    a : i32,
-    b : i32,
+    pub(file) a : i32;
+    b           : i32;
+
     constructor(a : i32, b : i32) {
         self.a = a;
         self.b = b;

@@ -45,7 +45,7 @@ fn verdicts(program: &HirProgram, function: &str) -> Vec<AllocEscape> {
 #[test]
 fn test_escape_stamp_separates_a_returned_allocation_from_a_local_one() {
     let program = analyze_code(
-        "class Box { v : i64; }\n\
+        "class Box { pub(file) v : i64; }\n\
          fn kept() : Box { let b = new Box(); b.v = 1; return b; }\n\
          fn dropped() : i64 { let b = new Box(); b.v = 2; return b.v; }\n",
     )
@@ -72,7 +72,7 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
     let program = analyze_code(
         // `next` is `Node | null`: a link that is genuinely optional, which is
         // what keeps a class with a self-referential field out of E0740.
-        "class Node { v : i64; next : Node | null; }\n\
+        "class Node { pub(file) v : i64; pub(file) next : Node | null; }\n\
          fn chain(n : i64) : i64 {\n\
              let head = new Node();\n\
              head.v = n;\n\

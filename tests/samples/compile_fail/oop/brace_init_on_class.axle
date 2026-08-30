@@ -6,8 +6,9 @@
 // non-nullable pointer field null. Sema must reject it before codegen and
 // point the user at `new Point(...)`.
 class Point {
-    x : i32;
-    y : i32;
+    pub(file) x : i32;
+    y           : i32;
+
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;

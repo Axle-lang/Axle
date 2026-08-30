@@ -10,7 +10,8 @@
 // `n.value` after the return still sees a live object (42 - 42 = 0).
 
 class Node {
-    value : i32,
+    pub(file) value : i32;
+
     constructor(own value : i32) {
         self.value = value;
     }

@@ -9,7 +9,7 @@ Type and shape mismatches, trait conformance, cross-crate visibility, import pat
 | E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, the enum diagnostics below, …) |
 | E0002 | Undefined variable |
 | E0003 | Duplicate declaration |
-| E0004 | Cannot assign to immutable / access violation / `readonly` field write outside the constructor |
+| E0004 | Cannot assign to immutable / `readonly` field write outside the constructor / a field read or written from outside the rung its marker admits (see [`sema/checks/visibility.md`](../../sema/checks/visibility.md)) |
 | E0005 | Unhandled / undeclared exception |
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |
@@ -50,7 +50,7 @@ Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the sh
 | E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
 | E0030 | A method called through a trait-typed receiver is not in the trait's contract |
 
-## Cross-crate resolution (E0028, E0035, E0036)
+## Cross-crate resolution (E0028, E0036)
 
 Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.
 
@@ -58,7 +58,6 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0036 | The named item does not exist in the referenced dependency |
 | E0028 | The item exists in the dependency but is not `pub` |
-| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036). A `pub use` naming a global inherits the same limitation |
 
 ## Stdlib import paths (E0756)
 

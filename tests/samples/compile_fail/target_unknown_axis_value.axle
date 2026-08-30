@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0757
+// `target` has two axes and they are the same closed set `@target(…)`
+// matches on. A third name is refused rather than read as a value that
+// is quietly nothing — the same reasoning that refuses an unknown key in
+// the annotation, at the other granularity.
+
+fn main() : i32 {
+    let bits = target::wordsize;
+    return 0;
+}

@@ -5,7 +5,7 @@
 // at scope exit against a count that was never raised → double-free (SIGSEGV).
 // The arm body is now balanced (inc on the alias) and dropped once.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

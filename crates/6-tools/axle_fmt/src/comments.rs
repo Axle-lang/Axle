@@ -30,6 +30,23 @@ pub struct Comment {
     pub block: bool,
 }
 
+impl Comment {
+    /// Whether this comment is *documentation* — a `///` line run or a
+    /// `/** … */` block — rather than an ordinary `//` / `/* … */` remark.
+    ///
+    /// Mirrors the opener test `axle_lexer::doc_scan` applies, so the
+    /// formatter agrees with the compiler on which comments document the
+    /// declaration that follows them. The degenerate empty `/**/` carries
+    /// no prose and documents nothing.
+    pub fn is_doc(&self) -> bool {
+        match self.lines.first() {
+            Some(first) if self.block => first.starts_with("/**") && first != "/**/",
+            Some(first) => first.starts_with("///"),
+            None => false,
+        }
+    }
+}
+
 /// A source-ordered, drainable list of the source's comments.
 #[derive(Debug, Default)]
 pub struct Trivia {

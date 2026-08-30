@@ -21,7 +21,7 @@
 // other clause of that pass runs in.
 
 class Wrap {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;
@@ -29,7 +29,7 @@ class Wrap {
 }
 
 class Holder {
-    w : Wrap;
+    pub(file) w : Wrap;
 
     constructor(v : i64) {
         self.w = new Wrap(v);

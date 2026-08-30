@@ -12,8 +12,11 @@
 // double-free from a mis-stamped edge would SIGSEGV → exit None).
 
 class Res {
-    tag : i32;
-    constructor(t : i32) { self.tag = t; }
+    pub(file) tag : i32;
+
+    constructor(t : i32) {
+        self.tag = t;
+    }
 }
 
 async fn risky(n : i32) : i32 ! ArithmeticException {
@@ -26,10 +29,10 @@ fn main() : i32 {
     let iters : i32 = 0;
     while (iters < 200) {
         try {
-            let r = new Res(iters);          // owned local, live across the await
+            let r = new Res(iters); // owned local, live across the await
             if (r.tag < 0) { return 98; }
-            let boom : i32 = await risky(0);  // throws; unwind must free `r` once
-            return 99;                        // unreachable
+            let boom : i32 = await risky(0); // throws; unwind must free `r` once
+            return 99;                       // unreachable
         } catch e : ArithmeticException {
             // r was released on the await-unwind edge
         }

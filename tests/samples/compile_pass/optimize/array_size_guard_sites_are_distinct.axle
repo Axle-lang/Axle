@@ -23,7 +23,7 @@
 // 0 either way. The signal is in the IR.
 
 class Bag {
-    buf : i64[];
+    pub(file) buf : i64[];
 
     constructor(n : i64) {
         self.buf = malloc<i64>(n);

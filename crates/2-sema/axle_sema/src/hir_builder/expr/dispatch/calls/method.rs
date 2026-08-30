@@ -287,15 +287,10 @@ fn fn_field_call(
     span: Span,
 ) -> Option<HirExpr> {
     let id = class_id?;
-    let (index, field_ty) = crate::hir_builder::expr::access::lookup_field(ctx, id, field)?;
+    let (index, field_ty) = crate::hir_builder::expr::access::lookup_field(ctx, id, field, span)?;
     let HirType::Function(sig) = field_ty.clone() else {
         return None;
     };
-    // Invoking a function-typed field (`obj.__cb()`) reads that field — gate it
-    // by the same visibility rule as any field read (`let x = obj.__cb`), which
-    // the plain read path already enforces. Without this, a private fn-field is
-    // callable from outside its class though it is not readable.
-    crate::hir_builder::expr::access::enforce_field_visibility(ctx, id, field, span);
     let field_read = ctx.make_expr(
         span,
         field_ty,

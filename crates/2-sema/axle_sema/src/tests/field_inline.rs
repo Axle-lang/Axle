@@ -37,10 +37,10 @@ fn inlined(source: &str, name: &str, index: u32) -> bool {
 /// A child built in the parent's own constructor and only ever reached through
 /// — the shape the whole feature exists for.
 const REACHED_THROUGH: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn use_it(v : i64) : i64 {
@@ -72,10 +72,10 @@ fn test_field_inline_accepts_a_child_only_reached_through() {
 #[test]
 fn test_field_inline_accepts_a_child_lent_to_a_reading_callee() {
     const LENT: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn read(w : Wrap) : i64 { return w.value; }
@@ -99,10 +99,10 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_a_callee_keeps() {
     const ESCAPES: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn keep(own w : Wrap) : Wrap { return w; }
@@ -131,9 +131,9 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_accepts_a_rewritten_child_that_owns_nothing() {
     const REWRITTEN: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
     fn swap(mut self, v : i64) : void { self.a = new Wrap(v); }
 }
@@ -152,13 +152,13 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_with_a_destructor() {
     const OWNS: &str = r#"
-class Leaf { value : i64; constructor(v : i64) { self.value = v; } }
+class Leaf { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Res {
-    inner : Leaf;
+    pub(file) inner : Leaf;
     constructor(v : i64) { self.inner = new Leaf(v); }
 }
 class Holder {
-    a : Res;
+    pub(file) a : Res;
     constructor(v : i64) { self.a = new Res(v); }
 }
 fn use_it(v : i64) : i64 {
@@ -177,9 +177,9 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_that_is_returned() {
     const RETURNED: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
     fn child(self) : Wrap { return self.a; }
 }
@@ -196,9 +196,9 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_the_parent_did_not_create() {
     const ADOPTED: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(own w : Wrap) { self.a = w; }
 }
 fn use_it(v : i64) : i64 {
@@ -220,10 +220,10 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_read_through_a_null_guard() {
     const GUARDED: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn use_it(v : i64) : i64 {
@@ -249,9 +249,9 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_shared_child() {
     const SHARED: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
-    a : Shared<Wrap>;
+    pub(file) a : Shared<Wrap>;
     constructor(v : i64) { self.a = new shared Wrap(v); }
 }
 fn use_it(v : i64) : i64 {
@@ -275,13 +275,13 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_field_of_a_class_in_a_hierarchy() {
     const INHERITED: &str = r#"
-class Inner { n : i64; constructor(v : i64) { self.n = v; } }
+class Inner { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
 class Base {
-    inner : Inner;
+    pub(file) inner : Inner;
     constructor(v : i64) { self.inner = new Inner(v); }
 }
 class Derived : Base {
-    tag : i64;
+    pub(file) tag : i64;
     constructor(v : i64) { super(v); self.tag = 7; }
 }
 fn use_it(v : i64) : i64 {
@@ -303,13 +303,13 @@ fn use_it(v : i64) : i64 {
 #[test]
 fn test_field_inline_refuses_a_child_that_has_a_subclass() {
     const SUBCLASSED: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class BigWrap : Wrap {
-    extra : i64;
+    pub(file) extra : i64;
     constructor(v : i64) { super(v); self.extra = v; }
 }
 class Holder {
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
 }
 fn use_it(v : i64) : i64 {
@@ -330,7 +330,7 @@ fn use_it(v : i64) : i64 {
 fn test_field_inline_refuses_a_self_containing_class() {
     const CYCLE: &str = r#"
 class Node {
-    next : Node;
+    pub(file) next : Node;
     constructor() { self.next = new Node(); }
 }
 fn use_it() : i64 {

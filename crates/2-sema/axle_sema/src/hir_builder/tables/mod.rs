@@ -17,10 +17,27 @@
 //!   directly.
 
 mod signatures;
+use crate::hir_builder::module_key::ModuleKey;
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+
+/// The three facts that answer who may see a field, together and `Copy`.
+///
+/// They travel as a unit from the layout entry to the rule and on to the
+/// diagnostic, and they are the only part of an entry either of those
+/// reads — so they cross as one value rather than as three positionals
+/// out of a borrow the diagnostic cannot outlive.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FieldSight {
+    /// The rung, already resolved for the declaration form.
+    pub visibility: axle_ast::Visibility,
+    /// The module that declared the field.
+    pub declared_in: ModuleKey,
+    /// The class that declared it, or `None` for a synthesised field.
+    pub declared_by: Option<TypeId>,
+}
 
 /// One record in a type's field layout.
 #[derive(Debug, Clone)]
@@ -28,9 +45,18 @@ pub(crate) struct FieldLayoutEntry {
     pub name: String,
     pub ty: HirType,
     /// Captured from the AST `StructField.visibility` at registration
-    /// time so `access::field_access` can enforce the `Private` /
-    /// `Protected` rules.
+    /// time so the field-access and field-write paths can enforce it.
     pub visibility: axle_ast::Visibility,
+    /// The module that **declared** this field — not the module of the
+    /// class the layout is keyed on. A flattened layout carries a base's
+    /// fields, and a private field belongs to whoever wrote it rather
+    /// than to whichever subclass inherited it across a file boundary.
+    pub declared_in: ModuleKey,
+    /// The class that declared it, read by the same rule and for the same
+    /// reason: without a marker a field belongs to its own class, and the
+    /// layout is keyed on whichever subclass inherited it. `None` for a
+    /// field the compiler synthesised, which user code cannot name.
+    pub declared_by: Option<TypeId>,
     /// `readonly` field — `lvalue::convert` rejects writes outside the
     /// owning class's constructor.
     pub is_readonly: bool,
@@ -44,6 +70,17 @@ pub(crate) struct FieldLayoutEntry {
     /// once at the declaration would share one node across every site, and a
     /// shared `HirNodeId` collides in any pass that memoises on one.
     pub default: Option<axle_ast::Expression>,
+}
+
+impl FieldLayoutEntry {
+    /// The visibility facts, lifted out of the borrow.
+    pub(crate) fn sight(&self) -> FieldSight {
+        FieldSight {
+            visibility: self.visibility,
+            declared_in: self.declared_in,
+            declared_by: self.declared_by,
+        }
+    }
 }
 
 /// One record in a class's method table.
@@ -85,23 +122,6 @@ struct NameMaps {
     module_aliases: HashMap<String, String>,
     /// Top-level `let`/`const` global → `(GlobalId, declared_ty)`.
     globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Mirror of `types_by_name`'s value set for O(1) `contains_local_type_id`.
-    type_ids: HashSet<TypeId>,
-}
-
-/// Whether a generic instantiation counts as declared in the unit being
-/// compiled — the input to the `private` / `protected` field-access rule.
-///
-/// A named type rather than a `bool`, because `insert(name, id, true)` at the
-/// call site says nothing about which way `true` runs (CONV-015).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InstanceLocality {
-    /// The template is a user declaration in this unit: its instantiation's
-    /// private fields are reachable, as the template's are.
-    DeclaredHere,
-    /// The template came from the stdlib (synthesised on `use`): its private
-    /// fields stay private, whatever the instantiation.
-    FromStdlib,
 }
 
 /// Phase-1 output: maps every top-level *name* to its identifier.
@@ -228,36 +248,14 @@ impl IdTable {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         let m = self.writable();
         m.types_by_name.insert(name, id);
-        m.type_ids.insert(id);
     }
 
     /// Insert `name → id` for a **generic instantiation's pretty name**
     /// (`HashMap<i64, i64>`), so a nested occurrence of that application
     /// resolves by name.
-    ///
-    /// `type_ids` means "declared in *this* unit" and is what grants `private` /
-    /// `protected` field access ([`Self::contains_local_type_id`]). Both
-    /// extremes are wrong for an instantiation: registering every one makes
-    /// `m.mask = …` on a stdlib `HashMap` legal (caught by
-    /// `compile_fail/classes/private_field_stdlib_container_write.axle`), and
-    /// registering none makes a user's own `struct Pair<A, B>` refuse `p.k`.
-    ///
-    /// The caller decides, because the distinction is not visible here: a stdlib
-    /// class is *synthesised into* the using unit on `use`, so its template sits
-    /// in `type_ids` exactly like a user declaration. What separates them is
-    /// `HirProgram::stdlib_classes`.
-    pub(crate) fn insert_instance_type_name(
-        &mut self,
-        name: String,
-        id: TypeId,
-        locality: InstanceLocality,
-    ) {
+    pub(crate) fn insert_instance_type_name(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_instance_type_name({:?})", name));
-        let m = self.writable();
-        m.types_by_name.insert(name, id);
-        if matches!(locality, InstanceLocality::DeclaredHere) {
-            m.type_ids.insert(id);
-        }
+        self.writable().types_by_name.insert(name, id);
     }
 
     /// Insert `name → id` and return `true` when the name was
@@ -267,7 +265,6 @@ impl IdTable {
         let taken = self.local.types_by_name.contains_key(&name)
             || self.base.types_by_name.contains_key(&name);
         let m = self.writable();
-        m.type_ids.insert(id);
         m.types_by_name.insert(name, id);
         taken
     }
@@ -331,15 +328,6 @@ impl IdTable {
     pub(crate) fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
         self.probe(|m| m.globals_by_name.get(name))
             .map(|(id, ty)| (*id, ty))
-    }
-
-    /// `true` if `id` is a type registered in the **local** view only — a
-    /// class declared in this unit, not a stdlib/prelude symbol from `base`.
-    /// Used by the field-visibility check so `private`/`protected` access is
-    /// granted only to the owning unit (single-crate `base` is empty, so
-    /// `local` is the whole set there).
-    pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {
-        self.local.type_ids.contains(&id)
     }
 
     /// Look up `name` across **every** top-level identifier map (both

@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{CrateId, FunctionId, TypeId};
+use axle_hir::{CrateId, FunctionId, GlobalId, HirType, TypeId};
 
 /// A crate's exported (and privately-declared) top-level items, indexed
 /// by bare name. `functions` / `types` hold the `pub` items visible to
@@ -22,12 +22,17 @@ pub(crate) struct CrateExports {
     pub types: HashMap<String, TypeId>,
     pub private_functions: HashSet<String>,
     pub private_types: HashSet<String>,
-    /// `pub` top-level globals (a `const` / type-first variable). The export
-    /// table carries only functions and types, so a global has no cross-crate
-    /// slot — recorded by name so an *actual* `use dep::<global>` surfaces the
-    /// clear E0035 (not the misleading E0036), while an intra-crate `pub const`
-    /// — the common case — is never flagged (this table is unconsulted then).
-    pub globals: HashSet<String>,
+    /// `pub` top-level globals (a `const` / type-first variable), with the
+    /// slot and type a dependent binds the name to.
+    ///
+    /// A workspace lowers every crate into one `HirProgram`, so a
+    /// dependency's global already *exists* where a dependent could read
+    /// it; what was missing was the export entry that lets a `use
+    /// dep::NAME` find it. Carrying the id rather than the name is the
+    /// whole difference between "a library may publish a constant" and
+    /// "a library must wrap every constant in a class of static
+    /// accessors", which is what every Axle library did until now.
+    pub globals: HashMap<String, (GlobalId, HirType)>,
     /// Non-`pub` top-level globals — resolved as `Private` (E0028), like a
     /// non-`pub` fn / type.
     pub private_globals: HashSet<String>,
@@ -36,13 +41,12 @@ pub(crate) struct CrateExports {
 /// The outcome of resolving a `dep::item` reference against a crate's
 /// exports — used by the cross-crate call / type resolvers to pick the
 /// right diagnostic.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum CrateItem {
     Function(FunctionId),
     Type(TypeId),
-    /// A `pub` top-level global — has no cross-crate export representation
-    /// (→ E0035). Only reached by an actual cross-crate reference.
-    Global,
+    /// A `pub` top-level global: the slot to bind, and its type.
+    Global(GlobalId, HirType),
     /// The name exists in the crate but is not `pub` (→ E0028).
     Private,
     /// No top-level item of that name in the crate (→ E0036).
@@ -74,8 +78,8 @@ impl ExportTable {
             CrateItem::Function(fid)
         } else if let Some(&tid) = exports.types.get(item) {
             CrateItem::Type(tid)
-        } else if exports.globals.contains(item) {
-            CrateItem::Global
+        } else if let Some((gid, ty)) = exports.globals.get(item) {
+            CrateItem::Global(*gid, ty.clone())
         } else if exports.private_functions.contains(item)
             || exports.private_types.contains(item)
             || exports.private_globals.contains(item)

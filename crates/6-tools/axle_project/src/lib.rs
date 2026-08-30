@@ -6,17 +6,23 @@
 //! drivers — `axle_cli` and `axle_lsp` — can share it without an L4→L4
 //! edge.
 //!
-//! Two consumers, two shapes:
-//! - the CLI compiles **one source string**, so it uses [`merge`] to
-//!   concatenate the import closure into a single translation unit;
-//! - the LSP keeps **per-file spans** for cross-file navigation, so it
-//!   uses [`model`] to discover the project and enumerate its files, then
-//!   lexes/parses each one itself.
+//! Both consumers want the same shape and ask for it differently. A file
+//! stays a file: [`unit`] renders each one separately, its imports and
+//! alias qualifiers blanked to spaces so every byte keeps its offset, and
+//! the driver lexes and parses each under its own `SourceId`. That is
+//! what lets a diagnostic name the module it came from.
+//!
+//! - the CLI walks from an entry with the build's ports ([`unit`]);
+//! - the LSP enumerates a project with the host's ([`model`]), because an
+//!   editor analyses files nobody imported yet.
 //!
 //! Both share the import-discovery [`graph`]: which file imports which,
 //! resolved against the new file structure (`<a>::<b>` → a sibling
 //! `<dir>/a/b.axle`, `crate::<a>::<b>` → `<root>/a/b.axle`, `std::…` left
-//! for the stdlib). Diagnostics are returned as data ([`ResolveError`]);
+//! for the stdlib). A module whose implementation depends on the target
+//! resolves through [`ports`] instead — `<root>/a/<port-dir>/b.axle`
+//! behind the same path, so a portable file's imports never name a
+//! backend. Diagnostics are returned as data ([`ResolveError`]);
 //! rendering them is the caller's job.
 
 /// Canonical package-layout and `use`-path spellings, shared by the
@@ -39,17 +45,23 @@ pub mod layout {
 
 pub mod graph;
 pub mod manifest;
-pub mod merge;
 pub mod model;
 mod pathutil;
+pub mod ports;
 mod qualifiers;
 pub mod unit;
+mod use_paths;
 mod use_sig;
 pub mod workspace;
 
-pub use graph::{canon, disk_read, module_dir_for, ResolveError};
+pub use graph::{canon, disk_read, ResolveError};
 pub use manifest::{CrateKind, FmtSection, Manifest};
-pub use merge::{resolve_workspace, CrateSource};
-pub use model::{discover, file_set, ProjectModel};
-pub use unit::{compilation_unit, UnitFile};
-pub use workspace::{load_workspace, CrateNode, Workspace, WorkspaceError};
+pub use model::{discover, file_context, file_set, Dep, ProjectModel};
+pub use ports::{
+    ActivePorts, Port, PortError, PortResolveError, PortTable, SeamCoverage, SeamGap, SurfaceGap,
+};
+pub use unit::{compilation_unit, unit, unit_at, workspace_units, CrateUnit, FileUnit, UnitFile};
+pub use use_paths::module_dir_for;
+pub use workspace::{
+    load_workspace, load_workspace_with_features, CrateNode, Workspace, WorkspaceError,
+};

@@ -16,18 +16,27 @@
 // otherwise stack-promote (`Small`), and an explicit non-zero fill (`Filled`).
 
 class Big {
-    buf : i32[];
-    constructor() { self.buf = i32[200]; }   // large zero-fill
+    pub(file) buf : i32[];
+
+    constructor() {
+        self.buf = i32[200]; // large zero-fill
+    }
 }
 
 class Small {
-    buf : i32[];
-    constructor() { self.buf = i32[3]; }      // small count (would stack-promote)
+    pub(file) buf : i32[];
+
+    constructor() {
+        self.buf = i32[3]; // small count (would stack-promote)
+    }
 }
 
 class Filled {
-    buf : i32[];
-    constructor() { self.buf = i32[8](7); }   // explicit non-zero fill
+    pub(file) buf : i32[];
+
+    constructor() {
+        self.buf = i32[8](7); // explicit non-zero fill
+    }
 }
 
 fn main() : i32 {

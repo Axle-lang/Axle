@@ -12,7 +12,7 @@
 // covers base + trait together via the `:` list.)
 
 class Shape {
-    sides : i32;
+    pub(file) sides : i32;
 
     constructor(sides : i32) {
         self.sides = sides;

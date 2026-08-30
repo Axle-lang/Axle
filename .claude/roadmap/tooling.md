@@ -341,3 +341,59 @@ les images, volumes = les caches, /builds = les répertoires de travail) — pui
 appliquer le cron. Rien de tout ça n'est versionné ici — d'où cette entrée plutôt qu'un
 correctif.
 
+
+## §25 — Un hôte Windows ne peut pas lier pour Linux
+
+Tout croise **sauf l'édition de liens**. Mesuré sur cette machine :
+
+- le codegen émet de l'ELF x86-64 depuis Windows, sans rien de plus ;
+- `cargo build -p axle_stdlib -p axle_runtime --target x86_64-unknown-linux-gnu`
+  passe tel quel — ce sont des archives, aucun linker n'est en jeu.
+  Les deux `.a` ELF existent.
+
+C'est le driver de liens qui s'arrête, pour deux raisons distinctes dans
+[`binary/linker.rs`](../../crates/3-codegen/axle_codegen/src/binary/linker.rs) :
+
+1. `find_on_path` fait `dir.join(name)` sur les noms nus `cc` / `gcc` /
+   `clang`. Sur Windows un exécutable est `clang.exe`, jamais `clang` :
+   la sonde ne peut structurellement rien trouver, même avec LLVM sur le
+   `PATH`. Le message conseille alors `sudo apt install gcc`.
+2. La ligne de liens Unix ne porte **ni `--target` ni `--sysroot`** — elle
+   suppose que l'hôte *est* la cible. Le fichier le dit lui-même :
+   « this code path is gated on `target.is_windows() == false`, which
+   never holds on a non-Unix host targeting Unix ».
+
+Ce qu'il faudrait : PATHEXT dans la sonde, un `--target` dérivé de la
+cible, et un `--sysroot` que l'utilisateur fournit (ou `zig cc`, qui
+embarque la glibc et les CRT). Pour un programme qui nomme des
+bibliothèques natives — smalt nomme `X11` et `asound` — il faut de
+toute façon les `.so` de la cible : ça reste à la charge de qui croise.
+
+**Ce que ça vaut.** Peu, en pratique : un binaire ELF croisé ne se *lance*
+que sous Linux, donc la machine Linux est nécessaire de toute manière, et
+là le build natif est une commande. La valeur est ailleurs — un CI qui
+produit les artefacts Linux depuis un runner Windows, et un
+`axle build --target` qui ne ment pas sur ce qu'il sait faire.
+
+## §26 — R9 ne voit pas ce qu'un `use` lie à travers un seam
+
+R9 ([`ports::surface`](../../crates/6-tools/axle_project/src/ports/surface.rs))
+compare un champ et une valeur de haut niveau **seulement** s'ils portent
+`pub` : sans la marque, ce sont l'état et les nombres du port, et deux
+ports en tiennent de différents par construction.
+
+Pour un champ, l'exclusion est maintenant tenue par sema — un fichier
+portable qui lit `seam.champ` non-`pub` prend E0004 sur toutes les cibles
+([`sema/checks/visibility.md`](../docs/sema/checks/visibility.md)). Pour
+une **valeur**, non : elle se lie par un `use`, que rien ne gouverne à
+l'intérieur d'un crate. Un fichier portable qui lie une valeur qu'un seul
+port déclare n'est donc pas pré-signalé par R9 ; l'erreur n'arrive qu'au
+build de l'autre cible, et c'est précisément l'avance que R9 vend.
+
+Fermer ce reste veut dire comparer les noms réellement importés à travers
+le seam — `classify_leaf`
+([`use_paths.rs`](../../crates/6-tools/axle_project/src/use_paths.rs)) les
+a déjà en main, mais `seams` devrait passer de `BTreeSet<(PathBuf,
+String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
+`merge` → `ports::audit` → `ports::surface` et le CLI.
+

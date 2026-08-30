@@ -7,7 +7,7 @@
 //! teardown releases a buffer the object still points at:
 //!
 //! ```axle
-//! class Box { data : i64[]; constructor(data : i64[]) { self.data = data; } }
+//! class Box { pub(file) data : i64[]; constructor(data : i64[]) { self.data = data; } }
 //! fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 //! ```
 //!
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn test_build_marks_a_parameter_a_real_body_parks_in_a_field() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
@@ -493,7 +493,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     #[test]
     fn test_build_marks_a_constructor_parameter_parked_in_a_field() {
         let src = "class Holder {
-    data : i64[];
+    pub(file) data : i64[];
 
     constructor(xs : i64[]) {
         self.data = xs;
@@ -520,7 +520,7 @@ fn main() : void {
     #[test]
     fn test_build_marks_a_parameter_parked_through_a_local_binding() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
@@ -541,7 +541,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     #[test]
     fn test_build_follows_a_chain_of_local_bindings() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
@@ -565,7 +565,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     #[test]
     fn test_build_leaves_a_parameter_only_read_from_unmarked() {
         let src = "class Box {
-    len : i64;
+    pub(file) len : i64;
 }
 fn record(bx : Box, xs : i64[]) : void {
     bx.len = xs.length;
@@ -586,7 +586,7 @@ fn record(bx : Box, xs : i64[]) : void {
     #[test]
     fn test_build_marks_a_parameter_parked_through_a_match_arm() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[], k : i64) : void {
@@ -610,7 +610,7 @@ fn keep(bx : Box, xs : i64[], k : i64) : void {
     #[test]
     fn test_build_marks_a_parameter_parked_through_a_reassigned_parameter() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[], ys : i64[]) : void {
@@ -633,7 +633,7 @@ fn keep(bx : Box, xs : i64[], ys : i64[]) : void {
     #[test]
     fn test_build_marks_a_parameter_forwarded_to_a_retaining_callee() {
         let src = "class Holder {
-    data : i64[];
+    pub(file) data : i64[];
     n : i64;
 
     constructor(xs : i64[], k : i64) {
@@ -667,7 +667,7 @@ fn main() : void {
     #[test]
     fn test_build_marks_a_parameter_forwarded_along_a_chain_of_callees() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn park(bx : Box, xs : i64[]) : void {
@@ -725,7 +725,7 @@ fn outer(ys : i64[]) : i64 {
     #[test]
     fn test_build_settles_on_a_recursive_callee() {
         let src = "class Box {
-    data : i64[];
+    pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
 fn park(bx : Box, xs : i64[], n : i64) : void {

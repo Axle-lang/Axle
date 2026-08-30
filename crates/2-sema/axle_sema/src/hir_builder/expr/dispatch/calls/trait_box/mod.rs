@@ -174,17 +174,9 @@ fn has_impl_self(ctx: &LowerCtx, trait_id: TypeId, prim: &HirType) -> bool {
         .any(|m| m.trait_id == trait_id && &m.receiver == prim)
 }
 
-/// Name of a trait / class / struct / enum type id, falling back to a
-/// placeholder so a degenerate program never panics during synthesis.
+/// Owned name of a type id, for the synthesised box's own name.
 fn type_name_of(ctx: &LowerCtx, id: TypeId) -> String {
-    match ctx.program.type_def(id) {
-        HirTypeDef::Trait { name, .. }
-        | HirTypeDef::Class { name, .. }
-        | HirTypeDef::Exception { name, .. }
-        | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Enum { name, .. } => name.clone(),
-        HirTypeDef::Alias { name, .. } => name.clone(),
-    }
+    ctx.program.type_def(id).name().to_string()
 }
 
 /// The box class for `(trait, value_ty)`, synthesising it (class + ctor +

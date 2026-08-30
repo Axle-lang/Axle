@@ -14,6 +14,7 @@ pub mod exports;
 pub mod expr;
 pub mod function;
 pub mod int_eval;
+mod module_key;
 pub mod null_propagate;
 pub mod null_scope;
 mod passes;
@@ -131,6 +132,13 @@ pub struct AnalyzeOptions<'a> {
     /// shouldn't flood diagnostics.
     pub require_main: bool,
 
+    /// What this build is compiling for, or `None` for the host.
+    ///
+    /// The host is what every path that never asked wants: a test, the
+    /// LSP, a tool reading a file. Read through
+    /// [`AnalyzeOptions::target_facts`], never directly.
+    pub target: Option<axle_common::target::TargetFacts>,
+
     /// Optional pass profiler. When `Some`, the orchestrator records
     /// per-pass wall-clock time + process RSS into it (`axle build
     /// --verbose`). `None` — the default for every path except the
@@ -151,11 +159,21 @@ impl<'a> Default for AnalyzeOptions<'a> {
             profiler: None,
             disabled_transforms: &[],
             run_optional_passes: true,
+            target: None,
         }
     }
 }
 
 impl<'a> AnalyzeOptions<'a> {
+    /// The target with the host fallback applied — the one place `None`
+    /// becomes a value, so `@target(…)` and `target::os` cannot read
+    /// different facts.
+    pub fn target_facts(&self) -> axle_common::target::TargetFacts {
+        self.target
+            .clone()
+            .unwrap_or_else(axle_common::target::TargetFacts::host)
+    }
+
     /// Standard CLI / codegen path: no stdlib metadata, all checks
     /// at their default permissivity, inliner on. Equivalent to
     /// [`AnalyzeOptions::default`] but easier to read at call sites.
@@ -277,6 +295,7 @@ fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     ctx.disabled_transforms = opts.disabled_transforms.to_vec();
     ctx.run_optional_passes = opts.run_optional_passes;
     ctx.simd_capabilities = opts.simd_capabilities;
+    ctx.target_facts = opts.target_facts();
     ctx.require_main = opts.require_main;
     ctx
 }
@@ -286,8 +305,24 @@ pub fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
+    let (ast, target_errors) = select_for_target(ast, &opts);
+    if !target_errors.is_empty() {
+        return Err(target_errors);
+    }
     let ctx = ctx_from_opts(&opts);
-    build_with_ctx(ast, ctx, opts.profiler)
+    build_with_ctx(&ast, ctx, opts.profiler)
+}
+
+/// Drop the declarations this build's target does not select, before a
+/// single name is registered.
+///
+/// The one door: the single-crate, recovering and workspace paths all
+/// come through here, so one source cannot compile to two programs.
+fn select_for_target<'a>(
+    ast: &'a Program,
+    opts: &AnalyzeOptions<'_>,
+) -> (std::borrow::Cow<'a, Program>, Vec<SemanticError>) {
+    passes::target_filter::apply(ast, &opts.target_facts())
 }
 
 fn build_with_ctx(
@@ -308,8 +343,11 @@ pub fn build_hir_recovering_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> (HirProgram, Vec<SemanticError>) {
+    let (ast, mut target_errors) = select_for_target(ast, &opts);
     let ctx = ctx_from_opts(&opts);
-    SemaPipeline::new(ast, ctx, opts.profiler).run_recovering()
+    let (hir, errors) = SemaPipeline::new(&ast, ctx, opts.profiler).run_recovering();
+    target_errors.extend(errors);
+    (hir, target_errors)
 }
 
 /// Workspace entry point — lower N dependency-ordered crates into one
@@ -336,12 +374,27 @@ pub fn build_workspace_with_opts(
         .find(|c| c.is_root)
         .map(|c| c.id)
         .unwrap_or(CrateId::ROOT);
+    // Every crate is filtered, not only the root: a dependency's
+    // `@target` is that dependency's answer to the target being built,
+    // and reading it only for the root would compile a library's Windows
+    // half into a Linux program.
+    let mut selected = Vec::with_capacity(crates.len());
+    let mut target_errors = Vec::new();
+    for c in crates {
+        let (ast, errors) = select_for_target(&c.program, &opts);
+        target_errors.extend(errors);
+        selected.push(ast);
+    }
+    if !target_errors.is_empty() {
+        return Err(target_errors);
+    }
     let fronts = crates
         .iter()
-        .map(|c| CrateFront {
+        .zip(selected.iter())
+        .map(|(c, ast)| CrateFront {
             id: c.id,
             deps: c.deps.clone(),
-            ast: &c.program,
+            ast,
         })
         .collect();
     SemaPipeline::new_workspace(fronts, crate_names, root_bin, ctx, opts.profiler).run()

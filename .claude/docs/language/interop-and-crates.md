@@ -237,8 +237,8 @@ pub use corex::quadruple;
 A dependent then writes `use facade::quadruple;` and never names `corex`. The
 **alias** is what is exported (`pub use corex::add as plus;` offers `plus`),
 and a bare `use` exports nothing — it only brings a name into this file's
-scope. A `pub use` of a **global** hits the same E0035 limitation as any other
-cross-crate global. Full rules:
+scope. A `pub use` of a **global** re-exports it like any other item. Full
+rules:
 [`modules-and-imports.md`](modules-and-imports.md#pub-use--re-exporting).
 
 `[workspace] members = ["app", "mathx"]` in a root manifest ties a set of

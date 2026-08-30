@@ -7,7 +7,7 @@
 // fresh owner and freed the shared libc buffer a second time — a
 // double-free (STATUS_HEAP_CORRUPTION). Exit 0 proves a single release.
 class Obj {
-    buf : i32[];
+    pub(file) buf : i32[];
 
     constructor() {
         self.buf = malloc<i32>(4);

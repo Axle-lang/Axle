@@ -11,7 +11,7 @@
 // live, so the upgrade recovers the payload; exit 42 proves the strong /
 // weak counts stay balanced (a miscount would double-free → SIGSEGV).
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

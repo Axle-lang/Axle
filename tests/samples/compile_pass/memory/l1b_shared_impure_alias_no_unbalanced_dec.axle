@@ -18,7 +18,7 @@
 // `c` still names it, and the next same-sized allocation takes the block —
 // so `c.n` reads 77 and the program exits 3.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;
@@ -26,12 +26,11 @@ class Cell {
 }
 
 class Box {
-    item : Shared<Cell>;
+    pub(file) item : Shared<Cell>;
 
     constructor(p : Shared<Cell>) {
         self.item = p;
     }
-
     fn me(self) : Box {
         return self;
     }

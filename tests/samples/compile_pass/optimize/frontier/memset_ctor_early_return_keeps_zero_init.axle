@@ -13,8 +13,8 @@
 // The value assertion is the whole test: for an `i32` field a stale read is
 // silent, and for a pointer field it is a `free(garbage)`.
 class Box {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(early : bool) {
         self.a = 1;

@@ -23,14 +23,14 @@ use crate::config::stompBounce;
 
 /** The hero: a fixed-point AABB with run/jump physics and a bonk record. */
 class Player {
-    x        : i32;
-    y        : i32;
-    vx       : i32;
-    vy       : i32;
-    onGround : bool;
-    alive    : bool;
-    bonkX    : i32;
-    bonkY    : i32;
+    pub(crate) x        : i32;
+    pub(crate) y        : i32;
+    vx                  : i32;
+    pub(crate) vy       : i32;
+    pub(crate) onGround : bool;
+    pub(crate) alive    : bool;
+    pub(crate) bonkX    : i32;
+    pub(crate) bonkY    : i32;
 
     /** Place the player at subunit position `(sx, sy)`, at rest. */
     constructor(sx : i32, sy : i32) {

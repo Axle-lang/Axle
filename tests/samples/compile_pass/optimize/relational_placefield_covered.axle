@@ -6,10 +6,15 @@
 // parameters of that class, so the same `i < count <= data.length` chain that
 // elides `self.data[i]` now elides `arr.data[i]`.
 class Ring {
-    data  : i64[];
-    count : i64;
-    cap   : i64;
-    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    pub(file) data  : i64[];
+    pub(file) count : i64;
+    cap             : i64;
+
+    constructor() {
+        self.cap = 8;
+        self.count = 0;
+        self.data = malloc<i64>(self.cap);
+    }
     fn add(mut self, v : i64) : void {
         if (self.count >= self.cap) { return; }
         self.data[self.count] = v;

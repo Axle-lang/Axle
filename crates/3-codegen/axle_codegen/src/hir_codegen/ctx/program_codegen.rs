@@ -269,7 +269,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Trip a `debug_assert!` if any per-function state leaked
-    /// across function boundaries — `loop_stack`, `defer_stack`,
+    /// across function boundaries — `loop_stack`, `finally_stack`,
     /// `try_catch_stack`, `cleanup_stack` should all be empty
     /// between bodies.
     ///
@@ -640,32 +640,20 @@ mod tests {
         );
     }
 
-    /// `current_cleanup_depth` / `current_defer_depth` /
-    /// `current_finally_depth` sum the pending frames. Built by hand on
-    /// `cg.state.scopes` so the depth arithmetic the unwind routing
-    /// relies on is locked without a full LLVM body.
+    /// `current_cleanup_depth` / `current_finally_depth` sum the pending
+    /// frames. Built by hand on `cg.state.scopes` so the depth arithmetic
+    /// the unwind routing relies on is locked without a full LLVM body.
     #[test]
     fn test_current_depths_sum_pending_frames() {
         use axle_diagnostics::Span;
-        use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+        use axle_hir::HirBlock;
 
         let context = Context::create();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
         assert_eq!(cg.current_cleanup_depth(), 0);
-        assert_eq!(cg.current_defer_depth(), 0);
         assert_eq!(cg.current_finally_depth(), 0);
-
-        // Two defer frames carrying one + two statements → depth 3.
-        let stmt = || HirStmt::new(HirStmtKind::Break, Span::dummy());
-        cg.state.scopes.defer_stack.push(vec![stmt()]);
-        cg.state.scopes.defer_stack.push(vec![stmt(), stmt()]);
-        assert_eq!(
-            cg.current_defer_depth(),
-            3,
-            "defer depth sums the statements across frames"
-        );
 
         // Two finally frames → finally depth 2.
         cg.state
@@ -691,22 +679,18 @@ mod tests {
     #[test]
     fn test_reset_clears_function_scoped_stacks() {
         use axle_diagnostics::Span;
-        use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+        use axle_hir::HirBlock;
 
         let context = Context::create();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        // Populate the exempt function-scoped stacks plus a couple of
-        // asserted ones so the reset covers both categories.
+        // Populate an exempt function-scoped stack plus an asserted one
+        // so the reset covers both categories.
         cg.state
             .scopes
             .finally_stack
             .push(HirBlock::new(vec![], Span::dummy()));
-        cg.state
-            .scopes
-            .defer_stack
-            .push(vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())]);
 
         cg.reset_per_function_state();
 
@@ -721,10 +705,6 @@ mod tests {
         assert!(
             cg.state.scopes.finally_stack.is_empty(),
             "reset must clear finally_stack"
-        );
-        assert!(
-            cg.state.scopes.defer_stack.is_empty(),
-            "reset must clear defer_stack"
         );
     }
 }

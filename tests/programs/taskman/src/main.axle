@@ -4,7 +4,7 @@
 //   win32   the OS reading: one `NtQuerySystemInformation` snapshot
 //   procs   that snapshot diffed into a live table (CPU is a delta)
 //   app     what the user is doing to it — selection, sort, filter
-//   sdl3    the window, the framebuffer and the event queue (sdl3-axle)
+//   smalt   the window, the framebuffer and the event queue
 //   font    two glyph tables rasterised from Segoe UI
 //   draw    clipped framebuffer primitives + anti-aliased text
 //   fmt     figures straight to bytes, so a repaint allocates nothing
@@ -16,9 +16,9 @@
 // something changed and sleeps otherwise. A tool that measures the
 // machine's load should not be near the top of its own list.
 //
-// Build & run:  axle run          (nothing to ship — sdl3-axle is Win32)
+// Build & run:  axle run          (nothing to ship — smalt is Win32)
 
-use sdl3::{Sdl, SdlError, Window, WindowFlags, Clock, Events, Event, EventKind, MouseButton, SoftDevice, Color};
+use smalt::{Platform, PlatformError, Window, WindowFlags, Clock, Events, Event, EventKind, MouseButton, SoftDevice, Color};
 use win32;
 use draw;
 use ui;
@@ -46,15 +46,15 @@ const BUTTON_LEFT : i32 = 1;
 fn main() : void {
     try {
         run();
-    } catch e : SdlError {
+    } catch e : PlatformError {
         println(e.message);
     }
 }
 
-fn run() : void ! SdlError {
-    let sdl = new Sdl()?;
-    defer sdl.close();
-    let win = sdl.createWindow("Axle Task Manager", WIN_W, WIN_H, WindowFlags::none())?;
+fn run() : void ! PlatformError {
+    let platform = new Platform()?;
+    defer platform.close();
+    let win = platform.createWindow("Axle Task Manager", WIN_W, WIN_H, WindowFlags::none())?;
     defer win.close();
     let device = new SoftDevice(WIN_W, WIN_H);
     defer device.close();

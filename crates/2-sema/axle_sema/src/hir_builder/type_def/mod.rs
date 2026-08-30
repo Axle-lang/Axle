@@ -43,8 +43,24 @@ use super::ctx::{FieldLayoutEntry, LowerCtx};
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::StructField;
+use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
+
+/// The rung an unmarked `struct` field sits at.
+///
+/// A class hides its state behind its methods, so an unmarked class
+/// field is the class's own. A struct *is* its state — it declares
+/// nothing else — so hiding its fields from the code that declared it
+/// would leave `Vec2 { x, y }` unreadable in the very file that wrote
+/// it. The default therefore follows the declaration form, and an
+/// explicit marker on a struct field is honoured unchanged.
+pub(super) fn struct_field_visibility(v: Visibility) -> Visibility {
+    match v {
+        Visibility::Private => Visibility::File,
+        marked => marked,
+    }
+}
 
 /// Build the HIR field shape from a raw AST `StructField`. Shared
 /// between struct and class lowering — both reach for the same
@@ -65,10 +81,18 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// its own `axle_hir::Visibility` rather than `axle_ast::Visibility`,
 /// keeping the dependency direction one-way (`axle_hir` never depends on
 /// `axle_ast`, though both are base crates).
+/// The HIR's three crans are coarser than the source ladder on purpose:
+/// this enum is the one serialised into `stdlib_meta.bin`, and its
+/// `Private` answers a different question — whether a member is a
+/// `__`-prefixed helper (E0519). A field that reaches its file or its
+/// crate is not that, so both flatten to `Public` here; the finer answer
+/// is read from `axle_ast::Visibility`, which sema keeps.
 pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir::Visibility {
     match v {
-        axle_ast::Visibility::Public => axle_hir::Visibility::Public,
-        axle_ast::Visibility::Protected => axle_hir::Visibility::Protected,
+        axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
+            axle_hir::Visibility::Public
+        }
+        axle_ast::Visibility::Derived => axle_hir::Visibility::Derived,
         axle_ast::Visibility::Private => axle_hir::Visibility::Private,
     }
 }

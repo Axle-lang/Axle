@@ -6,8 +6,8 @@
 // `s.code` / `s.text`).
 
 class Message {
-    code : i32;
-    text : string;
+    pub(file) code : i32;
+    pub(file) text : string;
 
     constructor(c : i32, t : string) {
         self.code = c;

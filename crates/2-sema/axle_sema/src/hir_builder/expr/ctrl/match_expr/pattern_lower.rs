@@ -274,7 +274,7 @@ fn convert_struct_pattern(
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
-        let Some((idx, field_ty)) = access::lookup_field(ctx, class_id, field_name) else {
+        let Some((idx, field_ty)) = access::lookup_field(ctx, class_id, field_name, span) else {
             ctx.err(SemanticError::field_not_found(
                 &ctx.pretty_type_id(class_id),
                 field_name,

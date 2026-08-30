@@ -15,7 +15,7 @@ enum Tagged {
 }
 
 class Holder {
-    tag : Tagged;
+    pub(file) tag : Tagged;
 
     constructor() {
         self.tag = Tagged::Named("hi");

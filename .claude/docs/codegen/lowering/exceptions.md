@@ -127,7 +127,7 @@ The unwind branch of the post-call check
 **bare edge**: nothing at all runs between the branch and the
 terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::unwind_chain` (no
-defer, no `synchronized` unlock, no owned-FFI-string, no arena mark).
+`synchronized` unlock, no owned-FFI-string, no arena mark).
 `is_bare_unwind_edge` tests exactly
 those four, one conjunct per thing the edge can emit, and the block
 collapses to the terminator alone: the exception stays in the runtime
@@ -321,8 +321,8 @@ the code, none negotiable:
   per site, precisely so that two sites get independent statement copies. A
   `HirNodeId` therefore cannot serve as an equality key: the key is a structural
   fingerprint of the stamped `Vec<HirStmt>`, modulo node id.
-- **The fingerprint must include the four depths `unwind_chain::is_empty`
-  reads**: cleanup depth, defer depth, owned FFI strings, arena mark. Two sites
+- **The fingerprint must include the three depths `unwind_chain::is_empty`
+  reads**: cleanup depth, owned FFI strings, arena mark. Two sites
   at different `synchronized` depths sharing a block unlock twice.
 - **The soundness argument is local today, and sharing breaks it.**
   `post_call_check.rs` reads "this edge propagates OUT of the frame, so the

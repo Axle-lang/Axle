@@ -38,10 +38,10 @@ use std::process::Command;
 const ITERATIONS: u64 = 100;
 
 const CHURN: &str = r#"
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 
@@ -202,7 +202,7 @@ fn main() : i32 {
 }
 "#;
     const OWN_OBJECT: &str = r#"
-class Box { v : i64; constructor(v : i64) { self.v = v; } }
+class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
 fn take(own b : Box) : i64 { return b.v; }
@@ -237,7 +237,7 @@ fn main() : i32 {
 }
 "#;
     const REBOUND_OBJECT: &str = r#"
-class Box { v : i64; constructor(v : i64) { self.v = v; } }
+class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
 fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
@@ -282,7 +282,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
     const GIVEN_AWAY: &str = r#"
-class Holder { buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
+class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
 
 fn sink(own xs : i64[]) : i64 { let b = xs; return b[0]; }
 fn by_hand(own xs : i64[]) : i64 { let c = xs; let v = c[0]; free(xs); return v; }
@@ -330,7 +330,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_object_handed_back_from_an_own_param_is_released() {
     const HANDED_BACK: &str = r#"
-class Node { v : i64; constructor(v : i64) { self.v = v; } drop() { } }
+class Node { pub(file) v : i64; constructor(v : i64) { self.v = v; } drop() { } }
 
 fn make(v : i64) : Node { return new Node(v); }
 fn hand_back(own n : Node) : Node { return n; }

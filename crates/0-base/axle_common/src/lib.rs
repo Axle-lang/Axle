@@ -14,6 +14,9 @@
 //!   because six phases ask the same question of an integer type and each used
 //!   to answer it from its own `match`.
 //! - [`node_id::NodeId`] — opaque AST node identity.
+//! - [`target::Platform`] — the target OS, asked by codegen (which triple,
+//!   which linker) and by project resolution (which port of a
+//!   module tree compiles). One copy, because the two must not disagree.
 //!
 //! [`Span`]: axle_diagnostics::Span
 //! [`SourceId`]: axle_diagnostics::SourceId
@@ -28,7 +31,9 @@ pub mod lang;
 pub mod limits;
 pub mod node_id;
 pub mod profiling;
+pub mod redact;
 pub mod strength_reduce;
+pub mod target;
 pub mod target_features;
 pub mod vectorize;
 
@@ -44,5 +49,6 @@ pub use int_kind::{IntBits, IntKind};
 pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;
 pub use profiling::{timed, PassSample, Profiler};
+pub use target::Platform;
 pub use target_features::SimdCapabilities;
 pub use vectorize::VectorizeHint;

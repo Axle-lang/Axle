@@ -5,7 +5,13 @@
 // own scope-exit drop releases the other reference, so the referent is
 // freed exactly once — a double-free would segfault, a premature free
 // would read freed memory. A non-escaping capture merely borrows.
-class Cell { v : i32; constructor(v : i32) { self.v = v; } }
+class Cell {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
 
 fn make(c : Shared<Cell>) : () => i32 {
     return () => c.v;

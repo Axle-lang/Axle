@@ -22,10 +22,10 @@ trait World {
 }
 
 class Game : World {
-    snake : Snake;
-    food  : Point;
-    score : i32;
-    over  : bool;
+    pub(crate) snake : Snake;
+    pub(crate) food  : Point;
+    pub(crate) score : i32;
+    over             : bool;
 
     /** A fresh game: snake centred, first food placed, score zero. */
     constructor() {

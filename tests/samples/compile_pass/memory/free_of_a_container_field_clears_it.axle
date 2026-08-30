@@ -20,7 +20,7 @@
 // 200 turns turn a double free into a crash rather than a coincidence.
 
 class Box {
-    data : i64[];
+    pub(file) data : i64[];
 
     constructor(data : i64[]) {
         self.data = data;
@@ -33,7 +33,7 @@ class Box {
 }
 
 class Owned {
-    data : i64[];
+    pub(file) data : i64[];
 
     constructor(data : i64[]) {
         self.data = data;

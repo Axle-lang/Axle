@@ -7,7 +7,7 @@
 // correct; the attribute-absence itself is asserted in the codegen unit
 // tests in `optimization::attrs::param_attrs::annotated`.
 class Box {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

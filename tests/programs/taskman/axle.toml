@@ -3,8 +3,8 @@ name = "taskman"
 version = "0.1.0"
 
 # No `[link]`. The window, the framebuffer and the event queue come from
-# sdl3-axle, which is Axle calling Win32 directly — so there is no SDL2.dll
+# smalt, which is Axle calling Win32 directly — so there is no SDL2.dll
 # to ship, no vcpkg prefix to find, and nothing on the link line that the
 # source does not already name.
 [dependencies]
-sdl3 = { path = "../sdl3-axle" }
+smalt = { path = "../smalt" }

@@ -12,7 +12,7 @@
 // Compiled AND run: the failure mode is a non-zero exit, not a bad value.
 
 class Box {
-    data : i64[];
+    pub(file) data : i64[];
 
     /// A reference field is assigned before construction completes, so the
     /// object never carries a null the type denies (E0740). `keep` below then
@@ -22,7 +22,7 @@ class Box {
     }
 }
 
-fn keep(bx : Box, xs : i64[]) {
+fn keep(bx : Box, xs : i64[]) : void {
     bx.data = xs;
 }
 

@@ -2,7 +2,7 @@
 //!
 //! `emit_body` constructs an `EmitFnCtx` wrapping the program-wide
 //! [`super::program_codegen::ProgramCodegen`]. Per-function state
-//! on the wrapped `cg.state` (locals, params, defer_stack,
+//! on the wrapped `cg.state` (locals, params, cleanup_stack,
 //! loop_stack, current_class, current_self) is reset implicitly by
 //! [`EmitFnCtx::drop`] when the guard goes out of scope at
 //! function-body exit — no more explicit

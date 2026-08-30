@@ -44,7 +44,7 @@ Two entry points:
 | `DropClosureEnv { … }` | `closures` | `lower_drop_closure_env` |
 | `TryCatch(…)` | `exceptions` | `lower_try_catch` |
 | `Synchronized(…)` | `synchronized` | `lower_synchronized` |
-| `Defer(inner)` | `state.scopes` | push to defer_stack (emits no IR) |
+| `Defer(inner)` | — | refused: `drop_insertion` owns the schedule |
 | `SuperCall(sc)` | `super_call` | `lower_super_call` |
 | `ArrayFill(af)` | `loops` | `lower_array_fill` (memset idiom) |
 | `ArrayCopy(ac)` | `loops` | `lower_array_copy` (memcpy idiom) |

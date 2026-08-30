@@ -9,12 +9,16 @@
 // `b.data[2]` then reads eight bytes past a twenty-four-byte block with
 // nothing to stop it.
 class Buf {
-    data : i32[];
-    constructor(d : i32[]) { self.data = d; }
+    pub(file) data : i32[];
+
+    constructor(d : i32[]) {
+        self.data = d;
+    }
 }
 
 class Shrink {
     x : i32;
+
     constructor(b : Buf) {
         b.data = [9, 9];
         self.x = 0;

@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0004
+// The half the generic case hid. `HashMap.mask` was refused because an
+// *instantiation* withheld its id from the local name table; a stdlib
+// class with no type parameters was registered there exactly like a user
+// declaration, so its implementation fields were reachable. The rule now
+// reads the module the field was declared in, which is the stdlib
+// whether or not the class takes parameters.
+
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let sb : StringBuilder = new StringBuilder();
+    sb.cap = 999999;
+    return 0;
+}

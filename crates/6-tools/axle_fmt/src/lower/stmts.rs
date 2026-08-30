@@ -11,14 +11,26 @@ use crate::lower::decls::{destructure_doc, lower_decl, var_decl_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{lower_block, punctuated, LowerCtx};
-use axle_ast::{Block, CatchClause, ForPattern, ResourceDecl, Statement, StatementKind};
+use axle_ast::{
+    Block, CatchClause, ExpressionKind, ForPattern, ResourceDecl, Statement, StatementKind,
+};
 
 /// Lower one statement.
 pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
     match &stmt.kind {
         StatementKind::VariableDecl(v) => var_decl_doc(cx, v, true),
         StatementKind::Destructure(d) => destructure_doc(cx, d),
-        StatementKind::Expression(e) => concat(vec![lower_expr(cx, e), text(";")]),
+        StatementKind::Expression(e) => {
+            // A `match` in statement position ends with its own `}` — the
+            // parser refuses a `;` after it, so appending one hands back
+            // a source that does not parse. Every other expression
+            // statement takes the terminator.
+            if matches!(e.kind, ExpressionKind::Match { .. }) {
+                lower_expr(cx, e)
+            } else {
+                concat(vec![lower_expr(cx, e), text(";")])
+            }
+        }
         StatementKind::Return(opt) => match opt {
             Some(e) => concat(vec![text("return "), lower_expr(cx, e), text(";")]),
             None => text("return;"),

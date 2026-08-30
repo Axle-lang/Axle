@@ -115,8 +115,8 @@ fn buffer_releases(program: &HirProgram, function: &str) -> usize {
 
 /// The `own` table. Every row is `(function, expected releases)`, and the
 /// function bodies differ only in what they do with the parameter.
-const OWNED: &str = "class Box { v : i64; constructor(v : i64) { self.v = v; } }\n\
-     class Holder { buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }\n\
+const OWNED: &str = "class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }\n\
+     class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }\n\
      fn sink(own ys : i64[]) : i64 { return ys[0]; }\n\
      fn arr_bare(own xs : i64[]) : i64 { return xs[0]; }\n\
      fn arr_rebound(own xs : i64[]) : i64 { let b = xs; return b[0]; }\n\
@@ -280,7 +280,7 @@ fn test_drop_insertion_object_handed_back_from_an_own_param_is_released_by_the_c
 fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
     let program = analyze_code(
         "class Node {
-             v : i64;
+             pub(file) v : i64;
              constructor(v : i64) { self.v = v; }
              drop() { }
              fn chain(self) : Node { return self; }

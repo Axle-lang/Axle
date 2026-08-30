@@ -15,11 +15,12 @@ the caller's job.
 
 ## Two consumers, two shapes
 
-- **CLI** compiles one source string, so it uses [`merge`] to concatenate
-  the import closure into a single translation unit.
-- **LSP** keeps per-file spans for cross-file navigation, so it uses
-  [`model`] to discover the project and enumerate its files, then
-  lexes/parses each one itself.
+Both render a file separately, imports blanked to equal-length spaces so
+spans stay aligned ([`unit`]). They differ in how the file set is found:
+
+- **CLI** walks from an entry with the build's ports.
+- **LSP** uses [`model`] to enumerate the project with the host's ports,
+  because an editor analyses files nobody imported yet.
 
 Both share the import-discovery [`graph`].
 
@@ -43,19 +44,19 @@ The canonical layout spellings (`src/`, `main.axle`, `lib.axle`, the
 |---|---|
 | `graph` | import-discovery graph + path canonicalisation (`ResolveError`) |
 | `manifest` | `axle.toml` parsing (`CrateKind`, `Manifest`) |
-| `merge` | import-closure → single translation unit (`resolve_workspace`) |
 | `model` | project discovery + file enumeration for the LSP (`ProjectModel`) |
-| `unit` | per-file compilation unit with preserved spans (`UnitFile`) |
+| `unit` | per-file compilation unit with preserved spans (`UnitFile`, `CrateUnit`) |
 | `workspace` | `[workspace] members` graph, cycle-detected + topo-ordered |
 
 ## Entry points
 
 - `compilation_unit` — build a span-preserving unit for one file.
-- `resolve_workspace` — merge a crate's import closure into one source.
+- `unit` / `unit_at` — the unit reachable from one entry.
+- `workspace_units` — every crate of a workspace, dependency-first.
 - `discover` / `file_set` — enumerate a project's files (LSP).
 - `load_workspace` — load a multi-crate workspace graph.
 
 [`layout`]: src/lib.rs
 [`graph`]: src/graph.rs
-[`merge`]: src/merge.rs
+[`unit`]: src/unit.rs
 [`model`]: src/model.rs

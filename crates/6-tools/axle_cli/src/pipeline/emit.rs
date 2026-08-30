@@ -3,10 +3,9 @@
 //! between binary / LLVM IR / bitcode / assembly / object / HIR /
 //! AST dumps.
 
-use super::{make_compiler, make_profiler, render, run_analysis_pipeline, PipelineOptions};
+use super::front::run_analysis_pipeline;
+use super::{make_compiler, make_profiler, render, PipelineOptions};
 use crate::errors;
-use axle_diagnostics::SourceMap;
-use axle_lexer::tokenize_with_source;
 use std::path::PathBuf;
 
 /// `--verbose` label for the whole HIR → binary phase (its sub-phases
@@ -92,7 +91,8 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (program, hir) = run_analysis_pipeline(source, path, opts.opt_level, &prof)?;
+    let (program, hir) =
+        run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof)?;
     // A source that says where its symbols come from (`extern "C" from
     // "user32" { … }`) has answered the link line's question, and this is
     // where that answer is spent. Appended to whatever the manifest and
@@ -124,15 +124,50 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
+    let one = [axle_project::UnitFile {
+        path: PathBuf::from(path),
+        original: source.to_string(),
+        sema_source: source.to_string(),
+    }];
+    compile_emit_unit(&one, output, emit, opts)
+}
+
+/// [`compile_emit_with_opts`] over a resolved unit — each module under
+/// its own `SourceId`, so a codegen diagnostic frames against the file it
+/// belongs to and `--emit=ast` prints the tree the analysis was handed.
+#[allow(clippy::result_unit_err)]
+pub fn compile_emit_unit(
+    files: &[axle_project::UnitFile],
+    output: &str,
+    emit: EmitKind,
+    opts: PipelineOptions,
+) -> Result<(), ()> {
     let prof = make_profiler(&opts);
     // An object file is a library: it is linked into someone else's program,
     // and that program brings the entry point. Requiring one here would
     // refuse the artefact for lacking the very thing its consumer supplies.
     let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
-    let (_program, hir) =
-        super::run_analysis_pipeline_with_entry(source, path, opts.opt_level, &prof, needs_entry)?;
-    let sources = errors::SourceIndex::single(path, source);
-    let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
+    let (program, hir, frames) = super::front::analyse_unit(
+        files,
+        opts.opt_level,
+        &opts.target_facts(),
+        &prof,
+        needs_entry,
+    )?;
+    let Some(entry) = super::front::entry_frame(&frames) else {
+        return Err(());
+    };
+    let sources = super::front::source_index(&frames, entry);
+    let outcome = emit_hir(
+        &hir,
+        &sources,
+        &program,
+        &entry.path,
+        output,
+        emit,
+        &opts,
+        &prof,
+    );
     render(&prof);
     outcome
 }
@@ -148,7 +183,7 @@ pub fn compile_emit_with_opts(
 pub(super) fn emit_hir(
     hir: &axle_hir::HirProgram,
     sources: &errors::SourceIndex,
-    source: &str,
+    program: &axle_ast::Program,
     path: &str,
     output: &str,
     emit: EmitKind,
@@ -220,38 +255,18 @@ pub(super) fn emit_hir(
             consume_codegen(result, sources, |()| Ok(()))
         }
         EmitKind::Ast => {
-            // `--emit=ast` runs only through lex+parse. Re-parse here
-            // so the ast pretty-print matches the analysis pipeline's
-            // input even when the analysis above filtered nothing.
-            match emit_ast(source, path) {
+            // The tree the analysis was handed, printed as it stands: a
+            // re-parse could only differ from it.
+            match Ok::<String, ()>(format!(
+                "{:#?}
+",
+                program
+            )) {
                 Ok(dump) => write_artifact(output, dump),
                 Err(()) => Err(()),
             }
         }
     }
-}
-
-/// Run the lex + parse phases and return a pretty-printed AST as a
-/// debug dump. Errors are surfaced through the standard pipeline
-/// diagnostic path.
-fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
-    let mut source_map = SourceMap::new();
-    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
-    let tokens = match tokenize_with_source(source, source_id) {
-        Ok(tokens) => tokens,
-        Err(lex_errors) => {
-            errors::print_lex_errors(path, source, &lex_errors);
-            return Err(());
-        }
-    };
-    let program = match axle_parser::parse(tokens) {
-        Ok(program) => program,
-        Err(parse_errors) => {
-            errors::print_parse_errors(path, source, &parse_errors);
-            return Err(());
-        }
-    };
-    Ok(format!("{:#?}\n", program))
 }
 
 /// Copy each linked library's runtime DLL next to the produced

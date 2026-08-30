@@ -17,7 +17,7 @@
 //  102 — body-visit count wrong
 
 class Box {
-    fired : i32;
+    pub(file) fired : i32;
 
     constructor() {
         self.fired = 0;

@@ -10,9 +10,10 @@
 
 use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{FieldSight, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
+use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::null_scope::NullKey;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -70,7 +71,6 @@ pub(crate) fn field_access(
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };
-    enforce_field_visibility(ctx, class_id, field, span);
     ctx.make_expr(
         span,
         ty,
@@ -241,7 +241,7 @@ fn resolve_field_or_error(
         ));
         return None;
     };
-    match lookup_field(ctx, class_id, field) {
+    match lookup_field(ctx, class_id, field, span) {
         Some((idx, ty)) => Some((idx, ty, class_id)),
         None => {
             ctx.err(SemanticError::field_not_found(
@@ -254,65 +254,104 @@ fn resolve_field_or_error(
     }
 }
 
-/// Visibility enforcement. The field is reachable if either:
-/// public, we're inside the stdlib, or the owning type was
-/// declared in the current compile unit (single-file sema keeps
-/// this via `ctx.naming.ids.types_by_name`). The last clause
-/// becomes a real cross-module check once sema tracks multi-
-/// module state.
-pub(in crate::hir_builder::expr) fn enforce_field_visibility(
+/// Whether the access being lowered may see this field.
+///
+/// Four rungs name a place, nested — the declaring class, its file, its
+/// crate, everywhere — and `pub(derived)` names a set of types instead,
+/// so it is answered by the inheritance relation rather than by the
+/// module key.
+///
+/// The unmarked rung is the declaring class for a `class` member and the
+/// declaring file for a `struct` one; the two are told apart when the
+/// declaration is lowered, so what arrives here is already the resolved
+/// rung.
+fn is_field_visible_here(ctx: &LowerCtx, sight: FieldSight) -> bool {
+    // The stdlib compiling itself reaches its own fields. The flag is set
+    // only when the *source* being compiled is a stdlib module, so it
+    // grants user code nothing — and it is what keeps 44 files that
+    // declare no marker at all compiling.
+    if ctx.is_stdlib_module {
+        return true;
+    }
+    let FieldSight {
+        visibility,
+        declared_in,
+        declared_by,
+    } = sight;
+    match visibility {
+        axle_ast::Visibility::Public => true,
+        axle_ast::Visibility::Crate => match (declared_in, ctx.current_module) {
+            (ModuleKey::User { krate: a, .. }, ModuleKey::User { krate: b, .. }) => a == b,
+            // A stdlib field never reaches a user crate, whatever it is
+            // marked: the two are not the same crate.
+            _ => false,
+        },
+        axle_ast::Visibility::File => declared_in == ctx.current_module,
+        // The two rungs below refuse on a missing owner rather than
+        // admitting: an unattributable field is one the compiler
+        // synthesised, and no user source names one. Refusing costs a
+        // diagnostic nobody can trigger; admitting would open every
+        // synthesised field to every module.
+        // The class being lowered, or one that derives from the declaring
+        // one — `is_subclass_or_same` answers for a subclass and for a
+        // trait implementer alike.
+        axle_ast::Visibility::Derived => match (declared_by, ctx.fn_ctx.current_class) {
+            (Some(owner), Some(here)) => ctx.is_subclass_or_same(here, owner),
+            _ => false,
+        },
+        // Without a marker a field is its own declaration's. Keyed on
+        // `declared_by` rather than on the class the layout belongs to: a
+        // flattened layout carries a base's fields, and inheriting one
+        // does not grant the subclass a reach its author never gave.
+        axle_ast::Visibility::Private => match (declared_by, ctx.fn_ctx.current_class) {
+            (Some(owner), Some(here)) => owner == here,
+            _ => false,
+        },
+    }
+}
+
+/// The field's index and type — with its visibility already answered.
+///
+/// The check lives here, not at the call sites, because a call site can
+/// forget one: `obj?.field` did, and so does a destructuring pattern.
+/// Every path that reaches a field's index comes through this function,
+/// so there is nowhere left to forget it.
+///
+/// A refused field still resolves: lowering continues on the index it
+/// found, so one access yields one diagnostic rather than a cascade.
+pub(in crate::hir_builder::expr) fn lookup_field(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    field: &str,
+    id: TypeId,
+    name: &str,
     span: Span,
-) {
-    let Some(entry) = ctx
+) -> Option<(u32, HirType)> {
+    let (index, ty, sight) = ctx
         .naming
         .sigs
         .field_layouts
-        .get(&class_id)
-        .and_then(|layout| layout.iter().find(|e| e.name == field))
-    else {
-        return;
-    };
-    if !is_field_visible_here(ctx, class_id, entry.visibility) {
-        let visibility = entry.visibility;
-        ctx.err(SemanticError::field_not_visible(field, visibility, span));
-    }
-}
-
-/// Visibility check. "Same module" collapses to "declared in the current
-/// compile unit" since sema is single-file; a real cross-module check lands
-/// with `ctx.current_module`.
-fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
-    match visibility {
-        axle_ast::Visibility::Public => true,
-        axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
-            if ctx.is_stdlib_module {
-                return true;
-            }
-            // Only a class declared in *this* unit (the `local` view) may
-            // reach its own `private`/`protected` field — a stdlib class
-            // pulled in through `base` (populated on a workspace build) must
-            // not have its private fields readable from user code. On a
-            // single-crate build `base` is empty, so `local` is the whole
-            // set and behaviour is unchanged.
-            ctx.naming.ids.contains_local_type_id(owner)
-        }
-    }
-}
-
-pub(in crate::hir_builder::expr) fn lookup_field(
-    ctx: &LowerCtx,
-    id: TypeId,
-    name: &str,
-) -> Option<(u32, HirType)> {
-    let layout = ctx.naming.sigs.field_layouts.get(&id)?;
-    layout
+        .get(&id)?
         .iter()
         .enumerate()
         .find(|(_, e)| e.name == name)
-        .map(|(idx, e)| (idx as u32, e.ty.clone()))
+        .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
+    if !is_field_visible_here(ctx, sight) {
+        // The class to name is the one that *wrote* the field, not the one
+        // the access went through: a flattened layout carries a base's
+        // fields, and the declaration the reader must go widen is the
+        // base's.
+        let owner = ctx
+            .program
+            .type_def(sight.declared_by.unwrap_or(id))
+            .name()
+            .to_string();
+        ctx.err(SemanticError::field_not_visible(
+            name,
+            &owner,
+            sight.visibility,
+            span,
+        ));
+    }
+    Some((index, ty))
 }
 
 /// `true` iff the field at `index` of type `id` was declared `readonly`.
@@ -355,7 +394,7 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
 ) -> Option<SelfFieldRef> {
     let class_id = ctx.fn_ctx.current_class?;
     let self_id = ctx.fn_ctx.current_self_param?;
-    let (index, field_ty) = lookup_field(ctx, class_id, name)?;
+    let (index, field_ty) = lookup_field(ctx, class_id, name, span)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
     let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(self_id));
     Some(SelfFieldRef {
@@ -427,6 +466,8 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     visibility: axle_ast::Visibility::Public,
+                    declared_in: Default::default(),
+                    declared_by: None,
                     is_readonly: false,
                     default: None,
                 },
@@ -434,6 +475,8 @@ mod tests {
                     name: "y".into(),
                     ty: HirType::I64,
                     visibility: axle_ast::Visibility::Public,
+                    declared_in: Default::default(),
+                    declared_by: None,
                     is_readonly: false,
                     default: None,
                 },

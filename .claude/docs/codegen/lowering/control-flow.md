@@ -95,10 +95,12 @@ patterns are unsupported (open work tracked in
 - `return`: the full function-exit chain below
 
 Both `break` and `continue` first emit everything registered *inside*
-the loop body — cleanups, deferred statements, owned-`AxleString` frees
-and `finally` bodies — above the depth snapshots the `LoopContext` took
-at loop entry (`cleanup_depth` / `defer_depth` / `ffi_string_depth` /
-`finally_depth`), so nothing leaks past the branch out. When sema stamped
+the loop body — cleanups, owned-`AxleString` frees and `finally` bodies —
+above the depth snapshots the `LoopContext` took at loop entry
+(`cleanup_depth` / `ffi_string_depth` / `finally_depth`), so nothing
+leaks past the branch out. A source `defer` is not among them: its body
+is already in the HIR ahead of this edge, emitted there by
+`hir_passes::drop_insertion`. When sema stamped
 `HirLoopMeta::arena_per_iteration`, each break / continue / body
 fall-through edge also runs `arena_inline::emit_arena_reset_to_mark`
 against the `LoopContext.arena_mark` snapshot, rewinding the arena to its
@@ -106,37 +108,34 @@ per-iteration mark (see [`loops.md`](loops.md)).
 
 `return` runs the single `ProgramCodegen::emit_function_exit` chain
 (`exit.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)),
-in this order — every step guarded by the `current_block_is_terminated`
-probe so a `finally`/`defer` that itself returns or throws supersedes the
-rest:
+in this order — the `finally` step guarded by the
+`current_block_is_terminated` probe, so a `finally` that itself returns
+or throws supersedes the rest:
 1. Run every active `finally` body (`emit_finallies_above_depth(0)`)
-2. Flush `defer_stack` LIFO
-3. Cleanup chain — `synchronized` unlocks (`emit_pending_cleanups`)
-4. Free owned FFI-string locals (`emit_owned_ffi_string_frees`)
-5. Per-function arena rewind (`emit_arena_rewind_if_used`)
-6. Close alloca lifetimes, then the terminator (`ret value` / `ret void` / `unreachable`)
+2. Cleanup chain — `synchronized` unlocks (`emit_pending_cleanups`)
+3. Free owned FFI-string locals (`emit_owned_ffi_string_frees`)
+4. Per-function arena rewind (`emit_arena_rewind_if_used`)
+5. Close alloca lifetimes, then the terminator (`ret value` / `ret void` / `unreachable`)
 
-**Every exit site reads the stacks; none of them drains.** A body has one
-defer frame and as many exits as it has `return`s, `throw`s and a
-fall-through, so a site flush that consumed what it emitted would let the
-first exit lowered claim the frame and leave the others with nothing —
-the release skipped on whichever path the source happens to write second,
-which is the main return whenever a guard clause comes first. `defer`
-(`flush_pending_defers`), `synchronized` unlocks
-(`emit_cleanups_above_depth`) and owned-FFI-string frees all hold the same
+**A source `defer` is not a step in this chain, and cannot be.** A
+deferred body must run *interleaved* with the scope's own releases —
+`defer b.close()` written under `let b` runs while `b` is still whole,
+and the destructor of `b` follows it — while every position available at
+a terminator is after the whole body. So `hir_passes::drop_insertion`
+owns the schedule: it takes the `HirStmtKind::Defer` over and emits the
+body into the HIR at each exit of the block that registered it, LIFO
+among that block's releases. Codegen never sees the statement; its
+dispatcher refuses one as a sema↔codegen drift.
+
+**Every exit site reads the stacks; none of them drains.** A body has as
+many exits as it has `return`s, `throw`s and a fall-through, so a site
+flush that consumed what it emitted would let the first exit lowered
+claim the frame and leave the others with nothing — the release skipped
+on whichever path the source happens to write second, which is the main
+return whenever a guard clause comes first. `synchronized` unlocks
+(`emit_cleanups_above_depth`) and owned-FFI-string frees both hold that
 non-draining contract; the frames themselves are popped by the owner that
-pushed them (`functions::emit_body` for defers, `lower_synchronized` for
-cleanups). The exception is deliberate and lives one function away:
-`flush_pending_defers_above_depth` — the `break` / `continue` path — does
-drain, because leaving the loop body for good spends the defers registered
-inside it, and the function exit that follows must not run them twice.
-
-The defer flush holds its frame aside (`mem::take`) for the duration of
-the emission rather than iterating it in place. That is what keeps
-`defer return;` finite: the recursive `lower_return` → `emit_function_exit`
-→ flush sees an empty frame and stops. Anything a deferred body registers
-on the way through is stacked back on top, so it fires first at the next
-exit.
+pushed them (`lower_synchronized` for cleanups).
 
 ## `termination` / `exit`
 
@@ -145,13 +144,12 @@ exit.
   `current_block_is_terminated()` — the kernel `FnBuilder`'s
   insert-block terminator probe, read through `cg.ir()` — the guard
   every exit / cleanup site checks before emitting more IR.
-  A `defer return;` (or any abrupt transfer inside a `defer` / `finally`
-  body) leaves the current block already terminated; the guard makes the
-  post-call check, the defer flush, the finally emission, and the
-  function-exit chain bail rather than append an instruction past the
-  block's terminator.
+  An abrupt transfer inside a `finally` body leaves the current block
+  already terminated; the guard makes the post-call check, the finally
+  emission, and the function-exit chain bail rather than append an
+  instruction past the block's terminator.
 - `exit.rs` — the canonical function-exit chain (`emit_function_exit`):
-  active `finally` bodies → defer flush → `synchronized` unlocks → owned-FFI-string
+  active `finally` bodies → `synchronized` unlocks → owned-FFI-string
   frees → arena rewind → alloca-lifetime close → terminator. For `main` the
   terminator is `__axle_exit(code)` (bypassing the C-runtime exit sequence), not a `ret`.
 

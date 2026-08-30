@@ -8,16 +8,19 @@
 use std::sys::process;
 
 class Cell {
-    n : i32;
-    constructor(v : i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn main() : i32 {
     let name : string = process::programName(); // runtime string, not foldable
     let acc : i64 = 0;
     for (i of 0..100) {
-        acc = acc + name.length;              // axle_string_byte_len
-        let c = new shared Cell(i as i32);       // dropped -> axle_shared_free
+        acc = acc + name.length;           // axle_string_byte_len
+        let c = new shared Cell(i as i32); // dropped -> axle_shared_free
         acc = acc + c.n as i64;
         let m : string = process::programName(); // owned -> axle_string_free
         acc = acc + m.length;

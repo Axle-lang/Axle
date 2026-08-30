@@ -399,7 +399,7 @@ fn export_fields(
             // The true source visibility, carried on the HIR field
             // (`HirField.visibility`). Recording it — rather than
             // hard-coding `Public` — is what lets user-compilation sema
-            // enforce `Private`/`Protected` on a container's
+            // enforce an unmarked visibility on a container's
             // implementation fields (`cap`/`mask`/…), so external code
             // cannot store past an invariant the bounds engine trusts.
             visibility: f.visibility,

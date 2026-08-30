@@ -82,6 +82,7 @@ impl Parser {
         };
 
         Ok(DeclarationKind::Function(FunctionDecl {
+            extern_from: None,
             name: header.name,
             params: header.params,
             return_type: header.return_type,

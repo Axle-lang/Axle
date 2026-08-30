@@ -13,17 +13,24 @@
 // "freed exactly once".
 
 class Inner {
-    n : i32;
-    constructor(v : i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 class Base {
-    inner : Inner;
-    constructor(v : i32) { self.inner = new Inner(v); }
+    pub(file) inner : Inner;
+
+    constructor(v : i32) {
+        self.inner = new Inner(v);
+    }
 }
 
 class Derived : Base {
     tag : i32;
+
     constructor(v : i32) {
         super(v);
         self.tag = 7;

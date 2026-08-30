@@ -18,21 +18,24 @@
 //!   unchanged.
 
 mod emit;
+pub(crate) mod front;
 mod header;
 mod workspace;
 
-pub use workspace::compile_workspace_emit;
+pub use workspace::{check_workspace, compile_workspace_emit};
 mod profiling;
 
-pub use emit::{compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts, EmitKind};
+pub use emit::{
+    compile_emit_unit, compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts,
+    EmitKind,
+};
 pub(crate) use profiling::{make_profiler, render};
 
 use crate::errors;
-use axle_ast::Program;
 use axle_codegen::{OptLevel, TargetSpec};
+use axle_common::target::TargetFacts;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirProgram;
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
 use std::path::PathBuf;
@@ -84,6 +87,38 @@ pub struct PipelineOptions {
     /// stand-ins, which report at exit. Default `false`, and `false` produces
     /// exactly the code it always did — the redirect *is* the instrumentation.
     pub alloc_stats: bool,
+    /// How many object files the binary path builds the program from
+    /// (`--codegen-units`). `None` lets codegen size the split from the
+    /// program's weight and the machine's parallelism; `Some(1)` pins the
+    /// single-module build.
+    /// Features `--features` asks the **root** crate to enable.
+    ///
+    /// The root and no further: a feature is declared in the manifest it
+    /// belongs to, so a flag that enabled one everywhere would turn on a
+    /// name in a crate that means something else by it. A dependency's
+    /// features are asked for in the `[dependencies]` edge that names it.
+    pub features: Vec<String>,
+}
+
+impl PipelineOptions {
+    /// What this build *is* — the facts a port's `when` is tested against.
+    ///
+    /// The same value decides two things that must never disagree: which
+    /// triple codegen emits against, and which port of a module tree
+    /// `axle_project` puts in the compilation unit. An explicit
+    /// `--target` wins; with none, a build is for the host.
+    ///
+    /// Features are not in here, and deliberately: they are folded in
+    /// per crate by the resolver, because a dependency's are declared in
+    /// its manifest and asked for by the edge that names it. What the
+    /// build's flags carry is [`PipelineOptions::features`], addressed to
+    /// the root crate alone.
+    pub fn target_facts(&self) -> TargetFacts {
+        match self.target.as_ref() {
+            Some(t) => TargetFacts::new(t.platform, t.arch),
+            None => TargetFacts::host(),
+        }
+    }
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -125,96 +160,6 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
         }
         merged
     })
-}
-
-/// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
-///
-/// # Arguments
-/// * `source` - Raw Axle source code
-/// * `path` - File path (for error reporting)
-///
-/// # Returns
-/// `Ok((program, hir))` if all passes succeed
-/// `Err(())` if any pass fails (errors already printed to stderr)
-#[allow(clippy::result_unit_err)]
-pub(super) fn run_analysis_pipeline(
-    source: &str,
-    path: &str,
-    opt: OptLevel,
-    prof: &axle_common::Profiler,
-) -> Result<(Program, HirProgram), ()> {
-    run_analysis_pipeline_with_entry(source, path, opt, prof, true)
-}
-
-/// The same pipeline, told whether an entry point is required.
-///
-/// `require_entry` is false for the artefact that *is* a library: an
-/// object file. Demanding `main` there would be demanding an entry point
-/// of something whose whole purpose is to be linked into someone else's —
-/// and the refusal arrives with a hint ("add `fn main()`") that is wrong
-/// for what the author asked for.
-pub(super) fn run_analysis_pipeline_with_entry(
-    source: &str,
-    path: &str,
-    opt: OptLevel,
-    prof: &axle_common::Profiler,
-    require_entry: bool,
-) -> Result<(Program, HirProgram), ()> {
-    // Register the main source file so every emitted span carries a
-    // real SourceId. The map is discarded after parse — diagnostic
-    // rendering reads the raw `source` string directly.
-    let mut source_map = SourceMap::new();
-    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
-
-    // Pass 1: Tokenize
-    let tokens = match prof.time("lex", 0, || tokenize_with_source(source, source_id)) {
-        Ok(t) => t,
-        Err(lex_errors) => {
-            errors::print_lex_errors(path, source, &lex_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 2: Parse
-    let program = match prof.time("parse", 0, || axle_parser::parse(tokens)) {
-        Ok(p) => p,
-        Err(parse_errors) => {
-            errors::print_parse_errors(path, source, &parse_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 3: Semantic analysis. Sema consumes the deserialised
-    // stdlib metadata so user code sees real stdlib signatures;
-    // `stdlib_metadata()` panics if the embedded blob is
-    // unreadable rather than silently degrading to an inline shim.
-    // The profiler is threaded in so each sema pass / analysis reports
-    // its own time + RSS (depth 1/2 under the `sema` total below).
-    // The level reaches sema here and nowhere else: `enables_hir_transforms`
-    // is what makes `-O0` one fewer HIR rewrite rather than only a smaller
-    // LLVM pipeline.
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
-        .with_profiler(prof)
-        .with_optional_passes(opt.enables_hir_transforms());
-    // Detect host SIMD capabilities so sema can reject
-    // `@vectorize(width: N)` requests the target can't satisfy
-    // (E0292). Cross-compilation via `--target` already routes
-    // through codegen's TargetMachine; the per-triple feature
-    // detection lands when the explicit-target path needs it.
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-    analyze_opts = analyze_opts.with_require_main(require_entry);
-    let sema_result = prof.time("sema", 0, || {
-        axle_sema::analyze_with_opts(&program, analyze_opts)
-    });
-    let hir = match sema_result {
-        Ok(hir) => hir,
-        Err(sema_errors) => {
-            errors::print_semantic_errors(&errors::SourceIndex::single(path, source), &sema_errors);
-            return Err(());
-        }
-    };
-
-    Ok((program, hir))
 }
 
 /// Build a `Compiler` configured with the per-invocation pipeline
@@ -272,21 +217,32 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(
-        source,
-        path,
-        opts.opt_level,
-        &axle_common::Profiler::disabled(),
-    )?;
+    let one = [axle_project::UnitFile {
+        path: PathBuf::from(path),
+        original: source.to_string(),
+        sema_source: source.to_string(),
+    }];
+    run_pipeline_unit(&one, opts)
+}
 
+/// [`run_pipeline_with_opts`] over a resolved unit.
+#[allow(clippy::result_unit_err)]
+pub fn run_pipeline_unit(
+    files: &[axle_project::UnitFile],
+    opts: PipelineOptions,
+) -> Result<String, ()> {
+    let prof = axle_common::Profiler::disabled();
+    let (_program, hir, frames) =
+        front::analyse_unit(files, opts.opt_level, &opts.target_facts(), &prof, true)?;
+
+    let Some(entry) = front::entry_frame(&frames) else {
+        return Err(());
+    };
     // Pass 5: Code generation — HIR in, LLVM IR out.
-    let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
+    let ir = match make_compiler(&entry.path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
-            errors::print_codegen_errors(
-                &errors::SourceIndex::single(path, source),
-                &codegen_errors,
-            );
+            errors::print_codegen_errors(&front::source_index(&frames, entry), &codegen_errors);
             return Err(());
         }
     };
@@ -316,7 +272,23 @@ pub fn run_check_pipeline_with_opts(
     // `axle check --verbose` reports the front-end pass timings (lex /
     // parse / sema sub-passes); there's no codegen on this path.
     let prof = make_profiler(&opts);
-    let result = run_analysis_pipeline(source, path, opts.opt_level, &prof);
+    let result =
+        front::run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof);
+    render(&prof);
+    result.map(|_| ())
+}
+
+/// [`run_check_pipeline_with_opts`] over a resolved unit — every module
+/// under its own `SourceId`, so a diagnostic names the file it came from
+/// and counts its lines from there.
+#[allow(clippy::result_unit_err)]
+pub fn run_check_pipeline_unit(
+    files: &[axle_project::UnitFile],
+    opts: PipelineOptions,
+) -> Result<(), ()> {
+    let prof = make_profiler(&opts);
+    let result =
+        front::run_analysis_pipeline_unit(files, opts.opt_level, &opts.target_facts(), &prof, true);
     render(&prof);
     result.map(|_| ())
 }

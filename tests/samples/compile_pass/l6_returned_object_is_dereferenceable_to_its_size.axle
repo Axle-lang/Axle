@@ -35,8 +35,8 @@
 //  3 — the surviving call's object disagrees with what it was built from
 
 class Point {
-    x : i32;
-    y : i32;
+    pub(file) x : i32;
+    pub(file) y : i32;
 
     constructor(x : i32, y : i32) {
         self.x = x;
@@ -72,7 +72,9 @@ fn main() : i32 {
     // whose allocation must ask for a literal 8 bytes.
     let kept : Point[] = malloc<Point>(1);
     kept[0] = make(9);
-    if (kept[0].x != 9 || kept[0].y != 10) { return 3; }
+    if (kept[0].x != 9 || kept[0].y != 10) {
+        return 3;
+    }
     free(kept[0]);
     free(kept);
 

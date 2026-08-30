@@ -18,20 +18,18 @@
 // position, not a switch that changes how the list is read.
 
 class Colour {
-    r : i32;
-    g : i32;
-    b : i32;
+    pub(file) r : i32;
+    pub(file) g : i32;
+    pub(file) b : i32;
 
     constructor(red : i32, green : i32, blue : i32) {
         self.r = red;
         self.g = green;
         self.b = blue;
     }
-
     fn blend(self, weight : i32, bias : i32) : i32 {
         return self.r * weight + bias;
     }
-
     static fn grey(level : i32, alpha : i32) : i32 {
         return level * 100 + alpha;
     }
@@ -52,15 +50,21 @@ fn main() : i32 {
 
     // Constructor.
     let c = new Colour(red: 10, green: 20, blue: 30);
-    if (c.r != 10 || c.g != 20 || c.b != 30) { return 4; }
+    if (c.r != 10 || c.g != 20 || c.b != 30) {
+        return 4;
+    }
 
     // Instance method — `self` is implicit and takes no label; the first
     // written argument matches the first *declared* one after it.
-    if (c.blend(weight: 2, bias: 5) != 25) { return 5; }
+    if (c.blend(weight: 2, bias: 5) != 25) {
+        return 5;
+    }
     if (c.blend(2, 5) != 25) { return 6; }
 
     // Static method.
-    if (Colour::grey(level: 5, alpha: 6) != 506) { return 7; }
+    if (Colour::grey(level: 5, alpha: 6) != 506) {
+        return 7;
+    }
 
     return 0;
 }

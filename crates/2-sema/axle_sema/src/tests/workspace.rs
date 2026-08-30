@@ -142,10 +142,9 @@ fn test_workspace_missing_cross_crate_item_is_rejected() {
 
 #[test]
 fn test_workspace_intra_crate_pub_global_is_not_flagged() {
-    // A `pub const` used *within* its own crate is legal — the cross-crate
-    // export limitation (E0035) must not fire on the declaration, only on an
-    // actual cross-crate import. `mathx` declares `pub const SCALE` and uses it
-    // internally; `app` calls a fn, never the global.
+    // A `pub const` used *within* its own crate is legal and needs no
+    // import to be so. `mathx` declares `pub const SCALE` and reads it
+    // internally; `app` calls a fn and never names the global.
     let lib = crate_input(
         0,
         "mathx",
@@ -163,10 +162,12 @@ fn test_workspace_intra_crate_pub_global_is_not_flagged() {
 }
 
 #[test]
-fn test_workspace_cross_crate_global_import_is_rejected() {
-    // Importing a dependency's `pub` global across crates has no export
-    // representation — the actual `use mathx::SCALE` surfaces E0035 (at the
-    // import), not the misleading E0036.
+fn test_workspace_cross_crate_global_import_binds_the_dependencys_slot() {
+    // A library publishes a constant and a dependent reads it. The two
+    // crates lower into one program, so the global already had a slot; what
+    // was missing was the export entry that lets a `use` find it. Without
+    // this, every library that wanted to publish a constant had to wrap it
+    // in a class of static accessors.
     let lib = crate_input(0, "mathx", &[], "pub const SCALE : i32 = 3;\n");
     let app = crate_input(
         1,
@@ -174,10 +175,26 @@ fn test_workspace_cross_crate_global_import_is_rejected() {
         &[("mathx", 0)],
         "use mathx::SCALE;\nfn run() : i32 { return SCALE; }\n",
     );
-    let errs = analyze(vec![lib, app]).expect_err("cross-crate global import must fail");
+    let hir = analyze(vec![lib, app]).expect("a cross-crate global import resolves");
+    assert!(hir.functions.iter().any(|f| f.name == "run"));
+}
+
+#[test]
+fn test_workspace_cross_crate_private_global_import_is_rejected() {
+    // The export is what `pub` grants: a global without it is private to
+    // its crate, and reads as private (E0028) rather than as absent —
+    // which is the difference between "you may not" and "it is not there".
+    let lib = crate_input(0, "mathx", &[], "const SCALE : i32 = 3;\n");
+    let app = crate_input(
+        1,
+        "app",
+        &[("mathx", 0)],
+        "use mathx::SCALE;\nfn run() : i32 { return SCALE; }\n",
+    );
+    let errs = analyze(vec![lib, app]).expect_err("a private global stays private");
     assert!(
-        errs.iter().any(|e| e.code == ErrorCode::E0035),
-        "expected E0035 (cross-crate global), got {:?}",
+        errs.iter().any(|e| e.code == ErrorCode::E0028),
+        "expected E0028 (not public), got {:?}",
         errs.iter().map(|e| e.code).collect::<Vec<_>>()
     );
 }

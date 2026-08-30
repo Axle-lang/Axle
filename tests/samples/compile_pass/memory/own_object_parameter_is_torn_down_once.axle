@@ -28,8 +28,8 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Node {
-    v : i64;
-    cell : i64;
+    pub(file) v : i64;
+    cell        : i64;
 
     constructor(v : i64, c : i64) {
         self.v = v;
@@ -39,7 +39,6 @@ class Node {
             *p = *p + 1;
         }
     }
-
     drop() {
         unsafe {
             let p : ptr<i32> = self.cell as ptr<i32>;
@@ -130,7 +129,9 @@ fn main() : i32 {
     let i : i64 = 0;
     while (i < 200) {
         if (round(i, cell) != 6 * i) {
-            unsafe { libc_free(cell as ptr); }
+            unsafe {
+                libc_free(cell as ptr);
+            }
             return 1;
         }
         // Six objects built this turn: four torn down by the callee they were
@@ -140,11 +141,15 @@ fn main() : i32 {
         // other.
         let n = live(cell);
         if (n > 0) {
-            unsafe { libc_free(cell as ptr); }
+            unsafe {
+                libc_free(cell as ptr);
+            }
             return 2;
         }
         if (n < 0) {
-            unsafe { libc_free(cell as ptr); }
+            unsafe {
+                libc_free(cell as ptr);
+            }
             return 3;
         }
         i = i + 1;

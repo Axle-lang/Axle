@@ -98,6 +98,8 @@ fn ensure_layout(
                 name: f.name.clone(),
                 ty: resolve_type_silent(ctx, &f.field_type, f.span),
                 visibility: f.visibility,
+                declared_in: ctx.current_module,
+                declared_by: Some(id),
                 // A class is built by its constructor, so a class field
                 // carries no default; the declaration form is refused in sema.
                 default: None,

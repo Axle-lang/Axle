@@ -17,8 +17,11 @@
 // per element — shows up as a count of 2 rather than 1.
 
 class Log {
-    calls : i32;
-    constructor() { self.calls = 0; }
+    pub(file) calls : i32;
+
+    constructor() {
+        self.calls = 0;
+    }
 }
 
 fn build(log : Shared<Log>) : i32[] {

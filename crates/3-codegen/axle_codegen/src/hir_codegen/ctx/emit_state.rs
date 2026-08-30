@@ -42,12 +42,6 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: BasicBlock<'ctx>,
     pub(crate) break_block: BasicBlock<'ctx>,
     pub(crate) cleanup_depth: usize,
-    /// Snapshot of `defer_stack` total length (sum of frame
-    /// lengths) at loop entry. `lower_break` / `lower_continue`
-    /// flush every deferred statement registered above this floor
-    /// so the deferred bodies fire on the way out of the loop,
-    /// matching the runtime contract of `defer`.
-    pub(crate) defer_depth: usize,
     /// Snapshot of `owned_ffi_strings` length at loop entry. Break
     /// and continue free every owned `AxleString` registered inside
     /// the body before branching out.
@@ -261,15 +255,11 @@ pub(crate) struct BindingState<'ctx> {
 /// Per-function scope stacks. Reset between functions via
 /// [`Self::reset`]. The `assert_clean` invariant catches stack
 /// leaks across function boundaries — every push must have a
-/// matching pop, and `emit_body` exits with all four stacks empty.
+/// matching pop, and `emit_body` exits with every stack empty.
 #[derive(Default)]
 pub(crate) struct ScopeStacks<'ctx> {
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
-    /// LIFO stack of statements registered by `defer stmt;`. Each
-    /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
-    /// the top before each terminator.
-    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
     /// Stack of `try { ... } catch { ... }` scopes the builder is
     /// currently lowering inside.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
@@ -312,11 +302,6 @@ impl<'ctx> ScopeStacks<'ctx> {
             self.loop_stack.len(),
         );
         debug_assert!(
-            self.defer_stack.is_empty(),
-            "defer_stack leaked across functions: {} frame(s) still pending",
-            self.defer_stack.len(),
-        );
-        debug_assert!(
             self.try_catch_stack.is_empty(),
             "try_catch_stack leaked across functions: {} scope(s) still pending",
             self.try_catch_stack.len(),
@@ -351,7 +336,7 @@ impl<'ctx> ScopeStacks<'ctx> {
 ///
 ///   * [`bindings`](BindingState) — locals / params / class context /
 ///     storage classes / lifetime tracking.
-///   * [`scopes`](ScopeStacks) — loop, defer, try-catch, cleanup
+///   * [`scopes`](ScopeStacks) — loop, try-catch, finally, cleanup
 ///     stacks. Empty on entry and exit of every function.
 ///   * [`caches`](BlockCaches) — load / GEP / arith CSE caches.
 ///     Per-block sub-caches additionally rotate on BB change.

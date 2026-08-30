@@ -12,9 +12,12 @@
 // `zero_data`); a regression that dropped the zeroing would SIGSEGV here.
 
 class Guard {
-    x : i32;
-    constructor(x : i32) { self.x = x; }
-    drop() { }
+    pub(file) x : i32;
+
+    constructor(x : i32) {
+        self.x = x;
+    }
+    drop() {}
 }
 
 fn main() : i32 {

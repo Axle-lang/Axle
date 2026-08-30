@@ -37,12 +37,8 @@ impl Parser {
     /// Parse the visibility + mutability + `readonly` / `volatile`
     /// modifiers on a struct / class field. `readonly` and `volatile`
     /// may appear in any order after the optional `const`.
-    pub(crate) fn parse_field_modifiers(&mut self) -> FieldModifiers {
-        let visibility = if self.match_token(&Token::Pub) {
-            Visibility::Public
-        } else {
-            Visibility::Private // Default: private
-        };
+    pub(crate) fn parse_field_modifiers(&mut self) -> Result<FieldModifiers, ParseError> {
+        let visibility = self.parse_visibility()?;
 
         let mutability = if self.match_token(&Token::Const) {
             Mutability::Const
@@ -62,12 +58,12 @@ impl Parser {
             }
         }
 
-        FieldModifiers {
+        Ok(FieldModifiers {
             visibility,
             mutability,
             is_volatile,
             is_readonly,
-        }
+        })
     }
 
     /// Parse field separator (optional comma or semicolon between fields).

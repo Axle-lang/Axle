@@ -96,7 +96,9 @@ fn workspace_bin_calls_lib_pub_fn_and_runs() {
 
     let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
     assert_eq!(ws.crates.len(), 2, "lib + bin");
-    let sources = axle_cli::project::resolve_workspace(&ws).expect("resolve workspace");
+    let sources =
+        axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
+            .expect("resolve workspace");
     // The output binary must not collide with the `app` crate directory,
     // or the linker cannot open it for writing.
     let exe = base.join(if cfg!(windows) {
@@ -207,7 +209,9 @@ fn main() : i32 { return quadruple(6); }
     .unwrap();
 
     let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
-    let sources = axle_cli::project::resolve_workspace(&ws).expect("resolve workspace");
+    let sources =
+        axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
+            .expect("resolve workspace");
     let exe = base.join(if cfg!(windows) {
         "reexport_bin.exe"
     } else {

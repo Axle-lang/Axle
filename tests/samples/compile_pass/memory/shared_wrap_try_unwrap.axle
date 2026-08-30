@@ -8,7 +8,7 @@
 // reading `42` back proves the copy + refcount + free path is sound.
 
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

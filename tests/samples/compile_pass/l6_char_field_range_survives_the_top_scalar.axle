@@ -26,8 +26,8 @@
 //  5 — two distinct chars compared equal
 
 class Glyph {
-    code : char;
-    label : i32;
+    pub(file) code : char;
+    label          : i32;
 
     constructor(code : char, label : i32) {
         self.code = code;

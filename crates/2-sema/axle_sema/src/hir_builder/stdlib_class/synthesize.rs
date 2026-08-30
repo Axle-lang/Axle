@@ -13,6 +13,7 @@ use super::register::{
 use super::register_methods::register_methods;
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::module_key::ModuleKey;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
@@ -429,6 +430,11 @@ fn lower_fields(
             name: f.name.clone(),
             ty,
             visibility: stdlib_visibility_to_ast(f.visibility),
+            // Stamped, never derived: this class is materialised at the
+            // `use` site that named it, so its span points at the user's
+            // file and a key read off it would report the user's module.
+            declared_in: ModuleKey::Stdlib,
+            declared_by: None,
             // Stdlib-synthesised fields are never user-`readonly`, and
             // carry no declaration default.
             is_readonly: false,

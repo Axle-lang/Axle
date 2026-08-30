@@ -6,37 +6,13 @@
 //! every other path just computes a `TargetSpec` from explicit
 //! Platform + Arch values, enabling runtime target selection and
 //! cross-compilation.
+//!
+//! [`Platform`], [`Arch`] and the triple table are `axle_common`'s: the
+//! project resolver picks a module tree's port from the same values
+//! codegen picks a triple from, and it may not depend on this crate to
+//! read them.
 
-/// CPU architecture for the compilation target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Arch {
-    X86_64,
-    Aarch64,
-}
-
-/// Operating system / environment for the compilation target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Windows,
-    MacOs,
-    Linux,
-}
-
-// ============================================================================
-// LLVM Target Triple Strings
-// ============================================================================
-
-pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
-pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
-// macOS triples carry no explicit minimum-version suffix so the
-// linker picks the SDK default. A pinned baseline below the 13+
-// floor LLVM 18's libc++ ships against would fail to link; bare
-// `apple-darwin` lets the toolchain choose a sane minimum (caller
-// can still override via `--target` for older deployment targets).
-pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-darwin";
-pub const TARGET_TRIPLE_MACOS_AARCH64: &str = "aarch64-apple-darwin";
-pub const TARGET_TRIPLE_LINUX_X86_64: &str = "x86_64-unknown-linux-gnu";
-pub const TARGET_TRIPLE_LINUX_AARCH64: &str = "aarch64-unknown-linux-gnu";
+pub use axle_common::target::{axes_of_triple, triple_for, Arch, Platform};
 
 /// A fully resolved compilation target specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,13 +26,7 @@ impl TargetSpec {
     ///
     /// Use this when no explicit target is provided (native compilation).
     pub fn host() -> Self {
-        let platform = if cfg!(windows) {
-            Platform::Windows
-        } else if cfg!(target_os = "macos") {
-            Platform::MacOs
-        } else {
-            Platform::Linux
-        };
+        let platform = Platform::host();
 
         // Unrecognised host architectures fall back to x86_64.
         // Emit a warning so the user notices rather than seeing silently
@@ -90,15 +60,7 @@ impl TargetSpec {
     /// codegen so an unrecognised triple surfaces as a typed CLI
     /// error rather than a deep LLVM panic. Accepts lowercase only.
     pub fn from_triple_str(triple: &str) -> Option<Self> {
-        Some(match triple {
-            TARGET_TRIPLE_WINDOWS_X86_64 => Self::new(Platform::Windows, Arch::X86_64),
-            TARGET_TRIPLE_WINDOWS_AARCH64 => Self::new(Platform::Windows, Arch::Aarch64),
-            TARGET_TRIPLE_MACOS_X86_64 => Self::new(Platform::MacOs, Arch::X86_64),
-            TARGET_TRIPLE_MACOS_AARCH64 => Self::new(Platform::MacOs, Arch::Aarch64),
-            TARGET_TRIPLE_LINUX_X86_64 => Self::new(Platform::Linux, Arch::X86_64),
-            TARGET_TRIPLE_LINUX_AARCH64 => Self::new(Platform::Linux, Arch::Aarch64),
-            _ => return None,
-        })
+        axes_of_triple(triple).map(|(platform, arch)| Self::new(platform, arch))
     }
 
     /// Return the LLVM target triple string for this spec.
@@ -110,14 +72,7 @@ impl TargetSpec {
     /// assert_eq!(spec.triple(), "aarch64-unknown-linux-gnu");
     /// ```
     pub fn triple(&self) -> &'static str {
-        match (self.platform, self.arch) {
-            (Platform::Windows, Arch::X86_64) => TARGET_TRIPLE_WINDOWS_X86_64,
-            (Platform::Windows, Arch::Aarch64) => TARGET_TRIPLE_WINDOWS_AARCH64,
-            (Platform::MacOs, Arch::X86_64) => TARGET_TRIPLE_MACOS_X86_64,
-            (Platform::MacOs, Arch::Aarch64) => TARGET_TRIPLE_MACOS_AARCH64,
-            (Platform::Linux, Arch::X86_64) => TARGET_TRIPLE_LINUX_X86_64,
-            (Platform::Linux, Arch::Aarch64) => TARGET_TRIPLE_LINUX_AARCH64,
-        }
+        triple_for(self.platform, self.arch)
     }
 
     /// Whether this target is a Windows platform.

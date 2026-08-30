@@ -30,12 +30,11 @@
 // allocated, and an arena object already registered its own destructor.
 
 class Tracker {
-    id : i64;
+    pub(file) id : i64;
 
     constructor(v : i64) {
         self.id = v;
     }
-
     drop() {
         println(self.id);
     }

@@ -22,8 +22,8 @@ class Leaf {
 }
 
 class Holder {
-    r : Shared<Leaf>;   // E0740 — nothing ever assigns it
-    n : i64;
+    r           : Shared<Leaf>; // E0740 — nothing ever assigns it
+    pub(file) n : i64;
 }
 
 fn main() : i32 {

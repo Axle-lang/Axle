@@ -7,7 +7,7 @@
 //!
 //! - **Functions**: `parse_fn_function_decl`, `build_function_decl`
 //! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
-//!   `parse_struct_field`, `parse_class_field`
+//!   `parse_struct_field`
 //! - **Other types**: `parse_enum_decl`, `parse_trait_decl`,
 //!   `parse_type_alias`
 //! - **Modules**: `parse_use`
@@ -49,7 +49,7 @@ impl Parser {
         let id = self.next_id();
 
         let annotations = self.parse_annotations()?;
-        let visibility = self.parse_item_visibility();
+        let visibility = self.parse_visibility()?;
         let is_async = self.match_token(&Token::Async);
 
         // The retired spelling reaches here as an identifier, which every
@@ -195,15 +195,33 @@ impl Parser {
         )
     }
 
-    /// Consume an optional leading visibility marker on a top-level item.
-    /// `pub` is the sole visibility keyword; its absence is
-    /// [`Visibility::Private`] (crate-private).
-    fn parse_item_visibility(&mut self) -> Visibility {
-        if self.match_token(&Token::Pub) {
-            Visibility::Public
-        } else {
-            Visibility::Private
+    /// Consume an optional leading visibility marker — `pub`, or a
+    /// `pub(X)` narrowed to `file`, `crate` or `derived`. Its absence is
+    /// [`Visibility::Private`]: the smallest scope enclosing the
+    /// declaration.
+    ///
+    /// One parser for items and for fields, so the two cannot come to
+    /// accept different spellings of the same ladder.
+    pub(crate) fn parse_visibility(&mut self) -> Result<Visibility, ParseError> {
+        if !self.match_token(&Token::Pub) {
+            return Ok(Visibility::Private);
         }
+        if !self.match_token(&Token::LParen) {
+            return Ok(Visibility::Public);
+        }
+        let scope = match self.peek() {
+            Token::Identifier(name) => name.clone(),
+            _ => return Err(self.error(messages::ERR_UNKNOWN_VISIBILITY_SCOPE)),
+        };
+        let narrowed = match scope.as_str() {
+            "file" => Visibility::File,
+            "crate" => Visibility::Crate,
+            "derived" => Visibility::Derived,
+            _ => return Err(self.error(messages::ERR_UNKNOWN_VISIBILITY_SCOPE)),
+        };
+        self.advance();
+        self.expect(Token::RParen)?;
+        Ok(narrowed)
     }
 }
 
@@ -217,6 +235,69 @@ mod visibility_tests {
         let tokens = tokenize(src).expect("lex");
         let mut parser = Parser::new(tokens);
         parser.parse_declaration().map_err(|_| ())
+    }
+
+    /// Every rung, from the source spelling to the value. Written as one
+    /// table so a rung that stops parsing is a row, not a missing test.
+    #[test]
+    fn test_each_marker_parses_to_its_rung() {
+        for (marker, expected) in [
+            ("", Visibility::Private),
+            ("pub(derived) ", Visibility::Derived),
+            ("pub(file) ", Visibility::File),
+            ("pub(crate) ", Visibility::Crate),
+            ("pub ", Visibility::Public),
+        ] {
+            let src = format!("{marker}fn f() : i32 {{ return 1; }}");
+            let decl = parse_one(&src).unwrap_or_else(|_| panic!("`{marker}` must parse"));
+            assert_eq!(decl.visibility, expected, "marker `{marker}`");
+        }
+    }
+
+    /// A field takes the same ladder from the same parser, so the two
+    /// positions cannot drift into accepting different spellings.
+    #[test]
+    fn test_a_field_takes_every_rung_too() {
+        let decl = parse_one(
+            "class C {
+                 a : i64;
+                 pub(derived) b : i64;
+                 pub(file) c : i64;
+                 pub(crate) d : i64;
+                 pub e : i64;
+             }",
+        )
+        .expect("parse");
+        let DeclarationKind::Class(class) = &decl.kind else {
+            panic!("expected a class");
+        };
+        let seen: Vec<Visibility> = class
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                axle_ast::ClassMember::Field(f) => Some(f.visibility),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                Visibility::Private,
+                Visibility::Derived,
+                Visibility::File,
+                Visibility::Crate,
+                Visibility::Public,
+            ]
+        );
+    }
+
+    /// `pub(…)` narrows to a **place**, and there are two. Anything else
+    /// is refused where it was written rather than read as a `pub` with
+    /// a stray parenthesis after it.
+    #[test]
+    fn test_pub_with_an_unknown_scope_is_refused() {
+        assert!(parse_one("pub(module) fn f() : i32 { return 1; }").is_err());
+        assert!(parse_one("pub(super) fn f() : i32 { return 1; }").is_err());
     }
 
     #[test]

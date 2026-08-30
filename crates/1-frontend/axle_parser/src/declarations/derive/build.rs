@@ -165,6 +165,7 @@ impl Parser {
             });
         }
         let method = FunctionDecl {
+            extern_from: None,
             name: name.to_string(),
             params,
             return_type,

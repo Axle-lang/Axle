@@ -16,16 +16,17 @@ trait Sink {
 }
 
 class Box : Sink {
-    data : i64[];
+    pub(file) data : i64[];
+
     constructor() {
         self.data = malloc<i64>(1);
     }
-    fn take(mut self, xs : i64[]) {
+    fn take(mut self, xs : i64[]) : void {
         self.data = xs;
     }
 }
 
-fn mid(s : Sink, xs : i64[]) {
+fn mid(s : Sink, xs : i64[]) : void {
     s.take(xs);
 }
 

@@ -16,8 +16,11 @@
 use std::collections::ArrayList;
 
 class Box {
-    v : i64;
-    constructor(x : i64) { self.v = x; }
+    pub(file) v : i64;
+
+    constructor(x : i64) {
+        self.v = x;
+    }
 }
 
 fn main() : i32 {

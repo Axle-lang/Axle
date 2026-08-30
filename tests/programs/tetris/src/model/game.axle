@@ -23,16 +23,16 @@ trait World {
 }
 
 class Game : World {
-    board    : Board;
-    ptype    : PieceKind;
-    rot      : i32;
-    px       : i32;
-    py       : i32;
-    nextType : PieceKind;
-    score    : i32;
-    lines    : i32;
-    gravity  : i32;
-    over     : bool;
+    board            : Board;
+    ptype            : PieceKind;
+    rot              : i32;
+    px               : i32;
+    py               : i32;
+    nextType         : PieceKind;
+    pub(crate) score : i32;
+    pub(crate) lines : i32;
+    gravity          : i32;
+    over             : bool;
 
     /** A fresh game with the first piece spawned. */
     constructor() {

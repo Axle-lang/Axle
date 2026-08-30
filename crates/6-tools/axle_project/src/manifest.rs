@@ -8,9 +8,22 @@
 //! name = "demo"
 //! version = "0.1.0"
 //! # entry = "src/main.axle"   # the default
+//! # Targets this project promises to serve. Declaring one is a promise
+//! # the port checks hold it to; leaving the list empty promises nothing.
+//! targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+//!
+//! [features]
+//! wayland = false
 //!
 //! [dependencies]
 //! mathx = { path = "../mathx" }
+//!
+//! # A port: one condition, and the directories that carry it. A crate
+//! # with no `[port]` table has no port directories at all — nothing is
+//! # reserved, so a `probes/linux/` is an ordinary directory.
+//! [port.x11]
+//! when = { os = "linux" }
+//! dirs = ["x11", "posix", "alsa"]
 //!
 //! [link]
 //! libs  = ["SDL2"]
@@ -45,6 +58,68 @@ pub struct Manifest {
     /// an `axle_fmt::FmtConfig` at their own layer.
     #[serde(default)]
     pub fmt: FmtSection,
+    /// Features this crate declares, with their default state. A `when`
+    /// naming one that is absent here is a typo, and a typo there yields
+    /// a port that is silently never active — so it is refused.
+    #[serde(default)]
+    pub features: BTreeMap<String, bool>,
+    /// The `[port.<name>]` table: one condition and its directories.
+    /// Empty is the norm — most crates are not ported anywhere.
+    #[serde(default)]
+    pub port: BTreeMap<String, PortSection>,
+}
+
+/// A value written once or as a list — `os = "linux"` and
+/// `os = ["linux", "macos"]` are both natural, and forcing the list form
+/// on the common case is the kind of ceremony a manifest should not ask
+/// for.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum OneOrMany {
+    /// `os = "linux"`
+    One(String),
+    /// `os = ["linux", "macos"]`
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    /// The values, however they were written.
+    pub fn into_vec(self) -> Vec<String> {
+        match self {
+            OneOrMany::One(v) => vec![v],
+            OneOrMany::Many(v) => v,
+        }
+    }
+}
+
+/// A `when = { … }` table, as written. Every value is a string here and
+/// is turned into a typed axis value by
+/// [`ports`](crate::ports) — which is what lets the error name the port,
+/// the axis and the offending word.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct WhenSection {
+    /// Operating systems this port applies to.
+    #[serde(default)]
+    pub os: Option<OneOrMany>,
+    /// Architectures this port applies to.
+    #[serde(default)]
+    pub arch: Option<OneOrMany>,
+    /// Features that must all be enabled for this port to apply.
+    #[serde(default)]
+    pub feature: Option<OneOrMany>,
+}
+
+/// One `[port.<name>]` entry.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct PortSection {
+    /// When this port is the active one.
+    #[serde(default)]
+    pub when: WhenSection,
+    /// Directory names carrying this port's code, at any depth under
+    /// `src/`. A port with none could never be selected, so it is
+    /// refused rather than accepted and ignored.
+    #[serde(default)]
+    pub dirs: Vec<String>,
 }
 
 /// The `[fmt]` table of `axle.toml`. Mirrors `axle_fmt::FmtConfig`, but
@@ -92,6 +167,14 @@ pub enum CrateKind {
 #[derive(Debug, Deserialize)]
 pub struct Package {
     pub name: String,
+    /// Target triples this project promises to serve.
+    ///
+    /// The promise is what the port checks enforce: an incomplete port
+    /// is an error only for a target named here. A project that declares
+    /// none has promised nothing, and may carry a half-written port
+    /// while it is being written — which is the only way to write one.
+    #[serde(default)]
+    pub targets: Vec<String>,
     #[serde(default)]
     pub version: String,
     /// What the crate builds to. When omitted it is inferred from the
@@ -117,8 +200,38 @@ pub struct WorkspaceSection {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Dependency {
-    /// `name = { path = "../name" }`
-    Path { path: String },
+    /// `name = { path = "../name", features = ["wayland"] }`
+    Path {
+        path: String,
+        /// Features to turn **on** in that dependency.
+        ///
+        /// Enabling only, never disabling, and that asymmetry is what
+        /// makes the request safe to union: two dependents asking for
+        /// different features of one crate both get what they asked for,
+        /// in any order, and neither takes something away from the
+        /// other. A feature a dependency defaults to *on* is that
+        /// crate's own decision about itself, and a dependent turning it
+        /// off would be changing what the dependency means for everyone
+        /// else in the build.
+        #[serde(default)]
+        features: Vec<String>,
+    },
+}
+
+impl Dependency {
+    /// Where the dependency's manifest lives, relative to the dependent.
+    pub fn path(&self) -> &str {
+        match self {
+            Dependency::Path { path, .. } => path,
+        }
+    }
+
+    /// The features this edge asks the dependency to enable.
+    pub fn features(&self) -> &[String] {
+        match self {
+            Dependency::Path { features, .. } => features,
+        }
+    }
 }
 
 /// Native libraries to link and where to find them.
@@ -128,6 +241,28 @@ pub struct LinkSection {
     pub libs: Vec<String>,
     #[serde(default)]
     pub paths: Vec<String>,
+}
+
+#[cfg(test)]
+impl Manifest {
+    /// A minimal manifest, for tests about the tables around it.
+    pub(crate) fn for_tests() -> Manifest {
+        Manifest {
+            package: Package {
+                name: "test".into(),
+                version: String::new(),
+                targets: Vec::new(),
+                kind: None,
+                entry: None,
+            },
+            workspace: None,
+            dependencies: BTreeMap::new(),
+            link: LinkSection::default(),
+            fmt: FmtSection::default(),
+            features: BTreeMap::new(),
+            port: BTreeMap::new(),
+        }
+    }
 }
 
 impl Manifest {
@@ -177,7 +312,7 @@ impl Manifest {
         let mut out = Vec::new();
         for (name, dep) in &self.dependencies {
             match dep {
-                Dependency::Path { path } => {
+                Dependency::Path { path, .. } => {
                     out.push((
                         name.clone(),
                         project_dir.join(path).join(crate::layout::SRC_DIR),

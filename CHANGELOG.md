@@ -10,6 +10,84 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.11.0] - 2026-08-30
+
+### Breaking
+
+- **A field is private until you say otherwise.** Axle has advertised field
+  privacy since the beginning and enforced it nowhere: every file of a crate
+  was merged into one translation unit before the compiler saw it, so "same
+  module" meant "same compilation" and every field of every class was
+  reachable from every file. The rule is now real, and it is a ladder:
+
+  | marker | who reaches the field |
+  |---|---|
+  | *(none)* | the class that declares it — for a `struct`, the file |
+  | `pub(derived)` | that class and every type deriving from it |
+  | `pub(file)` | the file the class is declared in |
+  | `pub(crate)` | the crate |
+  | `pub` | everywhere, across the crate boundary |
+
+  The places nest, so each rung admits everything the one before it did.
+  `pub(derived)` is the one rung that names a set of types rather than a
+  place; it covers subclasses and trait implementers alike, and replaces the
+  `protected` a Java habit would reach for — Axle's version grants nothing to
+  the file or the crate, only to the heirs.
+
+  **The unmarked rung follows the declaration form.** A class hides its state
+  behind its methods, so an unmarked class field belongs to that class. A
+  struct *is* its state, so its unmarked fields belong to the file — which is
+  why plain data keeps working:
+
+  ```axle
+  struct Vec2 { x : f64; y : f64; }        // unchanged: usable from this file
+
+  class Account {
+      pub owner       : string;             // everywhere
+      pub(crate) tag  : i64;                // this crate
+      pub(file) cache : i64;                // this file
+      balance         : i64;                // this class only
+  }
+  ```
+
+  **What to change in your code.** A class field that a free function or
+  another file reads now needs a marker, and the compiler tells you exactly
+  which one — E0004 names the field, the class that declared it, the rung it
+  sits at, who that rung admits, and the markers that widen it:
+
+  ```
+  Cannot access field `value` of `Counter` - it is unmarked, so only
+  `Counter` itself reaches it.
+  Help: Mark it `pub(derived)`, `pub(file)`, `pub(crate)` or `pub` on its
+  declaration to widen it.
+  ```
+
+  Write the narrowest marker that compiles, not `pub` everywhere: `pub(file)`
+  in a single-file program, `pub(crate)` for a field genuinely shared across
+  a project's modules.
+
+  Two things deliberately stay open: a `S { … }` literal may still initialise
+  a field the site cannot otherwise reach, and methods carry no visibility of
+  their own.
+
+### Fixed
+
+- **`axle fmt` no longer deletes what it cannot print.** Three ways it
+  returned a source its author did not write:
+
+  - A brace literal's spread was dropped — `Material { r: 1.0, ..made(log) }`
+    came back as `Material { r: 1.0 }`, which discards the initialiser for
+    every field the literal does not name. Where the remaining fields had
+    defaults, the result compiled and meant something else.
+  - A blank line between two class members was removed, because the
+    separation was measured at the member's body brace instead of at its
+    `fn` / `constructor` / `drop` keyword — and there is never a blank line
+    between a signature and its own brace.
+  - An argument list you had stacked was collapsed whenever it fitted on one
+    line. Width is not the only thing a list is judged on; a list whose `(`
+    is followed by a newline now stays stacked, and every other list is laid
+    out by width as before.
+
 ## [0.10.1] - 2026-08-28
 
 ### Added

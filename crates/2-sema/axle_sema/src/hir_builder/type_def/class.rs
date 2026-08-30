@@ -40,7 +40,7 @@ pub(in crate::hir_builder) fn class_def(
         &decl.annotations,
         span,
     );
-    let members = lower_class_members(ctx, decl, span);
+    let members = lower_class_members(ctx, id, decl, span);
 
     // Resolve inheritance *before* recording the field layout so we can
     // prepend the base's fields. Resolving the base may lazily synthesise
@@ -197,7 +197,12 @@ struct LoweredClassMembers {
 /// reserved by pass 1; a missed lookup emits `E0014` (pre-pass
 /// missing) and skips the member rather than poisoning later
 /// dispatch.
-fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> LoweredClassMembers {
+fn lower_class_members(
+    ctx: &mut LowerCtx,
+    id: TypeId,
+    decl: &ClassDecl,
+    span: Span,
+) -> LoweredClassMembers {
     let mut fields: Vec<HirField> = Vec::new();
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
     let mut method_ids: Vec<FunctionId> = Vec::new();
@@ -239,6 +244,8 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                     name: hir_field.name.clone(),
                     ty: hir_field.ty.clone(),
                     visibility: f.visibility,
+                    declared_in: ctx.current_module,
+                    declared_by: Some(id),
                     is_readonly: f.is_readonly,
                     // See `passes::field_layouts`: a class field has no default.
                     default: None,

@@ -19,7 +19,7 @@
 //  102 — early-return path order wrong
 
 class Trace {
-    value : i32;
+    pub(file) value : i32;
 
     constructor() {
         self.value = 0;

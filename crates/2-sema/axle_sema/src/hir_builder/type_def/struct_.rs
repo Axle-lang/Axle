@@ -6,7 +6,9 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
-use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use super::{
+    diagnose_duplicate_fields, lower_field, record_field_layout_with_vis, struct_field_visibility,
+};
 use std::collections::HashMap;
 
 pub(in crate::hir_builder) fn struct_def(
@@ -32,7 +34,9 @@ pub(in crate::hir_builder) fn struct_def(
         .map(|(ast_field, hir_field)| FieldLayoutEntry {
             name: hir_field.name.clone(),
             ty: hir_field.ty.clone(),
-            visibility: ast_field.visibility,
+            visibility: struct_field_visibility(ast_field.visibility),
+            declared_in: ctx.current_module,
+            declared_by: Some(id),
             is_readonly: ast_field.is_readonly,
             default: ast_field.default.as_deref().cloned(),
         })

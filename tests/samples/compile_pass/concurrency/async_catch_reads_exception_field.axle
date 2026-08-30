@@ -15,7 +15,8 @@
 //             wrong; 0 — both correct.
 
 exception Boom {
-    message : string;
+    pub(file) message : string;
+
     constructor(m : string) {
         self.message = m;
     }

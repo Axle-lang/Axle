@@ -8,19 +8,20 @@
 //! precedence reconstruction the load-bearing correctness contract here).
 
 mod atoms;
+mod calls;
 mod matching;
+
+use calls::{lower_args, method_call, struct_init};
 mod patterns;
 
-use crate::doc::{concat, group, if_break, indent, join, text, Doc};
+use crate::doc::{concat, indent, join, text, Doc};
 use crate::lower::types::type_str;
 use crate::lower::{lower_block, punctuated, punctuated_with_trailing, LowerCtx};
 use atoms::{
     bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, float_lit,
     unary_sym,
 };
-use axle_ast::{
-    BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart,
-};
+use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
 use patterns::lower_pattern;
 
 /// Lower an expression to a document, preserving the author's parentheses
@@ -147,7 +148,12 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         }
         ExpressionKind::AsyncBlock(block) => concat(vec![text("async "), lower_block(cx, block)]),
         ExpressionKind::Block(block) => lower_block(cx, block),
-        ExpressionKind::StructInit { name, fields, .. } => struct_init(cx, name, fields),
+        ExpressionKind::StructInit {
+            name,
+            fields,
+            spread,
+            ..
+        } => struct_init(cx, name, fields, spread.as_deref()),
         ExpressionKind::ArrayInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
             punctuated_with_trailing(cx, docs, "[", "]")
@@ -242,7 +248,7 @@ fn is_int_literal_text(s: &str) -> bool {
 /// Lower a sub-expression, wrapping it in parentheses when its precedence
 /// is below `threshold` (or at/below it when `inclusive`, the right-hand
 /// rule for a left-associative operator).
-fn sub(cx: &mut LowerCtx, e: &Expression, threshold: u8, inclusive: bool) -> Doc {
+pub(super) fn sub(cx: &mut LowerCtx, e: &Expression, threshold: u8, inclusive: bool) -> Doc {
     let p = expr_prec(&e.kind);
     let below = if inclusive {
         p <= threshold
@@ -271,51 +277,6 @@ fn binary(cx: &mut LowerCtx, left: &Expression, op: &BinaryOp, right: &Expressio
     } else {
         concat(vec![l, text(format!(" {} ", bin_sym(op))), r])
     }
-}
-
-/// A method call `object<sep>method(args)`.
-fn method_call(
-    cx: &mut LowerCtx,
-    object: &Expression,
-    method: &str,
-    args: &[Expression],
-    sep: &str,
-) -> Doc {
-    let obj = sub(cx, object, 29, false);
-    let list = lower_args(cx, args);
-    concat(vec![obj, text(format!("{}{}", sep, method)), list])
-}
-
-/// A parenthesised, breakable argument list.
-fn lower_args(cx: &mut LowerCtx, args: &[Expression]) -> Doc {
-    let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
-    punctuated(cx, docs, "(", ")")
-}
-
-/// A `Name { field: value, … }` struct literal.
-fn struct_init(cx: &mut LowerCtx, name: &str, fields: &[FieldInit]) -> Doc {
-    if fields.is_empty() {
-        return text(format!("{} {{}}", name));
-    }
-    let docs: Vec<Doc> = fields
-        .iter()
-        .map(|f| {
-            let v = lower_expr(cx, &f.value);
-            concat(vec![text(format!("{}: ", f.name)), v])
-        })
-        .collect();
-    let body = join(docs, concat(vec![text(","), Doc::Line]));
-    let tail = if cx.cfg.trailing_comma {
-        if_break(text(","), Doc::Nil)
-    } else {
-        Doc::Nil
-    };
-    group(concat(vec![
-        text(format!("{} {{", name)),
-        indent(concat(vec![Doc::Line, body, tail])),
-        Doc::Line,
-        text("}"),
-    ]))
 }
 
 /// A lambda `(params) => body`, optionally `async`.

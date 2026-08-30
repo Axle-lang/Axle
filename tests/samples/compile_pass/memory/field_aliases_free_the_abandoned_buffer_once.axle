@@ -16,7 +16,7 @@
 // 200 turns turn a double free into a crash rather than a coincidence.
 
 class Holder {
-    buf : i64[];
+    pub(file) buf : i64[];
 
     constructor(buf : i64[]) {
         self.buf = buf;

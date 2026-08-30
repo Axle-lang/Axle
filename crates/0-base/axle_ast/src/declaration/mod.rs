@@ -35,27 +35,73 @@ pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKin
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
-/// Visibility of a top-level item or a struct/class field.
+/// How far a declaration reaches.
 ///
-/// The canonical surface keyword is `pub` (→ [`Visibility::Public`]);
-/// `public` / `private` / `protected` are the deprecated Java-style
-/// spellings still accepted during migration. On a **top-level item**
-/// `Public` means *exported across the crate boundary*; the absence of a
-/// marker is `Private`, i.e. crate-private — visible only within the
-/// declaring crate.
+/// Four of the five name a **place**, nested: the declaring class, its
+/// file, its crate, everywhere. [`Visibility::Derived`] is the one that
+/// names a set of *types* instead — the declaring type and everything
+/// that derives from it, whether by extending a class or implementing a
+/// trait — so it is not comparable with `File` or `Crate`.
+///
+/// The absence of a marker is [`Visibility::Private`]: the smallest scope
+/// that encloses the declaration — its class for a member, its file for a
+/// top-level item.
+///
+/// `pub(derived)` grants nothing to the file or the crate. A neighbour
+/// that should see it too is `pub(file)` or `pub(crate)`, written as
+/// well and read as such.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
-    Public,
+    /// No marker — the smallest scope enclosing the declaration.
     Private,
-    Protected,
+    /// `pub(derived)` — the declaring type and its derivations.
+    Derived,
+    /// `pub(file)` — every declaration in the same file.
+    File,
+    /// `pub(crate)` — every file of the declaring crate.
+    Crate,
+    /// `pub` — everywhere, other crates included.
+    Public,
+}
+
+impl Visibility {
+    /// Whether this item crosses the boundary of the **crate** that
+    /// declares it — `pub`, and nothing else. The one place that answers
+    /// it, so no consumer re-spells the comparison and drifts from what
+    /// the keyword means.
+    pub fn is_exported(self) -> bool {
+        matches!(self, Visibility::Public)
+    }
+
+    /// The keyword an author writes for this rung, or `None` for the one
+    /// that has none — the absence of a marker *is* how `Private` is
+    /// spelled. Anything that re-emits source reads it here, so a rung
+    /// added to the ladder cannot be silently dropped by a printer that
+    /// only knew about `pub`.
+    pub fn marker(self) -> Option<&'static str> {
+        match self {
+            Visibility::Private => None,
+            Visibility::Derived => Some("pub(derived)"),
+            Visibility::File => Some("pub(file)"),
+            Visibility::Crate => Some("pub(crate)"),
+            Visibility::Public => Some("pub"),
+        }
+    }
 }
 
 impl std::fmt::Display for Visibility {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The source spelling, so a diagnostic quotes what the author
+        // would have to write to change the answer. The unmarked rung has
+        // no spelling, and saying so is the honest rendering — naming a
+        // `private` keyword the language does not have would send the
+        // reader looking for one.
         let s = match self {
-            Visibility::Public => "public",
-            Visibility::Private => "private",
-            Visibility::Protected => "protected",
+            Visibility::Private => "unmarked",
+            Visibility::Derived => "pub(derived)",
+            Visibility::File => "pub(file)",
+            Visibility::Crate => "pub(crate)",
+            Visibility::Public => "pub",
         };
         f.write_str(s)
     }
@@ -69,11 +115,10 @@ pub struct Declaration {
     pub id: NodeId,
     pub annotations: Vec<Annotation>,
     /// Item-level visibility, stamped by the parser from an optional
-    /// leading `pub`. [`Visibility::Private`] (crate-private) is the
-    /// default; [`Visibility::Public`] marks an item exported across the
-    /// crate boundary. Read by sema's workspace resolution to gate
-    /// cross-crate access. `Protected` is never produced here (it is a
-    /// field-only marker).
+    /// leading marker. [`Visibility::Private`] is the default;
+    /// [`Visibility::Public`] marks an item exported across the crate
+    /// boundary. Read by sema's workspace resolution to gate cross-crate
+    /// access.
     pub visibility: Visibility,
 }
 

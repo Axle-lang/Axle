@@ -31,19 +31,15 @@ use axle_diagnostics::{SourceId, Span};
 ///
 /// A `Span` is a byte offset *within one file*. Rendering it against a
 /// different file lands somewhere arbitrary — the report shows a real
-/// line of a real file, just not the one the error is about. A workspace
-/// build has one entry per crate, so an error raised in a dependency is
-/// framed by the dependency's own text.
+/// line of a real file, just not the one the error is about.
+///
+/// There is one entry per **file** (`axle_project::unit`), across every
+/// crate of a workspace, so an error raised in a dependency's third
+/// module is framed by that module and its line number counts from it.
 ///
 /// Spans that carry no file — `SourceId::ANONYMOUS`, stamped on the nodes
-/// sema synthesises — resolve to the fallback, which is the root crate.
-///
-/// One `SourceId` covers a whole crate, not a file: `axle_project::merge`
-/// concatenates a crate's files into one text before lexing. The report
-/// therefore names the crate and shows the offending line verbatim, but
-/// its line *number* counts from the merged text, which carries a
-/// `// ==== module: … ====` marker per file. Per-file numbering needs the
-/// per-file source model `axle_project::unit` already builds for the LSP.
+/// sema synthesises — resolve to the fallback, which is the root crate's
+/// entry.
 pub struct SourceIndex<'a> {
     files: Vec<(SourceId, &'a str, &'a str)>,
     fallback: (&'a str, &'a str),

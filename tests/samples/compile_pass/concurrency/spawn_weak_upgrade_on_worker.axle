@@ -25,7 +25,7 @@
 //  3 — the main thread's own reference did not survive the workers
 
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

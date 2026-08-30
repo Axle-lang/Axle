@@ -24,7 +24,7 @@
 // path can hide.
 
 class Holder {
-    buf : i64[];
+    pub(file) buf : i64[];
 
     constructor(buf : i64[]) {
         self.buf = buf;

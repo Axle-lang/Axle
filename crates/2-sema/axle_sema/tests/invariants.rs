@@ -120,7 +120,7 @@ fn const_fold_runs_before_range_check() {
 fn escape_runs_before_slot_class() {
     let src = r#"
         class Box {
-            value: i32,
+            pub(file) value: i32,
 
             constructor(v: i32) {
                 self.value = v;
@@ -184,7 +184,7 @@ fn container_move_arg_not_stack_promoted() {
         use std::collections::ArrayList;
 
         class Box {
-            v : i64;
+            pub(file) v : i64;
             constructor(x : i64) { self.v = x; }
         }
         fn main() : i32 {
@@ -252,7 +252,7 @@ fn container_move_arg_not_stack_promoted() {
 fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     let src = r#"
         class Bomb {
-            n: i32,
+            pub(file) n: i32,
 
             constructor(v: i32) ! RuntimeException {
                 if (v > 0) {
@@ -344,7 +344,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
 
     let src = r#"
         class Cell {
-            n: i32,
+            pub(file) n: i32,
             constructor(v: i32) { self.n = v; }
         }
         fn main() : i32 {
@@ -708,7 +708,7 @@ fn array_concat_copy_inc_iff_shared_element() {
     let shared = analyze_hir(
         r#"
         class Node {
-            n : i32;
+            pub(file) n : i32;
             constructor(v : i32) { self.n = v; }
         }
         fn main() : i32 {
@@ -870,14 +870,14 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
 fn every_class_agrees_on_whether_its_teardown_does_anything() {
     let hir = analyze_hir(
         r#"
-        class Pod { n : i64; constructor(v : i64) { self.n = v; } }
+        class Pod { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
         class Closes {
-            n : i64;
+            pub(file) n : i64;
             constructor(v : i64) { self.n = v; }
             drop() { Console::println(self.n); }
         }
         class OwnsAField {
-            child : Pod;
+            pub(file) child : Pod;
             constructor(v : i64) { self.child = new Pod(v); }
         }
         fn main() : i32 {
@@ -918,5 +918,92 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
         trivial > 0 && effecting > 0,
         "the fixture must hold classes on both sides of the verdict — saw \
          {trivial} trivial and {effecting} effecting"
+    );
+}
+
+/// **Invariant**: `drop_insertion` owns the schedule of a source
+/// `defer` — it consumes the `HirStmtKind::Defer` and emits the body at
+/// the exits of the frame that registered it, ahead of that frame's own
+/// releases.
+///
+/// The two halves are one fact and both are asserted here, because
+/// either one alone is satisfied by a broken pass: a program with no
+/// `Defer` left could have dropped the body on the floor, and a body
+/// emitted *after* the scope destructor is exactly the double free the
+/// idiom `defer b.close()` was written to avoid — `close` hands the
+/// allocator a buffer the destructor has already returned.
+///
+/// Downstream this is also what lets codegen refuse a `Defer` outright
+/// instead of picking a position for it: the only position available at
+/// a terminator is "after the whole body", which is the wrong one.
+#[test]
+fn defer_body_is_scheduled_before_the_scope_release() {
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirExprKind, HirStmt, HirStmtKind};
+
+    let hir = analyze_hir(
+        r#"
+class Buffer {
+    cells : i32[];
+    constructor(n : i64) { self.cells = malloc<i32>(n); }
+    fn close(self) : void { free(self.cells); }
+}
+
+fn main() : i32 {
+    let b = new Buffer(8);
+    defer b.close();
+    return 0;
+}
+"#,
+    );
+
+    #[derive(Default)]
+    struct NoDefer {
+        survivors: usize,
+    }
+    impl HirVisit for NoDefer {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(stmt.kind, HirStmtKind::Defer(_)) {
+                self.survivors += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let mut scan = NoDefer::default();
+    scan.visit_program(&hir);
+    assert_eq!(
+        scan.survivors, 0,
+        "`drop_insertion` must consume every `Defer`; codegen has no \
+         lowering for one"
+    );
+
+    let main = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("the fixture declares `main`");
+    // The deferred `b.close()` is the only call in statement position:
+    // the constructor call sits inside the declaration's initialiser.
+    let call = main.body.stmts.iter().position(
+        |s| matches!(&s.kind, HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Call(_))),
+    );
+    let release = main
+        .body
+        .stmts
+        .iter()
+        .position(|s| matches!(s.kind, HirStmtKind::StackDtor { .. }));
+    let (call, release) = match (call, release) {
+        (Some(c), Some(r)) => (c, r),
+        // Non-vacuity: neither position may be missing, or the ordering
+        // assertion below would hold over a fixture that proves nothing.
+        other => panic!(
+            "the fixture must lower to both a deferred call and a scope \
+             release, got {other:?}"
+        ),
+    };
+    assert!(
+        call < release,
+        "the deferred body must run while the binding is still whole: \
+         call at {call}, scope release at {release}"
     );
 }

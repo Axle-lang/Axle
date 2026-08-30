@@ -18,18 +18,16 @@
 // case and fail these.
 
 class Box {
-    slots : i64[4];
-    n : i64;
+    pub(file) slots : i64[4];
+    pub(file) n     : i64;
 
     constructor() {
         self.n = 0;
     }
-
     fn push(mut self, v : i64) : void {
         self.slots[self.n] = v;
         self.n = self.n + 1;
     }
-
     fn get(self, i : i64) : i64 {
         return self.slots[i];
     }
@@ -38,8 +36,8 @@ class Box {
 // An inline array field one level down: the write must reach through the
 // parent to the child's own storage.
 class Outer {
-    inner : Box;
-    tag : i64;
+    pub(file) inner : Box;
+    pub(file) tag   : i64;
 
     constructor(t : i64) {
         self.inner = new Box();

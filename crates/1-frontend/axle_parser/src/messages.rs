@@ -210,3 +210,7 @@ pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
 pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";
 pub const ERR_EXPECTED_FOR_PATTERN: &str =
     "Expected identifier or destructuring pattern in for loop";
+
+// === visibility ===
+pub const ERR_UNKNOWN_VISIBILITY_SCOPE: &str =
+    "expected `file`, `crate` or `derived` inside `pub(…)` — the three a `pub` narrows to";

@@ -9,7 +9,7 @@
 // load path is what's under test, not a layout-offset guarantee).
 
 class Animal {
-    legs : i32;
+    pub(file) legs : i32;
 
     constructor(legs : i32) {
         self.legs = legs;

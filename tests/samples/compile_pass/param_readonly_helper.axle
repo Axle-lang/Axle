@@ -5,9 +5,13 @@
 // still compute the correct result — the attribute must not corrupt a
 // correct program.
 class Pt {
-    x : i32,
-    y : i32,
-    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+    pub(file) x : i32;
+    pub(file) y : i32;
+
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 fn sumxy(p : Pt) : i32 {

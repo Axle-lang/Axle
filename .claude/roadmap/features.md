@@ -72,10 +72,6 @@ collections drifting native is the regression to undo.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an
   equivalent (`trait Hashable { hashCode() }` with required
   implementation, or compiler-synthesised hash by mono dim).
-- **`cfg`-like platform conditionals.** Cross-platform syscall
-  bindings need `#[cfg(windows)]` / `#[cfg(unix)]` equivalents on
-  the Axle side. Today the only path is doing platform branching
-  inside a `axle_runtime::syscall` Rust wrapper.
 
 Until those land, pure-Axle data structures are restricted to
 concrete-dim wrappers (`IntList` on `i32[N]`, etc.). The generic
@@ -753,3 +749,24 @@ collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.4 syscall layer when reached. Permanent-native (design decision, not
 pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
 `handles.rs` / runtime.
+
+#### 24 Aucune orthographe CLI pour éteindre une feature
+
+`axle build --features <noms>` allume une feature du crate racine, et une
+arête `[dependencies]` en demande à sa dépendance — deux ensembles qui
+s'unissent quand deux dépendants divergent
+([`workspace::builder`](../../crates/6-tools/axle_project/src/workspace/builder.rs),
+gardes `test_root_features_flag_does_not_reach_a_dependency` et
+`test_dependency_edge_enables_a_feature_and_two_edges_union`).
+
+Le mécanisme sait déjà éteindre : `fold_features(declared, requested)`
+lit `requested` avant le défaut déclaré, donc un `false` demandé gagne.
+Rien côté CLI ne sait l'écrire — pas de `--no-default-features`, pas de
+syntaxe de retrait dans `--features`. Une feature déclarée `true` par
+défaut ne peut donc être coupée qu'en éditant le manifeste.
+
+C'est étroit tant qu'aucune feature du corpus ne démarre allumée ; ça
+cesse de l'être au premier backend qu'une bibliothèque veut activer par
+défaut.
+
+---

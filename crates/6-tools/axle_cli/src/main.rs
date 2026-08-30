@@ -22,7 +22,7 @@ const DEFAULT_OPT_LEVEL: u8 = 1;
 
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
-    new_workspace_command, profile_command, run_command,
+    new_workspace_command, ports_command, profile_command, run_command,
 };
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
@@ -64,7 +64,35 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
         | Commands::Check { .. }
         | Commands::Bench { .. }
         | Commands::Profile { .. } => true,
+        // `ports` resolves the crate graph — it reads the same units a
+        // build does, so it reads the same stdlib contracts.
+        Commands::Ports { .. } => true,
         Commands::New { .. } | Commands::Fmt { .. } => false,
+    }
+}
+
+/// The `--target` triple as a spec, or `None` for the host.
+///
+/// Every command that takes the flag comes through here, so `build` and
+/// `check` cannot disagree about which triples exist. The refusal lists
+/// them from the axes rather than from a sentence, because a seventh
+/// triple must not be addable and leavable out of the message.
+fn target_spec_or_exit(triple: Option<&str>) -> Option<axle_codegen::TargetSpec> {
+    let triple = triple?;
+    match axle_codegen::TargetSpec::from_triple_str(triple) {
+        Some(spec) => Some(spec),
+        None => {
+            eprintln!(
+                "{}",
+                format!(
+                    "error: unknown target triple `{}` — supported: {}",
+                    triple,
+                    axle_common::target::all_triples().join(", ")
+                )
+                .red()
+            );
+            std::process::exit(1);
+        }
     }
 }
 
@@ -114,6 +142,7 @@ fn main() {
             pie,
             alloc_stats,
             incremental,
+            features,
         }) => {
             let emit: EmitKind = emit.into();
             // An explicit `-O` always wins; the legacy `--optimize` only fills
@@ -129,26 +158,7 @@ fn main() {
                 format!(" -O{}", effective_level).bright_green()
             };
 
-            let target_spec = match target.as_deref() {
-                None => None,
-                Some(triple) => match axle_codegen::TargetSpec::from_triple_str(triple) {
-                    Some(spec) => Some(spec),
-                    None => {
-                        eprintln!(
-                            "{}",
-                            format!(
-                                "error: unknown target triple `{}` — supported: \
-                                 x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, \
-                                 x86_64-apple-darwin, aarch64-apple-darwin, \
-                                 x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu",
-                                triple
-                            )
-                            .red()
-                        );
-                        std::process::exit(1);
-                    }
-                },
-            };
+            let target_spec = target_spec_or_exit(target.as_deref());
 
             // A directory (or no input at all) means "build the project
             // described by its axle.toml"; a file means single-file build.
@@ -170,6 +180,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    features: features.clone(),
                 };
                 if let Err(e) =
                     build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
@@ -202,6 +213,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    features: features.clone(),
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
                     if !e.is_empty() {
@@ -217,6 +229,7 @@ fn main() {
             link_lib,
             lib_path,
             pie,
+            features,
             args,
         }) => {
             let opt = OptLevel::from_u8(opt_level);
@@ -238,6 +251,7 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    features: features.clone(),
                 };
                 // `run` always builds fresh — the incremental cache is a
                 // `build`-only opt-in, so a stale-looking binary is never
@@ -288,6 +302,7 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    features: features.clone(),
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());
@@ -295,12 +310,46 @@ fn main() {
                 }
             }
         }
-        Some(Commands::Check { input }) => {
+        Some(Commands::Check {
+            input,
+            target,
+            features,
+        }) => {
+            let input = input.unwrap_or_else(|| PathBuf::from("."));
             println!("{}", format!("Checking {}", input.display()).cyan());
 
-            let opts = PipelineOptions::default();
+            // The target and the features decide which port's source is
+            // analysed. Nothing is generated either way, so a cross
+            // `check` needs no toolchain for that target — only its
+            // sources, which is what makes it the way to find out
+            // whether the other backend still compiles.
+            let opts = PipelineOptions {
+                target: target_spec_or_exit(target.as_deref()),
+                features,
+                ..PipelineOptions::default()
+            };
             if let Err(e) = check_command(&input, opts) {
-                eprintln!("{}", format!("error: {}", e).red());
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
+                std::process::exit(1);
+            }
+        }
+        Some(Commands::Ports {
+            input,
+            target,
+            features,
+        }) => {
+            let dir = input.unwrap_or_else(|| PathBuf::from("."));
+            let opts = PipelineOptions {
+                target: target_spec_or_exit(target.as_deref()),
+                features,
+                ..PipelineOptions::default()
+            };
+            if let Err(e) = ports_command(&dir, opts) {
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
                 std::process::exit(1);
             }
         }

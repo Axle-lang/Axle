@@ -22,7 +22,7 @@
 // weak-decs slot 0 — the block stays mapped (strong=1), so `s.n` reads a live
 // Cell. `s`'s scope exit decs strong to 0 and frees the block once.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;
@@ -34,7 +34,7 @@ fn main() : i32 {
     {
         let arr : Weak<Cell>[] = malloc<Weak<Cell>>(2);
         let w : Weak<Cell> = Shared::downgrade(s); // NAMED weak local
-        arr[0] = w;                                // moved into the slot
+        arr[0] = w; // moved into the slot
     }
     // The array is gone; `s` still strongly owns the Cell. Reading it proves
     // the per-slot `WeakDec` did not free the block out from under `s`.

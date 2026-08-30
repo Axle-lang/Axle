@@ -1,16 +1,11 @@
-//! Module-alias qualifier rewriting, shared by the two consumers.
+//! Module-alias qualifier rewriting.
 //!
 //! When a file binds a module alias (`use crate::config;`), its
 //! `config::X` reads refer to a symbol that, in the single-namespace
-//! unit, is just `X`. Two rewrites are offered:
-//!
-//! - [`strip_qualifiers`] *deletes* `alias::` — used by the CLI
-//!   [`merge`](crate::merge), which concatenates into a fresh source and
-//!   re-parses (offsets don't need to be preserved).
-//! - [`blank_qualifiers`] *replaces* `alias::` with spaces (newlines
-//!   kept) so every following byte keeps its offset — used by the LSP
-//!   [`unit`](crate::unit), which must keep per-file spans aligned with
-//!   the original text shown in the editor.
+//! unit, is just `X`. [`blank_qualifiers`] replaces `alias::` with spaces
+//! (newlines kept) so every following byte keeps its offset — which is
+//! what lets a span computed on the rewrite address the text its author
+//! wrote.
 //!
 //! Both skip string / char literals and comments so a `config::`
 //! appearing inside text is never touched.
@@ -107,8 +102,8 @@ fn scan_ident(chars: &[char], start: usize, aliases: &[String], out: &mut String
     }
 }
 
-/// Drive the shared scan, handing matched `alias::` qualifiers to
-/// `on_drop` (which either skips them or emits blanks).
+/// Drive the scan, handing each matched `alias::` qualifier's byte
+/// length to `on_drop`.
 fn rewrite(src: &str, aliases: &[String], on_drop: impl Fn(usize, &mut String)) -> String {
     if aliases.is_empty() {
         return src.to_string();
@@ -141,12 +136,6 @@ fn rewrite(src: &str, aliases: &[String], on_drop: impl Fn(usize, &mut String)) 
     out
 }
 
-/// Strip module-alias qualifiers (`config::WIDTH` → `WIDTH`). Used by the
-/// CLI merge, which doesn't need to preserve byte offsets.
-pub(crate) fn strip_qualifiers(src: &str, aliases: &[String]) -> String {
-    rewrite(src, aliases, |_len, _out| {})
-}
-
 /// Replace module-alias qualifiers with spaces (`config::WIDTH` →
 /// `       WIDTH`). Offsets and line breaks are preserved so spans stay
 /// aligned with the original text. The qualifier is single-line, so the
@@ -161,29 +150,34 @@ pub(crate) fn blank_qualifiers(src: &str, aliases: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{blank_qualifiers, strip_qualifiers};
+    use super::blank_qualifiers;
 
     #[test]
-    fn test_strip_qualifiers_rewrites_alias_path() {
+    fn test_blank_qualifiers_rewrites_alias_path() {
         let a = vec!["config".to_string()];
         assert_eq!(
-            strip_qualifiers("return config::WIDTH;", &a),
-            "return WIDTH;"
+            blank_qualifiers("return config::WIDTH;", &a),
+            "return         WIDTH;"
         );
     }
 
+    /// A qualifier inside a literal or a comment is text, not a
+    /// reference: the scanner copies both verbatim before it can reach
+    /// the identifier branch.
     #[test]
-    fn test_strip_qualifiers_keeps_literals_and_comments() {
+    fn test_blank_qualifiers_keeps_literals_and_comments() {
         let a = vec!["config".to_string()];
-        assert_eq!(strip_qualifiers("\"config::X\"", &a), "\"config::X\"");
-        assert_eq!(strip_qualifiers("// config::X", &a), "// config::X");
+        assert_eq!(blank_qualifiers("\"config::X\"", &a), "\"config::X\"");
+        assert_eq!(blank_qualifiers("// config::X", &a), "// config::X");
     }
 
+    /// Only an alias this file actually bound is a qualifier. An
+    /// unbound `config::` is somebody else's namespace and stays.
     #[test]
-    fn test_strip_qualifiers_leaves_unbound_alias() {
-        assert_eq!(strip_qualifiers("config::X", &[]), "config::X");
+    fn test_blank_qualifiers_leaves_unbound_alias() {
+        assert_eq!(blank_qualifiers("config::X", &[]), "config::X");
         let a = vec!["other".to_string()];
-        assert_eq!(strip_qualifiers("config::X", &a), "config::X");
+        assert_eq!(blank_qualifiers("config::X", &a), "config::X");
     }
 
     #[test]

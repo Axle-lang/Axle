@@ -25,8 +25,10 @@ use font::BIG_TOP;
 
 /** Pixels a glyph-row word carries — see `font` for why it is not 16. */
 const WORD_PIXELS : i32 = 14;
+
 /** `Font(FACE_UI)` — the 14 px face every label and row is drawn in. */
 const FACE_UI : i32 = 0;
+
 /** `Font(FACE_BIG)` — the 22 px face for the headline figures. */
 const FACE_BIG : i32 = 1;
 
@@ -47,11 +49,7 @@ fn mix(dst : i32, src : i32, a : i32) : i32 {
     let sr : i32 = (src >> 16) & 0xFF;
     let sg : i32 = (src >> 8) & 0xFF;
     let sb : i32 = src & 0xFF;
-    return rgb(
-        dr + ((sr - dr) * a) / 3,
-        dg + ((sg - dg) * a) / 3,
-        db + ((sb - db) * a) / 3
-    );
+    return rgb(dr + ((sr - dr) * a) / 3, dg + ((sg - dg) * a) / 3, db + ((sb - db) * a) / 3);
 }
 
 /** `a` blended towards `b` by `n`/`d`, for building tints from the palette. */
@@ -62,11 +60,7 @@ fn lerp(a : i32, b : i32, n : i32, d : i32) : i32 {
     let br : i32 = (b >> 16) & 0xFF;
     let bg : i32 = (b >> 8) & 0xFF;
     let bb : i32 = b & 0xFF;
-    return rgb(
-        ar + ((br - ar) * n) / d,
-        ag + ((bg - ag) * n) / d,
-        ab + ((bb - ab) * n) / d
-    );
+    return rgb(ar + ((br - ar) * n) / d, ag + ((bg - ag) * n) / d, ab + ((bb - ab) * n) / d);
 }
 
 /**
@@ -74,13 +68,13 @@ fn lerp(a : i32, b : i32, n : i32, d : i32) : i32 {
  * libc allocation the caller owns and uploads to the SDL texture.
  */
 class Frame {
-    px : i32[],
-    w : i32,
-    h : i32,
-    cx0 : i32,
-    cy0 : i32,
-    cx1 : i32,
-    cy1 : i32,
+    pub(file) px  : i32[];
+    pub(file) w   : i32;
+    pub(file) h   : i32;
+    pub(file) cx0 : i32;
+    pub(file) cy0 : i32;
+    pub(file) cx1 : i32;
+    pub(file) cy1 : i32;
 
     constructor(px : i32[], w : i32, h : i32) {
         self.px = px;
@@ -91,7 +85,6 @@ class Frame {
         self.cx1 = w;
         self.cy1 = h;
     }
-
 }
 
 /** Restrict drawing to `(x, y, w, h)`, intersected with the frame. */
@@ -116,11 +109,11 @@ fn unclip(mut f : Frame) : void {
  * (the headline face carries only the characters its figures use).
  */
 class Font {
-    glyphs : i32[],
-    widths : i32[],
-    map : i32[],
-    h : i32,
-    top : i32,
+    pub(file) glyphs : i32[];
+    pub(file) widths : i32[];
+    pub(file) map    : i32[];
+    pub(file) h      : i32;
+    pub(file) top    : i32;
 
     constructor(face : i32) {
         self.map = malloc<i32>(128);

@@ -9,7 +9,7 @@
 // speculated read OOB (SIGSEGV under the loop); exit 0 proves the value
 // is honoured across 10 iterations.
 class Inner {
-    value : i32;
+    pub(file) value : i32;
 
     constructor(value : i32) {
         self.value = value;
@@ -17,7 +17,7 @@ class Inner {
 }
 
 class Outer {
-    inner : Inner;
+    pub(file) inner : Inner;
 
     constructor(v : i32) {
         self.inner = new Inner(v);

@@ -125,7 +125,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             // frame leaks. Sound against double-free:
             // this edge propagates OUT of the frame, so the normal-path
             // decs for these locals are never reached, and the cleanups
-            // below (defers / synchronized / ffi-strings / arena) cover a
+            // below (synchronized / ffi-strings / arena) cover a
             // disjoint set.
             emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
         }
@@ -155,7 +155,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 ///   re-observe the in-flight exception through its own post-call poll —
 ///   that is the whole reason the take happens before it;
 /// * a call-site unwind cleanup releases the owned locals live here;
-/// * a non-empty [`unwind_chain`] runs defers, `synchronized` unlocks,
+/// * a non-empty [`unwind_chain`] runs `synchronized` unlocks,
 ///   owned-FFI-string frees or the arena rewind.
 ///
 /// Any one of them makes the take load-bearing. All four absent, and the take

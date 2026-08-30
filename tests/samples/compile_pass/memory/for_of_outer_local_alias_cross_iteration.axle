@@ -15,7 +15,7 @@
 // returns 14 (0 + 2 + 3 + 4 + 5) instead of 10. Exit 10 proves the
 // cross-iteration read sees the previous object.
 class Wrap {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;

@@ -9,14 +9,15 @@ Internal compiler specs. Not an index of the whole project — per-crate
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
 3. **`overview/crate-layout.md`** — the 20 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
-5. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
-6. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
+5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
+6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
+7. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
 
 ## Areas
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [ports](overview/ports.md) (one module path, one implementation per declared backend) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |

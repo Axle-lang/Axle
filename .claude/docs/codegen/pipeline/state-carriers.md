@@ -131,23 +131,22 @@ best-effort on throw paths; both are cleared by the between-functions
 reset).
 
 - `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
-  frame snapshots the `cleanup_stack` / `defer_stack` /
-  `owned_ffi_strings` / `finally_stack` depths at loop entry
-  (`cleanup_depth`, `defer_depth`, `ffi_string_depth`, `finally_depth`),
-  so `break` / `continue` emit the cleanups, deferred statements,
-  owned-`AxleString` frees and `finally` bodies registered *inside* the
-  body before branching out; `arena_mark` carries the per-iteration
-  arena rewind point when sema stamped `arena_per_iteration`. Both edges
-  run that sequence through the single `stmt/break_continue.rs`
-  `unwind_to_loop_edge(cg, LoopEdge)` helper — the order is observable
-  (finallies → defers → owned-string frees → `synchronized` unlock →
-  arena rewind, then the branch), so it is stated once rather than
-  written out per edge. `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
-  pins it from a running program: a defer that fired after the unlock,
-  or not at all, changes the exit code, and a leaked unlock deadlocks on
-  the post-loop `synchronized`.
-- `defer_stack: Vec<Vec<HirStmt>>` — LIFO of `defer stmt;` blocks
-  per scope.
+  frame snapshots the `cleanup_stack` / `owned_ffi_strings` /
+  `finally_stack` depths at loop entry (`cleanup_depth`,
+  `ffi_string_depth`, `finally_depth`), so `break` / `continue` emit the
+  cleanups, owned-`AxleString` frees and `finally` bodies registered
+  *inside* the body before branching out; `arena_mark` carries the
+  per-iteration arena rewind point when sema stamped
+  `arena_per_iteration`. Both edges run that sequence through the single
+  `stmt/break_continue.rs` `unwind_to_loop_edge(cg, LoopEdge)` helper —
+  the order is observable (finallies → owned-string frees →
+  `synchronized` unlock → arena rewind, then the branch), so it is
+  stated once rather than written out per edge. A source `defer` sits
+  ahead of all of it, already in the HIR:
+  `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
+  pins the whole order from a running program — a deferred body that
+  fired after the unlock, or not at all, changes the exit code, and a
+  leaked unlock deadlocks on the post-loop `synchronized`.
 - `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes
   (value slot + class slot + dispatch BB + cleanup depth snapshot).
 - `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run

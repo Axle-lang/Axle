@@ -13,7 +13,7 @@ class Animal {
 }
 
 class Dog : Animal {
-    barks : i32;
+    pub(file) barks : i32;
 
     constructor(barks : i32) {
         super(4);

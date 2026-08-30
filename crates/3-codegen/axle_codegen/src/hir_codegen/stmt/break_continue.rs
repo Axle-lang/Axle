@@ -39,17 +39,17 @@ impl LoopEdge {
 ///    code, and a `finally` that exits abruptly seals the block and
 ///    supersedes this transfer entirely, hence the terminator re-check
 ///    right after it.
-/// 2. `defer` bodies registered inside the loop — also user code, and
-///    it may still read the bindings the releases below invalidate.
-///    Running them before the `synchronized` unlock is what makes
-///    `synchronized (m) { defer X; break; }` run `X` under the lock,
-///    matching what the same body would observe on `return`.
-/// 3. owned-`AxleString` frees, then the LLVM-side cleanups (the
+/// 2. owned-`AxleString` frees, then the LLVM-side cleanups (the
 ///    `synchronized` unlock): the mutex is released last of the
 ///    resources, so nothing the loop body owned is torn down while
 ///    another thread could already be inside the critical section.
-/// 4. the per-iteration arena rewind, which reclaims in bulk whatever
+/// 3. the per-iteration arena rewind, which reclaims in bulk whatever
 ///    the steps above may still have been reading.
+///
+/// A `defer` body registered inside the loop is not a step here — it is
+/// already in the HIR ahead of this edge, put there by
+/// `hir_passes::drop_insertion` alongside the scope's releases, so it
+/// runs under the `synchronized` lock the same way it does on `return`.
 ///
 /// Each step is bounded by the matching depth snapshot `push_loop_context`
 /// took when the loop was pushed, so only what the loop body itself
@@ -67,7 +67,6 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    cg.flush_pending_defers_above_depth(target.defer_depth)?;
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
     // This iteration's registered teardowns, before the rewind that recycles

@@ -71,18 +71,37 @@ impl SemanticError {
          has {arity} element(s)"
     );
 
-    /// E0004 — visibility violation on a field access. The owning
-    /// class declares the field as `private` / `protected` and the
-    /// access site lies outside the class's compilation unit.
-    pub fn field_not_visible(field: &str, visibility: Visibility, span: Span) -> Self {
-        Self::new(
+    /// E0004 - visibility violation on a field access: the marker on the
+    /// declaration does not reach the site.
+    ///
+    /// The message names the rung the field sits at and who that rung
+    /// admits, and the hint names the markers that widen it. A reader who
+    /// is refused needs to know what to write, and the ladder is short
+    /// enough to say so exactly rather than in general.
+    pub fn field_not_visible(field: &str, owner: &str, visibility: Visibility, span: Span) -> Self {
+        let admits = match visibility {
+            Visibility::Private => format!("only `{owner}` itself reaches it"),
+            Visibility::Derived => {
+                format!("only `{owner}` and the types deriving from it reach it")
+            }
+            Visibility::File => format!("only the file declaring `{owner}` reaches it"),
+            Visibility::Crate => format!("only the crate declaring `{owner}` reaches it"),
+            // Nothing is refused at the top rung; the arm keeps the match
+            // exhaustive so a new rung cannot arrive unworded.
+            Visibility::Public => String::from("it is visible everywhere"),
+        };
+        let wider = match visibility {
+            Visibility::Private => "`pub(derived)`, `pub(file)`, `pub(crate)` or `pub`",
+            Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
+            Visibility::Crate | Visibility::Public => "`pub`",
+        };
+        Self::with_hint(
             ErrorCode::E0004,
             format!(
-                "Cannot access field `{}` — it is `{}` and \
-                 its owning class was not declared in this module.",
-                field, visibility
+                "Cannot access field `{field}` of `{owner}` - it is {visibility}, so {admits}."
             ),
             span,
+            format!("Mark it {wider} on its declaration to widen it."),
         )
     }
 

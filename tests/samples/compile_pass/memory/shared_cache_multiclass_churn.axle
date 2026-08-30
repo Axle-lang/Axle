@@ -20,7 +20,7 @@
 // as in the refcount micro-benchmark.
 
 class S1 {
-    a : i64;
+    pub(file) a : i64;
 
     constructor(v : i64) {
         self.a = v;
@@ -28,9 +28,9 @@ class S1 {
 }
 
 class S3 {
-    a : i64;
-    b : i64;
-    c : i64;
+    a           : i64;
+    pub(file) b : i64;
+    pub(file) c : i64;
 
     constructor(v : i64) {
         self.a = v;
@@ -40,12 +40,12 @@ class S3 {
 }
 
 class S6 {
-    a : i64;
-    b : i64;
-    c : i64;
-    d : i64;
-    e : i64;
-    f : i64;
+    a           : i64;
+    b           : i64;
+    c           : i64;
+    d           : i64;
+    pub(file) e : i64;
+    pub(file) f : i64;
 
     constructor(v : i64) {
         self.a = v;

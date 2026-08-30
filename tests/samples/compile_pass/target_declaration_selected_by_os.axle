@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 7
+// `@target(os = …)` selects a declaration the way a `[port]` selects a
+// file: three functions share a name, exactly one survives, and which one
+// is decided by the target and nothing else.
+//
+// The sample runs on any host because all three agree on the answer —
+// what it proves is that they do not *collide*. Three declarations of
+// `pick` reaching the naming table would be a duplicate-declaration
+// error, so a green run here is the filter having removed two of them
+// before a single name was registered.
+//
+// That ordering is the point of the mechanism and is asserted where it
+// can be: `axle_cli`'s integration `ports.rs` compiles a source whose
+// inactive declaration calls a function that does not exist, for one
+// target and then the other.
+
+@target(os = windows)
+fn pick() : i32 {
+    return 7;
+}
+
+@target(os = linux)
+fn pick() : i32 {
+    return 7;
+}
+
+@target(os = macos)
+fn pick() : i32 {
+    return 7;
+}
+
+fn main() : i32 {
+    return pick();
+}
