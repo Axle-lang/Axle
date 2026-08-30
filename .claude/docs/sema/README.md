@@ -30,7 +30,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
 | [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 19 passes in order |
-| [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0508](checks/ownership.md); exceptions; flow reachability; range checks; async gates; trait conformance |
+| [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0508](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
   - [`analyses/shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`

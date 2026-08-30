@@ -375,34 +375,25 @@ là le build natif est une commande. La valeur est ailleurs — un CI qui
 produit les artefacts Linux depuis un runner Windows, et un
 `axle build --target` qui ne ment pas sur ce qu'il sait faire.
 
-## §26 — L'exclusion de R9 s'appuie sur une visibilité que sema n'applique pas encore
+## §26 — R9 ne voit pas ce qu'un `use` lie à travers un seam
 
 R9 ([`ports::surface`](../../crates/6-tools/axle_project/src/ports/surface.rs))
 compare un champ et une valeur de haut niveau **seulement** s'ils portent
 `pub` : sans la marque, ce sont l'état et les nombres du port, et deux
 ports en tiennent de différents par construction.
 
-Cette exclusion suppose qu'un fichier portable ne peut pas nommer un
-champ non-`pub` d'une classe de seam. Aujourd'hui il le peut :
-`enforce_field_visibility`
-([`access.rs`](../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs))
-ne refuse un accès `private` que **hors de l'unité de compilation**, et
-`axle_project` fusionne tous les modules d'un crate en une seule unité —
-le commentaire de la fonction le dit : le vrai contrôle cross-module
-arrive avec `ctx.current_module`. Une valeur, elle, se lie par un `use`
-qui n'est pas gouverné par `pub` intra-crate non plus.
+Pour un champ, l'exclusion est maintenant tenue par sema — un fichier
+portable qui lit `seam.champ` non-`pub` prend E0004 sur toutes les cibles
+([`sema/checks/visibility.md`](../docs/sema/checks/visibility.md)). Pour
+une **valeur**, non : elle se lie par un `use`, que rien ne gouverne à
+l'intérieur d'un crate. Un fichier portable qui lie une valeur qu'un seul
+port déclare n'est donc pas pré-signalé par R9 ; l'erreur n'arrive qu'au
+build de l'autre cible, et c'est précisément l'avance que R9 vend.
 
-Conséquence, étroite mais réelle : un fichier portable qui lit
-`seam.champ` ou lie une valeur qu'un seul port déclare n'est plus
-pré-signalé par R9 ; l'erreur n'arrive qu'au build de l'autre cible. Ce
-que R9 vend, c'est justement l'avance sur ce build.
-
-Le trou se referme tout seul quand sema tient la visibilité par module :
-l'accès devient E0004 sur toutes les cibles, et la question ne se pose
-plus. La seule alternative avant ça serait de comparer les noms
-réellement importés à travers le seam — `classify_leaf`
+Fermer ce reste veut dire comparer les noms réellement importés à travers
+le seam — `classify_leaf`
 ([`use_paths.rs`](../../crates/6-tools/axle_project/src/use_paths.rs)) les
 a déjà en main, mais `seams` devrait passer de `BTreeSet<(PathBuf,
 String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
-`merge` → `ports::audit` → `ports::surface` et le CLI. Cher pour un cas
-qu'une autre dette fera disparaître.
+`merge` → `ports::audit` → `ports::surface` et le CLI.
+

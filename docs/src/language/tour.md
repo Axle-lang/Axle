@@ -575,18 +575,36 @@ moment you want identity, methods, constructors, or inheritance.
 
 ## Visibility and field modifiers
 
-A member is exported with the single visibility marker `pub`
-(visible to other files / modules); a member with no marker is
-private to its own module. There is no Java-style
-`public` / `private` / `protected` ladder — just `pub` or
-nothing. Two more modifiers attach to members: `static` for
-class-level members and `readonly` for write-once fields:
+A field is visible in one place, and the marker names which. The
+places nest, so each rung admits everything the one before it did:
+
+| marker | who reaches the field |
+|---|---|
+| *(none)* | the class that declares it — for a `struct`, the file |
+| `pub(derived)` | that class and every type deriving from it |
+| `pub(file)` | the file the class is declared in |
+| `pub(crate)` | the crate |
+| `pub` | everywhere, across the crate boundary |
+
+`pub(derived)` is the one rung that names a set of types rather than
+a place, and it covers subclasses and trait implementers alike.
+
+The unmarked rung follows the declaration form. A class hides its state
+behind its methods, so an unmarked class field belongs to that class. A
+struct *is* its state, so its unmarked fields belong to the file — which
+is what keeps `Vec2 { x, y }` readable in the code that declared it.
+
+There is no `public` / `private` / `protected` keyword; the marker is
+always `pub`, optionally narrowed. Two more modifiers attach to members:
+`static` for class-level members and `readonly` for write-once fields:
 
 ```axle
 class Account {
-    pub owner    : string,       // exported
-    balance      : i64,          // no marker = module-private
-    readonly id  : i64,          // assignable only in the constructor
+    pub owner       : string,    // everywhere
+    pub(crate) tag  : i64,       // this crate
+    pub(file) cache : i64,       // this file
+    balance         : i64,       // no marker = this class only
+    readonly id     : i64,       // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
         self.owner = owner;

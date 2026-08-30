@@ -655,3 +655,31 @@ Trois successeurs proposés en amont, à trancher :
 Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable,
 `wincode` est la réponse et le chantier tient dans un commit ; si c'est
 visible, `rkyv` justifie le sien.
+
+## §27 — La confidentialité des champs s'arrête au seuil du stdlib
+
+`is_field_visible_here`
+([`access.rs`](../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs))
+rend `true` pour tous les barreaux quand `ctx.is_stdlib_module`. Le
+drapeau n'est posé que si la **source compilée** est un module du stdlib,
+donc il n'accorde rien au code utilisateur — mais à l'intérieur du
+stdlib, un champ ne protège personne : les 44 fichiers ne portent aucun
+marqueur et un module en lit librement un autre.
+
+Ce n'est pas un trou de sûreté, c'est une dette d'hygiène : le jour où le
+stdlib est annoté, le court-circuit se retire et la règle vaut partout.
+La marche à suivre pour vérifier que l'annotation est complète est de
+retirer l'estampille et de constater que le stdlib compile encore — un
+échantillon qui passe **avec** le court-circuit ne prouve rien.
+
+## §28 — Un littéral de struct initialise un champ que le site ne voit pas
+
+`S { champ: … }` n'est pas passé par `lookup_field` : le littéral
+construit la valeur entière et pose chaque champ par son nom, sans
+consulter le barreau. L'**écriture** à travers une valeur existante est
+refusée, la **construction** ne l'est pas.
+
+Refuser la construction mettrait la migration sur le geste le plus
+courant du corpus, pour un gain faible : le littéral pose une valeur
+neuve, il ne franchit pas une encapsulation déjà établie. À décider
+volontairement, pas par omission — d'où cette entrée.

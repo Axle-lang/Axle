@@ -1,6 +1,6 @@
 # Declarations — order, modifiers, variables, functions
 
-The shape of a declaration: what order a file's items may appear in, the one visibility keyword, when a `;` is required, and how `let` / `const` / `fn` are written.
+The shape of a declaration: what order a file's items may appear in, the visibility ladder, when a `;` is required, and how `let` / `const` / `fn` are written.
 
 ## Canonical declaration order
 
@@ -11,14 +11,14 @@ The shape of a declaration: what order a file's items may appear in, the one vis
 Example:
 ```axle
 pub static readonly MAX_SIZE : i32 = 1024;
-counter : i64 = 0;              // no marker = private
+counter : i64 = 0;              // no marker = the narrowest rung
 ```
 
 ## Visibility / modifiers
 
 | Modifier | Effect |
 |---|---|
-| `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
+| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a field the rungs nest — the declaring class (a `struct`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub` — and sema enforces them; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | Class-level (not instance) |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |

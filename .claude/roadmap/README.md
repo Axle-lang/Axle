@@ -135,7 +135,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 | `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |
-| `§26` | L'exclusion de R9 s'appuie sur une visibilité que sema n'applique pas encore | [`tooling.md`](tooling.md) |
+| `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | [`tooling.md`](tooling.md) |
+| `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`bugs.md`](bugs.md) |
+| `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
