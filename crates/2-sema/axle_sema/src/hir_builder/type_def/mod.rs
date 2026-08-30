@@ -43,8 +43,24 @@ use super::ctx::{FieldLayoutEntry, LowerCtx};
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::StructField;
+use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
+
+/// The rung an unmarked `struct` field sits at.
+///
+/// A class hides its state behind its methods, so an unmarked class
+/// field is the class's own. A struct *is* its state — it declares
+/// nothing else — so hiding its fields from the code that declared it
+/// would leave `Vec2 { x, y }` unreadable in the very file that wrote
+/// it. The default therefore follows the declaration form, and an
+/// explicit marker on a struct field is honoured unchanged.
+pub(super) fn struct_field_visibility(v: Visibility) -> Visibility {
+    match v {
+        Visibility::Private => Visibility::File,
+        marked => marked,
+    }
+}
 
 /// Build the HIR field shape from a raw AST `StructField`. Shared
 /// between struct and class lowering — both reach for the same

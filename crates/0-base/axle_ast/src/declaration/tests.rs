@@ -169,12 +169,16 @@ mod visibility_ladder {
         }
     }
 
+    /// Every rung that has a spelling renders it, and the one that has
+    /// none says so rather than naming a keyword the language lacks —
+    /// a diagnostic quoting `private` sends the reader looking for it.
     #[test]
     fn test_each_rung_spells_itself_as_the_author_would_write_it() {
         assert_eq!(Public.to_string(), "pub");
         assert_eq!(Crate.to_string(), "pub(crate)");
         assert_eq!(File.to_string(), "pub(file)");
         assert_eq!(Derived.to_string(), "pub(derived)");
-        assert_eq!(Private.to_string(), "private");
+        assert_eq!(Private.to_string(), "unmarked");
+        assert_eq!(Private.marker(), None, "and nothing to write for it");
     }
 }

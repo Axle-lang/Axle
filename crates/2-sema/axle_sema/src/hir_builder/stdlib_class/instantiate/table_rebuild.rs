@@ -28,6 +28,7 @@ pub(super) fn clone_field_layout(
             ty: substitute(&entry.ty, resolved_args),
             visibility: entry.visibility,
             declared_in: entry.declared_in,
+            declared_by: entry.declared_by,
             is_readonly: entry.is_readonly,
             default: entry.default,
         })

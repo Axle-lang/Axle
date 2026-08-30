@@ -434,6 +434,7 @@ fn lower_fields(
             // `use` site that named it, so its span points at the user's
             // file and a key read off it would report the user's module.
             declared_in: ModuleKey::Stdlib,
+            declared_by: None,
             // Stdlib-synthesised fields are never user-`readonly`, and
             // carry no declaration default.
             is_readonly: false,

@@ -181,6 +181,21 @@ pub enum HirTypeDef {
 }
 
 impl HirTypeDef {
+    /// The declared name, which every shape carries.
+    ///
+    /// Total rather than fallible: a definition with no name cannot be
+    /// built, so a caller that wants to print one has nothing to handle.
+    pub fn name(&self) -> &str {
+        match self {
+            HirTypeDef::Class { name, .. }
+            | HirTypeDef::Struct { name, .. }
+            | HirTypeDef::Exception { name, .. }
+            | HirTypeDef::Trait { name, .. }
+            | HirTypeDef::Enum { name, .. }
+            | HirTypeDef::Alias { name, .. } => name,
+        }
+    }
+
     /// The sema-decided facts of a class definition, or `None` for a type
     /// that carries none.
     ///

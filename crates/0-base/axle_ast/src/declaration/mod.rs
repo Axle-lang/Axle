@@ -92,9 +92,12 @@ impl Visibility {
 impl std::fmt::Display for Visibility {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // The source spelling, so a diagnostic quotes what the author
-        // would have to write to change the answer.
+        // would have to write to change the answer. The unmarked rung has
+        // no spelling, and saying so is the honest rendering — naming a
+        // `private` keyword the language does not have would send the
+        // reader looking for one.
         let s = match self {
-            Visibility::Private => "private",
+            Visibility::Private => "unmarked",
             Visibility::Derived => "pub(derived)",
             Visibility::File => "pub(file)",
             Visibility::Crate => "pub(crate)",

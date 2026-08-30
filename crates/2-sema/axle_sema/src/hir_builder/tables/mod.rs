@@ -36,6 +36,11 @@ pub(crate) struct FieldLayoutEntry {
     /// fields, and a private field belongs to whoever wrote it rather
     /// than to whichever subclass inherited it across a file boundary.
     pub declared_in: ModuleKey,
+    /// The class that declared it, read by the same rule and for the same
+    /// reason: without a marker a field belongs to its own class, and the
+    /// layout is keyed on whichever subclass inherited it. `None` for a
+    /// field the compiler synthesised, which user code cannot name.
+    pub declared_by: Option<TypeId>,
     /// `readonly` field — `lvalue::convert` rejects writes outside the
     /// owning class's constructor.
     pub is_readonly: bool,
