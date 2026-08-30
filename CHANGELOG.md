@@ -10,6 +10,188 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.11.0] - 2026-08-30
+
+### Added
+
+- **Ports — one module path, one implementation per backend.** Axle has no `cfg`
+  expression language: a compilation unit is the closure of a file's `use` edges,
+  and a boolean attribute grammar over arbitrary code would be a second language
+  model beside that one. A crate instead declares its backends in `axle.toml`,
+  and a module path resolves to a different file depending on the target:
+
+  ```toml
+  [port.win32]
+  when = { os = "windows" }
+  dirs = ["win32"]
+
+  [port.x11]
+  when = { os = "linux" }
+  dirs = ["x11"]
+  ```
+
+  `use crate::video::sys_window;` then reaches `video/win32/sys_window.axle` or
+  `video/x11/sys_window.axle`, and the source that imports it names neither. Two
+  checks hold the arrangement honest: every port must provide every seam the
+  crate promises, and two ports implementing one seam must offer the same
+  surface — a function one backend exports and the other does not is caught
+  before the other target is ever built.
+
+- **`@target(…)` — the same rule at a declaration's granularity.** When what
+  differs is one declaration rather than a whole module, a seam is ceremony:
+
+  ```axle
+  @target(os = windows)
+  fn pageSize() : i32 { return systemInfo().dwPageSize as i32; }
+
+  @target(os = linux)
+  fn pageSize() : i32 { return sysconf(SC_PAGESIZE); }
+  ```
+
+  The filter runs before a single name is registered, which is what a boolean
+  expression could not do: a declaration this target does not select never
+  typechecks, so it may call an API this target does not have. Two declarations
+  of one name do not collide, because only one survives. The axes are closed —
+  a key nothing recognises is E0757 rather than a declaration that silently
+  applies nowhere.
+
+- **`target::os` and `target::arch` — the same facts, as a value.** When the
+  declaration exists everywhere and only its answer changes, annotating a pair
+  of them is ceremony for a one-line difference:
+
+  ```axle
+  let sep : string = match target::os {
+      TargetOs::Windows => "\\",
+      TargetOs::Linux | TargetOs::Macos => "/",
+  };
+  ```
+
+  Both lower to a literal before any pass sees them, so the backend keeps one
+  arm. The variants are the axis's whole value set, so the `match` is exhaustive
+  with no `_` arm and a spelling no target has is an unknown-variant error rather
+  than an arm quietly never taken.
+
+- **`axle ports` and `axle check --target`.** The mechanism's own strength hides
+  the seams: an import that never names a backend cannot be told from an ordinary
+  one by reading the file. `axle ports` prints, per crate, the promises, each port
+  with its predicate and directories, which one is active, and a matrix of
+  seam × port naming the file to write for every hole. `axle check --target
+  x86_64-unknown-linux-gnu` analyses the *other* backend's source from here, with
+  no cross toolchain and no backend — which is how a Windows host finds a typo in
+  its X11 port.
+
+- **A dependency's `pub const` is an item a `use` can bind.** `use mathx::TAU;`
+  reported an unknown name for a declaration the dependency had marked `pub`: the
+  export table was built from the declaration kinds that had a home in it rather
+  than from what `pub` means.
+
+### Changed
+
+- **A diagnostic names the file that produced it.** Every file of a crate used to
+  be concatenated into one string before the compiler saw it, so an error raised
+  in an imported module was reported against the file named on the command line,
+  at a line counted from a text nobody wrote — for a two-file project, the wrong
+  file and the wrong line. `build`, `run` and `check` now compile a unit of files
+  that each keep their own path and line numbering, in a single-crate project and
+  across a workspace alike.
+
+### Breaking
+
+- **A field is private until you say otherwise.** Axle has advertised field
+  privacy since the beginning and enforced it nowhere: every file of a crate
+  was merged into one translation unit before the compiler saw it, so "same
+  module" meant "same compilation" and every field of every class was
+  reachable from every file. The rule is now real, and it is a ladder:
+
+  | marker | who reaches the field |
+  |---|---|
+  | *(none)* | the class that declares it — for a `struct`, the file |
+  | `pub(derived)` | that class and every type deriving from it |
+  | `pub(file)` | the file the class is declared in |
+  | `pub(crate)` | the crate |
+  | `pub` | everywhere, across the crate boundary |
+
+  The places nest, so each rung admits everything the one before it did.
+  `pub(derived)` is the one rung that names a set of types rather than a
+  place; it covers subclasses and trait implementers alike, and replaces the
+  `protected` a Java habit would reach for — Axle's version grants nothing to
+  the file or the crate, only to the heirs.
+
+  **The unmarked rung follows the declaration form.** A class hides its state
+  behind its methods, so an unmarked class field belongs to that class. A
+  struct *is* its state, so its unmarked fields belong to the file — which is
+  why plain data keeps working:
+
+  ```axle
+  struct Vec2 { x : f64; y : f64; }        // unchanged: usable from this file
+
+  class Account {
+      pub owner       : string;             // everywhere
+      pub(crate) tag  : i64;                // this crate
+      pub(file) cache : i64;                // this file
+      balance         : i64;                // this class only
+  }
+  ```
+
+  **What to change in your code.** A class field that a free function or
+  another file reads now needs a marker, and the compiler tells you exactly
+  which one — E0004 names the field, the class that declared it, the rung it
+  sits at, who that rung admits, and the markers that widen it:
+
+  ```
+  Cannot access field `value` of `Counter` - it is unmarked, so only
+  `Counter` itself reaches it.
+  Help: Mark it `pub(derived)`, `pub(file)`, `pub(crate)` or `pub` on its
+  declaration to widen it.
+  ```
+
+  Write the narrowest marker that compiles, not `pub` everywhere: `pub(file)`
+  in a single-file program, `pub(crate)` for a field genuinely shared across
+  a project's modules.
+
+  Two things deliberately stay open: a `S { … }` literal may still initialise
+  a field the site cannot otherwise reach, and methods carry no visibility of
+  their own.
+
+### Fixed
+
+- **`axle fmt` no longer deletes what it cannot print.** Three ways it
+  returned a source its author did not write:
+
+  - A brace literal's spread was dropped — `Material { r: 1.0, ..made(log) }`
+    came back as `Material { r: 1.0 }`, which discards the initialiser for
+    every field the literal does not name. Where the remaining fields had
+    defaults, the result compiled and meant something else.
+  - A blank line between two class members was removed, because the
+    separation was measured at the member's body brace instead of at its
+    `fn` / `constructor` / `drop` keyword — and there is never a blank line
+    between a signature and its own brace.
+  - An argument list you had stacked was collapsed whenever it fitted on one
+    line. Width is not the only thing a list is judged on; a list whose `(`
+    is followed by a newline now stays stacked, and every other list is laid
+    out by width as before.
+
+- **A `T[]` local declared and not yet assigned no longer segfaults on release.**
+  A released array's header sits 16 bytes below its buffer, and both release
+  paths computed that address before testing the pointer — so a null buffer
+  became a read at `-16`.
+
+- **A `defer` body runs while the bindings it names are still whole.** The
+  deferred body and the scope's releases were one sequence ordered by two rules,
+  so a body reading an owned local could run after that local had been dropped.
+
+- **An inherited field is at one offset.** The layout pass permutes a record's
+  fields to close padding holes and permuted a base and its subclass
+  independently, so one inherited field sat at two offsets: a base method
+  addresses it through the base's arrangement and runs on a derived instance,
+  and the write landed at whichever the callee was compiled against. Nothing
+  went red — the write happened, to the wrong bytes.
+
+- **An annotation above a `struct` method is read.** A class body carried it
+  out and a struct body dropped it, so the two forms disagreed on whether an
+  annotation above a method means anything, and the answer for a struct was
+  silently no.
+
 ## [0.10.1] - 2026-08-28
 
 ### Added
