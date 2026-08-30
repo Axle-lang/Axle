@@ -300,10 +300,45 @@ fn struct_item_start(src: &str, it: &StructItem) -> u32 {
 fn member_start(src: &str, m: &ClassMember) -> u32 {
     match m {
         ClassMember::Field(f) => f.span.start(),
-        ClassMember::Method(fd) => method_start(src, fd),
-        ClassMember::Constructor(c) => c.body.span.start(),
-        ClassMember::Destructor(b) => b.span.start(),
+        ClassMember::Method(fd) => decl_start(src, method_start(src, fd)),
+        ClassMember::Constructor(c) => decl_start(src, c.body.span.start()),
+        ClassMember::Destructor(b) => decl_start(src, b.span.start()),
     }
+}
+
+/// The first byte of the member whose body opens at `anchor`.
+///
+/// A method, a constructor and a destructor are all anchored on their
+/// body's `{`, which is where their trivia is drained from. That is the
+/// wrong place to count blank lines from: the author's blank line sits
+/// before the `fn` / `constructor` / `drop` keyword, and there is never
+/// one between a signature and its own brace — so measuring at the brace
+/// reads every member as glued to the one above it and deletes the
+/// separation the author wrote.
+fn decl_start(src: &str, anchor: u32) -> u32 {
+    let b = src.as_bytes();
+    let mut i = prev_boundary(src, anchor) as usize;
+    let stop = (anchor as usize).min(b.len());
+    while i < stop {
+        if (b[i] as char).is_ascii_whitespace() {
+            i += 1;
+        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'/' {
+            // A line comment before the keyword is trivia the sequence
+            // drains itself; stepping over it keeps `take_before` able to.
+            while i < stop && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < stop && !(b[i] == b'*' && b[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(stop);
+        } else {
+            break;
+        }
+    }
+    i as u32
 }
 
 /// A method's start offset for sequencing. A concrete method anchors on

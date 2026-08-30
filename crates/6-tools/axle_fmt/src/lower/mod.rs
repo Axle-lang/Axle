@@ -15,14 +15,17 @@ pub mod aggregates;
 pub mod decls;
 pub mod exprs;
 mod extern_block;
+mod punct;
 pub mod stmts;
+
+pub use punct::{author_broke, punctuated, punctuated_kept, punctuated_with_trailing};
 pub mod types;
 
 use std::collections::HashMap;
 
 use crate::comments::{comment_doc, Comment, Trivia};
 use crate::config::FmtConfig;
-use crate::doc::{concat, group, if_break, indent, join, layout, text, Doc};
+use crate::doc::{concat, indent, layout, text, Doc};
 use axle_ast::{Block, Program, Span};
 
 /// Largest width spread (longest minus shortest entry) within a run for which
@@ -411,40 +414,6 @@ pub(crate) fn verbatim_lines(cx: &LowerCtx, start: u32, end: u32) -> Doc {
         parts.push(text(line.trim_end().to_string()));
     }
     concat(parts)
-}
-
-/// A comma-separated list inside `open`/`close` delimiters that lays out
-/// flat (`(a, b)`) or one-per-line when it overflows. No trailing comma:
-/// the surface grammar rejects one in a call-argument / parameter / tuple
-/// list, so this form stays universally valid.
-pub fn punctuated(_cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, false)
-}
-
-/// Like [`punctuated`], but emits a trailing comma on the broken form
-/// when [`FmtConfig::trailing_comma`] is set. Used only where the grammar
-/// accepts one — brace-delimited array and struct-literal lists.
-pub fn punctuated_with_trailing(cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, cx.cfg.trailing_comma)
-}
-
-/// Shared body of the two punctuated forms.
-fn punctuated_inner(items: Vec<Doc>, open: &str, close: &str, trailing: bool) -> Doc {
-    if items.is_empty() {
-        return text(format!("{}{}", open, close));
-    }
-    let body = join(items, concat(vec![text(","), Doc::Line]));
-    let tail = if trailing {
-        if_break(text(","), Doc::Nil)
-    } else {
-        Doc::Nil
-    };
-    group(concat(vec![
-        text(open),
-        indent(concat(vec![Doc::SoftLine, body, tail])),
-        Doc::SoftLine,
-        text(close),
-    ]))
 }
 
 #[cfg(test)]

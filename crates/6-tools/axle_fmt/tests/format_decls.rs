@@ -442,3 +442,73 @@ fn test_every_visibility_rung_survives_formatting() {
         assert_eq!(fmt(&out), out, "formatting must be idempotent");
     }
 }
+
+/// A brace literal's `..base` survives a round trip.
+///
+/// Same failure as a dropped visibility rung and the same reason: the
+/// formatter rebuilds the expression from the AST, and `StructInit`'s
+/// pattern matched `..`, so the spread was never read and never printed.
+/// What it deletes is the initialiser for every field the literal does
+/// not name, which the compiler then refuses — or, where the fields all
+/// have defaults, silently changes the value.
+#[test]
+fn test_struct_literal_spread_survives_formatting() {
+    for src in [
+        "fn f() : i64 {\n    let s = S { ..base() };\n    return 0;\n}\n",
+        "fn f() : i64 {\n    let s = S { a: 1, ..base() };\n    return 0;\n}\n",
+    ] {
+        let out = fmt(src);
+        assert!(out.contains("..base()"), "spread was dropped:\n{out}");
+        assert!(
+            !out.contains(",\n}") && !out.contains(", }"),
+            "no comma may follow the spread, which closes the literal:\n{out}"
+        );
+        assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    }
+}
+
+/// A blank line the author wrote between two members survives.
+///
+/// A method, a constructor and a destructor anchor on their body's `{`,
+/// which is where their trivia is drained from — and there is never a
+/// blank line between a signature and its own brace, so measuring the
+/// separation there reads every member as glued to the one above it.
+#[test]
+fn test_blank_line_between_members_survives_formatting() {
+    let src = "class N {\n\
+               \x20   pub(file) id : i64;\n\
+               \n\
+               \x20   constructor(v : i64) {\n\
+               \x20       self.id = v;\n\
+               \x20   }\n\
+               \n\
+               \x20   drop() {\n\
+               \x20       println(self.id);\n\
+               \x20   }\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(out, src, "the author's separation was rewritten");
+    assert_eq!(fmt(&out), out, "formatting must be idempotent");
+}
+
+/// An argument list the author stacked stays stacked, even when it fits.
+///
+/// Width is not the only thing a list is judged on: three parallel
+/// expressions read as a table stacked and as a wall inlined, and only
+/// the author knows which was meant.
+#[test]
+fn test_author_broken_argument_list_stays_broken() {
+    let src = "fn mix(a : i32, b : i32, c : i32) : i32 {\n\
+               \x20   return rgb(\n\
+               \x20       a + b,\n\
+               \x20       b + c,\n\
+               \x20       c + a\n\
+               \x20   );\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(out, src, "the author's stacking was collapsed");
+    assert_eq!(fmt(&out), out, "formatting must be idempotent");
+    // The converse: a list written flat and fitting is left flat.
+    let flat = "fn f() : i32 {\n    return g(1, 2, 3);\n}\n";
+    assert_eq!(fmt(flat), flat, "a flat list must not be stacked");
+}
