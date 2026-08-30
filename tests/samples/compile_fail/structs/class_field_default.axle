@@ -11,7 +11,7 @@
 // Refused rather than dropped, for that reason.
 
 class Node {
-    n : i32 = 5;
+    pub(file) n : i32 = 5;
 
     constructor() {
         self.n = 1;

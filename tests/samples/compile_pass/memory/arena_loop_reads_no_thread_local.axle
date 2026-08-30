@@ -15,7 +15,7 @@
 // rather than as a silently different pointer.
 
 class Node {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;

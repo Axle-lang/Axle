@@ -13,7 +13,7 @@ class Shape {
 }
 
 class Square : Shape {
-    size : i32;
+    pub(file) size : i32;
 
     constructor(size : i32) {
         self.size = size;

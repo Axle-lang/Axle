@@ -10,7 +10,7 @@
 // position. Without the descent this file does not compile at all — three
 // false E0740s — which is the regression it locks.
 class Node {
-    v : i32;
+    pub(file) v : i32;
 
     constructor(x : i32) {
         self.v = x;
@@ -28,7 +28,6 @@ class ArgPosition {
     constructor() {
         depth(self.a = new shared Node(1));
     }
-
     fn value(self) : i32 {
         return self.a.v;
     }
@@ -44,7 +43,6 @@ class InitPosition {
             return;
         }
     }
-
     fn value(self) : i32 {
         return self.b.v;
     }
@@ -59,7 +57,6 @@ class BeforeReturn {
         depth(self.c = new shared Node(3));
         return;
     }
-
     fn value(self) : i32 {
         return self.c.v;
     }

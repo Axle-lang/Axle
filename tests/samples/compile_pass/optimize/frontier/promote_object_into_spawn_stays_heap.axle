@@ -12,8 +12,11 @@
 // heap-resident and its destructor off the inner scope's exit. The worker burns
 // a long loop so the scope closes well before `join`.
 class Cell {
-    v : i32;
-    constructor(v : i32) { self.v = v; }
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
 }
 
 fn worker(c : Cell) : i32 {

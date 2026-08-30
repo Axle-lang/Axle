@@ -2,8 +2,8 @@
 // A wrong-arity / wrong-type call is covered by a compile_fail sibling.
 
 class Pair {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(first : i32, second : i32) {
         self.a = first;

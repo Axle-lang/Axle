@@ -18,7 +18,7 @@
 // 200 turns turn a double free into a crash rather than a coincidence.
 
 class Node {
-    v : i64;
+    pub(file) v : i64;
 }
 
 fn make(v : i64) : Node {

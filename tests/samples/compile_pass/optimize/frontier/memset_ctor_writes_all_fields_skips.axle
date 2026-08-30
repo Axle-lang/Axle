@@ -11,9 +11,9 @@
 // The constructor argument is an opaque heap load, so the object is genuinely
 // built at runtime rather than folded to a constant.
 class Rec {
-    a : i32;
-    b : i32;
-    c : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
+    pub(file) c : i32;
 
     constructor(x : i32) {
         self.a = x;

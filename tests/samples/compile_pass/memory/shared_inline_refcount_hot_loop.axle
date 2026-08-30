@@ -16,7 +16,7 @@
 // Exit 0 proves the strong count returns to its baseline exactly (no leak,
 // no double-free) and every read saw the live payload.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

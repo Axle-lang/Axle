@@ -7,8 +7,8 @@
 // `thread_local_shared_rc` integration test), since a second OS thread
 // can now genuinely race the count against `main`'s.
 class Node {
-    v : i32;
-    next : Shared<Node> | null;
+    pub(file) v    : i32;
+    pub(file) next : Shared<Node> | null;
 
     constructor(val : i32) {
         self.v = val;

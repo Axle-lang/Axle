@@ -17,19 +17,19 @@
 // happened to be an identity on a sorted declaration order still shows up here.
 
 struct Mixed {
-    first : i8;
-    wide : i64;
+    first  : i8;
+    wide   : i64;
     second : i8;
     middle : i32;
-    third : bool;
+    third  : bool;
 }
 
 class Boxed {
-    tag : i8;
-    left : i64;
-    flag : bool;
-    right : i64;
-    small : i32;
+    pub(file) tag   : i8;
+    pub(file) left  : i64;
+    pub(file) flag  : bool;
+    pub(file) right : i64;
+    pub(file) small : i32;
 
     constructor(t : i8, l : i64, f : bool, r : i64, s : i32) {
         self.tag = t;
@@ -41,13 +41,7 @@ class Boxed {
 }
 
 fn main() : i32 {
-    let m : Mixed = Mixed {
-        first: 1 as i8,
-        wide: 2,
-        second: 3 as i8,
-        middle: 4,
-        third: true,
-    };
+    let m : Mixed = Mixed { first: 1 as i8, wide: 2, second: 3 as i8, middle: 4, third: true };
     if (m.first != 1 as i8) { return 1; }
     if (m.wide != 2) { return 2; }
     if (m.second != 3 as i8) { return 3; }

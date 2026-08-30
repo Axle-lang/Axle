@@ -15,8 +15,11 @@
 // here — the strong handle `c` never drops mid-loop), and accumulates the
 // field read through the recovered handle.
 class Cell {
-    n : i32;
-    constructor(v : i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn main() : i32 {

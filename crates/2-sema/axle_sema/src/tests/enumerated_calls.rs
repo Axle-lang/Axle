@@ -60,7 +60,7 @@ fn test_enumerated_calls_without_a_main_admits_nothing() {
 #[test]
 fn test_enumerated_calls_overridden_method_and_its_ancestor_are_refused() {
     let (hir, calls) = oracle(
-        "class Base { cap : i64;\n\
+        "class Base { pub(file) cap : i64;\n\
          fn resize(mut self, n : i64) : void { self.cap = n; }\n\
          }\n\
          class Derived : Base {\n\

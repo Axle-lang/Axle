@@ -6,7 +6,7 @@
 // test catches.
 
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

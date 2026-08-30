@@ -7,7 +7,7 @@
 // decides whether inherited field access compiles.
 
 exception Derived : Base {
-    extra : i32;
+    pub(file) extra : i32;
 
     constructor(message : string, extra : i32) {
         super(message);
@@ -16,7 +16,7 @@ exception Derived : Base {
 }
 
 exception Base {
-    base : i32;
+    pub(file) base : i32;
 
     constructor(message : string) {
         super(message);

@@ -19,7 +19,7 @@
 use std::concurrent::AtomicI64;
 
 class Node {
-    v : i64;
+    pub(file) v : i64;
 
     constructor(val : i64) {
         self.v = val;

@@ -6,14 +6,21 @@
 // `for_each_branch` reports the block arm but stops at its boundary; the
 // return-position walk must descend the block's tail to flag the borrow.
 class Box {
-    n: i32,
-    constructor(v: i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn pick(b : Box, k : i32) : Box {
     return match k {
-        0 => { b; },   // arm body is a value-block; its tail `b` is a borrow
-        _ => { b; },   // E0513: the borrow escapes via the block tail
+        0 => {
+            b; // arm body is a value-block; its tail `b` is a borrow
+        },
+        _ => {
+            b; // E0513: the borrow escapes via the block tail
+        },
     };
 }
 

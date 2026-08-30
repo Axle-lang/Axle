@@ -8,8 +8,8 @@
 // tests in `optimization::attrs::param_attrs::annotated`.
 
 class Pair {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(a : i32, b : i32) {
         self.a = a;

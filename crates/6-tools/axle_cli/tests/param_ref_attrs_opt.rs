@@ -85,7 +85,7 @@ fn run_exit(exe: &Path) -> Option<i32> {
 fn test_mutate_through_receiver_survives_o2_o3() {
     let src = "\
 class Counter {
-    n : i32,
+    pub(file) n : i32,
     constructor() { self.n = 0; }
     fn bump(mut self) { self.n = self.n + 1; }
     fn get(self) : i32 { return self.n; }
@@ -147,7 +147,7 @@ fn main() : i32 {
 fn test_rmw_through_param_not_writeonly_survives_o2_o3() {
     let src = "\
 class Box {
-    n : i32,
+    pub(file) n : i32,
     constructor(v : i32) { self.n = v; }
 }
 fn incr(p : Box) { p.n = p.n + 1; }
@@ -179,8 +179,8 @@ fn main() : i32 {
 fn test_writeonly_class_out_param_survives_o2_o3() {
     let src = "\
 class Pt {
-    x : i32,
-    y : i32,
+    pub(file) x : i32,
+    pub(file) y : i32,
     constructor(x : i32, y : i32) { self.x = x; self.y = y; }
 }
 fn init(p : Pt) { p.x = 7; p.y = 9; }
@@ -208,8 +208,8 @@ fn main() : i32 {
 fn test_readonly_helper_stays_correct_o2_o3() {
     let src = "\
 class Pt {
-    x : i32,
-    y : i32,
+    pub(file) x : i32,
+    pub(file) y : i32,
     constructor(x : i32, y : i32) { self.x = x; self.y = y; }
 }
 fn sumxy(p : Pt) : i32 { return p.x + p.y; }

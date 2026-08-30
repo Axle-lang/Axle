@@ -12,8 +12,8 @@
 // must read the value the else-arm stored (2), not the zero the memset wrote,
 // so the constructor's stores are not somehow ordered before it.
 class Rec {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(x : i32, flag : bool) {
         self.a = x;

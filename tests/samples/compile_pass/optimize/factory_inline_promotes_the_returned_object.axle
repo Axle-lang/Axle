@@ -33,7 +33,7 @@
 //  3 — the doubled field disagrees (an argument reached only one of its reads)
 
 class Node {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;
@@ -41,8 +41,8 @@ class Node {
 }
 
 class Pair {
-    lo : i64;
-    hi : i64;
+    pub(file) lo : i64;
+    pub(file) hi : i64;
 
     constructor(a : i64, b : i64) {
         self.lo = a;

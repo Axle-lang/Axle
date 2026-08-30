@@ -8,7 +8,7 @@
 // double-free or leak. Exit 7 proves the strong/weak counts stay
 // balanced through the downgrade → alias → upgrade lifecycle.
 class Node {
-    v : i32;
+    pub(file) v : i32;
 
     constructor(x : i32) {
         self.v = x;

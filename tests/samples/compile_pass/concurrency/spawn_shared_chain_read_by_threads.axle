@@ -24,8 +24,8 @@
 //  2 — a worker's concurrent walk disagreed with main's sequential walk
 
 class Node {
-    v : i32;
-    next : Shared<Node> | null;
+    pub(file) v    : i32;
+    pub(file) next : Shared<Node> | null;
 
     constructor(val : i32) {
         self.v = val;

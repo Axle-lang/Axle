@@ -884,7 +884,7 @@ mod tests {
     #[test]
     fn test_run_getter_self_is_readonly_and_nocapture() {
         // A method reading only `self.v` earns both bits on `self`.
-        let src = "class Box { v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn get(self) : i32 { return self.v; } }";
+        let src = "class Box { pub(file) v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn get(self) : i32 { return self.v; } }";
         let hir = crate::tests::analyze_code(src).expect("getter class compiles");
         let get = func_named(&hir, "get");
         let recv = &get.params[0].abi_attrs;
@@ -899,7 +899,7 @@ mod tests {
     fn test_run_mutator_self_is_not_readonly_but_nocapture() {
         // A method writing `self.v` loses `readonly` but keeps `nocapture`
         // (the receiver pointer never escapes).
-        let src = "class Box { v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn set(mut self, n : i32) { self.v = n; } }";
+        let src = "class Box { pub(file) v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn set(mut self, n : i32) { self.v = n; } }";
         let hir = crate::tests::analyze_code(src).expect("mutator class compiles");
         let set = func_named(&hir, "set");
         let recv = &set.params[0].abi_attrs;
@@ -912,7 +912,7 @@ mod tests {
         // `caller` forwards `p` to `sink`; a callee may retain it, so
         // `caller`'s `p` is neither `readonly` nor `nocapture`, while
         // `sink`'s read-only `p` earns both.
-        let src = "fn sink(p : Box) : i32 { return p.v; }\nfn caller(p : Box) : i32 { return sink(p); }\nclass Box { v : i32, constructor(v : i32) { self.v = v; } }";
+        let src = "fn sink(p : Box) : i32 { return p.v; }\nfn caller(p : Box) : i32 { return sink(p); }\nclass Box { pub(file) v : i32, constructor(v : i32) { self.v = v; } }";
         let hir = crate::tests::analyze_code(src).expect("forwarding program compiles");
         let sink = func_named(&hir, "sink");
         assert!(sink.params[0].abi_attrs.readonly);
@@ -943,7 +943,7 @@ mod tests {
         // A class out-param written field-by-field with no read of its
         // pointee earns `writeonly` — a direct field store computes the
         // address by GEP with no load through the pointer.
-        let src = "class Pt {\n  x : i32,\n  y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(p : Pt) { p.x = 1; p.y = 2; }";
+        let src = "class Pt {\n  pub(file) x : i32,\n  pub(file) y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(p : Pt) { p.x = 1; p.y = 2; }";
         let hir = crate::tests::analyze_code(src).expect("class out-param writer compiles");
         let init = func_named(&hir, "init");
         let p = &init.params[0].abi_attrs;

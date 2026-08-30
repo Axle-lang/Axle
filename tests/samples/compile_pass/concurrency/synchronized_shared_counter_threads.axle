@@ -21,7 +21,7 @@
 //  2 — the object did not survive the workers
 
 class Counter {
-    n : i32;
+    pub(file) n : i32;
 
     constructor() {
         self.n = 0;

@@ -4,7 +4,7 @@
 // moves to the caller intact. A wrongful free here would make the
 // caller's read a use-after-free (audit anti-double-free tripwire 6).
 class Box {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

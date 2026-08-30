@@ -2,7 +2,7 @@
 // implicit-self field lookups, method dispatch through codegen_method_call.
 
 class Counter {
-    value : i32;
+    pub(file) value : i32;
 
     constructor(initial : i32) {
         self.value = initial;

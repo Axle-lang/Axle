@@ -21,14 +21,13 @@
 //  101 — a close ran without freeing (the sizes disagree)
 
 class Buffer {
-    cells : i32[];
-    size : i64;
+    pub(file) cells : i32[];
+    pub(file) size  : i64;
 
     constructor(n : i64) {
         self.cells = malloc<i32>(n);
         self.size = n;
     }
-
     fn close(self) : void {
         free(self.cells);
     }

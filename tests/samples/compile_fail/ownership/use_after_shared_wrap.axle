@@ -6,15 +6,15 @@
 // rejected by the ownership-flow lattice — the symmetric counterpart of
 // `use_after_shared_transition` (which covers `Shared::try_unwrap`).
 class Cell {
-    n: i32,
+    pub(file) n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         self.n = v;
     }
 }
 
 fn main() : i32 {
     let owned = new Cell(1);
-    let shared : Shared<Cell> = Shared::wrap(owned);   // `owned` consumed
-    return owned.n;   // E0501: `owned` was moved into the Shared slot
+    let shared : Shared<Cell> = Shared::wrap(owned); // `owned` consumed
+    return owned.n; // E0501: `owned` was moved into the Shared slot
 }

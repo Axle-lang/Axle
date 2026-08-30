@@ -9,7 +9,7 @@
 // single release.
 
 class Bomb {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) ! RuntimeException {
         if (v > 0) {

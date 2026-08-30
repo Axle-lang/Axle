@@ -6,7 +6,7 @@
 // stack-pointer free into a SIGSEGV/abort; a clean exit 0 proves the
 // recovered owner is released once per iteration with no corruption.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

@@ -123,7 +123,7 @@ fn test_refcount_dec_emits_inline_atomicrmw_sub_and_keeps_free_diamond() {
     );
 }
 
-/// Register `class Cell { n : i32 }` (no ctor) and return its id.
+/// Register `class Cell { pub(file) n : i32 }` (no ctor) and return its id.
 fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
     hir.add_type(HirTypeDef::Class {
         name: "Cell".into(),

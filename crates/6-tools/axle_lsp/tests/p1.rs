@@ -51,7 +51,7 @@ fn signature_help_resolves_specific_method_not_first() {
     // silently report the first.
     let src = "\
 class Box {
-    value : i32,
+    pub(file) value : i32,
     fn first(a: i32) : i32 { return a; }
     fn second(b: i64) : i64 { return b; }
 }

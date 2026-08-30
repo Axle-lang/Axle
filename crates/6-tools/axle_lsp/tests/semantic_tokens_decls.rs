@@ -139,7 +139,7 @@ fn generic_function_type_parameter_is_a_declaration() {
 
 #[test]
 fn generic_class_type_parameter_is_a_declaration() {
-    let src = "class Box<T> { v : T }";
+    let src = "class Box<T> { pub(file) v : T }";
     let decoded = decode(&semantic_tokens::tokens(&doc_with(src)));
 
     let tparam = type_index(&SemanticTokenType::TYPE_PARAMETER);

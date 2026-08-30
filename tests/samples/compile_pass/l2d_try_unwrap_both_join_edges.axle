@@ -31,8 +31,8 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Guard {
-    cell : i64;
-    n : i32;
+    cell        : i64;
+    pub(file) n : i32;
 
     constructor(c : i64, v : i32) {
         self.cell = c;

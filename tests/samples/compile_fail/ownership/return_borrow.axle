@@ -4,12 +4,15 @@
 // result, so the returned reference could dangle. Only `own` / `Shared`
 // may escape. (Second-class references — no region inference needed.)
 class Box {
-    n: i32,
-    constructor(v: i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn leak(b : Box) : Box {
-    return b;   // E0513: the borrow `b` escapes its owner
+    return b; // E0513: the borrow `b` escapes its owner
 }
 
 fn main() : i32 {

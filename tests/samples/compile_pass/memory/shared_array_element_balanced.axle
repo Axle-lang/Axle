@@ -17,9 +17,13 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Guard {
-    cell : i64;
-    val : i32;
-    constructor(c : i64) { self.cell = c; self.val = 77; }
+    cell          : i64;
+    pub(file) val : i32;
+
+    constructor(c : i64) {
+        self.cell = c;
+        self.val = 77;
+    }
     drop() {
         unsafe {
             let p : ptr<i32> = self.cell as ptr<i32>;
@@ -39,15 +43,15 @@ fn main() : i32 {
     let p : Shared<Guard> = new shared Guard(cell); // count 1
     {
         let arr : Shared<Guard>[] = malloc<Shared<Guard>>(2);
-        arr[0] = p;                                 // inc → count 2
+        arr[0] = p; // inc → count 2
         let z : i32 = 0;
     } // arr freed: per-slot dec → count 1; p still alive
 
-    let v : i32 = p.val;        // must read the live object → 77
+    let v : i32 = p.val; // must read the live object → 77
     let seen_mid : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
-        seen_mid = *r;          // must be 0 — p not dropped yet
+        seen_mid = *r; // must be 0 — p not dropped yet
     }
     // p leaves scope: dec → count 0 → Guard::drop once.
 

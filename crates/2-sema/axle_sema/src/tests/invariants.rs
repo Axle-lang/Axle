@@ -478,7 +478,7 @@ fn test_shared_binding_emits_refcount_dec_at_scope_exit() {
     // pass). Without it the strong count never drops, the
     // destructor never fires.
     let src = "
-        class Cell { value : i32 }
+        class Cell { pub(file) value : i32 }
         fn use_shared() : void {
             let c : Shared<Cell> = new shared Cell(7);
         }
@@ -504,7 +504,7 @@ fn test_shared_alias_balances_inc_and_dec() {
     // pass-emitted `RefcountDec` ; two decs without a matching inc
     // double-free the allocation.
     let src = "
-        class Cell { value : i32 }
+        class Cell { pub(file) value : i32 }
         fn alias_shared() : void {
             let p : Shared<Cell> = new shared Cell(1);
             let q : Shared<Cell> = p;
@@ -536,7 +536,7 @@ fn test_break_emits_cleanup_for_shared_binding() {
     // break terminator. Without it the strong count leaks on every
     // iteration that exits via break.
     let src = "
-        class Cell { value : i32 }
+        class Cell { pub(file) value : i32 }
         fn loop_break() : void {
             for (let i : i32 = 0; i < 10; i = i + 1) {
                 let c : Shared<Cell> = new shared Cell(i);
@@ -572,7 +572,7 @@ fn test_shared_self_assign_emits_inc_before_dec() {
     // locked by `refcount_balance`'s unit tests; this invariant proves
     // the full pipeline (transforms + cleanup) preserves it end-to-end.
     let src = "
-        class Cell { value : i32 }
+        class Cell { pub(file) value : i32 }
         fn self_assign() : i32 {
             let p : Shared<Cell> = new shared Cell(1);
             p = p;
@@ -651,7 +651,7 @@ fn test_no_e0512_emitted_anywhere_in_sema() {
     // in `ErrorCode` so older diagnostic snapshots still resolve.
     use std::collections::HashSet;
     let src = "
-        class Cell { value : i32 }
+        class Cell { pub(file) value : i32 }
         fn make_shared_cell() : void {
             let c : Shared<Cell> = new shared Cell(7);
         }

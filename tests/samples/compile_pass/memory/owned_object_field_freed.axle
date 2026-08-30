@@ -5,7 +5,7 @@
 // destroying an `Outer` frees its `inner` exactly once. 50 iterations
 // turn a double-free into a SIGSEGV; exit 0 proves a single release.
 class Inner {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;
@@ -13,7 +13,7 @@ class Inner {
 }
 
 class Outer {
-    inner : Inner;
+    pub(file) inner : Inner;
 
     constructor(v : i32) {
         self.inner = new Inner(v);

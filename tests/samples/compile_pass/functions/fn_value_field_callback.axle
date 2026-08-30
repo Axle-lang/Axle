@@ -4,8 +4,9 @@
 // that name exists), reads it off the receiver, and calls the function value
 // indirectly against the field's stamped signature.
 class Adder {
-    op : (i32, i32) => i32;
-    base : i32;
+    pub(file) op : (i32, i32) => i32;
+    base         : i32;
+
     constructor(f : (i32, i32) => i32, base : i32) {
         self.op = f;
         self.base = base;
@@ -17,7 +18,7 @@ class Adder {
 }
 
 fn main() : i32 {
-    let add : Adder = new Adder((a : i32, b : i32) => a + b, 2);
+    let add : Adder = new Adder((a: i32, b: i32) => a + b, 2);
     // Direct field-callback invocation.
     if (add.op(19, 21) != 40) { return 1; }
     // Field callback invoked via a method that reads `self.op`.

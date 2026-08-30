@@ -13,13 +13,19 @@
 // The worker burns a long loop so the inner scope exits well before `join`.
 
 class DayState {
-    x : i32;
-    constructor(x : i32) { self.x = x; }
+    pub(file) x : i32;
+
+    constructor(x : i32) {
+        self.x = x;
+    }
 }
 
 class Job {
-    dayState : DayState;
-    constructor(own ds : DayState) { self.dayState = ds; }
+    pub(file) dayState : DayState;
+
+    constructor(own ds : DayState) {
+        self.dayState = ds;
+    }
 }
 
 fn worker(ds : DayState) : i32 {

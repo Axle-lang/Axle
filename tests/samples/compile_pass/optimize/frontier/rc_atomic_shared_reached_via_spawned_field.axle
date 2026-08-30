@@ -14,13 +14,19 @@
 // sample is that closure step, executed. Both threads race 200000 inc/dec pairs
 // on `Cell`'s count through the field; exit 0 means the closure held.
 class Cell {
-    v : i32;
-    constructor(v : i32) { self.v = v; }
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
 }
 
 class Box {
-    cell : Shared<Cell>;
-    constructor(c : Shared<Cell>) { self.cell = c; }
+    pub(file) cell : Shared<Cell>;
+
+    constructor(c : Shared<Cell>) {
+        self.cell = c;
+    }
 }
 
 fn churn(b : Box) : i32 {

@@ -33,7 +33,7 @@ fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
     // `fcmp`, not an `icmp` on a float (which used to panic).
     let src = r#"
         class Box<T> {
-            value : T,
+            pub(file) value : T,
             constructor(v : T) { self.value = v; }
             fn matches(self, other : T) : bool { return self.value == other; }
             fn differs(self, other : T) : bool { return self.value != other; }
@@ -55,7 +55,7 @@ fn test_generic_eq_i64_instantiation_still_lowers() {
     // The integer counterpart — must keep working (icmp path).
     let src = r#"
         class Box<T> {
-            value : T,
+            pub(file) value : T,
             constructor(v : T) { self.value = v; }
             fn matches(self, other : T) : bool { return self.value == other; }
         }

@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn test_derive_on_generic_class_is_error() {
         assert!(
-            parse("@derive(Eq) class Box<T> { v : T, }").is_err(),
+            parse("@derive(Eq) class Box<T> { pub(file) v : T, }").is_err(),
             "derivation on a generic class is deferred and must be rejected"
         );
     }

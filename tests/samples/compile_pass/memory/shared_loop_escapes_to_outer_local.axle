@@ -26,7 +26,7 @@
 //  3 — the in-iteration accumulator is wrong
 
 class Wrap {
-    value : i32;
+    pub(file) value : i32;
 
     constructor(v : i32) {
         self.value = v;

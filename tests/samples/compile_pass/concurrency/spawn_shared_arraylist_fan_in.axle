@@ -25,7 +25,7 @@
 use std::collections::ArrayList;
 
 class Node {
-    v : i32;
+    pub(file) v : i32;
 
     constructor(val : i32) {
         self.v = val;

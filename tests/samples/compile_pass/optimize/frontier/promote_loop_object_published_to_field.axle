@@ -17,13 +17,19 @@
 //
 // Exit 0 proves the cross-iteration read sees the PREVIOUS object.
 class Cell {
-    v : i64;
-    constructor(v : i64) { self.v = v; }
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
 }
 
 class Holder {
-    cur : Cell;
-    constructor(own c : Cell) { self.cur = c; }
+    pub(file) cur : Cell;
+
+    constructor(own c : Cell) {
+        self.cur = c;
+    }
 }
 
 fn main() : i32 {

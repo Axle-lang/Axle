@@ -8,7 +8,8 @@
 // exit 7 proves the destructor released it through the correct allocator.
 
 class C {
-    buf : i8[];
+    pub(file) buf : i8[];
+
     constructor() {
         self.buf = malloc<i8>(3000000);
         self.buf[0] = 7 as i8;

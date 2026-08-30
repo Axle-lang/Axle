@@ -12,7 +12,7 @@
 //              1 — the value was lost or a branch was mis-taken.
 
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

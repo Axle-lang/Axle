@@ -21,7 +21,7 @@
 // as not-yet-written for the fields that follow it, or keeping the zero-init
 // whenever `may_throw` holds on the constructor — has not landed.
 
-exception Boom : Exception {
+exception Boom {
     constructor(message : string) {
         super(message);
     }
@@ -32,8 +32,8 @@ fn boom(x : i32) : i32 ! Boom {
 }
 
 class Rec {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(h : Holder, x : i32) ! Boom {
         // Publish the half-built object BEFORE the raise, so the handler can
@@ -45,7 +45,7 @@ class Rec {
 }
 
 class Holder {
-    leaked : Rec | null;
+    pub(file) leaked : Rec | null;
 
     constructor() {
         self.leaked = null;

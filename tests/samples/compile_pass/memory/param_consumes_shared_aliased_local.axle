@@ -15,8 +15,9 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Point {
-    cell : i64;
-    n : i32;
+    cell        : i64;
+    pub(file) n : i32;
+
     constructor(c : i64, v : i32) {
         self.cell = c;
         self.n = v;
@@ -33,7 +34,7 @@ class Point {
 // that outlives nothing here but is a distinct strong slot. Retaining, so
 // the parameter must stay `Consumes` and keep its alias inc.
 fn alias_then_read(c : Shared<Point>) : i32 {
-    let keep = c;      // fresh strong alias — refcount_balance must inc here
+    let keep = c; // fresh strong alias — refcount_balance must inc here
     return keep.n;
 }
 

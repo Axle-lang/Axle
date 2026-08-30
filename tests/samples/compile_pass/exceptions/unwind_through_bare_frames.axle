@@ -26,7 +26,7 @@ exception Boom {
 }
 
 class Witness {
-    hit : i32;
+    pub(file) hit : i32;
 
     constructor() {
         self.hit = 0;
@@ -50,7 +50,9 @@ fn relay_outer() : i32 ! Boom {
 
 // NOT a bare frame: the `defer` is code on the unwind edge.
 fn guarded(w : Witness) : i32 ! Boom {
-    defer { w.hit = 1; }
+    defer {
+        w.hit = 1;
+    }
     return relay_outer();
 }
 

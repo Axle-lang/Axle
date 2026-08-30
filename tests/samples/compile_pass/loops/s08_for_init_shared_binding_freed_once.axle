@@ -8,7 +8,7 @@
 // and no leak. Exit 42 (6 iterations × `s.n` of 7) proves the loop saw the
 // live cell each turn and the cleanup landed in the right frame.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

@@ -18,14 +18,17 @@
 // every copy but the last.
 
 class Log {
-    calls : i32;
-    constructor() { self.calls = 0; }
+    pub(file) calls : i32;
+
+    constructor() {
+        self.calls = 0;
+    }
 }
 
 struct Material {
-    r : f64 = 1.0;
-    g : f64 = 2.0;
-    b : f64 = 4.0;
+    r     : f64 = 1.0;
+    g     : f64 = 2.0;
+    b     : f64 = 4.0;
     shine : f64;
 }
 
@@ -37,7 +40,9 @@ fn made(log : Shared<Log>) : Material {
 fn main() : i32 {
     // Defaults alone: only the field with no default has to be written.
     let d = Material { shine: 8.0 };
-    if (d.r + d.g + d.b + d.shine != 15.0) { return 1; }
+    if (d.r + d.g + d.b + d.shine != 15.0) {
+        return 1;
+    }
 
     // Written beats default.
     let w = Material { r: 1000.0, shine: 8.0 };
@@ -49,7 +54,9 @@ fn main() : i32 {
     // `b` / `shine` come from the base — none from the declaration.
     let s = Material { r: 1.0, ..made(log) };
     if (s.r != 1.0) { return 3; }
-    if (s.g != 200.0 || s.b != 400.0 || s.shine != 800.0) { return 4; }
+    if (s.g != 200.0 || s.b != 400.0 || s.shine != 800.0) {
+        return 4;
+    }
     if (log.calls != 1) { return 5; }
 
     // A base bound to a local is re-read rather than re-bound: no second

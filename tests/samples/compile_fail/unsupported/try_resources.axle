@@ -4,8 +4,9 @@
 // acquire before the try, release in a `defer` or `catch` arm.
 
 class Handle {
-    id: i32,
-    constructor(i: i32) {
+    pub(file) id : i32;
+
+    constructor(i : i32) {
         self.id = i;
     }
 }

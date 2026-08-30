@@ -334,7 +334,7 @@ const ALIASED_STORE_TABLE: &str = r#"
 class Table {
     keys : i64[];
     cap  : i64;
-    mask : i64;
+    pub(file) mask : i64;
     constructor() {
         self.cap = 16;
         self.mask = 15;
@@ -377,7 +377,7 @@ const EXTERNALLY_WRITTEN_TABLE: &str = r#"
 class Table {
     keys : i64[];
     cap  : i64;
-    mask : i64;
+    pub(file) mask : i64;
     constructor() {
         self.cap = 16;
         self.mask = 15;
@@ -422,7 +422,7 @@ const ASYNC_MUTATOR_TABLE: &str = r#"
 class Table {
     keys : i64[];
     cap  : i64;
-    mask : i64;
+    pub(file) mask : i64;
     constructor() {
         self.cap = 16;
         self.mask = 15;
@@ -463,7 +463,7 @@ const ADDROF_ALIAS_TABLE: &str = r#"
 class Table {
     keys : i64[];
     cap  : i64;
-    mask : i64;
+    pub(file) mask : i64;
     constructor() {
         self.cap = 16;
         self.mask = 15;

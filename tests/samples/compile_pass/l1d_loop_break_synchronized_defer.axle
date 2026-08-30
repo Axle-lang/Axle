@@ -29,7 +29,7 @@
 //  102 — the `break` edge released in the wrong order
 
 class Trace {
-    value : i32;
+    pub(file) value : i32;
 
     constructor() {
         self.value = 0;

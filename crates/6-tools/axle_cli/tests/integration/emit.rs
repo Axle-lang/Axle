@@ -72,8 +72,8 @@ fn emit_bitcode_writes_bitcode_magic() {
 fn full_init_ctor_skips_memset() {
     let source = r#"
 class Point {
-    x: i32,
-    y: i32,
+    pub(file) x: i32,
+    pub(file) y: i32,
 
     constructor(a: i32, b: i32) {
         self.x = a;

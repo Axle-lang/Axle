@@ -10,14 +10,13 @@
 // the index once"; it is checked at the bottom against its own counter.
 
 class Probe {
-    calls : i32;
-    slot : i32;
+    pub(file) calls : i32;
+    slot            : i32;
 
     constructor(slot : i32) {
         self.calls = 0;
         self.slot = slot;
     }
-
     fn next(mut self) : i32 {
         self.calls = self.calls + 1;
         return self.slot;

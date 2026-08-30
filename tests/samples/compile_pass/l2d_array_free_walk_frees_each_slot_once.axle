@@ -25,18 +25,24 @@
 //  3 — the teardown walk did not destruct every element exactly once
 
 class Counter {
-    hits : i32;
-    constructor() { self.hits = 0; }
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
 }
 
 class Node {
-    n : i32;
-    c : Shared<Counter>;
+    pub(file) n : i32;
+    c           : Shared<Counter>;
+
     constructor(v : i32, ctr : Shared<Counter>) {
         self.n = v;
         self.c = ctr;
     }
-    drop() { self.c.hits = self.c.hits + 1; }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
 }
 
 fn main() : i32 {
@@ -50,7 +56,9 @@ fn main() : i32 {
         xs[2] = new shared Node(3, ctr);
         xs[3] = new shared Node(4, ctr);
         if (xs.length as i32 != 4) { return 1; }
-        if (xs[0].n + xs[1].n + xs[2].n + xs[3].n != 10) { return 2; }
+        if (xs[0].n + xs[1].n + xs[2].n + xs[3].n != 10) {
+            return 2;
+        }
     }
     if (ctr.hits != 4) { return 3; }
     return 0;

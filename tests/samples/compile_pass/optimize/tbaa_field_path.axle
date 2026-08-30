@@ -24,8 +24,8 @@ struct Vec2 {
 // fields sit at shifted offsets — exercises the class path of the field
 // descriptor (header slot + fields), distinct from the value-struct path.
 class Box {
-    a : i32;
-    b : i32;
+    pub(file) a : i32;
+    pub(file) b : i32;
 
     constructor(pa : i32, pb : i32) {
         self.a = pa;
@@ -84,9 +84,9 @@ fn main() : i32 {
     // --- containment: whole-aggregate write then field read ---
     let o : Outer = Outer { id: seed, inner: Inner { x: 0, y: 0 } };
     o.inner = Inner { x: seed * 3, y: seed * 7 }; // whole-field write of the sub-struct
-    if (o.inner.x != seed * 3) { exit(31); }       // must observe the write, not a stale value
+    if (o.inner.x != seed * 3) { exit(31); }      // must observe the write, not a stale value
     if (o.inner.y != seed * 7) { exit(32); }
-    if (o.id != seed) { exit(33); }                // untouched sibling
+    if (o.id != seed) { exit(33); } // untouched sibling
 
     // Mutate one nested scalar field; the sibling and outer id survive.
     o.inner.x = o.inner.x + o.id;

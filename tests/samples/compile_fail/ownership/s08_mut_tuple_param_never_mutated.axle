@@ -8,14 +8,15 @@
 // element. Drop the `mut` (a plain borrow reads fine) or mutate the
 // binding.
 class Counter {
-    value: i32,
-    constructor(v: i32) {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
         self.value = v;
     }
 }
 
 fn peek(mut t : (Counter, i32)) : i32 {
-    return (t.0).value;   // E0281: `t` is declared `mut` but never written
+    return (t.0).value; // E0281: `t` is declared `mut` but never written
 }
 
 fn main() : i32 {

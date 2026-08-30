@@ -14,13 +14,17 @@
 use std::sys::process::argc;
 
 class Wrap {
-    value : i64;
-    constructor(v : i64) { self.value = v; }
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
 }
 
 class Pair {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+
     constructor(v1 : i64, v2 : i64) {
         self.a = new Wrap(v1);
         self.b = new Wrap(v2);

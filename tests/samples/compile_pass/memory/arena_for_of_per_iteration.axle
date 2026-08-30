@@ -17,7 +17,7 @@
 use std::sys::process::argc;
 
 class Wrap {
-    value : i64;
+    pub(file) value : i64;
 
     constructor(v : i64) {
         self.value = v;
@@ -27,7 +27,7 @@ class Wrap {
 // Owns nothing, so no destructor: its borrowed arguments are
 // arena-promotable.
 class Pair {
-    n : i64;
+    pub(file) n : i64;
 
     constructor(a : Wrap, b : Wrap) {
         self.n = a.value + b.value;

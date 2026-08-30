@@ -7,7 +7,7 @@
 // missing inc would double-free the survivor (abort); a missing dec
 // would leak the old object.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

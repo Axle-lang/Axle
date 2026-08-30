@@ -5,12 +5,15 @@
 // `return a` would. The check destructures the conditional and flags
 // each branch.
 class Box {
-    n: i32,
-    constructor(v: i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 fn pick(a : Box, b : Box) : Box {
-    return a.n > b.n ? a : b;   // E0513: both branches are borrows
+    return a.n > b.n ? a : b; // E0513: both branches are borrows
 }
 
 fn main() : i32 {

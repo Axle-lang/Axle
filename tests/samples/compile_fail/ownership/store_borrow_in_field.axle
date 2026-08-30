@@ -5,14 +5,18 @@
 // reference should be `own` / `Shared`, and the constructor should take
 // it as `own`.
 class Node {
-    n: i32,
-    constructor(v: i32) { self.n = v; }
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
 }
 
 class Holder {
-    item: Node,
+    pub(file) item : Node;
+
     constructor(it : Node) {
-        self.item = it;   // E0513: the borrow `it` is stored in a field
+        self.item = it; // E0513: the borrow `it` is stored in a field
     }
 }
 

@@ -148,9 +148,9 @@ mod tests {
 
     /// A class hierarchy with an owned heap field — the front-end shape that
     /// fills the program-level tables the assertions below reach for.
-    const CLASSES: &str = "class Wrap { value : i64; \
+    const CLASSES: &str = "class Wrap { pub(file) value : i64; \
                            constructor(v : i64) { self.value = v; } }\n\
-                           class Pair { a : Wrap; b : Wrap; tag : i8; wide : i64; \
+                           class Pair { pub(file) a : Wrap; pub(file) b : Wrap; tag : i8; pub(file) wide : i64; \
                            constructor(v : i64) { self.a = new Wrap(v); \
                            self.b = new Wrap(v + 1); self.tag = 1 as i8; \
                            self.wide = v; } }\n\

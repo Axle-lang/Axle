@@ -358,7 +358,7 @@ fn pos_after(source: &str, needle: &str) -> Position {
 }
 
 const BOX_SRC: &str = "class Box {\n\
-  v : i32,\n\
+  pub(file) v : i32,\n\
   constructor() { self.v = 0; }\n\
   static fn make() : i32 { return 1; }\n\
   fn get(self) : i32 { return self.v; }\n\

@@ -17,7 +17,7 @@
 // `noalias` there would let LLVM assume the two pointers are distinct and
 // miscompile the read to a stale value.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

@@ -6,7 +6,7 @@
 // writes the inherited slot, `self.code = code` the own slot, and the
 // catch handler reads both back at their distinct offsets.
 exception HttpError {
-    code : i32;
+    pub(file) code : i32;
 
     constructor(message : string, code : i32) {
         super(message);

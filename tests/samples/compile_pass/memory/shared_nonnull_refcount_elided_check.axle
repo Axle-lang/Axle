@@ -7,7 +7,7 @@
 // (each alias's scope-exit drop) at -O0 and must still run clean: eliding the
 // guard must not change observable behavior.
 class Counter {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

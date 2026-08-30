@@ -18,7 +18,7 @@ class Box<T> {
 }
 
 class Tag {
-    id : i32;
+    pub(file) id : i32;
 
     constructor(id : i32) {
         self.id = id;
@@ -26,7 +26,7 @@ class Tag {
 }
 
 class Note {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(n : i32) {
         self.n = n;

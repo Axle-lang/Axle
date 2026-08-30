@@ -18,8 +18,8 @@
 // Compiled AND run: the failure mode is a non-zero exit, not a bad value.
 
 class Holder {
-    data : i64[];
-    n : i64;
+    pub(file) data : i64[];
+    n              : i64;
 
     constructor(xs : i64[], k : i64) {
         if (k > 0) {

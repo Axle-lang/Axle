@@ -729,7 +729,7 @@ mod ctor_arg_tests {
     /// The source of `tests/samples/compile_pass/memory/
     /// array_argument_parked_in_a_constructor_field.axle`, minus its header.
     const PARKED_IN_A_CTOR_FIELD: &str = "class Holder {
-    data : i64[];
+    pub(file) data : i64[];
     n : i64;
 
     constructor(xs : i64[], k : i64) {
@@ -851,7 +851,7 @@ fn main() : i32 {
     #[test]
     fn test_collect_moved_out_keeps_a_buffer_whose_object_is_rebound() {
         let src = "class Holder {
-    data : i64[];
+    pub(file) data : i64[];
     n : i64;
 
     constructor(xs : i64[], k : i64) {

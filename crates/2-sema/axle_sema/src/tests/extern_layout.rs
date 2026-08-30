@@ -34,7 +34,7 @@ fn permuted(source: &str, name: &str) -> bool {
 fn mixed_struct(kw: &str) -> String {
     format!(
         r#"
-{kw}struct Mixed {{ a : i8; w : i64; b : i8; }}
+{kw}struct Mixed {{ a : i8; pub(file) w : i64; b : i8; }}
 fn use_it() : i64 {{
     let m : Mixed = Mixed {{ a: 1 as i8, w: 2, b: 3 as i8 }};
     return m.w;
@@ -64,7 +64,7 @@ fn test_extern_class_is_not_permuted() {
     const BODY: &str = r#"
 {KW}class Mixed {{
     a : i8;
-    w : i64;
+    pub(file) w : i64;
     b : i8;
     constructor(x : i8, y : i64, z : i8) {{ self.a = x; self.w = y; self.b = z; }}
 }}
@@ -103,9 +103,9 @@ fn use_it() : i64 {{
 #[test]
 fn test_extern_parent_refuses_a_class_field() {
     const PAIR: &str = r#"
-class Wrap {{ value : i64; constructor(v : i64) {{ self.value = v; }} }}
+class Wrap {{ pub(file) value : i64; constructor(v : i64) {{ self.value = v; }} }}
 {KW}class Holder {{
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(v : i64) {{ self.a = new Wrap(v); }}
 }}
 fn use_it(v : i64) : i64 {{
@@ -141,9 +141,9 @@ fn use_it(v : i64) : i64 {{
 #[test]
 fn test_extern_child_is_not_folded_into_a_plain_parent() {
     const SRC: &str = r#"
-extern "C" class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+extern "C" class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
-    a : Wrap;
+    pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
 }
 fn use_it(v : i64) : i64 {

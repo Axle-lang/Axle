@@ -20,20 +20,19 @@
 // would still have to produce the right answer.
 
 class Leaf {
-    v : i64;
+    pub(file) v : i64;
 }
 
 /// A base exists only so `Holder` has one: E0740 stops at a derived class.
 class Origin {
-    constructor() {
-    }
+    constructor() {}
 }
 
 /// Derived, so E0740 does not reach it — `r` is whatever `zero_init` left,
 /// which is null unless something assigns one.
 class Holder : Origin {
-    r : Shared<Leaf>;
-    tag : i64;
+    pub(file) r   : Shared<Leaf>;
+    pub(file) tag : i64;
 
     constructor(tag : i64) {
         super();

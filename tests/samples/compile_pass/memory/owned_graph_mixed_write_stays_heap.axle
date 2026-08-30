@@ -15,13 +15,17 @@
 use std::sys::process::argc;
 
 class Wrap {
-    value : i64;
-    constructor(v : i64) { self.value = v; }
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
 }
 
 class Holder {
-    a : Wrap;
-    b : Wrap;
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+
     constructor(v : i64) {
         self.a = new Wrap(v);
         self.b = new Wrap(v + 1);

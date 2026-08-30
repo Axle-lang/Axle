@@ -20,7 +20,7 @@
 // Guarded in IR by
 // `crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`.
 class Sink {
-    total : i64;
+    pub(file) total : i64;
 
     constructor() {
         self.total = 0;

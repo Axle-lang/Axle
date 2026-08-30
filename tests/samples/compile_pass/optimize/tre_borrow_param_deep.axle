@@ -5,7 +5,7 @@
 // is shadowable exactly like an `i32`, and `walk` runs in O(1) stack.
 // Without that, 2,000,000 tail frames SIGSEGV (exit None).
 class Box {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

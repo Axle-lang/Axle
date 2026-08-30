@@ -20,15 +20,24 @@
 // a single pass.
 
 class Counter {
-    hits : i32;
-    constructor() { self.hits = 0; }
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
 }
 
 class Cell {
-    n : i32;
-    c : Shared<Counter>;
-    constructor(v : i32, ctr : Shared<Counter>) { self.n = v; self.c = ctr; }
-    drop() { self.c.hits = self.c.hits + 1; }
+    pub(file) n : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.n = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
 }
 
 fn main() : i32 {

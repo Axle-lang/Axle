@@ -24,9 +24,9 @@ struct Point {
 }
 
 class Body {
-    pos : Point,
-    vel : f64,
-    flag : i32,
+    pub(file) pos  : Point;
+    vel            : f64;
+    pub(file) flag : i32;
 
     constructor(y : f64) {
         self.pos = Point { x: 0.0, y: y };
@@ -48,9 +48,9 @@ class Body {
 }
 
 class Walker : Body {
-    yaw : f64,
-    hp : i32,
-    name : string,
+    yaw  : f64;
+    hp   : i32;
+    name : string;
 
     constructor(y : f64) {
         super(y);

@@ -15,7 +15,7 @@ class Cell {
 }
 
 class Holder {
-    w : Weak<Cell>;
+    pub(file) w : Weak<Cell>;
 
     constructor(c : Shared<Cell>) {
         self.w = Shared::downgrade(c);

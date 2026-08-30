@@ -16,7 +16,7 @@ enum Role {
 }
 
 class User {
-    role : Role;
+    pub(file) role : Role;
 
     constructor(own role : Role) {
         self.role = role;

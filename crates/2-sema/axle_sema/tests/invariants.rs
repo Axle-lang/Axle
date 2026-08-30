@@ -120,7 +120,7 @@ fn const_fold_runs_before_range_check() {
 fn escape_runs_before_slot_class() {
     let src = r#"
         class Box {
-            value: i32,
+            pub(file) value: i32,
 
             constructor(v: i32) {
                 self.value = v;
@@ -184,7 +184,7 @@ fn container_move_arg_not_stack_promoted() {
         use std::collections::ArrayList;
 
         class Box {
-            v : i64;
+            pub(file) v : i64;
             constructor(x : i64) { self.v = x; }
         }
         fn main() : i32 {
@@ -252,7 +252,7 @@ fn container_move_arg_not_stack_promoted() {
 fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     let src = r#"
         class Bomb {
-            n: i32,
+            pub(file) n: i32,
 
             constructor(v: i32) ! RuntimeException {
                 if (v > 0) {
@@ -344,7 +344,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
 
     let src = r#"
         class Cell {
-            n: i32,
+            pub(file) n: i32,
             constructor(v: i32) { self.n = v; }
         }
         fn main() : i32 {
@@ -708,7 +708,7 @@ fn array_concat_copy_inc_iff_shared_element() {
     let shared = analyze_hir(
         r#"
         class Node {
-            n : i32;
+            pub(file) n : i32;
             constructor(v : i32) { self.n = v; }
         }
         fn main() : i32 {
@@ -870,14 +870,14 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
 fn every_class_agrees_on_whether_its_teardown_does_anything() {
     let hir = analyze_hir(
         r#"
-        class Pod { n : i64; constructor(v : i64) { self.n = v; } }
+        class Pod { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
         class Closes {
-            n : i64;
+            pub(file) n : i64;
             constructor(v : i64) { self.n = v; }
             drop() { Console::println(self.n); }
         }
         class OwnsAField {
-            child : Pod;
+            pub(file) child : Pod;
             constructor(v : i64) { self.child = new Pod(v); }
         }
         fn main() : i32 {

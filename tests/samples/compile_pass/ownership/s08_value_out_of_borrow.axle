@@ -4,7 +4,7 @@
 // the borrow *binding* escaping is flagged, never a value derived from
 // it.
 class Box {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

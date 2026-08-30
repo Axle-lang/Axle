@@ -27,7 +27,7 @@ trait Marked {
 }
 
 class Counted : Marked {
-    v : i32;
+    pub(file) v : i32;
 
     constructor(v : i32) {
         self.v = v;

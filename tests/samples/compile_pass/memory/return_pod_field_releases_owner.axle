@@ -8,7 +8,7 @@
 // it on every call. Freeing it before the read would instead corrupt
 // the value, so the hoist order matters.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

@@ -8,7 +8,7 @@
 exception Boom {}
 
 class Box {
-    value : i32;
+    pub(file) value : i32;
 
     constructor() {
         self.value = 0;

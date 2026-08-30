@@ -5,7 +5,7 @@
 // double-free (SIGSEGV). The arm body is now rewritten as its own scope, so `s`
 // is dropped exactly once inside the arm. Looping crashes on any miscount.
 class Cell {
-    n : i32;
+    pub(file) n : i32;
 
     constructor(v : i32) {
         self.n = v;

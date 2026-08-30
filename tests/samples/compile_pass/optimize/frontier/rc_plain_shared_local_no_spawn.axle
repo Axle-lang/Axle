@@ -12,8 +12,11 @@
 // by design — correct here precisely because there is only one thread. Exit 0
 // proves the count is still balanced and the object outlives every read.
 class Cell {
-    v : i32;
-    constructor(v : i32) { self.v = v; }
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
 }
 
 fn main() : i32 {

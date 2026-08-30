@@ -3,7 +3,7 @@
 // validated by sema (no more `Inferred` fallthrough).
 
 class Accumulator {
-    total : i32;
+    pub(file) total : i32;
 
     constructor(start : i32) {
         self.total = start;
