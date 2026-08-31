@@ -30,11 +30,11 @@ on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
 
-## Where a stamped fact lives — `axle_hir::facts`
+## Where a stamped fact lives — `axle_hir::verdict`
 
 A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
-**On the node.** `axle_hir::facts::*` holds the fact types as **total enums**
+**On the node.** `axle_hir::verdict::*` holds the fact types as **total enums**
 the HIR node carries — one module per family: `abi`, `array`, `async_result`,
 `call`, `class`, `ctor`, `div`, `range`, `vector`. They live in `axle_hir`
 because the HIR *is* the contract between the two crates: a classification

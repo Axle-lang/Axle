@@ -149,12 +149,12 @@ impl HirVisitMut for Invalidator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facts::{CallFaultDisposition, DivGuard};
     use crate::ids::{FunctionId, HirNodeId};
     use crate::ops::ArithOp;
     use crate::stamp::Stamped;
     use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
     use crate::ty::HirType;
+    use crate::verdict::{CallFaultDisposition, DivGuard};
     use axle_diagnostics::Span;
 
     fn int(id: u32) -> HirExpr {
@@ -179,7 +179,7 @@ mod tests {
                 rhs: Box::new(int(2)),
                 unified_ty: HirType::I32,
                 signedness: Default::default(),
-                div: Some(Box::new(crate::facts::DivFacts {
+                div: Some(Box::new(crate::verdict::DivFacts {
                     guard: Stamped::new(
                         DivGuard::ProvenPositiveDivisor,
                         PassId::DivGuard,

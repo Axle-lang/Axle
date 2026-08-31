@@ -1,4 +1,4 @@
-//! Proven facts, spelled as total enums the HIR node carries.
+//! Verdicts — proven facts, spelled as total enums the HIR node carries.
 //!
 //! # Pipeline role
 //!
@@ -7,6 +7,16 @@
 //! HIR is the contract between the two: a classification written on the codegen
 //! side is a fact codegen derived, and a classification written on the sema side
 //! with no carrier is a fact that has to travel in a side table.
+//!
+//! # Carried, not derived
+//!
+//! The name is the distinction. A **verdict** rides on the node it is about: a
+//! consumer holding the node holds the answer, and the two cannot come apart.
+//! A fact `axle_hir_facts` supplies is **derived** — computed by walking the
+//! program, keyed by nothing, valid for the program it was built from. The two
+//! fail differently, so they are not the same word: a stale verdict is
+//! impossible, while a derived fact re-read after a rewrite is exactly the
+//! hazard the pass schedule's invalidation domain exists to name.
 //!
 //! # Why an enum rather than a set of booleans or a side table
 //!

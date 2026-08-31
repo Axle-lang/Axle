@@ -97,7 +97,7 @@ pub struct HirAllocation {
     /// [`crate::CtorDisposition::Invoked`], which constructs every object
     /// exactly once.
     #[serde(skip)]
-    pub ctor: crate::facts::CtorDisposition,
+    pub ctor: crate::verdict::CtorDisposition,
     /// Whether the value allocated here outlives the scope that made it —
     /// stamped by `axle_sema::hir_passes::escape`'s mandatory analysis, read by
     /// its optional promotion and by `drop_insertion`.
@@ -105,9 +105,9 @@ pub struct HirAllocation {
     /// A node field for the same reason `ctor` is one: a spliced or instantiated
     /// clone carries its own answer. Not persisted — the analysis runs per
     /// compilation, and a serialised body carries the shape without the verdict.
-    /// See [`crate::facts::AllocEscape`] for which way its default runs.
+    /// See [`crate::verdict::AllocEscape`] for which way its default runs.
     #[serde(skip)]
-    pub escape: crate::facts::AllocEscape,
+    pub escape: crate::verdict::AllocEscape,
     /// The cleanups the frame's unwind edge must replay when this allocation's
     /// constructor throws — see [`super::UnwindEdge`]. An allocation is a
     /// raising site because the constructor it invokes is an ordinary call.
@@ -194,19 +194,19 @@ pub struct HirArithBinary {
     /// "every guard kept, nothing proved" are the same statement, so the
     /// overwhelmingly common case costs a pointer and no allocation.
     #[serde(skip)]
-    pub div: Option<Box<crate::facts::DivFacts>>,
+    pub div: Option<Box<crate::verdict::DivFacts>>,
 }
 
 impl HirArithBinary {
     /// The division plan for this operation — the all-conservative default for
     /// an operation no pass stamped, which is every non-`Div`/`Mod` node.
-    pub fn div_facts(&self) -> crate::facts::DivFacts {
+    pub fn div_facts(&self) -> crate::verdict::DivFacts {
         self.div.as_deref().copied().unwrap_or_default()
     }
 
     /// The division plan, allocating the conservative default on first write.
     /// The only way a pass stamps a division.
-    pub fn div_mut(&mut self) -> &mut crate::facts::DivFacts {
+    pub fn div_mut(&mut self) -> &mut crate::verdict::DivFacts {
         self.div.get_or_insert_with(Box::default)
     }
 }

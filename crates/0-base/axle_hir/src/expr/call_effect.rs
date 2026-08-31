@@ -102,7 +102,7 @@ pub struct CallEffect {
 pub struct CallSiteFacts {
     /// What this call site knows about the callee's conditional fault — see
     /// [`crate::CallFaultDisposition`].
-    pub fault: crate::stamp::Stamped<crate::facts::CallFaultDisposition>,
+    pub fault: crate::stamp::Stamped<crate::verdict::CallFaultDisposition>,
     /// The owned-local scope-exit cleanups live at this call, in the order they
     /// must run when the callee throws and the exception leaves the frame with
     /// no enclosing try-scope.
@@ -114,7 +114,7 @@ pub struct CallSiteFacts {
     /// What the interval analysis proved about each argument, positionally —
     /// entry `i` describes `args[i]`. Either empty or exactly as long as the
     /// argument list; read through [`CallEffect::arg_range`].
-    pub arg_ranges: Vec<crate::stamp::Stamped<crate::facts::ProvenRange>>,
+    pub arg_ranges: Vec<crate::stamp::Stamped<crate::verdict::ProvenRange>>,
 }
 
 impl CallEffect {
@@ -126,7 +126,7 @@ impl CallEffect {
     /// a list that is empty because no analysis ran and a list that is short
     /// because the argument count changed both answer "nothing proved" instead
     /// of panicking or claiming a neighbour's bound.
-    pub fn arg_range(&self, index: usize) -> crate::facts::ProvenRange {
+    pub fn arg_range(&self, index: usize) -> crate::verdict::ProvenRange {
         self.site
             .as_ref()
             .and_then(|f| f.arg_ranges.get(index))
@@ -136,7 +136,7 @@ impl CallEffect {
 
     /// What this site knows about the callee's conditional fault, or the
     /// fail-closed default when nothing was stamped here.
-    pub fn fault(&self) -> crate::facts::CallFaultDisposition {
+    pub fn fault(&self) -> crate::verdict::CallFaultDisposition {
         self.site.as_ref().map(|f| *f.fault).unwrap_or_default()
     }
 
@@ -155,7 +155,7 @@ impl CallEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facts::ProvenRange;
+    use crate::verdict::ProvenRange;
 
     #[test]
     fn test_call_effect_default_claims_nothing_at_the_site() {
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
-        assert_eq!(e.fault(), crate::facts::CallFaultDisposition::MayFault);
+        assert_eq!(e.fault(), crate::verdict::CallFaultDisposition::MayFault);
         assert!(e.unwind_cleanups().is_empty());
     }
 

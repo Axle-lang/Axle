@@ -215,7 +215,7 @@ pub struct HirFunction {
     /// by the `CURRENT_SCHEMA_VERSION` gate rather than read against this
     /// default.
     #[serde(default)]
-    pub self_abi: crate::facts::SelfAbiKind,
+    pub self_abi: crate::verdict::SelfAbiKind,
     pub return_type: HirType,
     pub body: HirBlock,
     pub throws: Vec<HirType>,
@@ -640,7 +640,7 @@ impl HirFunction {
         if let Some(id) = self.kind.self_param() {
             return Some(id);
         }
-        if self.self_abi == crate::facts::SelfAbiKind::None {
+        if self.self_abi == crate::verdict::SelfAbiKind::None {
             return None;
         }
         self.params.first().map(|p| p.id)
@@ -779,7 +779,7 @@ mod promote_signature_tests {
         // the stripping variant would declare every unstamped function one
         // parameter short of its call sites.
         let f = HirFunction::default();
-        assert_eq!(f.self_abi, crate::facts::SelfAbiKind::None);
+        assert_eq!(f.self_abi, crate::verdict::SelfAbiKind::None);
         assert_eq!(f.self_abi.stripped_leading_params(), 0);
     }
 
@@ -788,7 +788,7 @@ mod promote_signature_tests {
         // The receiver shape is an ABI contract, not a re-derivable conclusion:
         // a carried stdlib method body monomorphised in a user compilation must
         // arrive with the same receiver it was declared with.
-        let synthesized = crate::facts::SelfAbiKind::SynthesizedNotPassed;
+        let synthesized = crate::verdict::SelfAbiKind::SynthesizedNotPassed;
         let f = HirFunction {
             name: "m".to_string(),
             self_abi: synthesized,
