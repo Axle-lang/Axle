@@ -976,7 +976,7 @@ mod tests {
         // destination operand of a `memcpy` whose declaration says
         // `writeonly`, i.e. `memory(none)`: permission to delete the copy.
         let src = "fn sink(d : ptr<i8>) : void { unsafe { d[0] = 1 as i8; } }\n\
-                   fn put(buffer : ptr<i8>, off : i64) : void { unsafe { sink((&buffer[off]) as ptr<i8>); } }";
+                   pub fn put(buffer : ptr<i8>, off : i64) : void { unsafe { sink((&buffer[off]) as ptr<i8>); } }";
         let hir = crate::tests::analyze_code(src).expect("interior address-of program compiles");
         let put = func_named(&hir, "put");
         let buf = &put.params[0].abi_attrs;

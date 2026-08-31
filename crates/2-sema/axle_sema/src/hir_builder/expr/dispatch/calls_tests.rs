@@ -204,10 +204,14 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
         "m".to_string(),
         vec![
             MethodEntry {
+                visibility: axle_ast::Visibility::Public,
+                declared_in: Default::default(),
                 method: MethodId::new(0),
                 function: FunctionId::new(0),
             },
             MethodEntry {
+                visibility: axle_ast::Visibility::Public,
+                declared_in: Default::default(),
                 method: MethodId::new(1),
                 function: FunctionId::new(1),
             },
@@ -338,6 +342,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
     table.insert(
         "get".to_string(),
         vec![MethodEntry {
+            visibility: axle_ast::Visibility::Public,
+            declared_in: Default::default(),
             method: MethodId::new(0),
             function: FunctionId::new(0),
         }],
@@ -433,6 +439,8 @@ fn method_call_static_method_injects_no_receiver() {
     table.insert(
         "make".to_string(),
         vec![MethodEntry {
+            visibility: axle_ast::Visibility::Public,
+            declared_in: Default::default(),
             method: MethodId::new(0),
             function: FunctionId::new(0),
         }],
@@ -581,6 +589,8 @@ fn method_call_resolves_class_and_method_from_tables() {
     table.insert(
         "inc".to_string(),
         vec![MethodEntry {
+            visibility: axle_ast::Visibility::Public,
+            declared_in: Default::default(),
             method: MethodId::new(1),
             function: FunctionId::new(9),
         }],

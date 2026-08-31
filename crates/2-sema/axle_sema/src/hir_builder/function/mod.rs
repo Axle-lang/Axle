@@ -446,6 +446,7 @@ mod tests {
     ) -> AstFunctionDecl {
         AstFunctionDecl {
             extern_from: None,
+            visibility: Default::default(),
             name: name.into(),
             params,
             return_type,

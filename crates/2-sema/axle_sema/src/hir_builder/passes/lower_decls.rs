@@ -429,8 +429,8 @@ mod tests {
 class Box {\n\
     tag : i32;\n\
     constructor() { self.tag = 0; }\n\
-    fn take(self, x : i64) : i64 { return x + 1; }\n\
-    fn take(self, s : string) : i64 { return 99; }\n\
+    pub fn take(self, x : i64) : i64 { return x + 1; }\n\
+    pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 fn call_i64(b : Box) : i64 { return b.take(41); }\n\
 fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
@@ -491,8 +491,8 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
         let src = "\
 struct Box {\n\
     tag : i32,\n\
-    fn take(self, x : i64) : i64 { return x + 1; }\n\
-    fn take(self, s : string) : i64 { return 99; }\n\
+    pub fn take(self, x : i64) : i64 { return x + 1; }\n\
+    pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 ";
         let hir =

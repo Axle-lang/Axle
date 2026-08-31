@@ -10,6 +10,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 use axle_ast::declaration::EnumDecl;
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
@@ -156,6 +157,8 @@ fn build_enum_method_table(
             .push(MethodEntry {
                 method: meth_id,
                 function: fid,
+                visibility: resolve_rung(MemberForm::Value, m.visibility),
+                declared_in: ctx.current_module,
             });
     }
     (method_ids, method_table)

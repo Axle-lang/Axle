@@ -3,8 +3,11 @@
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
+use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 use axle_ast::declaration::{ClassDecl, ClassMember};
+use axle_ast::{FunctionDecl, Visibility};
 use axle_diagnostics::Span;
+use axle_hir::naming::is_internal;
 use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
 use super::layout;
@@ -276,6 +279,8 @@ fn lower_class_members(
                     .push(MethodEntry {
                         method: meth_id,
                         function: fid,
+                        visibility: member_rung(ctx, m, span),
+                        declared_in: ctx.current_module,
                     });
             }
             ClassMember::Constructor(_) => {
@@ -441,5 +446,29 @@ fn register_class_member_fn(
         .push(MethodEntry {
             method: meth_id,
             function: fn_id,
+            // A constructor / destructor is reached by `new C()` and by
+            // teardown, not through a name the ladder governs: a class you can
+            // name is a class you can build.
+            visibility: Visibility::Public,
+            declared_in: ctx.current_module,
         });
+}
+
+/// The rung a class method sits at, refusing the one contradiction the two
+/// spellings of privacy can produce.
+///
+/// `__` names the reserved internal namespace, which carries three jobs
+/// besides privacy — collision refusal, builtin dispatch key, ABI symbol
+/// name. A widening marker on such a name would leave the method reachable
+/// while every reader of [`axle_hir::HirFunction::is_private`] still derived
+/// "private" from the prefix, and the relational discharges read that field
+/// to claim a class's own methods are the complete set of a helper's call
+/// sites. Refusing the pair keeps the two answers one answer.
+fn member_rung(ctx: &mut LowerCtx, m: &FunctionDecl, span: Span) -> Visibility {
+    let rung = resolve_rung(MemberForm::Class, m.visibility);
+    if is_internal(&m.name) && rung != Visibility::Private {
+        ctx.err(SemanticError::visibility_on_internal_method(&m.name, span));
+        return Visibility::Private;
+    }
+    rung
 }

@@ -10,10 +10,10 @@
 
 use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldSight, LowerCtx};
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
-use crate::hir_builder::module_key::ModuleKey;
+use crate::hir_builder::visibility::is_visible_here;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::builtin_properties::builtin_property;
@@ -241,62 +241,6 @@ fn resolve_field_or_error(
     }
 }
 
-/// Whether the access being lowered may see this field.
-///
-/// Four rungs name a place, nested — the declaring class, its file, its
-/// crate, everywhere — and `pub(derived)` names a set of types instead,
-/// so it is answered by the inheritance relation rather than by the
-/// module key.
-///
-/// The unmarked rung is the declaring class for a `class` member and the
-/// declaring file for a `struct` one; the two are told apart when the
-/// declaration is lowered, so what arrives here is already the resolved
-/// rung.
-fn is_field_visible_here(ctx: &LowerCtx, sight: FieldSight) -> bool {
-    // The stdlib compiling itself reaches its own fields. The flag is set
-    // only when the *source* being compiled is a stdlib module, so it
-    // grants user code nothing — and it is what keeps 44 files that
-    // declare no marker at all compiling.
-    if ctx.is_stdlib_module {
-        return true;
-    }
-    let FieldSight {
-        visibility,
-        declared_in,
-        declared_by,
-    } = sight;
-    match visibility {
-        axle_ast::Visibility::Public => true,
-        axle_ast::Visibility::Crate => match (declared_in, ctx.current_module) {
-            (ModuleKey::User { krate: a, .. }, ModuleKey::User { krate: b, .. }) => a == b,
-            // A stdlib field never reaches a user crate, whatever it is
-            // marked: the two are not the same crate.
-            _ => false,
-        },
-        axle_ast::Visibility::File => declared_in == ctx.current_module,
-        // The two rungs below refuse on a missing owner rather than
-        // admitting: an unattributable field is one the compiler
-        // synthesised, and no user source names one. Refusing costs a
-        // diagnostic nobody can trigger; admitting would open every
-        // synthesised field to every module.
-        // The class being lowered, or one that derives from the declaring
-        // one — `is_subclass_or_same` answers for a subclass and for a
-        // trait implementer alike.
-        axle_ast::Visibility::Derived => match (declared_by, ctx.fn_ctx.current_class) {
-            (Some(owner), Some(here)) => ctx.is_subclass_or_same(here, owner),
-            _ => false,
-        },
-        // Without a marker a field is its own declaration's. Keyed on
-        // `declared_by` rather than on the class the layout belongs to: a
-        // flattened layout carries a base's fields, and inheriting one
-        // does not grant the subclass a reach its author never gave.
-        axle_ast::Visibility::Private => match (declared_by, ctx.fn_ctx.current_class) {
-            (Some(owner), Some(here)) => owner == here,
-            _ => false,
-        },
-    }
-}
-
 /// The field's index and type — with its visibility already answered.
 ///
 /// The check lives here, not at the call sites, because a call site can
@@ -321,7 +265,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .enumerate()
         .find(|(_, e)| e.name == name)
         .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
-    if !is_field_visible_here(ctx, sight) {
+    if !is_visible_here(ctx, sight) {
         // The class to name is the one that *wrote* the field, not the one
         // the access went through: a flattened layout carries a base's
         // fields, and the declaration the reader must go widen is the

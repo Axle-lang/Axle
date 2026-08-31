@@ -242,7 +242,7 @@ pub(super) fn class_invariants(
         // and `len <= newCap` is exactly what says that is in range.
         //
         // No new trust: identical edges, identical gate. A helper must be
-        // `__`-private (E0519 confines its callers to the class, so the
+        // `__`-private (the rung confines its callers to the class, so the
         // enumerated call sites are the complete set) and *every* one of them
         // must discharge the precondition, or nothing is recorded.
         let positivity_fields: HashSet<u32> = verified
@@ -353,7 +353,7 @@ fn verify(
             // unconstrained param, so it re-proves `X <= cap` at exit only under the
             // precondition `X <= newCap`, assumed iff every call site discharges it
             // (`grow_precondition`). That enumeration is complete only for a
-            // **private** helper (E0519 confines callers to the class); a public one
+            // **private** helper (the rung confines callers to the class); a public one
             // takes an arbitrary `newCap` from outside, so its precondition is
             // unverifiable — fail closed on `is_private()` (mirrors `positivity.rs`),
             // else a `list.resize(0)` would falsely prove `len <= cap` (a silent OOB).

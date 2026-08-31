@@ -22,7 +22,7 @@
 //! `arg` huge/negative, but the helper allocates `malloc(arg)` from it before the
 //! caller reaches any elided access, and that allocation traps first — so the
 //! fact is exactly as strong as the container's own growth (mirrors
-//! [`crate::hir_analyses::relational::positivity`]). `__`-privacy (E0519) makes the helper's call sites
+//! [`crate::hir_analyses::relational::positivity`]). `__`-privacy makes the helper's call sites
 //! fully enumerable; a mis-recognition can only *fail* to fire (keeping a check),
 //! never assert a false bound: the `F_pre >= 1` guard and the "rebinds F once to a
 //! param" check are both necessary conditions for the asserted `t < F'`.
@@ -92,7 +92,7 @@ pub(super) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>) {
                 // The transfer stamps `t < self.<F>'` — the grown field of
                 // **self**. That is sound only when the call grows *self*, i.e.
                 // the receiver (`args[0]`, the lowered method self) is `self`. A
-                // same-class `victim.__growTo(self.cap * 2)` (legal under E0519)
+                // same-class `victim.__growTo(self.cap * 2)` (legal within the class)
                 // grows `victim`, not `self`; without this guard the transfer
                 // would falsely assert `t < self.cap'` (a reproduced-class OOB).
                 let receiver_is_self = c.args.first().is_some_and(is_self);

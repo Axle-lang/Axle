@@ -30,7 +30,7 @@ use std::collections::HashMap;
 /// reads — so they cross as one value rather than as three positionals
 /// out of a borrow the diagnostic cannot outlive.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct FieldSight {
+pub(crate) struct Sight {
     /// The rung, already resolved for the declaration form.
     pub visibility: axle_ast::Visibility,
     /// The module that declared the field.
@@ -74,8 +74,8 @@ pub(crate) struct FieldLayoutEntry {
 
 impl FieldLayoutEntry {
     /// The visibility facts, lifted out of the borrow.
-    pub(crate) fn sight(&self) -> FieldSight {
-        FieldSight {
+    pub(crate) fn sight(&self) -> Sight {
+        Sight {
             visibility: self.visibility,
             declared_in: self.declared_in,
             declared_by: self.declared_by,
@@ -83,11 +83,32 @@ impl FieldLayoutEntry {
     }
 }
 
-/// One record in a class's method table.
+/// One record in a class's method table — the method's analogue of a
+/// [`FieldLayoutEntry`], carrying the same visibility triple so one resolver
+/// answers for both kinds of member.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MethodEntry {
     pub method: MethodId,
     pub function: FunctionId,
+    /// The rung, already resolved for the declaration form it was written on
+    /// (`hir_builder::visibility::resolve_rung`).
+    pub visibility: axle_ast::Visibility,
+    /// The module that declared the method.
+    pub declared_in: ModuleKey,
+}
+
+impl MethodEntry {
+    /// The visibility triple, completed by the class the table is keyed on.
+    ///
+    /// `declared_by` is not stored: it *is* that key, and resolution already
+    /// returns it — a second copy could only disagree with the first.
+    pub(crate) fn sight(&self, declared_by: TypeId) -> Sight {
+        Sight {
+            visibility: self.visibility,
+            declared_in: self.declared_in,
+            declared_by: Some(declared_by),
+        }
+    }
 }
 
 /// Phase-1 output: maps every top-level *name* to its identifier.

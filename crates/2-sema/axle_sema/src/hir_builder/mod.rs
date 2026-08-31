@@ -30,6 +30,7 @@ pub mod type_propagate;
 pub mod type_scope;
 pub mod types;
 pub(crate) mod util;
+pub(crate) mod visibility;
 
 pub(crate) use ctx::LowerCtx;
 

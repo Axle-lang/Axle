@@ -478,7 +478,7 @@ fn main() : i32 {\n\
     #[test]
     fn test_turbofish_on_non_generic_function_reports_e0608() {
         let src = "\
-fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+pub fn add(a : i32, b : i32) : i32 { return a + b; }\n\
 fn main() : i32 { return add<i32>(1, 2); }\n\
 ";
         let errs =

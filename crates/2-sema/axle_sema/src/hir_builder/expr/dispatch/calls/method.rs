@@ -244,21 +244,19 @@ pub(crate) fn method_call(
     // method, or drops it for a static one (rare on a value receiver — the
     // user wrote `value.staticMethod()`).
     match resolution {
-        Some(resolved) => {
-            check_private_method_access(ctx, method, resolved.0, method_span);
-            finish_method_call(
-                ctx,
-                MethodCallSite {
-                    resolved,
-                    receiver: ReceiverSource::Value(receiver),
-                    receiver_class_id,
-                    user_hir_args,
-                    labels,
-                    span,
-                    method_span,
-                },
-            )
-        }
+        Some(resolved) => finish_method_call(
+            ctx,
+            MethodCallSite {
+                resolved,
+                method_name: method,
+                receiver: ReceiverSource::Value(receiver),
+                receiver_class_id,
+                user_hir_args,
+                labels,
+                span,
+                method_span,
+            },
+        ),
         None => {
             // A function-typed field invoked as a method (`obj.cb(args)` — a
             // callback stored on the object): resolve `method` as a field,
@@ -335,25 +333,4 @@ fn fn_field_call(
         args,
         span,
     ))
-}
-
-/// Reject a call to a private (`__`-prefixed) method from outside its defining
-/// class. A `__` method is an internal implementation helper that may break the
-/// class's invariants (`HashMap.__rehashInto(0)` would set `cap = 0`), so it is
-/// callable only from within that class. Same-class-only — a subclass or a free
-/// function is rejected — so every call site of a `__` method is lexically
-/// inside the class and seen together, which is what lets a bounds analysis
-/// trust the class invariants the method maintains. Emits the diagnostic and
-/// returns; the call is still built for error recovery.
-pub(super) fn check_private_method_access(
-    ctx: &mut LowerCtx,
-    method: &str,
-    defining_class: TypeId,
-    span: Span,
-) {
-    if !axle_hir::naming::is_internal(method) || ctx.fn_ctx.current_class == Some(defining_class) {
-        return;
-    }
-    let class = ctx.pretty_type(&HirType::User(defining_class));
-    ctx.err(SemanticError::private_method_call(method, &class, span));
 }

@@ -10,8 +10,10 @@
 //! the first point at which the callee is known.
 
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
+use crate::hir_builder::visibility::check_method_visible;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
 
 use crate::hir_builder::expr::dispatch::calls::named_args;
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
@@ -45,8 +47,10 @@ pub(in crate::hir_builder::expr::dispatch::calls) enum ReceiverSource {
 /// is a no-op — so the static path receives the same generic substitution as
 /// the instance path through this single shared tail.
 pub(in crate::hir_builder::expr::dispatch::calls) struct MethodCallSite<'a> {
-    /// The resolved `(defining class, MethodId, FunctionId)` triple.
-    pub resolved: (TypeId, MethodId, FunctionId),
+    /// What resolution picked, with the rung it sits at.
+    pub resolved: ResolvedMethod,
+    /// The name as written, for the diagnostic a refused rung produces.
+    pub method_name: &'a str,
     pub receiver: ReceiverSource,
     /// The *concrete* receiver instantiation — see the note above.
     pub receiver_class_id: Option<TypeId>,
@@ -66,6 +70,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
 ) -> HirExpr {
     let MethodCallSite {
         resolved,
+        method_name,
         receiver,
         receiver_class_id,
         user_hir_args,
@@ -73,7 +78,17 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
         span,
         method_span,
     } = site;
-    let (class, method_id, fn_id) = resolved;
+    let ResolvedMethod {
+        class,
+        method: method_id,
+        function: fn_id,
+        sight,
+    } = resolved;
+    // Every method call is built here and nowhere else, which is the only
+    // reason one check can stand for all of them. A call refused by its rung
+    // is still lowered: one diagnostic, not a cascade from a caller that gave
+    // up on an expression it could no longer type.
+    check_method_visible(ctx, method_name, sight, method_span);
     let is_static = ctx
         .program
         .functions

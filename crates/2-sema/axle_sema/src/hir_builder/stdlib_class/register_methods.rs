@@ -8,6 +8,7 @@ use super::generic_template::synthesise_generic_template_fn;
 use super::native_fn::synthesise_native_fn;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
+use crate::hir_builder::visibility::from_export;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{FunctionId, MethodId, TypeId};
@@ -96,6 +97,8 @@ pub(super) fn register_methods(
             .push(MethodEntry {
                 method: MethodId::new(method_idx as u32),
                 function: fn_id,
+                visibility: from_export(export_fn.visibility),
+                declared_in: ctx.current_module,
             });
     }
     ctx.naming.sigs.method_tables.insert(class_id, table);

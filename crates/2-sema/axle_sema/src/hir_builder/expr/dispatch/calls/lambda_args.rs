@@ -97,10 +97,10 @@ fn method_param_types(
     let Some(class) = receiver_class else {
         return none();
     };
-    let Some((_, _, fid)) = resolve_method(ctx, class, method) else {
+    let Some(resolved) = resolve_method(ctx, class, method) else {
         return none();
     };
-    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
+    let Some(func) = ctx.program.functions.get(resolved.function.0 as usize) else {
         return none();
     };
     // Best-effort receiver-prefix alignment: the leading receiver params
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn test_convert_fn_args_infers_untyped_lambda_params_from_function_target() {
         let src = "\
-fn apply(f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
+pub fn apply(f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
     return f(a, b);\n\
 }\n\
 fn use_it() : i32 {\n\
@@ -206,7 +206,7 @@ fn use_it() : i32 {\n\
         let src = "\
 class Runner {\n\
     constructor() {}\n\
-    fn apply(self, f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
+    pub fn apply(self, f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
         return f(a, b);\n\
     }\n\
 }\n\

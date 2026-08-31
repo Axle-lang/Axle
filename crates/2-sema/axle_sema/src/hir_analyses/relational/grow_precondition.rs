@@ -10,7 +10,7 @@
 //! assumes `cap >= 1`.
 //!
 //! The assumption is sound only if **every** call site establishes the
-//! precondition (`__`-privacy / E0519 makes the class's own methods the complete
+//! precondition (`__`-privacy makes the class's own methods the complete
 //! call-site set). Two patterns discharge `X <= arg` (here `X` = `len`), both
 //! requiring `X` / `cap` to be *unrebound* on the path to the call so the entry
 //! invariant `X <= cap` still holds there:

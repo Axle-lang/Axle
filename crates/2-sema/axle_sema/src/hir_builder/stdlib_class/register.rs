@@ -11,6 +11,7 @@
 use super::free_function::{build_native_hir_function, with_saved_fn_counters};
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
+use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, SelfAbiKind, TypeId};
 
@@ -301,6 +302,10 @@ pub(super) fn register_ctor_table_entry(
         .push(MethodEntry {
             method: MethodId::new(method_idx),
             function: fid,
+            // A constructor is reached by `new C()`, not through a name the
+            // ladder governs.
+            visibility: Visibility::Public,
+            declared_in: ctx.current_module,
         });
 }
 

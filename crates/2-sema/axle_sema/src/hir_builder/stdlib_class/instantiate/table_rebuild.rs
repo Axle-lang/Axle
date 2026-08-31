@@ -5,6 +5,7 @@
 //! back to the template — which still carries `TypeParam` in its signatures.
 
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::MethodEntry;
 use axle_hir::{HirType, TypeId};
 use std::collections::HashMap;
 
@@ -57,17 +58,17 @@ pub(super) fn rebuild_method_table(
         .get(&template_id)
         .cloned()
         .unwrap_or_default();
-    let mut table: HashMap<String, Vec<crate::hir_builder::ctx::MethodEntry>> = HashMap::new();
+    let mut table: HashMap<String, Vec<MethodEntry>> = HashMap::new();
     for (short, entries) in template_table {
         let remapped: Vec<_> = entries
             .into_iter()
             .filter_map(|e| {
-                fid_map
-                    .get(&e.function)
-                    .map(|&new_fid| crate::hir_builder::ctx::MethodEntry {
-                        method: e.method,
-                        function: new_fid,
-                    })
+                fid_map.get(&e.function).map(|&new_fid| MethodEntry {
+                    function: new_fid,
+                    // An instantiation reaches exactly as far as the
+                    // template it was cut from.
+                    ..e
+                })
             })
             .collect();
         if !remapped.is_empty() {

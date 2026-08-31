@@ -13,16 +13,6 @@ impl SemanticError {
     );
 
     def_error!(
-        private_method_call(method: &str, class: &str) = E0519,
-        "cannot call `{method}` — it is a private (`__`-prefixed) helper of \
-         `{class}`, callable only from within that class",
-        hint = "A `__`-prefixed method is an internal implementation detail that \
-                may break the class's invariants (e.g. resizing a buffer). Use \
-                the class's public API instead; drop the `__` prefix only if the \
-                method is genuinely meant to be public."
-    );
-
-    def_error!(
         field_not_found(type_name: &str, field: &str) = E0016,
         "Field `{field}` not found on type `{type_name}`"
     );
@@ -110,6 +100,53 @@ impl SemanticError {
             format!(
                 "Cannot access field `{field}` of `{owner}` - it is {visibility}, so {admits}."
             ),
+            span,
+            format!("Mark it {wider} on its declaration to widen it."),
+        )
+    }
+
+    def_error!(
+        visibility_on_internal_method(method: &str) = E0004,
+        "`{method}` cannot carry a visibility marker — a `__` prefix names \
+         the reserved internal namespace, and a widening marker says the \
+         opposite of the name",
+        hint = "Drop the `__` prefix to publish the method, or drop the \
+                marker to keep it internal. `__` is reserved for three other \
+                jobs besides privacy (collision refusal, builtin dispatch \
+                key, ABI symbol name), so a name in it is not a rung to widen."
+    );
+
+    /// E0004 — visibility violation on a method call: the rung on the
+    /// declaration does not reach the site.
+    ///
+    /// Worded like its field sibling, and for the same reason: a reader who
+    /// is refused needs to know what to write, and the ladder is short enough
+    /// to say so exactly rather than in general.
+    pub fn method_not_visible(
+        method: &str,
+        owner: &str,
+        visibility: Visibility,
+        span: Span,
+    ) -> Self {
+        let admits = match visibility {
+            Visibility::Private => format!("only `{owner}` itself reaches it"),
+            Visibility::Derived => {
+                format!("only `{owner}` and the types deriving from it reach it")
+            }
+            Visibility::File => format!("only the file declaring `{owner}` reaches it"),
+            Visibility::Crate => format!("only the crate declaring `{owner}` reaches it"),
+            // Nothing is refused at the top rung; the arm keeps the match
+            // exhaustive so a new rung cannot arrive unworded.
+            Visibility::Public => String::from("it is visible everywhere"),
+        };
+        let wider = match visibility {
+            Visibility::Private => "`pub(derived)`, `pub(file)`, `pub(crate)` or `pub`",
+            Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
+            Visibility::Crate | Visibility::Public => "`pub`",
+        };
+        Self::with_hint(
+            ErrorCode::E0004,
+            format!("Cannot call `{method}` on `{owner}` - it is {visibility}, so {admits}."),
             span,
             format!("Mark it {wider} on its declaration to widen it."),
         )

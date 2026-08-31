@@ -155,21 +155,19 @@ fn static_method_call(
         // desugars to `(new ClassName()).method(args)` — the shared tail
         // synthesises the allocation only when the resolved method is an
         // instance method.
-        Some(resolved) => {
-            super::method::check_private_method_access(ctx, method, resolved.0, method_span);
-            finish_method_call(
-                ctx,
-                MethodCallSite {
-                    resolved,
-                    receiver: ReceiverSource::SynthAlloc(class_id),
-                    receiver_class_id: Some(class_id),
-                    user_hir_args,
-                    labels,
-                    span,
-                    method_span,
-                },
-            )
-        }
+        Some(resolved) => finish_method_call(
+            ctx,
+            MethodCallSite {
+                resolved,
+                method_name: method,
+                receiver: ReceiverSource::SynthAlloc(class_id),
+                receiver_class_id: Some(class_id),
+                user_hir_args,
+                labels,
+                span,
+                method_span,
+            },
+        ),
         None => {
             let recv_ty = ctx.pretty_type(&HirType::User(class_id));
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
