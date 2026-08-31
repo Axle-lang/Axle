@@ -10,13 +10,15 @@ de contrôle, chaînes, arène inline, concurrence). Consolidation seule — auc
 code modifié. Citations `file:line` ; incertitudes marquées **(à confirmer)**.
 
 Périmètre lu en entier :
-- `crates/axle_codegen_kernel/src/builder/phi_seal.rs`
-- `crates/axle_codegen_kernel/src/diamond.rs`
-- `crates/axle_codegen_kernel/src/builder/mod.rs` (`phi`, `phi_seal`)
-- usages : `loops/range/mod.rs`, `loops/range/latch.rs`, `expr/logic.rs`,
-  `expr/control.rs`, `expr/diamond.rs`, `builtins/strings.rs`,
-  `ops/cmp/strings.rs`, `alloc/arena_inline.rs`, `alloc/transitions.rs`,
-  `concurrency/await_op.rs`, `concurrency/thunk.rs`.
+- `crates/3-codegen/axle_codegen_kernel/src/builder/phi_seal.rs`
+- `crates/3-codegen/axle_codegen_kernel/src/diamond.rs`
+- `crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs` (`phi`, `phi_seal`)
+- usages : `loops/range/mod.rs`, `loops/range/latch.rs`, `ops/magic_div.rs`,
+  `alloc/refcount/mod.rs`, et les consommateurs de `Diamond::seal`
+  (`expr/logic.rs`, `expr/control.rs`, `expr/diamond.rs`,
+  `ops/cmp/strings.rs`, `builtins/string_clone.rs`, `alloc/transitions.rs`,
+  `alloc/arena_alloc.rs`, `concurrency/await_op.rs`,
+  `concurrency/thunk.rs`).
 
 Ne double PAS `sprint-11/CODEGEN_NULLABLE_DIAMOND` (qui traitait la coercition
 de largeur au merge du `??` / ternary) : cette passe regarde le **scellement**
@@ -24,57 +26,55 @@ lui-même.
 
 ---
 
-> **Fermé depuis (vérifié 2026-08-09)** : le S4-001 — un `?` entre `phi_seal()` et
-> `seal()` laissant un φ non scellé — n'existe plus. `PhiSeal` porte
-> `#[must_use = "a PhiSeal dropped without seal() leaves a zero-incoming φ in the
-> emitted IR"]`, et `unused_must_use = "deny"` est posé pour tout le workspace : le
-> chemin d'erreur ne compile plus en silence.
-
 
 ## Résumé
 
 Le type-state `PhiSeal` est **sain** et fait ce qu'il annonce. `seal()`
-(`phi_seal.rs:77-89`) refuse deux formes d'IR invalide en **tout profil de
+(`phi_seal.rs:115-132`) refuse trois formes d'IR invalide en **tout profil de
 build** (pas un `debug_assert!` qui disparaîtrait en release) : le φ à zéro
-incoming (`count == 0`, ligne 78) et le φ dont un incoming a un type ≠ type du
-φ (`type_mismatch`, ligne 83). Le `FnBuilder::phi` monoshot (`mod.rs:191-214`)
-porte les deux mêmes gardes. `Diamond::seal` (`diamond.rs:41-72`) traite
+incoming (ligne 116), le φ dont un incoming a un type ≠ type du
+φ (`type_mismatch`, ligne 119) et le prédécesseur nommé deux fois avec deux
+valeurs différentes (`duplicate_pred`, ligne 125). Le `FnBuilder::phi`
+monoshot (`mod.rs:298-335`) porte les trois mêmes gardes. `Diamond::seal`
+(`diamond.rs:45-76`) traite
 correctement les quatre formes de vivacité (2 vivants → φ 2-incoming ou valeur
 nue si `tv == ev` ; 1 vivant → φ 1-incoming ; 0 vivant → `unreachable` +
-`zero_of(ty)`), et `require_exit` (ligne 77) transforme un « branche vivante
+`zero_of(ty)`), et `require_exit` (ligne 81) transforme un « branche vivante
 sans bloc de sortie » en `IrError::Shape` typée plutôt qu'en panic.
 
-Les **neuf** sites consommateurs respectent tous la discipline
-`add_incoming(...) → seal()` avec les bons handles de bloc :
-`strings.rs:109-135` (φ header de la boucle `strlen`), `ops/cmp/strings.rs:138`,
-`arena_inline.rs:367`, `transitions.rs:182`, `await_op.rs:206`, `thunk.rs:159`
-(tous des joins à 2 incoming connus d'avance), et les trois sites à edge vivant
-conditionnel — `logic.rs:75-83`, `control.rs:142-150`, `range/mod.rs:226-230` —
-gèrent **manuellement** l'ajout d'incoming uniquement pour les arêtes vivantes
-(`branch_if_live`), ce que `PhiSeal` seul ne peut garantir (voir S3-001).
+`phi_seal` n'a **qu'un** consommateur — le φ d'induction de la boucle range
+(`loops/range/mod.rs:188`), seul endroit où la valeur doit être lue avant que
+l'arête arrière existe. Les autres joints passent par `Diamond::seal`
+(`transitions.rs:191`, `arena_alloc.rs:266`, `string_clone.rs:295`,
+`ops/cmp/strings.rs:149`, `control.rs:114`, `diamond.rs:49`, `logic.rs:79`,
+`await_op.rs:208`, `thunk.rs:214`), qui porte lui-même le raisonnement sur les
+arêtes vivantes ; deux sites bâtissent un φ monoshot à incoming connus
+d'avance (`refcount/mod.rs:350`, `magic_div.rs:130`). La complétude de
+l'ensemble des prédécesseurs reste hors du contrat de `seal()` (voir S3-001).
 
 Aucun **S1/S2**. Les défauts sont des **limites structurelles** du garde-fou
 (ce qu'il ne peut PAS attraper) et un ordonnancement de validation tardif —
 tous à sévérité S3/S4, aucun bloquant.
 
-Comptes : **0 S1**, **0 S2**, **2 S3**, **2 S4**.
+Comptes : **0 S1**, **0 S2**, **2 S3**, **1 S4**.
 
 ---
 
 ## Findings
 
-### [S3-001] phi_seal.rs:77-89 — `seal()` ne vérifie PAS l'égalité #incoming == #prédécesseurs CFG
-**Problème.** `seal()` garantit exactement deux choses : φ non-vide et types
-cohérents. Il ne vérifie **pas** que le nombre d'arêtes ajoutées égale le nombre
+### [S3-001] phi_seal.rs:115-132 — `seal()` ne vérifie PAS l'égalité #incoming == #prédécesseurs CFG
+**Problème.** `seal()` garantit exactement trois choses : φ non-vide, types
+cohérents, pas de prédécesseur dupliqué à valeurs divergentes. Il ne vérifie
+**pas** que le nombre d'arêtes ajoutées égale le nombre
 de prédécesseurs réels du bloc dans le CFG. Un φ à 1 incoming posé sur un bloc
 qui a 2 prédécesseurs passe `seal()` sans broncher, puis se fait rejeter par
 `module.verify()` (« PHINode should have one entry for each predecessor »).
 
 **Pourquoi ça compte.** La complétude de l'ensemble des prédécesseurs reste
-**entièrement à la charge de l'appelant**. Les trois sites à vivacité
-conditionnelle la traitent à la main : `logic.rs:75-83` n'ajoute l'incoming
-`rhs` que si `(rhs_live, rhs_exit)` est `(true, Some)`, idem
-`control.rs:142-150`. Un **nouveau** consommateur du kernel qui ferait confiance
+**entièrement à la charge de l'appelant**. Les sites à vivacité
+conditionnelle la délèguent à `Diamond::seal` (`logic.rs:79`,
+`control.rs:114`), qui décide sur `(Option<valeur>, Option<bloc>)` —
+`PhiSeal` seul ne le garantit pas. Un **nouveau** consommateur du kernel qui ferait confiance
 à `seal()` pour « valider le φ » — au lieu de raisonner lui-même sur les arêtes
 vivantes — expédierait un φ sous-peuplé. Scénario concret : un lowerer ajoute un
 bloc `then` qui tombe (fall-through) dans le merge mais oublie qu'un `else`
@@ -90,24 +90,23 @@ Optionnellement, offrir un `seal_checked(&self, expected_preds: usize)` qui
 compare `count` au nombre de prédécesseurs du bloc courant quand celui-ci est
 déjà entièrement construit.
 
-**Réf.** `phi_seal.rs:77-89` ; mitigations manuelles : `logic.rs:75-83`,
-`control.rs:142-150`.
+**Réf.** `phi_seal.rs:115-132` ; le contournement en place : `Diamond::seal`
+(`diamond.rs:45-76`), consommé par `logic.rs:79` et `control.rs:114`.
 
 ---
 
-### [S3-002] range/mod.rs:163-230 & strings.rs:109-138 — la valeur est prise via `value()` AVANT `seal()`, la vérif de type arrive donc en fin de lowering
-**Problème.** Dans la boucle range (`range/mod.rs:167` : `let i_value = phi.value();`)
-et dans `strlen` (`strings.rs:111` : `let i_val = expect_int(phi.value(), …)`),
+### [S3-002] range/mod.rs:188-257 — la valeur est prise via `value()` AVANT `seal()`, la vérif de type arrive donc en fin de lowering
+**Problème.** Dans la boucle range (`range/mod.rs:192` : `let i_value: BasicValueEnum<'ctx> = phi.value();`),
 la valeur SSA du φ est extraite **avant** que le back-edge existe et **avant**
 `seal()`. Le corps de boucle est ensuite lowered en s'appuyant sur cette valeur.
-`seal()` (`range/mod.rs:230`, `strings.rs:135`) n'est appelé qu'à la toute fin,
+`seal()` (`range/mod.rs:257`) n'est appelé qu'à la toute fin,
 et sa valeur de retour `Ok(...)` est **jetée** (la valeur jointe a déjà été
 consommée).
 
 **Pourquoi ça compte.** La vérification `type_mismatch` de `seal()` ne se
 déclenche donc qu'**après** avoir émis tout le corps de boucle + le compare +
 l'incrément. Si un drift sema/codegen faisait arriver un `next_value`
-(`range/mod.rs:227`) d'un type ≠ `ll_elem`, l'erreur ne remonterait qu'en fin de
+(`range/mod.rs:234`) d'un type ≠ `ll_elem`, l'erreur ne remonterait qu'en fin de
 `for_of_range`, après des dizaines d'instructions déjà émises dans le module
 partiel. Pas de crash ni de miscompile — l'`Err` fait échouer proprement la
 compilation et le module partiel est jeté — mais la validation tardive rend le
@@ -119,27 +118,27 @@ lorsque `seal()` renvoie l'`Err` de type-mismatch, le mapper vers un message
 qui nomme le site (« induction φ type drift ») plutôt que le `&'static str`
 générique du kernel, pour raccourcir le chemin de diagnostic.
 
-**Réf.** `range/mod.rs:167,226-230` ; `strings.rs:111,131-135`.
+**Réf.** `range/mod.rs:188,192,253-257`.
 
 ---
 
-### [S4-002] diamond.rs:67-70 — branche « both-dead » : `zero_of(ty)` renvoyé dans un bloc `unreachable`, valeur consommable par erreur
+### [S4-002] diamond.rs:71-74 — branche « both-dead » : `zero_of(ty)` renvoyé dans un bloc `unreachable`, valeur consommable par erreur
 **Problème.** Quand les deux branches d'un diamant terminent tôt
 (`(None, None)`), `Diamond::seal` cape le merge avec `unreachable()` puis renvoie
 `fb.zero_of(ty)` (une constante). Le merge est bien mort, donc la valeur n'est
 jamais atteinte à l'exécution.
 
-**Pourquoi ça compte.** C'est **correct** (le commentaire `diamond.rs:32-34` le
+**Pourquoi ça compte.** C'est **correct** (le commentaire `diamond.rs:36-37` le
 justifie : « garder le slot type-correct »). Signalé seulement parce que
 l'appelant reçoit une valeur SSA d'apparence normale (`const_zero`) issue d'un
 bloc `unreachable` ; s'il l'utilisait comme incoming d'un φ **aval** situé dans
 un bloc atteignable, il introduirait un prédécesseur mort — sûr pour LLVM (les
-prédécesseurs unreachable sont acceptés dans un φ, cf. `latch.rs:150-153`) mais
+prédécesseurs unreachable sont acceptés dans un φ, cf. `latch.rs:142-150`) mais
 sémantiquement trompeur. Aucun cas d'usage actuel ne fait ça. Note de vigilance.
 
 **Correction.** Aucune. Le contrat est correct et documenté ; item de complétude.
 
-**Réf.** `diamond.rs:67-70`.
+**Réf.** `diamond.rs:71-74`.
 
 ---
 
@@ -147,16 +146,16 @@ sémantiquement trompeur. Aucun cas d'usage actuel ne fait ça. Note de vigilanc
 
 | # | Sév | Lieu | Problème | Fix (résumé) |
 |---|-----|------|----------|--------------|
-| S3-001 | 🟡 S3 | phi_seal.rs:77-89 | `seal()` ne vérifie pas #incoming == #préds CFG → φ sous-peuplé possible, attrapé seulement par `verify()` | documenter la limite ; option `seal_checked(expected_preds)` |
-| S3-002 | 🟡 S3 | range/mod.rs:167,230 ; strings.rs:111,135 | valeur prise via `value()` avant `seal()` → vérif de type tardive (fin de lowering) | RAS fonctionnel ; message d'erreur nommant le site |
-| S4-001 | 🔵 S4 | phi_seal.rs | pas de `Drop` : `?` avant `seal()` laisse un φ orphelin (module jeté quand même) | préciser le `//!` |
-| S4-002 | 🔵 S4 | diamond.rs:67-70 | both-dead renvoie `zero_of` dans un bloc `unreachable` | RAS ; vigilance si réutilisé en φ aval |
+| S3-001 | 🟡 S3 | phi_seal.rs:115-132 | `seal()` ne vérifie pas #incoming == #préds CFG → φ sous-peuplé possible, attrapé seulement par `verify()` | documenter la limite ; option `seal_checked(expected_preds)` |
+| S3-002 | 🟡 S3 | range/mod.rs:192,257 | valeur prise via `value()` avant `seal()` → vérif de type tardive (fin de lowering) | RAS fonctionnel ; message d'erreur nommant le site |
+| S4-002 | 🔵 S4 | diamond.rs:71-74 | both-dead renvoie `zero_of` dans un bloc `unreachable` | RAS ; vigilance si réutilisé en φ aval |
 
 **Verdict de la passe : APPROVED (aucun bloquant).** Le type-state `PhiSeal` et
 `Diamond` tiennent leurs promesses : φ vide et φ type-incohérent sont refusés en
 tout profil, et les neuf sites consommateurs respectent le protocole. Le seul
 angle mort réel — la **complétude de l'ensemble des prédécesseurs** — est
-délégué à l'appelant et correctement géré par les trois sites à edge vivant
-conditionnel ; il ne devient un risque que pour un futur consommateur qui
-ferait à tort confiance à `seal()` seul. À confirmer : qu'aucun site hors des
-neuf recensés n'appelle `phi_seal`/`phi` (grep `phi_seal\|\.phi(` propre).
+délégué à l'appelant et porté par `Diamond::seal` pour les joints à edge
+vivant conditionnel ; il ne devient un risque que pour un futur consommateur
+qui ferait à tort confiance à `seal()` seul. Le recensement est clos :
+`phi_seal` n'a qu'un appelant (`loops/range/mod.rs:188`) et `phi` quatre
+(`diamond.rs:61,65,69`, `refcount/mod.rs:350`, `magic_div.rs:130`).

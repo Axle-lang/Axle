@@ -5,14 +5,21 @@
 > **Aucun bug actif n'était ni n'est identifié** : ce rapport ne liste pas des défauts,
 > il liste des **invariants porteurs qui ne sont pas rendus exécutables**.
 
-Le premier des quatre est fermé : `int_eval::limits::signed_range_of` énumère
-désormais toutes les variantes de `HirType` sans bras `_`, et dit en commentaire
-pourquoi — un nouveau type entier casse la table à la compilation au lieu de retomber
-silencieusement sur « aucune contrainte ». L'invariant « pas de scalaire non signé,
-donc `checked_div`/`checked_rem`/`checked_shr` signés sont la sémantique exacte » est
-maintenant gardé par le compilateur, pas par la discipline.
+Deux des quatre sont fermés.
 
-Les trois autres tiennent toujours par discipline seule.
+Le premier : la table des bornes entières énumère toutes les variantes de
+`HirType` sans bras `_`. La garde ne vit plus dans
+`int_eval::limits::signed_range_of` (`crates/2-sema/axle_sema/src/hir_builder/int_eval/limits.rs:15`,
+devenu un `ty.int_kind().map(…)`) mais dans `HirType::int_kind`
+(`crates/0-base/axle_hir/src/ty/classify.rs:67-99`) — un nouveau type entier y
+casse la table à la compilation au lieu de retomber silencieusement sur
+« aucune contrainte ». Attention : les scalaires **non signés existent**
+désormais de bout en bout (`u8`…`u64`, `classify.rs:73-76`), donc `signed_range_of`
+est un nom trompeur — il rend la plage *non signée* d'un type `U*`.
+
+Le second est le §2 ci-dessous, fermé par construction plutôt que par assertion.
+
+Les deux autres tiennent toujours par discipline seule.
 
 ---
 
@@ -30,39 +37,54 @@ callee lirait de la pile réutilisée. Ce n'est pas un défaut observé ; c'est 
 dépendance inter-passe à fort enjeu, **non écrite** dans `escape/mod.rs` et **non
 testée** du point de vue d'escape.
 
-À faire : l'écrire dans le `//!` d'`escape` (tout assouplissement de l'ownership-check
-sur les params borrow doit être confronté à cette passe), et une fixture `compile_fail`
-où un `Borrowed`-param tente de stocker son référent — verte aujourd'hui, elle
-verrouille le contrat *pour* escape.
+La fixture demandée existe :
+`tests/samples/compile_fail/ownership/store_borrow_in_field.axle` épingle **E0513**
+sur exactement cette forme — un paramètre de constructeur emprunté stocké dans un
+champ — et verrouille le contrat *pour* escape depuis le côté ownership.
+
+À faire : l'écrire dans le `//!` d'`escape`
+(`crates/2-sema/axle_sema/src/hir_passes/escape/mod.rs:1-42`, qui énumère les
+positions forçant l'échappement mais ne dit rien de cette dépendance
+inter-passe) — tout assouplissement de l'ownership-check sur les params borrow
+doit être confronté à cette passe.
 
 Note : `OwnershipKind::Borrowed` est déjà connu pour ne **pas** être read-only en
-pratique (le ledger `roadmap/README.md` porte le landmine : `self` et les params de classe
-sont écrits à travers). La propriété dont escape dépend est la survie, pas la
-mutation — mais les deux se lisent sur le même enum, donc la note doit dire laquelle.
+pratique (le ledger `.claude/roadmap/reference.md` porte le landmine : `self` et les
+params de classe sont écrits à travers). La propriété dont escape dépend est la
+survie, pas la mutation — mais les deux se lisent sur le même enum, donc la note
+doit dire laquelle.
 
-## 2. « Exactement un free par backing single-owner » n'a pas d'assertion
+## 2. « Exactement un free par backing single-owner » — fermé par construction
 
-`drop_insertion` n'est pas une alias-analysis : l'unicité du free tient à `OriginMap`
-+ `owned_origins.claim(origin)`, qui réclame chaque allocation une seule fois. Un
-alias ultérieur réutilise le cleanup existant ; un `Shared<T>`, à l'inverse, garde son
-`RefcountDec` par alias.
+L'invariant est désormais porté par une structure de données plutôt que par une
+convention : `ReleaseLedger`
+(`crates/2-sema/axle_sema_kernel/src/ownership/ledger.rs`, en-tête `:1-24` —
+« One backing, one release »). Son `claim` (`:232-244`) rend
+`Claim::Granted` / `Held` / `Withheld`, donc un second release sur le même
+backing est **irreprésentable** au lieu d'être détecté après coup ; l'aliasing
+rabat les noms sur un seul backing (`ReleaseLedger::alias`). Câblé dans
+`drop_insertion` en `withheld_ledger`
+(`crates/2-sema/axle_sema/src/hir_passes/drop_insertion/mod.rs:503-508`),
+consommé par le walker (`:601`).
 
-Le point de rupture est la **complétude d'`OriginMap`** : une forme d'init non
-reconnue laisse soit le binding non réclamé (fuite), soit deux bindings réclamant le
-même backing (double-free). L'exhaustivité est portée par un enum, pas par le
-compilateur.
+Côté corpus, la forme aliasée est épinglée :
+`tests/samples/compile_pass/memory/array_local_aliased_one_free.axle`, plus
+`array_field_projection_alias_one_free.axle`, `array_realias_no_double_free.axle`
+et `enum_field_projection_alias_no_double_free.axle`.
 
-À faire : une assertion `#[cfg(debug_assertions)]` en fin de `rewrite_function`
-vérifiant qu'aucun `origin` n'apparaît dans plus d'un cleanup émis. Un double-free
-deviendrait un panic de développement à l'endroit exact, au lieu d'un exit code
-aberrant dans le binaire de l'utilisateur.
+L'assertion `#[cfg(debug_assertions)]` que ce rapport demandait n'a pas lieu
+d'être : elle détecterait ce que le type rend impossible à écrire.
 
-## 3. Les piles LIFO de `EmitState` : une seule est gardée
+## 3. Les piles LIFO de `EmitState` : l'équilibre inter-fonction est gardé, pas l'underflow
 
-Le dispatcher de statements fait le bon geste sur `Defer` — `defer_stack.last_mut()`
-absent ⇒ `internal_err(msg::DEFER_WITHOUT_FRAME)`, jamais un `defer` silencieusement
-perdu. Les autres piles à discipline push/pop de `EmitState` (cleanup, finally,
-owned-ffi-strings, loop) méritent le même traitement : un `pop` sur pile vide ou une
-profondeur incohérente doit produire une erreur interne parlante, pas un `Ok(())`.
-Il n'y a pas d'`unwrap` de production à corriger — la question est de savoir si chaque
-chemin d'erreur *dit* quelque chose.
+`ScopeStacks::assert_clean`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/ctx/emit_state.rs:298-318`)
+`debug_assert!` que `loop_stack`, `try_catch_stack`, `finally_stack` et
+`cleanup_stack` sont vides entre deux corps de fonction, chacun avec son message
+compté. Deux piles en sont **délibérément exclues**, motif écrit sur place
+(`:319-326`) : `owned_ffi_strings` (`:282`) et `lifetime_slots` (`:289`).
+
+Reste ouvert : aucune pile n'a de diagnostic d'**underflow**. Un `pop` sur pile
+vide rend toujours `None` en silence là où une erreur interne parlante dirait
+laquelle et où. Il n'y a pas d'`unwrap` de production à corriger — la question
+est de savoir si chaque chemin d'erreur *dit* quelque chose.

@@ -1,8 +1,13 @@
 # Axle — Design d'un système de build incrémental fin
 
-> **Statut.** Design + plan d'implémentation. Aucun code shippé dans ce ticket.
+> **Statut.** Design + plan d'implémentation ; le système de queries reste à construire.
+> Une **première tranche grossière existe** : `crates/6-tools/axle_cli/src/build_cache.rs`
+> (`axle build --incremental`, opt-in) — un cache d'artefact entier adressé par contenu qui
+> saute codegen + link quand rien de ce qui détermine la sortie n'a bougé. Son en-tête le
+> dit lui-même : « deliberately whole-artefact, not the per-`FunctionId` query system the
+> audit targets ». Ce document décrit la granularité fine que cette tranche n'atteint pas.
 > **Périmètre.** `axle_cli`, `axle_parser`, `axle_sema`, `axle_codegen`, `axle_hir`, interfaces `axle_runtime` / `axle_stdlib`.
-> **Date.** 18 mai 2026.
+> **Date.** 18 mai 2026. Les citations `fichier.rs:ligne` ont glissé depuis ; les chemins de fichier, eux, sont à jour.
 > **Hypothèse forte.** Le compilateur reste mono-binaire (`axle build foo.axle` → `foo.exe`). L'incrémentalité opère **dans** une invocation (workspace LSP qui reste vivant, mode `--watch`) **et entre** invocations (cache disque `target/.axle-db/`).
 
 ---
@@ -18,45 +23,55 @@ Dans l'ordre de pertinence pour ce design :
   - `.claude/docs/sema/pipeline/{overview,pre-passes,config}.md`
   - `.claude/docs/sema/lowering/{ast-to-hir-contract,lower-ctx,type-resolution,stdlib-class-synthesis,int-eval}.md`
 - **Code pipeline.**
-  - `crates/axle_cli/src/pipeline.rs` — orchestrateur (`run_analysis_pipeline`, `compile_*_with_opts`)
-  - `crates/axle_sema/src/lib.rs` + `crates/axle_sema/src/hir_builder/mod.rs` — entrée `analyze_with_opts` + `build_with_ctx` (orchestration 6 phases)
-  - `crates/axle_sema/src/hir_builder/passes/{mod,preregister_ids,preregister_signatures,lower_decls}.rs`
-  - `crates/axle_sema/src/hir_builder/analysis/{may_throw,tail_call,purity,termination,arena_usage,…}.rs`
-  - `crates/axle_sema/src/hir_builder/transforms/{pipeline,…}.rs`
-  - `crates/axle_sema/src/hir_builder/tables.rs` (`IdTable`, `freeze()`)
-  - `crates/axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs`
-  - `crates/axle_sema/src/span_index.rs`
-  - `crates/axle_codegen/src/compiler.rs` — `Compiler::compile_hir_to_{ir,binary,bitcode,object}`
-  - `crates/axle_codegen/src/hir_codegen/{mod,ctx/program_codegen}.rs` — `ProgramCodegen::compile` 3-pass
-  - `crates/axle_codegen/src/hir_codegen/functions/{declare,emit_body}.rs`
-  - `crates/axle_hir/src/{lib,program/mod,ids,indices}.rs`
-  - `crates/axle_parser/src/lib.rs` (entrée `parse`)
-  - `crates/axle_lsp/src/{analysis,server,document}.rs` — `analyze_once`, `last_good_analysis`
-  - `crates/axle_lsp/src/stdlib.rs`
+  - `crates/6-tools/axle_cli/src/pipeline/{mod,front,emit,workspace}.rs` — orchestrateur (`front::run_analysis_pipeline`, `emit::compile_emit_with_opts`, `workspace::compile_workspace_emit`)
+  - `crates/2-sema/axle_sema/src/lib.rs` + `crates/2-sema/axle_sema/src/hir_builder/mod.rs` — entrées `analyze_with_opts` / `analyze_workspace` + `build_with_ctx`, l'orchestration de phases vivant dans `hir_builder/pipeline/orchestrate.rs`
+  - `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids`, `preregister_signatures`, `lower_declarations`)
+  - `crates/2-sema/axle_sema/src/hir_analyses/` (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, … et la table `schedule.rs`)
+  - `crates/2-sema/axle_sema/src/hir_passes/{pipeline.rs,transforms_schedule/}`
+  - `crates/2-sema/axle_sema/src/hir_builder/tables/mod.rs` (`IdTable`, `freeze()`)
+  - `crates/2-sema/axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs`
+  - `crates/0-base/axle_hir/src/query/span_index.rs` (`SpanIndex`, consommée par le LSP)
+  - `crates/3-codegen/axle_codegen/src/compiler/emit.rs` — `Compiler::compile_hir_to_{ir_str,binary,bitcode,asm,object}`
+  - `crates/3-codegen/axle_codegen/src/hir_codegen/{mod,ctx/program_codegen}.rs` — `ProgramCodegen::compile` 3-pass
+  - `crates/3-codegen/axle_codegen/src/hir_codegen/functions/{declare,emit_body}.rs`
+  - `crates/0-base/axle_hir/src/{lib,ids}.rs` + `program/mod.rs`
+  - `crates/1-frontend/axle_parser/src/lib.rs` (entrée `parse`)
+  - `crates/6-tools/axle_lsp/src/{analysis,server,document}.rs` — `analyze_once`, `last_good_analysis`
+  - `crates/6-tools/axle_lsp/src/stdlib.rs`
 - **Audits / roadmap / règles.**
   - `.claude/roadmap/README.md` (intégral, §7 LSP Phase 5 + §10 maintenance)
   - `.claude/roadmap/lsp-roadmap.md`
   - the sprint-02 sema/codegen, hir_builder↔codegen, and perf audits (git history)
-  - `.claude/rules/core.md` (R-01…R-08, contraintes Result/Option, no-unwrap, etc.)
-- **`Cargo.toml`** workspace (15 crates, deps).
-- **Tooling.** `tools/check_layers.sh`, `tools/check_no_debug_format_in_diag.sh`, `tools/check_no_dummy_span.sh`.
+  - `.claude/rules/CONVENTIONS.md` (CONV-001…038, contraintes Result/Option, no-unwrap, etc.) et `ARCHITECTURE.md` (R-01…R-09)
+- **`Cargo.toml`** workspace (22 membres, plus les deux crates fuzz exclus).
+- **Tooling.** `tools/watchdogs/check_layers.sh`, `tools/watchdogs/check_no_debug_format_in_diag.sh`, `tools/watchdogs/check_no_dummy_span.sh`.
 
 ### 0.2 État actuel — full rebuild systématique
 
-Le pipeline `axle_cli::pipeline::run_pipeline*` recompile **tout** à chaque invocation :
+Le pipeline `axle_cli::pipeline` recompile **tout** à chaque invocation (hors `--incremental`, cf. point 4) :
 
 ```
 source : &str ──► tokenize_with_source ──► axle_parser::parse ──► axle_sema::analyze_with_opts ──► axle_codegen::Compiler::compile_hir_to_binary ──► lld
                   (full file)               (full Program)         (full HirProgram, 6 phases)    (full LLVM Module, 3 pass)        (full link)
 ```
 
-Aucune étape n'a de cache. La seule "incrémentalité" présente est :
+La seule incrémentalité à grain fin est absente. Ce qui existe :
 
-1. **`OnceLock` sur `stdlib_metadata()`** dans `axle_cli/src/pipeline.rs` (lignes 61-87) — déserialise `STDLIB_METADATA` une fois par processus. Persistant entre les compilations d'un même `axle build --watch` si un tel mode existait ; aujourd'hui le processus quitte après chaque invocation.
-2. **`LSP::last_good_analysis`** dans `axle_lsp/src/document.rs:26` — garde le dernier `Analysis` réussi pour servir hover/completion pendant que l'utilisateur tape du code invalide. **Ce n'est pas un cache**, c'est un fallback ; chaque keystroke (après debounce 150 ms) re-run `analyze_once` complet.
+1. **`OnceLock` sur `stdlib_metadata()`** dans `axle_cli/src/pipeline/mod.rs` (`static CELL`) — déserialise `STDLIB_METADATA` une fois par processus. Persistant entre les compilations d'un même `axle build --watch` si un tel mode existait ; aujourd'hui le processus quitte après chaque invocation.
+2. **`Document::last_good_analysis`** (`axle_lsp/src/document.rs:49`) — garde le dernier `Analysis` réussi pour servir hover/completion pendant que l'utilisateur tape du code invalide. **Ce n'est pas un cache**, c'est un fallback ; chaque keystroke (après le debounce `dispatch.rs::DEBOUNCE_MS` = 150 ms) re-run `analyze_once` complet.
 3. **Codegen LLVM bitcode embedded** dans `axle_stdlib` — la stdlib est pré-compilée à build time du compilateur, linkée au user binary via `axle_codegen::binary`. C'est un cache **inter-build du compilateur**, pas inter-build de l'utilisateur.
 
-Aucune autre forme de cache n'existe — pas de cache AST, pas de cache HIR, pas de cache LLVM IR utilisateur, pas de cache d'analyses. Le compilateur est aujourd'hui purement *batch*.
+4. **Cache d'artefact entier** — `axle_cli/src/build_cache.rs`, derrière `axle build
+   --incremental` (opt-in, `cli_args.rs:166`). La clé plie la source résolue, le chemin
+   d'entrée et de sortie, le genre d'`--emit`, chaque option qui affecte codegen, le
+   `STDLIB_SOURCE_FINGERPRINT` et le mtime de l'exécutable compilateur lui-même. Il saute
+   codegen + `lld` sur un rebuild no-op, et ne peut que provoquer une reconstruction
+   inutile, jamais servir un artefact périmé. C'est du tout-ou-rien : un caractère changé
+   dans n'importe quelle fonction rebuild tout.
+
+Pas de cache AST, pas de cache HIR, pas de cache LLVM IR utilisateur, pas de cache
+d'analyses — c'est-à-dire aucune granularité en-deçà de l'artefact. Le compilateur reste
+*batch* à l'intérieur d'un build.
 
 ### 0.3 Mesures de baseline (estimées)
 
@@ -83,14 +98,18 @@ Pas de benchmark instrumenté disponible aujourd'hui à part `axle_bench` (qui m
 
 ### 0.4 Note sur la portée "multi-fichier"
 
-**Aujourd'hui le compilateur Axle est mono-fichier**. `axle_ast::Program` (program.rs:5) est `{ declarations: Vec<Declaration>, span: Span }` — un seul fichier, une seule entrée. Le `use std::math::sqrt;` ne fait pas de la composition multi-fichier *utilisateur* ; il route vers la stdlib pré-compilée.
+`axle_ast::Program` est toujours l'unité d'un fichier — `{ declarations, span, link_libs }`
+(`crates/0-base/axle_ast/src/program.rs:6`) — mais le **workspace multi-crate existe
+au-dessus** : `axle_project` lit un manifeste `axle.toml`, `axle_cli/src/pipeline/workspace.rs`
+compile N `axle_project::CrateUnit` en un seul `HirProgram` via
+`axle_sema::analyze_workspace`, chaque crate portant son `CrateId` et son `SourceId` dans
+une `SourceMap` unique, et `pipeline/front.rs` fusionne les modules frères d'un même crate
+avant l'analyse.
 
-Pour l'incrémentalité **file-level**, il y a deux interprétations :
-
-1. **Interprétation faible.** "Un fichier" = la cible passée à `axle build foo.axle`. L'incrémentalité opère uniquement entre **invocations successives** du compilateur sur le même fichier. Granularité interne : function-level.
-2. **Interprétation forte.** Le compilateur introduit un concept de **workspace** : `axle build src/` compile tout un dossier. Chaque `.axle` est un module ; `use crate::foo::bar` cross-fichier. L'incrémentalité file-level a alors un vrai sens.
-
-**Ce document recommande l'interprétation faible pour les étapes 0-7**, et propose l'interprétation forte comme blocker architectural (cf. §4) qui peut être levé en parallèle. Le query system est conçu **pour les deux** dès le départ : la clef de cache `SourceId` est déjà polymorphique (single-file ou multi-file).
+L'incrémentalité **file-level** a donc déjà un sens utilisateur : les unités de cache sont
+le module et le crate, pas seulement la cible passée en ligne de commande. Le query system
+reste conçu pour les deux — la clef `SourceId` est polymorphique — mais l'« interprétation
+forte » n'est plus un préalable à obtenir : elle est là.
 
 ---
 
@@ -104,7 +123,7 @@ Pour l'incrémentalité **file-level**, il y a deux interprétations :
 | Parse | file-level | aucun | trivial |
 | Pre-pass 1 — `preregister_ids` | **program-level (Vec<Decl>)** | alloue `FunctionId` / `TypeId` séquentiels depuis `program.functions.len()` | refactor IDs |
 | Pre-pass 2 — `preregister_signatures` | program-level | dépend de l'IdTable peuplée par pré-pass 1 | dérive du précédent |
-| Pre-pass 3 — `lower_declarations` | function-level (en théorie) | `LowerCtx` est un god-struct, `next_hir_node_id` global | split de `LowerCtx` (déjà prévu `refactor.md` §10.3) |
+| Pre-pass 3 — `lower_declarations` | function-level (en théorie) | `LowerCtx` est un god-struct, l'allocation de `HirNodeId` (`node_ids: NodeIdAllocator`) est globale | split de `LowerCtx` (déjà prévu `refactor.md` §10.3) |
 | Transforms pre-check (`const_fold`, `escape::promote_stack_allocations`, idiomes) | function-level | mute `HirProgram` directement, mais sans cross-fn dépendance autre que la signature | facile |
 | Checks bloquants (`ownership`, `exception_check`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features`) | function-level pure-read | aucun écrit après ce stade ; lit la signature des callees pour `exception_check` | facile |
 | Transforms post-check (`inline_trivial`, `dce`, `strength_reduce`, `slot_class`, `monotonic_break`, `uninit_alloc`) | function-level (sauf `inline_trivial` qui lit les bodies des callees) | dépendance inter-fonction explicite | tractable |
@@ -120,8 +139,10 @@ Pour l'incrémentalité **file-level**, il y a deux interprétations :
 
 Bonne nouvelle, beaucoup plus que je ne le craignais en démarrant l'audit :
 
-1. **8 des 10 analyses lecture-seule sont function-local** :
-   - `purity::run` (`analysis/purity.rs`) — walk d'un body, sortie dans `program.purity` keyed par `FunctionId`. Pas de dépendance inter-fonction.
+1. **La plupart des analyses lecture-seule sont function-local.** La table
+   `hir_analyses/schedule.rs` en compte aujourd'hui une cinquantaine de lignes ; les huit
+   ci-dessous restent représentatives de la forme :
+   - `purity::run` (`hir_analyses/purity.rs`) — walk d'un body, sortie dans `program.purity` keyed par `FunctionId`. Pas de dépendance inter-fonction.
    - `termination::compute` — idem.
    - `arena_usage::compute` — idem.
    - `ctor_init::run` — par-class mais ne lit que la définition de la classe, pas les autres bodies.
@@ -150,33 +171,33 @@ Bonne nouvelle, beaucoup plus que je ne le craignais en démarrant l'audit :
 
 Les *vrais* obstacles :
 
-1. **`preregister_ids` + `IdTable`** (`hir_builder/passes/preregister_ids.rs` + `hir_builder/tables.rs`).
+1. **`preregister_ids` + `IdTable`** (`hir_builder/passes/preregister_ids.rs` + `hir_builder/tables/mod.rs`).
    - Alloue `FunctionId(N)` séquentiellement depuis `program.functions.len()`.
    - Si on retire une fonction du fichier source, **tous les `FunctionId` suivants se décalent**.
    - `IdTable` est ensuite `freeze()`-ée — frozen au sens "personne ne peut ajouter une fonction sans réveiller le panic dans `assert_unfrozen`".
    - **Conséquence** : pas de stabilité cross-edit. Une query `compute_hir_function(fid)` ne peut pas réutiliser le résultat précédent si `fid` ne désigne plus la même fonction.
 
-2. **`HirProgram` est un Vec<HirFunction>** indexé par `FunctionId.0` (program/mod.rs:38, invariant V-04 `functions[fid.0].id == fid`).
+2. **`HirProgram` est un Vec<HirFunction>** indexé par `FunctionId.0`, densité assertée par `HirProgram::assert_well_formed` (`crates/0-base/axle_hir/src/program/invariants.rs`) : `functions[i].id.0 == i`, idem pour `lambdas` et `types`.
    - Même problème de décalage qu'au point 1.
    - Solution standard (rustc, salsa) : **interning content-addressed** via une `DefPath` stable (e.g. `(crate_id, "module::submodule::fn_name")`) + table `DefPath ↔ FunctionId` reconstruite à chaque session.
 
-3. **`mcg.functions: Vec<FunctionValue<'ctx>>` indexé par `FunctionId.0`** (`ctx/program_codegen.rs:85`).
+3. **`mcg.functions: Vec<FunctionValue<'ctx>>` indexé par `FunctionId.0`** (`hir_codegen/ctx/program_codegen.rs`).
    - Même invariant côté LLVM : pousser `FunctionValue` dans l'ordre des `FunctionId`. `freeze()` après pass 2.
    - **Conséquence** : si `FunctionId` change, l'index LLVM change. Une fonction cachée doit être retrouvée par nom symbolique, pas par index.
 
-4. **`next_hir_node_id` global** (`ctx/lower_ctx.rs:69`).
+4. **Allocation globale des `HirNodeId`** (`LowerCtx.node_ids: NodeIdAllocator`, `ctx/lower_ctx.rs`).
    - Compteur monotone partagé entre toutes les fonctions du `Program`.
    - Pour la persistance cross-edit, deux options : (a) ré-allouer à zero à chaque function-level query (alors `HirNodeId` est *local* à une fn), (b) garder un compteur global avec une carte `(FunctionId, local_hir_node_id) → global_hir_node_id`.
    - Option (a) est plus simple et casse moins de choses. Mais : `program.next_node_id` est aussi consommé par `inline_trivial` pour cloner des bodies — l'inliner doit alors basculer sur des IDs **fonction-locaux** ou un compteur séparé par fn de destination.
 
-5. **`StringId` interning au niveau `HirProgram`** (program/mod.rs:233 `intern_string`).
+5. **`StringId` interning au niveau `HirProgram`** (`HirProgram::intern_string`, `program/mod.rs`).
    - `program.strings` est partagé entre toutes les fonctions ; déduplication globale via `string_index`.
    - **Pour l'incrémental** : transformer en interning fonctionnel-pur via content-addressed hash (e.g. `StringId = Hash128(bytes)`), ou maintenir une table de re-mapping cross-session.
 
-6. **`stdlib_handle_classes: HashSet<TypeId>`** (program/mod.rs:78) — peuplé par `stdlib_class` au lowering. Cross-fonction.
+6. **`stdlib_handle_classes: HashSet<TypeId>`** (`program/mod.rs`) — peuplé par `stdlib_class` au lowering. Cross-fonction.
    - À cacher au niveau de la table de types, par `StableTypeId`.
 
-7. **Analyses globales** — `may_throw` est le seul vrai fixpoint (call-graph). Décrit en `hir_builder/analysis/may_throw.rs:38-45` : worklist sur le call-graph inverse, O(N+E). Pour l'incrémental :
+7. **Analyses globales** — `may_throw` est un fixpoint sur le call-graph (`hir_analyses/may_throw.rs`) : worklist sur le call-graph inverse, O(N+E). Pour l'incrémental :
    - Conserver la version précédente du résultat.
    - Identifier les fonctions dont le **set de seeds** (`throws T` clause OU direct `throw` OU appels non résolus) a changé.
    - Conserver les fonctions qui ont changé d'appelés.
@@ -190,26 +211,26 @@ Recensement exhaustif :
 
 | Global state | Localisation | Stratégie incrémentale |
 |---|---|---|
-| `IdTable` (name→id) | `hir_builder/tables.rs` | reconstruite à chaque session, dérivée d'une `DefPath` table cachée |
+| `IdTable` (name→id) | `hir_builder/tables/mod.rs` | reconstruite à chaque session, dérivée d'une `DefPath` table cachée |
 | `LowerCtx.naming.signatures` | `hir_builder/ctx/lower_ctx.rs` | extraite en `compute_function_signature` query mémoïsée |
-| `LowerCtx.next_hir_node_id` | idem | ré-allouée par fn ; cf. §1.3.4 |
+| `LowerCtx.node_ids` (`NodeIdAllocator`) | idem | ré-allouée par fn ; cf. §1.3.4 |
 | `LowerCtx.errors` | idem | extraite : chaque query a son propre `Vec<SemanticError>` ; agrégation à la sortie |
 | `LowerCtx.stdlib_meta` | idem | partagé immutable, identifié par hash du blob `stdlib_meta.bin` |
-| `program.string_index` | `program/mod.rs:64` | content-addressed (`StringId = u32` qui *est* l'index de la table session) ou hash stable cross-session |
-| `program.next_node_id` | program/mod.rs:84 | cf. plus haut |
-| `program.may_throw` (HashSet<FunctionId>) | program/mod.rs:101 | bool par fn, mémoïsé en fixpoint |
-| `program.purity / termination / aliasing / escape_params / param_mutation / devirtualize / loop_shape / elided_bounds_checks / elided_null_checks / tail_call_sites` | program/mod.rs:108-147 | toutes mémoïsables par `FunctionId` |
-| `ProgramCodegen.mcg.functions` | `program_codegen.rs:85` | cf. §1.3.3 — keyed par nom symbolique pour cross-session |
+| La table d'interning derrière `HirProgram::intern_string` (`strings` + son index) | `program/mod.rs` | content-addressed (`StringId = u32` qui *est* l'index de la table session) ou hash stable cross-session |
+| L'allocateur de `HirNodeId` porté par le programme | `program/mod.rs` | cf. plus haut |
+| `program.may_throw` (`HashSet<FunctionId>`) | `program/mod.rs` | bool par fn, mémoïsé en fixpoint |
+| Les tables de faits sur `HirProgram` — `purity`, `termination`, `tail_call_sites`, `cold_functions`, `subclass_closure`, `field_slots`, `nonneg_values`, `fn_entry_facts` / `fn_exit_summaries`, … (une cinquantaine aujourd'hui) | `crates/0-base/axle_hir/src/program/mod.rs` | mémoïsables par `FunctionId` (ou par `TypeId` / `HirNodeId` selon la clé) |
+| `ProgramCodegen.mcg.functions` | `hir_codegen/ctx/program_codegen.rs` | cf. §1.3.3 — keyed par nom symbolique pour cross-session |
 | `ProgramCodegen.mcg.string_globals / cstring_cache / arena_globals` | idem | lazy globals ; reconstructibles à partir des fonctions emit |
 | `ProgramCodegen.mcg.thunk_counter` | idem | deterministic si l'ordre d'émission des thunks est stable — il l'est si on trie par `FunctionId.0` |
-| `OnceLock CELL` dans `stdlib_metadata()` | `axle_cli/pipeline.rs:62` | OK tel quel : c'est un cache process-local, le query system peut le réutiliser |
+| `OnceLock CELL` dans `stdlib_metadata()` | `axle_cli/src/pipeline/mod.rs` | OK tel quel : c'est un cache process-local, le query system peut le réutiliser |
 
 ### 1.5 Drift entre le code actuel et un design query-based propre
 
 | Aspect | Aujourd'hui | Query-based propre |
 |---|---|---|
 | Entrée du pipeline | `&str` + `path: &str` séparés | `SourceId` (référence indirecte vers un blob de bytes dans la DB) |
-| `SourceMap` | créée et jetée à chaque appel (`pipeline.rs:109-110`) | possédée par la DB ; persistante entre sessions |
+| `SourceMap` | créée et jetée à chaque appel du pipeline | possédée par la DB ; persistante entre sessions |
 | Sema entrée | `analyze_with_opts(&program, opts) -> Result<HirProgram, Vec<SemanticError>>` | décomposable en queries : `parse(SourceId) -> Ast`, `module_signatures(ModId) -> SigTable`, `hir_function(DefPath) -> Result<HirFunction, Vec<SemErr>>`, etc. |
 | Analyses | passes successives en gros monolithe `build_with_ctx` | chaque pass devient `analyze_X(DefPath) -> XInfo` |
 | Codegen entrée | `compile_hir_to_binary(&hir)` | décomposable en queries : `llvm_function_bitcode(DefPath) -> Vec<u8>` + assemblage final non caché (lld) |
@@ -221,12 +242,12 @@ L'écart est important mais **structurel et linéaire** (pas de refactor algorit
 
 ### 1.6 Bonnes nouvelles déjà au crédit
 
-- Les analyses sont déjà séparées en passes nommées dans `hir_builder/analysis/` (10 fichiers, chacun avec une fn `compute` / `run` claire).
+- Les analyses sont déjà séparées en passes nommées dans `hir_analyses/`, chacune avec une fn `compute` / `run` claire, et **déclarées en table** (`hir_analyses/schedule.rs` : label, `requires`, point d'entrée, bit `analyses_run` basculé), la table étant exécutée par le scheduler L0 `axle_sema_kernel::pass::Pipeline`. L'ordre est déjà une donnée validée, pas de la prose.
 - Le contrat **sema décide, codegen transcrit** garantit que codegen ne re-dérive jamais une analyse — on peut donc cacher `HirFunction` + ses metadata d'analyse, et le LLVM IR sera reproductible.
 - Le dispatch HIR est exhaustif (pas de `_ =>`), donc un changement de variant casse à la compilation → on ne risque pas de silently mismatching codegen vs sema cache.
 - Errors sortés déterministement (`(span.start, code)`).
 - `mcg.frozen` + `IdTable::frozen` codifient déjà l'idée de "phase write-once" — c'est la moitié du chemin vers du red/green marking.
-- `analysis/may_throw.rs:36-45` est déjà un worklist sur le call-graph inverse, donc *par construction* prêt pour l'incrémentalité fixpoint (il suffit de partir d'un état non-vide).
+- `hir_analyses/may_throw.rs` est déjà un worklist sur le call-graph inverse, donc *par construction* prêt pour l'incrémentalité fixpoint (il suffit de partir d'un état non-vide).
 
 ---
 
@@ -263,8 +284,8 @@ axle_codegen (L3) ────► provides ───► │              │
                                       └──────────────┘
 ```
 
-Conformité **R-06** : `axle_codegen` continue à ne dépendre que de `axle_common`, `axle_hir`, `axle_db` (qui est L1).
-Conformité **R-01..R-08** : `axle_db` est L1, donc importable de partout.
+Conformité **R-06** : `axle_codegen` continue à ne dépendre que de `axle_common`, `axle_diagnostics`, `axle_hir`, son kernel L0 `axle_codegen_kernel` et `axle_db` (qui est L1).
+Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
 
 ### 2.2 Dependency graph fin entre unités
 
@@ -565,8 +586,8 @@ crates/axle_db/
 Les autres crates exposent des **groupes de queries** dans un sous-module dédié :
 
 ```
-crates/axle_parser/src/queries.rs       # TokenizeQ, ParseModuleQ
-crates/axle_sema/src/queries/
+crates/1-frontend/axle_parser/src/queries.rs       # TokenizeQ, ParseModuleQ
+crates/2-sema/axle_sema/src/queries/
     mod.rs
     decl_index.rs                       # ModuleDeclIndexQ, WorkspaceDefMapQ
     signatures.rs                       # FunctionSignatureQ, TypeSignatureQ
@@ -576,7 +597,7 @@ crates/axle_sema/src/queries/
     analysis_local.rs                   # AnalyzePurityQ, AnalyzeTailCallQ, …
     analysis_global.rs                  # MayThrowSetQ
     final_hir.rs                        # FinalHirFunctionQ, FinalHirProgramQ
-crates/axle_codegen/src/queries/
+crates/3-codegen/axle_codegen/src/queries/
     mod.rs
     types.rs                            # LlvmTypeLayoutQ
     fns.rs                              # LlvmFnSignatureQ, LlvmFnBitcodeQ
@@ -591,8 +612,8 @@ Aucun fichier god-file. Une query majeure = un fichier (sous-module si elle est 
 **Recommandation : maison, scope minimal, ~600 lignes.** Justification détaillée en §7.1. Résumé :
 
 - `salsa` 0.x est en maintenance, `salsa-2022` n'est pas stable. La macro `#[salsa::tracked]` impose des contraintes sur la shape des structs (notamment `'db` lifetime omniprésent) qui frottent contre la philosophie *plain data* de `axle_hir`. Adopter salsa = imposer un lifetime `'db` à tout HIR.
-- Le rule core.md §2.1 interdit `unwrap`. Salsa enchaîne `cycle::recover` à la macro et `expect` à l'intérieur — pas compatible.
-- Le scope incrémental d'Axle est borné : ~15 queries majeures totales. La complexité d'une implémentation maison reste **sous-linéaire** par rapport au coût de réviser la conformité de chaque query salsa au layer R-01..R-08.
+- CONV-021 interdit `unwrap` en production. Salsa enchaîne `cycle::recover` à la macro et `expect` à l'intérieur — pas compatible.
+- Le scope incrémental d'Axle est borné : ~15 queries majeures totales. La complexité d'une implémentation maison reste **sous-linéaire** par rapport au coût de réviser la conformité de chaque query salsa au layer R-01…R-09.
 - L'absence de salsa permet aussi un sérialiseur format-stable trivial sans le tooling salsa-jars (qui n'est pas pensé pour la persistance disque cross-version).
 
 ---
@@ -959,23 +980,23 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 
 - **Description.** Aujourd'hui `FunctionId(N)` est alloué à `program.functions.len() == N` au moment du push. Sur édit qui supprime / ajoute une fn dans le source, tous les IDs suivants se décalent.
 - **Refactor proposé.** Introduire `DefPath` (newtype `String` ou `SmolStr`) comme l'identifiant **stable cross-edit**. `DefPath = "module::sub::item_name"` ou pour les méthodes `"ClassName::method_name"`. Maintenir une `IdResolver { def_path_to_function_id: HashMap<DefPath, FunctionId>, def_path_to_type_id: HashMap<DefPath, TypeId> }` reconstruite à chaque session à partir des queries de decl-index. Le `FunctionId.0` reste un index *intra-session* dans le `Vec<HirFunction>`, mais cessé d'être l'identifiant *de cache* — la cache key est `DefPath`.
-- **Scope.** `axle_hir/src/ids.rs` (ajout de `DefPath`), `axle_sema/src/hir_builder/tables.rs` (`IdTable` reconstruite plutôt que statique), `axle_sema/src/hir_builder/passes/preregister_ids.rs` (route via `DefPath`).
+- **Scope.** `axle_hir/src/ids.rs` (ajout de `DefPath`), `axle_sema/src/hir_builder/tables/mod.rs` (`IdTable` reconstruite plutôt que statique), `axle_sema/src/hir_builder/passes/preregister_ids.rs` (route via `DefPath`).
 - **Complexité.** M (1-5 jours).
 - **Dépendances.** Aucune. Préalable indépendant.
 
-### B-02 — Split de `LowerCtx` (god-struct, 14 pub fields)
+### B-02 — Split de `LowerCtx` (god-struct, 23 champs `pub`)
 
 - **Description.** `LowerCtx` mélange per-program / per-function / per-expression state. Le query system veut des frontières strictes : la query *fonction* opère sur un `FunctionCtx<'p>` qui ne touche pas le state d'autres fonctions.
-- **Refactor proposé.** Tel que prévu dans `.claude/roadmap/refactor.md` §10.3 : `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`, avec hiérarchie de borrow.
+- **Refactor proposé.** Tel que prévu dans `.claude/roadmap/refactor.md` §10.3 : `ProgramCtx` + `ExprCtx<'f>`, avec hiérarchie de borrow. La moitié par-fonction est déjà extraite — `LowerCtx.fn_ctx: FunctionCtx` — donc le reste du split est le partage program / expression.
 - **Scope.** `axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs` + tous les callsites (passes, transforms, checks).
 - **Complexité.** L (1-2 semaines).
 - **Dépendances.** Préalable indépendant. Peut être fait en parallèle de B-01.
 
 ### B-03 — `HirNodeId` allocation function-local
 
-- **Description.** Aujourd'hui `LowerCtx.next_hir_node_id` est global sur le `Program`. Pour la mémoïsation par fn, chaque `lower_function(p)` doit ouvrir un compteur depuis 0 et stocker le HIR avec des IDs *locaux* à la fn. L'agrégation au niveau `FinalHirProgramQ` re-mappe vers un ID global (ou simplement étend les IDs en `(FunctionId, LocalHirNodeId)` pour les usages cross-fn comme `tail_call_sites` qui vit sur `HirProgram`).
+- **Description.** Aujourd'hui l'allocateur `LowerCtx.node_ids` est global sur le `Program`. Pour la mémoïsation par fn, chaque `lower_function(p)` doit ouvrir un compteur depuis 0 et stocker le HIR avec des IDs *locaux* à la fn. L'agrégation au niveau `FinalHirProgramQ` re-mappe vers un ID global (ou simplement étend les IDs en `(FunctionId, LocalHirNodeId)` pour les usages cross-fn comme `tail_call_sites` qui vit sur `HirProgram`).
 - **Refactor proposé.** Introduire `HirNodeId = (FunctionId, u32)` au lieu de `HirNodeId(u32)`, **ou** garder `u32` mais ne plus l'utiliser comme clé inter-fn — toutes les maps `HashMap<HirNodeId, *>` sur `HirProgram` deviennent `HashMap<(FunctionId, u32), *>`. Préférence : compact, garder `HirNodeId(u32)` mais réinitialiser le counter à 0 par fn (et toujours indexer les maps cross-fn par `(FunctionId, HirNodeId)`).
-- **Scope.** `axle_hir/src/ids.rs`, `axle_hir/src/program/mod.rs` (les ~9 maps qui keyent par `HirNodeId`), `axle_sema/src/hir_builder/ctx/snapshot.rs`, `inline_trivial` (substitute.rs).
+- **Scope.** `axle_hir/src/ids.rs`, `axle_hir/src/program/mod.rs` (la douzaine de tables keyées par `HirNodeId` : `cold_if_arms`, `tail_call_sites`, `inlined_ctor_sites`, `div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_interface_facts`, `call_site_unwind_cleanups`, …), `axle_sema/src/hir_builder/ctx/snapshot.rs`, `inline_trivial`.
 - **Complexité.** M (1-5 jours).
 - **Dépendances.** Préalable indépendant.
 
@@ -984,7 +1005,7 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 - **Description.** Aujourd'hui `program.intern_string(s)` retourne un `StringId(N)` séquentiel. Pour cacher par fn et reconstituer le programme, deux fonctions qui internalisent la même string doivent recevoir le même ID — sinon le re-assemblage final ré-internalise tout et casse l'idempotence.
 - **Refactor proposé.** `StringId = u32` reste, mais la table d'interning **vit sur le `Db`** plutôt que sur `HirProgram`. Une query `intern_string(bytes) -> StringId` mémoïsée par `bytes` (donc content-addressed). Le `HirProgram` final reconstruit sa table à partir des queries.
 - **Alternative plus simple.** Garder `program.strings` mais le rebuild prend en entrée la liste des strings de toutes les `LlvmFnBitcodeQ` outputs et déduplique. Less invasive.
-- **Scope.** `axle_hir/src/program/mod.rs` (`intern_string`, `strings`, `string_index`).
+- **Scope.** `axle_hir/src/program/mod.rs` (`intern_string`, `strings` et son index).
 - **Complexité.** S (≤ 1 jour) pour l'alternative.
 - **Dépendances.** Préalable indépendant.
 
@@ -1018,7 +1039,7 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 
 - **Description.** `SourceMap::new()` est créée et jetée à chaque appel dans `pipeline.rs`. Pour multi-fichier, elle doit persister.
 - **Refactor proposé.** `Db` possède une `SourceMap` partagée. `set_input::<SourceFileQ>(path, bytes)` enregistre le mapping `SourceId ↔ PathBuf` une fois. Les spans HIR cachés référencent stable `SourceId`.
-- **Scope.** `axle_diagnostics/src/source_map.rs` (rendre `Default` ou opérable via add/remove), `axle_cli/src/pipeline.rs`.
+- **Scope.** `axle_diagnostics/src/source_map.rs` (rendre `Default` ou opérable via add/remove), `axle_cli/src/pipeline/`.
 - **Complexité.** S.
 - **Dépendances.** Aucune.
 
@@ -1030,20 +1051,20 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 - **Complexité.** M.
 - **Dépendances.** B-01 (DefPath).
 
-### B-10 — Multi-fichier (interprétation forte) — OPTIONNEL
+### B-10 — Multi-fichier — LEVÉ
 
-- **Description.** Aujourd'hui le compilateur prend un seul `.axle` en entrée. Si on veut une vraie incrémentalité file-level user-visible, il faut exposer un workspace (`axle build src/` qui compile tous les `.axle` du dossier comme un seul programme).
-- **Refactor proposé.** Module-mode : ajout d'un `Workspace` qui agrège plusieurs `ParseModuleQ`. `WorkspaceDefMapQ` agrège. Résolution `use crate::foo::bar` cross-fichier.
-- **Scope.** `axle_cli` (parsing CLI), `axle_sema` (résolution multi-module), `axle_ast/Program` (peut rester mono-fichier, le multi-fichier vit au-dessus comme `Vec<Program>`).
-- **Complexité.** XL (>> 2 semaines), couvre potentiellement la roadmap stdlib-redesign.
-- **Dépendances.** B-01 (DefPath), B-08 (SourceMap), B-07 (AnalyzeOptions per-workspace).
-- **Verdict.** Non-bloquant pour livrer une première version utile du système incrémental sur mono-fichier. Le query system est conçu pour scaler vers multi-fichier sans réécriture (juste de nouvelles queries `WorkspaceDefMapQ` qui agrégent N `ModuleDeclIndexQ`).
+Le workspace multi-crate existe : `axle_project` (manifeste `axle.toml`),
+`axle_cli/src/pipeline/workspace.rs` (`compile_workspace_emit` / `check_workspace`),
+`axle_sema::analyze_workspace` (N `CrateUnit` → un `HirProgram`), `CrateId` sur chaque
+`HirFunction`, une `SourceMap` unique portant un `SourceId` par crate, et la fusion des
+modules frères d'un crate dans `pipeline/front.rs`. Ce qui reste à faire côté query system
+est de **prendre le module et le crate comme unités de cache** — pas de les inventer.
 
 ### B-11 — Eliminer `OnceLock` global de `stdlib_metadata()`
 
 - **Description.** Le `OnceLock<StdlibMetadata> CELL` en `pipeline.rs:62` est un singleton process-wide. Pour le query system, le `StdlibMetadata` doit être un input du `Db` (avec son hash comme fingerprint), pas un singleton.
 - **Refactor proposé.** Le `Db` possède le `StdlibMetadata` chargé depuis `STDLIB_METADATA` au démarrage. Plus de `OnceLock`. C'est compatible avec le watch mode (rechargement seulement si le binaire compilateur change, ce qui n'arrive jamais dans une session watch).
-- **Scope.** `axle_cli/src/pipeline.rs`.
+- **Scope.** `axle_cli/src/pipeline/`.
 - **Complexité.** S.
 - **Dépendances.** Aucune.
 
@@ -1101,7 +1122,7 @@ cargo clippy -- -D warnings
 
 **Critère de succès.**
 - Tests verts.
-- Pas de panic possible dans le code production (`unwrap` / `expect` interdits hors tests — règle core.md).
+- Pas de panic possible dans le code production (`unwrap` / `expect` interdits hors tests — CONV-021/022, gardés par `check_no_unwrap.sh` et `check_no_panic_family.sh`).
 - Crate compile en moins de 5s à froid.
 - Une query trivial type `square(x) -> x*x` se mémoïse correctement (vérifié dans `trivial_query.rs`).
 - Une `cycle_detection.rs` renvoie `DbError::Cycle` sans panic.
@@ -1112,13 +1133,13 @@ cargo clippy -- -D warnings
 
 **Livrable.**
 - `axle_parser/src/queries.rs` : `TokenizeQ`, `ParseModuleQ`.
-- `axle_cli/src/pipeline.rs` : nouveau path `run_pipeline_via_db(db, source_id) -> Result<HirProgram, ()>` qui appelle `db.query::<ParseModuleQ>(src_id)` au lieu de tokenize+parse manuels. Pour cette étape, **on bascule juste les deux premières phases dans le Db** ; sema et codegen restent appelés directement.
+- `axle_cli/src/pipeline/` : nouveau path `run_pipeline_via_db(db, source_id) -> Result<HirProgram, ()>` qui appelle `db.query::<ParseModuleQ>(src_id)` au lieu de tokenize+parse manuels. Pour cette étape, **on bascule juste les deux premières phases dans le Db** ; sema et codegen restent appelés directement.
 - Env var `AXLE_DB_DISABLED=1` court-circuite le `Db` (mode passthrough).
 
 **Smoke test bash.**
 
 ```bash
-cd crates/axle_cli
+cd crates/6-tools/axle_cli
 cargo test --test integration
 
 # Idempotence : 2 builds successifs doivent être byte-identiques
@@ -1145,7 +1166,7 @@ hyperfine --warmup 2 --runs 10 \
 - `axle_sema/src/queries/mod.rs` : `BuildModuleHirQ` qui fait *tout* le pipeline sema en une seule query (sans décomposition fonction-level pour l'instant).
 - Output : `Result<HirProgram, Vec<SemanticError>>`.
 - Fingerprint : hash de `ParseModuleQ.output` + `AnalyzeOptionsHash`.
-- `axle_cli/src/pipeline.rs` : bascule `run_analysis_pipeline` sur `db.query::<BuildModuleHirQ>`.
+- `axle_cli/src/pipeline/` : bascule `run_analysis_pipeline` sur `db.query::<BuildModuleHirQ>`.
 
 **Smoke test.**
 
@@ -1171,7 +1192,7 @@ cmp /tmp/o1.exe /tmp/o2.exe
 
 **Livrable.**
 - `axle_hir/src/ids.rs` : `DefPath` newtype + `FunctionId`/`TypeId` documentés comme intra-session.
-- `axle_sema/src/hir_builder/tables.rs` : `IdTable` se construit depuis une query `WorkspaceDefMapQ` plutôt qu'en walk imperative.
+- `axle_sema/src/hir_builder/tables/mod.rs` : `IdTable` se construit depuis une query `WorkspaceDefMapQ` plutôt qu'en walk imperative.
 - `LowerCtx` splitté en `ProgramCtx + FunctionCtx<'p>`.
 - `HirNodeId` réinitialisé à 0 par fn.
 - Toutes les maps `HirProgram::{may_throw, purity, …}` continuent à utiliser `FunctionId` pour l'ergonomie interne, mais avec un *résolveur* `def_path → FunctionId` au moment d'assembler.
@@ -1180,7 +1201,7 @@ cmp /tmp/o1.exe /tmp/o2.exe
 
 ```bash
 cargo test --workspace
-tools/check_layers.sh
+tools/watchdogs/check_layers.sh
 cargo clippy --workspace -- -D warnings
 ```
 
@@ -1391,7 +1412,7 @@ Vérification : test CI qui compare full-rebuild vs incremental sur 100 scénari
 
 #### I-4 : Pas de panic en prod
 
-Hérité de `core.md §2.1`. Toutes les `compute` retournent `Result<T, E>` ou `Output` (où `Output` est soit le valeur attendu soit une `Vec<Error>` cachée). Aucun `unwrap`/`expect` dans `axle_db` ni dans les queries (sauf tests).
+Hérité de CONV-021/023. Toutes les `compute` retournent `Result<T, E>` ou `Output` (où `Output` est soit le valeur attendu soit une `Vec<Error>` cachée). Aucun `unwrap`/`expect` dans `axle_db` ni dans les queries (sauf tests).
 
 #### I-5 : Backward compat
 
@@ -1470,8 +1491,8 @@ impl Query for MyPassQ {
   - `red-green.md` — algo d'invalidation.
   - `fingerprinting.md` — règles `StableHash`.
   - `troubleshooting.md` — "le build incrémental me donne un résultat différent du full rebuild, comment debug" (`AXLE_DB_DISABLED=1` + diff).
-- `crates/axle_sema/queries/README.md` — liste des queries sema.
-- `crates/axle_codegen/queries/README.md` — liste des queries codegen.
+- `crates/2-sema/axle_sema/queries/README.md` — liste des queries sema.
+- `crates/3-codegen/axle_codegen/queries/README.md` — liste des queries codegen.
 
 ### 6.4 Tests CI à ajouter
 
@@ -1491,8 +1512,8 @@ impl Query for MyPassQ {
 |---|---|---|---|
 | Status | Maintenance | Pas stable, jamais 1.0 | À écrire (~600 LoC estimées) |
 | Macro complexity | `#[salsa::query_group]` impose un trait, `#[salsa::tracked]` impose un lifetime `'db` qui se propage à tous les outputs | Idem, plus invasif | Aucune macro requise — trait `Query` standard |
-| Conformité `no panic` (core.md) | Salsa appelle `expect` en interne sur le storage. Cycle recovery via `cycle_fn`. Pas drop-in compatible avec notre règle. | Idem | Direct |
-| Layering R-01..R-08 | Une dep `axle_*` → `salsa` doit être ajoutée à workspace. salsa pull tokio (non, en fait juste `parking_lot` et `dashmap` qu'on a déjà). Acceptable. | Idem | Aucune dep nouvelle (postcard + ahash + parking_lot déjà dans workspace) |
+| Conformité `no panic` (CONV-021/023) | Salsa appelle `expect` en interne sur le storage. Cycle recovery via `cycle_fn`. Pas drop-in compatible avec notre règle. | Idem | Direct |
+| Layering R-01…R-09 | Une dep `axle_*` → `salsa` doit être ajoutée à workspace. salsa pull tokio (non, en fait juste `parking_lot` et `dashmap` qu'on a déjà). Acceptable. | Idem | `parking_lot` et `dashmap` sont déjà des deps workspace ; `postcard` et `ahash` seraient à ajouter |
 | Sérialisation cross-process | Pas de support natif. Salsa stocke en mémoire ; il faut écrire son propre sérialiseur sur les outputs. | Idem | Trivial via postcard sur chaque `Output` (existante via `Serialize`) |
 | Format-stable cross-version | N/A : la lib stocke en mémoire | N/A | Garantie par CompilerVersion stamp + postcard's stability |
 | Dep tracking | Auto via macro `tracked` | Idem | Auto via thread-local exec stack (similaire mécanisme) |
@@ -1787,7 +1808,7 @@ impl DiskCache {
 À ajouter dans `axle_common/src/limits.rs` (ou nouveau module `incremental.rs`) :
 
 ```rust
-// crates/axle_common/src/limits/incremental.rs
+// crates/0-base/axle_common/src/limits/incremental.rs
 
 /// Plafond de la taille totale du cache disque, en octets. Au démarrage,
 /// si la somme des fichiers du cache dépasse, eviction par mtime ascendant.
@@ -1816,7 +1837,7 @@ pub const CACHE_FORMAT_VERSION: u32 = 1;
 
 ### 8.4 Benchmarks proposés
 
-Tous dans `crates/axle_bench/benches/incremental/`. Chaque bench mesure **wallclock** sur 10 runs (hyperfine-style), avec un état initial bien défini.
+Tous dans `crates/6-tools/axle_bench/benches/incremental/`. Chaque bench mesure **wallclock** sur 10 runs (hyperfine-style), avec un état initial bien défini.
 
 | Bench | Scénario | Baseline | Cible |
 |---|---|---|---|
@@ -1827,7 +1848,7 @@ Tous dans `crates/axle_bench/benches/incremental/`. Chaque bench mesure **wallcl
 | `bench_add_function` | Rebuild après ajout d'une fn isolée | full rebuild | < 12 % |
 | `bench_rename_local_var` | Édition cosmétique no-op sémantique | full rebuild | < 8 % |
 | `bench_remove_function` | Rebuild après suppression d'une fn non-référencée | full rebuild | < 12 % |
-| `bench_change_AnalyzeOptions` | Bump `--inline-trivial=false` | full rebuild | ≈ same (full invalidation OK) |
+| `bench_change_AnalyzeOptions` | Désactiver un transform via `TransformsToggle::try_disable` (le chemin qu'`axle_matrix` emprunte) | full rebuild | ≈ same (full invalidation OK) |
 | `bench_lsp_didChange_latency` | LSP re-analyze après 1 keystroke | full `analyze_once` | < 50 ms / < 20 % full |
 | `bench_compiler_version_bump` | Simuler upgrade compilateur | full rebuild | ≈ same (cache purgé) |
 
@@ -1913,17 +1934,17 @@ Total ajouté          ~2 100 LoC                 dont ~50% queries triviales (f
 
 | Avant (aujourd'hui) | Après (query-based) |
 |---|---|
-| `axle_cli::pipeline::run_pipeline(source, path)` | `db.query::<FinalBinaryQ>(target)` ; sources injectées via `db.set_input::<SourceFileQ>` |
+| `axle_cli::pipeline` (`emit::compile_emit_with_opts` / `workspace::compile_workspace_emit`) | `db.query::<FinalBinaryQ>(target)` ; sources injectées via `db.set_input::<SourceFileQ>` |
 | `tokenize_with_source(source, source_id)` | `db.query::<TokenizeQ>(TokenizeKey(src_id))` |
 | `axle_parser::parse(tokens)` | `db.query::<ParseModuleQ>(ParseModuleKey(src_id))` |
 | `axle_sema::analyze_with_opts(&program, opts)` | `db.set_input::<AnalyzeOptionsQ>(opts); db.query::<FinalHirProgramQ>(ws_id)` |
-| `build_with_ctx(ast, ctx)` orchestrator 6-phase | dep-graph des queries (l'ordre est porté par la chaîne de deps) |
+| `SemaPipeline::run_recovering` (`hir_builder/pipeline/orchestrate.rs`), l'orchestrateur de phases | dep-graph des queries (l'ordre est porté par la chaîne de deps) |
 | `passes::preregister_ids` / `_signatures` / `lower_declarations` | `ModuleDeclIndexQ` + `WorkspaceDefMapQ` + `FunctionSignatureQ` + `HirItemQ` |
-| `transforms::pipeline::run_pre_check` | `TransformPreQ` mémoïsé par fn |
-| `checks::ownership::check` (etc.) | `CheckOwnershipQ` mémoïsé par fn |
-| `transforms::pipeline::run_post_check` | `TransformPostQ` mémoïsé par fn |
-| `analysis::may_throw::compute(&mut program)` | `MayThrowSetQ(ws_id)` |
-| `analysis::purity::run` (etc.) | `AnalyzePurityQ(def_path)` |
+| `hir_passes::transforms_schedule::run_pre_check` | `TransformPreQ` mémoïsé par fn |
+| `hir_checks::ownership` (etc.) | `CheckOwnershipQ` mémoïsé par fn |
+| `hir_passes::transforms_schedule::run_post_check` | `TransformPostQ` mémoïsé par fn |
+| `hir_analyses::may_throw::compute(&mut program)` | `MayThrowSetQ(ws_id)` |
+| `hir_analyses::purity::run` (etc.) | `AnalyzePurityQ(def_path)` |
 | `axle_codegen::Compiler::compile_hir_to_binary(&hir, &out)` | `db.query::<FinalBinaryQ>(key)` |
 | `ProgramCodegen::compile` 3-pass | `LlvmTypeLayoutQ` + `LlvmFnSignatureQ` + `LlvmFnBitcodeQ` + `ModuleAssemblyQ` |
 | `LSP::analyze_once(source, path)` | `db.set_input::<SourceFileQ>(src_id, bytes); db.query::<FinalHirProgramQ>` |
@@ -1953,12 +1974,12 @@ Total ajouté          ~2 100 LoC                 dont ~50% queries triviales (f
 
 Le compilateur Axle est, **par chance** structurellement, déjà très proche d'un design query-friendly :
 
-- Les analyses sont déjà factorisées en passes nommées (10 dans `analysis/`).
+- Les analyses sont déjà factorisées en passes nommées et **ordonnées par une table** (`hir_analyses/schedule.rs`, exécutée par `axle_sema_kernel::pass::Pipeline`).
 - Le contrat sema↔codegen est strict (« sema décide, codegen transcrit »), donc cacher du HIR enrichi donne du LLVM IR déterministe.
 - Les dispatch HIR sont exhaustifs : un changement de variant casse à la compile, évitant les drifts silencieux entre sema cache et codegen.
 - Les errors sortent déjà déterministiquement.
 
-Les **blockers réels** sont au nombre de **9 sur 12** identifiés (B-10 et B-12 sont confort/scaling, B-11 trivial). Les plus invasifs : B-02 (split LowerCtx) et B-05 (codegen function-isolated emission). Le reste est mécanique.
+Les **blockers réels** restants sont **9 sur 12** (B-10 est levé — le workspace multi-crate existe ; B-12 est du confort ; B-11 est trivial). Les plus invasifs : B-02 (split LowerCtx) et B-05 (codegen function-isolated emission). Le reste est mécanique.
 
 La **stratégie ordonnée** propose 10 étapes, chacune **mergeable et testable indépendamment**, qui découplent la valeur livrée (déjà 30-40 % de speedup à l'étape 2 sur file-level) du risque (le gros code-shuffle codegen est en étape 7).
 

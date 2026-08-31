@@ -9,9 +9,9 @@ appel, et les constructeurs `! E`. Le sens du bug ici est **l'under-taint** :
 une fonction qui *peut* propager une exception mais qui n'entre **pas** dans
 `program.may_throw` → codegen saute son poll post-appel → l'exception traverse
 son handler **silencieusement** (miscompile / exception avalée). Fichiers :
-`hir_analyses/may_throw.rs`, `hir_analyses/call_effects.rs`,
-`error/msg/exception.rs`. Angle bug (pas le contrat `CONTRACT_EFFECTS_MAY_THROW`
-de la sprint-11).
+`axle_sema/src/hir_analyses/may_throw.rs`, `axle_hir_facts/src/call/{from_hir,resolve,edge}.rs`,
+`axle_sema/src/hir_analyses/call_effects.rs`, `error/msg/exception.rs`. Angle bug
+(pas le contrat `CONTRACT_EFFECTS_MAY_THROW` de la sprint-11).
 
 ---
 
@@ -19,125 +19,126 @@ de la sprint-11).
 
 Aucun `.unwrap()` / `panic!` / `Span::dummy()` de production (tout est en
 `#[cfg(test)]`). Le fixpoint est bien construit : les cibles opaques
-(`TraitMethod`, `Import`, `Indirect`, `Lambda`) taintent **conservativement**
-le caller (may_throw.rs:274-290) — dans le bon sens (un poll de trop, jamais
-de moins). Les edges de constructeur via `new Foo()` (allocation) sont câblés
-(`record_ctor_edge`, :191-201), avec tests dédiés (:554-583).
+(`Indirect`, `Import` → `CallEdge::Opaque`) taintent **conservativement** le
+caller (resolve.rs:113, may_throw.rs:121-127) — dans le bon sens (un poll de
+trop, jamais de moins), et une construction de graphe qui échoue marque *toutes*
+les fonctions (may_throw.rs:80-98). Les edges de constructeur via `new Foo()`
+(allocation) sont câblés (`resolve_alloc`, resolve.rs:125-132), avec un sample
+dédié (`exceptions/s08_ctor_throw_caught_by_caller.axle`).
 
 **Mais un edge de propagation manque : `super(...)`.** L'appel de constructeur
-de base est un `HirStmtKind::SuperCall`, et le `BodyScanner` de may_throw ne
-reconnaît que `HirStmtKind::Throw` en `visit_stmt` (may_throw.rs:205-210) : il
-ne câble **aucune** arête vers le ctor de base. Un constructeur `! E` invoqué
-par `super(msg)` ne taint donc pas le ctor dérivé → le caller de
-`new Derived()` peut sauter son poll → l'exception du ctor de base est
+de base est un `HirStmtKind::SuperCall`, dont le walker HIR ne descend que dans
+les `args` (visitor/visit.rs:207-211) ; l'`EdgeScan` du graphe d'appels partagé
+n'implémente que `visit_expr` (from_hir.rs:188-201), donc **aucune** arête n'est
+câblée vers le `base_ctor` que `HirSuperCall` porte pourtant résolu. Un
+constructeur `! E` invoqué par `super(msg)` ne taint donc pas le ctor dérivé →
+le caller de `new Derived()` saute son poll → l'exception du ctor de base est
 **avalée**.
 
-**Verdict :** pas de crash ; un under-taint S2 réel sur le chemin
-`super(...)` (à confirmer selon la couverture exacte de SuperCall) + une
-hypothèse « handle `_new` throws-free » à attester (S3).
+**Verdict :** pas de crash ; un under-taint S2 **reproduit** sur le chemin
+`super(...)`, doublé d'un trou de non-silence en amont (aucun E0005 sur
+`super(...)`) + une hypothèse « handle `_new` throws-free » à attester (S3).
 
 ---
 
 ## Findings
 
-### [S2] `super(...)` ne câble pas d'arête vers le ctor de base → exception avalée (à confirmer)
+### [S2] `super(...)` ne câble pas d'arête vers le ctor de base → exception avalée
 
-**Problème.** `BodyScanner::visit_stmt` ne teste que `HirStmtKind::Throw`
-pour seeder `direct_throw` (may_throw.rs:205-210), et les arêtes d'appel ne
-sont construites que sur `HirExprKind::Call` (+ `allocation_ctor_type` pour
-`new Foo()`) dans `visit_expr` (:212-297). Or l'appel du constructeur parent
-est un **statement** distinct, `HirStmtKind::SuperCall`
-(axle_hir/src/visitor/visit.rs:198) — jamais matché comme arête d'appel.
+**Problème.** L'`EdgeScan` qui construit le graphe d'appels partagé n'implémente
+que `visit_expr` (from_hir.rs:188-201) : une arête naît d'un `HirExprKind::Call`
+ou d'une allocation (`resolve_alloc`). Or l'appel du constructeur parent est un
+**statement** distinct, `HirStmtKind::SuperCall`, dont la descente ne visite que
+les `args` (axle_hir/src/visitor/visit.rs:207-211) — jamais matché comme arête
+d'appel, alors même que `HirSuperCall::base_ctor` porte le `FunctionId` déjà
+résolu par sema (axle_hir/src/stmt/payloads.rs:318-324).
 
-Conséquence : soit `class Base { new(msg) ! IOException { … } }` et
-`class Derived extends Base { new(msg) { super(msg); } }`. Le corps de
-`Derived::__ctor` contient un `SuperCall` vers `Base::__ctor` (qui throw),
-mais **aucune** de ces conditions n'est vraie pour `Derived::__ctor` :
+En amont, le contrôle de non-silence ne voit pas non plus le site, et pour la
+même raison : `ExceptionVisitor::visit_stmt` ne traite que `TryCatch` et `Throw`
+(`hir_checks/exception_check.rs:82-91`), et son `visit_expr` couvre `Call` plus
+les quatre variantes d'allocation — dont `check_ctor_throws` sur le `new`
+(`:92-117`) — mais aucune arm ne nomme `SuperCall`. Un appel ordinaire vers une
+fonction `! Exception` non attestée rend E0005 (`check_throws_set`, `:192-222`) ;
+`super(x)` vers un ctor de base `! Exception` passe sans un diagnostic.
+
+Conséquence, reproduite de bout en bout : `class Base { constructor(x : i32)
+! Exception { … throw … } }` et `class Derived : Base { constructor(x : i32)
+{ super(x); } }` (aucun `!` sur le ctor dérivé, et sema l'accepte). Aucune de
+ces conditions n'est vraie pour `Derived::__ctor` :
 
 - pas de `throws` déclaré propre,
-- pas de `Throw` direct dans son corps,
+- pas de `Throw` direct dans son corps (`LocalThrow`, may_throw.rs:176-193),
 - pas de `Call` / `new` vers une cible taintée (le `SuperCall` est invisible).
 
 → `Derived::__ctor` reste **hors** de `may_throw`. Le caller de
-`new Derived("x")` voit un ctor « pur » → codegen saute le poll
-`axle_has_exception` post-alloc → l'`IOException` levée par `Base::__ctor`
-traverse le site sans être captée par le `catch` englobant.
+`new Derived(-1)` voit un ctor « pur » → codegen saute le poll
+`axle_has_exception` post-alloc → l'exception levée par `Base::__ctor`
+traverse le site sans être captée par le `catch` englobant : le programme prend
+la branche non-throw. Le même programme avec `! Exception` écrit sur le ctor
+dérivé est correct — c'est le seed `!f.throws.is_empty()` qui le sauve, pas
+l'arête.
 
-**Pourquoi c'est grave.** C'est exactement l'under-taint que le module-doc
-dit vouloir éviter (« a throwing constructor's exception is swallowed »,
-may_throw.rs:184-190) — le commentaire ne couvre que le cas `new`, pas le
-relais `super`. La non-silence du modèle d'erreur (tout throw attesté) est
-rompue sur la chaîne d'héritage.
+**Pourquoi c'est grave.** La non-silence du modèle d'erreur (tout throw
+attesté) est rompue sur la chaîne d'héritage, et le graphe fautif est celui que
+**tous** les consommateurs interprocéduraux lisent (`may_throw`, `nofree`, …) —
+l'arête manquante ne coûte pas qu'un poll.
 
-**Correction.** Dans `BodyScanner::visit_stmt`, matcher
-`HirStmtKind::SuperCall(sc)` et câbler l'arête vers le `FunctionId` du ctor de
-base (via `sc`'s classe de base → `ctor_lookup`, exactement comme
-`record_ctor_edge`). Ajouter un test miroir de
-`function_allocating_throwing_ctor_is_in_set` (:554) pour la voie `super`.
+**Correction.** Deux moitiés, la seconde ne remplaçant pas la première :
+implémenter `visit_stmt` sur `EdgeScan` pour classer
+`HirStmtKind::SuperCall(sc)` via `sc.base_ctor` (`CallEdge::Ctor`, ou
+`UnresolvedCtor` sur `None`) ; et faire voir le site au contrôle de non-silence
+pour qu'un `super(...)` vers un ctor de base `! E` exige la même attestation
+qu'un appel ordinaire (E0005). Fixtures : un `compile_pass` miroir de
+`exceptions/s08_ctor_throw_caught_by_caller.axle` par la voie `super`, et un
+`compile_fail` sur le ctor dérivé non attesté.
 
-**Réf.** may_throw.rs:205-210, :184-201 ; visitor/visit.rs:198.
-
----
-
-### [S3] `HirCallTarget::Method` traité en arête précise — dépend de la précision de `resolve_call_fid` sur les overloads (à confirmer)
-
-**Problème.** L'arm `Method` résout via `self.program.resolve_call_fid`
-(may_throw.rs:246-253) et, sur `Some(fid)`, le traite en arête **précise**.
-Si `resolve_call_fid` (call_resolve.rs:24) résout vers le **mauvais** overload
-— un `m.put(k, v)` mappé sur un `put` non-throwing alors que l'overload
-réellement dispatché throw — le verdict `may_throw` suit un overload qui ne
-throw pas → poll sauté → exception avalée.
-
-**Pourquoi.** L'arête précise est un pari sur l'exactitude positionnelle du
-résolveur (le même appareil qui a déjà causé des collisions d'overloads
-ailleurs — cf. `class_method_decl_fids`). Le fallback `None → unresolvable`
-(:250-252) protège contre l'absence, pas contre une **mauvaise** résolution.
-
-**Correction.** Confirmer que `resolve_call_fid` sélectionne l'overload par
-signature (pas last-wins). Si l'union des verdicts est plus sûre, tainter dès
-qu'**un** overload du nom peut throw (sur-approximation vs. mauvais-overload).
-
-**Réf.** may_throw.rs:240-254 ; call_resolve.rs:24.
+**Réf.** from_hir.rs:188-201 ; may_throw.rs:101-128 ; visitor/visit.rs:207-211 ;
+stmt/payloads.rs:318-324 ; hir_checks/exception_check.rs:82-117.
 
 ---
 
 ### [S3] Ctor de handle-class supposé `throws`-free — à attester
 
-**Problème.** Un `HirCallTarget::Constructor` / une alloc dont le `ctor_of`
-manque de `ctor_lookup` **mais** dont la classe est une stdlib handle-class
-est traité **sans taint** (may_throw.rs:196, :259-267), au motif que le `_new`
-synthétisé est « `throws`-free by construction ». Si une handle-class exposait
-un `_new` qui **peut** échouer (ouverture de fichier, socket, …) modélisé
-comme handle plutôt que comme méthode `! IOException`, son throw serait
-invisible → caller sans poll → avalé.
+**Problème.** Une alloc dont le `ctor_of` manque de l'index de constructeurs
+**mais** dont la classe est une stdlib handle-class produit un
+`CallEdge::UnresolvedCtor { stdlib_handle: true }` (resolve.rs:81-89), la seule
+arête non résolue que `taints` laisse passer **sans taint** (may_throw.rs:204-212),
+au motif que le `_new` synthétisé est « `throws`-free by construction ». Si une
+handle-class exposait un `_new` qui **peut** échouer (ouverture de fichier,
+socket, …) modélisé comme handle plutôt que comme méthode `! IOException`, son
+throw serait invisible → caller sans poll → avalé.
 
 **Pourquoi.** La stdlib montre des ouvertures faillibles (`Path::size` fait
-`throw IOException` en cas d'échec `fopen`, path.axle:417-422) : elles sont des
-**méthodes** à `throws` déclaré (donc taintées). Le risque n'est réel que si un
-`_new` de handle-class encapsule une opération faillible sans `throws`. Reste
-à vérifier qu'aucun `_new` synthétisé n'est faillible.
+`throw IOException` en cas d'échec `fopen`, path.axle:419-423) : elles sont des
+**méthodes** à `throws` déclaré (donc taintées). Aucun constructeur de la
+surface `.axle` de la stdlib ne porte de clause `!` aujourd'hui, donc
+l'invariant tient — mais rien ne l'atteste : c'est une propriété du corpus
+stdlib, vérifiée par lecture, qu'aucun gate ne maintient.
 
 **Correction.** Attester l'invariant « tout `_new` de handle-class est
 infaillible » (par un check build.rs ou une convention documentée) ; sinon,
 propager le `throws` déclaré du `_new` dans le seed.
 
-**Réf.** may_throw.rs:191-201, :255-273.
+**Réf.** resolve.rs:81-89 ; edge.rs:26-43 ; may_throw.rs:195-212.
 
 ---
 
 ### [S4] Builtins classés `never-throw` en bloc
 
-**Problème.** L'arm `Builtin(_) | VectorBuiltin` (may_throw.rs:291-295) suppose
-qu'aucun builtin ne throw. C'est vrai aujourd'hui (wrappers printf, intrinsics
+**Problème.** L'arm `Builtin(_) | VectorBuiltin { .. } => CallEdge::Intrinsic`
+(resolve.rs:114) suppose qu'aucun builtin ne throw : `EdgeScan::file` jette
+l'arête `Intrinsic` sans la compter ni comme edge ni comme site non résolu
+(from_hir.rs:176-180). C'est vrai aujourd'hui (wrappers printf, intrinsics
 vectoriels), mais c'est une hypothèse **de bloc** : un futur builtin faillible
 (division checkée, parse, conversion bornée) hériterait silencieusement du
 « never-throw » et casserait la non-silence sans qu'un match exhaustif ne le
-signale (l'arm couvre *tous* les builtins d'un coup).
+signale (l'arm couvre *tous* les builtins d'un coup), et sur le graphe partagé,
+donc pour tous ses consommateurs à la fois.
 
 **Correction.** Quand un builtin faillible apparaîtra, remplacer l'arm-bloc par
 une classification par `builtin id` (une table `builtin → may_throw`).
 
-**Réf.** may_throw.rs:291-295.
+**Réf.** resolve.rs:114 ; from_hir.rs:176-180.
 
 ---
 
@@ -145,13 +146,13 @@ une classification par `builtin id` (une table `builtin → may_throw`).
 
 | # | Sévérité | Fichier:ligne | Problème | Action |
 |---|---|---|---|---|
-| 1 | **S2** (à conf.) | may_throw.rs:205-210 | `super(...)` non câblé → ctor de base throwing n'entre pas dans may_throw → exception avalée | Matcher `HirStmtKind::SuperCall` → arête vers ctor de base + test |
-| 2 | S3 (à conf.) | may_throw.rs:240-254 | Arête `Method` précise dépend de la précision overload de `resolve_call_fid` | Confirmer résolution par signature, sinon sur-approx par nom |
-| 3 | S3 (à conf.) | may_throw.rs:196,259-267 | Handle-class `_new` supposé throws-free | Attester l'invariant / propager le `throws` déclaré |
-| 4 | S4 | may_throw.rs:291-295 | Builtins classés never-throw en bloc | Table `builtin → may_throw` quand un builtin faillible arrive |
+| 1 | **S2** | from_hir.rs:188-201 ; exception_check.rs:82-117 | `super(...)` non câblé → ctor de base throwing n'entre pas dans may_throw → exception avalée (et aucun E0005 au site) | `visit_stmt` sur `EdgeScan` → `sc.base_ctor` ; attestation du site + samples |
+| 2 | S3 | resolve.rs:81-89 ; may_throw.rs:204-212 | Handle-class `_new` supposé throws-free | Attester l'invariant / propager le `throws` déclaré |
+| 3 | S4 | resolve.rs:114 | Builtins classés never-throw en bloc | Table `builtin → may_throw` quand un builtin faillible arrive |
 
 **Le fixpoint est sain dans le sens conservateur** (cibles opaques →
-sur-taint), mais la **non-silence** casse sur le relais `super(...)` : le
-throw d'un constructeur de base n'est pas attesté chez le dérivé. C'est le seul
-under-taint qui produit une exception avalée en code correct, et il vaut un
-test miroir de la voie `new Foo()` déjà couverte.
+sur-taint, graphe perdu → tout tainté), mais la **non-silence** casse sur le
+relais `super(...)` : le throw d'un constructeur de base n'est attesté ni au
+site ni chez le dérivé. C'est le seul under-taint qui produit une exception
+avalée en code que sema accepte, et il vaut un sample miroir de la voie
+`new Foo()` déjà couverte.

@@ -7,7 +7,8 @@
 > (`System`/`Random`/`Math`, boxing types) delegate to free functions and
 > carry no `handle` field, short import paths resolve through the module
 > alias table, `ffi/libc/fs.axle` exists, and `std/io` is pure Axle over
-> libc stdio (no `native/io/*.rs`). The residuals are tracked in
+> libc stdio (`native/io/` is a bare `mod.rs`, the async IO shim having moved
+> to `native/net/async_io.rs`). The residuals are tracked in
 > `.claude/roadmap/refactor.md` §10.1. This page holds only the design
 > for the work that remains.
 
@@ -86,10 +87,10 @@ for correctness.
 
 | Helper | Home | Replaces | Gain |
 |---|---|---|---|
-| `with_or<T, R>(h, default, f)` | `native/handles.rs` | `with::<T, R>(h, f).unwrap_or(default)` repeated across shim sites | one call, not two |
+| ~~`with_or<T, R>(h, default, f)`~~ | landed as `with_or_default` (`native/handles.rs:80`), with a sibling `with_or_raise` (`:170`) | — | — |
 | `HandleOps<T>` (typed wrapper) | `native/handles.rs` | repeated `::<File, …>` turbofish on every `with`/`with_locked` site | fixes `T` once |
-| `register_locked<T>(v)` | `native/handles.rs` | `register(Mutex::new(v))` repeated | explicit semantics |
-| `Registry<V>` (generic) | `axle_runtime` | the `Mutex<HashMap<id, V>>` table pattern duplicated by the task table and the per-key mutex registry | one process-global-table motif |
+| ~~`register_locked<T>(v)`~~ | landed (`native/handles.rs:54`) | — | — |
+| ~~`Registry<V>` (generic)~~ | **withdrawn** — handles are raw pointers, there is no registry to generify (`native/handles.rs:1-14`); see `CONSOLIDATION_RUNTIME_STDLIB_legacy.md` E4 | — | — |
 
 `HandleOps<T>` shape (illustrative, not normative):
 
@@ -98,7 +99,7 @@ for correctness.
 struct HandleOps<T> { handle: i64, _t: PhantomData<T> }
 impl<T: 'static> HandleOps<T> {
     fn read<R>(self, default: R, f: impl FnOnce(&T) -> R) -> R {
-        with_or(self.handle, default, f)
+        with_or_default(self.handle, default, f)
     }
     fn write<R>(self, default: R, f: impl FnOnce(&mut T) -> R) -> R {
         with_locked(self.handle, default, f)

@@ -161,7 +161,7 @@ codegen lira. Défaut du trait = `∅` (no-op). C'est la place des anciennes pas
 
 > **Migration des faits compilateur (B)** : une analyse comme `cold_fn` devient
 > `ColdFnHandler::stamp` enregistré avec `requires: [purity]`. L'ordre, aujourd'hui en prose
-> (rapport 01 §2), devient une **donnée vérifiée** par le scheduler L0 `axle_sema_kernel::pass::Schedule` du
+> (rapport 01 §2), devient une **donnée vérifiée** par le scheduler L0 `axle_sema_kernel::pass::Pipeline` du
 > `axle_sema_kernel`. Détail et séquencement : rapport 06.
 
 ---

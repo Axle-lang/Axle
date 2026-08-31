@@ -20,18 +20,24 @@ immédiatement.
 
 ## 2. La glue de ré-export (`#[allow(unused_imports)]`)
 
-Une vingtaine de sites, tous des `pub(crate) use super::{…}` que les modules enfants
-consomment via `super::Foo` — un usage indirect que le lint ne crédite pas. Ce n'est
-**pas** du code mort, c'est un idiome Rust sain, mais qui ressemble à du mort au
-premier regard : c'est le premier `#[allow]` qu'un contributeur externe verra.
+Une vingtaine de sites, **tous dans `axle_codegen`** (sema n'en a aucun), répartis
+sur six fichiers de câblage : `hir_codegen/mod.rs`, `hir_codegen/expr/mod.rs`,
+`hir_codegen/expr/leaves/mod.rs`, `hir_codegen/stmt/mod.rs`,
+`hir_codegen/alloc/mod.rs`, `hir_codegen/runtime/mod.rs`. Tous des
+`pub(crate) use super::{…}` que les modules enfants consomment via `super::Foo` —
+un usage indirect que le lint ne crédite pas. Ce n'est **pas** du code mort, c'est
+un idiome Rust sain, mais qui ressemble à du mort au premier regard : c'est le
+premier `#[allow]` qu'un contributeur externe verra.
 
-Deux gestes, indépendants : documenter le motif une fois (le `expr/mod.rs` le fait
-déjà — les autres peuvent y pointer), et vérifier que chaque symbole ré-exporté est
-encore consommé par au moins un enfant. Les splits de fichiers successifs en ont
-probablement rendu quelques-uns inutiles, et ceux-là se retirent vraiment.
+Deux gestes, indépendants : documenter le motif une fois (`hir_codegen/expr/mod.rs:36-38`
+le fait déjà — les cinq autres peuvent y pointer, et aucun ne le fait), et vérifier
+que chaque symbole ré-exporté est encore consommé par au moins un enfant. Les
+splits de fichiers successifs en ont probablement rendu quelques-uns inutiles, et
+ceux-là se retirent vraiment.
 
 ## 3. Le `#[allow(unused_unsafe)]`
 
 Traité dans
 [`AXLE_UNSAFE_BLOCK_SAFETY_DISCIPLINE_CODEGEN`](AXLE_UNSAFE_BLOCK_SAFETY_DISCIPLINE_CODEGEN_2026-06-19.md)
-§3 — même site, même arbitrage.
+§3 — même site, même arbitrage. Il est dans un `#[cfg(test)] mod tests`, donc hors
+du périmètre « code mort de production » de cette fiche.

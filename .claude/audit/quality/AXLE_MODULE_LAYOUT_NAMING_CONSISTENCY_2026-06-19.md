@@ -21,26 +21,31 @@ point d'entrée qui délègue ; la mécanique vit dans des fichiers nommés. Plu
 `drop_insertion/mod.rs` en cherchant la carte du sous-module donne le walker et
 `rewrite_function`.
 
-Ce n'est **pas** une violation de CONV-017 : le watchdog ne compte que les lignes de
-production, et ces fichiers passent. C'est un smell de convention, et son coût est de
-navigation, pas de correction.
+Le watchdog ne compte que les lignes de production, mais `drop_insertion/mod.rs`
+en porte **855** (2090 au total, le module de test ouvrant à `:856`) : il ne passe
+pas le cap de 450, il en est **exempté** par l'`ORGANIC_ALLOWLIST` de
+`check_file_lengths.sh`. Le smell est donc de convention *et* de longueur, mais
+son coût reste de navigation.
 
 Le cas de `drop_insertion` est déjà inscrit au ledger vivant
-(`.claude/roadmap/README.md`, « Sprint-11 remediation », drop audit F7) avec le
-découpage proposé — `driver.rs` / `walker.rs`, `mod.rs` gardant le `mod`/`pub use` et
-les prédicats partagés. Les autres suivent le même patron quand on les touche.
+(`.claude/roadmap/reference.md:342`, drop audit F7) avec le découpage proposé —
+`driver.rs` / `walker.rs`, `mod.rs` gardant le `mod`/`pub use` et les prédicats
+partagés. L'entrée du ledger annonce « ≈407 lignes de production » : c'est le
+chiffre à corriger là-bas. Les autres suivent le même patron quand on les touche.
 
 ## 2. Deux conventions de nommage à moitié respectées
 
-- **Le suffixe `_check`** : dans `hir_checks/`, certains modules le portent
-  (`exception_check`, `closeable_check`, `range_check`, `async_check`), d'autres non
-  (`double_await`, `flow`, `ownership`, `return_type`, `trait_conformance`,
-  `type_circuit`). Le dossier dit déjà « check » ; le suffixe est redondant là où il
+- **Le suffixe `_check`** : dans `hir_checks/`, quatre modules le portent
+  (`exception_check`, `closeable_check`, `range_check`, `async_check`) et dix-huit
+  non (`double_await`, `flow`, `ownership`, `return_type`, `trait_conformance`,
+  `type_circuit`, `closure_capture`, `enum_payload`, …). Le dossier dit déjà
+  « check » ; le suffixe est redondant là où il
   est, et son absence ailleurs n'apprend rien. Uniformiser dans un sens ou dans
   l'autre — l'important est qu'un lecteur puisse prédire le nom.
 - **`compute` vs `run`** : les analyses exposent tantôt l'un tantôt l'autre, sans que
   le nom dise si la passe mute. La convention utile est « `compute` = analyse
-  read-only qui stampe, `run` = transform qui réécrit ». Inscrit au ledger vivant
-  (`roadmap/README.md`, S4-002), avec la précision qui compte : un renommage **partiel**
-  aggrave la situation, donc les passes hors périmètre doivent bouger dans le même
-  geste.
+  read-only qui stampe, `run` = transform qui réécrit ». Le partage actuel dans
+  `hir_analyses/` est de dix `compute*` contre quarante-six `run*`. Inscrit au
+  ledger vivant (`.claude/roadmap/reference.md:332`, S4-002), avec la précision qui
+  compte : un renommage **partiel** aggrave la situation, donc les passes hors
+  périmètre doivent bouger dans le même geste.

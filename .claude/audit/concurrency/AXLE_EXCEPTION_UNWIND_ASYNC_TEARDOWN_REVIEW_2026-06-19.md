@@ -10,11 +10,17 @@ Le modèle est inchangé : polling, pas `invoke`/`landingpad`. Un `throw` écrit
 est suivi d'un poll `axle_has_exception`, sauf quand l'appelé est prouvé `nounwind`.
 
 Le deuxième invariant a gagné ses gardes depuis la campagne : les cleanups d'unwind
-sont stampés par site d'appel (`call_site_unwind_cleanups`, portés sur le nœud par
-`hir_shared::unwind_sites`) et le corpus a le sample qui les observe à l'exécution
+sont stampés par site d'appel (`call_site_unwind_cleanups`,
+`axle_hir/src/program/mod.rs:475`, portés sur le nœud par `drop_insertion`
+lui-même — `hir_passes/drop_insertion/mod.rs:375` `unwind_stamps`, `:394`
+`stamp_node_unwind_cleanups`, publication `:395`) et le corpus a le sample qui
+les observe à l'exécution
 (`compile_pass/exceptions/l3d_unwind_cleanup_releases_owned_local.axle`). Reste la
 fragilité connue de la table keyée par `HirNodeId` — une entrée ne suit pas un
-sous-arbre cloné — inscrite au ledger vivant (`tooling.md` §16.6).
+sous-arbre cloné — inscrite au ledger vivant (`.claude/roadmap/reference.md`).
+`async_lowering` est le seul consommateur à s'en protéger explicitement, en
+re-keyant ses snapshots à travers les sous-arbres clonés avec une assertion
+(`hir_passes/async_lowering/segments.rs:721-772`, l'assert `:749`).
 
 ---
 
@@ -28,13 +34,18 @@ La polarité est le cœur du problème : un verdict `may_throw` absent ou `false
 **sauter** le poll. L'analyse doit donc être conservatrice par construction — cible
 inconnue, appel indirect, dispatch de trait, `native fn` non annotée, fonction pas
 encore atteinte par le point fixe : tout doute vaut `true`. Le ledger vivant porte le
-constat sous sa forme actionnable (`roadmap/README.md`, `CONTRACT_EFFECTS_MAY_THROW` F3) :
+constat sous sa forme actionnable (`.claude/roadmap/reference.md:323`,
+`CONTRACT_EFFECTS_MAY_THROW` F3) :
 il faut **assert que `may_throw` a tourné** avant codegen, sinon une analyse non
 exécutée se lit exactement comme une analyse qui a conclu « ne throw pas ».
 
-Ce qui manque en tests : un throw traversant un dispatch de trait, et un throw depuis
-une `native fn`, tous deux attrapés par un `catch` — les deux formes où le point fixe
-peut perdre l'arête.
+Le throw depuis une `native fn` attrapé par un `catch` a désormais son sample :
+`compile_pass/exceptions/native_throw_through_callee.axle`. Ce qui manque encore
+est l'autre forme où le point fixe peut perdre l'arête : un throw qui **traverse
+réellement** un dispatch de trait et atterrit dans un `catch`.
+`compile_pass/oop/trait_dispatch_throwing_impl_keeps_poll.axle` épingle la survie
+du poll au-dessus d'une vtable dont un implémenteur throw, mais son en-tête dit
+lui-même que le receveur qui s'exécute ne throw jamais.
 
 ## Invariant C — le teardown de coroutine ne couvre que les chaînes
 

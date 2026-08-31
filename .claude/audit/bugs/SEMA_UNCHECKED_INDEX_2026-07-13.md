@@ -17,9 +17,9 @@ hasards qu'il laisse passer. Fichiers : `expr/dispatch/calls/unchecked_index.rs`
 ## Résumé
 
 Le gate `unsafe` fonctionne : hors `unsafe {}` les deux intrinsics lèvent
-E0708 (unchecked_index.rs:73-77) et le sample `compile_fail` le verrouille.
+E0708 (unchecked_index.rs:74-78) et le sample `compile_fail` le verrouille.
 Aucun `.unwrap()` / `panic!` / `Span::dummy()` de production. Les accès
-`args[0..2]` sont gardés par le check d'arité en amont (:78-83).
+`args[0..2]` sont gardés par le check d'arité en amont (:79-84).
 
 **Mais le contrat de sûreté que le gate `unsafe` transporte est plus étroit
 que ce que la feature expose.** Le module-doc lui-même (unchecked_index.rs:27-37)
@@ -31,16 +31,19 @@ ne gate son usage sur un tableau d'éléments possédés : le `unsafe` licencie
 l'OOB (le hasard documenté), pas la corruption d'ownership silencieuse sur un
 accès *dans les bornes*.
 
-**Verdict :** le gate `unsafe` est correct ; la faille est le **périmètre de
-la promesse `unsafe`** — une double-free d'`Shared<T>` reste atteignable en
-code user via `getUnchecked` (S2, à confirmer). Deux dettes secondaires : le
-nom réservé hijacké silencieusement (S3) et la preuve d'OOB constant jetée (S3).
+**Verdict :** le gate `unsafe` est correct, et la promesse qu'il transporte
+est plus étroite que la surface exposée : rien ne restreint `getUnchecked` /
+`setUnchecked` à un élément non possédé, alors que le module-doc
+(unchecked_index.rs:27-37) place le hasard de double-free du côté
+lecture/retour. Trois dettes : la surface non gardée sur un élément possédé
+(S2), le nom réservé hijacké silencieusement (S3) et la preuve d'OOB
+constant jetée (S3).
 
 ---
 
 ## Findings
 
-### [S2] Double-free d'`Shared<T>` atteignable en code user via `getUnchecked` (à confirmer)
+### [S2] Aucun gate sur l'ownership de l'élément accédé sans borne
 
 **Problème.** Le module-doc admet noir sur blanc (unchecked_index.rs:27-37) :
 
@@ -62,11 +65,15 @@ unsafe { let f = getUnchecked(arr, 0); }   // f co-possède l'élément
 ```
 
 produit un `HirExprKind::Index{check: Elided}` sur un `Shared<Foo>` concret
-(donc refcounté) : les rewrites d'ownership pilotés par la **forme**
-(`insert_element_incs` / `insert_reclaim_and_mark_moves`) ne voient pas le
-transfert co-owned → même double-free qu'`ArrayList` avait empiriquement
-constaté. Le `lower_unchecked_get` (:108-125) ne pose **aucune** garde sur
-l'ownership de l'élément.
+(donc refcounté). Les rewrites d'ownership pilotés par la **forme**
+(`insert_element_incs` / `insert_reclaim_and_mark_moves`) sont aveugles à
+`BoundsCheckPolicy` et tirent sur ce nœud comme sur un `arr[i]` checké — un
+`--emit=hir` sur une lecture `getUnchecked` dans un `unsafe` montre bien le
+`refcount_inc` de co-possession. Ce qui manque est le **gate** : le
+`lower_unchecked_get` (:107-127) ne pose **aucune** garde sur l'ownership de
+l'élément, donc la surface user n'est pas restreinte à ce que la stdlib
+s'impose (`ArrayList` `get` / `__growTo` restent sur `arr[i]` checké,
+unchecked_index.rs:27-37).
 
 **Pourquoi c'est grave.** Le mot-clé `unsafe` en Axle documente le hasard
 **OOB** (E0708 : « skips the array bounds guard … prove `0 ≤ i < arr.length` »).
@@ -85,7 +92,7 @@ rewrites d'ownership sur le nœud `Index{Elided}` (le doc affirme qu'ils sont
 lecture co-owned). Tant que ce n'est pas tranché, la surface user devrait se
 limiter aux éléments primitifs / non-possédés.
 
-**Réf.** unchecked_index.rs:27-37, :91-98, :108-125 ; memory.rs:19-26 (E0708).
+**Réf.** unchecked_index.rs:27-37, :60-105, :107-127 ; memory.rs:19-26 (E0708).
 
 ---
 
@@ -93,14 +100,15 @@ limiter aux éléments primitifs / non-possédés.
 
 **Problème.** `try_unchecked_access` intercepte **tout** appel nommé
 `getUnchecked` / `setUnchecked` **avant** la cascade de résolution de
-fonction libre (unchecked_index.rs:59-69, appelé en tête de dispatch). Un
+fonction libre (unchecked_index.rs:66-70, appelé en tête de
+`resolve_ident_call` — free_function.rs:200-205). Un
 utilisateur qui déclare sa propre `fn getUnchecked(...)` la voit **shadowée**
 sans diagnostic ; si l'arité coïncide (2 / 3), son appel est **détourné** vers
 un index élidé unsafe. Aucun `SemanticError` « nom réservé » n'est levé.
 
 **Pourquoi.** Contraste net avec le traitement des noms de prélude, qui, eux,
 lèvent `prelude_name_reserved` à la pré-registration
-(passes/preregister_ids.rs:99-103). `getUnchecked`/`setUnchecked` sont des
+(passes/preregister_ids.rs:105-109). `getUnchecked`/`setUnchecked` sont des
 noms réservés *de fait* mais non protégés : ni réservation, ni collision, ni
 message.
 
@@ -109,7 +117,8 @@ message.
 un top-level user les redéclare. Au minimum, documenter qu'ils sont
 inconditionnellement interceptés par nom.
 
-**Réf.** unchecked_index.rs:53-69 ; preregister_ids.rs:99-103.
+**Réf.** unchecked_index.rs:54-56, :66-70 ; free_function.rs:200-205 ;
+preregister_ids.rs:105-109.
 
 ---
 
@@ -117,9 +126,10 @@ inconditionnellement interceptés par nom.
 
 **Problème.** Le chemin checké fait tourner `bounds::check_index_access`, qui
 émet `index_out_of_bounds` (E0293) quand l'index est une **constante prouvée
-hors bornes** sur un tableau à taille statique (bounds/mod.rs:47-54). Le
-chemin unchecked ne l'appelle **jamais** : il code en dur
-`BoundsCheckPolicy::Elided` (unchecked_index.rs:121, :150). Donc
+hors bornes** sur un tableau à taille statique (bounds/mod.rs:198-201), et
+`index_negative` sur une plage entièrement négative (:188-191). Le chemin
+unchecked ne l'appelle **jamais** : il code en dur
+`BoundsCheckPolicy::Elided` (unchecked_index.rs:123, :152). Donc
 `getUnchecked(arr4, 10)` avec un littéral `10` sur un tableau de 4 — un OOB
 que sema **pourrait** prouver à la compilation — est accepté en silence.
 
@@ -134,24 +144,25 @@ diagnostic (même en unchecked : un OOB *constant* n'est jamais l'intention
 légitime d'un `getUnchecked`, dont le sens est « index dynamique dont je
 garantis la validité »).
 
-**Réf.** unchecked_index.rs:121, :150 ; bounds/mod.rs:47-54.
+**Réf.** unchecked_index.rs:123, :152 ; bounds/mod.rs:127-210.
 
 ---
 
 ### [S4] `require_integer_index` non fatal + `IndexSignedness::default()` hardcodé
 
-**Problème.** `require_integer_index` (unchecked_index.rs:87) émet un
+**Problème.** `require_integer_index` (unchecked_index.rs:88) émet un
 diagnostic mais **ne stoppe pas** : un index non entier construit quand même le
 nœud `Index` (symétrique au chemin checké). Par ailleurs les deux lowerers
 codent `IndexSignedness::default()` en dur (:121, :149) et **dépendent** de la
-ré-stampe ultérieure par l'analyse `hir_analyses::index_signedness` — une
-dépendance load-bearing non signalée au site.
+ré-stampe ultérieure par l'analyse `hir_analyses::index_signedness`
+(index_signedness/stamp.rs:26-57, qui couvre `HirExprKind::Index` et
+`HirLValue::Index`) — une dépendance load-bearing non signalée au site.
 
 **Correction.** Cosmétique : commenter le fait que le signedness est
 re-stampé (CONV-001), pour qu'un lecteur ne prenne pas le `default()` pour la
 valeur finale.
 
-**Réf.** unchecked_index.rs:87, :121, :149.
+**Réf.** unchecked_index.rs:88, :122, :151 ; index_signedness/stamp.rs:26-57.
 
 ---
 
@@ -159,13 +170,12 @@ valeur finale.
 
 | # | Sévérité | Fichier:ligne | Problème | Action |
 |---|---|---|---|---|
-| 1 | **S2** (à conf.) | unchecked_index.rs:91-125 | `getUnchecked` sur `Shared<T>[]` en code user → double-free (hors promesse `unsafe`) | Gate sema sur élément possédé, ou tirer les rewrites d'ownership sur `Index{Elided}` |
-| 2 | S3 | unchecked_index.rs:53-69 | Nom réservé hijacké sans diagnostic (vs prelude_name_reserved) | Réserver le nom / lever une collision |
-| 3 | S3 | unchecked_index.rs:121,150 | OOB à index constant prouvé → silencieux (preuve jetée) | Diagnostiquer un OOB littéral même en unchecked |
-| 4 | S4 | unchecked_index.rs:87,121,149 | `require_integer_index` non fatal + signedness re-stampé implicitement | Note de dépendance sur l'analyse |
+| 1 | S2 | unchecked_index.rs:60-105, :107-127 | Aucun gate sur l'ownership de l'élément : la surface user n'est pas restreinte à ce que la stdlib s'impose | Gate sema sur élément possédé (E0xxx) |
+| 2 | S3 | unchecked_index.rs:66-70 | Nom réservé hijacké sans diagnostic (vs prelude_name_reserved) | Réserver le nom / lever une collision |
+| 3 | S3 | unchecked_index.rs:123,152 | OOB à index constant prouvé → silencieux (preuve jetée) | Diagnostiquer un OOB littéral même en unchecked |
+| 4 | S4 | unchecked_index.rs:88,122,151 | `require_integer_index` non fatal + signedness re-stampé implicitement | Note de dépendance sur l'analyse |
 
 **Gate `unsafe` correct, mais promesse trop étroite** : E0708 couvre l'OOB
-que l'utilisateur s'engage à éviter ; il ne couvre pas le double-free
-d'`Shared<T>` sur un accès dans les bornes. La feature devrait, jusqu'à
-résolution, restreindre sa surface aux éléments non-possédés — c'est déjà ce
-que la stdlib s'impose, mais rien ne l'impose au code user.
+que l'utilisateur s'engage à éviter, et rien d'autre. La feature devrait
+restreindre sa surface aux éléments non-possédés — c'est déjà ce que la
+stdlib s'impose, mais rien ne l'impose au code user.

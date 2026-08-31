@@ -35,7 +35,7 @@ La règle unique qui rend chaque étape sûre :
   │  1. AJOUTER le nouveau chemin À CÔTÉ de l'ancien (le HIR porte LES DEUX) │
   │  2. CALCULER les deux, comparer par debug_assert d'égalité               │
   │  3. BASCULER un seul lecteur (codegen) vers le nouveau chemin            │
-  │  4. PROUVER l'égalité sur tout le corpus (35 pass + 53 fail + invariants)│
+  │  4. PROUVER l'égalité sur tout le corpus (compile_pass + fail + invariants)│
   │  5. RETIRER l'ancien champ SEULEMENT quand (4) tient sur tout le corpus  │
   └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -66,16 +66,16 @@ Légende : `─►` flux de donnée ; `debug_assert` n'existe qu'en build de tes
 
 ## 2. Le corpus de tests à garder vert (chemins réels)
 
-Mesuré sur `HEAD` de la codebase fournie :
+Volumes recalculables : `find tests/samples/<corpus> -name '*.axle' | wc -l`.
 
 | Corpus | Chemin réel | Volume | Rôle dans la migration |
 |---|---|---|---|
-| Échantillons qui **doivent compiler** | `tests/samples/compile_pass/` | **35** | aucun ne doit régresser en `is_failed` |
-| Échantillons **volontairement défectueux** | `tests/samples/compile_fail/` | **53** | chacun doit **rester** `result.is_failed` avec le **même** `E0xxx` |
-| Features non encore livrées | `tests/samples/pending_features/` | **2** | restent `pending` — le moteur ne les active pas |
-| Invariants HIR sema | `crates/axle_sema/tests/invariants.rs` | — | reste vert (CONV-034) |
-| Invariants HIR donnée | `crates/axle_hir/src/program/invariants.rs` | — | étendu (nouveaux `debug_assert` d'égalité) |
-| Harnesses par phase | `crates/axle_{lexer,parser,sema,codegen,cli}/tests/samples.rs` | — | exécutés à chaque étape |
+| Échantillons qui **doivent compiler** | `tests/samples/compile_pass/` | ~1100 | aucun ne doit régresser en `is_failed` |
+| Échantillons **volontairement défectueux** | `tests/samples/compile_fail/` | ~320 | chacun doit **rester** `result.is_failed` avec le **même** `E0xxx` |
+| Features non encore livrées | `tests/samples/pending_features/` | ~14 | restent `pending` — le moteur ne les active pas |
+| Invariants HIR sema | `crates/2-sema/axle_sema/tests/invariants.rs` | — | reste vert (CONV-034) |
+| Invariants HIR donnée | `crates/0-base/axle_hir/src/program/invariants.rs` | — | étendu (nouveaux `debug_assert` d'égalité) |
+| Harnesses par phase | `crates/{1-frontend/axle_lexer,1-frontend/axle_parser,2-sema/axle_sema,3-codegen/axle_codegen}/tests/samples.rs` + `axle_cli/tests/integration` | — | exécutés à chaque étape |
 
 > **Garde-fou central** : un échantillon `compile_fail` qui passerait au vert est **plus grave**
 > qu'un `compile_pass` qui casse — il signale une **perte de diagnostic**. La phase 1 introduit
@@ -109,7 +109,7 @@ Mesuré sur `HEAD` de la codebase fournie :
   Phase 2  @link_name                 ── 1 champ, 1 lecteur → bascule pilote     ▒ faible
      │
      ▼
-  Phase 3  @vectorize / @unroll       ── enum VectorizeHint → AttrSet (16→2 fich.)▒ moyen
+  Phase 3  @vectorize / @unroll       ── enum VectorizeHint → AttrSet (17→2 fich.)▒ moyen
      │
      ▼
   Phase 4  @derive                    ── desugar parse-time → handler sema         ▓ moyen
@@ -118,7 +118,7 @@ Mesuré sur `HEAD` de la codebase fournie :
   Phase 5  AttrSet sur champ/classe   ── débloque réflexion read-only             ▒ faible
      │                                  (additif pur : rien ne lisait ces attrs)
      ▼
-  Phase 6  AnalysesRun, un par un     ── 15 champs hardcodés → attributs built-in  ▓▓ élevé
+  Phase 6  AnalysesRun, un par un     ── ~15 champs hardcodés → attributs built-in ▓▓ élevé
            (inline, cold, …)             migrés isolément, ordre par `requires`
 
   Légende risque :  ░ nul   ▒ faible   ▓ moyen   ▓▓ élevé
@@ -148,9 +148,9 @@ Mesuré sur `HEAD` de la codebase fournie :
 
 **Critère de sortie de phase** :
 - `cargo build -p axle_attr` vert ;
-- `tools/check_layers.sh` vert (le crate ne dépend que de `axle_common` + `axle_diagnostics`) ;
-- `tools/check_file_lengths.sh` vert (chaque fichier < 450 L) ;
-- `tools/check_no_raw_ptr_outside_unsafe.sh` + `check_no_panic_family.sh` verts ;
+- `tools/watchdogs/check_layers.sh` vert (le crate ne dépend que de `axle_common` + `axle_diagnostics`) ;
+- `tools/watchdogs/check_file_lengths.sh` vert (chaque fichier < 450 L) ;
+- `tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh` + `check_no_panic_family.sh` verts ;
 - **aucun autre crate modifié** → tous les autres tests **inchangés par construction**.
 
 > Cette phase ne peut rien casser : elle n'ajoute qu'un nœud feuille au graphe de dépendances.
@@ -163,7 +163,7 @@ Mesuré sur `HEAD` de la codebase fournie :
 sans qu'aucune décision codegen n'en dépende encore.
 
 ```
-  crates/axle_sema/src/attr/             NOUVEAU module
+  crates/2-sema/axle_sema/src/attr/      NOUVEAU module
     mod.rs
     registry.rs        ─ AttrRegistry (table BUILTIN_ATTRS : nom → AttrSchema + handler)
     resolve.rs         ─ AttrResolver::resolve (cf. rapport 03 §1)
@@ -196,8 +196,8 @@ sans qu'aucune décision codegen n'en dépende encore.
 - la **table d'équivalence** legacy↔attr pour `link_name`, `vectorize`, `unroll`, `derive`.
 
 **Critère de sortie** :
-- les 35 `compile_pass` compilent, les 53 `compile_fail` échouent avec le **même** code ;
-- `crates/axle_sema/tests/invariants.rs` vert ;
+- tous les `compile_pass` compilent, tous les `compile_fail` échouent avec le **même** code ;
+- `crates/2-sema/axle_sema/tests/invariants.rs` vert ;
 - en build de test, **aucun `debug_assert_eq!` d'égalité ne se déclenche** sur tout le corpus ;
 - codegen **n'a pas changé d'une ligne** (il lit encore exclusivement le legacy).
 
@@ -214,9 +214,10 @@ lecteur (l'émission du symbole en codegen), validation déjà spécifiée (rapp
 ```
   AVANT                                   APRÈS bascule
   ─────                                   ─────────────
-  sema: function/mod.rs:63                sema: LinkNameHandler::validate + ::stamp
+  sema: function/mod.rs                   sema: LinkNameHandler::validate + ::stamp
         if a.name != "link_name" {…}            (plus de string-match ; passe par le registre)
-        littéral réécrit l.407
+        pipeline/front.rs y réécrit le
+        symbole mangé de crate
                                           codegen: lit f.attrs.get(LINK_NAME)
   codegen: lit f.link_name                        au lieu de f.link_name
 ```
@@ -227,8 +228,8 @@ Séquence (chaque sous-étape compile et garde le corpus vert) :
   2.a  LinkNameHandler::{validate,stamp} actifs ; f.link_name TOUJOURS calculé en double
   2.b  debug_assert_eq!(f.link_name, f.attrs.get_str(LINK_NAME)) — vert sur tout le corpus
   2.c  codegen bascule : lit f.attrs.get_str(LINK_NAME)         ← un seul site changé
-  2.d  retrait du string-match legacy (function/mod.rs:63, l.407) + du champ f.link_name
-       └─ autorisé car 2.b est resté vert sur 35+53 échantillons + invariants
+  2.d  retrait du string-match legacy (function/mod.rs) + du champ f.link_name
+       └─ autorisé car 2.b est resté vert sur tout le corpus + invariants
 ```
 
 **Critère de sortie** : `compile_fail/link_name_*` gardent leur `E0xxx` ; `compile_pass` utilisant
@@ -241,18 +242,18 @@ Séquence (chaque sous-étape compile et garde le corpus vert) :
 
 ## 7. Phase 3 — bascule de `@vectorize` / `@unroll`
 
-**Particularité** : le hint vit dans un `enum VectorizeHint` (`axle_common/src/vectorize.rs:30`)
-**recopié sur 16 fichiers** AST→HIR→codegen (mesuré, rapport 01). La bascule supprime la propagation.
+**Particularité** : le hint vit dans un `enum VectorizeHint` (`axle_common/src/vectorize.rs`)
+**recopié sur dix-sept fichiers** AST→HIR→codegen (rapport 01). La bascule supprime la propagation.
 
 ```
-  AVANT (16 fichiers touchent VectorizeHint)        APRÈS (2 fichiers)
+  AVANT (17 fichiers touchent VectorizeHint)        APRÈS (2 fichiers)
   ┌──────────────────────────────────────┐         ┌────────────────────────────┐
   │ parser → AST.hint                     │         │ handler loop/vectorize.rs  │
   │   ↓ copie                              │   ──►   │   valide + stampe l.attrs  │
   │ lowering → HIR.hint                    │         │ attr_emit/loop_attrs.rs    │
   │   ↓ copie                              │         │   lit l.attrs → métadonnée │
   │ codegen → métadonnée LLVM (latch)     │         │                            │
-  │  (+ 13 sites de passage)               │         └────────────────────────────┘
+  │  (+ 14 sites de passage)               │         └────────────────────────────┘
   └──────────────────────────────────────┘
 ```
 
@@ -262,20 +263,20 @@ Séquence :
   3.a  VectorizeHandler / UnrollHandler stampent l.attrs ; HIR.hint TOUJOURS rempli en double
   3.b  debug_assert_eq!(l.hint, l.attrs.get(VECTORIZE/UNROLL)) — vert sur le corpus
   3.c  attr_emit/loop_attrs.rs lit l.attrs ; codegen ne lit plus l.hint
-  3.d  retrait de VectorizeHint des 14 sites de simple passage ; le type reste UNIQUEMENT
+  3.d  retrait de VectorizeHint des sites de simple passage ; le type reste UNIQUEMENT
        dans le handler (forme interne) ou disparaît au profit d'AttrArg
 ```
 
 **Critère de sortie** : la **même** métadonnée LLVM de boucle est émise (vérifiable par diff IR sur
 les `compile_pass` qui vectorisent) ; `compile_fail/vectorize_bad_target.*` garde son `E0xxx` ;
-`tools/check_file_lengths.sh` montre la **baisse** de surface (16→2).
+`tools/watchdogs/check_file_lengths.sh` montre la **baisse** de surface (17→2).
 
 ---
 
 ## 8. Phase 4 — bascule de `@derive`
 
 **Particularité** : `@derive` est aujourd'hui le **bon** motif (table `DERIVABLES`, desugar
-**parse-time**, `axle_parser/.../derive/mod.rs:39`). La migration ne le « corrige » pas — elle le
+**parse-time**, `axle_parser/.../derive/mod.rs`). La migration ne le « corrige » pas — elle le
 **déplace en sema** pour qu'il vive dans le **même registre** que tout le reste, sans changer ce
 qu'il génère.
 
@@ -336,9 +337,11 @@ résultats cohérents en test unitaire ; **aucun** `compile_pass` / `compile_fai
 
 ## 10. Phase 6 — faits compilateur (`AnalysesRun`), un par un
 
-La phase la plus risquée : **15 champs hardcodés** sur `HirFunction` (`function.rs:182`), suivis par
-`AnalysesRun { 25 bits }` (`mod.rs:268`) **synchronisé sur 29 sites**. On ne migre **jamais** en
-bloc — **un fait à la fois**, dans l'ordre imposé par les dépendances (`requires`).
+La phase la plus risquée : **une quinzaine de champs hardcodés** sur `HirFunction`
+(`axle_hir/src/program/function.rs`), suivis par `AnalysesRun` (`axle_hir/src/program/analyses_run.rs`,
+un bit par analyse) **synchronisé sur autant de sites** (`git grep -c analyses_run crates/`). On ne
+migre **jamais** en bloc — **un fait à la fois**, dans l'ordre imposé par les dépendances
+(`requires`).
 
 ```
   ORDRE DE MIGRATION (du moins couplé au plus couplé) :
@@ -353,7 +356,7 @@ bloc — **un fait à la fois**, dans l'ordre imposé par les dépendances (`req
    …                ── chaque suivant déclaré APRÈS ses dépendances dans le registre
 ```
 
-Gabarit pour **chaque** fait `X` (répété 15 fois) :
+Gabarit pour **chaque** fait `X` :
 
 ```
   6.X.a  enregistrer XHandler dans BUILTIN_ATTRS avec requires: [deps de X]
@@ -369,8 +372,8 @@ Bénéfice structurel à la fin de la phase 6 :
 ```
   AVANT                                   APRÈS
   ─────                                   ─────
-  AnalysesRun { 25 bits }                 (supprimé)
-  29 sites de flip/check                  registre : requires déclaratif
+  AnalysesRun { un bit par analyse }      (supprimé)
+  autant de sites de flip/check           registre : requires déclaratif
   ordre des passes EN PROSE               ordre VÉRIFIÉ (échec compile si dépendance manquante)
   « ajouter une analyse = bit+flip+check »  « ajouter une analyse = 1 handler enregistré »
 ```
@@ -387,15 +390,15 @@ Bénéfice structurel à la fin de la phase 6 :
 À exécuter **à la fin de chaque (sous-)phase** — aucune n'est optionnelle :
 
 ```
-  [ ]  35 compile_pass  → tous compilent (aucun is_failed)
-  [ ]  53 compile_fail  → tous is_failed AVEC le même E0xxx (snapshot identique)
-  [ ]   2 pending_features → restent pending (le moteur ne les active pas)
-  [ ]  crates/axle_sema/tests/invariants.rs              → vert (CONV-034)
-  [ ]  crates/axle_hir/src/program/invariants.rs         → vert (debug_assert d'égalité)
-  [ ]  tools/check_layers.sh        → axle_attr reste L1 ; pas de dépendance montante
-  [ ]  tools/check_file_lengths.sh  → aucun fichier > 450 L
-  [ ]  tools/check_no_panic_family.sh + check_no_unwrap.sh → 0 panic/unwrap en prod
-  [ ]  tools/check_no_raw_ptr_outside_unsafe.sh           → axle_attr 100 % safe
+  [ ]  compile_pass      → tous compilent (aucun is_failed)
+  [ ]  compile_fail      → tous is_failed AVEC le même E0xxx (snapshot identique)
+  [ ]  pending_features  → restent pending (le moteur ne les active pas)
+  [ ]  crates/2-sema/axle_sema/tests/invariants.rs         → vert (CONV-034)
+  [ ]  crates/0-base/axle_hir/src/program/invariants.rs    → vert (debug_assert d'égalité)
+  [ ]  tools/watchdogs/check_layers.sh        → axle_attr reste L1 ; pas de dépendance montante
+  [ ]  tools/watchdogs/check_file_lengths.sh  → aucun fichier > 450 L
+  [ ]  tools/watchdogs/check_no_panic_family.sh + check_no_unwrap.sh → 0 panic/unwrap en prod
+  [ ]  tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh → axle_attr 100 % safe
   [ ]  contrat fondateur : codegen ne lit QUE l'AttrSet résolu (jamais l'AST/HIR brut)
 ```
 
@@ -439,7 +442,7 @@ dépendait la production. Gabarit strict, identique pour `link_name`, `Vectorize
 ```
   PRÉ-CONDITIONS (toutes obligatoires avant la moindre suppression) :
     1. le nouveau chemin est actif et lu en production par le(s) consommateur(s)
-    2. le debug_assert_eq!(legacy, attr) est resté vert sur 35+53 échantillons + invariants
+    2. le debug_assert_eq!(legacy, attr) est resté vert sur tout le corpus + invariants
     3. le snapshot des E0xxx est identique à celui figé en phase 1
     4. le watchdog correspondant (§12) est en place et vert
 
@@ -464,7 +467,7 @@ dépendait la production. Gabarit strict, identique pour `link_name`, `Vectorize
 | 1 | `debug_assert` d'égalité se déclenche | le moteur est inerte en prod → on **corrige le handler** sans urgence ; codegen lit encore le legacy |
 | 2–4 | un `compile_fail` change de couleur | revert de la **PR de bascule** uniquement ; le legacy reprend la main intact |
 | 5 | une vue `reflect` est incohérente | additif pur → on **retire la lecture** de `field.attrs` ; le champ vide reste sans effet |
-| 6 (un fait) | perf/IR diverge sur un fait `X` | revert de la **bascule de X seule** ; les 14 autres faits déjà migrés ne bougent pas |
+| 6 (un fait) | perf/IR diverge sur un fait `X` | revert de la **bascule de X seule** ; les autres faits déjà migrés ne bougent pas |
 
 ```
   PROPRIÉTÉ DE SÛRETÉ GLOBALE
@@ -482,14 +485,14 @@ dépendait la production. Gabarit strict, identique pour `link_name`, `Vectorize
 
 La migration ne « réécrit » jamais l'existant : elle **dédouble**, **prouve l'égalité**,
 **bascule un lecteur**, puis **retire le legacy** une fois l'égalité acquise sur tout le corpus
-(35 `compile_pass` + 53 `compile_fail` + invariants). Les annotations de surface
+(`compile_pass` + `compile_fail` + invariants). Les annotations de surface
 (`@link_name`, `@vectorize`, `@unroll`, `@derive`) passent en premier comme rodage du patron ;
-les **15 faits compilateur** d'`AnalysesRun` — qui pilotent les optimisations HIR — passent en
+les **faits compilateur** d'`AnalysesRun` — qui pilotent les optimisations HIR — passent en
 dernier, **un par un**, chacun gardé par un `debug_assert_eq!` et un watchdog. À l'arrivée :
 
 ```
-  trois grammaires d'annotation        → un moteur (axle_attr + registre + un fichier par handler)
-  AnalysesRun { 25 bits } + 29 sites    → ordre déclaratif vérifié (requires)
+  une grammaire d'annotation par nom   → un moteur (axle_attr + registre + un fichier par handler)
+  AnalysesRun + ses sites de synchro    → ordre déclaratif vérifié (requires)
   ORM / réflexion irreprésentables      → représentables, résolus compile-time, zéro coût par défaut
   « ajouter une annotation = N endroits »→ un handler enregistré (utilisateur OU compilateur)
 ```

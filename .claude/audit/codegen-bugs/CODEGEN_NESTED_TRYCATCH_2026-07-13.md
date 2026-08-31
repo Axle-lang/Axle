@@ -35,28 +35,27 @@ remonte au dispatch externe et le `finally` externe court après le handler
 
 Le trou réel est le même que sprint-11 F-01/F-03, mais on peut en **nommer
 le locus** : sur l'arête « exception attrapée par un niveau », le chemin
-try-scope (`post_call_check.rs:82-96` et `throw.rs:40-69`) émet les
+try-scope (`post_call_check.rs:99-113`) émet les
 `finally` et les *cleanups* (`synchronized`/`defer`) mais **jamais** les
 reclaims des locaux possédés (`emit_call_site_unwind_cleanups`), lesquels
 ne courent que sur le chemin de propagation sans try (post_call_check.rs:
-113). Sous imbrication, la fuite se répète à chaque niveau qui attrape.
+130). Sous imbrication, la fuite se répète à chaque niveau qui attrape.
 
-Comptes : **0 S1**, **1 S2 (à confirmer, precise F-01)**, **2 S3**,
-**1 S4**.
+Comptes : **0 S1**, **1 S2 (precise F-01)**, **2 S3**, **1 S4**.
 
 ---
 
 ## Findings
 
-### [S2 — à confirmer, précise F-01] post_call_check.rs:82-96 vs 113 — les locaux possédés du corps `try` ne sont PAS libérés sur l'arête attrapée
+### [S2 — précise F-01] post_call_check.rs:99-113 vs 130 — les locaux possédés du corps `try` ne sont PAS libérés sur l'arête attrapée
 `emit_post_call_unwind_check` distingue deux branches sur hit d'exception :
 
-- **avec try-scope** (lignes 82-96) : `emit_finallies_above_depth` +
+- **avec try-scope** (lignes 99-113) : `emit_finallies_above_depth` +
   `emit_cleanups_above_depth(scope.cleanup_depth)` + `store_and_branch`
   vers le dispatch. Aucun appel à `emit_call_site_unwind_cleanups`.
-- **sans try-scope** (lignes 97-122) : `emit_finallies_above_depth(0)`
-  **puis** `emit_call_site_unwind_cleanups(cg, call_id)` (ligne 113) —
-  les reclaims des locaux possédés vivants au site d'appel — puis
+- **sans try-scope** (lignes 114-139) : `emit_finallies_above_depth(0)`
+  **puis** `emit_call_site_unwind_cleanups(cg, unwind_cleanups)` (ligne
+  130) — les reclaims des locaux possédés vivants au site d'appel — puis
   `emit_unwind_propagation`.
 
 Autrement dit : les `Drop*` stampés pour les locaux possédés d'un corps
@@ -64,8 +63,9 @@ Autrement dit : les `Drop*` stampés pour les locaux possédés d'un corps
 `catch` (au même niveau ou à un niveau **externe**) l'intercepte, on route
 vers le dispatch sans rejouer ces reclaims → **fuite** de tout local
 possédé alloué dans le corps `try` avant l'appel qui lève. Le `throw`
-direct in-scope a le même profil (throw.rs:60-69 : finallies + cleanups,
-pas de reclaim).
+direct in-scope, lui, est couvert autrement : sema stampe le drop comme
+statement HIR juste avant le `throw` (`free_array(local#1); throw new
+Boom(...)`), donc l'absence de rejeu dans `throw.rs:41-70` ne fuit pas.
 
 Sous **imbrication**, c'est cumulatif : un `throw` interne attrapé par le
 `catch` externe traverse le dispatch interne (rethrow_tail →
@@ -74,9 +74,14 @@ reclaims du corps interne **ni** ceux de la portion du corps externe déjà
 exécutée. Chaque niveau attrapé ajoute sa propre fuite.
 
 Sûr contre le double-free (l'arête attrapée ne repasse jamais par le
-chemin normal des mêmes locaux), donc **fuite, pas corruption**. À
-confirmer **(à confirmer)** : que `drop_insertion` ne relève pas déjà ces
-`dec` au point de merge du `catch` — si c'était le cas, F-01 serait inerte.
+chemin normal des mêmes locaux), donc **fuite, pas corruption**.
+`drop_insertion` ne relève pas ces `dec` au point de merge du `catch` : le
+contrat du champ le dit lui-même (`call_effect.rs:105-113` — « when the
+callee throws and the exception leaves the frame **with no enclosing
+try-scope** »). Un `Guard` à `drop()` compteur déclaré dans le corps `try`
+et laissé par un appel qui lève sort du `catch` avec son compteur à 0 ; le
+même programme sans throw le laisse à 1. Sous imbrication (`try` externe,
+`try` interne, un `Guard` dans chacun), les deux compteurs restent à 0.
 
 **FIX** (aligné sur la reco sprint-11) : stamper en sema la liste des
 `dec` internes au try et la rejouer sur l'arête in-try du dispatch (et sur
@@ -99,28 +104,29 @@ diverger si un site oublie le dépilement.
 qui garantit l'invariant pop-avant-emit, plutôt que trois call-sites
 `lower_block(fb)`.
 
-### [S3] dispatch.rs:84 — `TypeId::new(expected_id)` reconstruit depuis un id déballé
-`emit_dispatch_chain` fait `cg.hir.catch_closure(TypeId::new(expected_id))`
-(ligne 84) où `expected_id = ty.peel_class_id().0` (ligne 79). L'id vient
+### [S3] dispatch.rs:82,86 — `TypeId::new(expected_id)` reconstruit depuis un id déballé
+`emit_dispatch_chain` fait `read::class::catch_accepts(cg, TypeId::new(expected_id))`
+(ligne 86) où `expected_id = ty.peel_class_id().map(|t| t.0)` (ligne 82). L'id vient
 d'un vrai type de classe (jamais le sentinelle 0), donc pas de violation
 CONV-025 en pratique, mais c'est une reconstruction d'un newtype à partir
 de son `.0` déballé au lieu de propager le `TypeId` d'origine. Sous
 imbrication de multi-catch (`X | Y`) la boucle réunit les sous-classes de
-chaque membre (lignes 77-88) — logique correcte ; le nit est le
+chaque membre (lignes 72-100) — logique correcte ; le nit est le
 déballage/reconstruction du newtype.
 
 **FIX** : propager `ty.peel_class_id()` (le `TypeId`) directement dans
-`catch_closure` sans passer par `.0` puis `TypeId::new`.
+`catch_accepts` sans passer par `.0` puis `TypeId::new`.
 
-### [S4] try_layout.rs:27-32 — le commentaire sur l'unicité des labels vise le mauvais mécanisme
-Le doc de `rethrow_bb` (lignes 27-32) justifie l'allocation par-site par
+### [S4] try_layout.rs:26-32 — le commentaire sur l'unicité des labels vise le mauvais mécanisme
+Le doc de `rethrow_bb` (lignes 26-32) justifie l'allocation par-site par
 « sharing the `LL_TRY_RETHROW` literal across nested try-catches would let
 LLVM auto-rename the collisions and break the per-block CSE identity
 assumed by the cache subsystems ». Or les caches GEP/cast clés sur des
-`as_value_ref()` d'SSA (cf. gep.rs:204-210), **pas** sur des noms de bloc :
-l'auto-rename LLVM des labels de bloc (`try.rethrow`, `try.rethrow1`, …)
-est inoffensif pour la CSE. Les labels `LL_TRY_DISPATCH`/`LL_TRY_EXIT`/
-`LL_TRY_VALUE`/`LL_TRY_CLASS` (try_layout.rs:58-67) sont d'ailleurs eux
+`as_value_ref()` d'SSA (cf. gep.rs:169, gep.rs:304-305), **pas** sur des
+noms de bloc : l'auto-rename LLVM des labels de bloc (`try.rethrow`,
+`try.rethrow1`, …) est inoffensif pour la CSE. Les labels
+`LL_TRY_DISPATCH`/`LL_TRY_EXIT`/
+`LL_TRY_VALUE`/`LL_TRY_CLASS` (try_layout.rs:58-62) sont d'ailleurs eux
 aussi réutilisés tels quels à chaque site imbriqué et auto-renommés sans
 conséquence. Le commentaire décrit un risque qui n'existe pas ; l'allocation
 par-site reste néanmoins la bonne pratique (un bloc = un site).
@@ -133,7 +139,8 @@ CFG, pas une contrainte de CSE).
 ## Canaux de drift
 
 - **Reclaims possédés ⟷ chemin d'unwind** : la liste
-  `call_site_unwind_cleanups` (post_call_check.rs:172-191) n'est consommée
+  `call_site_unwind_cleanups` (stampée par `drop_insertion`, lue via
+  `CallEffect::unwind_cleanups()`, call_effect.rs:144) n'est consommée
   que sur une des deux branches. Toute nouvelle sortie d'exception doit
   décider explicitement si elle rejoue ces reclaims — sinon fuite (arête
   attrapée) ou double-free (si un jour jouée deux fois). Trois sites
@@ -146,15 +153,15 @@ CFG, pas une contrainte de CSE).
 
 | # | Sév | Lieu | Problème | Fix |
 |---|-----|------|----------|-----|
-| S2-001 | 🟠 (à confirmer) | post_call_check.rs:82-96 ; throw.rs:60-69 | reclaims des locaux `try` non joués sur l'arête attrapée (cumulatif sous imbrication) | rejouer `emit_call_site_unwind_cleanups` sur la branche try-scope, ou stamp sema des `dec` in-try |
-| S3-001 | 🟡 | try_catch.rs:28-52 | corps `finally` lowered à 3 sites, invariant pop-avant-emit dispersé | helper unique d'émission finally |
-| S3-002 | 🟡 | dispatch.rs:84 | `TypeId::new(expected_id)` reconstruit depuis `.0` | propager le `TypeId` |
-| S4-001 | 🔵 | try_layout.rs:27-32 | commentaire pointe la CSE au lieu de l'hygiène CFG | corriger le commentaire |
+| S2-001 | 🟠 | post_call_check.rs:99-113 vs 130 | reclaims des locaux `try` non joués sur l'arête attrapée (cumulatif sous imbrication) | rejouer `emit_call_site_unwind_cleanups` sur la branche try-scope, ou stamp sema des `dec` in-try |
+| S3-001 | 🟡 | try_catch.rs:28-52 ; dispatch.rs:146-152 | corps `finally` lowered à 3 sites, invariant pop-avant-emit dispersé | helper unique d'émission finally |
+| S3-002 | 🟡 | dispatch.rs:82,86 | `TypeId::new(expected_id)` reconstruit depuis `.0` | propager le `TypeId` |
+| S4-001 | 🔵 | try_layout.rs:26-32 | commentaire pointe la CSE au lieu de l'hygiène CFG | corriger le commentaire |
 
 **Verdict de la passe : NEEDS WORK.** L'imbrication elle-même est saine
 (slots/blocs par-site, une exécution de finally par arête, capture
 correcte du niveau externe). Le seul risque mémoire reste le F-01 de
-sprint-11, dont on nomme ici le locus exact (`post_call_check.rs:82-96` vs
-`:113`) et dont l'imbrication amplifie l'effet — une **fuite** par niveau
+sprint-11, dont on nomme ici le locus exact (`post_call_check.rs:99-113` vs
+`:130`) et dont l'imbrication amplifie l'effet — une **fuite** par niveau
 attrapé, pas une corruption. Prioriser le stamp sema des `dec` internes
 au `try`.

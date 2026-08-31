@@ -9,8 +9,9 @@
 > des symboles runtime ») et de `.../PERF_LINKER_LTO` (angle « runtime opaque
 > au plugin LTO ») : ici l'angle est **la nature statique/dynamique de chaque
 > lib liée et son impact sur le démarrage (ld.so) et sur l'inlining
-> inter-bibliothèques**. Cible : `binary/linker.rs:95-150, 301-351`,
-> `binary/lib_lookup.rs`, `runtime/Cargo.toml`, `Cargo.toml` (profils).
+> inter-bibliothèques**. Cible : `binary/linker.rs:95-150, 293-371`,
+> `binary/lib_lookup.rs`, `crates/4-runtime/axle_runtime/Cargo.toml`,
+> `Cargo.toml` (profils).
 > `file:line` réels ; `(à confirmer)` = dépend de la libc système.
 
 ---
@@ -19,50 +20,30 @@
 
 Le schéma de liaison est **hybride** : les deux staticlibs Axle
 (`libaxle_stdlib.a`, `libaxle_runtime.a`) sont liés **statiquement** (résolus
-par `find_axle_stdlib`/`find_axle_runtime`, `linker.rs:102-103`, passés comme
-inputs objet `linker.rs:331-333`), tandis que **libc/libm/pthread/dl/rt/util
-sont dynamiques** (`-lpthread -ldl -lm -lrt -lutil`, `linker.rs:343-347`, sans
+par `find_axle_stdlib`/`find_axle_runtime`, `binary/lib_lookup.rs:103,107`,
+passés comme inputs objet `linker.rs:352-354`), tandis que
+**libc/libm/pthread/dl/rt/util sont dynamiques**
+(`-lpthread -ldl -lm -lrt -lutil`, `linker.rs:364-368`, sans
 `-static`). C'est le bon défaut pour un langage généraliste : le staticlib
 runtime évite une `libaxle_runtime.so` à déployer et son indirection PLT, et
 libc dynamique évite les écueils du glibc statique (NSS, `dlopen`).
 
-Deux coûts perf en découlent : (a) **démarrage** — ld.so doit mapper et
-résoudre libc.so + 4 autres `DT_NEEDED`, tous liés **sans `--as-needed`**
-(`linker.rs:343-347`) donc même les inutilisés (`-lutil`, `-lrt` rarement
-touchés) deviennent des dépendances dynamiques à charger ; (b) **inlining
-cross-lib** — libm dynamique interdit d'inliner `sin`/`cos`/`pow` dans le code
-utilisateur (sauf ce que LLVM lowering en intrinsèque, ex. `sqrt`→`sqrtsd`),
-et le staticlib runtime, bien que statique, reste **opaque au LTO** (cf. fiche
-sprint-11 LTO) donc `__axle_refcount_inc/dec`, `__axle_arena_allocate`,
-`len`/concat de string ne s'inlinent jamais dans les boucles chaudes.
+Le coût de **démarrage** est borné : `-Wl,--as-needed` (`LINKER_AS_NEEDED`,
+`binary/linker/flags.rs:59`) est émis **avant** tout `-l` (`linker.rs:334`, avec
+sa justification d'ordonnancement `:331-333` et un test de régression d'ordre
+`linker.rs:576-615`), donc une lib dont aucun symbole n'est référencé ne produit
+pas de `DT_NEEDED`. Reste le coût d'**inlining cross-lib** : libm dynamique
+interdit d'inliner `sin`/`cos`/`pow` dans le code utilisateur (sauf ce que le
+lowering LLVM matérialise en intrinsèque, ex. `sqrt`→`sqrtsd`).
 
-Compte : **2 S3 · 2 S4**.
+Compte : **1 S3 · 2 S4**.
 
 ---
 
 ## Findings
 
-### [S3] Aucun `--as-needed` — 5 `DT_NEEDED` dont plusieurs jamais référencés
-- **Problème** : `-lpthread -ldl -lm -lrt -lutil` sont ajoutés
-  **inconditionnellement** (`linker.rs:343-347`), sans `-Wl,--as-needed`. Sur
-  glibc moderne, `pthread`/`dl`/`rt` sont largement fusionnés dans libc.so ;
-  `-lutil` n'est presque jamais référencé par un programme Axle. Sans
-  `--as-needed`, chaque `-l` produit une entrée `DT_NEEDED` **même si aucun
-  symbole n'est tiré** → ld.so mappe et versionne des libs mortes au démarrage.
-- **Pourquoi** : `--as-needed` demande au linker de n'émettre `DT_NEEDED` que
-  pour les libs fournissant un symbole effectivement référencé. Le coût est un
-  démarrage plus court (moins de `.so` à `mmap`/relocate) et une section
-  dynamique plus petite. Le comment (`linker.rs:336-342`) garde ces `-l`
-  explicites « pour musl/static-glibc » — légitime, mais `--as-needed` est
-  compatible avec ce besoin (il n'enlève que les libs sans référence).
-- **Correction** : encadrer les libs système par `-Wl,--as-needed …
-  -Wl,--no-as-needed`, ou globalement `--as-needed`. Zéro régression
-  fonctionnelle (une lib réellement utilisée reste liée), gain de démarrage
-  mesurable sur un binaire court.
-- **Réf** : `linker.rs:336-347`.
-
 ### [S3] libm dynamique bloque l'inlining des transcendantes en boucle chaude
-- **Problème** : libm étant liée dynamiquement (`-lm`, `linker.rs:345`), un
+- **Problème** : libm étant liée dynamiquement (`-lm`, `linker.rs:366`), un
   appel `sin`/`cos`/`pow`/`exp` dans une boucle utilisateur reste un appel
   externe via PLT — LLVM ne peut pas l'inliner ni le constant-folder au link.
   Seules les fonctions que le lowering LLVM reconnaît comme intrinsèques
@@ -78,7 +59,7 @@ Compte : **2 S3 · 2 S4**.
   par des appels `@link_name` vers libm, pour que le lowering les matérialise
   en instructions plutôt qu'en `call`. À moyen terme : offrir un profil
   `-static` + LTO libm `(à confirmer : nécessite libm statique disponible)`.
-- **Réf** : `linker.rs:345`, `declare.rs:49-58` (`@link_name` → symbole
+- **Réf** : `linker.rs:366`, `declare.rs:61-71` (`@link_name` → symbole
   externe), fiche sprint-11 LTO.
 
 ### [S4] libc dynamique → coût de démarrage ld.so fixe, non éliminé pour les binaires courts
@@ -91,24 +72,32 @@ Compte : **2 S3 · 2 S4**.
   glibc + crt injectés par le driver (`linker.rs:293-300`) — un `-static`
   glibc n'est pas sûr.
 - **Correction** : ne **pas** forcer `-static` sur glibc. Le levier propre est
-  une cible **musl-static** dédiée (le comment `linker.rs:336-342` la note
+  une cible **musl-static** dédiée (le comment `linker.rs:357-363` la note
   comme non supportée aujourd'hui : per-target crt/lib-list manquant). C'est un
   chantier cible, pas un flag. Documenter comme suivi.
-- **Réf** : `linker.rs:293-300, 336-342`.
+- **Réf** : `linker.rs:293-300, 357-363`.
 
-### [S4] Staticlib runtime statique mais opaque au LTO — inlining hot-path perdu (renvoi)
+### [S4] Staticlib runtime opaque au LTO — sauf les feuilles importées en IR (renvoi)
 - **Problème** : `libaxle_runtime.a` est lié statiquement (bon : pas de
-  `.so`/PLT runtime) mais reste un `.a` opaque au niveau IR — les kernels
-  natifs `#[axle_native]` (refcount, arena, string) ne s'inlinent jamais dans
-  le code utilisateur.
-- **Pourquoi** : statique ≠ visible au LTO. Le staticlib est lié en **objet
-  déjà compilé** par lld, sans plugin bitcode. C'est la fuite perf n°1 déjà
-  documentée en profondeur (sprint-11 LTO) — reprise ici seulement pour
-  clôturer la lentille « statique/dynamique » : le staticlib gagne l'absence
-  d'indirection dynamique, mais pas l'inlining.
+  `.so`/PLT runtime) et reste un `.a` opaque au niveau IR **pour tout ce qui
+  n'est pas déclaré feuille**. La brèche existe : `Compiler::import_native_ir`
+  (`compiler/pipeline.rs:217`, appelé `:90`) importe l'IR de feuilles nommées en
+  `available_externally` via `axle_codegen_kernel::native_ir`, ce qui les rend
+  inlinables. Source de vérité de la liste :
+  `axle_runtime/build.rs:30` (`NATIVE_IR_LEAVES`) et `:63` (`LINKONCE_IR_LEAVES`)
+  — `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`,
+  `axle_shared_downgrade`, `axle_weak_upgrade`, `axle_string_free`,
+  `axle_string_byte_len`, `axle_string_byte_at`, plus le `linkonce_odr`
+  `axle_sdiv_magic`. **Ni l'arène ni le concat de string n'y sont**, et l'import
+  est gaté `-O ≥ 1` **et** cible hôte exacte (`pipeline.rs:230-233`) : un build
+  `-O0` ou croisé appelle toujours à travers l'archive opaque.
+- **Pourquoi** : statique ≠ visible au LTO. Hors des feuilles importées, le
+  staticlib est lié en **objet déjà compilé** par lld, sans plugin bitcode : le
+  staticlib gagne l'absence d'indirection dynamique, mais pas l'inlining.
 - **Correction** : **hors scope** de cette fiche (voir
   `sprint-11/.../PERF_LINKER_LTO`). Ne pas re-trancher ici.
-- **Réf** : `runtime/Cargo.toml:8-9` (`staticlib`), fiche sprint-11 LTO.
+- **Réf** : `crates/4-runtime/axle_runtime/Cargo.toml:8-9` (`staticlib`),
+  `compiler/pipeline.rs:217-233`, `axle_runtime/build.rs:30,63`.
 
 ---
 
@@ -116,15 +105,15 @@ Compte : **2 S3 · 2 S4**.
 
 | Sévérité | Finding | Gain attendu |
 |---|---|---|
-| S3 | Pas de `--as-needed` — `DT_NEEDED` morts | démarrage (moins de `.so`) |
 | S3 | libm dynamique bloque inline transcendantes | hot-loop math (via intrinsèques) |
 | S4 | libc dynamique → coût ld.so fixe (musl-static = chantier) | démarrage binaires courts |
-| S4 | Staticlib runtime opaque au LTO (renvoi sprint-11) | — (hors scope) |
+| S4 | Staticlib runtime opaque au LTO hors feuilles importées (renvoi sprint-11) | — (hors scope) |
 
 **Verdict** : le schéma hybride (staticlibs Axle statiques + libc/libm
 dynamiques) est le bon défaut et supprime déjà l'indirection dynamique du
-runtime. Le gain **actionnable immédiat** est `--as-needed` (démarrage, zéro
-risque). L'inlining des transcendantes passe par favoriser les intrinsèques
-LLVM plutôt que les appels libm. La liaison entièrement statique (musl) est un
-chantier cible, pas un flag, et le glibc statique est à proscrire. L'opacité
-LTO du staticlib runtime reste le levier de fond, traité ailleurs.
+runtime ; `--as-needed` borne en plus les `DT_NEEDED` au strictement référencé.
+L'inlining des transcendantes passe par favoriser les intrinsèques LLVM plutôt
+que les appels libm. La liaison entièrement statique (musl) est un chantier
+cible, pas un flag, et le glibc statique est à proscrire. L'opacité LTO du
+staticlib runtime reste le levier de fond hors des feuilles nommées dans
+`NATIVE_IR_LEAVES`, traité ailleurs.

@@ -1,10 +1,33 @@
 # Refinement contracts — flow-sensitive proof-driven typing for Axle
 
-> Status: **design / forward-looking**. Nothing here is implemented yet.
+> **VIABLE — unexecuted.** No contract surface exists anywhere in the tree:
+> `@requires` / `@ensures` / `@effect` / `@non_null_when` are absent from
+> lexer, parser, AST and HIR, and there is no `ContractSet` or
+> `RefinementEnv` type.
+>
+> What exists is the **inference** half of the same machinery, derived from
+> bodies instead of declared: the difference-bound domain
+> (`crates/2-sema/axle_sema_kernel/src/relational/`), the interval domain
+> (`crates/2-sema/axle_sema_kernel/src/interval/`), the obligation store
+> (`crates/2-sema/axle_sema_kernel/src/bounds/`), and the flow-sensitive
+> consumer over them (`crates/2-sema/axle_sema/src/hir_analyses/relational/`).
+> That consumer already carries a symbolic container size
+> (`relational/size_effect/mod.rs`: `SizeEffect::AtLeast(k)` / `Unknown`,
+> composed through calls and meet-ed across branches), verified class
+> invariants published on `HirProgram::class_invariants`
+> (`relational/class_invariant.rs`), and interprocedural summaries
+> (`relational/whole_program.rs`, kernel `relational/summary.rs`).
+>
+> The distinctive content that remains is therefore the **declarative**
+> layer — a contract the compiler *checks* instead of a fact it must
+> rediscover, which is the only way to reach a body it cannot see (a native
+> shim, a body behind a call cycle the inference gives up on) — plus the
+> typestate and framing channels (§2.2, §2.4), which have no counterpart in
+> the tree.
+>
 > Prerequisite shipped: sound `T | null` (tagged representation, direct
-> comparison, `??`). This plan builds the engine that lets a *proof* at a
-> call site refine a declared `T | null` return into `T` (and much more),
-> driven by declarative **contracts** on functions.
+> comparison, `??`) and `?.` safe navigation
+> (`hir_builder/expr/dispatch/calls/safe_method.rs`).
 
 ---
 
@@ -42,8 +65,10 @@ The whole compiler is built on *facts stamped by sema, read by codegen*
 (CONV-001…004). Refinement is "just" one more analysis that stamps facts:
 
 - Existing precedent: bounds-check elision ("when sema proves the index in
-  range, the guard is elided"), `idx_signedness`, `nonneg_locals`,
-  `NullScope` narrowing. These are already small refinement domains.
+  range, the guard is elided"), `idx_signedness`, `HirFunction::nonneg_locals`
+  (`crates/0-base/axle_hir/src/program/function.rs`), `NullScope` narrowing
+  (`crates/2-sema/axle_sema/src/hir_builder/null_scope.rs`). These are already
+  small refinement domains, each stamped by a pass and read as a field.
 - The payoff is **dual**: developer experience (no `??`, no narrowing
   boilerplate) **and** performance (codegen drops the present-flag struct,
   the bounds compare, the null branch — refinement *removes* cost rather
@@ -94,10 +119,13 @@ emptiness flag). Examples:
 - `@pure` — no effect; results are referentially transparent and may seed
   facts (`self.size()` as an uninterpreted-but-stable term).
 
-This is exactly the "intelligent counting" the user asked for: a proof
-`i < l.size()` **survives** an `add` (size only grew) but is **invalidated**
-by `remove`/`removeAt`/`clear` (size may have shrunk) — unless the engine
-can recompute the new relation from the effect.
+The effect is what makes counting survive mutation: a proof `i < l.size()`
+**survives** an `add` (size only grew) but is **invalidated** by
+`remove`/`removeAt`/`clear` (size may have shrunk) — unless the engine can
+recompute the new relation from the effect. `relational::size_effect`
+derives the same three verdicts from bodies (`AtLeast(1)` for `add`,
+`AtLeast(0)` for a read or an in-place write, `Unknown` for `clear` /
+`pop`); the declaration states them where a body is unavailable.
 
 ### 2.4 Aliasing / framing
 - `@reads(...)` / `@writes(...)` — the frame: which locations a call may
@@ -121,6 +149,11 @@ A **fact** is a predicate over tracked terms drawn from a decidable
 fragment (see §4). A value's abstract state is the conjunction of facts
 currently proven about it in the active scope frames.
 
+This term vocabulary already exists as
+`hir_analyses::relational::terms::Term` — `Local` / `Param` / `Field` /
+`FieldLen` / `Len` / `ContainerSize` / `PlaceField` / `Zero`. A contract's
+normalised predicate targets that enum; it does not introduce a second one.
+
 Symbolic size example: `l.size()` is an uninterpreted term `S_l`. A guard
 `i < l.size()` introduces the fact `i < S_l`. `l.add(x)` rewrites
 `S_l ← S_l + 1`, so `i < S_l` still holds (since `i < S_l ≤ S_l + 1`).
@@ -131,12 +164,20 @@ Symbolic size example: `l.size()` is an uninterpreted term `S_l`. A guard
 
 ## 4. The predicate solver (decidable, fast, conservative)
 
-Not an SMT solver. A small, total, conservative implication checker over:
-- **linear integer arithmetic** (difference/interval + congruence — a
-  relational domain like DBM/octagon-lite is enough for `a < b`, `a <= b+k`);
+Not an SMT solver, and **not a new solver**: the discharge rides the
+kernel's existing domains rather than a second implementation of them.
+- **linear integer arithmetic** — the difference-bound zone
+  (`axle_sema_kernel::relational::zone`) for `a < b` / `a <= b + k`, the
+  interval domain (`axle_sema_kernel::interval`) for constant ranges.
 - **uninterpreted pure terms** (`self.size()`, `s.length()`) treated as
-  opaque but *stable while untouched*;
+  opaque but *stable while untouched* — `Term::ContainerSize` already is
+  exactly this, and `relational::size_effect` already decides when it stays
+  stable.
 - **boolean structure** (`&&`, `||`, `!`, ranges `a..b`).
+
+The contract layer's own work is therefore the *normalisation* of a written
+predicate into these terms and the *obligation* it raises
+(`axle_sema_kernel::bounds`), not the arithmetic.
 
 Discharge obligation at a call site: `facts ⊢ pred`. Soundness > power:
 - If the checker can't prove `pred`, it returns "unknown" → no refinement.
@@ -150,10 +191,15 @@ possibilities" without re-architecting).
 
 ---
 
-## 5. The flow engine (generalised `NullScope`)
+## 5. The flow engine (a second consumer of the frame stack)
 
-Today `NullScope` is a stack of frames of "proven non-null" keys. Generalise
-to a **RefinementEnv**: a stack of frames each holding a fact set.
+The frame-stack mechanism is already factored out: `NullScope`
+(`hir_builder/null_scope.rs`) is a thin domain wrapper over the kernel's
+`axle_sema_kernel::scope::ScopeStack<K, V>`, which is generic in both key
+and payload and carries the push / pop / shadowing-lookup /
+clear-across-all-frames discipline. A **RefinementEnv** is a *second*
+wrapper of that same type with a fact-set payload — not a generalisation of
+`NullScope`, which keeps its own `()` payload.
 
 - **Introduce facts** on: `if` / `while` / `match`-arm condition (then- and
   else- via the existing `null_propagate` machinery, extended to arbitrary
@@ -165,25 +211,42 @@ to a **RefinementEnv**: a stack of frames each holding a fact set.
 - **Scope** = push on block entry, pop on exit (lexical), exactly like the
   current frames — so a fact proven in a `then` never leaks to siblings.
 
-Effect application is the new core: when a mutator with a declared
-`@effect` is called, the env *transforms* the affected facts (size+1, etc.)
-instead of dropping them — that is what keeps `add` cheap and `remove`
-honest.
+Effect application is the core, and it exists already for the *inferred*
+case: `relational::size_effect` derives `SizeEffect::AtLeast(k)` per
+`(function, parameter)` and composes it through calls, so `add` transforms
+the size fact instead of dropping it and `clear` / `pop` fall to `Unknown`.
+The invalidation half likewise exists in `relational::{flow, field_mutation,
+external_write}`.
+
+What a declared `@effect` / `@writes` adds is an answer where the derivation
+cannot reach: a body-less native shim, a call cycle whose fixpoint gives up,
+a mutator reached through a trait-typed receiver. The rule is that a
+declaration **narrows** the inferred answer and is checked against it
+wherever a body is visible — never trusted over it.
 
 ---
 
 ## 6. Pipeline placement & data model
 
-- **Surface**: parse `@name(args)` attributes on `fn` / `constructor`
-  (lexer already has the doc/attr scaffolding; add an attribute parser).
+- **Surface**: parse `@name(args)` attributes on `fn` / `constructor`.
+  `Token::At` exists (`axle_lexer/src/token.rs`) and `@derive(...)` already
+  parses (`axle_parser/src/declarations/derive/`), so this extends an
+  attribute parser rather than introducing one.
 - **AST → HIR**: lower each contract to a normalized `Contract` IR
-  (predicates over a small term language). Store on `HirFunction` in a new
-  `contracts: ContractSet` field — **must** be `#[serde(default)]` and
-  absorbed via `..Default::default()` (CONV-026 + the stdlib metadata
-  round-trip; see the cross-cutting tripwires in `reference.md` §14).
-- **Analysis**: a new `axle_sema::hir_analyses::refinement` pass running the
-  RefinementEnv over each function body, stamping on each refined
-  `HirExpr`:
+  (predicates over `relational::terms::Term`). Store on `HirFunction` in a
+  new `contracts: ContractSet` field, absorbed via `..Default::default()`
+  (CONV-026). `HirFunction` derives `serde::{Serialize, Deserialize}` and
+  travels in `stdlib_meta.bin`, so the field needs `#[serde(default)]` to
+  keep the derive total — but that default is *not* wire compatibility: the
+  blob is positional bincode and `decode_checked`'s
+  `CURRENT_SCHEMA_VERSION` gate rejects an older blob wholesale. Bump the
+  schema version with the field (see the cross-cutting tripwires in
+  `reference.md` §14).
+- **Analysis**: a new `axle_sema::hir_analyses::refinement` pass — a table
+  row with a declared `PassTier` (CONV-037), scheduled, not a statement in
+  the `hir_builder/pipeline/` driver (`check_pass_is_scheduled.sh`) —
+  running the RefinementEnv over each function body, stamping on each
+  refined `HirExpr`:
   - `refined_ty: Option<HirType>` (the narrowed type), and/or
   - `proven_non_null: bool`, `bounds_proven: bool`, `divisor_nonzero: bool`,
     … (booleans codegen reads, mirroring existing stamps).
@@ -220,15 +283,21 @@ No new `match &kind` outside dispatchers; the stamp is a field read.
 
 ## 8. Enforcement / tooling
 
-- `tools/check_contract_effects.sh` — every `.axle` stdlib method that
-  mutates a value carrying refinement contracts declares an `@effect` /
+- `tools/watchdogs/check_contract_effects.sh` — every `.axle` stdlib method
+  that mutates a value carrying refinement contracts declares an `@effect` /
   `@writes`; a bare mutator on tracked state fails the gate (mirror of the
-  existing FFI lock-step gates).
-- `crates/axle_sema/tests/invariants.rs` — add cross-pass invariants:
+  existing FFI lock-step gates). It ships with the two fixtures under
+  `tools/watchdogs/fixtures/contract_effects/` (one it must reject, one it
+  must accept) wired into `tools/watchdogs/test_watchdogs.sh` — a gate with
+  no fixture is decoration.
+- `crates/2-sema/axle_sema/tests/invariants.rs` — add cross-pass invariants:
   "a proven-in-bounds `get` stamps `proven_non_null`", "a `removeAt`
   between proof and use drops the fact", "an `add` preserves it".
-- Property/fuzz target for the solver (brute-force oracle on small int
-  domains) under `axle_fuzz`.
+- Property/fuzz target for the discharge (brute-force oracle on small int
+  domains) under `crates/axle_fuzz/fuzz_targets/`, beside the existing
+  `fuzz_sema.rs` / `invariants.rs`. The kernel domains already carry their
+  own soundness tests (`interval/soundness_tests.rs`,
+  `relational/tests.rs`); the new target covers contract *normalisation*.
 - Samples in `tests/samples/compile_pass` proving the refinements compile
   *and run* (the value is correct), plus `compile_fail` ones where a
   `@requires` is unmet → E0xxx.
@@ -237,13 +306,19 @@ No new `match &kind` outside dispatchers; the stamp is a field read.
 
 ## 9. A non-exhaustive catalogue of what this unlocks
 
-Far beyond `.size()`:
+Far beyond `.size()`. The inference layer already reaches some of these
+where the body is visible — a contract's value is stating them where it is
+not, and turning a fact the compiler must rediscover into one it checks:
 - `ArrayList.get` / `set` / `removeAt` non-null + bounds-elided when proven
-  in range.
+  in range — the bounds half is largely reached today by
+  `hir_analyses::relational` (class invariants + `size_effect`); the
+  **non-null** half is not.
 - `HashMap.get(k)` non-null when `containsKey(k)` proven **and** the map is
-  untouched since (effect-tracked).
+  untouched since (effect-tracked). Not reached: no key-set domain exists.
 - Division: `@requires(divisor != 0)` ⇒ elide the runtime zero-trap
   (ties to E0019), and `@ensures(result ...)` for range propagation.
+  `hir_analyses::div_guard` proves only a **positive integer literal**
+  divisor today, so every non-literal divisor is still fully guarded.
 - Resource typestate: `@requires_state(Open)` on `read()` ⇒ E0xxx on a
   closed file; `@transitions(Open -> Closed)` on `close()`.
 - Concurrency: `@requires_state(Locked)` on a guarded read; `lock()`
@@ -264,20 +339,22 @@ per case once the engine exists.
 
 ## 10. Staged implementation
 
-- **Palier 1 — `?.method` chaining** (separate, in progress): not part of
-  this engine, but the nullable DX it completes is the baseline.
 - **Palier 2 — intra-procedural non-null refinement (MVP of this plan):**
-  RefinementEnv extending `NullScope`; the interval/difference solver slice;
-  `@non_null_when` + the size-effect model for `add`/`put`/`remove`/
-  `removeAt`/`clear`; codegen `proven_non_null` stamp dropping the tagged
-  struct. Target: the `if (i < l.size()) { l.get(i) : T }` story end-to-end,
-  with `removeAt` correctly invalidating.
+  a RefinementEnv over `axle_sema_kernel::scope::ScopeStack`; discharge
+  through the existing kernel `relational` / `interval` domains;
+  `@non_null_when` read against the size model `relational::size_effect`
+  already derives for `add`/`put`/`remove`/`removeAt`/`clear`; codegen
+  `proven_non_null` stamp dropping the tagged struct. Target: the
+  `if (i < l.size()) { l.get(i) : T }` story end-to-end, with `removeAt`
+  correctly invalidating.
 - **Palier 3 — general contracts + typestate + effects:** the full
   attribute surface (`@requires`, `@ensures`, `@effect`, `@transitions`),
   the contract IR on `HirFunction`, the watchdog, division/resource/lock
-  cases, contract verification.
+  cases, contract verification against the inferred effect.
 - **Palier 4 — inter-procedural propagation:** carry `@ensures` across call
-  boundaries and summaries, so facts flow through helper functions.
+  boundaries, alongside the summaries `relational::whole_program` and the
+  kernel `relational::summary` already thread, so declared facts flow
+  through helper functions the derivation cannot see through.
 
 Each palier is independently shippable and green; each only ever narrows,
 so a half-built engine is safe (it just refines less).
@@ -286,8 +363,12 @@ so a half-built engine is safe (it just refines less).
 
 ## 11. Risks & open questions
 
-- Solver scope creep — fix the decidable fragment up front; grow behind the
-  interface only with oracle tests.
+- Solver scope creep, and its sharper form: **a second solver**. The
+  fragment is whatever `axle_sema_kernel::{relational, interval, bounds}`
+  decides; grow it there, behind the same interface and with the oracle
+  tests those modules already carry. A discharge path that reimplements the
+  arithmetic beside them is two domains that disagree, and the disagreement
+  shows up as a miscompile, not a diff.
 - Effect annotation burden on the stdlib — mitigated by sane defaults
   (un-annotated mutator = invalidate-all) and the watchdog.
 - Contract verification vs trust — start trusted+sample-covered, add

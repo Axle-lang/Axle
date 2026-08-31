@@ -1,8 +1,18 @@
 # Axle — Spec d'outillage sémantique LLM-first
 
-> **Statut** : draft de design, à confronter à l'implémentation
+> **Statut** : draft de design. **Aucune de ces commandes n'existe** — le binaire `axle`
+> expose aujourd'hui `new`, `build`, `run`, `check`, `ports`, `fmt`, `bench`, `profile`
+> (`crates/6-tools/axle_cli/src/cli_args.rs`).
 > **Scope** : commandes du binaire `axle` (et `axle <sub>`) destinées à analyser, documenter, générer et faire évoluer du code `.axle` utilisateur. Aucune de ces commandes ne s'applique au code Rust du compilateur lui-même.
 > **Cible primaire** : agents LLM (Claude Code, etc.) opérant sur des projets Axle. Cible secondaire : développeurs humains.
+>
+> **Recouvrement à trancher avant de reprendre** : le dépôt sert déjà des agents par un
+> **serveur MCP** (`crates/6-tools/axle_mcp/`) — familles `health`, `sandbox`, `compile`,
+> `ir`, plus `axle_facts` / `axle_verify` / `axle_matrix`. Les familles `search.*` /
+> `api.*` / `docs.*` restées non construites sont recensées dans
+> [`AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md).
+> Une même capacité ne se construit pas deux fois : chaque famille ci-dessous doit dire si
+> elle est une sous-commande CLI ou un outil MCP.
 
 ---
 
@@ -140,7 +150,7 @@ src/
 │   │   ├── field path : string
 │   │   ├── field max_users : i32
 │   │   ├── constructor(path : string)
-│   │   └── fn load(self) : Config throws IoError, ParseError
+│   │   └── fn load(self) : Config ! IoError, ParseError
 │   └── fn default_path() : string
 ├── models/
 │   └── user.axle
@@ -151,18 +161,18 @@ src/
 └── services/
     ├── user_store.axle
     │   ├── class UserStore
-    │   │   ├── field users : shared<List<User>>
-    │   │   ├── field db : shared<Database>
-    │   │   ├── constructor(db : shared<Database>)
-    │   │   ├── fn add_user(self, user : own<User>) : void
-    │   │   ├── fn find_by_email(self, email : string) : User | null throws DbError
-    │   │   └── fn all_users(self) : shared<List<User>>
+    │   │   ├── field users : ArrayList<Shared<User>>
+    │   │   ├── field db : Shared<Database>
+    │   │   ├── constructor(db : Shared<Database>)
+    │   │   ├── fn add_user(self, user : own User) : void
+    │   │   ├── fn find_by_email(self, email : string) : User | null ! DbError
+    │   │   └── fn all_users(self) : ArrayList<Shared<User>>
     │   └── enum UserError { NotFound, DuplicateEmail, DbDown(string) }
     └── auth.axle
-        ├── interface AuthProvider
+        ├── trait AuthProvider
         │   ├── fn authenticate(self, token : string) : User | null
-        │   └── fn refresh(self, token : string) : string throws AuthError
-        ├── class JwtAuth implements AuthProvider
+        │   └── fn refresh(self, token : string) : string ! AuthError
+        ├── class JwtAuth : AuthProvider
         └── const JWT_SECRET_ENV : string
 ```
 
@@ -215,14 +225,14 @@ HTTP handlers.
 
 ────────────────────────────────────────
 src/services/user_store.axle::UserStore::add_user
-fn add_user(self, user : own<User>) : void
+fn add_user(self, user : own User) : void
 ────────────────────────────────────────
-Add a new user to the store. Consumes the user (own<>) — the caller
+Add a new user to the store. Consumes the user (`own`) — the caller
 cannot reuse it after this call.
 
 ────────────────────────────────────────
 src/services/user_store.axle::UserStore::find_by_email
-fn find_by_email(self, email : string) : User | null throws DbError
+fn find_by_email(self, email : string) : User | null ! DbError
 ────────────────────────────────────────
 Look up a user by email address. Returns null when no user matches —
 this is not an error. Throws DbError only on connection failure.
@@ -232,7 +242,7 @@ let user : User | null = store.find_by_email("alice@example.com");
 
 ────────────────────────────────────────
 src/services/user_store.axle::UserStore::all_users
-fn all_users(self) : shared<List<User>>
+fn all_users(self) : ArrayList<Shared<User>>
 ────────────────────────────────────────
 (no documentation)
 ```
@@ -293,9 +303,9 @@ main
 ├─> Console.println                        [stdlib, FFI]
 ├─> Config.load                            [config.axle:14]
 │   ├─> File.read_to_string                [stdlib]
-│   └─> Json.parse                         [stdlib, throws ParseError]
-├─> UserStore::new                         [user_store.axle:8]   → shared<UserStore>
-└─> run_server (own<UserStore>)            [server.axle:22]
+│   └─> Json.parse                         [stdlib, ! ParseError]
+├─> UserStore::new                         [user_store.axle:8]   → Shared<UserStore>
+└─> run_server (own UserStore)            [server.axle:22]
     ├─> Http.listen                        [stdlib, async]
     └─> handle_request                     [server.axle:45]
         ├─> UserStore::find_by_email       [user_store.axle:31]
@@ -304,8 +314,8 @@ main
 
 Annotations enrichies :
 - `[stdlib]` vs `[stdlib, FFI]` vs `[fichier:line]` — origine
-- `→ shared<UserStore>` — type de retour avec ownership
-- `throws ParseError` — flux d'exceptions inféré
+- `→ Shared<UserStore>` — type de retour avec ownership
+- `! ParseError` — flux d'exceptions inféré
 - `async` — propagation async visible
 
 #### Mode `--to` (call graph inversé)
@@ -347,7 +357,7 @@ constructors: 1 (in user.axle), invoked at 12 sites
 matched in: 0 functions
 referenced as type in: 14 signatures across 6 files
 
-implementors: (n/a, not an interface)
+implementors: (n/a, not a trait)
 subclasses: (none)
 
 callers of constructor:
@@ -367,8 +377,8 @@ Ces commandes exploitent des invariants qu'un parseur générique ne peut **pas*
 ```
 $ axle ownership src/services/user_store.axle
 
-UserStore::add_user(self, user : own<User>)
-  param `user`     own<User>      consumed at line 14 (stored in self.users)
+UserStore::add_user(self, user : own User)
+  param `user`     own User       consumed at line 14 (stored in self.users)
                                   ✓ no E0280 risk
 
 UserStore::find_by_email(self, email : string)
@@ -377,14 +387,14 @@ UserStore::find_by_email(self, email : string)
                                   ⚠ caller cannot mutate self while holding result
 
 UserStore::all_users(self)
-  return           shared<List<User>>   refcount +1 on each call
+  return           ArrayList<Shared<User>>   refcount +1 on each call
                                         hint: prefer .as_slice() for read-only
 ```
 
 Signale aussi :
 - `mut<T>` inutiles (E0281)
 - moves potentiels qui violent l'API (E0280)
-- captures de lambda qui capturent en `own<>` sans le déclarer
+- captures de lambda qui capturent en `own` sans le déclarer
 
 ---
 
@@ -418,17 +428,17 @@ $ axle escape src/ --summary
 
 ---
 
-### 4.3 `axle exceptions` — propagation des throws
+### 4.3 `axle exceptions` — propagation de la clause `!`
 
 ```
 $ axle exceptions --from main
 
-main throws: (none — all caught)
-├─ Config.load              throws  IoError, ParseError
+main peut lever : (none — all caught)
+├─ Config.load              !  IoError, ParseError
 │  └─ caught at main:8       → ConfigError (rethrow as)
-├─ run_server               throws  IoError
-│  ├─ Http.listen           throws  IoError
-│  └─ handle_request        throws  DbError (caught), HttpError (rethrow)
+├─ run_server               !  IoError
+│  ├─ Http.listen           !  IoError
+│  └─ handle_request        !  DbError (caught), HttpError (rethrow)
 └─ caught at main:14         → log + exit(1)
 ```
 
@@ -447,7 +457,7 @@ $ axle exceptions --silent                 # catch qui ne rethrow ni log (suspec
 ```
 $ axle async src/server.axle
 
-async fn run_server(store : own<UserStore>)
+async fn run_server(store : own UserStore)
   await points: 1
     line 24    Http.listen(...)        → suspends task
 
@@ -684,7 +694,7 @@ Pour chaque entité, produit une ligne JSONL avec **tout ce qu'un LLM doit savoi
   "kind": "method",
   "file": "src/services/user_store.axle",
   "insert_at": {"line": 31, "column": 5, "anchor_hash": "a3f9b21c"},
-  "signature": "fn find_by_email(self, email : string) : User | null throws DbError",
+  "signature": "fn find_by_email(self, email : string) : User | null ! DbError",
   "owner": {
     "kind": "class",
     "name": "UserStore",
@@ -702,7 +712,7 @@ Pour chaque entité, produit une ligne JSONL avec **tout ce qu'un LLM doit savoi
     {"id": "src/tests/test_users.axle::find_existing", "count": 1}
   ],
   "calls_out": [
-    {"id": "stdlib::Db::query_one", "throws": ["DbError"]},
+    {"id": "stdlib::Db::query_one", "raises": ["DbError"]},
     {"id": "src/models/user.axle::User::from_row"}
   ],
   "sibling_docs": [
@@ -719,11 +729,11 @@ Pour chaque entité, produit une ligne JSONL avec **tout ce qu'un LLM doit savoi
 
 Justifications point par point :
 
-- **`signature` complet** — le LLM voit les ownership keywords et `throws`, n'écrit pas "throws nothing" sur une fonction qui throw.
+- **`signature` complet** — le LLM voit les ownership keywords et la clause `!`, n'écrit pas "throws nothing" sur une fonction qui lève.
 - **`owner.doc`** — ton cohérent avec la classe parente.
 - **`body_preview`** — 5-10 lignes : compréhension de l'algo, sans risque de paraphrase de l'implémentation.
 - **`callers` avec `context`** — la fonction utilisée pour "auth check" se documente différemment.
-- **`calls_out` avec `throws`** — origine des exceptions propagées, sans invention.
+- **`calls_out` avec sa clause `!`** — origine des exceptions propagées, sans invention.
 - **`sibling_docs`** — exemples de style implicites.
 - **`project_style`** — extrait d'un `.axle/docstyle.toml` ou inféré statistiquement.
 - **`anchor_hash`** — hash de la ligne précédant l'insertion, vérifié à l'apply.
@@ -853,8 +863,8 @@ let           variable globale (déconseillé)
 class         déclaration de classe
 struct        déclaration de struct
 enum          déclaration d'enum
-interface     déclaration d'interface
-trait         déclaration de trait (si Axle en a)
+trait         déclaration de trait
+exception     déclaration d'exception
 import        import (rare en scaffold, mais autorisé)
 constructor   cas spécial — pas de nom, signature seulement
 ```
@@ -864,9 +874,9 @@ constructor   cas spécial — pas de nom, signature seulement
 Inline sur la ligne de la classe :
 
 ```
-class JwtAuth implements AuthProvider
-class HttpError extends Error
-class TimeoutError extends HttpError implements Retryable
+class JwtAuth : AuthProvider
+class HttpError : Exception
+class TimeoutError : HttpError, Retryable
 ```
 
 #### Variantes d'enum
@@ -899,7 +909,7 @@ src/
 │   │   ├── field path : string
 │   │   ├── field max_users : i32
 │   │   ├── constructor(path : string)
-│   │   └── fn load(self) : Config throws IoError, ParseError
+│   │   └── fn load(self) : Config ! IoError, ParseError
 │   └── fn default_path() : string
 ├── models/
 │   └── user.axle
@@ -910,18 +920,18 @@ src/
 └── services/
     ├── user_store.axle
     │   ├── class UserStore
-    │   │   ├── field users : shared<List<User>>
-    │   │   ├── field db : shared<Database>
-    │   │   ├── constructor(db : shared<Database>)
-    │   │   ├── fn add_user(self, user : own<User>) : void
-    │   │   ├── fn find_by_email(self, email : string) : User | null throws DbError
-    │   │   └── fn all_users(self) : shared<List<User>>
+    │   │   ├── field users : ArrayList<Shared<User>>
+    │   │   ├── field db : Shared<Database>
+    │   │   ├── constructor(db : Shared<Database>)
+    │   │   ├── fn add_user(self, user : own User) : void
+    │   │   ├── fn find_by_email(self, email : string) : User | null ! DbError
+    │   │   └── fn all_users(self) : ArrayList<Shared<User>>
     │   └── enum UserError { NotFound, DuplicateEmail, DbDown(string) }
     └── auth.axle
-        ├── interface AuthProvider
+        ├── trait AuthProvider
         │   ├── fn authenticate(self, token : string) : User | null
-        │   └── fn refresh(self, token : string) : string throws AuthError
-        ├── class JwtAuth implements AuthProvider
+        │   └── fn refresh(self, token : string) : string ! AuthError
+        ├── class JwtAuth : AuthProvider
         └── const JWT_SECRET_ENV : string
 ```
 
@@ -947,7 +957,7 @@ ASCII tree spec
       ↓
 [build skeletal HirProgram]    ← bodies = stubs
       ↓
-[validate]                     ← types résolus, interfaces honorées,
+[validate]                     ← types résolus, traits honorés,
       ↓                          pas de cycle, imports auto-résolus
 [emit .axle files]
 ```
@@ -964,9 +974,9 @@ $ axle scaffold --from myapp.scaffold.tree --dry-run
   src/config.axle                   1 class (Config), 1 fn (default_path)
   src/models/user.axle              1 class (User)
   src/services/user_store.axle      1 class (UserStore), 1 enum (UserError)
-  src/services/auth.axle            1 interface, 1 class, 1 const
+  src/services/auth.axle            1 trait, 1 class, 1 const
 
-23 entities (12 fns, 4 classes, 1 interface, 1 enum, 1 const).
+23 entities (12 fns, 4 classes, 1 trait, 1 enum, 1 const).
 all signatures validated.
 all type references resolved (User from src/models/user.axle, Database from stdlib).
 no cycles, no missing implementations.
@@ -990,25 +1000,25 @@ enum UserError {
 }
 
 class UserStore {
-    users : shared<List<User>>;
-    db : shared<Database>;
+    users : ArrayList<Shared<User>>;
+    db : Shared<Database>;
 
-    constructor(db : shared<Database>) {
+    constructor(db : Shared<Database>) {
         // SCAFFOLD: implement this
         throw UnimplementedError("UserStore::constructor");
     }
 
-    fn add_user(self, user : own<User>) : void {
+    fn add_user(self, user : own User) : void {
         // SCAFFOLD: implement this
         throw UnimplementedError("UserStore::add_user");
     }
 
-    fn find_by_email(self, email : string) : User | null throws DbError {
+    fn find_by_email(self, email : string) : User | null ! DbError {
         // SCAFFOLD: implement this
         throw UnimplementedError("UserStore::find_by_email");
     }
 
-    fn all_users(self) : shared<List<User>> {
+    fn all_users(self) : ArrayList<Shared<User>> {
         // SCAFFOLD: implement this
         throw UnimplementedError("UserStore::all_users");
     }
@@ -1021,7 +1031,7 @@ class UserStore {
 - **Imports auto-résolus** — le scaffolder fait l'analyse de résolution de types.
 - **Pas de doc générée** — séparation propre, la doc passe par `axle doc-gen` ensuite.
 - **Ordre stable et déterministe** — classes avant enums, fields avant méthodes, ordre alphabétique au sein de chaque groupe. Re-générer la même spec → même fichier.
-- **Stubs = throws compilables** — choisir `throw UnimplementedError(...)` plutôt qu'un placeholder syntaxique permet à `axle build` de réussir immédiatement.
+- **Stubs = `throw` compilables** — choisir `throw UnimplementedError(...)` plutôt qu'un placeholder syntaxique permet à `axle build` de réussir immédiatement.
 
 #### Flags
 
@@ -1040,27 +1050,27 @@ class UserStore {
 ### 7.4 `axle scaffold add` — ajout incrémental
 
 ```
-$ axle scaffold add "class Cache { get(key: string) : Value | null; set(key: string, v: own<Value>) : void; }" --in src/services/cache.axle
+$ axle scaffold add "class Cache { get(key : string) : Value | null; set(key : string, v : own Value) : void; }" --in src/services/cache.axle
 ```
 
 Mini-scaffold qui fusionne avec un fichier existant si présent, ou le crée. Pratique pour ajouter une classe en cours de route depuis la ligne de commande.
 
 ---
 
-### 7.5 `axle scaffold from-interface` — implémentation d'interface
+### 7.5 `axle scaffold from-interface` — implémentation d'un trait
 
-Génère un stub-class qui implémente une interface donnée :
+Génère un stub-class qui implémente un trait donné :
 
 ```
 $ axle scaffold from-interface AuthProvider --as MockAuth --in tests/mocks/
 
 generated tests/mocks/mock_auth.axle:
-  class MockAuth implements AuthProvider
+  class MockAuth : AuthProvider
     fn authenticate(self, token : string) : User | null
-    fn refresh(self, token : string) : string throws AuthError
+    fn refresh(self, token : string) : string ! AuthError
 ```
 
-Les signatures viennent du HIR de l'interface — garanties compatibles. Utile pour générer des mocks de test sans re-frapper les signatures.
+Les signatures viennent du HIR du trait — garanties compatibles. Utile pour générer des mocks de test sans re-frapper les signatures.
 
 ---
 
@@ -1188,7 +1198,7 @@ $ axle docs --grep find_by_email --list       # qui dépend de la signature dans
 | `axle types` | Exploration | Exploration centrée type |
 | `axle ownership` | Analyse Axle | Ownership / lifetimes |
 | `axle escape` | Analyse Axle | Escape analysis exposée |
-| `axle exceptions` | Analyse Axle | Propagation throws |
+| `axle exceptions` | Analyse Axle | Propagation de la clause `!` |
 | `axle async` | Analyse Axle | Frontières async/await |
 | `axle simd` | Analyse Axle | Auto-vectorisation |
 | `axle compare` | Évolution | Diff HIR entre commits |
@@ -1205,7 +1215,7 @@ $ axle docs --grep find_by_email --list       # qui dépend de la signature dans
 | `axle doc-gen rollback` | Doc bulk | Restauration depuis backup |
 | `axle scaffold` | Scaffold | Génération depuis ASCII tree |
 | `axle scaffold add` | Scaffold | Ajout incrémental |
-| `axle scaffold from-interface` | Scaffold | Stub implémentant une interface |
+| `axle scaffold from-interface` | Scaffold | Stub implémentant un trait |
 | `axle scaffold round-trip` | Scaffold | Sanity check tree↔scaffold |
 | `axle status` | Scaffold | Avancement des stubs |
 
@@ -1227,15 +1237,26 @@ Ce qui reste utile mais moins différenciant : `tree`, `docs`, `dups`, `hotzones
 
 Quelques points laissés ouverts qui méritent une décision explicite avant implémentation :
 
-**D1 — Convention de docstring Axle.** Tree-sitter de Rust a `///` ligne-comment et `//!` module-comment. Axle utilise quoi ? À normaliser avant d'écrire `axle docs`.
+**D1 — Convention de docstring Axle — tranchée.** Axle documente en blocs `/** … */`
+(JSDoc / TS-doc), récupérés hors flux de tokens par `axle_lexer::doc_scan` (le lexer les
+saute comme tout commentaire bloc ; seuls les runs `///` survivent en
+`Token::DocComment`). C'est cette route que la référence d'API et le hover LSP empruntent
+déjà.
 
-**D2 — Module-level doc.** Si Axle a un équivalent de `//!` au début d'un fichier, `axle docs` le présente-t-il comme une entrée séparée (avec le path du fichier comme symbol) ou agrégé à la première entité ? Recommandation : entrée séparée, cohérent avec "une entité = un bloc".
+**D2 — Module-level doc.** Il n'y a pas d'équivalent de `//!` : `doc_scan` rattache un
+bloc à la déclaration qui le suit immédiatement (seul du blanc peut s'intercaler). Un doc
+de module demanderait donc une convention à créer, pas seulement une présentation à
+choisir.
 
 **D3 — `--allow-bodies` dans scaffold.** Off par défaut (suggéré). Garde la séparation "scaffold = architecture, implémentation = phase suivante".
 
 **D4 — Ordre des fichiers dans le tree-scaffold.** L'ordre déclaré dans le tree-ASCII est-il respecté à l'écriture, ou imposé alphabétique ? Recommandation : respecter l'ordre déclaré, c'est intentionnel quand l'utilisateur le fait.
 
-**D5 — Manifest projet.** Axle a-t-il un `axle.toml` (manifest entrypoint + deps) ? Si oui, plusieurs commandes (`scaffold`, `calls --from`, `doc-gen plan`) gagnent un défaut utile. Si non, `--from <fn>` reste obligatoire.
+**D5 — Manifest projet — tranchée.** `axle.toml` existe
+(`axle_project::manifest`, `MANIFEST_FILE`), avec les crates membres et leurs
+dépendances ; `axle build` / `axle check` acceptent déjà un répertoire de projet. Les
+commandes qui veulent un défaut (`scaffold`, `calls --from`, `doc-gen plan`) peuvent le
+lire au lieu d'exiger `--from <fn>`.
 
 **D6 — Persistance du HIR sérialisé.** Pour `compare` / `since` / `hotzones`, il faut un cache de HIR par commit. Stocké où (`.axle/cache/hir/<sha>.bin`) et géré comment (LRU, gc) ?
 
@@ -1247,13 +1268,13 @@ Pour mémoire, codes existants dans Axle au moment de cette spec :
 
 | Code | Sémantique |
 |------|-----------|
-| `E0001` | Type check (cas générique) |
-| `E0005` | Exception flow |
-| `E0008` | Type check (incompatibilité) |
-| `E0009` | Type check (variant) |
-| `E0013` | Type check (variant) |
-| `E0280` | Use-after-move (ownership) |
-| `E0281` | Unused `mut` (ownership) |
+| `E0001` | Type mismatch |
+| `E0005` | Unhandled exception |
+| `E0008` | `break` hors boucle |
+| `E0009` | `return;` nu dans une fonction non-void |
+| `E0013` | `continue` hors boucle |
+| `E0501` | `own<T>` consommé deux fois sur un chemin (remplace E0280, dont le nom reste résolvable via `axle_diagnostics::ErrorCode::legacy_name`) |
+| `E0281` | paramètre `mut<T>` déclaré et jamais muté |
 
 Ces codes apparaissent dans les sorties de `compare --invariants`, `ownership`, `exceptions`, etc.
 

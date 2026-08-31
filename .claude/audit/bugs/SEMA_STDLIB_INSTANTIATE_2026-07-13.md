@@ -37,28 +37,35 @@ que `stdlib_meta.bin` reste sain.
 
 ## Findings
 
-### [S2] Récursion `extends` / `implements` sans garde de cycle → stack overflow du compilateur
+### [S2] Récursion `extends` sans garde de cycle → stack overflow du compilateur
 
 **Problème.** `synthesize` synthétise le parent **avant** d'enregistrer la
 classe courante : la garde de ré-entrance `lookup_type` (synthesize.rs:32-34)
-ne devient vraie qu'à `insert_type` **ligne 153**, alors que la récursion
+ne devient vraie qu'à `insert_type` **ligne 158**, alors que la récursion
 parent part **ligne 65-68** :
 
 ```
 let parent_id = class_export.extends.first()
     .and_then(|parent_name| synthesize(ctx, parent_name, span));   // :68
 ...
-let type_id = ctx.program.push_type(type_def);                     // :152
-ctx.naming.ids.insert_type(class_name.to_string(), type_id);       // :153
+let type_id = ctx.program.push_type(type_def);                     // :148
+ctx.naming.ids.insert_type(class_name.to_string(), type_id);       // :158
 ```
 
 Une chaîne cyclique dans les métadonnées (`A extends B`, `B extends A`) fait
 donc : `synthesize(A)` → `:68 synthesize(B)` → `:68 synthesize(A)` — et `A`
 n'est **pas** encore dans `types_by_name` (son `insert_type` est bloqué en
-aval, ligne 153) → récursion infinie → **stack overflow → abort du
-compilateur** (SIGSEGV, sans diagnostic). Même schéma pour les traits
-(`:96-101`, `synthesize_trait`) et pour `build_type_map`
-(generic_template.rs:137-140, `.or_else(|| synthesize(...))`).
+aval, ligne 158) → récursion infinie → **stack overflow → abort du
+compilateur** (SIGSEGV, sans diagnostic). La même fenêtre est ouverte plus
+tôt encore par `lower_fields` (`:48`), qui passe par `lower_type_ref` →
+`resolve_user_type_ref` (type_ref.rs:105-119) → `synthesize` : une classe
+stdlib dont un champ porte son propre type suffit, sans chaîne à deux
+maillons — et le doc de `resolve_user_type_ref` (type_ref.rs:103) affirme
+l'inverse (« the `lookup_type` guard inside each synthesiser short-circuits
+any cycle »), ce qui est vrai de `synthesize_trait`
+(synthesize_trait.rs:46-52, id réservé avant la récursion `extends` :114-119)
+et faux de `synthesize`. `build_type_map` (generic_template.rs:141-150,
+`.or_else(|| synthesize(...))`) réentre par ce même chemin classe.
 
 **Pourquoi.** Les métadonnées sont générées par `axle_stdlib/build.rs` (donc
 « saines par construction »), mais rien dans la synthèse ne le **défend** : un
@@ -71,13 +78,14 @@ crashe le compilateur au lieu de lever un diagnostic. C'est la classe de bug
 back-fill de `base`/`fields` après le parent), OU passer un `HashSet<&str>`
 « en cours de synthèse » et lever `SemanticError::stdlib_metadata_*` sur un
 cycle. Aligne le patron sur `preregister_ids::take_type`
-(preregister_ids.rs:40-55) qui réserve le slot *up-front*.
+(preregister_ids.rs:41-61) qui réserve le slot *up-front*.
 
-**Réf.** synthesize.rs:65-68, :96-101, :152-153 ; generic_template.rs:137-140.
+**Réf.** synthesize.rs:32-34, :48, :65-68, :148, :158 ;
+type_ref.rs:103, :105-119 ; generic_template.rs:141-150.
 
 ---
 
-### [S3] Fallback identité de `TypeId` dans `build_type_map` (drift CONV-001, à confirmer)
+### [S3] Fallback identité de `TypeId` dans `build_type_map` (drift CONV-001)
 
 **Problème.** `build_type_map` n'insère dans la map que les noms résolus ;
 un nom non résolu est **omis**, donc laissé à l'identité par le closure de
@@ -87,11 +95,11 @@ réécriture (generic_template.rs:69) :
 let map_t = |t: &HirType| map_user_ids(t, &|id| *type_map.get(&id).unwrap_or(&id));
 ```
 
-Un `TypeId` build-relatif qui n'entre pas dans la map (`build_type_map:142`
+Un `TypeId` build-relatif qui n'entre pas dans la map (`build_type_map:151-152`
 n'insère que sur `Some(uid)`) reste tel quel dans le corps reconstruit. S'il
 **collision** avec un `TypeId` user, la méthode template lit la **mauvaise
 layout** de classe (GEP de champ / vtable) — miscompile silencieux, aucune
-analyse ultérieure ne le rattrape (le commentaire :118-124 le reconnaît).
+analyse ultérieure ne le rattrape (le commentaire :114-125 le reconnaît).
 
 **Pourquoi.** C'est la continuation directe de B3/B4 de la sprint-11
 (`SEMA_GENERICS_MONOMORPH`, différés) : la sûreté repose sur la
@@ -105,7 +113,8 @@ un `TypeId` non résolu → `SemanticError::stdlib_metadata_id_drift("type", …
 et `return None`, au lieu de l'identité silencieuse. À faire avec l'analyse
 dédiée de complétude de `type_map` réclamée par la sprint-11.
 
-**Réf.** generic_template.rs:69, :142 ; cf. sprint-11 B3.
+**Réf.** generic_template.rs:69, :114-125, :151-152 ;
+body_remap.rs:71 (identité) contre :73-83 (noisy-fail) ; cf. sprint-11 B3.
 
 ---
 
@@ -114,7 +123,10 @@ dédiée de complétude de `type_map` réclamée par la sprint-11.
 **Problème.** `register_methods` fait `continue` sans pousser dans `method_ids`
 quand `synthesise_generic_template_fn` renvoie `None`
 (register_methods.rs:75-79) ; `method_idx = method_ids.len()` (:91) prend
-alors le slot du suivant. Or `remap_template_method_slots` (generic_template.rs:195-250)
+alors le slot du suivant. Le compteur d'occurrence côté **métadonnée**
+(`occ`, :44-52) est avancé inconditionnellement, donc la k-ième surcharge
+lit bien le k-ième corps ; c'est le slot `method_ids` qui se compacte. Or
+`remap_template_method_slots` (generic_template.rs:204-258)
 mappe les slots stdlib → user par `(short name, k-ième occurrence)`. Un
 overload absent côté user **décale** le k-ième appariement des overloads
 suivants du même nom → un `self.method(…)` interne du corps template est
@@ -133,32 +145,8 @@ même sur un drop, de sorte que le remap-par-ordinal reste correct
 indépendamment de l'abort. Documenter explicitement le couplage
 `drop ⇒ error ⇒ abort`.
 
-**Réf.** register_methods.rs:75-79, :91-99 ; generic_template.rs:219-235.
-
----
-
-### [S3] Node-ids du template tirés du compteur `ctx`, pas de `program.next_node_id` (à confirmer)
-
-**Problème.** `synthesise_generic_template_fn` réalloue les node-ids du corps
-via `ctx.with_node_ids(...)` (generic_template.rs:82-83), le compteur de
-lowering. Ce compteur est publié sur `program.next_node_id` seulement au
-`freeze()` (cf. `SEMA_ID_TABLE_FREEZE`). Tant que la synthèse tourne
-**avant** freeze (chemin nominal : un `new HashMap()` en corps user), c'est
-cohérent. Mais si une instanciation **paresseuse** déclenchait `synthesize` /
-`synthesise_generic_template_fn` **après** freeze (depuis une transform
-tardive), les node-ids sortiraient d'un compteur non avancé par les passes
-post-freeze → **collision de `HirNodeId`** → aliasing d'analyses indexées par
-node-id.
-
-**Pourquoi.** Deux compteurs de node-ids (ctx pré-freeze / program post-freeze)
-synchronisés en un seul point ; toute synthèse post-freeze via `ctx` viole
-l'invariant.
-
-**Correction.** Confirmer qu'aucune passe post-freeze ne réentre dans
-`synthesize`. Si le doute subsiste, router `with_node_ids` vers
-`program.next_node_id` une fois figé. Croiser avec `SEMA_ID_TABLE_FREEZE` [S2].
-
-**Réf.** generic_template.rs:62-63, :82-83 ; orchestrate.rs:236.
+**Réf.** register_methods.rs:44-52, :62-68, :75-79, :91-99 ;
+generic_template.rs:228-244.
 
 ---
 
@@ -167,7 +155,8 @@ l'invariant.
 **Problème.** `fold` choisit l'arm par `rewrite_ty(p) == scrut`
 (match_type_fold.rs:89-102). Si la map d'instanciation laisse le scrutinee à
 l'identité (un `TypeParam` non substitué — même famille que le drift TypeId
-ci-dessus), aucun arm `Exact` ne matche, le `Wildcard` échoue, et on pousse
+ci-dessus), aucun arm `Exact`/`AnyOf` ne matche ; le repli `Wildcard`
+(:98-102) ne rattrape que si un arm `_` est écrit, sinon on pousse
 `NonExhaustive` → diagnostic `match_not_exhaustive` **spurieux** sur du code
 stdlib pourtant correct.
 
@@ -176,24 +165,30 @@ fois le drift TypeId noisy-fail, ce faux positif disparaît. Sinon, distinguer
 « scrutinee resté générique » (bug interne → internal_err) de « vrai
 non-exhaustif » (diagnostic user).
 
-**Réf.** match_type_fold.rs:89-108.
+**Réf.** match_type_fold.rs:89-102, :117-119.
 
 ---
 
-### [S4] `is_regular_heap` re-dérive une classification par lookup métadonnée
+### [S4] Le verdict handle lit la **première** occurrence d'un nom surchargé
 
-**Problème.** `synthesize` recalcule `is_regular_heap` en refaisant un
-`lookup_function` par méthode pour tester `!f.is_native`
-(synthesize.rs:168-177), alors que `register_methods` (appelé juste après,
-:188) refait la même distinction native/body. Deux dérivations parallèles du
-même fait « la classe a-t-elle un corps compilé ? » ; un jour où l'une filtre
-différemment (ctor exclu d'un côté seulement), le choix heap/handle diverge de
-la table de méthodes.
+**Problème.** `declares_native_instance_method` (synthesize.rs:397-412)
+balaie `export.methods` et interroge la métadonnée par
+`lookup_function(module, "Classe.methode")` — qui rend la **première**
+occurrence du nom (stdlib_metadata/mod.rs:203-206). `register_methods`
+(:204) balaie la même liste avec `lookup_function_nth(module, nom, occ)`
+(:215-222), donc la k-ième surcharge. Sur un ensemble surchargé dont la
+première entrée est un corps Axle et une suivante un `extern "C" fn`
+instance, le verdict handle lit deux fois la première et répond `false` là
+où la table de méthodes voit bien la surface native : le choix
+heap/handle et la table de méthodes ne sont pas construits sur la même
+lecture.
 
-**Correction.** Calculer la classification une fois et la passer à
-`register_methods`, ou lire un champ métadonnée dédié.
+**Correction.** Aligner le verdict sur `lookup_function_nth` avec le même
+compteur d'occurrence que `register_methods`, ou calculer la
+classification une fois et la passer à `register_methods`.
 
-**Réf.** synthesize.rs:168-177.
+**Réf.** synthesize.rs:171-173, :204, :397-412 ;
+axle_hir/src/stdlib_metadata/mod.rs:203-222.
 
 ---
 
@@ -201,12 +196,11 @@ la table de méthodes.
 
 | # | Sévérité | Fichier:ligne | Problème | Action |
 |---|---|---|---|---|
-| 1 | **S2** (à conf.) | synthesize.rs:65-68/152-153 | Récursion `extends`/`implements` sans garde ni id réservé → stack overflow sur métadonnée cyclique | Réserver l'id avant la récursion parent + garde de cycle |
-| 2 | S3 (à conf.) | generic_template.rs:69/142 | `TypeId` non résolu laissé identité (défense asymétrique vs string/fn) → mauvaise layout | Noisy-fail symétrique `stdlib_metadata_id_drift` |
+| 1 | **S2** | synthesize.rs:48/65-68/148/158 | Récursion `extends` (et champ auto-référentiel) sans garde ni id réservé → stack overflow sur métadonnée cyclique | Réserver l'id avant la récursion parent + garde de cycle |
+| 2 | S3 | generic_template.rs:69/151-152 | `TypeId` non résolu laissé identité (défense asymétrique vs string/fn) → mauvaise layout | Noisy-fail symétrique `stdlib_metadata_id_drift` |
 | 3 | S3 | register_methods.rs:75-99 | Drop d'overload décale les `MethodId` ; miscompile gardé seulement par abort-on-error | Slot placeholder pour préserver l'alignement |
-| 4 | S3 (à conf.) | generic_template.rs:82-83 | Node-ids tirés du compteur `ctx` ; collision si synthèse post-freeze | Confirmer / router vers `program.next_node_id` |
-| 5 | S4 | match_type_fold.rs:89-108 | Faux `match_not_exhaustive` si `TypeParam` non substitué | Dépend du S3 ; distinguer bug interne vs user |
-| 6 | S4 | synthesize.rs:168-177 | `is_regular_heap` re-dérive la classification native/body | Calculer une fois, passer à `register_methods` |
+| 4 | S4 | match_type_fold.rs:89-102 | Faux `match_not_exhaustive` si `TypeParam` non substitué | Dépend du S3 ; distinguer bug interne vs user |
+| 5 | S4 | synthesize.rs:397-412 | Verdict handle lu sur la première occurrence d'un nom surchargé | `lookup_function_nth` avec le même compteur que `register_methods` |
 
 **Aucun crash actif** : la synthèse est saine sur un `stdlib_meta.bin`
 cohérent. Le travail est du durcissement noisy-fail (aligné sur le

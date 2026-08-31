@@ -60,7 +60,7 @@ Chaque fait compilateur se lit par un champ dédié, dispersant le même motif `
 | Lecture | Site exemple |
 |---|---|
 | `matches!(f.inline_hint, InlineHint::Always)` | `axle_codegen/.../optimization/attrs/inline_hint.rs` |
-| `f.link_name` (Option, lue à plusieurs endroits) | `axle_sema/.../pipeline/orchestrate.rs` (stamp), codegen declare |
+| `f.link_name` (Option, lue à plusieurs endroits) | `axle_sema/.../pipeline/front.rs` (`stamp_crate_symbols`), codegen declare |
 | `l.vectorize` (Option lue en codegen loop) | `axle_codegen/.../loops/metadata.rs` |
 
 ### Remplacement
@@ -113,7 +113,7 @@ impl Attr { pub(crate) fn to_vectorize_hint(&self) -> VectorizeHint { … } }   
 > synchroniser à la main pour chaque analyse. Il est fermé depuis, par une autre route
 > que le registre d'attributs : `hir_analyses/schedule.rs` est une table où chaque ligne
 > déclare ses `requires` et le bit que son `on_ran` bascule, exécutée par le scheduler L0
-> `axle_sema_kernel::pass::Schedule`. L'ordre « must run after X » n'est plus de la prose
+> `axle_sema_kernel::pass::Pipeline`. L'ordre « must run after X » n'est plus de la prose
 > commentée, c'est une donnée validée. **Le moteur d'annotations ne doit donc pas
 > re-proposer un ordonnanceur** — il s'y branche.
 
@@ -134,7 +134,7 @@ let reg = AttrRegistry::builtin().with(extra_spec);   // au lieu d'un threading 
 ```
 
 Ces classes remplacent le **threading manuel** de `(&mut program, &mut errors, &registry)` à chaque
-appel — exactement le motif que le kernel L0 applique déjà à `Schedule` / `FnBuilder`.
+appel — exactement le motif que le kernel L0 applique déjà à `Pipeline` / `FnBuilder`.
 
 | État aujourd'hui threadé à la main | Désormais dans `self` |
 |---|---|
@@ -152,14 +152,14 @@ appel — exactement le motif que le kernel L0 applique déjà à `Schedule` / `
 // axle_sema/src/attr/attr_names.rs — l'unique endroit où un nom d'annotation est une chaîne
 pub const INLINE: &str    = "inline";
 pub const COLD: &str      = "cold";
-pub const LINK_NAME: &str = "link_name";   // ← remplace les deux littéraux de function/mod.rs
+pub const LINK_NAME: &str = "link_name";   // ← remplace le littéral de function/mod.rs
 pub const VECTORIZE: &str = "vectorize";
 pub const UNROLL: &str    = "unroll";
 pub const DERIVE: &str    = "derive";
 ```
 
 Sites nettoyés (sourcés rapport 01) :
-- les deux littéraux `"link_name"` de `axle_sema/.../function/mod.rs` → `attr_names::LINK_NAME`
+- le littéral `"link_name"` de `axle_sema/.../function/mod.rs` → `attr_names::LINK_NAME`
 - parser slot-boucle : tokens `vectorize`/`unroll` → `attr_names::*`
 
 ### 5.2 `attr_errors.rs` — factories d'erreurs (modèle `SemanticError::*` existant)
@@ -193,7 +193,7 @@ impl SemanticError {
 
 ## 6. Nouveaux watchdogs garants de non-régression
 
-Sur le modèle des `tools/check_*.sh` existants (un invariant = un script) :
+Sur le modèle des `tools/watchdogs/check_*.sh` existants (un invariant = un script) :
 
 | Script | Invariant garanti |
 |---|---|

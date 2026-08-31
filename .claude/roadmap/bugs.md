@@ -727,3 +727,62 @@ aujourd'hui.
 l'OS n'est pas modélisé, et le propriétaire de la structure d'arguments sur
 cette arête n'est nommé nulle part. L'arête *allocation* est fermée
 (`:285-303`) ; celle-ci ne l'est pas.
+
+## §36 — Un récepteur de trait `T | null` passe sema et segfault 🔴
+
+Reproduit sur HEAD, échantillon minimal :
+
+```axle
+trait Speaker { fn speak(self) : i64; }
+class Dog : Speaker { fn speak(self) : i64 { return 1; } }
+
+fn main() : i32 {
+    let s : Speaker | null = null;
+    return s.speak() as i32;
+}
+```
+
+`axle check` rend « ✓ Check successful » ; le binaire sort en **139**
+(SIGSEGV). `hir_codegen/expr/trait_dispatch.rs:73-77` charge le tag
+`__type_id` du récepteur sans garde de nullité, et le contrôle de nullité de
+sema n'atteint jamais `HirCallTarget::TraitMethod`.
+
+L'asymétrie est la preuve que c'est le chemin trait et non la nullité en
+général : la même forme sur une classe **concrète** est rejetée par E0001, et
+`if (s != null) { s.speak() }` compile et tourne juste.
+
+Le correctif est côté sema — c'est un appel de méthode sur une valeur nullable
+non narrowée, la même famille que le rejet concret — et non une garde ajoutée
+dans le lowerer, qui ferait décider codegen. Un `compile_fail` fixe la réponse.
+
+## §37 — Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` 🟡
+
+Constats remontés par le balayage des fiches, avec leur site cité. **Seul §36
+ci-dessus a été reproduit à la main** ; les six suivants portent la repro du
+balayage et demandent chacun leur propre échantillon avant d'être attaqués.
+
+- **Sur-alignement en arène** — une classe portant un champ `f64x4`, promue en
+  arène : `-O0`/`-O1` correct, `-O2`/`-O3` SIGSEGV.
+  `alloc/arena_alloc.rs:77` borne l'alignement à 16 pendant que le store garde
+  `align 32`.
+- **`obj?.field` sur un champ de type nullable inverse la branche** — `-O0` rend
+  3, `-O2` rend 7. `load_abi_attrs.rs:135-138` pèle le `Nullable` pour
+  `SafeField` sans condition, donc un champ déclaré `Leaf | null` reçoit
+  `!nonnull` / `!dereferenceable`.
+- **`super(...)` avale l'exception du constructeur de base** — aucun E0005 au
+  site. `SuperCall` est invisible au graphe d'appel partagé
+  (`axle_hir_facts/src/call/from_hir.rs` n'a pas de `visit_stmt`) et au contrôle
+  de non-silence (`exception_check.rs:82-117` n'a pas de bras `SuperCall`),
+  alors que `HirSuperCall::base_ctor` est déjà résolu.
+- **Réassigner un paramètre `own` fuit chaque valeur remplacée** —
+  `local_reclaim.rs:64-72` ne balaie que `f.locals`, jamais les paramètres.
+- **L'escape rend un pointeur vers une frame morte** — `reassign_source`
+  (`collector/mod.rs:206-215`) ne pèle pas `Field` alors que ses deux
+  helpers frères le font ; `q = c.child; return q;` promeut le conteneur sur la
+  pile et retourne dedans.
+- **`getUnchecked(arr, 100000)` sur un `i32[3]`** compile proprement et lit hors
+  bornes ; et les patterns `const bool` au niveau module ne sont pas prouvés
+  exhaustifs alors que ceux locaux à une fonction le sont.
+- **`build.rs:777` du stdlib fait `wrapping_add(1)`** là où sema fait
+  `saturating_add(1)` pour les discriminants d'enum, les deux commentaires
+  affirmant encore le pas-de-deux.

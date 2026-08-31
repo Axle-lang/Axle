@@ -4,7 +4,7 @@
 > **Sévérité** : prévention de bugs (un walk partiel est une analyse partielle
 > silencieuse) — moyenne.
 
-Le parcours des branches en position valeur est fermé : `for_each_conditional_branch`
+Le parcours des branches en position valeur est fermé : `ControlFlowRef::for_each_branch`
 est le classifieur unique, et les deux passes d'escape le disent explicitement en
 commentaire au lieu de re-rouler la descente. Les trois watchdogs qui interdisent de
 dupliquer le squelette de descente (`check_no_hir_stmt_walk_wildcard`,
@@ -30,7 +30,7 @@ couvrir et ce qu'elle couvre.
 Remède : un helper exhaustif dans `axle_hir` (`for_each_loop_body`) que les analyses
 appellent au lieu d'énumérer chacune leur sous-ensemble. Ajouter une forme de boucle
 casse alors **un** helper, et toutes les analyses en héritent. C'est ce que
-`for_each_conditional_branch` fait déjà pour les branches — le modèle existe, il reste
+`ControlFlowRef::for_each_branch` fait déjà pour les branches — le modèle existe, il reste
 à l'appliquer aux boucles.
 
 ## 2. Les `matches!` porteurs d'une décision de sûreté

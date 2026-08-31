@@ -15,7 +15,7 @@
 6. Réorganisation des dossiers (arborescence cible)
 7. Conventions de nommage (fichiers / types / fonctions / constantes)
 8. Intégration LSP / vscode
-9. Frontières de couches & dépendances (R-01…R-08)
+9. Frontières de couches & dépendances (R-01…R-09)
 10. Réponses point par point à la consigne « architecture de code souhaitée »
 
 ---
@@ -65,7 +65,7 @@
 
 > Le moteur **ne crée pas une nouvelle couche** : il habite L1 (donnée) / L2 (sema) / L3 (codegen)
 > exactement comme le reste. Il se branche aussi, pour les faits compilateur, sur le kernel
-> le scheduler L0 `axle_sema_kernel::pass::Schedule`, en place depuis (un handler = une
+> le scheduler L0 `axle_sema_kernel::pass::Pipeline`, en place depuis (un handler = une
 > ligne de table, avec ses `requires`).
 
 ---
@@ -108,7 +108,7 @@ impl AttrSet {
 | `HirField` | `attrs: AttrSet` | **(comble le manque C)** — support ORM |
 | `HirTypeDef::{Class,Struct,Enum,Trait}` | `attrs: AttrSet` | **(comble le manque C)** — `@Entity`, `@derive` post-parse |
 | `HirParameter` | `attrs: AttrSet` | param_abi_attrs (à terme) |
-| `HirStmt` loops | `attrs: AttrSet` | `VectorizeHint` (×16 → 1) |
+| `HirStmt` loops | `attrs: AttrSet` | `VectorizeHint` (×17 → 1) |
 
 > **Additif, pas destructif.** En phase 1 (rapport 06) on *ajoute* `attrs` sans retirer les champs
 > existants : les readers migrent un à un, watchdog en garde-fou. Les champs hardcodés disparaissent
@@ -228,9 +228,9 @@ La `reflect_table.rs` est traitée en détail au rapport 04 (clé `__type_id`, o
   AVANT
     @derive ──► parser desugar ───────────────────────────────► ClassMembers synthétisés
     @link_name ─► sema string-match ──► HirFunction.link_name
-    @vectorize ─► AST enum ─► HIR enum ─► codegen metadata  (×16 fichiers)
+    @vectorize ─► AST enum ─► HIR enum ─► codegen metadata  (×17 fichiers)
     @autre ────► (jeté)
-    inline/cold/… ─► 26 passes ─► 45 champs HIR ─► 25 bits ─► readers codegen
+    inline/cold/… ─► 53 passes ─► 47 champs HIR ─► 38 bits ─► readers codegen
 
   APRÈS
     @n'importe ─┐
@@ -337,7 +337,7 @@ le code existant — uniquement des capacités *ajoutées*.
 
 ---
 
-## 9. Frontières de couches & dépendances (R-01…R-08)
+## 9. Frontières de couches & dépendances (R-01…R-09)
 
 ```
   L4  axle_cli · axle_lsp · axle_doc           (consomment le registry pour outillage)
@@ -350,7 +350,7 @@ le code existant — uniquement des capacités *ajoutées*.
        │            (axle_attr dépend de axle_common + axle_diagnostics uniquement)
 ```
 
-Vérifications `@coherence` / `tools/check_layers.sh` :
+Vérifications `@coherence` / `tools/watchdogs/check_layers.sh` :
 - `axle_attr` ne dépend **jamais** de `axle_hir`/`axle_ast`/`axle_sema`/`axle_codegen` (pureté L1).
 - `axle_codegen` ne dépend **jamais** de `axle_sema` (R-06) — il lit `axle_attr::AttrSet` posé sur le HIR.
 - `axle_doc` peut lire le registry pour générer la page « annotations reference » automatiquement

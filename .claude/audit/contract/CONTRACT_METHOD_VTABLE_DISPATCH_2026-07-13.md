@@ -3,7 +3,7 @@
 **Date:** 2026-07-13
 **Lens:** CONTRAT du dispatch dynamique. Où sema résout un appel virtuel
 (`HirCallTarget::TraitMethod`) et **stampe la cible d'appel** (la ligne de
-la table `trait_vtables[(trait, class)][method_index]`), et comment codegen
+la table `trait_dispatch_rows[(trait, class)][method_index]`), et comment codegen
 émet le dispatch. La question centrale : Axle a-t-il une **vtable en
 mémoire** (pointeur de vtable dans le header + GEP + call indirect) ou un
 **switch RTTI** sur `__type_id` ? Complétude (toute méthode virtuelle a-t-elle
@@ -21,23 +21,23 @@ trait est un **switch RTTI déroulé au codegen** : on charge le `__type_id`
 (i32) du receveur et on `switch` sur le `TypeId.0` vers le `FunctionId`
 concret de chaque classe implémentatrice. `trait_dispatch.rs:8-9` l'écrit
 noir sur blanc (« plain object pointer, no fat pointer, zero ABI change »),
-et `trait_vtables.rs:4-12` (« Axle has no fat pointers … selects the
+et `trait_dispatch_rows.rs:4-12` (« Axle has no fat pointers … selects the
 concrete body at codegen via the receiver's runtime `__type_id` »). La
-« table » `program.trait_vtables` est une **structure compile-time**
+« table » `program.trait_dispatch_rows` est une **structure compile-time**
 (`HashMap<(TypeId,TypeId), Vec<FunctionId>>`, `program/mod.rs:235`) résolue
 en switch, pas une vtable runtime.
 
 Sur les trois axes du contrat, le résultat est **sain** :
 
-1. **CONV-001 respecté** — codegen lit `trait_vtables[(trait,class)]` et
+1. **CONV-001 respecté** — codegen lit `trait_dispatch_rows[(trait,class)]` et
    indexe la ligne par `method_index` (`trait_dispatch.rs:164`,
    `fids.get(method_index as usize)`) ; aucun recalcul de position de slot.
 2. **Complétude côté sema** — `build_row` ne publie une ligne que si elle
-   est *complète* (`row.len() == methods.len()`, `trait_vtables.rs:74`) ;
+   est *complète* (`row.len() == methods.len()`, `trait_dispatch_rows.rs:74`) ;
    chaque sous-classe qui hérite d'une implémentation obtient sa **propre**
-   ligne (test `test_trait_vtables_inherited_impl_populates_subclass`,
-   `trait_vtables.rs:154-181`), et un slot défaulté omis est comblé par le
-   corps grafté (`trait_vtables.rs:188-216`).
+   ligne (test `test_trait_dispatch_rows_inherited_impl_populates_subclass`,
+   `trait_dispatch_rows.rs:154-181`), et un slot défaulté omis est comblé par le
+   corps grafté (`trait_dispatch_rows.rs:188-216`).
 3. **Sûreté du bras default** — le `switch` codegen route un tag inconnu
    vers un abort propre via `axle_panic_msg` (`trait_dispatch.rs:131-136`),
    jamais un `unreachable` LLVM (UB). Table vide → `internal_err`
@@ -59,13 +59,13 @@ qui *silencieusement* écarte une ligne trop courte au lieu de la signaler
 | Sema — résolution slot | receveur peel → `Trait` ⇒ `trait_method_call` | `hir_builder/expr/dispatch/calls/method.rs:145-162` puis `.../trait_dispatch.rs:33-90` | ✅ testé avant le chemin classe (`method.rs:141-144`) |
 | Sema — index | `methods.iter().position(name)` dans la clôture `extends` | `.../calls/trait_dispatch.rs:102-125` (BFS visited-set) | ✅ index = position dans `HirTypeDef::Trait.methods` |
 | HIR — cible | `TraitMethod { trait_id: TypeId, method_index: u32 }` | `axle_hir/src/expr/call_target.rs:36` | ⚠️ `method_index` nu (F2) |
-| Sema — table | `trait_vtables[(iface, class)] = Vec<FunctionId>` en ordre de contrat | `hir_analyses/trait_vtables.rs:29-75` ; clé via `implemented_trait_closure` (`:40`) | ✅ idempotent (`clear()` :30) |
-| Sema — ordonnancement | `analysis!("trait_vtables", …)` ; invariant asserté | `hir_analyses/schedule.rs:181` ; `program/invariants.rs:133` | ✅ |
+| Sema — table | `trait_dispatch_rows[(iface, class)] = Vec<FunctionId>` en ordre de contrat | `hir_analyses/trait_dispatch_rows.rs:36-70` ; clé via `implemented_trait_closure` (`:63`) | ✅ dérivation **pure** : `build_table` (`:53-70`) rend une table neuve que `run` affecte en bloc (`:37`) — plus fort qu'un `clear()`, et cela permet à `may_throw` de l'appeler sans réordonner le schedule (`:40-52`) |
+| Sema — ordonnancement | `analysis!("trait_dispatch_rows", …)` ; invariant asserté | `hir_analyses/schedule.rs:446-448`, ordre épinglé `:687` ; `program/invariants.rs:132-133` | ✅ |
 | Codegen — chargement tag | `load i32` @ offset 0, **sans GEP** | `expr/trait_dispatch.rs:72-76` | ⚠️ dépend de E0609 (F1) |
 | Codegen — dispatch | `switch(tag, default, cases)` ; 1 case/classe | `expr/trait_dispatch.rs:95-123` | ✅ ordre trié (`:166`) déterministe |
-| Codegen — lecture table | `fids.get(method_index)` (CONV-001) | `expr/trait_dispatch.rs:154-168` | ✅ pas de recalcul |
-| Codegen — default | `emit_panic_msg` (pas `unreachable`) | `expr/trait_dispatch.rs:131-136` | ✅ anti-UB |
-| Codegen — poll unwind | `emit_post_call_unwind_check` inconditionnel sur merge | `expr/trait_dispatch.rs:142` | S4 (voir sprint-11 S4-1) |
+| Codegen — lecture table | `fids.get(method_index)` (CONV-001) | `read/class.rs:317-331` (le `.get` à `:327`), appelé `expr/trait_dispatch.rs:45` | ✅ pas de recalcul |
+| Codegen — default | `emit_panic_msg` (pas `unreachable`) | `expr/trait_dispatch.rs:134-139` | ✅ anti-UB |
+| Codegen — poll unwind | `emit_post_call_unwind_check` sur merge, **gaté** sur `any_case_throws` | `expr/trait_dispatch.rs:151-153`, motif `:142-150` | ✅ les callees atteignables sont exactement `rows`, chacun interrogé via le même stamp `may_throw` que la voie d'appel direct |
 
 ---
 
@@ -122,7 +122,7 @@ ailleurs.
 
 **Correction.** Introduire `MethodIndex(u32)` (ou réutiliser un slot-newtype)
 sur `TraitMethod`, et indexer `HirTypeDef::Trait.methods` /
-`trait_vtables` rows via ce type. Coût faible, aligne CONV-016.
+`trait_dispatch_rows` rows via ce type. Coût faible, aligne CONV-016.
 
 **Réf.** `crates/axle_hir/src/expr/call_target.rs:27,36`.
 
@@ -138,7 +138,7 @@ implémenteurs appelé sur M sites, le code émet ~N·M blocs.
 coût runtime est acceptable ; le coût est surtout en **taille d'IR / temps
 de compilation** et en scalabilité (un trait « populaire » gonfle chaque
 site). C'est le trade-off explicite du choix « pas de fat pointer »
-(`trait_vtables.rs:4-12`). À documenter comme propriété connue, pas comme
+(`trait_dispatch_rows.rs:4-12`). À documenter comme propriété connue, pas comme
 bug.
 
 **Correction.** Aucune action requise (design assumé). Si la scalabilité
@@ -149,7 +149,7 @@ le header) — décision d'archi, hors périmètre audit.
 
 ### [S4] F4 — `implementor_rows` écarte silencieusement une ligne trop courte
 
-**Problème.** `implementor_rows` collecte via
+**Problème.** `read::class::trait_dispatch_rows` (`read/class.rs:317-331`) collecte via
 `filter_map(|((_, class), fids)| fids.get(method_index).map(|f| (class, f)))`
 (`trait_dispatch.rs:159-165`). Si une ligne `(trait, class)` existait mais
 était *plus courte* que `method_index`, cette classe serait **écartée
@@ -157,7 +157,7 @@ silencieusement** du switch : une instance de cette classe atterrirait sur
 `default_bb` → abort runtime, au lieu d'une erreur de compilation typée.
 
 **Pourquoi.** Aujourd'hui **non atteignable** : `build_row` ne publie qu'une
-ligne complète (`row.len() == methods.len()`, `trait_vtables.rs:74`), donc
+ligne complète (`row.len() == methods.len()`, `trait_dispatch_rows.rs:97`), donc
 toute ligne présente couvre tout `method_index` valide. Le `filter_map` est
 donc une double-défense muette. Mais si la garantie de complétude de
 `build_row` régressait, le drift se manifesterait en abort runtime, pas en
@@ -169,7 +169,8 @@ de « ligne présente mais trop courte » (drift à signaler). Latent, priorité
 basse.
 
 **Réf.** `crates/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs:159-165` ;
-`crates/axle_sema/src/hir_analyses/trait_vtables.rs:72-74`.
+`crates/2-sema/axle_sema/src/hir_analyses/trait_dispatch_rows.rs:76-98` ;
+`crates/3-codegen/axle_codegen/src/hir_codegen/read/class.rs:322-328`.
 
 ---
 
@@ -177,10 +178,10 @@ basse.
 
 | # | Fait stampé par sema | Lu par codegen | Risque si divergence | Garde-fou |
 |---|---|---|---|---|
-| D1 | `trait_vtables[(iface,class)][method_index]` (ordre de contrat, `trait_vtables.rs:57-71`) | `fids.get(method_index)` sans recalcul (`trait_dispatch.rs:164`) | mauvais `FunctionId` appelé | ordre partagé `HirTypeDef::Trait.methods` ; test `test_trait_vtables_row_in_contract_order` (`:130-147`) ✅ |
+| D1 | `trait_dispatch_rows[(iface,class)][method_index]` (ordre de contrat, `trait_dispatch_rows.rs:76-98`) | `fids.get(method_index)` sans recalcul (`read/class.rs:327`) | mauvais `FunctionId` appelé | ordre partagé `HirTypeDef::Trait.methods` ; test `test_trait_dispatch_rows_in_contract_order` (`trait_dispatch_rows.rs:155`) ✅ |
 | D2 | `__type_id` i32 @ offset 0 pour classe non-throwable (E0609 garantit l'implémenteur = header class) | load nu offset 0 (`trait_dispatch.rs:72-76`) | tag décalé (header exception) → mauvais corps | E0609 (`trait_conformance`) — **distant**, pas d'assertion locale (F1) |
-| D3 | clôture des implémenteurs = `implemented_trait_closure(class)` incluant super-traits (`trait_vtables.rs:40`) | `filter(tid == trait_id)` sur la clé (`trait_dispatch.rs:163`) | sous-classe/super-trait sans ligne → default→abort | ligne par sous-classe testée (`:154-181`) ; complétude `row.len()==methods.len()` (`:74`) ✅ |
-| D4 | complétude de ligne (`build_row`, `:74`) | `filter_map` skip muet si courte (`:164`) | classe écartée → abort runtime au lieu d'erreur | garantie sema complète ⇒ non atteignable (F4) |
+| D3 | clôture des implémenteurs = `implemented_trait_closure(class)` incluant super-traits (`trait_dispatch_rows.rs:63`) | `filter(tid == trait_id)` sur la clé (`read/class.rs:326`) | sous-classe/super-trait sans ligne → default→abort | ligne par sous-classe testée (`trait_dispatch_rows.rs:179`) ; complétude `row.len()==methods.len()` (`:97`) ✅ |
+| D4 | complétude de ligne (`build_row`, `:97`) | `filter_map` skip muet si courte (`read/class.rs:327`) | classe écartée → abort runtime au lieu d'erreur | garantie sema complète ⇒ non atteignable (F4) ; slot défaulté comblé, testé `trait_dispatch_rows.rs:213` |
 
 Le canal le plus chaud est **D2** : c'est le seul où un drift (ici, une
 évolution du gate E0609 ou du layout header) produirait un miscompile sans
@@ -198,7 +199,7 @@ qu'aucune exhaustivité Rust ni assertion locale ne l'attrape.
 | 4 | F3 | S4 | Dispatch O(implémenteurs) déroulé par site | Aucune (design assumé « no fat pointer ») |
 
 **Points sains à ne pas régresser :** aucune vtable en mémoire — dispatch =
-switch RTTI ; codegen lit `trait_vtables` sans recalculer l'index
+switch RTTI ; codegen lit `trait_dispatch_rows` sans recalculer l'index
 (CONV-001) ; lignes complètes garanties par sema, sous-classes et defaults
 grafté couverts ; bras default = abort propre (pas `unreachable`) ; ordre de
 switch trié et déterministe (build reproductible).

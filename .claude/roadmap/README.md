@@ -145,6 +145,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§33.1` | La vérification avant émission d'objet est une convention, pas un gate | [`refactor.md`](refactor.md) |
 | `§34` | `axle_thread_spawn` n'a pas de chemin d'échec | [`bugs.md`](bugs.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
+| `§36` | Un récepteur de trait `T \| null` passe sema et segfault | [`bugs.md`](bugs.md) |
+| `§37` | Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

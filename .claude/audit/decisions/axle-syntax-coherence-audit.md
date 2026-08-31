@@ -37,5 +37,9 @@ E0027, avec son sample `compile_fail`), la fusion des façades `math::` / `Math:
 seule surface, `let mut` rejeté au parse, le narrowing `is` avec `as` autorisé seulement
 là où un `is` l'a prouvé, la visibilité réduite à `pub`, le mot-clé `impl` retiré de bout
 en bout, le destructeur sur le membre réservé `drop()`, `KEYWORDS` resynchronisé avec son
-test de complétude, et le `;` rendu obligatoire (1 339 insertions sur 326 fichiers, via
-un fixeur utilisant le parser comme oracle).
+test de complétude, et le corpus normalisé au `;` (1 339 insertions sur 326 fichiers,
+via un fixeur utilisant le parser comme oracle). La normalisation a porté sur les
+sources, pas sur la grammaire : `parse_field_separator`
+(`axle_parser/src/declarations/structs/mod.rs:69-77`) accepte toujours indifféremment
+la virgule, le point-virgule ou rien entre deux champs de classe. Le `;` de fin de
+**statement**, lui, est bien exigé.
