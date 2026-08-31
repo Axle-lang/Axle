@@ -108,6 +108,18 @@ fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
         check("ownership", &[], checks::ownership::check),
+        // Mutating transform: give an owned rvalue argument a name, so the
+        // release machinery — which recognises every provenance of sole
+        // ownership in *initialiser* position, against a local — can reach a
+        // value that would otherwise never become one. Decides nothing about
+        // ownership itself; after `ownership`, whose move discipline the
+        // hoisted binding is then read under, and before `drop_insertion`,
+        // whose vocabulary it widens.
+        transform(
+            "own_arg_temps",
+            &["ownership"],
+            transforms::own_arg_temps::run,
+        ),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
         // calling convention (`Consumes` default / proven `Borrows`). After
         // ownership settled the moves it reads (own vs borrow, escape shapes)
@@ -245,6 +257,7 @@ mod tests {
     /// step reddens here rather than as a downstream miscompile.
     const EXPECTED_ORDER: &[&str] = &[
         "ownership",
+        "own_arg_temps",
         "param_rc_convention",
         "refcount_balance",
         "field_reclaim",

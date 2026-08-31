@@ -131,6 +131,18 @@ under **Breaking**.
   exit.** Same shape, opposite cost: the local was flagged an exclusive owner, so
   the scope-exit release freed whatever the pointer had last stored there.
 
+- **An owned value passed straight into a call is released.** `sum(make(), 3)`
+  leaked its buffer on every call, where `let b = make(); sum(b, 3)` did not —
+  and the same held for an owned object, `take(mk(k))`. A value that never
+  became a binding had nothing to release it, so `f(g())` and `f(new T())` grew
+  the heap for the life of the program.
+
+  It is released where the call is the whole statement — `let t = f(g());`,
+  `f(g());`, `return f(g());`. An argument to a call nested in a larger
+  expression, or one evaluated conditionally (behind `&&`, inside `? :`), keeps
+  the old behaviour: releasing it would mean moving its evaluation, which is a
+  changed program rather than a fixed one.
+
 - **A constructor that stores a field twice releases the value it displaces.**
   The second store leaked the first, once per construction — so a field
   initialiser the constructor then assigns over (`buf : i64[] = malloc<i64>(4);`

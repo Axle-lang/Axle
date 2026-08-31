@@ -792,7 +792,7 @@ src/
           expr.rs                            421
           mod.rs                              94
           stmt.rs                            223
-  hir_passes/                              48048  (111 fichiers)
+  hir_passes/                              48290  (112 fichiers)
     abs_idiom.rs                             330
     addr_taken.rs                            125
     const_fold.rs                            755
@@ -801,6 +801,7 @@ src/
     materialize_temps.rs                     469
     mod.rs                                   144
     param_rc_convention.rs                   462
+    own_arg_temps.rs                         242
     peephole.rs                             1044
     pipeline.rs                              602
     prim_bound_dispatch.rs                   168

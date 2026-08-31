@@ -430,3 +430,59 @@ fn main() : i32 {
         "the displaced buffer is released by the store that displaces it"
     );
 }
+
+/// **An owned value passed straight into a call is released.**
+///
+/// Every provenance of sole ownership the drop pass recognises is recognised in
+/// *initialiser* position, against a `VariableDecl`'s local. A value that never
+/// becomes a local was therefore never released: `sum(make(), 3)` measured
+/// `frees=0` against `allocs=50`, where the same value bound first measured
+/// 50/50. `own_arg_temps` gives it the name, and the machinery that already
+/// works on names decides — including the decision *not* to release.
+///
+/// That last part is what `given_away` is here for, and it is the direction
+/// that would corrupt rather than leak: the callee takes the object with `own`,
+/// so the temp is moved out of and must get **no** release. Balanced either
+/// way, so what it guards is what the counter cannot show — which is why the
+/// program also checks its own values and the sample corpus runs the shape.
+///
+/// `bound` is the control on the other side: it was already correct, so a fix
+/// that somehow doubled its releases would show here rather than in a tally
+/// that only ever went up.
+#[test]
+fn test_alloc_stats_owned_argument_temporary_is_released() {
+    const TEMPORARIES: &str = r#"
+class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
+
+fn mk(v : i64) : Box { return new Box(v); }
+fn borrowed(b : Box) : i64 { return b.v; }
+fn given_away(own b : Box) : i64 { return b.v; }
+
+fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn first(xs : i64[]) : i64 { return xs[0]; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a : i64 = first(fresh(k));      // buffer, never bound
+        if (a != k) { return 1; }
+        let b : i64 = borrowed(mk(k));      // object, never bound, caller keeps
+        if (b != k) { return 2; }
+        let c : i64 = given_away(mk(k));    // object, never bound, callee takes
+        if (c != k) { return 3; }
+        let held : i64[] = fresh(k);        // the control: bound first
+        let d : i64 = first(held);
+        if (d != k) { return 4; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(TEMPORARIES, "owned_arg_temporary");
+    // Four allocations an iteration: two buffers, two objects.
+    assert!(allocs >= 80, "four per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "a temporary is released by whoever ended up holding it, exactly once"
+    );
+}
