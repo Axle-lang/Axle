@@ -216,7 +216,7 @@ class Service {
         self.cache = c;
     }
 
-    fn hit(self) : i32 {
+    pub fn hit(self) : i32 {
         return self.cache.hits;
     }
 }
@@ -608,7 +608,7 @@ class Observer {
     constructor(c : Shared<Cell>) {
         self.watch = Shared::downgrade(c);   // store a weak edge in a field
     }
-    fn read(self) : i64 {
+    pub fn read(self) : i64 {
         let c = Weak::upgrade(self.watch);   // recover a strong handle if alive
         if (c != null) { return c.n; }
         return -1;                            // Cell already freed

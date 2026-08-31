@@ -28,7 +28,7 @@ class Point {
         self.y = y;
     }
 
-    fn distanceTo(self, other : Point) : f64 {
+    pub fn distanceTo(self, other : Point) : f64 {
         let dx : f64 = self.x - other.x;
         let dy : f64 = self.y - other.y;
         return (dx * dx + dy * dy).sqrt();
@@ -63,7 +63,7 @@ class Shape {
         self.name = name;
     }
 
-    fn describe(self) : string {
+    pub fn describe(self) : string {
         return self.name;
     }
 }
@@ -76,7 +76,7 @@ class Circle : Shape {
         self.radius = radius;
     }
 
-    fn area(self) : f64 {
+    pub fn area(self) : f64 {
         return math::pi() * self.radius * self.radius;
     }
 }
@@ -89,7 +89,7 @@ class Square : Shape {
         self.side = side;
     }
 
-    fn area(self) : f64 {
+    pub fn area(self) : f64 {
         return self.side * self.side;
     }
 }
@@ -167,14 +167,14 @@ class Mem : Reader {
     constructor(v : i32) {
         self.v = v;
     }
-    fn read(self) : i32 {
+    pub fn read(self) : i32 {
         return self.v;
     }
 }
 
 class Const : Reader {
     constructor() {}
-    fn read(self) : i32 {
+    pub fn read(self) : i32 {
         return 12;
     }
 }
@@ -222,7 +222,7 @@ class Shape {
     constructor(name : string) {
         self.name = name;
     }
-    fn describe(self) : string {
+    pub fn describe(self) : string {
         return self.name;
     }
 }
@@ -246,11 +246,11 @@ class Sprite : Shape, Renderable, Serialisable {
         self.y = y;
     }
 
-    fn render(self) : string {
+    pub fn render(self) : string {
         return self.name + " at " + self.x + "," + self.y;
     }
 
-    fn toJson(self) : string {
+    pub fn toJson(self) : string {
         return "{\"name\":\"" + self.name + "\"}";
     }
 }
@@ -279,7 +279,7 @@ class Label : Printable {
     constructor(text : string) {
         self.text = text;
     }
-    fn show(self) : string {
+    pub fn show(self) : string {
         return self.text;
     }
     // `print()` is inherited from the trait default
@@ -397,7 +397,7 @@ struct Rect : Area {
     w : i32,
     h : i32,
 
-    fn area(self) : i32 {                 // inherent method, `self` receiver
+    pub fn area(self) : i32 {                 // inherent method, `self` receiver
         return self.w * self.h;
     }
 }
@@ -406,7 +406,7 @@ enum Shape : Area {
     Circle(i32),
     Square(i32),
 
-    fn area(self) : i32 {
+    pub fn area(self) : i32 {
         return match self {               // enum receiver is the value itself
             Shape::Circle(r) => r * r,
             Shape::Square(s) => s * s,
@@ -454,7 +454,7 @@ class Holder<T> {
     }
 
     when T : Printable {
-        fn describeCount(self) : i32 {
+        pub fn describeCount(self) : i32 {
             return self.count;   // only present when T : Printable
         }
     }
@@ -506,10 +506,10 @@ class Counter {
     constructor() {
         self.value = 0;
     }
-    fn bump(mut self) : void {
+    pub fn bump(mut self) : void {
         self.value = self.value + 1;
     }
-    fn reset(mut self, value : i32) : void {
+    pub fn reset(mut self, value : i32) : void {
         self.value = value;                     // disambiguates from the parameter
     }
 }
@@ -600,14 +600,14 @@ trait Flies {
 class Goblin : Mob {
     hp : i32,
     constructor() { self.hp = 10; }
-    fn hit(mut self) : void { self.hp = self.hp - 1; }
+    pub fn hit(mut self) : void { self.hp = self.hp - 1; }
 }
 
 class Bat : Mob, Flies {
     hp : i32,
     constructor() { self.hp = 3; }
-    fn hit(mut self) : void { self.hp = self.hp - 1; }
-    fn flee(mut self) : void { self.hp = 0; }
+    pub fn hit(mut self) : void { self.hp = self.hp - 1; }
+    pub fn flee(mut self) : void { self.hp = 0; }
 }
 
 fn shockwave(mobs : dyn Mob[], n : i32) : void {
@@ -648,7 +648,7 @@ class Box<T> {
     constructor(value : T) {
         self.value = value;
     }
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
 }
@@ -689,10 +689,10 @@ class Pair<K, V> {
         self.key = k;
         self.value = v;
     }
-    fn getKey(self)   : K {
+    pub fn getKey(self)   : K {
         return self.key;
     }
-    fn getValue(self) : V {
+    pub fn getValue(self) : V {
         return self.value;
     }
 }
@@ -718,10 +718,10 @@ class Cache {
         self.map = new HashMap<string, i32>();
     }
 
-    fn put(self, own key : string, value : i32) : void {
+    pub fn put(self, own key : string, value : i32) : void {
         self.map.put(key, value);          // `own` — the map takes the key
     }
-    fn get(self, key : string) : i32 | null {
+    pub fn get(self, key : string) : i32 | null {
         return self.map.get(key);          // null on a miss
     }
 }
@@ -771,11 +771,11 @@ override:
 ```axle
 class Block {
     // default body
-    fn surface(self) : i32 {
+    pub fn surface(self) : i32 {
         return 0;
     }
     // inherited unchanged
-    fn rank(self) : i32 {
+    pub fn rank(self) : i32 {
         return 10;
     }
 }
@@ -786,7 +786,7 @@ class Dirt : Block {
         self.depth = depth;
     }
     // override
-    fn surface(self) : i32 {
+    pub fn surface(self) : i32 {
         return 1;
     }
 }
@@ -855,7 +855,7 @@ class FileHandle {
     constructor(fd : i32) {
         self.fd = fd;
     }
-    fn close(mut self) : void {
+    pub fn close(mut self) : void {
         // release self.fd here
         self.fd = 0;
     }

@@ -44,7 +44,7 @@ class Counter {
     constructor(initial : i32) {
         self.value = initial;
     }
-    fn bump(self, delta : i32) : i32 {     // method
+    pub fn bump(self, delta : i32) : i32 {     // method
         return self.value + delta;
     }
 }
@@ -308,7 +308,7 @@ class Tag<T> {
     constructor(v : T) {
         self.v = v;
     }
-    fn name(self) : string {
+    pub fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -573,26 +573,40 @@ constructor, and a base class:
 Use a `struct` for small plain-data shapes; reach for a `class` the
 moment you want identity, methods, constructors, or inheritance.
 
-## Visibility and field modifiers
+## Visibility and member modifiers
 
-A field is visible in one place, and the marker names which. The
-places nest, so each rung admits everything the one before it did:
+A member — a field or a method — is visible in one place, and the marker
+names which. The places nest, so each rung admits everything the one
+before it did:
 
-| marker | who reaches the field |
+| marker | who reaches the member |
 |---|---|
-| *(none)* | the class that declares it — for a `struct`, the file |
+| *(none)* | the class that declares it — for a `struct` or `enum`, the file |
 | `pub(derived)` | that class and every type deriving from it |
 | `pub(file)` | the file the class is declared in |
 | `pub(crate)` | the crate |
 | `pub` | everywhere, across the crate boundary |
 
+One ladder, both halves of a class: `pub fn get(self)` and
+`pub balance : i64` put the same word in the same place. A method you
+call from outside its class therefore needs a marker — including from
+`main`, and from another class in the same file, since the unmarked rung
+is the *class* and not the file. That is what leaves `pub(file)` a rung
+worth writing.
+
 `pub(derived)` is the one rung that names a set of types rather than
 a place, and it covers subclasses and trait implementers alike.
 
 The unmarked rung follows the declaration form. A class hides its state
-behind its methods, so an unmarked class field belongs to that class. A
-struct *is* its state, so its unmarked fields belong to the file — which
+behind its methods, so an unmarked class member belongs to that class. A
+struct *is* its state, so its unmarked members belong to the file — which
 is what keeps `Vec2 { x, y }` readable in the code that declared it.
+
+Two members take no marker at all. A **constructor** is reached by
+`new C(…)`, and a class you can name is a class you can build. A **trait
+member** is as visible as the trait: a trait exists to be called through,
+so a method implementing its contract stays reachable on the receiver's
+own type too, not only through the trait.
 
 There is no `public` / `private` / `protected` keyword; the marker is
 always `pub`, optionally narrowed. Two more modifiers attach to members:
@@ -612,11 +626,11 @@ class Account {
         self.id = id;            // ✓ readonly write — inside the ctor
     }
 
-    fn deposit(mut self, amount : i64) : void {
+    pub fn deposit(mut self, amount : i64) : void {
         self.balance = self.balance + amount;
     }
 
-    static fn open(owner : string) : Account {
+    pub static fn open(owner : string) : Account {
         return new Account(owner, 0);
     }
 }
@@ -667,7 +681,7 @@ struct Colour { r : f64; g : f64; b : f64; }
 class Texture {
     px : i32;
     constructor(px : i32) { self.px = px; }
-    static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
+    pub static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
         return new Texture(size * cells);
     }
 }

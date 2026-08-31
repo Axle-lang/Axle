@@ -789,7 +789,18 @@ about its position — its ordering constraint survives only as prose in the
 comment above it. The ten that predate the tables are listed in the gate with a
 reason each; the list exists so an eleventh cannot arrive the way they did,
 which was silently. The table files themselves are deliberately not scanned:
-naming a pass is what a row *is*), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
+naming a pass is what a row *is*), `check_visibility_decided_once.sh` (one ladder governs every class member, and
+`hir_builder::visibility::is_visible_here` is the single function that turns a
+rung into a verdict. A second `match` over it is not a style problem: the two
+copies answer the same question, and the day one learns a new rung — or reads
+`declared_by` where the other reads the receiver — a member is reachable
+through one kind of access and refused through the other, with nothing red to
+say so. That is the drift the shared resolver removed: the method half used to
+answer by *name*, a `__` prefix, while the field half answered by rung. The
+signature of a full resolution is a `match` naming the three rungs no partial
+reading needs together — `Derived`, `File`, `Crate` — so a projection onto the
+coarser rungs the metadata blob records mentions at most two and is not caught.
+Two allowlisted paths, each with its reason in the script), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
 `axle_codegen_kernel` — are language-agnostic mechanism; they depend
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
 no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the

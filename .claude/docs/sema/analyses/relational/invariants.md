@@ -134,7 +134,7 @@ discharges gone.
 So a *public* grow helper reached only from inside its own class
 (`StrMap.rehashInto(self.cap * 2)`) discharges, while a setter with one listable
 call passing `0` does not — which is the fact that was wanted all along. The
-`__`-privacy reading (E0519 confines the callers of a `__` method) was a sufficient
+`__`-privacy reading (the rung confines the callers of a `__` method) was a sufficient
 condition standing in for the necessary one, and it cost every user-written
 container its floor. Locked by `relational_positivity_public_setter_{covered,
 uncovered}`, whose two samples differ only in the *argument* one call site
@@ -145,9 +145,11 @@ Privacy is a **stamped HIR field**, not a re-parse of the name:
 via `Visibility::of_member_name` (a `__`-prefixed simple name ⇒ `Private`), and
 `is_private()` reads it — the "sema stamps, analyses read a field" contract
 (CONV-001), mirroring `HirField::visibility` and the move `HirFunctionKind` made
-off name-reparsing. The convention's enforcement point stays
-`hir_builder/expr/dispatch/calls/method.rs::check_private_method_access` (E0519 on
-an external `map.__rehashInto(0)`), so the class's own methods are the *complete*
+off name-reparsing. The convention's enforcement point is the ladder itself: an
+unmarked method is its class's own, so an external `map.__rehashInto(0)` is
+refused (E0004) — and a widening marker on a `__` name is refused too, which is
+what keeps the stamped field and the rung one answer. The class's own methods
+are therefore the *complete*
 call-site set. Without either the field or the gate, the positivity tier is unsound.
 
 ### Reading what the engine decided — `AXLE_REL_TRACE=1`
@@ -317,7 +319,7 @@ The transfer is one of **five** pieces:
    count (every target call vs the ones positively discharged) makes a call the
    walk cannot reach fail the whole discharge. **Soundness gate (visibility):**
    the discharge trusts that the class's own methods are the *complete* call-site
-   set — true only for a **private** helper (E0519 forbids an external call), so
+   set — true only for a **private** helper (its rung forbids an external call), so
    `invariant.rs` assumes the precondition only when `f.is_private()` (the stamped
    `HirFunction::visibility` field, never re-derived from the name). A *public*
    method matching the grow-helper shape is reachable from outside with an

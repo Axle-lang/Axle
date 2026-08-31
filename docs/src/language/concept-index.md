@@ -31,10 +31,10 @@ section covers it.
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive--synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive--synthesised-boilerplate) |
 | `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
-| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |

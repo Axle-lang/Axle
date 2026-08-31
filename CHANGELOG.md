@@ -12,6 +12,42 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **A method now sits on the visibility ladder, like a field.** One rule
+  governs both halves of a class: a member is its declaring class's own unless
+  a marker widens it, and the marker is the same word in both places.
+
+  ```axle
+  class Cache {
+      entries : i32 = 0;                       // the class's own
+      pub(file) hits : i32 = 0;                // every declaration in this file
+
+      fn grow(mut self, n : i32) { … }         // the class's own
+      pub(file) fn stats(self) : i32 { … }     // every declaration in this file
+      pub fn get(self, k : string) : i32 { … } // everywhere
+  }
+  ```
+
+  **Migration:** a method called from outside its class needs a marker. That
+  includes a call from `main`, and from a sibling class in the same file — the
+  unmarked rung is the *class*, not the file, which is what leaves `pub(file)`
+  a rung worth writing. The compiler names each one (E0004), so building the
+  program lists the work.
+
+  Two members are exempt, and neither takes a marker: a **constructor** (a
+  class you can name is a class you can build) and a **trait member**, which is
+  as visible as the trait — so a method implementing a trait's contract stays
+  reachable on the receiver's own type, not only through the trait.
+
+  What this replaces: method privacy used to be spelled by *renaming* — a `__`
+  prefix, refused from outside by E0519. That code is retired. The prefix keeps
+  its three other jobs and still reads as internal, and the stdlib's helpers
+  keep their names; what changed is that privacy is now a rung, so promoting a
+  helper no longer means editing every call site, and `pub(file)` on a method —
+  previously inexpressible — now exists. Writing a widening marker on a `__`
+  name is refused: the name and the marker would say opposite things.
+
 ### Added
 
 - **A class field may carry an initialiser.** `n : i32 = 5;` on a class field
@@ -56,11 +92,17 @@ under **Breaking**.
   materialised at each use, which makes a `static` field a class-scoped
   **constant** today; assigning to one has no form yet.
 
-  `static` is written ahead of the visibility, the position it already takes on
-  a method. A `struct` field and an `enum` variant refuse it: a struct is a
-  value with no class behind it, and a variant is not storage. Both were
-  previously consumed by the parser and dropped, so the modifier read as
-  accepted and meant nothing.
+  `static` is written after the visibility (`pub static MAX : i32 = 1024;`),
+  like every other field modifier. A `struct` field and an `enum` variant refuse
+  it: a struct is a value with no class behind it, and a variant is not storage.
+  Both were previously consumed by the parser and dropped, so the modifier read
+  as accepted and meant nothing.
+
+- **A `pub` on a method is refused by name.** Methods carry no visibility of
+  their own — a class hides its state behind them, so the ladder is a
+  field-level rule. `pub fn m()` previously failed as
+  `expected an identifier, found \`fn\``, which pointed at the `fn` and said
+  nothing about the `pub` that caused it.
 
 ## [0.11.0] - 2026-08-30
 

@@ -1,7 +1,12 @@
-# Field visibility — the ladder, and the one place it is enforced
+# Member visibility — the ladder, and the one place it is enforced
 
-Which code may read or write a field, how the answer is computed, and
-where the rule is applied so that no call site can forget it.
+Which code may reach a class member — a field or a method alike — how the
+answer is computed, and where the rule is applied so that no call site can
+forget it.
+
+One ladder answers for both kinds. The rung, the module that declared the
+member and the type that declared it are the [`Sight`] triple, and
+[`hir_builder::visibility::is_visible_here`] is the single resolver over it.
 
 ## The ladder
 
@@ -10,7 +15,7 @@ one before it did; the fifth names a **set of types**.
 
 | `axle_ast::Visibility` | marker | admits |
 |---|---|---|
-| `Private` | *(none)* | the declaring class — for a `struct`, the declaring file |
+| `Private` | *(none)* | the declaring class — for a `struct` or `enum`, the declaring file |
 | `Derived` | `pub(derived)` | the declaring class and every type deriving from it |
 | `File` | `pub(file)` | the file the declaration is in |
 | `Crate` | `pub(crate)` | the crate the declaration is in |
@@ -26,6 +31,9 @@ language has no `private` keyword, and a diagnostic quoting one sends the
 reader looking for it.
 
 ## The unmarked rung follows the declaration form
+
+`hir_builder::visibility::resolve_rung` is the one table that answers it, and
+it asks one question: which is the smallest scope enclosing the declaration?
 
 A `class` hides its state behind its methods, so an unmarked class field
 is the class's own. A `struct` *is* its state — it declares nothing else
@@ -67,21 +75,42 @@ grafted onto classes declared in other files.
 
 ## Where the check lives
 
-In `lookup_field`
+One point per kind of access, and each is the point where that access is
+**built** — never at the call sites, which is the same lesson twice.
+
+A **field** is asked in `lookup_field`
 ([`expr/access_grp/access.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs)),
 the one function every path to a field's index goes through — a read, a
 write, `obj?.field`, a destructuring pattern. It was three call sites
 before, and `obj?.field` and destructuring were the two that had forgotten
 it. A check a caller can forget is a check that will be forgotten.
 
-A refused field still resolves: lowering continues on the index it found,
-so one access yields one diagnostic rather than a cascade.
+A **method** is asked in `finish_method_call`
+([`expr/dispatch/calls/method/finish.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
+which every built method call passes through — the instance form and the
+`ClassName.method(…)` form alike. Deliberately not in the resolvers: those
+also answer a *type query* (`lambda_args` asks what a method's parameters
+are, to type an unannotated lambda), and a query that reported a refusal
+would diagnose a call the user never wrote.
+
+Resolution stays blind to the rung and the **winner** is checked, so a
+marker can never silently decide which overload wins. The `Sight` rides on
+`ResolvedMethod` rather than being looked up again: by then the caller holds
+a `MethodId`, and the table is keyed by name — a second lookup is a second
+chance to find a different entry.
+
+A refused member still resolves: lowering continues on what it found, so one
+access yields one diagnostic rather than a cascade.
 
 ## `declared_by`, not the class the layout belongs to
 
 `FieldLayoutEntry` carries `declared_by: Option<TypeId>` — the class that
-**wrote** the field. A flattened layout carries a base's fields, and
-inheriting one does not grant the subclass a reach its author never gave.
+**wrote** the field. A `MethodEntry` does not store it: `declared_by` *is* the
+key its table is under, and resolution already returns it, so a stored copy
+could only disagree. Either way it is the declaring class, not the receiver's:
+a flattened layout carries a base's fields and `base_chain` reaches a base's
+methods, and inheriting one does not grant the subclass a reach its author
+never gave.
 It is also the class E0004 names, so the reader is sent to the
 declaration they must actually widen. `None` on a synthesised entry,
 which no user source can reach.
@@ -90,10 +119,16 @@ which no user source can reach.
 
 `ctx.is_stdlib_module` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
-nothing — and it is what lets the stdlib's own 44 files, which declare no
-marker at all, keep compiling. The cost is stated rather than hidden:
-there is no field confidentiality **inside** the stdlib. Ledger entry, not
-silence.
+nothing. The cost is stated rather than hidden: there is no member
+confidentiality **inside** the stdlib. Ledger entry, not silence.
+
+What crosses *out* of it is a different question, and the blob answers it: a
+stdlib member's declared rung is exported in `HirFunctionExport::visibility`
+and read back when a user crate registers the class. `pub(file)` and
+`pub(crate)` name scopes inside the stdlib and a user crate is neither, so
+both are exported as the unmarked rung says — the projection is
+`exported_rung` in `axle_stdlib`'s build, written once for the two producers
+that build an export.
 
 ## E0004
 
@@ -115,8 +150,20 @@ declaration to widen it.
   not visible at the literal. Refusing it would put the migration on the
   corpus's most common construction. The *write* through an existing
   value stays refused.
-- **Methods** carry no visibility of their own. `__`-prefixed names are a
-  reserved namespace with three other jobs (collision refusal, builtin
-  dispatch key, ABI symbol name), and E0519 rides on it.
+- A **constructor** takes no rung: a class you can name is a class you can
+  build, and `new C()` reaches no name the ladder governs.
+- A **trait member** takes no marker of its own — it is as visible as the
+  trait. A trait exists to be called through, so a rung that could refuse its
+  own contract would be a promise with no way to keep it.
 - No `pub(super)` / `pub(in path)`: Axle has no nested module hierarchy
   to address.
+
+## The reserved namespace stays reserved
+
+A `__` prefix names an internal namespace carrying three jobs besides privacy
+— collision refusal, builtin dispatch key, ABI symbol name — and
+`HirFunction::visibility` is derived from it, which the relational discharges
+read to claim a class's own methods are the complete set of a helper's call
+sites. A widening marker on such a name would leave the method reachable while
+that derivation still said "private", so the pair is refused (E0004): drop the
+prefix to publish the method, or drop the marker to keep it internal.
