@@ -10,8 +10,10 @@
 //! the order it was written because something outside computes offsets
 //! from that order, or refuse padding entirely.
 //!
-//! Language-agnostic (L0, R-09): the input is numbers, the output is
-//! numbers. Which policy a given type earns, and where the numbers came
+//! Target arithmetic rather than analysis, which is what puts it here beside
+//! [`crate::strength_reduce`] and [`crate::target`] instead of in a semantic
+//! kernel: the input is numbers, the output is numbers, and it proves nothing
+//! about a program. Which policy a given type earns, and where the numbers came
 //! from, is the caller's decision — this module only solves the one it is
 //! handed.
 //!

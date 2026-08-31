@@ -1,3 +1,6 @@
+//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Depends on: nothing in-workspace.
+//!
 //! Common domain types and utilities — Layer 1 (L1 DOMAIN).
 //!
 //! Shared across all compiler phases with zero infrastructure coupling.
@@ -28,6 +31,7 @@ pub mod id_alloc;
 pub mod int_kind;
 pub mod journal;
 pub mod lang;
+pub mod layout;
 pub mod limits;
 pub mod node_id;
 pub mod profiling;

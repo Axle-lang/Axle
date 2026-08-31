@@ -17,7 +17,7 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 
 **Where the arithmetic lives.** `field_layout` is the *policy* — which types
 are packed and which are left as declared. The ordering and padding
-arithmetic is [`axle_sema_kernel::layout::solve`], a language-agnostic solver
+arithmetic is [`axle_common::layout::solve`], a language-agnostic solver
 (L0, R-09) taking `(size, align)` pairs and a `LayoutPolicy`. Sema drives it;
 the kernel knows nothing about Axle.
 
