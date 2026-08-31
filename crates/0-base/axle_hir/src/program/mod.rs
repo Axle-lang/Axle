@@ -167,9 +167,10 @@ pub struct HirProgram {
     /// `stdlib.bc` / `runtime.bc` rather than reconstructed here — so this
     /// compilation can neither read it nor trust a shim's malloc contract.
     ///
-    /// The signature-only inference elsewhere (`string_facts::
-    /// native_string_fns`: an `is_native` function returning `String` hands back
-    /// a fresh buffer) is right for a real shim and wrong for such a body.
+    /// The signature-only inference elsewhere
+    /// (`axle_hir_facts::ownership::strings::native_string_fns`: an `is_native`
+    /// function returning `String` hands back a fresh buffer) is right for a
+    /// real shim and wrong for such a body.
     /// `Exception::getMessage`'s body is `return self.message`; treating its
     /// result as owned makes the caller free the exception's own field —
     /// **glibc abort**, and only when the result is *bound*, which is why it hid

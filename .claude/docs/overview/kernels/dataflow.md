@@ -30,7 +30,7 @@ counter's own increment.
 
 Worklist reachability over a sparse edge relation; each node enqueued once,
 `O(nodes + edges)`. Consumers: `may_throw` taint along inverse call edges,
-`param_store_away`'s interprocedural saturation, whose nodes are
+`axle_hir_facts::ownership::param::store_away`'s interprocedural saturation, whose nodes are
 `(function, parameter)` pairs and whose edges are argument forwardings,
 `field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
 its host over the `(class, field) -> child` edges, `relational::extract`'s

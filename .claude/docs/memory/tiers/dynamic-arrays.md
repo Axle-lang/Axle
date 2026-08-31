@@ -239,7 +239,7 @@ fn take(own xs : i64[]) : i64 {
 ```
 
 "Solely" is the shared
-[`param_capture`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)
+[`ownership::param::capture`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)
 verdict: the parameter owes the release only when its pointer never reaches a
 position that is not a pure load-through. Every give-away is one of those
 positions — `free(xs)`, `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn` —
