@@ -35,6 +35,20 @@
 //!   [`ReleaseLedger::claim`] on the same backing keeps getting this answer,
 //!   whichever order the two facts were discovered in.
 //!
+//! # The ceiling, and the floor
+//!
+//! Those three answers bound a backing at **at most one** release: the
+//! ceiling, and the direction that corrupts. They say nothing about a backing
+//! that gets **none** — the direction that leaks, and the one no per-producer
+//! check can see, because the failure is that no producer ran.
+//!
+//! [`ResourceState`] names that state ([`ResourceState::Unaccounted`]) instead
+//! of leaving it as the absence of two lookups, and [`ReleaseLedger::unaccounted`]
+//! enumerates it. A deliberate leak is not in it: a producer that means to
+//! leave storage alone [`ReleaseLedger::withhold`]s it, which is a decision and
+//! is recorded as one. What remains is storage nobody decided about — which is
+//! what a forgotten release actually is.
+//!
 //! A withholding carries the caller's **reason** (`R`), because not every
 //! producer treats every reason alike: a discipline that is exactly-*balanced*
 //! rather than exactly-*once* keeps its release through a move — the callee
@@ -130,7 +144,7 @@ pub struct Displaced<K> {
 /// withholding to the merged backing — so the three operations cannot produce
 /// a state in which two answers to "who releases this" are both live.
 pub struct ReleaseLedger<K, P, R = ()> {
-    backings: Backings<K>,
+    pub(super) backings: Backings<K>,
     /// The **shape** of the storage behind each backing, keyed on its dense
     /// index. Separate from `filed` because it answers a different question:
     /// `filed` says *who releases this*, `plans` says *what the release looks
@@ -143,13 +157,13 @@ pub struct ReleaseLedger<K, P, R = ()> {
     /// would have. Dropping the plan with the filing is what forced the
     /// consumer to keep a second table of its own, and two tables written at
     /// one site is the drift this structure exists to remove.
-    plans: BTreeMap<usize, P>,
+    pub(super) plans: BTreeMap<usize, P>,
     /// The name that owes each backing's release. A `BTreeMap`, not a hash map:
     /// [`ReleaseLedger::claims`] iterates it, and a compiler's output must not
     /// depend on hash order.
-    filed: BTreeMap<usize, K>,
+    pub(super) filed: BTreeMap<usize, K>,
     /// The backings released outside the ledger, each with the caller's reason.
-    withheld: BTreeMap<usize, R>,
+    pub(super) withheld: BTreeMap<usize, R>,
 }
 
 impl<K, P, R> Default for ReleaseLedger<K, P, R> {
