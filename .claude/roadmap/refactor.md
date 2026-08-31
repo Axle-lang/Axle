@@ -262,23 +262,6 @@ propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
 existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
 qui doivent rendre le **même** nombre de gardes élidées avant et après.
 
-## §30. La racine d'un `AddrOf` a trois définitions 🟢
-
-Trois lecteurs remontent de `&expr` à la liaison écrite, et chacun s'arrête
-ailleurs :
-
-- `axle_hir::query::local_collect::record_binding_write` ne reconnaît qu'un
-  `Local` nu comme opérande ;
-- `hir_passes/slot_class/mutation_visitor.rs` traverse la chaîne complète via
-  `axle_hir_facts::place::root` ;
-- `hir_analyses/relational/extract.rs` passe par `operand_term`.
-
-`&obj.f` est donc une écriture sur `obj` pour l'un, sur rien pour l'autre. La
-convergence est une fonction de plus dans `axle_hir_facts::place::root` —
-« quelle liaison une prise d'adresse met en jeu » — et la direction est celle de
-§29 : élargir la racine ne coûte qu'une élision déclinée, la rétrécir ouvre une
-écriture non vue.
-
 ## §31. `int_eval` dérive un fait partagé depuis `hir_builder` 🟢
 
 `hir_builder/int_eval/` (456 l.) plie une expression littérale en `i64` sous une

@@ -27,15 +27,15 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, ParamId};
 /// reassignment, so a value optimiser must treat these as volatile whenever
 /// the window it scans writes memory.
 #[derive(Default)]
-pub(crate) struct AddressTaken {
-    pub(crate) locals: HashSet<LocalId>,
-    pub(crate) params: HashSet<ParamId>,
+pub struct AddressTaken {
+    pub locals: HashSet<LocalId>,
+    pub params: HashSet<ParamId>,
 }
 
 impl AddressTaken {
     /// `true` when nothing in the function is address-taken — the common
     /// case, letting a caller skip the poisoning entirely.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.params.is_empty()
     }
 }
@@ -45,7 +45,7 @@ impl AddressTaken {
 /// `record_binding_write`'s own `AddrOf(Local)` criterion, widened to the
 /// whole function and to `Param`: those are exactly the leaves a later store
 /// through the pointer can mutate in place.
-pub(crate) fn collect(body: &HirBlock) -> AddressTaken {
+pub fn collect(body: &HirBlock) -> AddressTaken {
     let mut c = Collector {
         taken: AddressTaken::default(),
     };

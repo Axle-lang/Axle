@@ -27,6 +27,7 @@
 //! access. Both matches are total for that reason — a new expression kind has to
 //! be classified rather than absorbed by a wildcard.
 
+pub mod addr_taken;
 pub mod alias;
 pub mod index;
 pub mod root;

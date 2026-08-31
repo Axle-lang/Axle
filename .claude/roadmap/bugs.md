@@ -684,25 +684,17 @@ courant du corpus, pour un gain faible : le littéral pose une valeur
 neuve, il ne franchit pas une encapsulation déjà établie. À décider
 volontairement, pas par omission — d'où cette entrée.
 
-## §29 — `AddrOf` est invisible à quatre traqueurs d'écriture 🟡
+## §29 — `&param` ne compte pas comme une mutation pour E0281 🟢
 
-`HirExprKind::write` distingue deux façons d'écrire : `ExprWrite::Place`, qui
-nomme une destination, et `ExprWrite::AddrOf`, qui livre l'adresse d'un opérande
-et abandonne toute borne sur ce qui sera écrit à travers. `lvalue_write_target`
-ne rend que la première, ce qui est son contrat — mais quatre lecteurs veulent
-la seconde et ne l'obtiennent pas :
+`hir_checks/ownership/mutate.rs:42` lit `lvalue_write_target`, qui rend une
+*destination* et jamais un `ExprWrite::AddrOf` — livrer une adresse nomme un
+opérande, pas une destination. Donc `&p` sur un paramètre `borrowed` ne déclenche
+pas E0281, alors qu'un store à travers ce pointeur mute exactement ce que le
+diagnostic protège.
 
-| Site | Ce que la fuite ouvre |
-|---|---|
-| `hir_analyses/termination/counted_for.rs` (`WriteCollector`) | une preuve de terminaison sur une variable d'induction dont l'adresse a été prise |
-| `hir_analyses/ffi_string_ownership/mod.rs` | le doc dit « any mutation form disqualifies it » ; `&s` passé à une FFI est exactement le disqualificateur manqué |
-| `hir_checks/ownership/mutate.rs` | E0281 est paramètre-seul ; `&param` n'y compte pas comme mutation |
-| `hir_passes/array_idioms/alias.rs` | une position de re-liaison manquée admet un `memcpy` chevauchant |
-
-Les quatre ne se corrigent **pas** en élargissant `lvalue_write_target` : deux
-autres lecteurs seraient alors faux — `axle_hir::collect_local_writes`, dont le
-doc promet « an assignment target whose root resolves to a bare local », et
-`axle_hir_facts::ownership::reclaim`, qui compte des *redéfinitions*, or `&b`
-n'en est pas une. Chaque site prend son propre bras `ExprWrite::AddrOf`, et
-celui de `mutate.rs` change un diagnostic que l'utilisateur lit : il se mesure
-sur `tests/samples/compile_fail/` avant d'être posé.
+Ce n'est pas un trou de solidité : la couche mémoire ne s'appuie pas dessus, et
+tout ce qui en dépend (LICM, CSE, l'élision de bornes, la preuve de terminaison,
+la propriété des `String` FFI, les idiomes tableau) lit `axle_hir_facts::place::addr_taken`.
+C'est une question de **complétude de diagnostic**, et donc de langage : élargir
+E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
+un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.

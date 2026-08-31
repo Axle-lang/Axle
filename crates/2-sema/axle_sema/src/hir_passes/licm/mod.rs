@@ -82,6 +82,7 @@ use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
 };
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_passes::LocalMinter;
 use invariance::{HoistFacts, LoopDeps};
@@ -103,9 +104,9 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         // Whole-function aliasing floor: a binding whose address escapes the
         // loop can be mutated in place by a `*p = …` store the body's write
-        // scan cannot attribute to it (`addr_taken` module docs). Computed
+        // scan cannot attribute to it (`axle_hir_facts::place::addr_taken` module docs). Computed
         // over the whole body before the rewrite borrows it mutably.
-        let addr_taken = crate::hir_passes::addr_taken::collect(&f.body);
+        let addr_taken = addr_taken::collect(&f.body);
         let mut licm = Licm {
             facts: HoistFacts {
                 purity: &purity,
@@ -132,8 +133,8 @@ struct Licm<'a> {
     /// Bindings whose address is taken anywhere in the function. When the
     /// loop body writes memory, every one of these is folded into the
     /// variant set — a store through an escaped pointer may have changed it
-    /// even with no syntactic reassignment (see [`crate::hir_passes::addr_taken`]).
-    addr_taken: crate::hir_passes::addr_taken::AddressTaken,
+    /// even with no syntactic reassignment (see [`axle_hir_facts::place::addr_taken`]).
+    addr_taken: AddressTaken,
 }
 
 impl HirStmtRewrite for Licm<'_> {
@@ -294,8 +295,8 @@ impl Licm<'_> {
 /// Called once the loop is known to write memory: a store through a pointer
 /// that escaped an enclosing `&x` may then have changed `x` with no
 /// reassignment the dep scan can see, so a pure-arithmetic init reading it
-/// must not be hoisted stale (see [`crate::hir_passes::addr_taken`]).
-fn poison_address_taken(deps: &mut LoopDeps, taken: &crate::hir_passes::addr_taken::AddressTaken) {
+/// must not be hoisted stale (see [`axle_hir_facts::place::addr_taken`]).
+fn poison_address_taken(deps: &mut LoopDeps, taken: &AddressTaken) {
     deps.mutated_locals.extend(taken.locals.iter().copied());
     deps.mutated_params.extend(taken.params.iter().copied());
 }
@@ -503,7 +504,7 @@ mod tests {
         stmts: Vec<HirStmt>,
         purity: &HashMap<FunctionId, PurityInfo>,
         may_throw: &HashSet<FunctionId>,
-        addr_taken: crate::hir_passes::addr_taken::AddressTaken,
+        addr_taken: AddressTaken,
     ) -> Vec<HirStmt> {
         let mut ids = NodeIdAllocator::new(1000);
         let mut licm = Licm {
@@ -715,7 +716,7 @@ mod tests {
     /// lifted a stale product before the loop.
     #[test]
     fn test_pure_init_reading_address_taken_local_stays_when_body_stores() {
-        let mut addr = crate::hir_passes::addr_taken::AddressTaken::default();
+        let mut addr = AddressTaken::default();
         addr.locals.insert(LocalId::new(0));
         let purity = HashMap::new();
         let may_throw = HashSet::new();

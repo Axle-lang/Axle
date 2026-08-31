@@ -72,6 +72,7 @@ use axle_hir::{
     ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
     HirStmtKind, HirType, LocalId,
 };
+use axle_hir_facts::place::addr_taken;
 use facts::OwnedStringFacts;
 use std::collections::HashSet;
 
@@ -427,6 +428,23 @@ fn disqualified_locals(
         out: HashSet::new(),
     };
     walk_hir_function(&mut d, f);
+    // A candidate whose address is handed out is rebindable with no
+    // syntactic store: `&s` then `*p = other` leaves `s` naming a buffer
+    // this pass never classified, and the scope-exit free then releases
+    // the wrong pointer while the original leaks. The walk above reads
+    // assignment targets, and an address-of names an operand rather than
+    // a destination, so it is invisible to it.
+    //
+    // Which way this runs: disqualifying a candidate declines the
+    // ownership claim, so the buffer is not freed — a leak. Keeping one
+    // that a pointer can rebind frees storage the local no longer owns.
+    // The two are not comparable, so an address-taken candidate is
+    // dropped.
+    for local in addr_taken::collect(&f.body).locals {
+        if candidates.contains(&local.0) {
+            d.out.insert(local.0);
+        }
+    }
     d.out
 }
 
@@ -629,6 +647,47 @@ mod tests {
         assert!(
             !prog.functions[0].locals[0].owns_ffi_string,
             "an awaited String that is returned transfers ownership — must not be freed at scope exit"
+        );
+    }
+
+    /// `let s : String = await f; &s;` — an address handed out can rebind `s`
+    /// with no assignment anywhere in the body, so the buffer the scope-exit
+    /// `axle_string_free` releases is not the one this pass classified.
+    ///
+    /// The escape walk cannot see it: an address-of names an operand rather
+    /// than a destination, so `lvalue_write_target` answers `None`, and `&s`
+    /// is not one of the aggregate / non-local-lvalue positions the value walk
+    /// enumerates either. The positive control is `flags_owned_await_string`
+    /// above — identical body without the `&s` — so a blanket disqualification
+    /// would fail that one instead.
+    #[test]
+    fn address_taken_string_not_flagged() {
+        let mut prog = HirProgram::new();
+        let take = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(41),
+                sp(),
+                HirType::HeapOwned(Box::new(HirType::String)),
+                HirExprKind::AddrOf(Box::new(HirExpr::new(
+                    HirNodeId::new(42),
+                    sp(),
+                    HirType::String,
+                    HirExprKind::Local(LocalId::new(0)),
+                ))),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![local_decl_stmt(0, await_str_expr(), HirType::String), take],
+            sp(),
+        );
+        let mut user = dummy_fn("g", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            !prog.functions[0].locals[0].owns_ffi_string,
+            "a String local whose address is handed out may be rebound through the pointer — freeing it at scope exit releases storage the local no longer owns"
         );
     }
 
