@@ -56,12 +56,12 @@ class HashSet<T> {
     }
 
     /** Number of live elements held in the set. */
-    fn size(self) : i32 {
+    pub fn size(self) : i32 {
         return self.len as i32;
     }
 
     /** `true` when the set holds no live elements. */
-    fn isEmpty(self) : bool {
+    pub fn isEmpty(self) : bool {
         return self.len == 0;
     }
 
@@ -69,7 +69,7 @@ class HashSet<T> {
      * Reset every control byte to empty and zero the live / tombstone
      * counters, keeping the current capacity.
      */
-    fn clear(mut self) : void {
+    pub fn clear(mut self) : void {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY : i8 = -128 as i8;
 
@@ -93,7 +93,7 @@ class HashSet<T> {
      *
      * @param value  element to insert; `==` equality decides the slot
      */
-    fn add(mut self, value : T) : bool {
+    pub fn add(mut self, value : T) : bool {
         let H2_MASK : i64 = 0x7F;
         let H2_SHIFT : i64 = 7;
         let GROUP_WIDTH : i64 = 16;
@@ -289,7 +289,7 @@ class HashSet<T> {
      *
      * @param value  element to test for membership; matched by `==`
      */
-    fn contains(self, value : T) : bool {
+    pub fn contains(self, value : T) : bool {
         let H2_MASK : i64 = 0x7F;
         let H2_SHIFT : i64 = 7;
         let GROUP_WIDTH : i64 = 16;
@@ -334,7 +334,7 @@ class HashSet<T> {
      *
      * @param value  element to delete; matched by `==`, no-op when absent
      */
-    fn remove(mut self, value : T) : bool {
+    pub fn remove(mut self, value : T) : bool {
         let H2_MASK : i64 = 0x7F;
         let H2_SHIFT : i64 = 7;
         let GROUP_WIDTH : i64 = 16;

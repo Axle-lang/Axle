@@ -59,23 +59,23 @@ class Random {
      * Reseeds the shared stream — see the free fn `seed`.
      * @param seedValue  the new seed value
      */
-    static fn seed(seedValue : i64) : void {
+    pub static fn seed(seedValue : i64) : void {
         seed(seedValue);
     }
     /** Next uniform `i32` over the full range — see `nextI32`. */
-    static fn nextI32() : i32 {
+    pub static fn nextI32() : i32 {
         return nextI32();
     }
     /** Next uniform `i64` over the full range — see `nextI64`. */
-    static fn nextI64() : i64 {
+    pub static fn nextI64() : i64 {
         return nextI64();
     }
     /** Next uniform `f64` in `[0.0, 1.0)` — see `nextF64`. */
-    static fn nextF64() : f64 {
+    pub static fn nextF64() : f64 {
         return nextF64();
     }
     /** Next `bool`, 50/50 — see `nextBool`. */
-    static fn nextBool() : bool {
+    pub static fn nextBool() : bool {
         return nextBool();
     }
     /**
@@ -83,7 +83,7 @@ class Random {
      * @param min  inclusive lower bound
      * @param max  exclusive upper bound; `max <= min` yields `min`
      */
-    static fn nextRangeI32(min : i32, max : i32) : i32 {
+    pub static fn nextRangeI32(min : i32, max : i32) : i32 {
         return nextRangeI32(min, max);
     }
     /**
@@ -91,7 +91,7 @@ class Random {
      * @param min  inclusive lower bound
      * @param max  exclusive upper bound; `max <= min` yields `min`
      */
-    static fn nextRangeI64(min : i64, max : i64) : i64 {
+    pub static fn nextRangeI64(min : i64, max : i64) : i64 {
         return nextRangeI64(min, max);
     }
 }

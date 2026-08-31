@@ -25,7 +25,7 @@ class Async {
      * yield, not a thread block.
      * @param ms  delay before the future resolves, in milliseconds.
      */
-    extern "C" fn sleep(self, ms : i64) : Future<void>;
+    pub extern "C" fn sleep(self, ms : i64) : Future<void>;
 }
 
 /**
@@ -60,13 +60,13 @@ class Thread {
      * `UnsupportedOperationException`. Use the built-in `spawn fn()`
      * for real OS threads.
      */
-    extern "C" fn start(self) : void ! UnsupportedOperationException;
+    pub extern "C" fn start(self) : void ! UnsupportedOperationException;
 
     /**
      * Block the calling thread until this thread finishes.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn join(self) : void ! InterruptedException;
+    pub extern "C" fn join(self) : void ! InterruptedException;
 
     /**
      * Block until this thread finishes or the deadline elapses,
@@ -74,26 +74,26 @@ class Thread {
      * @param millis  maximum time to wait, in milliseconds.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn joinWithTimeout(self, millis : i64) : void ! InterruptedException;
+    pub extern "C" fn joinWithTimeout(self, millis : i64) : void ! InterruptedException;
 
     /** The thread's name, as given at construction. */
-    extern "C" fn getName(self) : string;
+    pub extern "C" fn getName(self) : string;
 
     /** `true` while the thread has started and not yet terminated. */
-    extern "C" fn isAlive(self) : bool;
+    pub extern "C" fn isAlive(self) : bool;
 
     /** The thread's runtime-assigned numeric identifier. */
-    extern "C" fn getId(self) : i64;
+    pub extern "C" fn getId(self) : i64;
 
     /** `true` if the thread is a daemon (does not keep the process alive). */
-    extern "C" fn isDaemon(self) : bool;
+    pub extern "C" fn isDaemon(self) : bool;
 
     /**
      * Mark the thread as a daemon or non-daemon. Daemon threads do
      * not keep the process alive once all non-daemon threads exit.
      * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
      */
-    extern "C" fn setDaemon(self, daemon : bool) : void;
+    pub extern "C" fn setDaemon(self, daemon : bool) : void;
 }
 
 // ─── Locks & conditions ───────────────────────────────────────
@@ -106,19 +106,19 @@ class ReentrantLock {
     handle : i64;
 
     /** Acquire the lock, blocking until it is available. */
-    extern "C" fn lock(self) : void;
+    pub extern "C" fn lock(self) : void;
 
     /**
      * Try to acquire the lock without blocking.
      * @return `true` if the lock was acquired, `false` if held elsewhere.
      */
-    extern "C" fn tryLock(self) : bool;
+    pub extern "C" fn tryLock(self) : bool;
 
     /** Release one acquisition; must be balanced with `lock` / `tryLock`. */
-    extern "C" fn unlock(self) : void;
+    pub extern "C" fn unlock(self) : void;
 
     /** `true` if the lock is currently held by any thread. */
-    extern "C" fn isLocked(self) : bool;
+    pub extern "C" fn isLocked(self) : bool;
 }
 
 /**
@@ -194,26 +194,26 @@ class UnboundedChannel : Channel {
      * Enqueue a value; never blocks on capacity (the queue is unbounded).
      * @param value  the `i32` payload to enqueue.
      */
-    extern "C" fn send(self, value : i32) : void ! InterruptedException;
+    pub extern "C" fn send(self, value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn receive(self) : i32 ! InterruptedException;
+    pub extern "C" fn receive(self) : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
      * @param value  the `i32` payload to enqueue.
      * @return `true` unless the channel is closed.
      */
-    extern "C" fn trySend(self, value : i32) : bool;
+    pub extern "C" fn trySend(self, value : i32) : bool;
 
     /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
-    extern "C" fn tryReceive(self) : i32;
+    pub extern "C" fn tryReceive(self) : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 /**
@@ -236,26 +236,26 @@ class BoundedChannel : Channel {
      * @param value  the `i32` payload to enqueue.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn send(self, value : i32) : void ! InterruptedException;
+    pub extern "C" fn send(self, value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn receive(self) : i32 ! InterruptedException;
+    pub extern "C" fn receive(self) : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
      * @param value  the `i32` payload to enqueue.
      * @return `true` if buffered, `false` if the queue is full or closed.
      */
-    extern "C" fn trySend(self, value : i32) : bool;
+    pub extern "C" fn trySend(self, value : i32) : bool;
 
     /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
-    extern "C" fn tryReceive(self) : i32;
+    pub extern "C" fn tryReceive(self) : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 // ─── Executors ────────────────────────────────────────────────
@@ -295,16 +295,16 @@ class ThreadPoolExecutor : Executor {
      * for real OS threads.
      * @param task  the unit of work to run on a pool worker thread.
      */
-    extern "C" fn execute(self, task : Runnable) : void ! UnsupportedOperationException;
+    pub extern "C" fn execute(self, task : Runnable) : void ! UnsupportedOperationException;
 
     /** Stop accepting new tasks; already-queued work still runs to completion. */
-    extern "C" fn shutdown(self) : void;
+    pub extern "C" fn shutdown(self) : void;
 
     /**
      * Block until every queued task completes. See the bounded
      * variant below for a deadline-limited wait.
      */
-    extern "C" fn waitForTermination(self) : void ! InterruptedException;
+    pub extern "C" fn waitForTermination(self) : void ! InterruptedException;
 
     /**
      * Bounded wait. Returns `true` if the pool drained within
@@ -312,7 +312,7 @@ class ThreadPoolExecutor : Executor {
      * pool may still finish later, just not synchronously).
      * @param millis  maximum time to wait for drain, in milliseconds.
      */
-    extern "C" fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException;
+    pub extern "C" fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────
@@ -331,32 +331,32 @@ class AtomicI32 {
     }
 
     /** Atomically read the current value. */
-    extern "C" fn get(self) : i32;
+    pub extern "C" fn get(self) : i32;
 
     /**
      * Atomically store `newValue`.
      * @param newValue  the i32 value to publish to all threads.
      */
-    extern "C" fn set(self, newValue : i32) : void;
+    pub extern "C" fn set(self, newValue : i32) : void;
 
     /**
      * Atomically add one.
      * @return the value after the increment.
      */
-    extern "C" fn incrementAndGet(self) : i32;
+    pub extern "C" fn incrementAndGet(self) : i32;
 
     /**
      * Atomically subtract one.
      * @return the value after the decrement.
      */
-    extern "C" fn decrementAndGet(self) : i32;
+    pub extern "C" fn decrementAndGet(self) : i32;
 
     /**
      * Atomically add `delta`.
      * @param delta  signed amount to add (negative to subtract).
      * @return the value after the addition.
      */
-    extern "C" fn addAndGet(self, delta : i32) : i32;
+    pub extern "C" fn addAndGet(self, delta : i32) : i32;
 }
 
 /**
@@ -373,32 +373,32 @@ class AtomicI64 {
     }
 
     /** Atomically read the current value. */
-    extern "C" fn get(self) : i64;
+    pub extern "C" fn get(self) : i64;
 
     /**
      * Atomically store `newValue`.
      * @param newValue  the i64 value to publish to all threads.
      */
-    extern "C" fn set(self, newValue : i64) : void;
+    pub extern "C" fn set(self, newValue : i64) : void;
 
     /**
      * Atomically add one.
      * @return the value after the increment.
      */
-    extern "C" fn incrementAndGet(self) : i64;
+    pub extern "C" fn incrementAndGet(self) : i64;
 
     /**
      * Atomically subtract one.
      * @return the value after the decrement.
      */
-    extern "C" fn decrementAndGet(self) : i64;
+    pub extern "C" fn decrementAndGet(self) : i64;
 
     /**
      * Atomically add `delta`.
      * @param delta  signed amount to add (negative to subtract).
      * @return the value after the addition.
      */
-    extern "C" fn addAndGet(self, delta : i64) : i64;
+    pub extern "C" fn addAndGet(self, delta : i64) : i64;
 }
 
 /**
@@ -415,13 +415,13 @@ class AtomicBoolean {
     }
 
     /** Atomically read the current value. */
-    extern "C" fn get(self) : bool;
+    pub extern "C" fn get(self) : bool;
 
     /**
      * Atomically store `newValue`.
      * @param newValue  the bool flag value to publish to all threads.
      */
-    extern "C" fn set(self, newValue : bool) : void;
+    pub extern "C" fn set(self, newValue : bool) : void;
 
     /**
      * Atomically set the value to `update` only if it currently equals
@@ -431,7 +431,7 @@ class AtomicBoolean {
      * @return `true` if the swap happened, `false` if the witnessed value
      *         differed from `expected`.
      */
-    extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
+    pub extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
 }
 
 // ─── Synchronization aids ─────────────────────────────────────
@@ -450,7 +450,7 @@ class CountDownLatch {
     }
 
     /** Decrement the count by one; releases waiters once it reaches zero. */
-    extern "C" fn countDown(self) : void;
+    pub extern "C" fn countDown(self) : void;
 
     /**
      * Block until the count reaches zero. `await` is reserved by the
@@ -458,7 +458,7 @@ class CountDownLatch {
      * `Condition.waitFor`).
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn waitFor(self) : void ! InterruptedException;
+    pub extern "C" fn waitFor(self) : void ! InterruptedException;
 
     /**
      * Block until the count reaches zero or the deadline elapses.
@@ -466,10 +466,10 @@ class CountDownLatch {
      * @return `true` if the count reached zero, `false` if it timed out.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn waitForWithTimeout(self, millis : i64) : bool ! InterruptedException;
+    pub extern "C" fn waitForWithTimeout(self, millis : i64) : bool ! InterruptedException;
 
     /** The current remaining count. */
-    extern "C" fn getCount(self) : i32;
+    pub extern "C" fn getCount(self) : i32;
 }
 
 /**
@@ -482,28 +482,28 @@ class ReadWriteLock {
     handle : i64;
 
     /** Acquire a shared read lock, blocking while a writer holds it. */
-    extern "C" fn readLock(self) : void;
+    pub extern "C" fn readLock(self) : void;
 
     /** Release one shared read acquisition. */
-    extern "C" fn readUnlock(self) : void;
+    pub extern "C" fn readUnlock(self) : void;
 
     /** Acquire the exclusive write lock, blocking until no reader or writer holds it. */
-    extern "C" fn writeLock(self) : void;
+    pub extern "C" fn writeLock(self) : void;
 
     /** Release the exclusive write lock. */
-    extern "C" fn writeUnlock(self) : void;
+    pub extern "C" fn writeUnlock(self) : void;
 
     /**
      * Try to acquire a shared read lock without blocking.
      * @return `true` if acquired, `false` if a writer holds the lock.
      */
-    extern "C" fn tryReadLock(self) : bool;
+    pub extern "C" fn tryReadLock(self) : bool;
 
     /**
      * Try to acquire the exclusive write lock without blocking.
      * @return `true` if acquired, `false` if any reader or writer holds it.
      */
-    extern "C" fn tryWriteLock(self) : bool;
+    pub extern "C" fn tryWriteLock(self) : bool;
 }
 
 /**
@@ -522,17 +522,17 @@ class Semaphore {
      * Take one permit, blocking until one becomes available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    extern "C" fn acquire(self) : void ! InterruptedException;
+    pub extern "C" fn acquire(self) : void ! InterruptedException;
 
     /**
      * Try to take one permit without blocking.
      * @return `true` if a permit was taken, `false` if none were available.
      */
-    extern "C" fn tryAcquire(self) : bool;
+    pub extern "C" fn tryAcquire(self) : bool;
 
     /** Return one permit to the pool, potentially unblocking a waiter. */
-    extern "C" fn release(self) : void;
+    pub extern "C" fn release(self) : void;
 
     /** The number of permits currently available (a snapshot). */
-    extern "C" fn availablePermits(self) : i32;
+    pub extern "C" fn availablePermits(self) : i32;
 }

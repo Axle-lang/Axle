@@ -56,12 +56,12 @@ class Optional<T> {
     }
 
     /** `true` when this holds a value. */
-    fn isPresent(self) : bool {
+    pub fn isPresent(self) : bool {
         return self.has;
     }
 
     /** `true` when this is empty (absent value). */
-    fn isEmpty(self) : bool {
+    pub fn isEmpty(self) : bool {
         return !self.has;
     }
 
@@ -71,7 +71,7 @@ class Optional<T> {
      * @param fallback   value returned when this Optional is empty
      * @return the contained value when present, otherwise `fallback`
      */
-    fn orElse(self, fallback : T) : T {
+    pub fn orElse(self, fallback : T) : T {
         if (self.has) { return self.value; }
         return fallback;
     }

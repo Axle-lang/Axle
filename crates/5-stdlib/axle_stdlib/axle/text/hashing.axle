@@ -124,7 +124,7 @@ class SipState {
      * exists for: the sign-bit-masked alternative blocks LLVM's
      * funnel-shift recogniser.
      */
-    fn round(mut self) : void {
+    pub fn round(mut self) : void {
         self.v0 = self.v0 + self.v1;
         self.v1 = __rotl64(self.v1, 13);
         self.v1 = self.v1 ^ self.v0;
@@ -147,14 +147,14 @@ class SipState {
      *
      * @param m   little-endian message word
      */
-    fn absorb(mut self, m : i64) : void {
+    pub fn absorb(mut self, m : i64) : void {
         self.v3 = self.v3 ^ m;
         self.round();
         self.v0 = self.v0 ^ m;
     }
 
     /** Three finalisation rounds (`d = 3`) after the `0xff` marker. */
-    fn finish(mut self) : i64 {
+    pub fn finish(mut self) : i64 {
         self.v2 = self.v2 ^ 255;
         self.round();
         self.round();
