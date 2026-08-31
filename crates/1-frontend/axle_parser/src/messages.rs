@@ -91,6 +91,18 @@ pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
 pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
+pub const ERR_ASYNC_ON_FIELD: &str = "async cannot be applied to field";
+
+// === `static` where there is nothing for it to modify ===
+// On a method it says the member takes no receiver; on a *class* field it says
+// the slot belongs to the class rather than to each instance. A struct has no
+// class behind it, and an enum variant is not storage — so in those two bodies
+// the modifier has no meaning, and is refused rather than consumed and dropped.
+pub const ERR_STATIC_ON_STRUCT_FIELD: &str =
+    "static cannot be applied to a struct field — it is class-level storage, \
+     and a struct is a value with no class behind it";
+pub const ERR_STATIC_ON_ENUM_VARIANT: &str =
+    "static cannot be applied to an enum variant — a variant is not storage";
 
 // === `extern "<abi>"` marker ===
 // The ABI string is part of the marker, not an optional decoration: it

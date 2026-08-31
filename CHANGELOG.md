@@ -38,6 +38,30 @@ under **Breaking**.
   A struct's default is unchanged: it is evaluated at the literal that omits the
   field, which is that shape's construction site.
 
+- **A class may declare a `static` field.** One slot for the class rather than
+  one per instance, read through the class:
+
+  ```axle
+  class Limits {
+      static MAX_SIZE : i32 = 1024;
+      static NAME : string = "axle";
+  }
+
+  fn main() : i32 { return Limits::MAX_SIZE; }
+  ```
+
+  It takes no space in an instance and no GEP offset. It requires a constant
+  initialiser — nothing constructs a class-level slot per object, so there is no
+  later moment at which it could be given a value — and that value is
+  materialised at each use, which makes a `static` field a class-scoped
+  **constant** today; assigning to one has no form yet.
+
+  `static` is written ahead of the visibility, the position it already takes on
+  a method. A `struct` field and an `enum` variant refuse it: a struct is a
+  value with no class behind it, and a variant is not storage. Both were
+  previously consumed by the parser and dropped, so the modifier read as
+  accepted and meant nothing.
+
 ## [0.11.0] - 2026-08-30
 
 ### Added

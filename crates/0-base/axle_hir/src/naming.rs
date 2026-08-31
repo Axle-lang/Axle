@@ -72,6 +72,18 @@ pub fn qualify(class: &str, member: &str) -> String {
     format!("{}{}{}", class, QUALIFIED_SEP, member)
 }
 
+/// The global key a `static` class field is registered under: `Class::FIELD`.
+///
+/// `::` rather than the method separator, because that is the spelling the
+/// surface uses to read one (`Config::MAX`), and it is what `ctor_of` /
+/// `dtor_of` already use for a member addressed through the class rather than
+/// through an instance. It cannot collide with a user global either: `::` is
+/// not a character an identifier may contain, so no top-level declaration can
+/// claim this key.
+pub fn static_field_of(class: &str, field: &str) -> String {
+    format!("{class}::{field}")
+}
+
 /// Return the HIR function key for the `idx`-th `impl Self` branch of a
 /// trait. The branch index (not the receiver type) keys the slot so pass 1
 /// reservation and pass 3 lowering stay aligned by position. The `$` cannot

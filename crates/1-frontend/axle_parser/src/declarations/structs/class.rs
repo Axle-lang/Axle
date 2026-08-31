@@ -1,5 +1,6 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
+use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
 use crate::parser::Parser;
@@ -62,12 +63,15 @@ impl Parser {
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             self.skip_doc_comments();
             let member_annotations = self.parse_annotations()?;
-            match self.try_parse_method()? {
-                Some(DeclarationKind::Function(mut m)) => {
-                    m.annotations = member_annotations;
-                    methods.push(m);
-                }
-                _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
+            match self.try_parse_member()? {
+                MemberProbe::Method(boxed) => match *boxed {
+                    DeclarationKind::Function(mut m) => {
+                        m.annotations = member_annotations;
+                        methods.push(m);
+                    }
+                    _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
+                },
+                MemberProbe::Field { .. } => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
             }
         }
         self.expect(Token::RBrace)?;
@@ -142,17 +146,20 @@ impl Parser {
             )));
         }
 
-        match self.try_parse_method()? {
-            Some(DeclarationKind::Function(mut method)) => {
-                method.annotations = member_annotations;
-                Ok(BodyItem::Member(ClassMember::Method(method)))
-            }
-            Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+        match self.try_parse_member()? {
+            MemberProbe::Method(boxed) => match *boxed {
+                DeclarationKind::Function(mut method) => {
+                    method.annotations = member_annotations;
+                    Ok(BodyItem::Member(ClassMember::Method(method)))
+                }
+                _ => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+            },
             // A field's annotations are carried, not dropped: sema
             // refuses the ones it does not read, and it can only refuse
-            // what reaches it.
-            None => Ok(BodyItem::Member(ClassMember::Field(
-                self.parse_struct_field(member_annotations)?,
+            // what reaches it. `static` is carried for the same reason —
+            // a class is the one member list that has a home for it.
+            MemberProbe::Field { is_static } => Ok(BodyItem::Member(ClassMember::Field(
+                self.parse_struct_field(member_annotations, is_static)?,
             ))),
         }
     }
@@ -162,6 +169,7 @@ impl Parser {
     pub(crate) fn parse_struct_field(
         &mut self,
         annotations: Vec<Annotation>,
+        is_static: bool,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
         let mods = self.parse_field_modifiers()?;
@@ -197,7 +205,7 @@ impl Parser {
         self.parse_field_separator()?;
 
         Ok(StructField {
-            is_static: false,
+            is_static,
             name: field_name,
             field_type,
             annotations,

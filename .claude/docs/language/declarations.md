@@ -5,21 +5,28 @@ The shape of a declaration: what order a file's items may appear in, the visibil
 ## Canonical declaration order
 
 ```
-[visibility] [static] [readonly] [volatile] [async] name : Type [= value]
+[static] [visibility] [readonly] [volatile] name : Type [= value]
 ```
 
 Example:
 ```axle
-pub static readonly MAX_SIZE : i32 = 1024;
-counter : i64 = 0;              // no marker = the narrowest rung
+class Limits {
+    static MAX_SIZE : i32 = 1024;   // class-level, read as `Limits::MAX_SIZE`
+    pub(file) used : i32 = 0;       // per instance, initialised at construction
+}
 ```
+
+`static` is written **before** the visibility, unlike every other modifier —
+the same position it takes on a method (`static fn parse(s : string)`), because
+it answers the same question there: the member belongs to the class rather than
+to an instance.
 
 ## Visibility / modifiers
 
 | Modifier | Effect |
 |---|---|
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a field the rungs nest — the declaring class (a `struct`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub` — and sema enforces them; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
-| `static` | Class-level (not instance) |
+| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and today that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written ahead of the visibility. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |

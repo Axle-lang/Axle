@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 132
+// An heir writes a field the base declared with an initialiser.
+//
+// Three values, so each failure mode gives a different answer:
+//
+//   `shared`  2   — a base default the heir never touches, applied by the
+//                   base constructor and surviving into the subclass.
+//   `tag`     100 — a base default the heir overwrites *after* `super()`.
+//                   The base's own 1 ran first, inside `Base`'s constructor;
+//                   the heir's assignment supersedes it. Reading 1 here would
+//                   mean the heir's write happened before the base ran.
+//   `extra`   30  — the heir's own default, prepended after the `super()` and
+//                   before the heir's statements. Reading 0 would mean a
+//                   subclass's defaults are not applied at all.
+//
+// 100 + 2 + 30 = 132. A base default is run by the base's constructor and not
+// re-run here: the flattened layout carries `tag` and `shared` into `Derived`,
+// and re-running them would evaluate one initialiser twice per construction
+// and undo what the base decided.
+class Base {
+    pub(file) tag : i32 = 1;
+    pub(file) shared : i32 = 2;
+
+    constructor() {}
+}
+
+class Derived : Base {
+    pub(file) extra : i32 = 30;
+
+    constructor() {
+        super();
+        self.tag = 100;
+    }
+
+    fn total(self) : i32 {
+        return self.tag + self.shared + self.extra;
+    }
+}
+
+fn main() : i32 {
+    let d : Derived = new Derived();
+    return d.total();
+}

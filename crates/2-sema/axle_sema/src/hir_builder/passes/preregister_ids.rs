@@ -6,6 +6,7 @@
 //! order. Each function gets a placeholder `HirFunction` pushed onto
 //! `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites it.
 
+use super::class_statics;
 use super::global_const_eval::eval_global_const;
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
 use crate::error::SemanticError;
@@ -194,6 +195,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                     let dtor = naming::dtor_of(&c.name);
                     let fid = self.take_fn(ctx, &dtor, span);
                     reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
+                }
+                ClassMember::Field(f) if f.is_static => {
+                    class_statics::register(ctx, &c.name, f);
                 }
                 ClassMember::Field(_) => {}
             }

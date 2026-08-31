@@ -94,6 +94,8 @@ fn ensure_layout(
         .members
         .iter()
         .filter_map(|m| match m {
+            // Class-level storage takes no instance slot — see `class_def`.
+            ClassMember::Field(f) if f.is_static => None,
             ClassMember::Field(f) => Some(FieldLayoutEntry {
                 name: f.name.clone(),
                 ty: resolve_type_silent(ctx, &f.field_type, f.span),

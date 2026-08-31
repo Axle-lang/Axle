@@ -228,6 +228,20 @@ fn lower_class_members(
 
     for member in &decl.members {
         match member {
+            // A `static` field is class-level storage. It takes no instance
+            // slot and no GEP offset, so it contributes nothing *here* — but
+            // it is not dropped: `preregister_ids` registered it in pass 1 as
+            // a global keyed `Class::FIELD`, which is where its type is
+            // resolved, its initialiser const-folded, and its diagnostics
+            // raised. An empty arm in a lowering loop usually means a
+            // modifier read and discarded; this one means the member is
+            // lowered somewhere a per-instance layout cannot express.
+            //
+            // It is still seen by `diagnose_duplicate_fields` above, so a
+            // static and an instance field of one name collide — a class has
+            // one member namespace, whichever side of the instance a member
+            // lives on.
+            ClassMember::Field(f) if f.is_static => {}
             ClassMember::Field(f) => {
                 let hir_field = lower_field(ctx, f, span);
                 layout.push(FieldLayoutEntry {

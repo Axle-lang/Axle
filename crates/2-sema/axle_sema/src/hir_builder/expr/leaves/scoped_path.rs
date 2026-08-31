@@ -9,7 +9,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
+use axle_hir::{naming, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
 
 /// The reserved namespace a target axis is read through.
 const TARGET_NAMESPACE: &str = "target";
@@ -61,6 +61,16 @@ pub(crate) fn check(
                 payload: Vec::new(),
             },
         );
+    }
+    // `Class::FIELD` — a `static` class field. It is registered as a global
+    // keyed by the qualified name, so the read is the same `Global` node a
+    // top-level `const` produces and codegen needs nothing new. Asked before
+    // the enum-variant check, because the two namespaces are disjoint: a class
+    // has no variants, and the miss below would report one that never existed.
+    let key = naming::static_field_of(&ctx.pretty_type(&HirType::User(ns_id)), name);
+    if let Some((gid, ty)) = ctx.naming.ids.lookup_global(&key) {
+        let ty = ty.clone();
+        return ctx.make_expr(span, ty, HirExprKind::Global(gid));
     }
     // A payload-free enum's variant lowers to a bare-tag `ScopedPath`.
     // When `ns_id` is an enum, `name` must be a real variant; a typo

@@ -65,6 +65,33 @@ pub(super) fn eval_global_const(
     }
 }
 
+/// The constant a `static` class field is initialised to.
+///
+/// The sibling of [`eval_global_const`], and the same evaluator underneath: a
+/// class-level slot is a global whose key happens to be qualified, so its
+/// initialiser obeys the one constant grammar rather than a second one that
+/// could drift from it.
+///
+/// An initialiser is required. A class-level slot with no value has no defined
+/// content — unlike an instance field, nothing constructs it per object, so
+/// there is no later moment at which it could be given one.
+pub(super) fn eval_static_field_const(
+    ctx: &mut LowerCtx,
+    key: &str,
+    declared: &axle_ast::AxleType,
+    init: Option<&axle_ast::Expression>,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    let declared = types::resolve_type_silent(ctx, declared, span);
+    match init {
+        Some(init) => eval_const_expr(ctx, key, Some(&declared), init, span),
+        None => {
+            ctx.err(SemanticError::global_requires_const_initializer(key, span));
+            (axle_hir::HirType::Error, axle_hir::HirConstValue::Int(0))
+        }
+    }
+}
+
 /// Const-fold a literal (optionally negated) into a `HirConstValue`,
 /// coercing to the declared type or inferring one from the literal.
 fn eval_const_expr(

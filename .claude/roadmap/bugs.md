@@ -699,62 +699,6 @@ C'est une question de **complétude de diagnostic**, et donc de langage : élarg
 E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
 un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
 
-## §33 — `static` sur un champ de classe est consommé et jeté 🟡
-
-`axle_parser/src/declarations/structs/mod.rs:87` fait
-`let is_static = self.match_token(&Token::Static)`, et le threade vers les deux
-branches *méthode*. `StructField`
-(`axle_ast/src/declaration/struct_decl.rs:32`) porte `name`, `field_type`,
-`annotations`, `visibility`, `is_shared`, `mutability`, `is_volatile` — et
-aucun `is_static`. Un `static` posé sur un champ n'a donc nulle part où
-atterrir.
-
-`.claude/docs/language/declarations.md:8` le documente pourtant dans la
-grammaire du champ, `:22` lui donne une ligne de table (« Class-level (not
-instance) ») et `:13` en donne un exemple :
-`pub static readonly MAX_SIZE : i32 = 1024;`.
-
-Trois issues, à trancher volontairement : porter le modificateur jusqu'à un
-vrai champ de classe, le **rejeter** avec un E0xxx, ou le retirer de la doc.
-Le silence est la seule qui ne soit défendable dans aucun des trois sens.
-Un `compile_pass` ou `compile_fail` fixe la réponse ; il n'en existe aucun
-aujourd'hui.
-
-## §34 — `axle_thread_spawn` n'a pas de chemin d'échec 🟢
-
-`axle_runtime/src/concurrency/thread.rs:133-166` appelle
-`std::thread::spawn` sans garde et rend `id` inconditionnellement. Le refus de
-l'OS n'est pas modélisé, et le propriétaire de la structure d'arguments sur
-cette arête n'est nommé nulle part. L'arête *allocation* est fermée
-(`:285-303`) ; celle-ci ne l'est pas.
-
-## §36 — Un récepteur de trait `T | null` passe sema et segfault 🔴
-
-Reproduit sur HEAD, échantillon minimal :
-
-```axle
-trait Speaker { fn speak(self) : i64; }
-class Dog : Speaker { fn speak(self) : i64 { return 1; } }
-
-fn main() : i32 {
-    let s : Speaker | null = null;
-    return s.speak() as i32;
-}
-```
-
-`axle check` rend « ✓ Check successful » ; le binaire sort en **139**
-(SIGSEGV). `hir_codegen/expr/trait_dispatch.rs:73-77` charge le tag
-`__type_id` du récepteur sans garde de nullité, et le contrôle de nullité de
-sema n'atteint jamais `HirCallTarget::TraitMethod`.
-
-L'asymétrie est la preuve que c'est le chemin trait et non la nullité en
-général : la même forme sur une classe **concrète** est rejetée par E0001, et
-`if (s != null) { s.speak() }` compile et tourne juste.
-
-Le correctif est côté sema — c'est un appel de méthode sur une valeur nullable
-non narrowée, la même famille que le rejet concret — et non une garde ajoutée
-dans le lowerer, qui ferait décider codegen. Un `compile_fail` fixe la réponse.
-
 ## §37 — Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` 🟡
 
 Constats remontés par le balayage des fiches, avec leur site cité. **Seul §36

@@ -1,6 +1,8 @@
 //! `enum Name { variants }` declarations.
 
+use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
 use axle_lexer::Token;
@@ -83,12 +85,23 @@ impl Parser {
     /// The `fn` keyword unambiguously starts a method; everything else is a
     /// variant, so a variant name never collides with the method form.
     fn parse_enum_member(&mut self) -> Result<EnumBodyMember, ParseError> {
-        match self.try_parse_method()? {
-            Some(DeclarationKind::Function(method)) => Ok(EnumBodyMember::Method(method)),
+        match self.try_parse_member()? {
             // A `fn`-shaped member that isn't a function is a parser
             // inconsistency; fall through to the variant path rather than
             // silently dropping it (mirrors the struct member split).
-            Some(_) | None => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
+            MemberProbe::Method(boxed) => match *boxed {
+                DeclarationKind::Function(method) => Ok(EnumBodyMember::Method(method)),
+                _ => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
+            },
+            // A `static` before an enum variant has nothing to modify — a
+            // variant is not storage. Refused, so the spelling cannot parse
+            // and mean nothing.
+            MemberProbe::Field { is_static: true } => {
+                Err(self.error(messages::ERR_STATIC_ON_ENUM_VARIANT))
+            }
+            MemberProbe::Field { is_static: false } => {
+                Ok(EnumBodyMember::Variant(self.parse_enum_variant()?))
+            }
         }
     }
 

@@ -19,9 +19,29 @@ mod type_alias;
 
 use crate::declarations::functions::FnModifiers;
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 use axle_ast::{DeclarationKind, Mutability, Visibility};
 use axle_lexer::Token;
+
+/// What a member-shaped probe found.
+///
+/// A named outcome rather than `Option<DeclarationKind>` because the negative
+/// case carries something: the probe consumes a leading `static` before it can
+/// know whether the member is a method, and a field is entitled to it. Returned
+/// as `None` it was consumed and dropped — the modifier parsed and meant
+/// nothing.
+pub(crate) enum MemberProbe {
+    /// A method-shaped member, already parsed with its modifiers applied.
+    ///
+    /// Boxed because a `DeclarationKind` is large and the sibling variant is a
+    /// single flag: unboxed, every probe — including the far commoner field
+    /// answer — would be sized for the method one.
+    Method(Box<DeclarationKind>),
+    /// Not a method. `is_static` is the modifier the probe consumed on the way
+    /// to finding that out; the caller either gives it a home or refuses it.
+    Field { is_static: bool },
+}
 
 /// Parsed field modifiers: visibility + mutability + the `readonly`
 /// (sema-enforced) and `volatile` (parsed, not yet enforced) flags.
@@ -80,7 +100,7 @@ impl Parser {
     /// `async fn`). Returns `None` when the next tokens look like a
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
-    pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
+    pub(crate) fn try_parse_member(&mut self) -> Result<MemberProbe, ParseError> {
         // Optional `static` modifier (class-level only). Consumed here so
         // the rest of the method-parsing path doesn't have to thread the
         // flag through every entry point.
@@ -93,24 +113,28 @@ impl Parser {
         }
 
         if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
-            return Ok(Some(self.parse_fn_function_decl_with_modifiers(
-                FnModifiers {
+            return Ok(MemberProbe::Method(Box::new(
+                self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_static,
                     ..FnModifiers::default()
-                },
-            )?));
+                })?,
+            )));
         }
         let is_async = self.match_token(&Token::Async);
         if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
-            return Ok(Some(self.parse_fn_function_decl_with_modifiers(
-                FnModifiers {
+            return Ok(MemberProbe::Method(Box::new(
+                self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_async,
                     is_static,
-                },
-            )?));
+                })?,
+            )));
         }
-        self.deny_async(is_async, "field")?;
-        Ok(None)
+        // `async` describes a body this member does not have. `static` does
+        // have a meaning on a field — class-level storage — so it is handed
+        // back rather than refused here; the caller knows whether it has a
+        // class to put one in.
+        self.deny_async(is_async, messages::ERR_ASYNC_ON_FIELD)?;
+        Ok(MemberProbe::Field { is_static })
     }
 
     /// Parse a `: A, B, …` supertype list of plain identifier names, or an
