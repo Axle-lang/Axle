@@ -10,12 +10,12 @@
 
 No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
-The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `hir_shared::schedule_report` instead of running out of order), and execution follows the declared order, never re-sorting.
+The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `axle_sema::pass::report` instead of running out of order), and execution follows the declared order, never re-sorting.
 
 Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built from one of four adapters, so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
 
 **What a rewrite destroys.** A row that rewrites the HIR declares which derived
-facts it spoils (`hir_shared::facts::FactSet`), and the driver applies the
+facts it spoils (`axle_sema::pass::facts::FactSet`), and the driver applies the
 declaration — the pass never holds it, so there is no call to omit. One fact so
 far, `SemaFact::DropPlan`: the scope-exit cleanups match the allocations they
 were chosen for. `drop_insertion` publishes it through its row's `on_ran`; the

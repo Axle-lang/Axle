@@ -91,7 +91,7 @@ five refusals:
 
 The kernel never panics on a malformed table. Axle's side turns the error into
 the internal diagnostic `SemanticError::pass_schedule_invalid` through
-`hir_shared::schedule_report`.
+`axle_sema::pass::report`.
 
 ## Observation
 

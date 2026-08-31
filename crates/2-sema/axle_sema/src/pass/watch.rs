@@ -142,7 +142,7 @@ impl PassObserver<HirProgram> for Watch {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_analyses::pass_watch::fingerprint_program;
+    use super::fingerprint_program;
     use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
     use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
 

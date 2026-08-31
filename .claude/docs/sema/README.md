@@ -61,7 +61,7 @@ co-inductive `assume_verify_loop_invariants`. Sema's checks, transforms
 and analyses are each authored as a schedule *table* run by that kernel;
 a malformed table surfaces as the internal diagnostic
 `SemanticError::pass_schedule_invalid` (via
-`hir_shared::schedule_report`) instead of running out of order.
+`axle_sema::pass::report`) instead of running out of order.
 
 | Sub-dir | Role |
 |---|---|

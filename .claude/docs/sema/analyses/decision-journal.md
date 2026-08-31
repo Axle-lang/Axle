@@ -63,7 +63,7 @@ sits on the loops that drive the schedules — the analyses
 (`hir_analyses::schedule`) and the two transform schedules
 (`hir_passes::transforms_schedule`) — and reports, for **every one of them**,
 whether it ran, was gated out of this pipeline, or ran and left every decision
-field as it found it. `hir_analyses::pass_watch` is the implementation; the
+field as it found it. `axle_sema::pass::watch` is the implementation; the
 kernel stays language-agnostic because it never inspects `U`, the caller
 supplies the fingerprint (R-09, `check_l0_purity.sh`).
 
@@ -71,7 +71,7 @@ A pass that runs **outside** a schedule is covered by the same tier rather than
 excused from it. `orchestrate` calls a handful of transforms directly, in a
 fixed order their comments justify (`upsert-idiom` before `container-acquire`,
 `container-acquire` before `materialize-temps`), and each goes through
-`pass_watch::run_step`, which takes the same fingerprint either side of the call
+`pass::watch::run_step`, which takes the same fingerprint either side of the call
 and files the same verdict. Without it a transform's position in the pipeline
 decided whether it could be observed — and "not observed" is indistinguishable
 from "changed nothing" to whoever is reading the report.
@@ -168,7 +168,7 @@ orchestrator calls directly has no schedule around it, and reaches the journal
 as a timing row with no verdict — which `axle_trace` prints as *not observed*,
 the reading reserved for a lowering phase. Those leaves (`synth-destructors`,
 `prim-bound-dispatch`, `returns-owned-string`, `container-acquire`,
-`materialize-temps`) go through `pass_watch::run_step`, which takes the label
+`materialize-temps`) go through `pass::watch::run_step`, which takes the label
 once and uses it for both the timing and the verdict. A phase that *contains* an
 observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.
@@ -191,7 +191,7 @@ to compare them, and two runs on two threads must not interleave their records.
 |---|---|
 | the closure never runs when nobody listens | `decision::tests::test_record_outside_a_recorder_does_not_run_the_closure` |
 | a closure may ask `recording()` while it is being recorded | `…::test_record_closure_may_query_the_journal_it_is_writing_to` |
-| a stamp change moves the fingerprint | `pass_watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
+| a stamp change moves the fingerprint | `pass::watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
 | a local / function stamp moves it too | `…::test_fingerprint_moves_when_a_local_stamp_changes`, `…_when_a_function_stamp_changes` |
 | a program-level decision moves it | `…::test_fingerprint_moves_when_a_program_level_decision_is_dropped`, `…_when_a_proof_table_is_dropped` |
 | recording that an analysis ran does **not** | `…::test_fingerprint_ignores_the_has_run_bookkeeping` |

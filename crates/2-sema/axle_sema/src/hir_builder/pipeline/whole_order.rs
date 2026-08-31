@@ -33,7 +33,7 @@ use axle_sema_kernel::pass::{check_order, OrderSpec};
 
 use crate::hir_analyses::schedule as analyses;
 use crate::hir_passes::transforms_schedule as transforms;
-use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::pass::report::report_schedule_error;
 
 /// Every table's rows, in the order the pipeline drives them.
 ///

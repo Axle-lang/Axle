@@ -21,7 +21,7 @@
 //! the post-check half and diverge across the pre-check half, where three
 //! removable passes have a position that is not — `drop_insertion` reads the
 //! allocation shape they rewrite. Those three declare
-//! [`SemaFact::DropPlan`](crate::hir_shared::facts::SemaFact::DropPlan) so the
+//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) so the
 //! divergence is enforced rather than remembered. Full account:
 //! `.claude/docs/sema/transforms/overview.md`.
 
@@ -31,9 +31,9 @@ mod pre_check;
 use post_check::post_check_schedule;
 use pre_check::pre_check_schedule;
 
-use crate::hir_analyses::pass_watch;
-use crate::hir_shared::facts::{self, FactSet, SemaFact};
-use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::pass::facts::{self, FactSet, SemaFact};
+use crate::pass::report::report_schedule_error;
+use crate::pass::watch;
 use crate::SemanticError;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
@@ -177,7 +177,7 @@ pub(crate) fn run_pre_check(
                 &mut config.inputs(),
                 &config.transforms,
                 prof,
-                pass_watch::observer(),
+                watch::observer(),
             );
         }
         Err(e) => report_schedule_error(errors, &e),
@@ -200,7 +200,7 @@ pub(crate) fn run_post_check(
                 &mut config.inputs(),
                 &config.transforms,
                 prof,
-                pass_watch::observer(),
+                watch::observer(),
             );
         }
         Err(e) => report_schedule_error(errors, &e),

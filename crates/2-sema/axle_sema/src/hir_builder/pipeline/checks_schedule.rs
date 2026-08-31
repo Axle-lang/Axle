@@ -18,8 +18,8 @@
 //! re-sort, so the intermediate HIR the downstream checks observe stays
 //! byte-identical.
 
-use crate::hir_shared::facts::{self, FactSet};
-use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::pass::facts::{self, FactSet};
+use crate::pass::report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
 use axle_hir::HirProgram;

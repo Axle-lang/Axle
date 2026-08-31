@@ -22,7 +22,7 @@
 //! adapter can tell them apart.
 
 use super::*;
-use crate::hir_shared::facts::{self, FactSet};
+use crate::pass::facts::{self, FactSet};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{

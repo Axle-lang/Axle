@@ -72,7 +72,7 @@ this file is chosen for.
 All three are hashed by `hash_side_tables` (`axle_hir::program::fingerprint`),
 and the reason is worth stating: neither pass touches a `HirField`, so the body
 walk that produces the rest of the fingerprint cannot see their effect. Without
-these three entries `pass_watch` reports both passes as **inert** on every type
+these three entries `pass::watch` reports both passes as **inert** on every type
 they rearranged — a pass that did its work and was recorded as having done
 nothing. `inline_fields` is flattened to `(type, field)` pairs before hashing
 rather than hashed as map entries, because a `HashSet`'s iteration order is not
