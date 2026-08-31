@@ -599,7 +599,7 @@ src/
           resolution.rs                      149
           return_ty.rs                       127
           safe_method.rs                      49
-          safe_nav.rs                        128
+          safe_nav.rs                        149
           shared_call.rs                      88
           signature.rs                       349
           static_call.rs                     184
@@ -720,7 +720,7 @@ src/
       signatures.rs                          158
     type_def/                               2958  (12 fichiers)
       alias.rs                                19
-      class.rs                               439
+      class.rs                               474
       enum_.rs                               430
       layout.rs                               72
       layout_decl.rs                          53

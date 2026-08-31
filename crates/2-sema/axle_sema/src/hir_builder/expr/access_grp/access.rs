@@ -179,12 +179,19 @@ pub(crate) fn safe_field_access(
     // the guard has proven the receiver non-null. Reuses the shared
     // safe-navigation ternary so the two paths cannot drift.
     if let Some(lowering) = builtin_property(field, receiver.ty.peel_nullable()) {
+        let object_span = object.span;
         return safe_nav::guard_null(ctx, receiver, span, |ctx, binding| {
-            let recv_read = ctx.make_expr(
-                span,
-                binding.ty.peel_nullable().clone(),
-                HirExprKind::Local(binding.tmp),
+            // Read the temp by name, exactly as the method path does: inside
+            // the guard it is proven non-null, so the identifier lowering
+            // hands back the unwrapped payload. Assembling a `Local` from an
+            // id and a peeled type here would be a second reading of the same
+            // binding, and the one that misses the unwrap.
+            let recv_ast = AstExpression::new(
+                axle_ast::ExpressionKind::Identifier(binding.name.clone()),
+                object_span,
+                axle_common::NodeId::new(0),
             );
+            let recv_read = convert_expression(ctx, &recv_ast);
             lower_builtin_property(ctx, recv_read, lowering, span)
         });
     }

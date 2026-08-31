@@ -104,6 +104,16 @@ under **Breaking**.
   `expected an identifier, found \`fn\``, which pointed at the `fn` and said
   nothing about the `pub` that caused it.
 
+### Fixed
+
+- **`obj?.method()` works on every receiver kind.** The safe form resolved on a
+  primitive receiver and nowhere else — the guard binds the receiver to a temp,
+  and the class and trait paths refused it as still nullable. It now reaches a
+  class, a trait and a `struct` receiver alike, and reaches the *payload* in
+  each: a `T | null` over a value type is a tagged pair in memory, and the guard
+  now proves its temp non-null rather than relabelling it, so the read peels the
+  tag instead of handing the method the pair's address.
+
 ## [0.11.0] - 2026-08-30
 
 ### Added

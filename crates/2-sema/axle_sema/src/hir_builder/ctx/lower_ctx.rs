@@ -7,6 +7,7 @@
 use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::module_key::ModuleKey;
+use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::UnknownExceptionPolicy;
 use crate::SemanticError;
@@ -360,6 +361,34 @@ impl LowerCtx {
         self.fn_ctx.type_scope.pop();
         self.fn_ctx.null_scope.pop();
         self.fn_ctx.bounds_scope.pop();
+        r
+    }
+
+    /// Run `f` with `key` proven non-null in a fresh narrowing frame.
+    ///
+    /// The single-binding sibling of [`Self::with_narrowed_guard`]: that one
+    /// reads a condition the source wrote, this one records a proof the
+    /// *desugar* holds — the `?.` guard builds its member only on the branch
+    /// where the receiver's temp is known non-null, and says so here.
+    ///
+    /// Recording it as a narrowing rather than by handing the member builder a
+    /// pre-peeled type is the load-bearing part: a read of the binding then
+    /// takes the ordinary narrowed path, which peels a `T | null` by emitting
+    /// a `CastKind::NullableUnwrap` — the only reading that reaches past the
+    /// present-flag of a tagged `{ i1, T }` pair.
+    ///
+    /// Balanced for the normal return path, on the same terms as its two
+    /// siblings above: `f` returns by value and production code never panics
+    /// (CONV-023), so the pop always runs. This is not a `Drop` guard.
+    pub(crate) fn with_proven_non_null<R>(
+        &mut self,
+        key: NullKey,
+        f: impl FnOnce(&mut LowerCtx) -> R,
+    ) -> R {
+        self.fn_ctx.null_scope.push();
+        self.fn_ctx.null_scope.mark_non_null(key);
+        let r = f(self);
+        self.fn_ctx.null_scope.pop();
         r
     }
 

@@ -64,6 +64,23 @@ Driven from `if` conditions by `null_propagate.rs`:
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
 
+## The `?.` desugar narrows its own temp
+
+`expr::dispatch::calls::safe_nav::guard_null` binds the receiver to a
+single-evaluation temp and builds the member only on the else-branch of the
+null test. It records that proof the ordinary way — a `NullScope` frame marking
+the temp non-null — rather than by declaring the temp's name at the payload
+type.
+
+The distinction is load-bearing, not stylistic. A read through the name then
+takes the narrowed path above, which peels a `T | null` by emitting a
+`CastKind::NullableUnwrap`; for a **tagged** nullable (a value payload, laid out
+`{ i1 present, T }` — see [`../../codegen`](../../codegen/README.md)) that cast
+is the only reading that reaches past the present flag. A name merely relabelled
+`T` skips it, and the receiver becomes the address of the whole tagged pair:
+the callee then reads the present flag as its first field. Nothing is refused
+and nothing faults — the program answers wrongly.
+
 ## De-narrowing
 
 The only de-narrowing is frame pop on scope exit. There is no special
