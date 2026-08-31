@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.12.0] - 2026-08-31
 
 ### Breaking
 
@@ -47,6 +47,11 @@ under **Breaking**.
   helper no longer means editing every call site, and `pub(file)` on a method —
   previously inexpressible — now exists. Writing a widening marker on a `__`
   name is refused: the name and the marker would say opposite things.
+
+  The standard library declares its own rungs under the same rule, and the
+  surface a program can reach is the set it could reach before: what was
+  callable stays callable, and what the `__` prefix refused is now refused by
+  the rung it carries.
 
 ### Added
 
@@ -98,20 +103,15 @@ under **Breaking**.
   Both were previously consumed by the parser and dropped, so the modifier read
   as accepted and meant nothing.
 
-- **A `pub` on a method is refused by name.** Methods carry no visibility of
-  their own — a class hides its state behind them, so the ladder is a
-  field-level rule. `pub fn m()` previously failed as
-  `expected an identifier, found \`fn\``, which pointed at the `fn` and said
-  nothing about the `pub` that caused it.
-
 ### Fixed
 
-- **A constructor that stores a field twice releases the value it displaces.**
-  The second store leaked the first, once per construction — so a field
-  initialiser the constructor then assigns over (`buf : i64[] = malloc<i64>(4);`
-  beside a `constructor() { self.buf = ...; }`) leaked its buffer on every
-  `new`, and so did the same two stores written by hand. A scalar default cost
-  nothing; one that allocated grew the heap for the life of the program.
+- **A method call on a `T | null` receiver is refused rather than compiled.**
+  `s.speak()` on a `Speaker | null` passed `axle check` and the produced binary
+  faulted: the trait path dispatches by loading the receiver's type tag, and
+  nothing had rejected the null. The rule now runs once, above the dispatch and
+  for every receiver kind, so a concrete and a trait-typed receiver answer the
+  same question — and the diagnostic names the null instead of reporting a
+  parameter-slot mismatch on `self`.
 
 - **`obj?.method()` works on every receiver kind.** The safe form resolved on a
   primitive receiver and nowhere else — the guard binds the receiver to a temp,
@@ -120,6 +120,29 @@ under **Breaking**.
   each: a `T | null` over a value type is a tagged pair in memory, and the guard
   now proves its temp non-null rather than relabelling it, so the read peels the
   tag instead of handing the method the pair's address.
+
+- **An array whose address is handed out no longer lowers to an overlapping
+  `memcpy`.** `&a` can rebind `a` with no assignment the write scan can see, so
+  two names for one buffer read as provably distinct and the array-copy idiom
+  emitted a `@llvm.memcpy` over overlapping memory — undefined behaviour. Such a
+  binding now has no provable origin and the idiom declines.
+
+- **A string local whose address is handed out is no longer freed at scope
+  exit.** Same shape, opposite cost: the local was flagged an exclusive owner, so
+  the scope-exit release freed whatever the pointer had last stored there.
+
+- **A constructor that stores a field twice releases the value it displaces.**
+  The second store leaked the first, once per construction — so a field
+  initialiser the constructor then assigns over (`buf : i64[] = malloc<i64>(4);`
+  beside a `constructor() { self.buf = ...; }`) leaked its buffer on every
+  `new`, and so did the same two stores written by hand. A scalar default cost
+  nothing; one that allocated grew the heap for the life of the program.
+
+- **The runtime aborts with a diagnostic when the OS refuses a thread.**
+  `RLIMIT_NPROC`, an exhausted address space or a container's pid cap made
+  thread creation panic across an `extern "C"` boundary, which is undefined
+  behaviour. The refusal now aborts and names the OS error, the same contract
+  the allocator-failure and handle-exhaustion paths beside it already took.
 
 ## [0.11.0] - 2026-08-30
 
