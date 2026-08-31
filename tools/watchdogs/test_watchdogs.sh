@@ -309,6 +309,20 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
 
+# check_visibility_decided_once — the gate exists because the two halves of the
+# ladder *did* drift: a field was answered by its rung while a method was
+# answered by its name. The bad fixture is rustfmt-split, since a second
+# resolver arrives already formatted and a gate that knows only the joined
+# expression would greet it as clean. The good fixture pins the one companion
+# that must stay accepted: the refusal's wording names every rung to say who is
+# admitted, and it runs only after the resolver has already decided.
+expect_gate fail check_visibility_decided_once.sh \
+    "${FIXTURES}/visibility_decided_once/bad_second_resolver" \
+    "a rustfmt-split second reading of the ladder is rejected"
+expect_gate pass check_visibility_decided_once.sh \
+    "${FIXTURES}/visibility_decided_once/good" \
+    "the resolver itself, and the message factory that words its refusal"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".
