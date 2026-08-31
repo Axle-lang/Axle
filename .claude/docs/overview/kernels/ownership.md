@@ -164,9 +164,24 @@ second table this structure exists to remove.
 six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.
 
-`field_reclaim` does **not** ride it yet: it is a second release producer that
-decides on its own evidence, so the disjointness of the two is prose rather than
-a fact the ledger holds. The migration is `.claude/roadmap/refactor.md` §40.
+`axle_sema::hir_passes::field_reclaim` rides it too, for the *superseded* value
+a field store displaces — one resource per store, since a field is a place that
+outlives every value it holds. It files a claim when it splices a reclaim and a
+`withhold` carrying its reason when it declines, so `unaccounted()` over a
+function is zero: a store that reached no verdict would be a clause nobody
+wrote.
+
+It models a field the way the place actually behaves: a **sequence of
+generations**, where a store ends the one it displaces and `rebind`s to the one
+it places. The generation each place ends on is handed to the container's
+teardown, so the split between the two producers is a fact the registry holds
+per generation rather than a sentence in two module docs. Both name places
+through the same `axle_hir_facts::place::receiver` vocabulary, so neither can
+see two places where the other sees one.
+
+They still hold **separate** registries, so the ceiling does not run *between*
+them: that needs one registry live across both walks, which is
+`.claude/roadmap/refactor.md` §40.
 
 ## See also
 

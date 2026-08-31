@@ -26,15 +26,39 @@
 //! same allocator tier (a huge/mmap store disqualifies — the field's
 //! libc-tier `FreeArray` would corrupt it); on any doubt the field is
 //! disqualified (the value leaks, memory-safe, never a dangling free).
-//! Constructors are excluded (see `emit`), so the reclaimed field is always
-//! already set (or zero-init'd null); the null-safe `FreeArray`/`DropObject`
-//! handle the null case.
+//!
+//! A constructor is the one place a field's prior content is not guaranteed
+//! to be a value: before the first store the slot holds whatever `zero_init`
+//! left, and an elided memset leaves garbage. So the general walk stays out
+//! of one, and `emit::ctor_restores` covers it under the single rule that
+//! needs no such guarantee — a store is reclaimed only when a **previous
+//! store to the same field sits earlier in the same statement list**, so the
+//! value being freed is one this constructor is seen to place. That is what
+//! releases a field initialiser (`buf : i64[] = malloc<i64>(4);`, prepended
+//! to every constructor body) that the constructor then assigns over.
+
+//! # What became of each displaced value
+//!
+//! Every field store this pass looks at is a resource on
+//! [`axle_sema_kernel::ownership::ReleaseLedger`] — keyed by the **store**, not
+//! the field, because a field is a place that outlives every value it holds and
+//! each store displaces a different allocation. The verdict is filed there: a
+//! claim when a reclaim is spliced, a withholding carrying its reason when one
+//! is not. `ledger`'s own docs carry what that buys and what it does not.
+//!
+//! The point of filing a refusal is that this pass refuses *often* — every
+//! clause declines rather than frees on an unproven fact — and a refusal that
+//! leaves no trace reads exactly like a case nobody wrote. A store that reaches
+//! neither verdict is what `Accounting::unaccounted` counts, and it is zero by
+//! construction: `Verdict` has no third arm.
 
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+mod ctor;
 mod eligibility;
 mod emit;
+mod ledger;
 
 /// Insert reclaim-before-store for every eligible owned field reassignment.
 pub(crate) fn run(program: &mut HirProgram) {

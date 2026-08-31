@@ -341,3 +341,41 @@ un cache : c'est une place où le fait vit une fois pour la durée d'un run.
 `OwnershipFacts` est le cas dur, et pour une raison énoncée
 (ledger S3-001) : il garde un snapshot autonome parce qu'il survit à un emprunt
 mutable du programme.
+
+## §40 — Un registre vivant ne traverse pas deux passes
+
+`field_reclaim` et `drop_insertion` libèrent toutes deux de la mémoire atteinte
+par un champ. Chacune a **son** registre, construit par fonction, donc les deux
+espaces de backing sont disjoints : un `claim` de l'une ne peut pas répondre
+`Held` à l'autre.
+
+**Ce qui est fermé.** Les deux passes partagent désormais le *vocabulaire de
+place* (`axle_hir_facts::place::receiver` — `PlaceRoot`,
+`projection_field_key`, `lvalue_field_key`), donc elles ne peuvent plus diverger
+sur ce qu'est un receveur. Et `field_reclaim` modélise le store comme un
+`rebind` : une place porte une **suite de générations**, un store termine celle
+qu'il déplace et commence la suivante, et la dernière est remise au teardown par
+`withhold(HeldByTeardown)` en fin de parcours. La répartition entre les deux
+producteurs est donc un fait que le registre porte, par génération.
+
+**Ce qui reste.** Le plafond *entre* les deux. Il demande un registre unique,
+vivant pendant les deux parcours — donc soit une passe unique, soit un état qui
+survit entre deux rangs de la table, là où chaque passe prend aujourd'hui
+`&mut HirProgram` et ne transmet rien.
+
+**Deux corrections à la formulation d'origine de cette entrée :**
+
+1. *Partager `Withheld` / `ReleasePlan` n'est pas souhaitable.* `ReleaseLedger`
+   est générique sur `R` et `P` précisément pour que chaque producteur garde son
+   vocabulaire : les motifs de `drop_insertion` (`MovedOut`, `CallerOwned`, …)
+   et ceux de `field_reclaim` (`NotEligible`, `ValueReadsField`, …) répondent à
+   des questions différentes. Ce qui devait être partagé, c'est la **clé**, et
+   ça l'est.
+2. *Amorcer le registre de `drop_insertion` avec les dépôts de `field_reclaim`
+   ferait fuir.* Un `withhold` est collant et porte sur la place ; le teardown
+   se verrait alors refuser la libération de la valeur **finale**. Ce n'est
+   correct que sous une identité par valeur, c'est-à-dire sous le `rebind`
+   ci-dessus, et donc sous un parcours unique et ordonné.
+
+**Risque.** Réécriture d'une passe mémoire. Branche à soi, `--alloc-stats` sur
+tout le corpus des deux côtés.

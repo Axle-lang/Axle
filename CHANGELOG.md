@@ -106,6 +106,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **A constructor that stores a field twice releases the value it displaces.**
+  The second store leaked the first, once per construction — so a field
+  initialiser the constructor then assigns over (`buf : i64[] = malloc<i64>(4);`
+  beside a `constructor() { self.buf = ...; }`) leaked its buffer on every
+  `new`, and so did the same two stores written by hand. A scalar default cost
+  nothing; one that allocated grew the heap for the life of the program.
+
 - **`obj?.method()` works on every receiver kind.** The safe form resolved on a
   primitive receiver and nowhere else — the guard binds the receiver to a temp,
   and the class and trait paths refused it as still nullable. It now reaches a

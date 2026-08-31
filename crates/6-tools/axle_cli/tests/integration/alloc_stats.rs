@@ -357,3 +357,76 @@ fn main() : i32 {
         "each object is released exactly once, by whoever ended up holding it"
     );
 }
+
+/// **A field store that supersedes one the same constructor made releases the
+/// value it displaces.**
+///
+/// A class field's `= expr` initialiser is prepended to every constructor body,
+/// so a defaulted field the constructor also assigns is two stores into one
+/// slot. The first value has no other reference: unreclaimed it leaks once per
+/// construction, and a constructor is the one place `field_reclaim`'s general
+/// walk does not go — before a field's first store the slot holds whatever
+/// `zero_init` left, which is nothing to free.
+///
+/// `Defaulted` is that shape and `ByHand` is the same two stores written out,
+/// because they must not be able to answer differently: the initialiser is
+/// sugar for the assignment, and a reclaim that read the sugar rather than the
+/// store would cover one and miss the other.
+///
+/// `Once` is the control, and it carries the whole weight of the assertion
+/// being about *this* rule: it balances only if the reclaim stays off a first
+/// store. A blanket release in constructors would free a slot holding
+/// zero-init null there — harmless — but the same blanket over a real value is
+/// the double-free this pass exists to make impossible, so a green result here
+/// with `Once` absent would prove nothing.
+///
+/// Both leaking shapes measured `frees` at half `allocs` before the reclaim
+/// reached a constructor's superseded stores, and neither changes an exit code
+/// — which is why this is asserted on the counter and cannot be a sample.
+#[test]
+fn test_alloc_stats_superseded_constructor_store_is_released() {
+    const SUPERSEDED: &str = r#"
+class Defaulted {
+    pub(file) buf : i64[] = malloc<i64>(4);
+    constructor() { self.buf = malloc<i64>(8); }
+}
+
+class ByHand {
+    pub(file) buf : i64[];
+    constructor() {
+        self.buf = malloc<i64>(4);
+        self.buf = malloc<i64>(8);
+    }
+}
+
+class Once {
+    pub(file) buf : i64[];
+    constructor() { self.buf = malloc<i64>(8); }
+}
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = new Defaulted();
+        a.buf[0] = k;
+        if (a.buf[0] != k) { return 1; }
+        let b = new ByHand();
+        b.buf[0] = k;
+        if (b.buf[0] != k) { return 2; }
+        let c = new Once();
+        c.buf[0] = k;
+        if (c.buf[0] != k) { return 3; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(SUPERSEDED, "superseded_ctor_store");
+    // Five buffers per iteration — two each for the shapes that store twice,
+    // one for the control — plus the three objects holding them.
+    assert!(allocs >= 100, "five buffers per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the displaced buffer is released by the store that displaces it"
+    );
+}
