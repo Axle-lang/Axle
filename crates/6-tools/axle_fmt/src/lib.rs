@@ -1,7 +1,8 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: axle_common (L1), axle_ast (L1), axle_lexer (L2), axle_parser (L2).
+//!
 //! Axle source formatter.
 //!
-//! Layer: L3 — Back-end support (a driver-shared tool).
-//! Depends on: axle_common, axle_ast, axle_lexer, axle_parser.
 //!
 //! Pipeline role: a configurable pretty-printer that sits beside the
 //! compiler proper. It tokenizes and parses source exactly as the

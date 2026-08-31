@@ -1,3 +1,6 @@
+//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_kernel (L0).
+//!
 //! Semantic analysis (Phase 04).
 //!
 //! Single-pass HIR-first pipeline: every diagnostic is emitted

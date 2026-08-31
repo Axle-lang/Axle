@@ -1,3 +1,6 @@
+//! Layer: L4 — Handlers — user entry points.
+//! Depends on: nothing in-workspace.
+//!
 //! `axle_doccheck` — the watchdog for the documentation trees.
 //!
 //! The repository already guards its code with `tools/watchdogs/check_*.sh`.

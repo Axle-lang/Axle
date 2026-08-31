@@ -712,6 +712,16 @@ five edges that would invert the shared fact layer: `axle_hir_facts` sits below
 every pass family, so it depends on neither `axle_sema` nor the front end nor
 codegen. Those are not cycles, which is why cargo does not refuse them and a
 gate must),
+`check_layer_declaration.sh` (R-07: every library `lib.rs` declares
+`//! Layer: L<0-4>` and a `//! Depends on:` list, **cross-checked against the
+manifest's `[dependencies]`**. The cross-check is the rule: the directory tree
+encodes the pipeline stage and the layer model encodes dependency depth, and the
+two disagree exactly at the L0 kernels — filed under the phase that consumes
+them — so `crates/0-base/axle_hir` depending on
+`crates/2-sema/axle_sema_kernel` reads as an upward edge and is not one. A
+header answers that where the question is asked, and a header nothing verifies
+is a comment about a list that changes, which rots on the first edit (CONV-031).
+`[dev-dependencies]` are out of scope — a test edge is not a layering edge),
 `track_hardcoded_strings.sh` (informational literal tracking, supports §2),
 `check_no_hir_stmt_walk_wildcard.sh` (a hand-rolled HIR statement walk
 outside an `impl HirVisit*` carries no wildcard arm, so a new

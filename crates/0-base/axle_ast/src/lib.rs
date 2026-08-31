@@ -1,3 +1,6 @@
+//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Depends on: axle_common (L1), axle_diagnostics (L1).
+//!
 //! Abstract Syntax Tree definitions for Axle language.
 //!
 //! This crate defines all AST node types and fundamental types used throughout

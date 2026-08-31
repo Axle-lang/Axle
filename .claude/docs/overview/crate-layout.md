@@ -69,9 +69,23 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 
 ### R-07 — Layer declaration in every `lib.rs`
 ```rust
-//! Layer: L2 — Analysis
-//! Depends on: axle_common, axle_diagnostics, axle_ast, axle_lexer
+//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_sema_kernel (L0).
 ```
+
+The header exists because the directory tree and the layer model are different
+partitions and disagree exactly at the L0 kernels, which are filed under the
+phase that consumes them — so `crates/0-base/axle_hir` depending on
+`crates/2-sema/axle_sema_kernel` reads as an upward edge and is not one. The
+declaration answers that where the question is asked.
+
+`tools/watchdogs/check_layer_declaration.sh` enforces both lines **and**
+cross-checks the `Depends on:` list against the manifest's `[dependencies]`:
+adding an `axle_*` dependency fails the gate until the header names it. Without
+the cross-check the header is an ordinary comment about a list that changes, and
+rots on the first edit (CONV-031). `[dev-dependencies]` are out of scope — a
+test edge is not a layering edge, which is why `axle_hir_facts` can depend on
+`axle_sema` for its test harness alone.
 
 ### R-08 — `axle_runtime` is linked into user binaries
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.

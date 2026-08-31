@@ -269,6 +269,17 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an u
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
+# check_layer_declaration — R-07. `bad_stale` is the fixture that matters: the
+# header is present, well-formed, and wrong. A gate checking only that the two
+# lines exist accepts it, and the declaration then rots exactly the way any
+# unverified comment does — which is the difference between a rule and a
+# decoration. The `good` fixture carries a dev-dependency the header does not
+# name, because a test edge is not a layering edge and a whole-manifest scan
+# would wrongly demand it.
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_missing"     "a lib.rs with no layer declaration is rejected"
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_stale"     "a declaration that omits a real manifest edge is rejected"
+expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good"     "a matching declaration, with a dev-dependency left unnamed, is accepted"
+
 # check_no_manual_full_hir_walk — the stricter sibling of the wildcard gate, and
 # the one whose must-reject case is easy to get wrong: the bad fixture
 # enumerates EVERY arm, so nothing about it is non-exhaustive. What is wrong is

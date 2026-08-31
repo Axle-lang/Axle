@@ -1,3 +1,6 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_ast (L1), axle_hir (L1), axle_lexer (L2), axle_parser (L2).
+//!
 //! Project & module resolution for the Axle compiler.
 //!
 //! This crate is the single source of truth for how a `.axle` entry file

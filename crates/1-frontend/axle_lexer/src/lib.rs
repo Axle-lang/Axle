@@ -1,3 +1,6 @@
+//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Depends on: axle_diagnostics (L1).
+//!
 //! Axle Lexer — Tokenizer for the Axle Programming Language
 //!
 //! This crate provides lexical analysis (tokenization) for Axle source code.

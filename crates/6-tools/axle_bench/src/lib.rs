@@ -1,3 +1,6 @@
+//! Layer: L4 — Handlers — user entry points.
+//! Depends on: nothing in-workspace.
+//!
 //! Native benchmarking and profiling library for the Axle compiler.
 //!
 //! Wired into the `axle` CLI as the `bench` and `profile` subcommands.

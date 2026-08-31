@@ -1,0 +1,10 @@
+[package]
+name = "axle_hir"
+
+[dependencies]
+axle_common.workspace = true
+axle_sema_kernel.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+axle_parser.workspace = true

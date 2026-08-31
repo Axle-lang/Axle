@@ -1,3 +1,6 @@
+//! Layer: L0 — Kernel — language-agnostic mechanism.
+//! Depends on: axle_common (L1).
+//!
 //! LLVM IR construction kernel — Layer 0 (L0 KERNEL).
 //!
 //! The low-level, HIR-agnostic **mechanism** on which `axle_codegen`

@@ -1,3 +1,6 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: nothing in-workspace.
+//!
 //! Proc-macros that back the Axle stdlib FFI layer.
 //!
 //! The sole entry point today is `#[axle_native]`, which marks a
