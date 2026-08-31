@@ -3,7 +3,7 @@
 // unconstrained parameter, so the class invariant `len <= cap` (and hence
 // `cap == data.length`) survives the grow only under the precondition
 // `len <= newCap`. That precondition is assumed iff every call site establishes
-// it; the helper is **private** (`__`), so E0519 confines its callers to the class
+// it; the helper is **private** (`__`), so its rung confines its callers to the class
 // and its one call site `self.__growTo(self.cap * 2)` is the complete, enumerable
 // set — the discharge is sound. The invariant then elides the guarded read
 // `self.data[i]` in `at()` (`i < self.len` composes to `i < data.length`). Paired
@@ -21,12 +21,12 @@ class Vec {
         let i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
     }
-    fn add(mut self, v : i64) : void {
+    pub fn add(mut self, v : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = v;
         self.len = self.len + 1;
     }
-    fn at(self, i : i64) : i64 {
+    pub fn at(self, i : i64) : i64 {
         if (i < 0 || i >= self.len) { return -1; }
         return self.data[i];
     }

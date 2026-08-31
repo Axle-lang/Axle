@@ -28,7 +28,7 @@ class Buffer {
         self.cells = malloc<i32>(n);
         self.size = n;
     }
-    fn close(self) : void {
+    pub fn close(self) : void {
         free(self.cells);
     }
 }

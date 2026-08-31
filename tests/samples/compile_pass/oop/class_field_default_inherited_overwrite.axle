@@ -32,7 +32,7 @@ class Derived : Base {
         self.tag = 100;
     }
 
-    fn total(self) : i32 {
+    pub fn total(self) : i32 {
         return self.tag + self.shared + self.extra;
     }
 }

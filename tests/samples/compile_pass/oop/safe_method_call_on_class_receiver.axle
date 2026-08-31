@@ -8,7 +8,7 @@
 // receiver in its `self` slot; typed as `Dog*?` the call is refused, which is
 // what confines the safe form to primitive receivers when it is missing.
 class Dog {
-    fn speak(self) : i64 {
+    pub fn speak(self) : i64 {
         return 7;
     }
 }

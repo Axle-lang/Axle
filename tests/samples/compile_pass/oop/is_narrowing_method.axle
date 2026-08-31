@@ -17,7 +17,7 @@ class Square : Shape {
     constructor(side : i32) {
         self.side = side;
     }
-    fn area(self) : i32 {
+    pub fn area(self) : i32 {
         return self.side * self.side;
     }
 }

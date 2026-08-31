@@ -4,7 +4,7 @@
 // the `::` callee. Enum / module `::` paths are unaffected.
 
 class MathX {
-    static fn triple(x : i32) : i32 {
+    pub static fn triple(x : i32) : i32 {
         return x * 3;
     }
 }

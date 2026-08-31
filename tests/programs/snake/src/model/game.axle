@@ -36,7 +36,7 @@ class Game : World {
     }
 
     /** Route a steering command to the snake; quit / idle are no-ops here. */
-    fn applyCommand(mut self, c : Command) : void {
+    pub fn applyCommand(mut self, c : Command) : void {
         self.snake.setDirection(toDirection(c));
     }
 
@@ -45,7 +45,7 @@ class Game : World {
      * game; landing on food grows the snake, scores a point, and
      * respawns the food.
      */
-    fn step(mut self) : void {
+    pub fn step(mut self) : void {
         if (self.over) {
             return;
         }
@@ -71,7 +71,7 @@ class Game : World {
     }
 
     /** Whether the game has ended (wall or self-collision). */
-    fn finished(self) : bool {
+    pub fn finished(self) : bool {
         return self.over;
     }
 }

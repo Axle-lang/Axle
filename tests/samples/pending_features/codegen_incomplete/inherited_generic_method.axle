@@ -12,7 +12,7 @@
 class Box<T> {
     value : T,
     constructor(v : T) { self.value = v; }
-    fn get(self) : T { return self.value; }
+    pub fn get(self) : T { return self.value; }
 }
 
 class IntBox : Box<i32> {

@@ -35,13 +35,13 @@ class Queue {
         self.count = 0;
     }
 
-    fn push(mut self, own e : Entry) : void {
+    pub fn push(mut self, own e : Entry) : void {
         self.items[((self.head + self.count) % 8) as i64] = e;
         self.count = self.count + 1;
     }
 
     /// The oldest entry, or `null` when there is none.
-    fn next(mut self) : Entry | null {
+    pub fn next(mut self) : Entry | null {
         if (self.count == 0) {
             return null;
         }

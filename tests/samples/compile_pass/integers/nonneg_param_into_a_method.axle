@@ -22,7 +22,7 @@
 // answer rather than crashing.
 class Sink {
     total : i64;
-    fn fold(mut self, s : i64, ks : i64) : i64 {
+    pub fn fold(mut self, s : i64, ks : i64) : i64 {
         let a : i64 = 0;
         let i : i64 = 0;
         while (i < 3) {

@@ -18,7 +18,7 @@ trait Marker {
 class Caller<T : Marker> {
     base : i32,
     constructor(base : i32) { self.base = base; }
-    fn apply(self, item : T) : i32 {
+    pub fn apply(self, item : T) : i32 {
         return self.base + item.mark();
     }
 }

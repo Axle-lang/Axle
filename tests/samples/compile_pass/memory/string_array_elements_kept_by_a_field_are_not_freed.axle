@@ -23,7 +23,7 @@ class Keeper {
         self.s = "";
     }
 
-    fn keep(mut self, v : string) : void {
+    pub fn keep(mut self, v : string) : void {
         self.s = v;
     }
 }

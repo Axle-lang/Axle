@@ -77,7 +77,7 @@ class App {
     }
 
     /** Append one typed byte to the filter, ignoring what will not fit. */
-    fn typeByte(mut self, c : i32) : void {
+    pub fn typeByte(mut self, c : i32) : void {
         if (self.filterLen >= FILTER_CAP || c < 32 || c > 126) {
             return;
         }
@@ -87,7 +87,7 @@ class App {
     }
 
     /** Drop the last filter byte. */
-    fn backspace(mut self) : void {
+    pub fn backspace(mut self) : void {
         if (self.filterLen > 0) {
             self.filterLen = self.filterLen - 1;
             self.dirty = true;
@@ -95,7 +95,7 @@ class App {
     }
 
     /** Empty the filter and leave the field. */
-    fn clearFilter(mut self) : void {
+    pub fn clearFilter(mut self) : void {
         self.filterLen = 0;
         self.typing = false;
         self.dirty = true;
@@ -106,7 +106,7 @@ class App {
      * a new column starts descending, except the name, which reads
      * naturally A→Z.
      */
-    fn sortBy(mut self, key : i32) : void {
+    pub fn sortBy(mut self, key : i32) : void {
         if (self.key == key) {
             self.desc = !self.desc;
         } else {
@@ -117,14 +117,14 @@ class App {
     }
 
     /** Put a message in the status bar for the next few refresh ticks. */
-    fn saying(mut self, what : i32) : void {
+    pub fn saying(mut self, what : i32) : void {
         self.say = what;
         self.sayLeft = SAY_TICKS;
         self.dirty = true;
     }
 
     /** Age the status message; called once per refresh tick. */
-    fn tick(mut self) : void {
+    pub fn tick(mut self) : void {
         if (self.sayLeft > 0) {
             self.sayLeft = self.sayLeft - 1;
             if (self.sayLeft == 0) {
@@ -135,7 +135,7 @@ class App {
     }
 
     /** Release the two raw buffers. */
-    fn dispose(mut self) : void {
+    pub fn dispose(mut self) : void {
         if (self.filter != 0) {
             freeBytes(self.filter);
             self.filter = 0;

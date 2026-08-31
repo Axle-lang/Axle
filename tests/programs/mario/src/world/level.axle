@@ -54,21 +54,21 @@ class Level {
     }
 
     /** Tile at `(x, y)`: a wall off the left/right edges, air above and below. */
-    fn at(self, x : i32, y : i32) : Tile {
+    pub fn at(self, x : i32, y : i32) : Tile {
         if (x < 0 || x >= levelWidth) { return Tile::Ground; }
         if (y < 0 || y >= levelHeight) { return Tile::Empty; }
         return tileOf(self.grid[y * levelWidth + x]);
     }
 
     /** Paint tile `t` at `(x, y)`, ignoring out-of-bounds writes. */
-    fn setTile(mut self, x : i32, y : i32, t : Tile) : void {
+    pub fn setTile(mut self, x : i32, y : i32, t : Tile) : void {
         if (x >= 0 && x < levelWidth && y >= 0 && y < levelHeight) {
             self.grid[y * levelWidth + x] = t as i32;
         }
     }
 
     /** Any solid tile in column `col` over rows `rTop..rBot`? */
-    fn solidRow(self, col : i32, rTop : i32, rBot : i32) : bool {
+    pub fn solidRow(self, col : i32, rTop : i32, rBot : i32) : bool {
         let r : i32 = rTop;
         while (r <= rBot) {
             if (isSolid(self.at(col, r))) { return true; }
@@ -78,7 +78,7 @@ class Level {
     }
 
     /** Any solid tile in row `row` over cols `cLeft..cRight`? */
-    fn solidCol(self, row : i32, cLeft : i32, cRight : i32) : bool {
+    pub fn solidCol(self, row : i32, cLeft : i32, cRight : i32) : bool {
         let c : i32 = cLeft;
         while (c <= cRight) {
             if (isSolid(self.at(c, row))) { return true; }

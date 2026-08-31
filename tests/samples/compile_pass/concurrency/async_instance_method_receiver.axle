@@ -14,7 +14,7 @@ class Fetcher {
         self.seed = seed;
     }
 
-    async fn scaled(self, factor : i32) : i32 {
+    pub async fn scaled(self, factor : i32) : i32 {
         let t : Task<i32> = spawn twice(self.seed);
         return t.join() * factor;
     }

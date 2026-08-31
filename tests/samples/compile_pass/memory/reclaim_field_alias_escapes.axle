@@ -9,7 +9,7 @@
 class Box {
     buf : i8[];
     constructor() { self.buf = malloc<i8>(8); }
-    fn swap(mut self) : i8[] {
+    pub fn swap(mut self) : i8[] {
         let old : i8[] = self.buf;
         self.buf = malloc<i8>(16);
         return old;

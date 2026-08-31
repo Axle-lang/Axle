@@ -36,7 +36,7 @@ class Holder {
     }
 
     // The idiom: the new child is sized from the old one.
-    fn grow(mut self, by : i64) : void {
+    pub fn grow(mut self, by : i64) : void {
         self.w = new Wrap(self.w.value + by);
     }
 }

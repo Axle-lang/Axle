@@ -27,10 +27,10 @@ class Colour {
         self.g = green;
         self.b = blue;
     }
-    fn blend(self, weight : i32, bias : i32) : i32 {
+    pub fn blend(self, weight : i32, bias : i32) : i32 {
         return self.r * weight + bias;
     }
-    static fn grey(level : i32, alpha : i32) : i32 {
+    pub static fn grey(level : i32, alpha : i32) : i32 {
         return level * 100 + alpha;
     }
 }

@@ -147,7 +147,7 @@ class Game : World {
     }
 
     /** Colour to draw at `(x, y)`: the falling piece overrides the well. */
-    fn cellColorAt(self, x : i32, y : i32) : Color {
+    pub fn cellColorAt(self, x : i32, y : i32) : Color {
         let idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = self.px + pieceCellCol(self.ptype, self.rot, idx);
@@ -161,7 +161,7 @@ class Game : World {
     }
 
     /** Route a steering command to the piece; quit / idle are no-ops here. */
-    fn applyCommand(mut self, a : Action) : void {
+    pub fn applyCommand(mut self, a : Action) : void {
         match a {
             Action::Left => { let _ = self.moveBy(-1, 0); }
             Action::Right => { let _ = self.moveBy(1, 0); }
@@ -180,7 +180,7 @@ class Game : World {
     }
 
     /** Advance one frame: apply gravity once the counter tops out. */
-    fn step(mut self) : void {
+    pub fn step(mut self) : void {
         self.gravity = self.gravity + 1;
         if (self.gravity >= gravityFrames) {
             self.softDrop();
@@ -189,7 +189,7 @@ class Game : World {
     }
 
     /** Whether the well has topped out. */
-    fn finished(self) : bool {
+    pub fn finished(self) : bool {
         return self.over;
     }
 }

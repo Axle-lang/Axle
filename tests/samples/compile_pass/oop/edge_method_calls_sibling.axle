@@ -13,13 +13,13 @@ class Rect {
         self.w = w;
         self.h = h;
     }
-    fn area(self) : i32 {
+    pub fn area(self) : i32 {
         return self.w * self.h;
     }
-    fn perimeter(self) : i32 {
+    pub fn perimeter(self) : i32 {
         return (self.w + self.h) * 2;
     }
-    fn summary(self) : i32 {
+    pub fn summary(self) : i32 {
         return self.area() + self.perimeter();
     }
 }

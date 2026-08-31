@@ -9,7 +9,7 @@ class Counter {
     constructor(initial : i32) {
         self.value = initial;
     }
-    fn add(self, delta : i32) : i32 {
+    pub fn add(self, delta : i32) : i32 {
         return self.value + delta;
     }
 }

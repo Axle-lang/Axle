@@ -8,7 +8,7 @@ class Block {
     fn surface(self) : i32 {
         return 0;
     }
-    fn rank(self) : i32 {
+    pub fn rank(self) : i32 {
         return 10;
     }
 }
@@ -19,7 +19,7 @@ class Dirt : Block {
     constructor(depth : i32) {
         self.depth = depth;
     }
-    fn surface(self) : i32 {
+    pub fn surface(self) : i32 {
         return 1;
     }
 }
@@ -30,7 +30,7 @@ class Grass : Block {
     constructor(blades : i32) {
         self.blades = blades;
     }
-    fn surface(self) : i32 {
+    pub fn surface(self) : i32 {
         return 2;
     }
 }

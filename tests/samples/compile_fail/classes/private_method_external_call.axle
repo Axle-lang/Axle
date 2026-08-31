@@ -1,14 +1,15 @@
-// EXPECT_ERROR: E0519
-// A `__`-prefixed method is private to its defining class. Calling it from
-// outside (here a free function) is rejected — an internal helper may break the
-// class's invariants (a container's `__rehashInto(0)` would set `cap = 0`), so
-// it must be unreachable from other code. This is the soundness foundation that
-// lets the relational bounds engine trust a class's maintained invariants.
+// EXPECT_ERROR: E0004
+// An unmarked method is its class's own — the ladder's smallest rung — so a
+// call from outside is refused. `__setRaw` is unmarked *and* named in the
+// reserved internal namespace: an internal helper may break the class's
+// invariants (a container's `__rehashInto(0)` would set `cap = 0`), so it must
+// be unreachable from other code. That confinement is the soundness foundation
+// letting the relational bounds engine trust a class's maintained invariants.
 class Box {
     v : i64;
     constructor() { self.v = 0; }
     fn __setRaw(mut self, x : i64) : void { self.v = x; }
-    fn get(self) : i64 { return self.v; }
+    pub fn get(self) : i64 { return self.v; }
 }
 fn main() : i32 {
     let b : Box = new Box();

@@ -61,7 +61,7 @@ class Swapped {
     }
 
     @upsert("lookup")
-    fn read(self, key : i64, fallback : i64) : i64 {
+    pub fn read(self, key : i64, fallback : i64) : i64 {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -73,7 +73,7 @@ class Swapped {
     }
 
     @upsert("insert")
-    fn write(mut self, key : i64, value : i64) : void {
+    pub fn write(mut self, key : i64, value : i64) : void {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -134,7 +134,7 @@ class Narrow {
     }
 
     @upsert("lookup")
-    fn read(self, key : i64, fallback : i64) : i64 {
+    pub fn read(self, key : i64, fallback : i64) : i64 {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -146,7 +146,7 @@ class Narrow {
     }
 
     @upsert("insert")
-    fn write(mut self, key : i64, value : i64) : void {
+    pub fn write(mut self, key : i64, value : i64) : void {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {

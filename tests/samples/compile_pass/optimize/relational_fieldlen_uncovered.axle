@@ -16,12 +16,12 @@ class Vec {
         let i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
     }
-    fn add(mut self, v : i64) : void {
+    pub fn add(mut self, v : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = v;
         self.len = self.len + 1;
     }
-    fn at(self, i : i64) : i64 {
+    pub fn at(self, i : i64) : i64 {
         if (i < 0) { return -1; }
         return self.data[i];
     }

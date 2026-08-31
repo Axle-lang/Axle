@@ -7,7 +7,7 @@
 // round-trips.
 
 class Shape {
-    fn sides(self) : i32 {
+    pub fn sides(self) : i32 {
         return 4;
     }
 }

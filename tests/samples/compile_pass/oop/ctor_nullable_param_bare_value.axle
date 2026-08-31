@@ -11,7 +11,7 @@ class Box {
     constructor(v : i32 | null) {
         self.value = v ?? 0;   // the nullable param, coalesced to a plain i32
     }
-    fn get(self) : i32 {
+    pub fn get(self) : i32 {
         return self.value;
     }
 }

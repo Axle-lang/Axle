@@ -46,7 +46,7 @@ class Counted : InputStream {
         return 0;
     }
 
-    fn close(mut self) : void {
+    pub fn close(mut self) : void {
         self.left = 0;
     }
 }

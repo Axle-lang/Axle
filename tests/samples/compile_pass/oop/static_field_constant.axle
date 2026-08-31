@@ -6,7 +6,9 @@
 // global keyed by the qualified name, which is why the read is the same node a
 // top-level `const` produces and why two classes may each declare a `MAX`.
 class Config {
-    static MAX : i32 = 42;
+    // `static` sits where every other field modifier sits: after the
+    // visibility. `pub static`, not `static pub`.
+    pub static MAX : i32 = 42;
     static NAME : string = "axle";
 
     pub(file) instances : i32 = 0;

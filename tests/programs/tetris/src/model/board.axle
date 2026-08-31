@@ -22,17 +22,17 @@ class Board {
     }
 
     /** The colour id stored at `(x, y)`. */
-    fn at(self, x : i32, y : i32) : i32 {
+    pub fn at(self, x : i32, y : i32) : i32 {
         return self.cells[y * boardWidth + x];
     }
 
     /** Write colour id `v` at `(x, y)`. */
-    fn setCell(mut self, x : i32, y : i32, v : i32) : void {
+    pub fn setCell(mut self, x : i32, y : i32, v : i32) : void {
         self.cells[y * boardWidth + x] = v;
     }
 
     /** Whether a locked cell sits at `(x, y)`. */
-    fn occupied(self, x : i32, y : i32) : bool {
+    pub fn occupied(self, x : i32, y : i32) : bool {
         return self.at(x, y) != 0;
     }
 
@@ -40,7 +40,7 @@ class Board {
      * Remove every full row, dropping the rows above. Returns the
      * number of rows cleared.
      */
-    fn clearLines(mut self) : i32 {
+    pub fn clearLines(mut self) : i32 {
         let w : i32 = boardWidth;
         let h : i32 = boardHeight;
         let cleared : i32 = 0;

@@ -18,7 +18,7 @@ class Ring {
         self.mask = 15;
         self.buf = malloc<i64>(16);
     }
-    fn regrow(mut self, newCap : i64) : void {
+    pub fn regrow(mut self, newCap : i64) : void {
         self.cap = newCap;
         self.mask = newCap - 1;
         self.buf = malloc<i64>(newCap);
@@ -27,7 +27,7 @@ class Ring {
         let p = &self.mask;
         *p = -1;
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         let probed : i64 = 0;
         let pos : i64 = h & self.mask;
         while (probed < self.cap) {

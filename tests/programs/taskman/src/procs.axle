@@ -148,7 +148,7 @@ class Table {
     }
 
     /** The slot holding `pid`, or `-1`. */
-    fn find(self, pid : i64) : i32 {
+    pub fn find(self, pid : i64) : i32 {
         let i : i32 = 0;
         while (i < self.count) {
             if (self.pid[i] == pid) {
@@ -193,7 +193,7 @@ class Table {
      * previous refresh, divided by the core count, so a fully busy
      * eight-core machine reads 100 % and not 800 %.
      */
-    fn refresh(mut self, stamp : i64, freq : i64) : void {
+    pub fn refresh(mut self, stamp : i64, freq : i64) : void {
         if (self.snap == 0 || self.pool == 0) {
             return;
         }
@@ -366,7 +366,7 @@ class Table {
     }
 
     /** Memory currently in use, in bytes. */
-    fn ramUsed(self) : i64 {
+    pub fn ramUsed(self) : i64 {
         return self.ramTotal - self.ramAvail;
     }
 
@@ -378,7 +378,7 @@ class Table {
      * being stable, rows do not swap places under the pointer when two
      * processes report the same figure.
      */
-    fn rebuild(mut self, needle : i64, needleLen : i32, key : i32, desc : bool) : void {
+    pub fn rebuild(mut self, needle : i64, needleLen : i32, key : i32, desc : bool) : void {
         let n : i32 = 0;
         let i : i32 = 0;
         while (i < self.count) {
@@ -469,7 +469,7 @@ class Table {
     }
 
     /** Position of `pid` in the current view, or `-1`. */
-    fn rowOf(self, pid : i64) : i32 {
+    pub fn rowOf(self, pid : i64) : i32 {
         let i : i32 = 0;
         while (i < self.view) {
             if (self.pid[self.order[i]] == pid) {
@@ -481,7 +481,7 @@ class Table {
     }
 
     /** Release the two raw buffers; the arrays are freed with the table. */
-    fn dispose(mut self) : void {
+    pub fn dispose(mut self) : void {
         if (self.pool != 0) {
             freeBytes(self.pool);
             self.pool = 0;

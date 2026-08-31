@@ -24,7 +24,7 @@ class Tag {
         self.label = Label { text: "", weight: 0 };
     }
 
-    fn adopt(mut self, l : Label) : void {
+    pub fn adopt(mut self, l : Label) : void {
         self.label = l;   // E0513: `l` owns a `string`; take it as `own`
     }
 }

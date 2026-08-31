@@ -25,12 +25,12 @@ class IntBox {
         self.slot = start;
     }
 
-    fn put(mut self, value : i32) : bool {
+    pub fn put(mut self, value : i32) : bool {
         self.slot = value;
         return true;
     }
 
-    fn take(self) : i32 {
+    pub fn take(self) : i32 {
         return self.slot;
     }
 }
@@ -48,11 +48,11 @@ class Tagged {
         return self.tag;
     }
 
-    fn value(self) : i32 {
+    pub fn value(self) : i32 {
         return self.payload;
     }
 
-    fn matches(self, probe : i32) : bool {
+    pub fn matches(self, probe : i32) : bool {
         return self.tag == probe;
     }
 }

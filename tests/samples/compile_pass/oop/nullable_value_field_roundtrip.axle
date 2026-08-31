@@ -10,7 +10,7 @@ class Holder {
     constructor(v : i32 | null) {
         self.value = v;
     }
-    fn get(self) : i32 {
+    pub fn get(self) : i32 {
         return self.value ?? 99;
     }
 }

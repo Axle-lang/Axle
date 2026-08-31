@@ -17,10 +17,10 @@ class Box {
     constructor() {
         self.tag = 0;
     }
-    fn take(self, x : i64) : i64 {
+    pub fn take(self, x : i64) : i64 {
         return x + 1;
     }
-    fn take(self, s : string) : i64 {
+    pub fn take(self, s : string) : i64 {
         return 0;
     }
 }

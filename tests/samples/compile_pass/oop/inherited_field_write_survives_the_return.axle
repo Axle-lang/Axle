@@ -42,7 +42,7 @@ class Body {
     }
 
     /** One frame of base-class work, as a subclass would drive it. */
-    fn step(mut self) : void {
+    pub fn step(mut self) : void {
         self.land();
     }
 }
@@ -65,7 +65,7 @@ class Walker : Body {
      * The read happens **here**, in the derived class, which is the half
      * that was broken: inside `Body` the value was right the whole time.
      */
-    fn frame(mut self) : i32 {
+    pub fn frame(mut self) : i32 {
         self.step();
         let landed : i32 = 0;
         if (self.pos.y == 54.5) {

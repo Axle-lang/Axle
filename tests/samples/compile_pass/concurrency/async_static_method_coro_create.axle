@@ -7,7 +7,7 @@
 // Exit code 0 proves the frame really ran: `grab` answers 8.
 
 class Fetcher {
-    static async fn grab(seed : i32) : i32 {
+    pub static async fn grab(seed : i32) : i32 {
         let t : Task<i32> = spawn twice(seed);
         return t.join();
     }

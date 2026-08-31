@@ -41,29 +41,29 @@ class Board {
     }
 
     /// Stored into a field — no `own` on `p`.
-    fn place(mut self, p : Point) : void {
+    pub fn place(mut self, p : Point) : void {
         self.origin = p;
     }
 
     /// Stored into an array element — no `own` on `p`.
-    fn record(mut self, i : i64, p : Point) : void {
+    pub fn record(mut self, i : i64, p : Point) : void {
         self.slots[i] = p;
     }
 
     /// A struct of structs travels the same way.
-    fn pairUp(mut self, p : Pair) : void {
+    pub fn pairUp(mut self, p : Pair) : void {
         self.nested = p;
     }
 
-    fn originX(self) : i32 {
+    pub fn originX(self) : i32 {
         return self.origin.x;
     }
 
-    fn slotY(self, i : i64) : i32 {
+    pub fn slotY(self, i : i64) : i32 {
         return self.slots[i].y;
     }
 
-    fn nestedB(self) : i32 {
+    pub fn nestedB(self) : i32 {
         return self.nested.b.x;
     }
 }

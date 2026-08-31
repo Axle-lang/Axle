@@ -21,7 +21,7 @@ class Ring {
         self.buf = malloc<i64>(16);
     }
     fn grow(mut self) : void { self.resize(self.cap * 2); }
-    fn resize(mut self, nc : i64) : void {
+    pub fn resize(mut self, nc : i64) : void {
         self.cap = nc;
         self.mask = nc - 1;
         self.buf = malloc<i64>(nc);
@@ -31,7 +31,7 @@ class Ring {
     // Keeping it out of `main` leaves the runtime behaviour identical to the
     // covered twin's, so the pair differs only in what can be proven.
     fn shrinkToNothing(mut self) : void { self.resize(0); }
-    fn insert(mut self, h : i64) : i64 {
+    pub fn insert(mut self, h : i64) : i64 {
         let pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;

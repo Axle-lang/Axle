@@ -25,7 +25,7 @@ class Counter {
         self.n = 0;
     }
 
-    fn feed(mut self, s : string) : void {
+    pub fn feed(mut self, s : string) : void {
         self.n = self.n + s.length;
     }
 }

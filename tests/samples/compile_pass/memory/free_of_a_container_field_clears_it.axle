@@ -27,7 +27,7 @@ class Box {
     }
 
     /// Releasing through `self` in an ordinary method — not a destructor.
-    fn release(mut self) : void {
+    pub fn release(mut self) : void {
         free(self.data);
     }
 }

@@ -29,14 +29,14 @@ class Port : Closeable {
         self.open = true;
     }
 
-    fn id(self) : i32 {
+    pub fn id(self) : i32 {
         return self.id;
     }
 
-    fn close(self) : void {
+    pub fn close(self) : void {
     }
 
-    static fn fallback() : Port {
+    pub static fn fallback() : Port {
         return new Port(0) catch e {
             exit(101);
         };

@@ -15,23 +15,23 @@ class Vec {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn size(self) : i32 {
+    pub fn size(self) : i32 {
         return self.len as i32;
     }
-    fn add(mut self, v : i64) : void {
+    pub fn add(mut self, v : i64) : void {
         if (self.len >= self.cap) {
             return;
         }
         self.data[self.len] = v;
         self.len = self.len + 1;
     }
-    fn set(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn set(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || (i as i64) >= self.len) {
             throw IndexOutOfBoundsException("Vec.set: out of bounds");
         }
         self.data[i as i64] = v;
     }
-    fn get(self, i : i32) : i64 | null {
+    pub fn get(self, i : i32) : i64 | null {
         if (i < 0 || (i as i64) >= self.len) {
             return null;
         }

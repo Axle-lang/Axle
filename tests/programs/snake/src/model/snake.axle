@@ -37,22 +37,22 @@ class Snake {
     }
 
     /** Where the head lands next tick under the current heading. */
-    fn nextHeadX(self) : i32 {
+    pub fn nextHeadX(self) : i32 {
         return self.headX() + dirDx(self.dir);
     }
-    fn nextHeadY(self) : i32 {
+    pub fn nextHeadY(self) : i32 {
         return self.headY() + dirDy(self.dir);
     }
 
     /** Turn to `d`, ignoring the no-op heading and any 180° reversal. */
-    fn setDirection(mut self, own d : Direction) : void {
+    pub fn setDirection(mut self, own d : Direction) : void {
         if (!isIdle(d) && !isReverse(d, self.dir)) {
             self.dir = d;
         }
     }
 
     /** Whether any segment occupies `(x, y)`. */
-    fn occupies(self, x : i32, y : i32) : bool {
+    pub fn occupies(self, x : i32, y : i32) : bool {
         let i : i32 = 0;
         while (i < self.len) {
             if (self.xs[i] == x && self.ys[i] == y) {
@@ -64,7 +64,7 @@ class Snake {
     }
 
     /** Whether the head is at `(x, y)`. */
-    fn isHead(self, x : i32, y : i32) : bool {
+    pub fn isHead(self, x : i32, y : i32) : bool {
         return self.headX() == x && self.headY() == y;
     }
 
@@ -73,7 +73,7 @@ class Snake {
      * the snake is not growing the tail (index 0) vacates this tick, so
      * it is excluded from the test.
      */
-    fn willHitSelf(self, nx : i32, ny : i32, grow : bool) : bool {
+    pub fn willHitSelf(self, nx : i32, ny : i32, grow : bool) : bool {
         let start : i32 = 1;
         if (grow) {
             start = 0;
@@ -89,7 +89,7 @@ class Snake {
     }
 
     /** Advance one cell; `grow` keeps the tail (the snake lengthens). */
-    fn advance(mut self, grow : bool) : void {
+    pub fn advance(mut self, grow : bool) : void {
         let nx : i32 = self.nextHeadX();
         let ny : i32 = self.nextHeadY();
         if (grow) {

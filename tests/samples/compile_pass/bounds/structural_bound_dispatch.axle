@@ -15,7 +15,7 @@ class Box {
 class Holder<T : Sized> {
     value : T;
     constructor(own value : T) { self.value = value; }
-    fn measure(self) : i32 { return self.value.size(); }
+    pub fn measure(self) : i32 { return self.value.size(); }
 }
 fn main() : i32 {
     let h : Holder<Box> = new Holder<Box>(new Box(7));

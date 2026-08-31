@@ -13,7 +13,7 @@ trait Speaker {
 }
 
 class Dog : Speaker {
-    fn speak(self) : i64 {
+    pub fn speak(self) : i64 {
         return 5;
     }
 }
