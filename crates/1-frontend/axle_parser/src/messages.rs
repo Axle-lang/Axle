@@ -101,6 +101,7 @@ pub const ERR_ASYNC_ON_FIELD: &str = "async cannot be applied to field";
 pub const ERR_STATIC_ON_STRUCT_FIELD: &str =
     "static cannot be applied to a struct field — it is class-level storage, \
      and a struct is a value with no class behind it";
+
 pub const ERR_STATIC_ON_ENUM_VARIANT: &str =
     "static cannot be applied to an enum variant — a variant is not storage";
 

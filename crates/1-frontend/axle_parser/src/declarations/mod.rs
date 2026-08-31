@@ -59,7 +59,7 @@ impl Parser {
         }
 
         let kind = match self.peek() {
-            Token::Fn => self.parse_fn_function_decl(is_async)?,
+            Token::Fn => self.parse_fn_function_decl(is_async, visibility)?,
             // `extern "<abi>"` qualifies three things, and the keyword after
             // the ABI string says which: a *call* that crosses to the other
             // side (`extern "C" fn`, used by stdlib modules like `std/system`
@@ -77,10 +77,10 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
-            Token::Extern => self.parse_fn_function_decl(is_async)?,
+            Token::Extern => self.parse_fn_function_decl(is_async, visibility)?,
             // `inline fn …` — the `inline` keyword routes to the fn
             // parser, which consumes the hint before `fn`.
-            Token::Inline => self.parse_fn_function_decl(is_async)?,
+            Token::Inline => self.parse_fn_function_decl(is_async, visibility)?,
             // A leading type keyword at top level introduces a (type-first)
             // variable declaration; functions always use the `fn` form.
             token if Self::is_type_token(&token) || is_async => {

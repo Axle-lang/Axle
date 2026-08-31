@@ -38,9 +38,13 @@ pub(crate) enum MemberProbe {
     /// single flag: unboxed, every probe — including the far commoner field
     /// answer — would be sized for the method one.
     Method(Box<DeclarationKind>),
-    /// Not a method. `is_static` is the modifier the probe consumed on the way
-    /// to finding that out; the caller either gives it a home or refuses it.
-    Field { is_static: bool },
+    /// Not a method. Carries the two modifiers the probe consumed on the way
+    /// to finding that out: the caller either gives them a home or refuses
+    /// them, and neither is re-read from the token stream.
+    Field {
+        is_static: bool,
+        visibility: Visibility,
+    },
 }
 
 /// Parsed field modifiers: visibility + mutability + the `readonly`
@@ -54,12 +58,15 @@ pub(crate) struct FieldModifiers {
 }
 
 impl Parser {
-    /// Parse the visibility + mutability + `readonly` / `volatile`
-    /// modifiers on a struct / class field. `readonly` and `volatile`
-    /// may appear in any order after the optional `const`.
-    pub(crate) fn parse_field_modifiers(&mut self) -> Result<FieldModifiers, ParseError> {
-        let visibility = self.parse_visibility()?;
-
+    /// Parse the mutability + `readonly` / `volatile` modifiers on a struct /
+    /// class field. `readonly` and `volatile` may appear in any order after
+    /// the optional `const`. Visibility is **not** read here: the member probe
+    /// consumed it before it could tell a field from a method, and re-reading
+    /// it would be a second place the ladder is spelled.
+    pub(crate) fn parse_field_modifiers(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<FieldModifiers, ParseError> {
         let mutability = if self.match_token(&Token::Const) {
             Mutability::Const
         } else {
@@ -101,9 +108,17 @@ impl Parser {
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_member(&mut self) -> Result<MemberProbe, ParseError> {
-        // Optional `static` modifier (class-level only). Consumed here so
-        // the rest of the method-parsing path doesn't have to thread the
-        // flag through every entry point.
+        // `[visibility] [static]`, the order every language that has both
+        // writes them in. Read here rather than on each branch, because the
+        // probe has to consume both before it can tell a method from a field —
+        // and a modifier consumed on one path and re-read on another is two
+        // grammars for one spelling.
+        //
+        // `parse_visibility` consumes nothing when there is no `pub`, so an
+        // unmarked member is the absent case of the same grammar rather than a
+        // second rule. Both answers carry the rung onward: a method's rides on
+        // its `FunctionDecl`, a field's is handed back to the caller.
+        let visibility = self.parse_visibility()?;
         let is_static = self.match_token(&Token::Static);
 
         // Inside a type body the retired spelling would be read as a field
@@ -116,6 +131,7 @@ impl Parser {
             return Ok(MemberProbe::Method(Box::new(
                 self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_static,
+                    visibility,
                     ..FnModifiers::default()
                 })?,
             )));
@@ -126,6 +142,7 @@ impl Parser {
                 self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_async,
                     is_static,
+                    visibility,
                 })?,
             )));
         }
@@ -134,7 +151,10 @@ impl Parser {
         // back rather than refused here; the caller knows whether it has a
         // class to put one in.
         self.deny_async(is_async, messages::ERR_ASYNC_ON_FIELD)?;
-        Ok(MemberProbe::Field { is_static })
+        Ok(MemberProbe::Field {
+            is_static,
+            visibility,
+        })
     }
 
     /// Parse a `: A, B, …` supertype list of plain identifier names, or an

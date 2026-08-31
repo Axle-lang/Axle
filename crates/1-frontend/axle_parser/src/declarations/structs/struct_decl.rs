@@ -82,12 +82,17 @@ impl Parser {
             // A `static` field is class-level storage, and a struct is a value
             // with no class behind it to hold one. Refused rather than parsed
             // into an ordinary field, which is what a dropped modifier means.
-            MemberProbe::Field { is_static: true } => {
-                Err(self.error(messages::ERR_STATIC_ON_STRUCT_FIELD))
-            }
-            MemberProbe::Field { is_static: false } => Ok(Some(StructBodyMember::Field(
-                self.parse_struct_field(member_annotations, false)?,
-            ))),
+            MemberProbe::Field {
+                is_static: true, ..
+            } => Err(self.error(messages::ERR_STATIC_ON_STRUCT_FIELD)),
+            MemberProbe::Field {
+                is_static: false,
+                visibility,
+            } => Ok(Some(StructBodyMember::Field(self.parse_struct_field(
+                member_annotations,
+                false,
+                visibility,
+            )?))),
         }
     }
 }

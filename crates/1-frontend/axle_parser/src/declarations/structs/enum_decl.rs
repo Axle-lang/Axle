@@ -96,12 +96,12 @@ impl Parser {
             // A `static` before an enum variant has nothing to modify — a
             // variant is not storage. Refused, so the spelling cannot parse
             // and mean nothing.
-            MemberProbe::Field { is_static: true } => {
-                Err(self.error(messages::ERR_STATIC_ON_ENUM_VARIANT))
-            }
-            MemberProbe::Field { is_static: false } => {
-                Ok(EnumBodyMember::Variant(self.parse_enum_variant()?))
-            }
+            MemberProbe::Field {
+                is_static: true, ..
+            } => Err(self.error(messages::ERR_STATIC_ON_ENUM_VARIANT)),
+            MemberProbe::Field {
+                is_static: false, ..
+            } => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
         }
     }
 

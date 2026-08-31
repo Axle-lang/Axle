@@ -3,6 +3,7 @@ use axle_ast::*;
 #[test]
 fn test_create_simple_program() {
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "main".to_string(),
         params: vec![],
@@ -79,6 +80,7 @@ fn test_create_function_with_parameters() {
     };
 
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),
         params: vec![param1, param2],

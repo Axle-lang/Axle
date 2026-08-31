@@ -92,6 +92,9 @@ impl Parser {
                 is_static: false,
                 generic_params,
                 annotations: Vec::new(),
+                // No marker is written on a block member; the rung the author
+                // wrote sits on the `extern` block's own declaration.
+                visibility: axle_ast::Visibility::Private,
             },
         ))
     }
