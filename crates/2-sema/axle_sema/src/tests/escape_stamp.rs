@@ -73,7 +73,7 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
         // `next` is `Node | null`: a link that is genuinely optional, which is
         // what keeps a class with a self-referential field out of E0740.
         "class Node { pub(file) v : i64; pub(file) next : Node | null; }\n\
-         fn chain(n : i64) : i64 {\n\
+         pub fn chain(n : i64) : i64 {\n\
              let head = new Node();\n\
              head.v = n;\n\
              let tail = new Node();\n\

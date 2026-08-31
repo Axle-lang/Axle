@@ -188,7 +188,7 @@ fn tally(source: &str, tag: &str) -> (u64, u64) {
 #[test]
 fn test_alloc_stats_own_parameter_is_released_by_the_callee() {
     const OWN_ARRAY: &str = r#"
-fn take(own xs : i64[]) : i64 { return xs[0]; }
+pub fn take(own xs : i64[]) : i64 { return xs[0]; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -205,7 +205,7 @@ fn main() : i32 {
 class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
-fn take(own b : Box) : i64 { return b.v; }
+pub fn take(own b : Box) : i64 { return b.v; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -223,7 +223,7 @@ fn main() : i32 {
     // *provenance* a bare parameter is none of. Same fact, two answers, because
     // it was being read off the initialiser's shape.
     const REBOUND_ARRAY: &str = r#"
-fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
+pub fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -240,7 +240,7 @@ fn main() : i32 {
 class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
-fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
+pub fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
 
 fn main() : i32 {
     let k : i64 = 0;

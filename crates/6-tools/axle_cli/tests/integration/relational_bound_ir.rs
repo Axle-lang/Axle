@@ -226,7 +226,7 @@ fn relational_interprocedural_cap_positivity_elides_write_path_masked_index() {
     // The write-path tier: a masked index in an unbounded `while (true)` probe
     // (no local capacity guard) elides only because `cap >= 1` is a verified
     // class invariant — the private `__regrow` is called solely with `cap * 2`,
-    // so its `newCap >= 1` precondition discharges at every (E0519-enumerable)
+    // so its `newCap >= 1` precondition discharges at every (rung-enumerable)
     // call site. The control reaches `__regrow` through an unconstrained
     // argument, so `cap >= 1` is undischargeable and the access keeps its check.
     // Strictly fewer traps in the covered sample proves the interprocedural
@@ -497,7 +497,7 @@ fn relational_grow_precondition_discharges_only_for_a_private_helper() {
     // helper's call sites to prove each establishes `len <= newCap`, so the class
     // invariant `len <= cap` survives the capacity rebind and elides the guarded
     // read `self.data[i]` (`i < self.len`). That enumeration is complete only for a
-    // `__`-private helper (E0519 confines its callers to the class); a **public**
+    // `__`-private helper (its rung confines its callers to the class); a **public**
     // helper is reachable from outside with an arbitrary `newCap` (`v.growTo(0)`
     // shrinking the buffer under the live length), so the precondition is
     // unverifiable and the read must keep its check. The two samples differ only in

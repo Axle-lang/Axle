@@ -100,7 +100,7 @@ fn project_promising(tag: &str, dirs: &[(&str, &str)], targets: &str) -> PathBuf
                 .join("sys_name.axle"),
             &format!(
                 "class SysName {{\n\
-                 \x20   static fn label() : string {{\n\
+                 \x20   pub static fn label() : string {{\n\
                  \x20       return \"{marker}\";\n\
                  \x20   }}\n\
                  }}\n"
@@ -236,7 +236,7 @@ fn test_a_portable_module_shadowed_by_a_port_is_rejected() {
     write(
         &dir.join("src/platform/sys_name.axle"),
         "class SysName {\n\
-         \x20   static fn label() : string {\n\
+         \x20   pub static fn label() : string {\n\
          \x20       return \"port-took-portable\";\n\
          \x20   }\n\
          }\n",
@@ -288,7 +288,7 @@ fn test_without_a_port_table_no_directory_belongs_to_a_port() {
     write(
         &dir.join("src/probes/linux/scan.axle"),
         "class Scan {\n\
-         \x20   static fn label() : string {\n\
+         \x20   pub static fn label() : string {\n\
          \x20       return \"captured\";\n\
          \x20   }\n\
          }\n",
@@ -515,7 +515,7 @@ fn test_a_cross_check_analyses_the_other_ports_source() {
         &dir.join("src/platform/win32/sys_name.axle"),
         &format!(
             "class SysName {{\n\
-             \x20   static fn label() : string {{\n\
+             \x20   pub static fn label() : string {{\n\
              \x20       return \"{WIN_MARKER}\";\n\
              \x20   }}\n\
              }}\n"
@@ -526,7 +526,7 @@ fn test_a_cross_check_analyses_the_other_ports_source() {
     write(
         &dir.join("src/platform/x11/sys_name.axle"),
         "class SysName {\n\
-         \x20   static fn label() : string {\n\
+         \x20   pub static fn label() : string {\n\
          \x20       return notAThing();\n\
          \x20   }\n\
          }\n",

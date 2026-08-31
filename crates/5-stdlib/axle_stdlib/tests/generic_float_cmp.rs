@@ -35,8 +35,8 @@ fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
         class Box<T> {
             pub(file) value : T,
             constructor(v : T) { self.value = v; }
-            fn matches(self, other : T) : bool { return self.value == other; }
-            fn differs(self, other : T) : bool { return self.value != other; }
+            pub fn matches(self, other : T) : bool { return self.value == other; }
+            pub fn differs(self, other : T) : bool { return self.value != other; }
         }
         fn main() : i32 {
             let b : Box<f64> = new Box<f64>(1.5);
@@ -57,7 +57,7 @@ fn test_generic_eq_i64_instantiation_still_lowers() {
         class Box<T> {
             pub(file) value : T,
             constructor(v : T) { self.value = v; }
-            fn matches(self, other : T) : bool { return self.value == other; }
+            pub fn matches(self, other : T) : bool { return self.value == other; }
         }
         fn main() : i32 {
             let b : Box<i64> = new Box<i64>(7);

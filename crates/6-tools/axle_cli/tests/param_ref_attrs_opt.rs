@@ -87,8 +87,8 @@ fn test_mutate_through_receiver_survives_o2_o3() {
 class Counter {
     pub(file) n : i32,
     constructor() { self.n = 0; }
-    fn bump(mut self) { self.n = self.n + 1; }
-    fn get(self) : i32 { return self.n; }
+    pub fn bump(mut self) { self.n = self.n + 1; }
+    pub fn get(self) : i32 { return self.n; }
 }
 fn main() : i32 {
     let c : Counter = new Counter();
@@ -317,7 +317,7 @@ fn test_write_through_interior_address_survives_o2_o3() {
     let src = "\
 use std::text::bufferPtr;
 fn poke(d : ptr<i8>) : void { unsafe { d[0] = 42 as i8; } }
-fn put(buffer : ptr<i8>, off : i64) : void { unsafe { poke((&buffer[off]) as ptr<i8>); } }
+pub fn put(buffer : ptr<i8>, off : i64) : void { unsafe { poke((&buffer[off]) as ptr<i8>); } }
 fn main() : i32 {
     let a : i8[] = [0 as i8, 0 as i8, 0 as i8, 0 as i8];
     unsafe { put(bufferPtr(a), 2); }
