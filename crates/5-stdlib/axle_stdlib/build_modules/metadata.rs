@@ -7,7 +7,7 @@
 //! roles to their stdlib symbols.
 
 use super::generic_body_refs::collect_generic_body_refs;
-use super::{doc_index, ModuleOwnNames, ModuleThrows};
+use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows};
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use std::fs;
 use std::path::PathBuf;
@@ -18,14 +18,14 @@ use std::path::PathBuf;
 /// every native export. Consumers (sema, codegen) read this once
 /// `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
-    compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
+    compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
     own_by_module: &std::collections::HashMap<String, ModuleOwnNames>,
     docs_by_module: &std::collections::HashMap<String, doc_index::ModuleDocs>,
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFunctionExport, HirModuleExport, HirTraitExport, HirTraitMethodExport,
         HirTypeExport, HirTypeExportKind, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule,
-        Visibility, CURRENT_SCHEMA_VERSION,
+        CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
 
@@ -35,7 +35,7 @@ pub(crate) fn build_stdlib_metadata(
     // closures below use it to mean "drop everything synthesised by
     // sema into this module's HIR".
     let empty_own = ModuleOwnNames::default();
-    for (path, hir, throws_by_fn) in compiled {
+    for (path, hir, throws_by_fn, rungs_by_fn) in compiled {
         let own = own_by_module.get(path).unwrap_or(&empty_own);
         // `/** … */` docs recovered from this module's `.axle` source,
         // bound to exports by name below.
@@ -112,7 +112,7 @@ pub(crate) fn build_stdlib_metadata(
                     is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
                     ffi_symbol: Some(f.name.clone()),
                     link_name: f.link_name.clone(),
-                    visibility: Visibility::Public,
+                    visibility: exported_rung(rungs_by_fn.get(&f.name).copied()),
                     doc: module_docs.and_then(|d| d.for_function(&f.name)),
                     generic_body,
                     generic_body_refs,

@@ -649,7 +649,7 @@ impl HirFunction {
     /// `true` when this is a `__`-private member: its stamped
     /// [`Self::visibility`] is [`Visibility::Private`]. The language's privacy
     /// convention — a `__`-prefixed method is rejected at any call site outside
-    /// its own class (E0519, `check_private_method_access`) — means the class's
+    /// its own class, and a widening marker on such a name is refused — means the class's
     /// own methods are the complete set of a private method's call sites, the
     /// fact analyses reasoning about call-site enumeration (the relational
     /// positivity / grow-precondition discharges) rely on. The `__`→`Private`
