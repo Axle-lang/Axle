@@ -6,10 +6,10 @@
 //! wrong verdict frees a block another owner still references (a
 //! use-after-free with no diagnostic):
 //!
-//! - [`param_rc_convention`](crate::hir_passes::param_rc_convention) runs in
+//! - `axle_sema::hir_passes::param_rc_convention` runs in
 //!   the **check** phase and reads this set to keep a `Shared<T>` parameter on
 //!   the `Consumes` floor whenever its reference escapes.
-//! - [`param_ref_attrs`](crate::hir_analyses::param_ref_attrs) runs in the
+//! - `axle_sema::hir_analyses::param_ref_attrs` runs in the
 //!   later **analyses** phase and reads the same set to withhold
 //!   `readonly` / `writeonly` / `nocapture` from any captured pointer.
 //!
@@ -78,7 +78,7 @@ use std::collections::HashSet;
 /// argument passes its own policy through [`captured_params_with`]. The proof
 /// is the consumer's to make and to justify, because it is the consumer that
 /// pays for a wrong one.
-pub(crate) type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
+pub type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
 
 /// What a consumer can prove about two positions the default walk refuses to
 /// let go of.
@@ -88,10 +88,10 @@ pub(crate) type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool
 /// on, so relaxing a position is only correct when the consumer has a structure
 /// that makes the relaxed case safe by construction.
 #[derive(Clone, Copy)]
-pub(crate) struct CapturePolicy<'a> {
+pub struct CapturePolicy<'a> {
     /// Whether handing a parameter to argument slot `i` of `target` is a
     /// read-through. Defaults to "no": the callee might keep it.
-    pub(crate) arg_is_read_through: ArgIsReadThrough<'a>,
+    pub arg_is_read_through: ArgIsReadThrough<'a>,
     /// Whether `let b = p` — a declaration whose initialiser is the bare
     /// parameter — is an **alias** rather than an escape.
     ///
@@ -103,7 +103,7 @@ pub(crate) struct CapturePolicy<'a> {
     /// second releaser, so counting it as an escape does not protect anything;
     /// it only hides the parameter from the one producer that could have filed
     /// the release at all.
-    pub(crate) decl_rebind_is_alias: bool,
+    pub decl_rebind_is_alias: bool,
 }
 
 impl Default for CapturePolicy<'_> {
@@ -123,12 +123,12 @@ impl Default for CapturePolicy<'_> {
 ///
 /// One copy, read by both the capture walk (an address taken of this place
 /// escapes the parameter) and by
-/// [`param_ref_attrs`](crate::hir_analyses::param_ref_attrs) (a store through
+/// `axle_sema::hir_analyses::param_ref_attrs` (a store through
 /// this place writes the parameter). The two questions differ, but "which
 /// parameter is this place ultimately addressing" is the same question, and a
 /// second copy is a drift channel: a projection form peeled by one and not the
 /// other silently splits the verdicts.
-pub(crate) fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
+pub fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
     match &e.kind {
         HirExprKind::Param(id) => Some(id.0),
         HirExprKind::SelfExpr => self_id,
@@ -146,7 +146,7 @@ pub(crate) fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
 ///
 /// `self_id` is the receiver parameter id when the enclosing function is a
 /// method / constructor, so a bare `SelfExpr` roots like a `Param`.
-pub(crate) fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
+pub fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
     captured_params_policy(body, self_id, CapturePolicy::default())
 }
 
@@ -157,7 +157,7 @@ pub(crate) fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<
 /// Everything else is unchanged, including the backstop: a bare parameter
 /// reaching the generic descent is still captured, so a policy that clears a
 /// call argument narrows exactly that argument and nothing else.
-pub(crate) fn captured_params_with(
+pub fn captured_params_with(
     body: &HirBlock,
     self_id: Option<u32>,
     arg_is_read_through: ArgIsReadThrough<'_>,
@@ -174,7 +174,7 @@ pub(crate) fn captured_params_with(
 
 /// [`captured_params`] under a full [`CapturePolicy`] — the one entry point the
 /// other two are spellings of, so every relaxation is visible in one place.
-pub(crate) fn captured_params_policy(
+pub fn captured_params_policy(
     body: &HirBlock,
     self_id: Option<u32>,
     policy: CapturePolicy<'_>,

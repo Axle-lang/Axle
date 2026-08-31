@@ -16,20 +16,20 @@
 //! not be exact), returns `None`, and the caller falls back to the
 //! flow-insensitive floor.
 //!
-//! The wiring is [`crate::hir_shared::cfg_descent`]; this module supplies the
+//! The wiring is [`axle_hir_facts::cfg::descent`]; this module supplies the
 //! per-node effect and the refusal set. What it refuses is narrower than what
 //! the descent can wire, deliberately — see [`build_cfg`].
 
 use std::collections::HashMap;
 
-use crate::hir_shared::cfg_descent::{descend, Descend, Part};
-use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
     LocalId,
 };
+use axle_hir_facts::cfg::descent::{descend, Descend, Part};
+use axle_hir_facts::ownership::reclaim::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
 /// What a CFG node does to the slot lattice, plus whether it is a
@@ -48,7 +48,7 @@ pub(super) struct NodeEffect {
 /// Build the CFG of `f`'s body over the given candidate locals (dense index
 /// per `LocalId.0`), or `None` when the control flow is not modellable.
 ///
-/// The descent is [`crate::hir_shared::cfg_descent`]: this module supplies the
+/// The descent is [`axle_hir_facts::cfg::descent`]: this module supplies the
 /// per-node lattice effect and says which statements it can reason about, and
 /// the shared driver does the wiring.
 ///

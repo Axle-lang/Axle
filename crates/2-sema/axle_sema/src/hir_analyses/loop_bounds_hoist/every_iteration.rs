@@ -16,7 +16,7 @@
 //! deal `loop_hoist_bound_traps.axle` locks; inventing one is not.
 //!
 //! The premise is post-dominance of the body's entry, on the graph
-//! [`crate::hir_shared::cfg_descent`] builds, with the kernel's `PostDomTree`.
+//! [`axle_hir_facts::cfg::descent`] builds, with the kernel's `PostDomTree`.
 //! Each node carries the candidates of the statement it stands for, so nothing
 //! is keyed back afterwards — `HirStmt` has no identity, and keying on the ids
 //! of the expressions it contains would be one `HirNodeId(0)` away from
@@ -27,12 +27,12 @@
 
 use super::keys::{array_key, ArrayKey};
 use super::scan::Candidate;
-use crate::hir_shared::cfg_descent::{descend, Descend, Part};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirStmt,
     HirStmtKind, LocalId,
 };
+use axle_hir_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
 use std::collections::HashMap;
 

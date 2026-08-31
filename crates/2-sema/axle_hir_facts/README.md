@@ -1,0 +1,223 @@
+# axle_hir_facts
+
+**Layer L2** — the facts several `axle_sema` pass families read, derived once.
+
+Depends on `axle_common`, `axle_diagnostics`, `axle_hir`, `axle_sema_kernel`.
+Never on `axle_sema`: this layer sits **below** every pass family.
+
+---
+
+## What a fact is here
+
+A **fact** is the answer to one question about a whole program, computed by
+walking the HIR, that more than one pass needs and that must come out the same
+every time it is asked.
+
+"Does this callee keep the buffer I pass it?" is a fact. So is "which locals does
+this body write", "what place does this expression name", "which body does this
+call site enter". None of them is visible from a single node: answering means
+resolving a call target, or following a chain of projections, or saturating a
+property along call edges until it stops growing.
+
+Three things a fact is **not**, because the distinction is what keeps this crate
+coherent:
+
+- **Not a verdict.** A verdict — `DivGuard`, `ArrayFreePlan`, `SlotClass` — is
+  stamped as a *field on the node it is about* and lives in `axle_hir::verdict`.
+  A consumer holding the node holds the answer, and the two cannot come apart. A
+  fact here is computed on demand from a program and keyed by nothing.
+- **Not a decision.** A pass that decides how something will be emitted, or
+  rejects a program, is a pass. This crate only answers.
+- **Not a convenience.** Nothing is here because two callers happened to want it.
+  It is here because two callers answering it *apart* would be a bug.
+
+## Why the answers must agree
+
+This is the whole reason the crate exists, and it is not a tidiness argument.
+
+Sema decides and codegen transcribes. The decisions these facts feed are
+overwhelmingly **removals**: do not register this cleanup, elide this bounds
+guard, fold this value, keep this allocation off the heap. Two passes deriving
+one fact independently drift, and the drift does not show up where it happened:
+
+- `retains_arg` read one way makes the caller release a block the callee still
+  holds — a double free, on a caller line that did nothing wrong.
+- A missed alias in the drop cluster registers a *second* cleanup on one
+  allocation — the same double free, from the other side.
+- An under-reported write lets a value be folded that the running program
+  changes — a wrong constant, then a wrong bounds proof, then an unguarded
+  out-of-bounds access.
+
+None of those reddens a test that was not written for it. The single source is
+what makes the class unrepresentable rather than merely unobserved.
+
+## Direction of conservatism
+
+Every module states its own at its `//!`, because none of them is symmetric and
+the two failures are not comparable in cost. The general shape:
+
+> These facts gate removals, so **over**-reporting costs an optimisation and
+> **under**-reporting costs correctness.
+
+Concretely: anything unrecognised widens the retained set, every classifying
+match is total with no wildcard arm (a new HIR variant breaks the build rather
+than falling into "nothing happens"), and a callee this crate cannot *name* has
+its arguments marked retained where they stand. A module that departs from that
+shape says so, and says which failure it opens instead.
+
+---
+
+## What is in here
+
+### `call/` — which body does a call site enter
+
+The one call-site → body resolution, and the graph built from it.
+
+`resolve_target` maps a `HirCallTarget` to a `CallEdge`; `CtorIndex` answers
+class → constructor, `FunctionIndex` maps a `FunctionId` to its node position,
+and `ParamIndex` flattens `(function, parameter)` pairs to node numbers so the
+kernel's fixpoint engines never learn what a node stands for (R-09).
+`from_hir::build` walks every body and returns the `CallSites` graph plus, per
+function, the sites it could **not** resolve.
+
+The refusal is the design. `CallEdge` reports *why* a resolution missed —
+`UnresolvedBody`, `UnresolvedCtor`, `TraitSlot`, `Opaque` — instead of
+collapsing to `Option<FunctionId>`, because the conservative direction belongs
+to the fact being proven and not to the graph: `may_throw` wants an unknown
+callee to mean *may throw*, `nofree` *may free*, `termination` *may not return*,
+and the parameter store-away scan has no safe answer there at all. One default
+here would hand one pass's direction to all of them.
+
+### `cfg/` — control flow inside one body
+
+`descent::descend` is the single HIR body → control-flow-graph descent, generic
+over the payload a caller hangs on each node: the kernel owns the graph, the
+loop-frame discipline and the `break`/`continue`/exit wiring, and this is the
+translation that reads Axle's statements into it. One descent means one reading
+of what `try`, `do`/`while` and a C-style `for` do to control flow.
+
+`unwind` holds which expressions carry an unwind edge and the accessor pair for
+the cleanups replayed along it. Three passes touch that list — drop insertion
+writes it, async lowering redirects the local reads inside it onto frame fields,
+thread locality stamps the atomicity of what it holds — and none may cover a
+shorter list than the others.
+
+### `place/` — what an expression names, and what writes to one
+
+Four questions that look like syntax and are not.
+
+- `alias::peel_transparent` strips the wrappers that name the *same* place — a
+  cast, a reference, a value-position block whose tail is the place — and
+  deliberately does **not** strip a projection (`obj.f`, `arr[i]`), which names a
+  place *inside* a container. Two spellings that collide here are one
+  allocation.
+- `root::root_binding_of_expr` / `_of_lvalue` walk a chain of projections and
+  indirections down to the `Local` or `Param` that backs them, so a mutation or
+  an address-take is attributed to the slot it actually reaches.
+- `index::classify` says how an index expression moves relative to a loop's
+  induction variable — fixed, affine, or unpredictable. The third is the access
+  whose serial `index → load → store` dependence an unroll factor exists to
+  overlap.
+- `writes::written_locals` is the set of locals a body writes by any means,
+  including through an address it handed out. The complement is the set a
+  binding may be treated as fixed over.
+
+### `ownership/` — who owns a value, who keeps it, who may release it
+
+The densest group, and the one where a second opinion is most expensive.
+
+- `retention::OwnershipFacts` is built once from the program and answers, for a
+  call target and an argument position: does the callee retain it
+  (`retains_arg`), does an `async` callee frame it (`retains_arg_async`), does it
+  move into an owned container slot (`moves_into_container`), does a constructor
+  keep it (`ctor_retains_arg`).
+- `param::store_away` derives, from a callee's **body**, whether it parks a
+  parameter somewhere that outlives the call, and `retention` reads that
+  *before* the declared convention. The reason is the crux of the whole model:
+  `own` is the right to release, not a statement about where the value goes. A
+  `borrowed` parameter written into a field is retained in fact while declaring
+  that it is not. The derivation is two-stage — each body settles what it can
+  alone, then the fact saturates along the argument positions bodies forward
+  parameters into.
+- `param::capture::captured_params` is the one parameter escape/capture walk,
+  read by the refcount convention and by the `readonly` / `writeonly` /
+  `nocapture` ABI stamp, so an attribute cannot claim what the convention
+  denies. `CapturePolicy` names the two positions a consumer may relax, each a
+  proof obligation on the consumer that takes it.
+- `escape::classify_escape` says which store targets place a value where it can
+  outlive the frame, and `for_each_value_out` says which sub-expressions a
+  control-flow form yields as its value.
+- `rc` classifies a strong-refcount binding's co-ownership state, so the
+  `RefcountInc` and the scope-exit `RefcountDec` come from one verdict. A dec
+  without its inc is a premature free, not a leak.
+- `reclaim` holds the move predicates shared by the field reclaim and the
+  flow-sensitive local one, so a value read as moved by one and live by the
+  other cannot be released twice.
+- `strings` is the owned-`String` producer predicate — which calls hand back a
+  buffer the caller must free.
+
+### `int/` — the window a type allows, and what an operator does to one
+
+The bridge from Axle's integer types and operators to the kernel's `Interval`
+domain. `ty_range::int_type_range` says which machine integer a `HirType` is,
+hence the window a value of it may occupy; `transfers::arith_binary` /
+`bit_binary` give the interval each operator produces, refit through that window
+at every step.
+
+The refit is the point, and it is where the conservatism inverts from the rest of
+the crate: over-approximating the *maths* is not over-approximating the
+*machine*. With `x : i8` in `[0, 127]`, the mathematical interval of `x + 100` is
+`[100, 227]` and the register holds `-29`. A bound that excludes the value it
+bounds is not a wider bound — it is a licence to elide a guard the value needs.
+
+---
+
+## The membership rule
+
+A module belongs here when all three hold:
+
+1. it **derives** a fact by walking the HIR;
+2. it decides nothing — no stamp, no rewrite, no diagnostic, no HIR built;
+3. the fact must have **exactly one answer**, because two derivations that
+   disagree are a memory bug rather than a missed optimisation.
+
+What the rule refuses is the useful half:
+
+| Not here | Fails | Where it lives |
+|---|---|---|
+| A scheduled pass that stamps a field (`may_throw`, `purity`, `alloc_routing`) | (2) | `axle_sema::hir_analyses` |
+| The schedule's invalidation domain, its diagnostic sink, its observer | (1) — they name what a rewrite *spoils* and what the driver did, never a property of a program | `axle_sema::pass` |
+| An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema::hir_builder` |
+| A verdict a node **carries** (`DivGuard`, `ArrayFreePlan`, …) | (1) — carried, not derived | `axle_hir::verdict` |
+| A classifier that names a fact but has one reader | (3) — one reader cannot disagree with itself | with its reader |
+
+A crate named for its *relationship* to others — shared, common, utils — admits
+anything used twice, and the first module admitted on that basis is the one that
+makes the boundary meaningless. This one is named for what it holds, so it can
+say no.
+
+## Why a crate and not a module
+
+Rust enforces no order between modules of one crate. As a module, "nothing here
+reaches back up into a consumer" is a `//!` that nothing checks: an ordinary
+`use` breaks it and compiles, and what it opens is precisely the drift above. As
+a crate, cargo refuses the cycle, and `tools/watchdogs/check_layers.sh` pins the
+five edges that would not be cycles and would still be wrong (`axle_sema`,
+`axle_lexer`, `axle_parser`, `axle_ast`, `axle_codegen`).
+
+## Tests
+
+A fact derived from HIR someone assembled by hand only proves the code agrees
+with the author's model of sema, and the models drift — a test that parks a
+function's last statement in `stmts` describes a body sema never produces. So a
+guard that claims something about a *program* lowers real `.axle` source through
+the whole front end (`src/test_support.rs`), which is why `axle_sema` is a
+**dev**-dependency here: cargo allows that cycle and `check_layers.sh` ignores
+dev-dependencies by design, because a test edge is not a layering edge. A guard
+that claims something about a single transfer function keeps its hand-built
+input, where the shape is the point.
+
+The `testing` feature exposes constructors that assemble a fact table from raw
+rows. Off in a normal build, deliberately — a table built by hand is a *model*
+of what sema produces, and the whole point of this crate is that the model and
+the program cannot be two different answers.

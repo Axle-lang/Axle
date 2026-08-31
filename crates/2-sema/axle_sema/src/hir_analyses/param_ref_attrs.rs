@@ -47,7 +47,7 @@
 //! a `spawn`, a closure
 //! capture — marks it captured (and, for a direct write lvalue rooted at
 //! it, written). The "captured" half is the shared
-//! [`captured_params`](crate::hir_shared::param_capture::captured_params)
+//! [`captured_params`](axle_hir_facts::ownership::param::capture::captured_params)
 //! walk — the same escape enumeration `hir_passes::param_rc_convention`
 //! reads in the check phase, so the two passes cannot drift; only the
 //! `read` / `written` facts are computed by the local [`RefWalk`]. That walk
@@ -75,9 +75,9 @@
 
 use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
-use crate::hir_shared::param_capture::{captured_params, place_root};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_facts::ownership::param::capture::{captured_params, place_root};
 use std::collections::HashSet;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
@@ -261,7 +261,7 @@ impl RefWalk {
     /// not a write through any parameter.
     ///
     /// The peel itself lives in
-    /// [`place_root`](crate::hir_shared::param_capture::place_root), shared
+    /// [`place_root`](axle_hir_facts::ownership::param::capture::place_root), shared
     /// with the capture walk so the two cannot disagree about which parameter
     /// a projection addresses.
     fn write_base_root(&self, e: &HirExpr) -> Option<u32> {

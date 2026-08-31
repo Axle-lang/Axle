@@ -4,9 +4,9 @@
 //! # Why it is shared
 //!
 //! Three places in sema ask what range an integer expression has, and each used
-//! to answer with its own table: [`crate::hir_analyses::range::eval`] (the
+//! to answer with its own table: `axle_sema::hir_analyses::range::eval` (the
 //! stamping interpreter), `range::eval_pure` (loop bounds and guard
-//! right-hand sides), and [`crate::hir_builder::bounds::infer`] (bounds-check
+//! right-hand sides), and `axle_sema::hir_builder::bounds::infer` (bounds-check
 //! elision at lowering time). Three tables for one question, and they did not
 //! agree: `Div` answered ⊤ in one and a bound in another, a variable `Mod`
 //! divisor bounded the remainder in one and not the next, and the lowering
@@ -46,12 +46,12 @@
 use axle_hir::{ArithOp, BitOp, HirBitBinary};
 use axle_sema_kernel::interval::Interval;
 
-use crate::hir_analyses::range::tyrange::fit_or_top;
+use crate::int::ty_range::fit_or_top;
 
 /// The interval of `l <op> r`, given the operands' intervals and the result
 /// type's value window (`None` for a non-integer or unknown width, which
 /// [`fit_or_top`] reads as ⊤).
-pub(crate) fn arith_binary(
+pub fn arith_binary(
     op: ArithOp,
     l: Interval,
     r: Interval,
@@ -77,7 +77,7 @@ pub(crate) fn arith_binary(
 
 /// The interval of a bitwise / shift operation. Takes the node because the
 /// operator lives on it; the operands arrive already evaluated.
-pub(crate) fn bit_binary(
+pub fn bit_binary(
     b: &HirBitBinary,
     l: Interval,
     r: Interval,
@@ -106,7 +106,7 @@ pub(crate) fn bit_binary(
 #[cfg(test)]
 mod unsigned_tests {
     use super::*;
-    use crate::hir_analyses::range::tyrange::int_type_range;
+    use crate::int::ty_range::int_type_range;
     use axle_hir::HirType;
 
     /// **The unsigned transfers need no unsigned functions, and this is why.**

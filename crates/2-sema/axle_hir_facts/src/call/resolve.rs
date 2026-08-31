@@ -25,13 +25,13 @@ use super::edge::CallEdge;
 /// both numbers are in range, so a lookup lands on another function's row and
 /// answers confidently about the wrong body.
 #[derive(Debug)]
-pub(crate) struct FunctionIndex {
+pub struct FunctionIndex {
     at: HashMap<FunctionId, usize>,
 }
 
 impl FunctionIndex {
     /// Index every function of the program.
-    pub(crate) fn new(program: &HirProgram) -> Self {
+    pub fn new(program: &HirProgram) -> Self {
         Self {
             at: program
                 .functions
@@ -46,7 +46,7 @@ impl FunctionIndex {
     ///
     /// Propagated, never defaulted: a caller that cannot situate a callee has
     /// learned something, and each loses a different thing by dropping it.
-    pub(crate) fn of(&self, fid: FunctionId) -> Option<usize> {
+    pub fn of(&self, fid: FunctionId) -> Option<usize> {
         self.at.get(&fid).copied()
     }
 }
@@ -59,20 +59,20 @@ impl FunctionIndex {
 /// [`resolve_target`] / [`resolve_alloc`] call: the map costs O(F + T) and
 /// building it per call site would be O(F · sites).
 #[derive(Debug)]
-pub(crate) struct CtorIndex {
+pub struct CtorIndex {
     by_class: HashMap<TypeId, FunctionId>,
 }
 
 impl CtorIndex {
     /// Index every class' constructor.
-    pub(crate) fn build(program: &HirProgram) -> Self {
+    pub fn build(program: &HirProgram) -> Self {
         Self {
             by_class: program.ctor_fid_by_class(),
         }
     }
 
     /// The constructor of `class`, when one is registered by name.
-    pub(crate) fn get(&self, class: TypeId) -> Option<FunctionId> {
+    pub fn get(&self, class: TypeId) -> Option<FunctionId> {
         self.by_class.get(&class).copied()
     }
 
@@ -94,11 +94,7 @@ impl CtorIndex {
 /// Exhaustive over [`HirCallTarget`], so a new target kind must be classified
 /// here — in the one place — rather than falling into a consumer's default,
 /// which is how a target reaches five passes with five different verdicts.
-pub(crate) fn resolve_target(
-    program: &HirProgram,
-    ctors: &CtorIndex,
-    target: &HirCallTarget,
-) -> CallEdge {
+pub fn resolve_target(program: &HirProgram, ctors: &CtorIndex, target: &HirCallTarget) -> CallEdge {
     match target {
         HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
             match program.resolve_call_fid(target) {
@@ -144,6 +140,6 @@ pub(crate) fn resolve_alloc(
 ///
 /// Named here rather than spelled at its call site because an off-by-one
 /// attributes a store to the wrong parameter, and the fix then has to be found
-/// twice — `param_store_away` reads it for the allocation edge, and any pass
+/// twice — `param::store_away` reads it for the allocation edge, and any pass
 /// that later resolves one will need the same shift for the same reason.
 pub(crate) const ALLOC_SELF_OFFSET: usize = 1;

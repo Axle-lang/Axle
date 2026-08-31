@@ -13,7 +13,7 @@
 //! pass applies its own direction. A default here would be the drift this
 //! module removes.
 
-pub(crate) mod edge;
-pub(crate) mod from_hir;
-pub(crate) mod param_index;
-pub(crate) mod resolve;
+pub mod edge;
+pub mod from_hir;
+pub mod param_index;
+pub mod resolve;

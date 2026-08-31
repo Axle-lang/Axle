@@ -40,7 +40,7 @@
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
+use axle_hir_facts::place::index::{classify, IndexClass};
 
 /// `true` when `body` contains an indexed read whose index is scattered with
 /// respect to the for-of `induction` local.

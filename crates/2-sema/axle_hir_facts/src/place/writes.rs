@@ -3,9 +3,9 @@
 //!
 //! Two passes rest on it and must agree exactly, because they fail the same way:
 //!
-//! - [`const_fold`](crate::hir_passes::const_fold) propagates an immutable `let`
+//! - `axle_sema::hir_passes::const_fold` propagates an immutable `let`
 //!   like the `const` it means, but only for a local nothing writes.
-//! - [`len_source`](crate::hir_analyses::len_source) folds a buffer's
+//! - `axle_sema::hir_analyses::len_source` folds a buffer's
 //!   compile-time element count into an access's length source, but only for a
 //!   local nothing re-binds — a local re-bound to a *smaller* buffer keeps the
 //!   first initialiser's count on `HirLocal::static_buf_count`, and nothing
@@ -38,7 +38,7 @@ use std::collections::HashSet;
 /// `catch` binding — cannot collide with a recorded local, because those
 /// introduce their own `LocalId` and only a `VariableDecl` is ever recorded. The
 /// scan is what rules out the *writes*, not the bindings.
-pub(crate) fn written_locals(body: &axle_hir::HirBlock) -> HashSet<u32> {
+pub fn written_locals(body: &axle_hir::HirBlock) -> HashSet<u32> {
     struct Scan(HashSet<u32>);
     impl Scan {
         fn note(&mut self, lv: &axle_hir::HirLValue) {

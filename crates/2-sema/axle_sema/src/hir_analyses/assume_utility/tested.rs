@@ -20,8 +20,8 @@ use axle_hir::{
 use axle_sema_kernel::dataflow::propagate;
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
-use crate::hir_shared::call_graph::param_index::{param_flow_graph, ParamIndex};
-use crate::hir_shared::call_graph::resolve::FunctionIndex;
+use axle_hir_facts::call::param_index::{param_flow_graph, ParamIndex};
+use axle_hir_facts::call::resolve::FunctionIndex;
 
 use super::{peel_casts, resolve_callee};
 

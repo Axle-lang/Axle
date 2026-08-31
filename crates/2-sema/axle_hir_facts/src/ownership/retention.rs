@@ -23,14 +23,14 @@
 //! here is the escape reader of that stamp (resolved through this type's
 //! shared call-target resolution).
 
-use crate::hir_shared::param_store_away;
+use crate::ownership::param::store_away;
 use axle_common::OwnershipKind;
 use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
 
 /// Per-callee argument-ownership facts, indexed by the small integer ids
 /// so a per-function inner loop answers in O(1) without re-borrowing
 /// `program.functions` / `program.types`.
-pub(crate) struct OwnershipFacts {
+pub struct OwnershipFacts {
     /// Parameter ownership by `FunctionId.0` → param index.
     param_ownership: Vec<Vec<OwnershipKind>>,
     /// Class method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`.
@@ -52,7 +52,7 @@ pub(crate) struct OwnershipFacts {
     /// `FunctionId.0` → param index → the callee writes this parameter into
     /// a location that outlives the call (a field, an array element, a slot
     /// reached through a pointer). Derived from the body by
-    /// [`super::param_store_away`], because the declared convention does not
+    /// [`super::param::store_away`], because the declared convention does not
     /// answer it: a `borrowed` parameter stored into a field is retained in
     /// fact while declaring that it is not.
     store_away: Vec<Vec<bool>>,
@@ -72,8 +72,8 @@ impl OwnershipFacts {
     /// async flags and the store-away table default empty (their predicates
     /// then answer the no-record default, which for `store_away` is "no
     /// body was scanned", not "nothing escapes").
-    #[cfg(test)]
-    pub(crate) fn from_tables(
+    #[cfg(any(test, feature = "testing"))]
+    pub fn from_tables(
         param_ownership: Vec<Vec<OwnershipKind>>,
         method_fids: Vec<Vec<u32>>,
     ) -> Self {
@@ -89,7 +89,7 @@ impl OwnershipFacts {
     }
 
     /// Snapshot the program's callee argument-ownership facts once.
-    pub(crate) fn build(program: &HirProgram) -> Self {
+    pub fn build(program: &HirProgram) -> Self {
         let param_ownership = program
             .functions
             .iter()
@@ -106,7 +106,7 @@ impl OwnershipFacts {
                 _ => Vec::new(),
             })
             .collect();
-        let store_away = param_store_away::build(program);
+        let store_away = store_away::build(program);
         let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
         let mut ctor_store_away: Vec<Vec<bool>> = vec![Vec::new(); program.types.len()];
         for (fid, f) in program.functions.iter().enumerate() {
@@ -145,7 +145,7 @@ impl OwnershipFacts {
     /// a target with no static `HirParameter` list (constructor / builtin
     /// / trait method / vector-builtin / lambda / import) — for those the
     /// conservative "retains" default applies at the predicate.
-    pub(crate) fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
+    pub fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
         match target {
             HirCallTarget::Function(fid) => Some(fid.0),
             HirCallTarget::Method { class, method } => self
@@ -163,7 +163,7 @@ impl OwnershipFacts {
     /// This is the escape / `drop_insertion` reading (`own` only); the
     /// FFI-string owner layers its method-conservatism policy on top at its
     /// own call site.
-    pub(crate) fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
         let Some(fid) = self.resolve(target) else {
             return true;
         };
@@ -195,7 +195,7 @@ impl OwnershipFacts {
     /// caller's `Future` owns, outliving the synchronous return). Strictly
     /// more conservative than [`Self::retains_arg`] — it can only widen the
     /// heap-resident set, never shrink it.
-    pub(crate) fn retains_arg_async(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub fn retains_arg_async(&self, target: &HirCallTarget, i: usize) -> bool {
         if let Some(fid) = self.resolve(target) {
             if self.is_async.get(fid as usize).copied().unwrap_or(true) {
                 return true;
@@ -213,7 +213,7 @@ impl OwnershipFacts {
     /// widen the heap-resident set. An unresolved callee is `false` — its
     /// conservative escape is already covered by `retains_arg`'s unknown
     /// default; only a resolved store-into-container adds an edge here.
-    pub(crate) fn moves_into_container(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub fn moves_into_container(&self, target: &HirCallTarget, i: usize) -> bool {
         let Some(fid) = self.resolve(target) else {
             return false;
         };
@@ -238,7 +238,7 @@ impl OwnershipFacts {
     /// teardown still frees it. Answering `true` where nothing is retained
     /// costs one allocation kept on the heap; answering `false` where it is
     /// costs a double free or a dangling read.
-    pub(crate) fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
+    pub fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
         let stored = self
             .ctor_store_away
             .get(class as usize)
@@ -258,6 +258,7 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use super::OwnershipFacts;
+    use crate::test_support::analyze_code;
 
     /// A constructor that parks a *borrowed* value parameter in a field
     /// retains it, whatever the convention says. Reading only
@@ -278,7 +279,7 @@ fn main() : void {
     let h = new Holder(buf);
 }
 ";
-        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let holder = hir
             .types
@@ -307,7 +308,7 @@ fn main() : void {
     let c = new Counter(3);
 }
 ";
-        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let counter = hir
             .types

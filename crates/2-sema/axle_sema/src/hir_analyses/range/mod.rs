@@ -38,7 +38,6 @@ mod eval;
 mod eval_pure;
 mod interp;
 mod place;
-pub(crate) mod tyrange;
 
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -46,6 +45,7 @@ use axle_hir::{
     ArithOp, BitOp, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirNodeId, HirProgram, HirReturnBound, LocalId, ParamId,
 };
+use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -269,7 +269,7 @@ fn interpret_function(
     let local_ranges: HashMap<LocalId, Interval> = f
         .locals
         .iter()
-        .filter_map(|l| tyrange::int_type_range(&l.ty).map(|iv| (l.id, iv)))
+        .filter_map(|l| int_type_range(&l.ty).map(|iv| (l.id, iv)))
         .collect();
     let poisoned = collect_poisoned(&f.body);
     let widen_thresholds = collect_widen_thresholds(&f.body, &fn_returns);

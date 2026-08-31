@@ -218,9 +218,9 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   priority: it traverses a resolved inheritance index, not HIR expr
   shape.
 
-### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg_descent` 🟢
+### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg::descent` 🟢
 
-`hir_shared::cfg_descent` porte la descente structurée partagée, et deux passes
+`axle_hir_facts::cfg::descent` porte la descente structurée partagée, et deux passes
 la pilotent : `drop_insertion::local_cfg` et
 `loop_bounds_hoist::every_iteration`. Deux autres pilotent encore le
 `StructuredBuilder` du kernel elles-mêmes —
@@ -248,7 +248,7 @@ câblage. Vérifié dans les deux fichiers :
   qui le retient est le **vocabulaire de `Part`** : la relationnelle a besoin de
   nœuds d'hypothèse *polarisés* (`if (i < n)` prouve `i < n` dans une branche et
   `i ≥ n` dans l'autre, cf. `cfg::wire::assume_payload(cond, truth)`), et
-  `cfg_descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
+  `cfg::descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
   de branche toutes sous le même `Part::Synthetic` opaque. Un consommateur ne
   peut pas distinguer « l'arme vraie de cette condition » d'« une jonction ».
   L'ouvrir demande une variante qui nomme la garde et sa polarité (`Part::Guard

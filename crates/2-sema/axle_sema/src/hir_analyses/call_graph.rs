@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use axle_hir::{FunctionId, HirProgram};
 use axle_sema_kernel::dataflow;
 
-use crate::hir_shared::call_graph::from_hir;
+use axle_hir_facts::call::from_hir;
 
 /// The functions that lie on a direct-call cycle. A function in this set
 /// must never be stamped [`axle_hir::InlineHint::Always`].

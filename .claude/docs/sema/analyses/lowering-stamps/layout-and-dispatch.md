@@ -252,7 +252,7 @@ stamped locals.
 A candidate is disqualified (flag dropped) when it is reassigned,
 returned, parked in a longer-lived aggregate / non-local lvalue, or
 **moved into a callee `own` parameter**. The move case resolves the
-callee through the shared `hir_shared::ownership_facts::OwnershipFacts`
+callee through the shared `axle_hir_facts::ownership::retention::OwnershipFacts`
 — the same table `drop_insertion` and the escape promoter consult — so
 a string handed to an `own` parameter is never freed both by the callee
 and by this pass's scope-exit `axle_string_free`. Two conservative

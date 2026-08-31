@@ -24,7 +24,7 @@
 //! every site except the one that matters. So the pair is built once, by
 //! [`OwnedStringProducers::build`], and there is no loose `filter` left to copy.
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use crate::ownership::retention::OwnershipFacts;
 use axle_hir::{HirCallTarget, HirProgram, HirType};
 use std::collections::HashSet;
 
@@ -34,7 +34,7 @@ use std::collections::HashSet;
 /// Held as one value rather than two loose `HashSet`s because they are only
 /// ever meaningful as a pair: a consumer that has one and re-derives the other
 /// re-opens the divergence this module exists to close (see the module doc).
-pub(crate) struct OwnedStringProducers {
+pub struct OwnedStringProducers {
     /// Native shims whose `String` return is a fresh malloc'd buffer.
     native: HashSet<u32>,
     /// Functions `returns_owned_string` proved transfer their result.
@@ -43,7 +43,7 @@ pub(crate) struct OwnedStringProducers {
 
 impl OwnedStringProducers {
     /// Snapshot both halves from `program`.
-    pub(crate) fn build(program: &HirProgram) -> Self {
+    pub fn build(program: &HirProgram) -> Self {
         Self {
             native: native_string_fns(program),
             owned_returning: program
@@ -56,11 +56,7 @@ impl OwnedStringProducers {
     }
 
     /// `true` when `target`'s resolved callee hands back a fresh owned buffer.
-    pub(crate) fn call_returns_owned(
-        &self,
-        target: &HirCallTarget,
-        facts: &OwnershipFacts,
-    ) -> bool {
+    pub fn call_returns_owned(&self, target: &HirCallTarget, facts: &OwnershipFacts) -> bool {
         call_returns_owned_string(target, &self.native, &self.owned_returning, facts)
     }
 }
@@ -77,7 +73,7 @@ impl OwnedStringProducers {
 /// the second is excluded via
 /// [`HirProgram::stdlib_opaque_string_returns`] — which is where the reason,
 /// and which way the exclusion errs, is written down.
-pub(crate) fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
+pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
     program
         .functions
         .iter()
@@ -98,7 +94,7 @@ pub(crate) fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
 /// function and a static method are treated identically; a target with no
 /// static signature (builtin / lambda / import / constructor) is not an
 /// owned-string producer here.
-pub(crate) fn call_returns_owned_string(
+pub fn call_returns_owned_string(
     target: &HirCallTarget,
     native_string_fns: &HashSet<u32>,
     owned_returning: &HashSet<u32>,

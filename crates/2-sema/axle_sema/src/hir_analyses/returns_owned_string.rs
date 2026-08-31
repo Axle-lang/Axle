@@ -24,11 +24,11 @@
 //! the pre-`materialize_temps` HIR — materialising temps only *adds* `let`
 //! bindings and never changes which return paths are owning producers.
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use std::collections::HashSet;
 
 pub(crate) fn compute(program: &mut HirProgram) {
@@ -39,7 +39,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
     // Native shims that return a malloc-backed `AxleString` — the one
     // shared build (see `string_facts`).
-    let native_string_fns = crate::hir_shared::string_facts::native_string_fns(program);
+    let native_string_fns = axle_hir_facts::ownership::strings::native_string_fns(program);
 
     // Only user functions that return `String` can transfer ownership.
     let candidates: Vec<u32> = program
@@ -201,7 +201,7 @@ fn is_owning_producer(
         // native shim or a proven owned-returning fn/method. Method-aware
         // through the shared resolver, in lock-step with
         // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
-        HirExprKind::Call(call) => crate::hir_shared::string_facts::call_returns_owned_string(
+        HirExprKind::Call(call) => axle_hir_facts::ownership::strings::call_returns_owned_string(
             &call.target,
             native_string_fns,
             owning,

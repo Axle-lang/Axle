@@ -38,7 +38,7 @@ use axle_hir::{HirExpr, HirExprKind, LocalId};
 
 /// What an index expression does across the iterations of one loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IndexClass {
+pub enum IndexClass {
     /// Reads the same slot every iteration: a literal, a parameter, a field of
     /// something that does not move.
     Invariant,
@@ -54,7 +54,7 @@ pub(crate) enum IndexClass {
 
 /// Classify `e` used as an index inside a loop whose induction local is
 /// `induction`.
-pub(crate) fn classify(e: &HirExpr, induction: LocalId) -> IndexClass {
+pub fn classify(e: &HirExpr, induction: LocalId) -> IndexClass {
     match &e.kind {
         HirExprKind::Local(id) => {
             if *id == induction {

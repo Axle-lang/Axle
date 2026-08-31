@@ -4,7 +4,7 @@
 //! Wider than "an id or nothing" on purpose. The passes disagree about what an
 //! unresolved site means, and each disagreement is a safety decision with a
 //! direction: an unknown callee *may throw* for `may_throw` and *may free* for
-//! `nofree`, and `param_store_away` has no safe answer at all. So the variants
+//! `nofree`, and `param::store_away` has no safe answer at all. So the variants
 //! name **why** a site did not resolve and the consumer decides. Collapsing
 //! them to `Option<FunctionId>` would hand one pass's direction to all of them.
 
@@ -13,7 +13,7 @@ use axle_hir::{FunctionId, TypeId};
 /// One call site's target, classified: two variants carrying the body that
 /// runs, four carrying why the resolution missed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CallEdge {
+pub enum CallEdge {
     /// A `Function` target, or a `Method` the class's positional method
     /// table indexes. The named body is what runs.
     Body(FunctionId),

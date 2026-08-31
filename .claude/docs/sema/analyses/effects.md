@@ -16,7 +16,7 @@ mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
 
 Which body a call site enters is not resolved here. It comes from
-`hir_shared::call_graph` — the one resolution six passes read — which
+`axle_hir_facts::call` — the one resolution six passes read — which
 classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
 of judging one. This pass then applies its own policy to that classification,
 and the policy is stated at the arm rather than implied by the resolution: an
@@ -178,7 +178,7 @@ Two families of call edge are inserted by sema/codegen rather than written as a
 - a **constructor edge** — `new Foo()` lowers to an allocation expression and
   `super(...)` to a statement, both running a real ctor body. The allocation's
   `Foo::__ctor` and the base ctor are resolved through the shared
-  `hir_shared::call_graph` index and fed to the fixpoint like any callee, so a
+  `axle_hir_facts::call` index and fed to the fixpoint like any callee, so a
   program that only *allocates* keeps its proof instead of forfeiting it to a
   phantom opaque edge;
 - a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
@@ -266,7 +266,7 @@ Classifies which user functions transfer ownership of a freshly-built
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
 native `String` shim or an already-classified function, resolved
-through the shared `hir_shared::string_facts` /
+through the shared `axle_hir_facts::ownership::strings` /
 `ownership_facts::OwnershipFacts` (so a free function and a static
 method are treated identically). `ffi_string_ownership` reads the same
 shared predicate, keeping "who owns this string" in lock-step between

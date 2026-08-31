@@ -128,8 +128,8 @@ use returns_fresh::ReturnedStorage;
 
 use crate::error::SemanticError;
 use crate::hir_passes::LocalMinter;
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
@@ -400,7 +400,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 /// The table is keyed by every throwing *site* — a call, a constructor
 /// allocation, an `Await` / `AwaitTimeout` ([`walker_ops::collect_throwing_site_ids`])
 /// — and each of those node shapes carries the list itself
-/// ([`crate::hir_shared::unwind_sites`]), so a reader consulting the node alone
+/// ([`axle_hir_facts::cfg::unwind`]), so a reader consulting the node alone
 /// sees exactly what the table holds for it. A node the walk never reaches keeps
 /// the unstamped state, which replays nothing: a leak on the throwing path, never
 /// a second release of a binding the normal path already dropped.
@@ -421,7 +421,7 @@ struct UnwindStamper<'a> {
 impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let Some(stmts) = self.stamps.get(&expr.id) {
-            crate::hir_shared::unwind_sites::set_node_unwind_cleanups(expr, stmts);
+            axle_hir_facts::cfg::unwind::set_node_unwind_cleanups(expr, stmts);
         }
         axle_hir::visitor::walk_hir_expr_mut(self, expr);
     }
@@ -561,7 +561,7 @@ fn rewrite_function(
     // value reclaimed — the new holder is still reading it.
     // Computed here rather than at the Walker literal below: the move set
     // reads the same fact, so both see one answer.
-    let rebound_locals = crate::hir_shared::local_writes::written_locals(&f.body);
+    let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
     let moved_out = collect_moved_out(
         &f.body,
         tables.facts,
@@ -1245,7 +1245,7 @@ mod tests {
 
     /// The same aliasing declaration written `let b = *&a`. The two extra
     /// wrappers name the identical place, and before the shared
-    /// [`crate::hir_passes::alias::peel_transparent`] they fell into
+    /// [`axle_hir_facts::place::alias::peel_transparent`] they fell into
     /// `peel_to_local`'s `_` arm: `b` read as a fresh owner and the one
     /// buffer got a second `FreeArray` — a double free.
     #[test]

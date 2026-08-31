@@ -28,7 +28,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
 
 /// What a binding's initialiser is, as far as the strong-refcount
 /// inc/dec pair is concerned.
-pub(crate) enum RcInitSource<'e> {
+pub enum RcInitSource<'e> {
     /// The initialiser hands the binding a count of its own: a fresh
     /// `SharedAlloc`, a `Shared`-returning call, a transition — anything
     /// the alias resolver declines to peel. No inc is due, and the
@@ -59,7 +59,7 @@ pub(crate) enum RcInitSource<'e> {
 /// that `Weak.upgrade` recovers. Both lower to the same null-safe
 /// `axle_refcount_{increment,decrement}` runtime calls, so one predicate
 /// serves the inc side and the dec side.
-pub(crate) fn is_inc_balanced_shared(ty: &HirType) -> bool {
+pub fn is_inc_balanced_shared(ty: &HirType) -> bool {
     ty.is_strong_refcounted()
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn is_inc_balanced_shared(ty: &HirType) -> bool {
 ///
 /// `local_tys` resolves a bare `Local` leaf's declared type — a projection
 /// carries the projected type on its own node, but a local read does not.
-pub(crate) fn classify_init<'e>(
+pub fn classify_init<'e>(
     init: &'e HirExpr,
     local_tys: &HashMap<LocalId, HirType>,
 ) -> RcInitSource<'e> {
@@ -100,10 +100,7 @@ pub(crate) fn classify_init<'e>(
 ///
 /// A total match over [`RcInitSource`], so a fourth co-ownership state
 /// cannot be added without deciding what the dec side does with it.
-pub(crate) fn scope_exit_dec_due(
-    init: Option<&HirExpr>,
-    local_tys: &HashMap<LocalId, HirType>,
-) -> bool {
+pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, HirType>) -> bool {
     // No initialiser: the reference arrives through a later `q = p`, whose
     // inc `refcount_balance::balance_assign` emits at the store. The
     // binding therefore holds a raised count at scope exit.

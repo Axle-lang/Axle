@@ -372,7 +372,7 @@ pub(super) fn body_has_field_barrier(body: &HirBlock) -> bool {
 /// write (a call argument, a value block) is still caught.
 ///
 /// *Which* expressions write is [`axle_hir::HirExprKind::write`]'s answer — the
-/// same exhaustive enumeration `hir_shared::local_writes` reads. A kill set that
+/// same exhaustive enumeration `axle_hir_facts::place::writes` reads. A kill set that
 /// misses a write keeps a stale relation alive, which is how a proven bound
 /// outlives the fact it rested on, so the enumeration is deliberately somewhere
 /// a new expression kind cannot slip past it.

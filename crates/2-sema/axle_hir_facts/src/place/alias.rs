@@ -13,7 +13,7 @@
 //! a container and the consumers must be able to tell them apart — that
 //! distinction is exactly what `drop_insertion::collectors::init_reads_projection`
 //! decides on. A caller that wants the container root instead walks
-//! [`escape::origin::OriginMap::resolve`](crate::hir_passes::escape), which
+//! `axle_sema::hir_passes::escape::origin::OriginMap::resolve`, which
 //! resolves the whole chain against a `let`-init map it owns.
 //!
 //! # Which way peeling more runs
@@ -43,7 +43,7 @@ use axle_hir::{HirExpr, HirExprKind};
 ///
 /// A projection (`Field` / `SafeField` / `Index`) and every leaf are returned
 /// as-is: they are the answer, not a wrapper around it.
-pub(crate) fn peel_transparent(expr: &HirExpr) -> &HirExpr {
+pub fn peel_transparent(expr: &HirExpr) -> &HirExpr {
     match &expr.kind {
         // Not a wrapper around a place: a prefetch *consumes* an address and
         // produces nothing, so peeling it would hand the caller a place the

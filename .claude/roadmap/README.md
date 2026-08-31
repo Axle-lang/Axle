@@ -39,7 +39,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | id | Sujet | Fichier |
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
-| `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
+| `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
 | `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
 | `§0.0.18` | `Backings::union` modélise la déclaration, pas la réaffectation | [`bugs.md`](bugs.md) |
 | `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
@@ -131,7 +131,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
 | `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
-| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
+| `§22.4` | Deux descentes HIR→CFG hors de `cfg::descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 | `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |

@@ -16,7 +16,7 @@ use axle_sema_kernel::interval::Interval;
 /// Keep `v` only when it wholly fits the result type's range `ty_range`; a
 /// bound exceeding the type could wrap, so the value is unknown ⇒ ⊤.
 /// `ty_range == None` (non-integer / unknown width) is likewise ⊤.
-pub(crate) fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
+pub fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
     match ty_range {
         Some(t) if v.le(t) => v,
         _ => Interval::top(),
@@ -28,7 +28,7 @@ pub(crate) fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
 /// `None` for anything that is not a machine integer, which keeps the caller
 /// at ⊤ — including `Bool` and `Char`, which lower to `i1` and a codepoint and
 /// are not arithmetic types.
-pub(crate) fn int_type_range(ty: &HirType) -> Option<Interval> {
+pub fn int_type_range(ty: &HirType) -> Option<Interval> {
     ty.int_kind().map(Interval::of_kind)
 }
 

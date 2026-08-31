@@ -58,7 +58,7 @@ use axle_sema_kernel::graph::build::{
 /// The descent tells the caller this rather than handing it the enclosing
 /// statement, because a compound statement is spread over several nodes and
 /// only the descent knows which one is being filled.
-pub(crate) enum Part<'a> {
+pub enum Part<'a> {
     /// A straight-line statement: everything it evaluates runs at this node,
     /// in source order.
     Stmt(&'a HirStmt),
@@ -76,7 +76,7 @@ pub(crate) enum Part<'a> {
 }
 
 /// What a caller hangs on each node, and how it fills one.
-pub(crate) trait Descend {
+pub trait Descend {
     /// The per-node payload.
     type Node;
 
@@ -96,7 +96,7 @@ pub(crate) trait Descend {
 }
 
 /// Drive `body` through the kernel builder, or `None` when anything refused.
-pub(crate) fn descend<D: Descend>(body: &HirBlock, d: &mut D) -> Option<BuiltCfg<D::Node>> {
+pub fn descend<D: Descend>(body: &HirBlock, d: &mut D) -> Option<BuiltCfg<D::Node>> {
     let mut run = Descent {
         builder: StructuredBuilder::new(),
         d,
@@ -391,7 +391,7 @@ impl<D: Descend> Descent<'_, D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::test_support::analyze_code;
     use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 
     /// A payload that records whether each node came from a real statement.

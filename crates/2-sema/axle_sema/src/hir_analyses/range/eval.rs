@@ -27,13 +27,13 @@ use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
 use crate::hir_analyses::range::RangeCtx;
-use crate::hir_shared::int_transfers;
 use axle_hir::{
     ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
     UnaryOp,
 };
+use axle_hir_facts::int::transfers;
+use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
@@ -98,13 +98,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 }
                 carry::div_operands(b, proven);
             }
-            int_transfers::arith_binary(b.op, l, r, self_ty_range)
+            transfers::arith_binary(b.op, l, r, self_ty_range)
         }
 
         HirExprKind::BitBinary(b) => {
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
-            int_transfers::bit_binary(b, l, r, self_ty_range)
+            transfers::bit_binary(b, l, r, self_ty_range)
         }
 
         HirExprKind::Unary(u) => {

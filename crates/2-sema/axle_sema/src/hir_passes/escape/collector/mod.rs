@@ -12,7 +12,7 @@
 
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 mod walk;
 
 use axle_hir::visitor::HirVisit;

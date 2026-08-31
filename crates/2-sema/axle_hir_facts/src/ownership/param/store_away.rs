@@ -32,20 +32,18 @@
 //! is saturated along them by `dataflow::propagate`. The edge runs from the
 //! callee's parameter to the caller's, because inheritance flows that way.
 
-use crate::hir_passes::alias;
+use crate::place::alias;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
 };
 use axle_sema_kernel::dataflow::propagate;
 
-use crate::hir_shared::call_graph::edge::CallEdge;
+use crate::call::edge::CallEdge;
 
-use crate::hir_shared::call_graph::param_index::{param_flow_graph, ParamIndex};
-use crate::hir_shared::call_graph::resolve::FunctionIndex;
-use crate::hir_shared::call_graph::resolve::{
-    resolve_alloc, resolve_target, CtorIndex, ALLOC_SELF_OFFSET,
-};
+use crate::call::param_index::{param_flow_graph, ParamIndex};
+use crate::call::resolve::FunctionIndex;
+use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, ALLOC_SELF_OFFSET};
 use std::collections::{BTreeSet, HashMap};
 
 /// `FunctionId.0` → parameter index → "this parameter is written into a
@@ -389,7 +387,7 @@ fn outlives_the_call(target: &HirLValue) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::test_support::analyze_code;
 
     /// The hand-built scans below exercise the intra-procedural half, which
     /// resolves no call target: an empty table is the whole callee universe.

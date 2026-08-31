@@ -31,15 +31,15 @@
 //! the access falls back to the header load it would have used anyway, and the
 //! GEP to the flat shape. Keeping a stale one un-guards a real overrun. Every
 //! write form therefore counts, via the shared
-//! [`crate::hir_shared::local_writes::written_locals`] scan, whose `HirLValue`
+//! [`axle_hir_facts::place::writes::written_locals`] scan, whose `HirLValue`
 //! match is exhaustive so a new place kind breaks this build.
 //!
 //! Entry: bodies are final (this runs before every consumer — see
 //! `hir_analyses::schedule`). Exit: a surviving `static_buf_count` names a
 //! single-assignment binding.
 
-use crate::hir_shared::local_writes::written_locals;
 use axle_hir::HirProgram;
+use axle_hir_facts::place::writes::written_locals;
 
 /// Drop `static_buf_count` on every local its function re-binds.
 pub(crate) fn run(program: &mut HirProgram) {

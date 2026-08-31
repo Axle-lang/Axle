@@ -45,7 +45,7 @@ never a claim invented here. The true runtime length is always obtainable, paid
 for with a load.
 
 The re-binding question is answered by the shared
-`hir_shared::local_writes::written_locals` scan — the same one `const_fold`
+`axle_hir_facts::place::writes::written_locals` scan — the same one `const_fold`
 consults before propagating an immutable `let` like the constant it means. Both
 readers fail identically (a value substituted, or a length assumed, that the
 running program does not hold), so the scan lives in one place and rides
@@ -176,7 +176,7 @@ single-assignment binding.**
 compile-time length: the access falls back to the header load it would have used
 anyway, and the GEP to the flat `T [i]` shape. Keeping a stale one un-guards a
 real overrun. So every write form counts, through the same
-`hir_shared::local_writes::written_locals` scan `len_source` and `const_fold`
+`axle_hir_facts::place::writes::written_locals` scan `len_source` and `const_fold`
 use, whose `HirLValue` match is exhaustive — a new place kind breaks the build
 rather than reading as "not a write".
 

@@ -74,7 +74,7 @@ use std::collections::HashSet;
 
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Compute the per-class thread-local set, stamp it onto every refcount
 /// node ([`stamp::stamp_atomicity`]), and store the raw set on

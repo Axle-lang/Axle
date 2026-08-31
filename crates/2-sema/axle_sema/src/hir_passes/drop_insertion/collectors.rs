@@ -15,13 +15,13 @@
 //! Each is a small `HirVisit` pass over the function body.
 
 use super::release::Backed;
-use crate::hir_passes::alias;
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirType, HirTypeDef, LocalId, MethodId, ParamId, TypeId,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 use std::collections::HashSet;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
@@ -549,7 +549,7 @@ impl HirVisit for MovedOutCollector<'_> {
 /// collapse onto, the ledger read `b` as a fresh owner, and the buffer was freed
 /// once here and once by the caller. `self` is a parameter too, which is why the
 /// receiver id is threaded in rather than the `SelfExpr` arm answering `None`;
-/// [`crate::hir_shared::param_capture::place_root`] resolves the same two
+/// [`axle_hir_facts::ownership::param::capture::place_root`] resolves the same two
 /// spellings to the same two names.
 ///
 /// The wrapper set is [`alias::peel_transparent`], shared with the two
@@ -897,7 +897,7 @@ fn main() : i32 {
             .keys()
             .copied()
             .collect();
-        let rebound_locals = crate::hir_shared::local_writes::written_locals(&f.body);
+        let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
         collect_moved_out(
             &f.body,
             facts,

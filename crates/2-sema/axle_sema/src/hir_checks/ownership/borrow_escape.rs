@@ -70,12 +70,12 @@
 //!   stamped elsewhere and threading it here would only *relax* the rule.
 
 use crate::error::SemanticError;
-use crate::hir_passes::escape::positions;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
 };
+use axle_hir_facts::ownership::escape;
 use std::collections::HashMap;
 
 /// Run the borrow-escape check on one user function.
@@ -233,14 +233,14 @@ impl BorrowEscapeVisitor<'_> {
     /// is control flow in value position (`cond ? a : b`, an `if`/`match`/
     /// `??` whose branches are the value, or a value-`Block` — a `match` arm
     /// whose body is a block), each value-out sub-expression is itself a
-    /// return position: recurse through [`positions::for_each_value_out`] so a
+    /// return position: recurse through [`escape::for_each_value_out`] so a
     /// borrow laundered through a conditional *or* a block tail escapes exactly
     /// as a bare `return <borrow>` would. `for_each_value_out` descends the
     /// value-`Block` tail that `ControlFlowRef::for_each_branch` omits, which
     /// is what closes the Block-tail escape (a borrow returned via a
     /// block-bodied `match` arm).
     fn flag_if_returned(&mut self, expr: &HirExpr) {
-        if positions::for_each_value_out(expr, |sub| self.flag_if_returned(sub)) {
+        if escape::for_each_value_out(expr, |sub| self.flag_if_returned(sub)) {
             return;
         }
         self.flag_if_borrow(expr, "returned");
@@ -281,7 +281,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // `borrowed` parameter can hold today, so that position is
         // unreachable in surface syntax.)
         if let HirExprKind::Assign(a) = &expr.kind {
-            if let Some(via) = positions::classify_escape(&a.target).diagnostic_via() {
+            if let Some(via) = escape::classify_escape(&a.target).diagnostic_via() {
                 // A `Shared<T>` value stored into a *field* or an
                 // *array element* is co-ownership, not an escaping borrow:
                 // `refcount_balance::balance_assign` rides a strong-count inc
@@ -325,7 +325,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // (`escape_via` returns `None`) and never establishes a clean
         // alias, so no alias-tracking is needed here.
         if let HirExprKind::Compound(c) = &expr.kind {
-            if let Some(via) = positions::classify_escape(&c.target).diagnostic_via() {
+            if let Some(via) = escape::classify_escape(&c.target).diagnostic_via() {
                 self.flag_if_borrow(&c.value, via);
             }
         }

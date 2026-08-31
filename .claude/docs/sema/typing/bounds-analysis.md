@@ -116,7 +116,7 @@ That premise has three parts, and each is its own way to get it wrong:
 
 1. **The access runs on every iteration** — post-dominance of the loop body's
    entry, answered on the graph the shared descent builds
-   (`crates/2-sema/axle_sema/src/hir_shared/cfg_descent.rs`) with the kernel's
+   (`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`) with the kernel's
    `PostDomTree`.
 2. **The loop reaches every index in the range** — post-dominance answers "on
    every iteration that happens", which a `return` or a `throw` in the body

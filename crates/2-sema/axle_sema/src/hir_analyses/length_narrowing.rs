@@ -42,7 +42,7 @@ use axle_hir::{
     NarrowingFit, PassId, Reason, Stamped,
 };
 
-use crate::hir_analyses::range::tyrange::int_type_range;
+use axle_hir_facts::int::ty_range::int_type_range;
 
 /// Stamp [`axle_hir::HirCastExpr::narrowing_fit`] on every length accessor's own
 /// return truncation.

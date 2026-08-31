@@ -244,7 +244,7 @@ lower-bound witness: a local it proves `≥ 0` is trusted at runtime with **no
 upper co-bound** (it feeds e.g. `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
 unbounded). So only overflow-safe forms may pass — and *which* forms those are
 is not decided here. `nonneg` evaluates a definition through
-[`hir_shared::int_transfers`](../../../../../crates/2-sema/axle_sema/src/hir_shared/int_transfers.rs),
+[`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
 the one Axle-operator → kernel-transfer table, and reads the verdict off
 [`nonneg_facts`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/nonneg_facts.rs),
 the one non-negativity reader. A proven local is deposited as `[0, +∞)` — the

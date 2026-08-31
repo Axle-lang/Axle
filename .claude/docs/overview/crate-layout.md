@@ -1,6 +1,6 @@
 # Crate layout
 
-21 workspace crates organised in 5 layers (L0–L4). Two further crates,
+22 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/axle_fuzz/README.md`.
@@ -10,11 +10,12 @@
 | `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/0-base/axle_common/README.md` |
 | `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/0-base/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/0-base/axle_ast/README.md` |
-| `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/0-base/axle_hir/README.md` |
+| `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata, plus what the HIR **carries**: `verdict/` (the total enums a node holds for a decision sema makes and codegen transcribes), `stamp/` (the pass and rule behind each), `decision/` (the journal of what a pass refused), `query/` (read-only derivations over one subtree) and the analysis side tables on `HirProgram`. Reaches `axle_sema_kernel` (L0) for the two abstract-domain types those tables are keyed on, and `axle_common::layout` for the record-layout solver | `crates/0-base/axle_hir/README.md` |
 | `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Pipeline` (ordered pass driver, with tier + edge validation), `dataflow` (fixpoint engines incl. `forward_dataflow`), `interval` (the integer-interval abstract domain — join / meet / widening + saturating transfers), `scope` (shadowing scope stack), `graph` (CFG assembly: `cfg::CfgGraph` predecessor accumulator + `dominators::DomTree`), `relational` (the difference-bound domain — sparse `hi − lo ≤ c` constraints over opaque keys with a hop-capped transitive query), `bounds` (the access obligation `0 ≤ idx < bound`, discharged from the interval and difference stores together). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
 | `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly + `expect_*` downcasts), `Diamond` (2-way φ-seal), `AbiLayout`, `DenseMap`, `globals`, `strength_reduce`. Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
+| `axle_hir_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the five edges that would invert that | `crates/2-sema/axle_hir_facts/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`. Called by `axle_cli` (`axle fmt`) and `axle_lsp` (`textDocument/formatting`); never reaches sema or codegen | — (see [`../fmt/README.md`](../fmt/README.md)) |

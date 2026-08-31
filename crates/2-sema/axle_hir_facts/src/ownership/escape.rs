@@ -39,7 +39,7 @@ use axle_hir::{ControlFlowRef, HirExpr, HirLValue};
 /// position set when it is the store half of it, and an unconstructible
 /// variant is a claim no consumer can be held to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EscapeKind {
+pub enum EscapeKind {
     /// Stored into a struct field (`obj.f = v`).
     StoredField,
     /// Stored into an array element (`arr[i] = v`).
@@ -54,7 +54,7 @@ impl EscapeKind {
     /// The human phrasing this escape carries in a diagnostic, or `None` for a
     /// position that does not itself outlive the call (`InFrame`). The store
     /// strings are the ones E0513 renders.
-    pub(crate) fn diagnostic_via(self) -> Option<&'static str> {
+    pub fn diagnostic_via(self) -> Option<&'static str> {
         match self {
             EscapeKind::StoredField => Some("stored in a field"),
             EscapeKind::StoredIndex => Some("stored in an array element"),
@@ -68,7 +68,7 @@ impl EscapeKind {
 /// `Param` rebind (or an `Error` placeholder) stays inside the frame; a
 /// `Field` / `Index` / `Deref` store writes through a location that outlives
 /// the call.
-pub(crate) fn classify_escape(target: &HirLValue) -> EscapeKind {
+pub fn classify_escape(target: &HirLValue) -> EscapeKind {
     match target {
         HirLValue::Field { .. } => EscapeKind::StoredField,
         HirLValue::Index { .. } => EscapeKind::StoredIndex,
@@ -89,7 +89,7 @@ pub(crate) fn classify_escape(target: &HirLValue) -> EscapeKind {
 /// value, so descending it here closes the E0513 Block-tail hole for every
 /// consumer at once. A `Block` reports only its tail result — its statements
 /// are not value-out positions.
-pub(crate) fn for_each_value_out(expr: &HirExpr, mut f: impl FnMut(&HirExpr)) -> bool {
+pub fn for_each_value_out(expr: &HirExpr, mut f: impl FnMut(&HirExpr)) -> bool {
     let Some(cf) = expr.as_control_flow() else {
         return false;
     };

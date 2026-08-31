@@ -57,7 +57,7 @@ use super::resolve::{resolve_alloc, resolve_target, CtorIndex};
 
 /// How a vtable slot is treated.
 #[derive(Debug)]
-pub(crate) enum TraitPolicy<'a> {
+pub enum TraitPolicy<'a> {
     /// The caller holds no dispatch rows: a slot is reported unresolved.
     Opaque,
     /// The caller holds the rows, keyed by trait: a slot becomes a precise
@@ -72,13 +72,13 @@ pub(crate) enum TraitPolicy<'a> {
 /// guarantee it is) or hide the unresolved half from a reader skimming the
 /// type.
 #[derive(Debug)]
-pub(crate) struct CallSites {
+pub struct CallSites {
     /// One node per function, payload `FunctionId`. `preds()` answers "who
     /// calls this", `succ()` answers "what does this call".
-    pub(crate) graph: CfgGraph<FunctionId>,
+    pub graph: CfgGraph<FunctionId>,
     /// Per caller node, the sites whose callee could not be named — with the
     /// [`CallEdge`] saying why, so each consumer applies its own direction.
-    pub(crate) unresolved: Vec<Vec<CallEdge>>,
+    pub unresolved: Vec<Vec<CallEdge>>,
 }
 
 /// Build the direct-call graph over resolved bodies, one walk per body.
@@ -93,7 +93,7 @@ pub(crate) struct CallSites {
 /// never learn about, and *that* is silent. `may_throw` would stop tainting
 /// through it; `nofree` would call a freeing callee clean. The failure a
 /// default would hide is worse than the one it avoids.
-pub(crate) fn build(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<CallSites, CfgError> {
+pub fn build(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<CallSites, CfgError> {
     let mut graph = CfgGraph::new();
     for f in &program.functions {
         graph.push(f.id, &[])?;
@@ -211,7 +211,7 @@ impl HirVisit for EdgeScan<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::test_support::analyze_code;
 
     fn build_opaque(src: &str) -> (HirProgram, CallSites) {
         let hir = analyze_code(src).expect("the guard program must compile");
@@ -315,19 +315,28 @@ fn ask(s : Speaker) : i64 {
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
-        let mut rows: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
-        for ((trait_id, _class), row) in crate::hir_analyses::trait_dispatch_rows::build_table(&hir)
-        {
-            rows.entry(trait_id).or_default().push(row);
-        }
-        let sites = build(&hir, TraitPolicy::Expand(&rows)).expect("the graph must build");
-
-        let ask = node(&hir, "ask");
         let speak = hir
             .functions
             .iter()
             .position(|f| f.name.contains("speak"))
             .expect("the implementor's `speak` body");
+
+        // The rows are this test's *premise*, not its subject: what is under
+        // test is that `Expand` turns a slot into the edges a row names. Built
+        // here rather than borrowed from the pass that computes them, so the
+        // guard states the input it assumes instead of inheriting whatever that
+        // pass happens to produce — one trait, one implementor, one method.
+        let trait_id = hir
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == "Speaker")
+            .map(|(id, _)| *id)
+            .expect("the trait must be registered");
+        let mut rows: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
+        rows.insert(trait_id, vec![vec![FunctionId::new(speak as u32)]]);
+        let sites = build(&hir, TraitPolicy::Expand(&rows)).expect("the graph must build");
+
+        let ask = node(&hir, "ask");
         assert!(
             sites.graph.succ()[ask].contains(&speak),
             "the slot expands to the one body it can reach"

@@ -41,14 +41,14 @@
 //! temporary, so the hoist then binds it and the `Consumes` stamp keeps that
 //! binding out of the caller's own release set — the payload is the container's.
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::string_facts::OwnedStringProducers;
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
     BuiltinId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
     HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use std::collections::{HashMap, HashSet};
 
 /// Wrap every surviving-source `string` argument of a consuming container

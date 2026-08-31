@@ -707,7 +707,11 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
 (caps the `CodegenError::Unsupported` sites — each one is a feature sema
 should reject upstream with an E0xxx, the end-to-end application of
-CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1),
+CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1 — it also pins the
+five edges that would invert the shared fact layer: `axle_hir_facts` sits below
+every pass family, so it depends on neither `axle_sema` nor the front end nor
+codegen. Those are not cycles, which is why cargo does not refuse them and a
+gate must),
 `track_hardcoded_strings.sh` (informational literal tracking, supports §2),
 `check_no_hir_stmt_walk_wildcard.sh` (a hand-rolled HIR statement walk
 outside an `impl HirVisit*` carries no wildcard arm, so a new

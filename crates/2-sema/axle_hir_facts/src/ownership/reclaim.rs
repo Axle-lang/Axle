@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use crate::ownership::retention::OwnershipFacts;
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
@@ -41,7 +41,7 @@ use axle_hir::{
 /// is "never under-report huge" — the mirror is exact and the threshold is
 /// the shared constant, so it cannot silently drift into a missed huge
 /// buffer.
-pub(crate) fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
+pub fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
     let total = match &expr.kind {
         HirExprKind::MallocArray(m) => const_total_bytes(&m.count, m.elem.storage_size_bytes()),
         HirExprKind::ArrayRepeat { value, count, .. } => {
@@ -66,7 +66,7 @@ fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
 /// `true` when `expr` produces a fresh, singly-owned heap value — the safe
 /// right-hand side of a move-in store. A call result (no owned-array
 /// producer analysis exists) and a bare read are excluded.
-pub(crate) fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
+pub fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
     matches!(
         expr.kind,
         HirExprKind::HeapAlloc(_)
@@ -80,7 +80,7 @@ pub(crate) fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
 
 /// `true` when storing `value` into an owned slot moves in a unique owner:
 /// a fresh allocation, or a clean single-owner temp local.
-pub(crate) fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
+pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
     match &value.kind {
         HirExprKind::Local(LocalId(id)) => clean.contains(id),
         _ => is_fresh_owned_alloc(value),
@@ -91,7 +91,7 @@ pub(crate) fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
 /// (an `own` parameter, or an unresolved / method callee that may retain
 /// it) — the same policy `ffi_string_ownership` applies. A resolved borrow
 /// argument does not move.
-pub(crate) fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i: usize) -> bool {
+pub fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i: usize) -> bool {
     matches!(target, HirCallTarget::Method { .. }) || ownership.retains_arg(target, i)
 }
 
@@ -101,7 +101,7 @@ pub(crate) fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i
 /// candidate passed here escapes into the new object exactly like an
 /// aggregate operand, so every reclaim escape scanner must treat these as
 /// aliasing positions. `None` for a non-allocation expression.
-pub(crate) fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
+pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
     match &expr.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
             Some(&a.args)
@@ -116,7 +116,7 @@ pub(crate) fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 /// or moved (once) into a field / index / deref. Anything else — a
 /// `let a = b` alias, a return, an aggregate operand, an `own`-arg move-out
 /// — disqualifies the local (it is not the sole owner of its value).
-pub(crate) fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<u32> {
+pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<u32> {
     let mut c = CleanCollect {
         ownership,
         def_alloc: HashMap::new(),

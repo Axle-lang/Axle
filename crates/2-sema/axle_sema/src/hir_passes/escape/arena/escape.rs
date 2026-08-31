@@ -31,9 +31,9 @@
 use super::frame_util::{alias_source_local, is_heap_owned_object};
 use crate::hir_passes::escape::seal::{seal, ReassignSource, SealPlan};
 use crate::hir_passes::escape::{OriginMap, OriginVariants};
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct FrameWalker<'a> {

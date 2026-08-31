@@ -13,7 +13,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLValue, PlaceRef};
 /// Root binding of a projection chain — the `Local` / `Param` slot
 /// the chain ultimately reads or writes through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RootBinding {
+pub enum RootBinding {
     Param(u32),
     Local(u32),
 }
@@ -21,7 +21,7 @@ pub(crate) enum RootBinding {
 /// Walk a [`HirLValue`] down to its root [`RootBinding`]. Returns
 /// `None` when the chain bottoms out on `Error` or on a value
 /// expression that doesn't trace back to a slot.
-pub(crate) fn root_binding_of_lvalue(lv: &HirLValue) -> Option<RootBinding> {
+pub fn root_binding_of_lvalue(lv: &HirLValue) -> Option<RootBinding> {
     match lv {
         HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
         HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
@@ -44,7 +44,7 @@ pub(crate) fn root_binding_of_lvalue(lv: &HirLValue) -> Option<RootBinding> {
 /// (without this, E0281 could miss the mutation of a `mut<…>` param
 /// reached through a tuple element). `Global` / `ScopedPath` / `SelfExpr`
 /// have no `Local` / `Param` slot root and return `None`.
-pub(crate) fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
+pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
     if let HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) = &expr.kind {
         return root_binding_of_expr(inner);
     }

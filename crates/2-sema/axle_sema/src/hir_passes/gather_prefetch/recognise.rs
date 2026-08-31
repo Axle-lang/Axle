@@ -12,7 +12,7 @@ use axle_hir::{
 };
 
 use super::declared::{declared_in, declared_inside};
-use crate::hir_analyses::loop_unroll::scatter_index::{classify, IndexClass};
+use axle_hir_facts::place::index::{classify, IndexClass};
 
 /// One recognised gather, with everything the rewrite needs.
 ///

@@ -25,10 +25,6 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
-use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{
-    arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
-};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -36,6 +32,10 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
     StringElemOwnership, TypeId,
 };
+use axle_hir_facts::ownership::reclaim::{
+    arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
+};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// The per-field cleanup shape a reclaim reuses (the same the destructor
 /// emits), addressed at the store's own receiver at emission time.

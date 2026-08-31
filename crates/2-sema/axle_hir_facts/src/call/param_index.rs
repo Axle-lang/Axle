@@ -20,18 +20,18 @@ use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 use std::collections::HashSet;
 
 /// One row of parameter flags per function, in `program.functions` order.
-pub(crate) type ParamRows = Vec<Vec<bool>>;
+pub type ParamRows = Vec<Vec<bool>>;
 
 /// The `(function, parameter) ↔ node` index.
 #[derive(Debug)]
-pub(crate) struct ParamIndex {
+pub struct ParamIndex {
     /// Start of each function's block of parameters, plus a final end marker.
     base: Vec<usize>,
 }
 
 impl ParamIndex {
     /// Index every parameter of every function.
-    pub(crate) fn new(program: &HirProgram) -> Self {
+    pub fn new(program: &HirProgram) -> Self {
         let mut base = Vec::with_capacity(program.functions.len() + 1);
         let mut acc = 0;
         for f in &program.functions {
@@ -67,19 +67,19 @@ impl ParamIndex {
     ///
     /// **The `None` is propagated, never defaulted**, and the caller must say
     /// what it does with it, because the two callers lose opposite things: a
-    /// dropped edge costs `param_store_away` a *retention* (the caller then
+    /// dropped edge costs `param::store_away` a *retention* (the caller then
     /// releases a block the callee still holds — a double free) and costs
     /// `assume_utility` a *bound* (a slower binary). Answering a node number
     /// here would put the fact on some other parameter, which is worse than
     /// both.
-    pub(crate) fn of(&self, function_node: usize, param: usize) -> Option<usize> {
+    pub fn of(&self, function_node: usize, param: usize) -> Option<usize> {
         let start = *self.base.get(function_node)?;
         let end = *self.base.get(function_node + 1)?;
         (start + param < end).then_some(start + param)
     }
 
     /// Explode a node set back into one row of flags per function.
-    pub(crate) fn explode(&self, marked: &HashSet<u32>) -> ParamRows {
+    pub fn explode(&self, marked: &HashSet<u32>) -> ParamRows {
         self.base
             .windows(2)
             .map(|w| (w[0]..w[1]).map(|n| marked.contains(&(n as u32))).collect())
@@ -112,7 +112,7 @@ impl ParamIndex {
 /// than swallowed because a short graph and a full-length [`ParamIndex`] would
 /// disagree silently: `explode` iterates the index, so a parameter the graph
 /// never held would read as "nothing proven" rather than as a missing answer.
-pub(crate) fn param_flow_graph(index: &ParamIndex) -> Result<CfgGraph<()>, CfgError> {
+pub fn param_flow_graph(index: &ParamIndex) -> Result<CfgGraph<()>, CfgError> {
     let mut cfg = CfgGraph::new();
     for _ in 0..index.len() {
         cfg.push((), &[])?;
@@ -123,7 +123,7 @@ pub(crate) fn param_flow_graph(index: &ParamIndex) -> Result<CfgGraph<()>, CfgEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::test_support::analyze_code;
 
     /// Two functions of two and one parameters flatten to nodes 0,1 and 2 —
     /// contiguous, in `program.functions` order, with nothing between them.

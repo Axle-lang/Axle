@@ -24,7 +24,7 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindEdge};
 /// the constructor it invokes is an ordinary call; an `await` raises because the
 /// coroutine or thread it consumes may complete exceptionally, and a timed one
 /// also because the deadline throws `TimeoutException`.
-pub(crate) fn carries_unwind_edge(expr: &HirExpr) -> bool {
+pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
     matches!(
         expr.kind,
         HirExprKind::Call(_)
@@ -41,7 +41,7 @@ pub(crate) fn carries_unwind_edge(expr: &HirExpr) -> bool {
 /// shape [`carries_unwind_edge`] accepts. A node that carries no edge is left
 /// untouched; an empty list stores nothing, so a site with no live owned local
 /// stays in its unstamped state.
-pub(crate) fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
+pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
     match &mut expr.kind {
         HirExprKind::Call(c) => {
             if stmts.is_empty() {
@@ -75,7 +75,7 @@ pub(crate) fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
 /// program-level snapshot it mirrors: both hold the same cloned statements, and
 /// a transformation applied to one alone leaves the other naming storage that no
 /// longer exists.
-pub(crate) fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut [HirStmt]> {
+pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut [HirStmt]> {
     match &mut expr.kind {
         HirExprKind::Call(c) => {
             let site = c.effect.site.as_mut()?;

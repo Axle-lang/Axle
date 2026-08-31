@@ -111,7 +111,7 @@ prononce.
 
 ---
 
-### 0.0. Kernel L0 / `hir_shared` — résidus ouverts
+### 0.0. Kernel L0 / couche de faits partagés — résidus ouverts
 
 Ce qui survit de la refonte « mécanique générique en couche L0 » :
 

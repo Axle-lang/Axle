@@ -17,7 +17,6 @@ pub mod hir_analyses;
 pub mod hir_builder;
 pub mod hir_checks;
 pub mod hir_passes;
-pub(crate) mod hir_shared;
 pub(crate) mod pass;
 pub mod pretty;
 

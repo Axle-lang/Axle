@@ -4,7 +4,7 @@
 //! reassigned. (The sibling for owned **locals** is
 //! `hir_passes::drop_insertion::local_reclaim`, which frees through
 //! drop-insertion's origin-aware `mk_dec_stmt`; both share the move
-//! predicates in `hir_shared::reclaim_facts`.)
+//! predicates in `axle_hir_facts::ownership::reclaim`.)
 //!
 //! Pipeline role: an interleaved mutating step in the blocking-checks
 //! schedule, after `ownership` (E0513 has established the single-owner fill
@@ -30,8 +30,8 @@
 //! already set (or zero-init'd null); the null-safe `FreeArray`/`DropObject`
 //! handle the null case.
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::HirProgram;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 mod eligibility;
 mod emit;

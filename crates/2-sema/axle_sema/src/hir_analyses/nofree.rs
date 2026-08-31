@@ -51,7 +51,7 @@ use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKin
 use axle_sema_kernel::dataflow;
 use std::collections::HashSet;
 
-use crate::hir_shared::call_graph::from_hir::{self, TraitPolicy};
+use axle_hir_facts::call::from_hir::{self, TraitPolicy};
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after `purity` (whose native whitelist this

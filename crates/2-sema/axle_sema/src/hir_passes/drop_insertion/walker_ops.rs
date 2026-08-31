@@ -307,9 +307,9 @@ impl HirVisit for CallIdCollector {
         // node ids must carry the cleanup stamp too — otherwise the
         // owned locals live across the await leak on that unwind edge.
         // The set of raising shapes is the one
-        // `crate::hir_shared::unwind_sites` names, so the table's keys and
+        // `axle_hir_facts::cfg::unwind` names, so the table's keys and
         // the node-borne carriers can never cover different sites.
-        if crate::hir_shared::unwind_sites::carries_unwind_edge(expr) {
+        if axle_hir_facts::cfg::unwind::carries_unwind_edge(expr) {
             self.ids.push(expr.id);
         }
         walk_hir_expr(self, expr);
@@ -343,12 +343,12 @@ mod tests {
     use super::*;
     use crate::error::SemanticError;
     use crate::hir_passes::LocalMinter;
-    use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_hir::TypeId;
     use axle_hir::{
         AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
         HirCallExpr, HirCallTarget, NodeIdAllocator,
     };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use std::collections::HashMap;
 
     fn sp() -> Span {
