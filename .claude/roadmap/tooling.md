@@ -155,6 +155,12 @@ pattern never having been shown to fire. The harness prints the ratio it
 achieves on every run, so the size of the gap is read off the run rather
 than off a number written here, which would rot.
 
+One fixture directory is not wired: `tools/watchdogs/fixtures/no_local_id_in_metadata_label/`
+exists and no `expect_gate` line names it, so the harness's ratio counts it
+against the gap and nothing exercises it. A fixture nobody runs proves exactly
+as much as a gate nobody watched fail — which is the whole subject of this
+entry, one level up.
+
 The cost of that is measured, not hypothetical. `check_no_burst_builder.sh`
 reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
 chain on one line and rustfmt splits it across three.

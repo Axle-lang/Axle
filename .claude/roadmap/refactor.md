@@ -261,3 +261,52 @@ une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
 propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
 existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
 qui doivent rendre le **même** nombre de gardes élidées avant et après.
+
+## §30. La racine d'un `AddrOf` a trois définitions 🟢
+
+Trois lecteurs remontent de `&expr` à la liaison écrite, et chacun s'arrête
+ailleurs :
+
+- `axle_hir::query::local_collect::record_binding_write` ne reconnaît qu'un
+  `Local` nu comme opérande ;
+- `hir_passes/slot_class/mutation_visitor.rs` traverse la chaîne complète via
+  `axle_hir_facts::place::root` ;
+- `hir_analyses/relational/extract.rs` passe par `operand_term`.
+
+`&obj.f` est donc une écriture sur `obj` pour l'un, sur rien pour l'autre. La
+convergence est une fonction de plus dans `axle_hir_facts::place::root` —
+« quelle liaison une prise d'adresse met en jeu » — et la direction est celle de
+§29 : élargir la racine ne coûte qu'une élision déclinée, la rétrécir ouvre une
+écriture non vue.
+
+## §31. `int_eval` dérive un fait partagé depuis `hir_builder` 🟢
+
+`hir_builder/int_eval/` (456 l.) plie une expression littérale en `i64` sous une
+politique de débordement, et `hir_passes/const_fold` la lit précisément pour que
+« les mêmes règles de débordement / division par zéro qui pilotent le contrôle
+de débordement d'un `let` décident aussi ce qui est plié » — une exigence de
+réponse unique, énoncée en prose et tenue par le seul `use`.
+
+Il ne descend pas dans `axle_hir_facts` tel quel : la politique de débordement
+*est* une décision, et le critère (2) de ce crate la refuse. Ce qui descendrait
+est la partie qui n'en est pas une — le pliage lui-même — la politique restant
+un paramètre du site appelant. À trancher avant de bouger quoi que ce soit.
+
+## §32. `HirProgram` porte 39 tables annexes 🟡
+
+52 champs publics, dont 39 collections, dont **10 clées par `HirNodeId`** —
+portant notamment un `Interval` et trois `Dbc`, c'est-à-dire de l'état de
+domaine abstrait sur le crate de contrat.
+
+`axle_hir::verdict` argumente contre exactement cette forme : « a side table
+keyed by `HirNodeId` does not travel with a cloned subtree — the clone gets
+fresh ids the table has no entry for (the fact is lost) while the old id may be
+reissued to an unrelated node (the fact is transplanted onto it) ». Le crate
+héberge l'argument et le contre-exemple.
+
+Scinder `HirProgram` / `HirFacts` ne règle rien : ce sont les mêmes tables avec
+les mêmes clés, donc le même danger, et seul le nom de la responsabilité change.
+Le travail utile est **table par table**, une question chacune : pourquoi ce
+fait n'est-il pas un champ sur le nœud ? La réponse est parfois bonne (codegen a
+besoin d'une recherche à l'échelle du programme, `call_site_unwind_cleanups`),
+parfois non. Les dix ne se traitent pas ensemble.

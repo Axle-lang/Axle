@@ -138,6 +138,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | [`tooling.md`](tooling.md) |
 | `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`bugs.md`](bugs.md) |
 | `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`bugs.md`](bugs.md) |
+| `§29` | `AddrOf` est invisible à quatre traqueurs d'écriture | [`bugs.md`](bugs.md) |
+| `§30` | La racine d'un `AddrOf` a trois définitions | [`refactor.md`](refactor.md) |
+| `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
+| `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 
