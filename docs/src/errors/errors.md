@@ -97,7 +97,7 @@ The catalogue is organised by concern, not by phase:
 | `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
 | `E0745`         | An argument label that does not match the parameter it is written in front of     |
-| `E0746`–`E0747` | A default on a **class** field, or a `..base` spread of the wrong struct type    |
+| `E0747` | A `..base` spread of the wrong struct type (`E0746` is retired — a class field's default now runs in the constructor) |
 | `E0748`         | A function that cannot become a thin C function pointer — it captures, it can throw, or it is `async`. The message says which of the three |
 | `E0749`–`E0750` | An `extern "C"` record whose fields have no C representation, or an `extern "C"` class with a subclass (the RTTI header would shift every offset) |
 | `E0751`         | `@packed` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |

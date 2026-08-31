@@ -23,6 +23,8 @@
 
 pub(super) mod builder;
 mod declared;
+mod field_defaults;
+pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
 mod fp_mode;
 pub(super) mod lower_param;
 mod throws;
@@ -367,6 +369,11 @@ pub(crate) fn convert_constructor(
             .build(&decl.body);
     };
     let throws = resolve_throws(ctx, &decl.throws, span);
+    // A field's `= expr` is source the author would otherwise have written in
+    // every constructor; it is prepended here so it lowers in this scope, with
+    // `self` pinned, and the body below is free to overwrite what it set.
+    let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, &decl.body);
+    let body = with_defaults.as_ref().unwrap_or(&decl.body);
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
         // A constructor initialises the fresh object — an implicitly mutable
         // receiver (it writes every field), never subject to the `self`
@@ -377,7 +384,7 @@ pub(crate) fn convert_constructor(
         .with_throws(throws)
         .pin_class(class_type_id)
         .with_kind(KindTemplate::Constructor(class_type_id))
-        .build(&decl.body)
+        .build(body)
 }
 
 /// Lower a destructor `Block` into a synthetic `HirFunction` named

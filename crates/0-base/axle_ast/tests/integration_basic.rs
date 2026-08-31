@@ -101,6 +101,7 @@ fn test_create_function_with_parameters() {
 #[test]
 fn test_create_class_with_members() {
     let field = StructField {
+        is_static: false,
         name: "x".to_string(),
         field_type: AxleType::F64,
         annotations: vec![],
@@ -132,6 +133,7 @@ fn test_create_class_with_members() {
 #[test]
 fn test_create_struct() {
     let field1 = StructField {
+        is_static: false,
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
@@ -145,6 +147,7 @@ fn test_create_struct() {
     };
 
     let field2 = StructField {
+        is_static: false,
         name: "y".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],

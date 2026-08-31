@@ -10,7 +10,118 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Added
+
+- **A class field may carry an initialiser.** `n : i32 = 5;` on a class field
+  now runs, where it was refused (E0746, retired):
+
+  ```axle
+  class Config {
+      pub(file) retries : i32 = 3;
+      pub(file) name : string = "axle";
+
+      constructor(retries : i32) {
+          self.retries = retries;   // the constructor may still overwrite it
+      }
+  }
+  ```
+
+  The initialiser is prepended to every constructor body, in declaration order,
+  after a leading `super(…)` — so it is evaluated in the class's own scope (a
+  `pub(file)` helper called from it resolves) and the constructor's own
+  statements win over it. A class that declares an initialiser and no
+  constructor gets one, so `new Config()` runs the initialisers rather than
+  leaving the fields zeroed.
+
+  A struct's default is unchanged: it is evaluated at the literal that omits the
+  field, which is that shape's construction site.
+
 ## [0.11.0] - 2026-08-30
+
+### Added
+
+- **Ports — one module path, one implementation per backend.** Axle has no `cfg`
+  expression language: a compilation unit is the closure of a file's `use` edges,
+  and a boolean attribute grammar over arbitrary code would be a second language
+  model beside that one. A crate instead declares its backends in `axle.toml`,
+  and a module path resolves to a different file depending on the target:
+
+  ```toml
+  [port.win32]
+  when = { os = "windows" }
+  dirs = ["win32"]
+
+  [port.x11]
+  when = { os = "linux" }
+  dirs = ["x11"]
+  ```
+
+  `use crate::video::sys_window;` then reaches `video/win32/sys_window.axle` or
+  `video/x11/sys_window.axle`, and the source that imports it names neither. Two
+  checks hold the arrangement honest: every port must provide every seam the
+  crate promises, and two ports implementing one seam must offer the same
+  surface — a function one backend exports and the other does not is caught
+  before the other target is ever built.
+
+- **`@target(…)` — the same rule at a declaration's granularity.** When what
+  differs is one declaration rather than a whole module, a seam is ceremony:
+
+  ```axle
+  @target(os = windows)
+  fn pageSize() : i32 { return systemInfo().dwPageSize as i32; }
+
+  @target(os = linux)
+  fn pageSize() : i32 { return sysconf(SC_PAGESIZE); }
+  ```
+
+  The filter runs before a single name is registered, which is what a boolean
+  expression could not do: a declaration this target does not select never
+  typechecks, so it may call an API this target does not have. Two declarations
+  of one name do not collide, because only one survives. The axes are closed —
+  a key nothing recognises is E0757 rather than a declaration that silently
+  applies nowhere.
+
+- **`target::os` and `target::arch` — the same facts, as a value.** When the
+  declaration exists everywhere and only its answer changes, annotating a pair
+  of them is ceremony for a one-line difference:
+
+  ```axle
+  let sep : string = match target::os {
+      TargetOs::Windows => "\\",
+      TargetOs::Linux | TargetOs::Macos => "/",
+  };
+  ```
+
+  Both lower to a literal before any pass sees them, so the backend keeps one
+  arm. The variants are the axis's whole value set, so the `match` is exhaustive
+  with no `_` arm and a spelling no target has is an unknown-variant error rather
+  than an arm quietly never taken.
+
+- **`axle ports` and `axle check --target`.** The mechanism's own strength hides
+  the seams: an import that never names a backend cannot be told from an ordinary
+  one by reading the file. `axle ports` prints, per crate, the promises, each port
+  with its predicate and directories, which one is active, and a matrix of
+  seam × port naming the file to write for every hole. `axle check --target
+  x86_64-unknown-linux-gnu` analyses the *other* backend's source from here, with
+  no cross toolchain and no backend — which is how a Windows host finds a typo in
+  its X11 port.
+
+- **A dependency's `pub const` is an item a `use` can bind.** `use mathx::TAU;`
+  reported an unknown name for a declaration the dependency had marked `pub`: the
+  export table was built from the declaration kinds that had a home in it rather
+  than from what `pub` means.
+
+### Changed
+
+- **A diagnostic names the file that produced it.** Every file of a crate used to
+  be concatenated into one string before the compiler saw it, so an error raised
+  in an imported module was reported against the file named on the command line,
+  at a line counted from a text nobody wrote — for a two-file project, the wrong
+  file and the wrong line. `build`, `run` and `check` now compile a unit of files
+  that each keep their own path and line numbering, in a single-crate project and
+  across a workspace alike.
 
 ### Breaking
 
@@ -87,6 +198,27 @@ under **Breaking**.
     line. Width is not the only thing a list is judged on; a list whose `(`
     is followed by a newline now stays stacked, and every other list is laid
     out by width as before.
+
+- **A `T[]` local declared and not yet assigned no longer segfaults on release.**
+  A released array's header sits 16 bytes below its buffer, and both release
+  paths computed that address before testing the pointer — so a null buffer
+  became a read at `-16`.
+
+- **A `defer` body runs while the bindings it names are still whole.** The
+  deferred body and the scope's releases were one sequence ordered by two rules,
+  so a body reading an owned local could run after that local had been dropped.
+
+- **An inherited field is at one offset.** The layout pass permutes a record's
+  fields to close padding holes and permuted a base and its subclass
+  independently, so one inherited field sat at two offsets: a base method
+  addresses it through the base's arrangement and runs on a derived instance,
+  and the write landed at whichever the callee was compiled against. Nothing
+  went red — the write happened, to the wrong bytes.
+
+- **An annotation above a `struct` method is read.** A class body carried it
+  out and a struct body dropped it, so the two forms disagreed on whether an
+  annotation above a method means anything, and the answer for a struct was
+  silently no.
 
 ## [0.10.1] - 2026-08-28
 

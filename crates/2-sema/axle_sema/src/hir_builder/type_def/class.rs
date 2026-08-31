@@ -229,16 +229,6 @@ fn lower_class_members(
     for member in &decl.members {
         match member {
             ClassMember::Field(f) => {
-                // A class field's `= expr` has nothing to run it: a class is
-                // built by its constructor, and the field-layout pass carries
-                // no default for that reason. Refused rather than dropped —
-                // dropping it leaves a declaration that reads as an
-                // initialisation and initialises nothing.
-                if f.default.is_some() {
-                    ctx.err(SemanticError::class_field_default(
-                        &decl.name, &f.name, f.span,
-                    ));
-                }
                 let hir_field = lower_field(ctx, f, span);
                 layout.push(FieldLayoutEntry {
                     name: hir_field.name.clone(),
@@ -247,8 +237,10 @@ fn lower_class_members(
                     declared_in: ctx.current_module,
                     declared_by: Some(id),
                     is_readonly: f.is_readonly,
-                    // See `passes::field_layouts`: a class field has no default.
-                    default: None,
+                    // A class's construction site is its constructor, so the
+                    // default is kept as source here and lowered there — the
+                    // same rule a struct's default follows towards its literal.
+                    default: f.default.as_deref().cloned(),
                 });
                 fields.push(hir_field);
             }

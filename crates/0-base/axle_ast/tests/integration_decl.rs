@@ -31,6 +31,7 @@ fn test_declaration_function() {
 #[test]
 fn test_declaration_struct() {
     let field = StructField {
+        is_static: false,
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],

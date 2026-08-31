@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 7
+// A class that declares an initialiser and no constructor gets one.
+//
+// A class with no constructor is instantiable — the object is zero-filled — so
+// without a synthesised one the initialiser would parse, type-check and never
+// execute: a declaration that reads as an initialisation and initialises
+// nothing. Returning 0 here would be exactly that failure.
+//
+// The synthesised constructor is lowered through the same path a written one
+// takes, so the two cannot come out different.
+class Config {
+    pub(file) retries : i32 = 7;
+}
+
+fn main() : i32 {
+    let c : Config = new Config();
+    return c.retries;
+}

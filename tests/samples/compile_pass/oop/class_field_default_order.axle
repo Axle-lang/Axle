@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 21
+// Declaration order, and a base constructed before its subclass writes.
+//
+// `Base.tag` takes 1 from its own declaration, through the constructor the base
+// declares. `Derived.extra` takes 20 from its declaration, prepended after the
+// `super()` — a default that ran before the base constructor would be
+// overwritten by the base's own initialisation of the shared object.
+//
+// 1 + 20 = 21. A 20 alone would mean the base's default never ran; a 1 alone
+// would mean the derived one did not.
+class Base {
+    pub(file) tag : i32 = 1;
+
+    constructor() {}
+}
+
+class Derived : Base {
+    pub(file) extra : i32 = 20;
+
+    constructor() {
+        super();
+    }
+
+    fn total(self) : i32 { return self.tag + self.extra; }
+}
+
+fn main() : i32 {
+    let d : Derived = new Derived();
+    return d.total();
+}

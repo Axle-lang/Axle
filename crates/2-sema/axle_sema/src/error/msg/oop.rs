@@ -215,17 +215,6 @@ impl SemanticError {
     );
 
     def_error!(
-        class_field_default(class: &str, field: &str) = E0746,
-        "`{class}.{field}` declares a default, but a class field cannot carry \
-         one — a class is built by its constructor, and nothing else would run \
-         the initialiser, so the value would be written nowhere",
-        hint = "Assign it in the constructor (`self.{field} = …;`). A `struct` \
-                field may declare a default, because a struct is built by a \
-                literal and the default is what the literal uses when it omits \
-                the field."
-    );
-
-    def_error!(
         trait_extends_non_trait(name: &str) = E0001,
         "trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",

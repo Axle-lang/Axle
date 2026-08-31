@@ -436,7 +436,8 @@ pub enum ErrorCode {
     /// one, because a struct is built by a literal and the default is what the
     /// literal uses when it omits the field. Hint: assign it in the
     /// constructor.
-    E0746,
+    E0746, // retired — was: a class field declaring a default; the default now
+    // runs as the constructor's prologue
     /// `Name { … , ..base }` where `base` is not a `Name`. The spread reads
     /// each unsupplied field out of the base **by index**, so a base of another
     /// type reads whatever sits at that offset — or past the end of a smaller

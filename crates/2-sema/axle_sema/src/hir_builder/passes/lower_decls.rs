@@ -252,6 +252,12 @@ fn lower_class_members(
             ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
     }
+    // The constructor the author did not write, filled by the field defaults.
+    // Lowered through `lower_constructor` like any other so the synthesised one
+    // and a hand-written empty one cannot diverge.
+    if function::needs_synthetic_constructor(c) {
+        lower_constructor(ctx, &c.name, &function::synthetic_constructor(span), span);
+    }
 }
 
 /// Lower one class method into the `FunctionId` reserved for its

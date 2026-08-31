@@ -197,6 +197,7 @@ impl Parser {
         self.parse_field_separator()?;
 
         Ok(StructField {
+            is_static: false,
             name: field_name,
             field_type,
             annotations,

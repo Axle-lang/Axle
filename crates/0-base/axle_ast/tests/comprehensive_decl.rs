@@ -116,6 +116,7 @@ fn test_decl_struct_simple() {
 #[test]
 fn test_decl_struct_with_fields() {
     let field1 = StructField {
+        is_static: false,
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
@@ -128,6 +129,7 @@ fn test_decl_struct_with_fields() {
         span: Span::new(18, 19),
     };
     let field2 = StructField {
+        is_static: false,
         name: "y".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],

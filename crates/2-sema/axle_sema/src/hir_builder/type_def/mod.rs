@@ -157,6 +157,7 @@ mod tests {
 
     fn field(name: &str, ty: AxleType) -> StructField {
         StructField {
+            is_static: false,
             name: name.into(),
             field_type: ty,
             annotations: vec![],

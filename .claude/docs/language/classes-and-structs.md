@@ -135,9 +135,12 @@ p.shift(10);                            // `mut self` — the write is visible o
   computed expression, re-read in place when it is already a binding, which is
   also what keeps the author's binding from being moved out of.
 
-  A **class** field may not declare a default (**E0746**): a class is built by
-  its constructor, nothing else would run the initialiser, and the value would
-  be written nowhere. A `..base` whose type is not the literal's struct is
+  A **class** field may declare one too, and it runs at the class's own
+  construction site: the initialiser is prepended to every constructor body, in
+  declaration order, after a leading `super(…)`. The constructor may then
+  overwrite it — the author's later word wins. A class that declares an
+  initialiser and no constructor gets one, so the declaration always has
+  something to run in. A `..base` whose type is not the literal's struct is
   **E0747** — the spread reads by slot, and two different structs have no
   correspondence to read across.
 - **Field shorthand.** `Vec3 { x, y, z }` takes each field's value from the
