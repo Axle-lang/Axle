@@ -50,6 +50,36 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+    // Strict null discipline, the method-call half of the rule
+    // `access::field_access` applies to a field read. Every dispatch below
+    // reaches through the receiver — a class method loads the object, a trait
+    // method loads its `__type_id` tag, a primitive shim takes the value — so
+    // a receiver not proven non-null in this frame is a fault at runtime,
+    // whichever branch claims it.
+    //
+    // It has to be asked here, once, before dispatch. Asking inside a branch
+    // would answer only for that branch: the class path happens to be caught
+    // downstream by the `self` parameter slot in `check_call_signature_subst`,
+    // and the trait path has no slot to be caught by, so the same program was
+    // rejected on a concrete receiver and lowered to a null tag load on a
+    // trait-typed one.
+    //
+    // `?.` reaches this function through `safe_method::safe_method_call`,
+    // whose guard binds the receiver to a temp declared with the **peeled**
+    // type — inside the else-branch the value is proven non-null — so the
+    // safe form passes here without an exemption to carry.
+    if matches!(receiver.ty, HirType::Nullable(_))
+        && !crate::hir_builder::null_scope::receiver_is_proven_non_null(&receiver, ctx)
+    {
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::method_on_nullable_receiver(
+            method,
+            &pretty,
+            method_span,
+        ));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    }
     // `arr.concat(other)` on an array receiver — pure sugar for
     // `[ ...arr, ...other ]` / `arr + other`, routed through the single
     // concat lowering. Sits before the primitive / class paths so an

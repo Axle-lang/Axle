@@ -52,6 +52,20 @@ where
     F: FnOnce(&mut LowerCtx, &SafeNavRecv) -> HirExpr,
 {
     let recv_ty = recv.ty.clone();
+    // What the *name* denotes inside the member builder. The builder runs
+    // only in the else-branch, where the temp is proven non-null, so the
+    // name is typed by the payload — the same narrowing the property path
+    // performs when it reads the temp as a typed `Local`.
+    //
+    // The storage keeps the nullable type: the slot really can hold null,
+    // and the null test below reads it. Only the *name* narrows, and the
+    // test does not go through the name — it is built here from a typed
+    // `Local(tmp)`, so nothing downstream can observe the two disagreeing.
+    //
+    // Without this, `?.` worked on a primitive receiver and nowhere else:
+    // the primitive branch of `method_call` relabels its receiver with the
+    // peeled type on its own, and the class and trait branches do not.
+    let member_ty = recv_ty.peel_nullable();
 
     // Bind the receiver to a unique temp — read once for the null test and once
     // as the member receiver, but evaluated a single time.
@@ -62,7 +76,7 @@ where
         name.clone(),
         Symbol {
             kind: SymbolKind::Local(tmp),
-            ty: recv_ty.clone(),
+            ty: member_ty.clone(),
             mutability: Mutability::Mutable,
         },
     );

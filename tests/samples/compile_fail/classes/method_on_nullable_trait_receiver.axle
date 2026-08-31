@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0001
+// A method call on a trait-typed receiver that is not proven non-null.
+//
+// The trait path dispatches by loading the receiver's `__type_id` tag, so a
+// null receiver faults exactly as a null field read does. It is rejected here
+// rather than downstream: a class receiver is caught by the `self` parameter
+// slot when the callee resolves, and a trait method resolves against a
+// contract with no slot to be caught by — so without this the program passed
+// `axle check` and the binary segfaulted.
+trait Speaker {
+    fn speak(self) : i64;
+}
+
+class Dog : Speaker {
+    fn speak(self) : i64 {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    let s : Speaker | null = null;
+    return s.speak() as i32;
+}

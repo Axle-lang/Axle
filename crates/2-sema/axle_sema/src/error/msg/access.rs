@@ -38,6 +38,16 @@ impl SemanticError {
     );
 
     def_error!(
+        method_on_nullable_receiver(method: &str, ty: &str) = E0001,
+        "cannot call method `{method}` on possibly-null receiver of \
+         type `{ty}` — the binding is not proven non-null in this scope",
+        hint = "Use the safe-navigation operator `?.{method}()` to short-\
+                circuit on null, narrow first with `if (x != null) \
+                {{ x.{method}() }}`, or coalesce a fallback with \
+                `(x ?? fallback).{method}()`."
+    );
+
+    def_error!(
         undefined_namespace(ns: &str) = E0017,
         "Undefined namespace or type: `{ns}`"
     );

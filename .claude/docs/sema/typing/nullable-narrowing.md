@@ -37,9 +37,18 @@ pushed inner frame.
 Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
 frame discards every narrowing it established, so a fact proven in a
 then-branch never leaks into siblings or the enclosing scope. The
-narrowing is consumed by `expr::access::field_access` to decide whether
-to peel a `Nullable<T>` receiver; an un-narrowed `T | null` field access is
-rejected with `field_on_nullable_receiver`.
+narrowing is consumed by the two member-access paths — `expr::access::field_access`
+and `expr::dispatch::calls::method::method_call` — through one predicate,
+`null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
+access is rejected with `field_on_nullable_receiver` or
+`method_on_nullable_receiver`.
+
+One predicate for both, because the two answers cannot differ: dereferencing a
+null receiver to read a field and dereferencing it to load a dispatch tag fault
+identically. Asking per dispatch kind answers only for that kind — a class
+method is caught downstream by its resolved callee's `self` parameter slot, and
+a trait method resolves against a contract that has no slot, so the check has
+to sit above the dispatch rather than inside a branch of it.
 
 ## Narrowing triggers
 

@@ -52,16 +52,21 @@ receiver in a local first.
 
 ### Safe navigation `?.`
 
-`receiver?.field` reads a field through a possibly-null receiver: when
-`receiver` is null the whole expression short-circuits to `null` instead
-of dereferencing, so the result type is the field's type made nullable.
-This is the sanctioned way to reach into a `T | null` without first narrowing
-it — a plain `nullable.field` is **E0001** (the hint points here).
+`receiver?.field` and `receiver?.method(args)` reach through a possibly-null
+receiver: when `receiver` is null the whole expression short-circuits to
+`null` instead of dereferencing, so the result type is the member's type made
+nullable. This is the sanctioned way to reach into a `T | null` without first
+narrowing it — the plain forms `nullable.field` and `nullable.method()` are
+both **E0001**, and their hints point here.
 
-**Shipped surface: field access only.** `obj?.field` is lexed, parsed,
-and lowered (the null guard is materialised by a desugar pass). The
-call and index forms — `obj?.method()` and `obj?.[i]` — are **not** yet
-implemented; chain through an intermediate non-null binding for those.
+Both forms work on every receiver shape: a primitive or `string`, a class, and
+a trait-typed value alike. The guard binds the receiver to a temp evaluated
+exactly once and types that temp by the payload, because the member is built
+only on the branch where the value is non-null — so member resolution sees a
+receiver that is not nullable and needs no per-receiver-kind exception.
+
+**Not shipped: the index form.** `obj?.[i]` is not implemented; chain through
+an intermediate non-null binding for it.
 
 ## Control flow
 
