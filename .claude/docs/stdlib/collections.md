@@ -175,7 +175,7 @@ rides alongside the payload, so a stored `0` is distinct from absence).
 
 The token is a raw index, valid only until the table rehashes. What keeps it
 valid across the fused sequence is a **proof**, not the role's word:
-[`hir_analyses::slot_preserving`](../sema/analyses/slot-preserving.md) reads the
+[`hir_passes::upsert_idiom::slot_preserving`](../sema/analyses/slot-preserving.md) reads the
 bodies of `__valueAtOr` and `__setValueAt` and admits the container only if
 neither can move the geometry — no whole-field store, no allocation, no teardown,
 and nothing called that fails the same test. `__setValueAt` is one element write,

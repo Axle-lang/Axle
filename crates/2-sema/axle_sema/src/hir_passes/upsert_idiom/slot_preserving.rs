@@ -68,7 +68,7 @@ use axle_hir::{
 use std::collections::{HashMap, HashSet};
 
 /// Every function in `program` proven slot-preserving.
-pub(crate) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
+pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
     // Seeds (functions that disturb something themselves) and the inverse call
     // edges the taint flows along, keyed by `FunctionId.0` for the kernel
     // worklist.

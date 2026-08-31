@@ -11,7 +11,7 @@
 //! safe to play: the rewrite carries a slot index across the read and the write,
 //! so a `slot_read` or `slot_write` that rehashed would have it write through a
 //! stale index. That is the one thing here that is not taken on the author's
-//! word — [`slot_preserving`](crate::hir_analyses::slot_preserving) proves it,
+//! word — [`super::slot_preserving`] proves it,
 //! and a container whose claim is not proven is absent exactly like one that
 //! declared nothing.
 
