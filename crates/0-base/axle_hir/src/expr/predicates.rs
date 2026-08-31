@@ -3,7 +3,8 @@
 //! match arms that decide "is this a literal / pure leaf / trivial
 //! sub-tree" live in one place.
 
-use super::{HirExpr, HirExprKind, HirLValue};
+use crate::expr::writes::ExprWrite;
+use crate::expr::{HirExpr, HirExprKind, HirLValue};
 
 impl HirExpr {
     /// The `i64` payload when `self` is an `IntLiteral`, else `None`.
@@ -17,20 +18,33 @@ impl HirExpr {
         self.as_literal().and_then(super::LiteralRef::as_int)
     }
 
-    /// The lvalue written by `self` when it is an assignment-shaped
-    /// expression — `Assign`, `Compound`, or `IncDec`; `None` for any
-    /// other expression. Canonical accessor so write-tracking passes
-    /// (ownership, slot-class, escape, …) don't each re-match the
-    /// three mutation variants to reach the target.
+    /// The **destination** `self` stores into, or `None` when it names no
+    /// destination. Canonical accessor so write-tracking passes (ownership,
+    /// slot-class, escape, …) don't each re-match the mutation variants to reach
+    /// the target.
+    ///
+    /// Narrower than "does this expression write", and deliberately: handing out
+    /// an address ([`crate::ExprWrite::AddrOf`]) writes through an
+    /// operand without naming a destination, so it answers `None` here. A caller
+    /// tracking every write — rather than every store target — asks
+    /// [`HirExprKind::write`] and handles both arms.
+    ///
+    /// # Why it is not its own match
+    ///
+    /// The classification is [`HirExprKind::write`]'s, whose match is
+    /// exhaustive with no wildcard: an expression kind that starts carrying an
+    /// [`HirLValue`] has to be classified there or the workspace stops
+    /// compiling. Spelled here as a second `if let` chain it would have an
+    /// invisible `else → None` that reads as "writes nothing" and is believed —
+    /// silently wrong for exactly the one commit that adds the variant. Reading
+    /// the verdict instead means this predicate inherits the exhaustiveness
+    /// rather than promising to be kept in step with it.
     pub fn lvalue_write_target(&self) -> Option<&HirLValue> {
-        if let HirExprKind::Assign(a) = &self.kind {
-            Some(&a.target)
-        } else if let HirExprKind::Compound(c) = &self.kind {
-            Some(&c.target)
-        } else if let HirExprKind::IncDec(d) = &self.kind {
-            Some(&d.target)
-        } else {
-            None
+        match self.kind.write() {
+            Some(ExprWrite::Place(lv)) => Some(lv),
+            // Not a destination: `&x` names an operand and gives up on knowing
+            // what is written through it, which is a different question.
+            Some(ExprWrite::AddrOf(_)) | None => None,
         }
     }
 
