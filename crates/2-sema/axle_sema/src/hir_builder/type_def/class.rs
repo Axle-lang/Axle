@@ -1,5 +1,16 @@
 //! `ClassDecl` → `HirTypeDef::Class` lowering (and, when `is_exception`,
 //! `HirTypeDef::Exception` — the two share this body grammar).
+//!
+//! The **body** grammar: the members a class declares, and the tables they
+//! fill. What it inherits *from* — resolving the `: Base, TraitA` clause and
+//! folding the base's recorded layout under the class's own fields — is
+//! [`super::class_inherit`], which this module reaches through two calls and
+//! nothing else.
+//!
+//! Entry: a parsed `ClassDecl` whose members already hold pre-reserved
+//! `FunctionId`s (`passes::preregister_ids`). Exit: the class's `HirTypeDef`
+//! plus the field layout and method table its accesses are resolved against —
+//! each method entry carrying the rung `member_rung` settled for it.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
@@ -10,8 +21,7 @@ use axle_diagnostics::Span;
 use axle_hir::naming::is_internal;
 use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
-use super::layout;
-use super::{as_named, diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
 use crate::error::msg::internal::pre_pass_label;
 
 pub(in crate::hir_builder) fn class_def(
@@ -49,7 +59,7 @@ pub(in crate::hir_builder) fn class_def(
     // prepend the base's fields. Resolving the base may lazily synthesise
     // a stdlib class — that's fine since only the base's layout matters
     // here, not the current class's.
-    let (base, traits) = lower_class_inheritance(ctx, decl, span);
+    let (base, traits) = super::class_inherit::lower_class_inheritance(ctx, decl, span);
 
     // A derived class inherits its base's fields *and* adds its own, so
     // `self.message` resolves on a subclass that also declares a `line`.
@@ -58,9 +68,13 @@ pub(in crate::hir_builder) fn class_def(
     // offset the native `ExceptionPayload` ABI expects even when a
     // subclass re-declares it.
     let (fields, layout) = match base {
-        Some(base_id) => {
-            prepend_base_fields(ctx, decl, base_id, (members.fields, members.layout), span)
-        }
+        Some(base_id) => super::class_inherit::prepend_base_fields(
+            ctx,
+            decl,
+            base_id,
+            (members.fields, members.layout),
+            span,
+        ),
         None => (members.fields, members.layout),
     };
 
@@ -133,52 +147,6 @@ pub(in crate::hir_builder) fn class_def(
         span,
         facts: Default::default(),
     }
-}
-
-/// Prepend the immediate base-class fields to `own_fields`/`own_layout`
-/// so a derived-class instance can read/write inherited fields (e.g.
-/// `self.message` on a subclass of `Exception`). The base's layout is
-/// itself already composed with *its* base, so the chain is covered
-/// transitively — and `passes::preregister_field_layouts` records every
-/// user class's layout in base-first order before any body lowers, so
-/// the base layout is present here regardless of source declaration
-/// order.
-///
-/// Delegates the own-shadows-inherited dedup to
-/// [`super::layout::flatten_inherited_layout`]; inherited fields are
-/// attributed to the subclass declaration `span`. Returns the inputs
-/// unmodified only if the base genuinely carries no fields.
-///
-/// A base with **no recorded layout at all** is a different situation and
-/// is not absorbed: the chain could not be flattened (depth bound, cycle,
-/// or an unsynthesised stdlib base), and composing without it would place
-/// every own field at the offset of an inherited one — a wrong GEP in
-/// every access, with no diagnostic. It is reported as E0742 and the
-/// class keeps its own fields only, so the rest of the compilation still
-/// reports what it can.
-fn prepend_base_fields(
-    ctx: &mut LowerCtx,
-    decl: &ClassDecl,
-    base_id: TypeId,
-    own: (Vec<HirField>, Vec<FieldLayoutEntry>),
-    span: Span,
-) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
-    let (own_fields, own_layout) = own;
-    let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id).cloned() else {
-        let base = decl
-            .base_class
-            .as_ref()
-            .and_then(as_named)
-            .unwrap_or_default();
-        ctx.err(SemanticError::base_layout_unavailable(
-            &decl.name, base, span,
-        ));
-        return (own_fields, own_layout);
-    };
-    if base_layout.is_empty() {
-        return (own_fields, own_layout);
-    }
-    layout::flatten_inherited_layout(&base_layout, own_fields, own_layout, span)
 }
 
 /// Aggregated output of `lower_class_members`. The four fields are
@@ -318,106 +286,6 @@ fn lower_class_members(
         method_ids,
         method_table,
     }
-}
-
-/// Resolve `decl.base_class` and `decl.traits` to concrete
-/// `TypeId`s via the `IdTable`. Unknown names silently drop —
-/// the duplicate diagnostic would have already fired during
-/// preregister; emitting again here would double-report.
-fn lower_class_inheritance(
-    ctx: &mut LowerCtx,
-    decl: &ClassDecl,
-    span: Span,
-) -> (Option<TypeId>, Vec<TypeId>) {
-    // An `exception` desugars with its base explicit; a `class`'s `: …`
-    // clause leaves `base_class` None and lists every supertype in
-    // `traits`. In the latter case we classify each: an id flagged a class
-    // in `class_type_ids` (stamped at preregister, so reliable here even
-    // for forward references) is the base, everything else is a trait.
-    if let Some(base_ty) = &decl.base_class {
-        let base = resolve_inherited_type(ctx, base_ty, span);
-        let traits = decl
-            .traits
-            .iter()
-            .filter_map(|t| resolve_inherited_type(ctx, t, span))
-            .collect();
-        // The `extends Exception` (E0001) and cycle (E0032) rejections need
-        // the complete base chain (a forward-referenced base is still a
-        // placeholder here in pass 3), so they live in
-        // `passes::check_inheritance`, order-independent.
-        return (base, traits);
-    }
-
-    let mut base: Option<TypeId> = None;
-    let mut traits: Vec<TypeId> = Vec::new();
-    for t in &decl.traits {
-        let Some(id) = resolve_inherited_type(ctx, t, span) else {
-            continue;
-        };
-        if ctx.naming.sigs.class_type_ids.contains(&id) {
-            if base.is_some() {
-                ctx.err(SemanticError::multiple_base_classes(&decl.name, span));
-            } else {
-                base = Some(id);
-            }
-        } else {
-            traits.push(id);
-        }
-    }
-    (base, traits)
-}
-
-/// Resolve a base-class / trait reference to a registered
-/// `TypeId`. An unnamed (e.g. structural / tuple / function) base
-/// pushes E0001 and an unknown named base pushes E0014; both return
-/// `None` so the caller keeps walking the rest of the inheritance
-/// list without poisoning the HIR.
-fn resolve_inherited_type(
-    ctx: &mut LowerCtx,
-    ty: &axle_ast::AxleType,
-    span: Span,
-) -> Option<TypeId> {
-    let Some(name) = as_named(ty) else {
-        ctx.err(SemanticError::class_base_not_named(span));
-        return None;
-    };
-    if let Some(id) = ctx.naming.ids.lookup_type(name) {
-        return Some(id);
-    }
-    // Stdlib `.axle` sources can extend classes that live in
-    // sibling modules — e.g. `class IOException extends Exception`
-    // where `Exception` is declared in `runtime/lang`. The full
-    // resolution table isn't available during single-module sema
-    // (each stdlib file is analysed in isolation), so under
-    // `is_stdlib_module` we silently drop unknown bases rather
-    // than throwing E0014. The codegen pass that materialises the
-    // class layout sees the merged metadata and binds the parent
-    // properly there.
-    if ctx.is_stdlib_module {
-        return None;
-    }
-    // User code path: lazy-synthesise the stdlib class so a user
-    // declaration like `exception MyError { … }` (which derives
-    // `Exception`) resolves without an explicit `use std::lang::Exception;`.
-    // `find_class_any_module` is the gate — traits / enums
-    // fall through silently and the E0014 below fires.
-    if ctx.stdlib_meta.find_class_any_module(name).is_some() {
-        crate::hir_builder::stdlib_class::synthesize(ctx, name, span);
-        if let Some(id) = ctx.naming.ids.lookup_type(name) {
-            return Some(id);
-        }
-    }
-    // A stdlib *trait* named in the clause (`implements Eq`, pushed by
-    // `@derive`, or a hand-written `class C : Closeable`) must also be
-    // lazy-synthesised — otherwise the reference resolves to nothing and
-    // E0014 fires even though the trait exists in the stdlib metadata.
-    if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
-        if let Some(id) = crate::hir_builder::stdlib_class::synthesize_trait(ctx, name, span) {
-            return Some(id);
-        }
-    }
-    ctx.err(SemanticError::undefined_type(name, span));
-    None
 }
 
 /// Body shared by Method / Constructor / Destructor registration

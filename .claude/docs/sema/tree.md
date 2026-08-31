@@ -718,9 +718,10 @@ src/
     tables/                                  612  (2 fichiers)
       mod.rs                                 454
       signatures.rs                          158
-    type_def/                               2958  (12 fichiers)
+    type_def/                               3018  (13 fichiers)
       alias.rs                                19
-      class.rs                               474
+      class.rs                               331
+      class_inherit.rs                       168
       enum_.rs                               430
       layout.rs                               72
       layout_decl.rs                          53

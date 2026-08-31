@@ -13,6 +13,7 @@
 
 mod alias;
 mod class;
+mod class_inherit;
 mod enum_;
 pub(in crate::hir_builder) mod layout;
 mod layout_decl;
