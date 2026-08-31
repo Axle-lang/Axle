@@ -806,20 +806,6 @@ kernel's fallible `expect_*` value family and `expect_*_type` type family
 each surface a typed `IrError::Shape` that `?` propagates via
 `From<IrError>` instead of aborting the process; one documented
 `Option`-returning exemption in `hir_codegen/ops/mod.rs`),
-`check_object_emit_is_confined.sh` (LLVM's backend is invoked in exactly
-one place — `axle_codegen_kernel::emit::verify_and_write` — which verifies
-the module before writing it. The rule is on the *call*, not on the
-verification, because that is what makes the mistake unwritable: a gate
-saying "every emit path must verify" has nothing to grep, since a path
-that reached inkwell on its own is exactly the path with no `verify` line
-to find. `TargetMachine::write_to_file` accepts an invalid module, writes
-an object the linker takes, and the build stays green until the produced
-program does not — or until LLVM faults inside the write, which is what
-the kernel's own guard shows when the verification is removed. The bill:
-the split-binary path reused the pass pipeline's machine and called
-`write_to_file` on it inline, so every `-O ≥ 1` build of two or more
-codegen units skipped the verification a single-module build does, on the
-one path where every module is freshly lowered),
 `check_alloca_in_entry.sh` (every stack allocation is emitted in the
 function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
 `FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a

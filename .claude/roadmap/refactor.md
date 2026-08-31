@@ -293,3 +293,51 @@ Le travail utile est **table par table**, une question chacune : pourquoi ce
 fait n'est-il pas un champ sur le nœud ? La réponse est parfois bonne (codegen a
 besoin d'une recherche à l'échelle du programme, `call_site_unwind_cleanups`),
 parfois non. Les dix ne se traitent pas ensemble.
+
+## §33.1. La vérification avant émission d'objet est une convention, pas un gate 🟡
+
+`CONVENTIONS.md` §11 décrit longuement une règle — « LLVM's backend is invoked
+in exactly one place, `axle_codegen_kernel::emit::verify_and_write`, which
+verifies the module before writing it » — et nomme le gate
+`check_object_emit_is_confined.sh` qui la tiendrait.
+
+**Ni le gate ni la fonction n'existent.** `tools/watchdogs/` n'a pas ce script,
+et `verify_and_write` ne se trouve nulle part dans `crates/`.
+
+La propriété, elle, tient — mais par convention et à deux endroits :
+`compiler/pipeline.rs:404 verify_module`, appelé par `prepare_user_module` avant
+les passes LLVM, et une seconde vérification au point d'émission
+`binary/object.rs:239`. Il reste **deux** sites `write_to_file`
+(`object.rs:115` et `:247`), et seul le second vérifie lui-même ; le premier
+hérite de la vérification faite *avant* les passes.
+
+Fermer ça veut dire converger les deux sites sur un seul, puis écrire le gate
+sur l'appel (`write_to_file` n'apparaît qu'à un endroit) plutôt que sur la
+vérification — un chemin qui a atteint inkwell tout seul est exactement celui
+qui n'a pas de ligne `verify` à trouver.
+
+**Et le second fait explique le premier.** `axle_doccheck` valide `check_*.sh`
+comme un espace de noms fermé, mais ses racines sont `.claude/docs` et `docs`
+(`axle_doccheck/src/lib.rs:57`). `CONVENTIONS.md` — le fichier qui *est* la
+liste autoritative des watchdogs — n'est scanné par rien. Un nom de gate
+inventé y survit indéfiniment, et c'est le seul endroit du dépôt où ça compte.
+Étendre les racines à `.claude/rules` est un changement d'une ligne ; ce qu'il
+coûte est le bruit que les autres fichiers de ce dossier apporteraient, à
+mesurer avant de le poser.
+
+## §35. Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois 🟢
+
+`axle_hir_facts::ownership::retention::OwnershipFacts::build` parcourt tout le
+programme (résolution d'appel, table de propriété par paramètre, plus la
+saturation interprocédurale de `param::store_away`) et est reconstruite à **9**
+sites de production, dont deux dans `escape` seul (`escape/mod.rs:109` et
+`:124`). `axle_hir::query::indices::TypeIndices::compute` l'est **5** fois
+(`zero_init.rs:32`, `exception_check.rs:55`, `no_constructor.rs:24`,
+`drop_insertion/mod.rs:305`, `collectors.rs:895`).
+
+Ce n'est pas une divergence — c'est la même réponse recalculée, donc le coût
+est du temps de compilation et rien d'autre. La forme du correctif n'est pas
+un cache : c'est une place où le fait vit une fois pour la durée d'un run.
+`OwnershipFacts` est le cas dur, et pour une raison énoncée
+(ledger S3-001) : il garde un snapshot autonome parce qu'il survit à un emprunt
+mutable du programme.

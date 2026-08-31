@@ -698,3 +698,32 @@ la propriété des `String` FFI, les idiomes tableau) lit `axle_hir_facts::place
 C'est une question de **complétude de diagnostic**, et donc de langage : élargir
 E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
 un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
+
+## §33 — `static` sur un champ de classe est consommé et jeté 🟡
+
+`axle_parser/src/declarations/structs/mod.rs:87` fait
+`let is_static = self.match_token(&Token::Static)`, et le threade vers les deux
+branches *méthode*. `StructField`
+(`axle_ast/src/declaration/struct_decl.rs:32`) porte `name`, `field_type`,
+`annotations`, `visibility`, `is_shared`, `mutability`, `is_volatile` — et
+aucun `is_static`. Un `static` posé sur un champ n'a donc nulle part où
+atterrir.
+
+`.claude/docs/language/declarations.md:8` le documente pourtant dans la
+grammaire du champ, `:22` lui donne une ligne de table (« Class-level (not
+instance) ») et `:13` en donne un exemple :
+`pub static readonly MAX_SIZE : i32 = 1024;`.
+
+Trois issues, à trancher volontairement : porter le modificateur jusqu'à un
+vrai champ de classe, le **rejeter** avec un E0xxx, ou le retirer de la doc.
+Le silence est la seule qui ne soit défendable dans aucun des trois sens.
+Un `compile_pass` ou `compile_fail` fixe la réponse ; il n'en existe aucun
+aujourd'hui.
+
+## §34 — `axle_thread_spawn` n'a pas de chemin d'échec 🟢
+
+`axle_runtime/src/concurrency/thread.rs:133-166` appelle
+`std::thread::spawn` sans garde et rend `id` inconditionnellement. Le refus de
+l'OS n'est pas modélisé, et le propriétaire de la structure d'arguments sur
+cette arête n'est nommé nulle part. L'arête *allocation* est fermée
+(`:285-303`) ; celle-ci ne l'est pas.
