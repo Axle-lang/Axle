@@ -1238,17 +1238,18 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
     module.print_to_string().to_string()
 }
 
-/// `obj?.field` (`safe_field`) over a nullable pointer-shaped field must
-/// emit the documented null-guarded diamond: an `is_null` test, a null
-/// branch that leaves the pre-zeroed slot alone, a load branch that GEPs
-/// and loads and stores into the slot, and a merge block that reloads
-/// it.
+/// `obj?.field` (`safe_field`) over a nullable pointer-shaped field reads the
+/// field only under a null test: the slot is pre-set to the answer for null,
+/// the guarded block GEPs and loads into it, and the join reloads it.
 ///
-/// Exercises every named label the doc comment promises, in one pass —
-/// a lowering that collapsed the diamond (e.g. always taking the load
-/// branch) would drop one of these labels.
+/// The labels are checked, but they are not the claim — a lowering that
+/// collapsed the guard and loaded unconditionally could keep every one of
+/// them. The claim is positional: the load is emitted *after* the branch, so
+/// it is reached through the test rather than beside it, and dereferencing a
+/// null receiver is unreachable.
 #[test]
-fn safe_field_null_guarded_diamond_has_every_block() {
+fn safe_field_reads_the_field_only_under_the_null_guard() {
+    use crate::labels;
     use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
     let mut hir = HirProgram::new();
     let ptr_i32 = HirType::Ptr(Some(Box::new(HirType::I32)));
@@ -1308,16 +1309,31 @@ fn safe_field_null_guarded_diamond_has_every_block() {
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("safe_field must compile");
     module.verify().expect("emitted IR must verify");
     let ir = module.print_to_string().to_string();
-    for label in ["safe.isnull", "safe.null", "safe.load", "safe.merge"] {
+    for label in [
+        labels::LL_SAFE_ISNULL,
+        labels::LL_SAFE_LOAD,
+        labels::LL_SAFE_MERGE,
+    ] {
         assert!(
             ir.contains(label),
-            "safe_field diamond must contain the `{label}` block — IR:\n{}",
+            "safe_field must emit the `{label}` block — IR:\n{}",
             ir,
         );
     }
     assert!(
         ir.contains("icmp eq ptr"),
         "safe_field must test the receiver against null — IR:\n{}",
+        ir,
+    );
+    let branch = ir
+        .find("br i1")
+        .expect("the null guard emits a conditional branch");
+    let load = ir
+        .find(labels::LL_FIELD_LOAD)
+        .expect("the field read emits a load");
+    assert!(
+        load > branch,
+        "the field load must sit after the guard's branch, not beside it — IR:\n{}",
         ir,
     );
 }

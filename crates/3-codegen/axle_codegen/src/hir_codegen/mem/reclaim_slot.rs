@@ -15,13 +15,14 @@
 //! Exit invariant: the current block continues at `reclaim.cont`, so the
 //! following store lowers into a live block.
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot};
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
 use axle_hir::{ArrayElementCleanup, HirExpr};
 
 /// Lower a single-slot reclaim: load `place`'s current value, skip if null,
@@ -42,20 +43,19 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // bounds policy), yielding the displaced element pointer.
     let elem = cg.lower_expr(place)?.expect_pointer("reclaim_slot")?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let cleanup_bb = cg.ir().append_in(parent_fn, labels::LL_RECLAIM_CLEANUP_BB);
-    let cont_bb = cg.ir().append_in(parent_fn, labels::LL_RECLAIM_CONT_BB);
-
     // Null slot (an unwritten capacity cell or a cleared tombstone) has
-    // nothing to release — mirror the walk's null-skip.
-    let is_null = cg.ir().is_null(elem, labels::LL_RECLAIM_IS_NULL)?;
-    cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
-
-    cg.ir().position(cleanup_bb);
+    // nothing to release — mirror the walk's null-skip. The four
+    // blocks-and-branch lines are the kernel's `NullGuard`, where an inverted
+    // `cond_br` reads exactly like the correct one and so is written once.
+    let guard = NullGuard::open(
+        &cg.ir(),
+        elem,
+        NullGuardLabels {
+            test: labels::LL_RECLAIM_IS_NULL,
+            work: labels::LL_RECLAIM_CLEANUP_BB,
+            join: labels::LL_RECLAIM_CONT_BB,
+        },
+    )?;
     match cleanup {
         // Handled above; enumerated so a new disposition variant breaks here.
         ArrayElementCleanup::None => {}
@@ -77,10 +77,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // strong owner still holds must survive the overwrite.
         ArrayElementCleanup::WeakDec => emit_weak_dec_slot(cg, elem)?,
     }
-    if !cg.current_block_is_terminated() {
-        cg.ir().br(cont_bb)?;
-    }
-
-    cg.ir().position(cont_bb);
+    guard.close(&cg.ir())?;
     Ok(())
 }

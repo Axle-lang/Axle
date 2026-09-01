@@ -242,7 +242,6 @@ pub fn ll_trait_case(i: usize) -> String {
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
-pub const LL_SAFE_NULL: &str = "safe.null";
 pub const LL_SAFE_LOAD: &str = "safe.load";
 pub const LL_SAFE_MERGE: &str = "safe.merge";
 pub const LL_SAFE_ISNULL: &str = "safe.isnull";

@@ -17,7 +17,7 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::{Addr, NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -116,10 +116,14 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
 ///    recv_ptr = lower(receiver)
 ///    is_null  = recv_ptr == null
 ///    slot     = alloca(NullableT)  // zero-initialised in entry
-///    if is_null branch → safe.null  (leave slot at null)
-///    else branch        → safe.load (GEP + load + store into slot)
-///    merge branch        → load slot
+///    if is_null branch → safe.merge (leave slot at null)
+///    else branch       → safe.load  (GEP + load + store into slot)
+///    safe.merge        → load slot
 /// ```
+///
+/// The guard is `kernel::NullGuard`, which owns the blocks-and-branch: a null
+/// receiver reaches the join with the slot untouched, so the branch is the
+/// whole of the null path and no block is emitted to hold it.
 ///
 /// The slot holds the *result*, and a nullable takes two shapes: over a
 /// pointer payload it is the pointer itself, over a value payload the tagged
@@ -167,18 +171,19 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;
 
-    let function = cg.current_function()?;
-    let null_bb = cg.ir().append_in(function, labels::LL_SAFE_NULL);
-    let load_bb = cg.ir().append_in(function, labels::LL_SAFE_LOAD);
-    let merge_bb = cg.ir().append_in(function, labels::LL_SAFE_MERGE);
-
-    let is_null = cg.ir().is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    let br = cg.ir().cond_br(is_null, null_bb, load_bb)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck)?;
-
-    // Null branch — slot stays at its zero/null init; fall through.
-    cg.ir().position(null_bb);
-    cg.ir().br(merge_bb)?;
+    // The guard is the kernel's: its null path goes straight to the join,
+    // which is what the separate empty block here amounted to. The slot keeps
+    // the zero it was initialised with, so a null receiver answers null.
+    let guard = NullGuard::open(
+        &cg.ir(),
+        recv_ptr,
+        NullGuardLabels {
+            test: labels::LL_SAFE_ISNULL,
+            work: labels::LL_SAFE_LOAD,
+            join: labels::LL_SAFE_MERGE,
+        },
+    )?;
+    branch_weights::attach_flipped(cg.context, guard.branch(), BranchProfile::NullCheck)?;
 
     // Load branch — GEP into the struct layout, load the field at its declared
     // LLVM type, and store it into the slot.
@@ -191,7 +196,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // the one place that wrap is written — the same one the nullable ternary
     // and the `?.` method path already go through — and it answers "nothing to
     // do" for the pointer shape, so that path stays what it was.
-    cg.ir().position(load_bb);
+
     // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
@@ -200,10 +205,10 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     attach_dereferenceable(cg, loaded, load_attrs)?;
     let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
     cg.typed_store(slot, present, result_ty)?;
-    cg.ir().br(merge_bb)?;
+    guard.close(&cg.ir())?;
 
-    // Merge — reload the slot as the Nullable result.
-    cg.ir().position(merge_bb);
+    // At the join, both paths have written the slot: the guarded one its
+    // value, the null one the zero it was initialised with.
     let merged = cg.typed_load(slot, result_ty, labels::LL_SAFE_VAL)?;
     Ok(merged)
 }

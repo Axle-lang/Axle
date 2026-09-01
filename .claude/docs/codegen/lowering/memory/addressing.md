@@ -15,18 +15,18 @@ computed via LLVM datalayout.
 
 ### Safe field access — `obj?.field`
 
-Uses an **entry-block alloca slot** (zero-initialised so the null branch is a
-no-op), not a phi — the null and load branches both write the slot, and the
-merge reloads it as the `Nullable` result:
+Uses an **entry-block alloca slot** (pre-set to the answer for null), not a
+phi — the guarded branch writes the slot and the join reloads it as the
+`Nullable` result. The blocks and the branch are
+[`NullGuard`](../../../../../crates/3-codegen/axle_codegen_kernel/src/diamond.rs),
+so the null path is the branch itself: it reaches the join with the slot
+untouched, and no block is emitted to hold it.
 
 ```llvm
 %slot = alloca <Nullable T>          ; in the entry block
-store <null>, ptr %slot              ; null branch is a no-op
+store <null>, ptr %slot              ; the answer for a null receiver
 %is_null = icmp eq ptr %obj, null
-br i1 %is_null, label %safe.null, label %safe.load
-
-safe.null:
-  br label %safe.merge               ; slot keeps its null init
+br i1 %is_null, label %safe.merge, label %safe.load
 
 safe.load:
   %val = load <inner> ...            ; GEP the field, store it into the slot
@@ -38,6 +38,12 @@ safe.merge:
 ```
 
 The `is_null` branch carries a flipped `NullCheck` weight (null = cold).
+`NullGuard::branch` hands it back for that: which side of a null test is hot is
+a judgement about the program, and the kernel has no view on it.
+
+The load sits *after* the branch, which is the property
+`safe_field_reads_the_field_only_under_the_null_guard` holds — the labels alone
+would survive a collapsed guard that dereferenced a null receiver.
 
 ## Index GEP — `mem/index/`
 
