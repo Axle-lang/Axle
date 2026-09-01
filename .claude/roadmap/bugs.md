@@ -669,3 +669,72 @@ balayage et demandent chacun leur propre échantillon avant d'être attaqués.
 - **`build.rs:777` du stdlib fait `wrapping_add(1)`** là où sema fait
   `saturating_add(1)` pour les discriminants d'enum, les deux commentaires
   affirmant encore le pas-de-deux.
+
+---
+
+
+## §46 — Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie 🟠
+
+`let a : i32[] = i32[8](0);` est typé par son **initialiseur**, donc le slot est
+un `[8 x i32]` inline. Un `a = malloc<i32>(4)` plus loin écrit un pointeur
+par-dessus les deux premiers éléments, chaque `a[i]` ultérieur adresse toujours
+le tableau inline, et le buffer fuit.
+
+`hir_builder::rebound` a fermé la moitié qui se voyait : une liaison que le
+corps re-lie garde désormais le type que sa déclaration a écrit, donc la
+promotion ne s'applique plus quand un `a = …` est visible dans le corps. Ce qui
+reste ouvert est ce que ce scan ne voit pas — une re-liaison via un chemin que
+`rebound_names` ne compte pas, ou une promotion décidée sur une déclaration
+dont le corps n'est pas encore lu.
+
+Côté codegen le store est **émis tel quel**, par
+`StoreShape::PromotedArrayRebind` (`assignment/store_shape.rs`) : aucune
+conversion n'est honnête pour cette forme, et le comportement du programme
+repose aujourd'hui sur les octets qu'elle écrit. Le bras existe pour que
+l'exception soit visible au site plutôt que noyée dans un prédicat qui élargit
+en silence ce que le store vérifié accepte — il n'est pas le correctif.
+
+**Le correctif est en sema**, où la promotion est décidée : un slot dont la
+forme peut changer sous le pied du programme ne doit pas être choisi sur la
+seule foi de l'initialiseur. Le supprimer côté codegen supprimerait le bras et
+sa mention dans `assign`.
+
+**Le garde qui manquera** : un `compile_pass` qui promeut, re-lie par un chemin
+que le scan AST ne voit pas, puis lit — et qui assert la valeur, pas seulement
+la compilation.
+
+
+---
+
+
+## §47 — Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne 🟠
+
+`mem::index::gep` produit désormais la preuve sur laquelle repose son
+`getelementptr inbounds` (`kernel::InBounds`), et un chemin ne peut pas la
+produire : un receveur estampé `Checked` par sema mais dont la source de
+longueur est `HirLenSource::Unknown` — un `HeapOwned<T>` scalaire indexé comme
+un pointeur brut. Rien dans le programme ne dit combien d'éléments il a, donc
+il n'y a pas de longueur à comparer, aucune garde n'est émise, et la
+revendication est faite quand même :
+
+```rust
+(Checked, HirLenSource::Unknown) =>
+    InBounds::assume_static("no length exists for this receiver; unbacked")
+```
+
+Ce n'est pas une régression — le site émettait déjà un `gep inbounds` non
+gardé, et le mécanisme `InBounds` est ce qui l'a rendu **greppable** au lieu de
+le laisser en paragraphe. Mais `inbounds` est une promesse : sur un indice qui
+peut sortir de l'allocation, LLVM est en droit de replier contre elle, y compris
+en supprimant une garde de bornes quelques instructions plus loin — un trap
+propre devient une lecture fausse.
+
+**Deux sorties, à trancher.** Donner une longueur à cette forme (une garde
+dynamique lue sur l'allocation, ce qui suppose un en-tête que ce buffer n'a
+pas), ou retirer `inbounds` de ce seul chemin — ce qui coûte le repliement que
+`inbounds` autorise, sur une forme rare, et rend la revendication vraie. La
+seconde est la petite, et elle est celle qui ne ment pas.
+
+**Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
+`HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
+demande un test-IR à `-O2`, pas un code de sortie.

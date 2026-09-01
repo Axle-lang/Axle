@@ -146,6 +146,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
+| `§46` | Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie | [`bugs.md`](bugs.md) |
+| `§47` | Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

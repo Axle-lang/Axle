@@ -247,7 +247,8 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // No length exists for this receiver — see the "deliberately left
         // unguarded" case above. A header load here would compare the index
         // against whatever precedes the buffer, so nothing is emitted, and the
-        // claim below is the one thing here that is not backed.
+        // claim below is the one thing here that is not backed. Ledger §47
+        // carries the two ways out and which one is the small one.
         (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
             InBounds::assume_static("no length exists for this receiver; unbacked")
         }
