@@ -14,10 +14,11 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use super::assign::{
-    apply_arith_op, attach_field_tbaa_load, attach_field_tbaa_store, record_gep_store_forwarding,
+use super::after_store::{
+    attach_field_tbaa_load, attach_field_tbaa_store, record_gep_store_forwarding,
     refresh_local_cache_after_store, track_pending_store_for_dse,
 };
+use super::assign::apply_arith_op;
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

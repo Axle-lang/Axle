@@ -323,6 +323,18 @@ expect_gate pass check_visibility_decided_once.sh \
     "${FIXTURES}/visibility_decided_once/good" \
     "the resolver itself, and the message factory that words its refusal"
 
+# check_memory_writer_invalidates — the bad fixture is rustfmt-split, because
+# that is the shape a real one arrives in: `cg.ir()` on one line and `.memset(`
+# on the next, which a gate keyed on the joined call would greet as clean. The
+# good fixture pins both halves of the rule: the facade that calls the kernel,
+# and a caller going through it.
+expect_gate fail check_memory_writer_invalidates.sh \
+    "${FIXTURES}/memory_writer_invalidates/bad_raw_write" \
+    "a rustfmt-split raw memset is rejected"
+expect_gate pass check_memory_writer_invalidates.sh \
+    "${FIXTURES}/memory_writer_invalidates/good" \
+    "the facade itself, and a caller that goes through it"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

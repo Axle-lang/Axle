@@ -13,9 +13,11 @@
 //! sibling memory ops that don't really belong in their own files
 //! (`addr_of` is ~40 L, `deref` is ~10 L).
 
+mod after_store;
 mod assign;
 mod inc_dec;
 mod lvalue;
+mod store_shape;
 
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;

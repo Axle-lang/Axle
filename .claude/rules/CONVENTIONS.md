@@ -793,7 +793,18 @@ about its position — its ordering constraint survives only as prose in the
 comment above it. The ten that predate the tables are listed in the gate with a
 reason each; the list exists so an eleventh cannot arrive the way they did,
 which was silently. The table files themselves are deliberately not scanned:
-naming a pass is what a row *is*), `check_visibility_decided_once.sh` (one ladder governs every class member, and
+naming a pass is what a row *is*), `check_memory_writer_invalidates.sh` (codegen caches loads per block, so a
+`memset` / `memcpy` / `memmove` must drop what was cached through the memory it
+moves. That was a *duty*: nine of the ten writers did not discharge it, and the
+one that did discharged it on the line below its own call — where the next
+writer would have had to notice and copy it. The invalidation belongs to the
+operation, so `ProgramCodegen::{memset,memcpy,memmove}_buffer` emit the write
+*and* drop the value caches, and this gate says they are the only way in. The
+narrow invalidation is deliberate: a bulk write changes a buffer's contents,
+not its SSA identity, so the pointer caches survive. Exempt: `ctx/llvm_helpers.rs`,
+where the three facades call the kernel, and comment lines — the idiom lowerers
+spell out the `@llvm.memset` they emit in their docs, and a gate that read
+those would cry wolf on the files it protects), `check_visibility_decided_once.sh` (one ladder governs every class member, and
 `hir_builder::visibility::is_visible_here` is the single function that turns a
 rung into a verdict. A second `match` over it is not a style problem: the two
 copies answer the same question, and the day one learns a new rung — or reads

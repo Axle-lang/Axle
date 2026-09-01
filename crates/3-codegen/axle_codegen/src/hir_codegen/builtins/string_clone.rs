@@ -246,7 +246,7 @@ fn emit_copy<'ctx, 'hir>(
     // Byte alignment on both sides: a literal source is a module global of
     // unknown alignment, and claiming more than one byte would be a promise
     // neither side makes. LLVM still widens the copy itself.
-    cg.ir().memcpy(data, 1, src, 1, len)?;
+    cg.memcpy_buffer(data, 1, src, 1, len)?;
     // SAFETY: as above — `data + len` is the NUL slot inside the same
     // allocation, one byte before its end.
     let end = unsafe { cg.ir().byte_gep(data, len, labels::LL_STR_CLONE_END)? };

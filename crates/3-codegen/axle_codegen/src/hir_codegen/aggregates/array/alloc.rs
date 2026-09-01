@@ -79,7 +79,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
     let i64_ty = cg.context.i64_type();
     let len_const = i64_ty.const_int(total, false);
-    cg.ir().memset(alloca, align, fill, len_const)?;
+    cg.memset_buffer(alloca, align, fill, len_const)?;
     Ok(Some(alloca))
 }
 

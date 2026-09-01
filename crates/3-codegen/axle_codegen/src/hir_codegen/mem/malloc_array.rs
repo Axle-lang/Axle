@@ -212,7 +212,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // right that null is reachable.
     if zero_data {
         let zero = cg.context.i8_type().const_zero();
-        cg.ir().memset(base, 8, zero, total)?;
+        cg.memset_buffer(base, 8, zero, total)?;
     }
     write_array_header(cg, base, count).map(Into::into)
 }

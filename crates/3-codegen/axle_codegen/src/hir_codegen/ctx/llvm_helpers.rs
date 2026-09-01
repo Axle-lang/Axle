@@ -129,6 +129,68 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
+    /// `memset` through a buffer, with the value caches it invalidates.
+    ///
+    /// The invalidation is here rather than at the call sites because it is a
+    /// property of the operation: a bulk write moves the contents behind every
+    /// load already cached through that memory. Nine of the ten memory writers
+    /// in codegen did not invalidate — one did, and the rest were a duty each
+    /// new writer would have had to remember. A wrapper cannot be forgotten
+    /// the way a duty can.
+    ///
+    /// `invalidate_loads_through_buffer` and not the full clear: the buffer's
+    /// SSA identity does not change, only its contents, so the *pointer*
+    /// caches stay live and a later `arr[i]` still skips reloading the slot.
+    ///
+    /// # Errors
+    /// Propagates the kernel's builder error.
+    pub(in crate::hir_codegen) fn memset_buffer(
+        &mut self,
+        ptr: PointerValue<'ctx>,
+        align: u32,
+        byte: inkwell::values::IntValue<'ctx>,
+        len: inkwell::values::IntValue<'ctx>,
+    ) -> Result<(), CodegenError> {
+        self.ir().memset(ptr, align, byte, len)?;
+        self.invalidate_loads_through_buffer();
+        Ok(())
+    }
+
+    /// `memmove` within or between buffers, with the value caches it
+    /// invalidates — see [`Self::memset_buffer`].
+    ///
+    /// # Errors
+    /// Propagates the kernel's builder error.
+    pub(in crate::hir_codegen) fn memmove_buffer(
+        &mut self,
+        dst: PointerValue<'ctx>,
+        dst_align: u32,
+        src: PointerValue<'ctx>,
+        src_align: u32,
+        len: inkwell::values::IntValue<'ctx>,
+    ) -> Result<(), CodegenError> {
+        self.ir().memmove(dst, dst_align, src, src_align, len)?;
+        self.invalidate_loads_through_buffer();
+        Ok(())
+    }
+
+    /// `memcpy` into a buffer, with the value caches it invalidates — see
+    /// [`Self::memset_buffer`].
+    ///
+    /// # Errors
+    /// Propagates the kernel's builder error.
+    pub(in crate::hir_codegen) fn memcpy_buffer(
+        &mut self,
+        dst: PointerValue<'ctx>,
+        dst_align: u32,
+        src: PointerValue<'ctx>,
+        src_align: u32,
+        len: inkwell::values::IntValue<'ctx>,
+    ) -> Result<(), CodegenError> {
+        self.ir().memcpy(dst, dst_align, src, src_align, len)?;
+        self.invalidate_loads_through_buffer();
+        Ok(())
+    }
     /// `build_load(ty, ptr, label)` plus every piece of load metadata
     /// the **HIR type alone** implies: `!tbaa`, `!noundef`, `!align`,
     /// and the `!range` of a type whose storage is narrower than its

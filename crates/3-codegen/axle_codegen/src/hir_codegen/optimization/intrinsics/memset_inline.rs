@@ -73,6 +73,10 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     if align > 1 {
         apply_call_param_align(cg.context, site, align as u64, 0)?;
     }
+    // An inlined `memset` writes memory like any other, so it invalidates what
+    // was cached through it — the same duty `memset_buffer` carries for the
+    // library form, discharged here because this one emits its own call.
+    cg.invalidate_loads_through_buffer();
     Ok(())
 }
 
