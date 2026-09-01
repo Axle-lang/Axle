@@ -285,16 +285,17 @@ faut un destructeur, ou le mécanisme de teardown étendu aux classes qui porten
 un handle en champ.
 
 **Les points 1-3 sont implémentables et l'ont été** (patch validé, `socket_streams`
-vert), mais **le gain est bloqué en amont et la prémisse de cette entrée est
-fausse**. « Comme il accepte déjà un fichier » : il ne l'accepte pas. Un objet
-construit dans un blob stdlib porte une étiquette RTTI que le `switch` de
-l'utilisateur n'a jamais vue, et le programme abandonne sur `vtable drift`
-(§21.12). Le point 2 est précisément *« `getInputStream` devient un corps Axle
-faisant `new SocketInputStream(...)` »* — ce `new` est abaissé dans `stdlib.bc`,
-donc tout flux obtenu par la voie documentée serait indispatchable. §5.13 attend
-§21.12.
+vert). L'obstacle qui les rendait sans gain — un objet construit dans un blob
+stdlib portait une étiquette RTTI que le `switch` de l'utilisateur n'avait
+jamais vue, et le programme abandonnait sur `vtable drift` — n'existe plus :
+l'étiquette est dérivée du nom qualifié de la classe
+(`axle_common::abi::rtti::tag_for_name`), donc elle vaut la même chose dans
+toutes les unités. Le point 2 — *« `getInputStream` devient un corps Axle
+faisant `new SocketInputStream(...)` »* — abaisse ce `new` dans `stdlib.bc` et
+le flux qui en sort est dispatchable côté utilisateur, ce que garde
+`tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`.
 
-**Et le teardown, une fois §21.12 levé, n'a qu'une forme.** Un destructeur écrit
+**Et le teardown n'a qu'une forme.** Un destructeur écrit
 en `net.axle` ne marche pas : `HirClassExport` ne porte pas d'emplacement de
 destructeur et `class_method_names` ne filtre que `__ctor`. Donc « étendre le
 teardown » et « donner un destructeur » sont le **même** changement : `synth_dtor`

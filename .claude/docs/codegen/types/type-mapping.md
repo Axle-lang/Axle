@@ -119,6 +119,38 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
+## The `__type_id` tag is keyed by name, not by `TypeId`
+
+A polymorphic class carries a hidden `__type_id : i32` header at slot 0; a
+throwable one carries it trailing, and a class sema proved monomorphic
+(`tagless_classes`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
+placement **and** its value, so the allocation that stamps it and every reader
+(`x is T`, trait dispatch) cannot drift.
+
+The value is `axle_common::abi::rtti::tag_for_name` — FNV-1a over the class's
+qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory
+is an instance of nothing. It is **not** the class's `TypeId`, because an object
+can be built by one compilation and dispatched by another: the standard library
+compiles each module to its own bitcode blob, and a `TypeId` is a dense index
+minted in registration order *within* one compilation, so the two units would
+mean different numbers by the same header. The qualified name is the identity
+that already survives leaving a compilation — the same key the TBAA type nodes
+are built from, for the same reason, and the reason
+`check_no_local_id_in_metadata_label.sh` exists.
+
+The algorithm is written out in `axle_common` rather than taken from a library
+because it is **ABI**: a blob built yesterday must dispatch against a program
+built today, so changing it invalidates every previously built `stdlib.bc`.
+
+A **throwable** class keeps its `TypeId`: its identity already crosses by name
+through the runtime's exception-class registry, and a second bridge over one
+identity would have to be kept in step with the first.
+
+The seam is guarded end to end by
+`tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`,
+which hands a stream the stdlib's blob allocated to a user function typed by the
+trait and asserts its exit code.
+
 ## Field order is a stamped decision, not the declaration
 
 A type's fields are emitted in the order **sema assigned**, not the order they

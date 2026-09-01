@@ -128,8 +128,13 @@ Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 `optimization/metadata/range_md.rs` — on loads with statically proven bounds:
 - Bool loads: `!{i8 0, i8 2}`
 - Char loads: `!{i32 0, i32 0x110000}` (Unicode scalar, tightest single-range superset)
-- RTTI class_id loads: `!{i32 0, i32 N+1}` where N is the class count
 - Enum tag loads: `!{iN 0, iN n_variants}` (jump-table friendly)
+
+The RTTI `__type_id` load carries **no** `!range`. Its value is derived from the
+class's qualified name (`abi::rtti::tag_for_name`), so it is spread over the
+whole `i32` rather than bounded by the program's type count — and a `!range`
+claiming a bound the tag does not hold is poison that lets LLVM fold away the
+comparisons which *are* the `is` check and the dispatch `switch`.
 
 The Bool / Char pair is attached by `attach_for_hir_load`, which
 `ProgramCodegen::typed_load` calls for **every** typed load — a field, an
@@ -150,7 +155,7 @@ forward interval in the load's width:
   and LLVM's wrapping form, which no caller here means to state.
 
 Callers therefore hand over the bound they proved and carry no guard of
-their own (`attach_tag_range` included).
+their own.
 
 LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 

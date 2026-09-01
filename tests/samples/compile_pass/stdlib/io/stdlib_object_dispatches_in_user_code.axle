@@ -1,0 +1,63 @@
+// An object built inside the standard library, dispatched through a trait in
+// the user's own code.
+//
+// The two halves are compiled by different units. `File.openRead()` allocates
+// a `FileInputStream` inside `std/io`'s bitcode blob — the blob is built once
+// and merged into every program — while the `switch` that selects the trait
+// body is emitted where the call is written, here. Both read the object's
+// `__type_id`, so both must mean the same number by it.
+//
+// A `TypeId` cannot be that number: it is a dense index minted in registration
+// order *within one compilation*, so the stdlib's blob stamped one value and
+// the user's switch tested another. Every case missed and the program aborted
+// with "trait dispatch: receiver __type_id matched no implementor", on a
+// receiver whose class plainly implements the trait. Nothing was refused at
+// build time, because each unit was internally consistent — which is why only
+// a program that crosses the seam catches it, and why no sample did.
+//
+// The tag is now derived from the class's qualified name, the identity that
+// already survives leaving a compilation.
+// EXPECTED_EXIT: 11
+// UNIX_ONLY
+use std::io::File;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+use std::io::InputStream;
+
+// The user's own function, typed by the *trait*. Its dispatch table is built
+// here; the receiver it is handed was built over there.
+fn drain(s : InputStream) : i32 ! IOException {
+    let n : i32 = 0;
+    let b : i32 = s.read();
+    while (b >= 0) {
+        n = n + 1;
+        b = s.read();
+    }
+    return n;
+}
+
+fn main() : i32 {
+    let path : string = "rtti_seam.txt";
+
+    let out : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE)
+        catch e { return 90; };
+    // 11 bytes, one at a time — the write surface is byte-wise.
+    let text : string = "hello world";
+    let i : i32 = 0;
+    while (i < text.length) {
+        out.write(text.charAt(i) as i32) catch e { return 91; };
+        i = i + 1;
+    }
+    out.close() catch e { return 92; };
+
+    let f : File = new File(path);
+    // `openRead` runs in the stdlib's unit and returns the object it built.
+    let src : InputStream = f.openRead() catch e { return 93; };
+
+    let n : i32 = drain(src) catch e { return 94; };
+
+    src.close() catch e { return 95; };
+    f.delete() catch e { return 96; };
+    f.close() catch e { return 97; };
+    return n;
+}

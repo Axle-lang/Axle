@@ -129,7 +129,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
-| `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg::descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |

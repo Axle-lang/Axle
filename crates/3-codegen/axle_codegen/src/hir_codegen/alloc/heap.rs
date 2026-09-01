@@ -12,10 +12,11 @@
 //!    proved every field is written by the ctor body.
 //! 3. **Invoke the user ctor and stamp the RTTI tag** — call
 //!    `T::__ctor(self, args…)` if registered, then write the
-//!    most-derived `TypeId.0` at the `__type_id` slot (leading for a
-//!    normal class, trailing for a throwable one — see
+//!    most-derived class's runtime tag at the `__type_id` slot (leading
+//!    for a normal class, trailing for a throwable one — see
 //!    `rtti_tag`/`decl_types`) so the dispatch chain sees the concrete
-//!    runtime class.
+//!    runtime class. `rtti_tag` owns which number that is; the stamp
+//!    only says *whose*.
 //!
 //! Stdlib *handle classes* bypass the whole pipeline: their LLVM
 //! value is the `i64` registry pointer returned by the native
@@ -301,9 +302,10 @@ fn call_ctor<'ctx, 'hir>(
     Ok(())
 }
 
-/// Stamp the most-derived `TypeId.0` at the leading `__type_id`
+/// Stamp the most-derived class's runtime tag at the leading `__type_id`
 /// header slot prepended by `decl_types::declare_all` (index 0, owned
-/// by `rtti_tag`). Called AFTER the constructor so the derived class's
+/// by `rtti_tag`, which also owns what the number is). Called AFTER the
+/// constructor so the derived class's
 /// tag overwrites whatever a `super(...)` chain stamped at the same
 /// slot during base-class construction.
 fn stamp_type_id<'ctx, 'hir>(

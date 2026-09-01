@@ -579,6 +579,15 @@ pub fn is_check_receiver_not_class(ty: impl std::fmt::Debug) -> String {
     format!("is-check receiver isn't a class type: {:?}", ty)
 }
 
+/// A type whose layout reserves a `__type_id` slot, but whose definition
+/// carries no recoverable name. The tag is derived from the qualified name, so
+/// a nameless type observed through its tag is a drift between the layout that
+/// reserved the slot and the definition behind it — and a stamp that guessed a
+/// value would put an object in a class no reader names.
+pub fn rtti_tag_type_has_no_name(ty: axle_hir::TypeId) -> String {
+    format!("RTTI tag requested for type id {} which has no name", ty.0)
+}
+
 // ── VarDecl / locals invariants — `hir_codegen::dispatch_stmt` ──────────
 
 /// A `Direct` local (no spill, lives in SSA) was emitted without an

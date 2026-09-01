@@ -25,7 +25,7 @@ pub mod metadata;
 // `optimization::metadata::range_md::...`.
 pub use attrs::{fn_attrs, inline_hint, param_attrs, return_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};
-// `align_md`, `distinct_md` and `noundef_md` are reached only via the
-// full `metadata::*` path by their single call sites, so they are not
+// `align_md`, `distinct_md`, `noundef_md` and `range_md` are reached only via
+// the full `metadata::*` path by their single call sites, so they are not
 // re-exported at the short `optimization::*` path.
-pub use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, range_md, tbaa};
+pub use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, tbaa};

@@ -105,6 +105,28 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object the standard library built is now dispatchable in your own
+  code.** Passing a stream you obtained from the library to a function of yours
+  typed by the trait linked, ran, and aborted:
+
+  ```axle
+  fn drain(s : InputStream) : i32 ! IOException { … }
+
+  let src : InputStream = new File(path).openRead();
+  let n : i32 = drain(src);
+  // axle: trait dispatch: receiver __type_id matched no implementor
+  ```
+
+  The two halves are compiled separately — the library allocates the stream
+  inside its own module, while the dispatch that selects the method body is
+  built where you wrote the call — and each was labelling the object's class
+  with a number that only meant something inside itself. Every case missed, on
+  a receiver whose class plainly implements the trait, and nothing was refused
+  at build time. The label is now derived from the class's name, which means
+  the same thing everywhere, so `is` checks and trait calls answer across that
+  boundary. Programs that only ever built and dispatched objects within one
+  module were never affected.
+
 - **A standard-library class is now seen to implement the traits it
   declares.** Each stdlib source is analysed on its own, so a supertype
   declared by a sibling module — `class Socket : Closeable`, where `Closeable`
@@ -115,10 +137,15 @@ under **Breaking**.
   is actually knowable, so those names resolve and the ones that genuinely do
   not exist are reported instead.
 
-  A stdlib **handle** class — `Pattern`, `Socket` — is exempt from the
-  unclosed-resource diagnostic, and always was in substance: the compiler
-  emits a single scope-exit release on the sole owner of the handle, so asking
-  for a visible `close()` would be asking for a call it already writes.
+  **What you may notice:** the unclosed-resource diagnostic (E0511) now fires
+  on standard-library resources it never reached — a `File` or a stream left
+  unclosed. That is the enforcement the documentation already describes; pair
+  the open with `defer f.close();` as it shows.
+
+  A stdlib **handle** class — `Pattern`, `Socket` — is exempt, and always was
+  in substance: the compiler emits a single scope-exit release on the sole
+  owner of the handle, so asking for a visible `close()` would be asking for a
+  call it already writes.
 
 - **Re-binding a `T[]` array now writes the buffer it names.** A binding
   declared `T[]` and initialised from an inline constructor took the

@@ -2,13 +2,17 @@
 //!
 //! Each class struct ends with a hidden `__type_id : i32` slot
 //! (appended by `decl_types::declare_all`). Allocation sites stamp
-//! the slot with the class's `TypeId.0` immediately after the
+//! the slot with the class's **runtime tag** immediately after the
 //! constructor returns (`allocation::stamp_type_id` for direct
 //! `new`; the spawn ctor thunk does the same when run on a worker).
+//! `rtti_tag::rtti_tag_value` mints that number for the stamp and for
+//! this check alike, so the two cannot spell one class differently —
+//! and it is derived from the class's name rather than its `TypeId`,
+//! because the object may have been built by another compilation.
 //!
 //! The check is fully unrolled at codegen time: it loads the
 //! receiver's tag and emits an `(tag == c1) || (tag == c2) || …` chain
-//! over an **accept set** of concrete `TypeId`s. No runtime helper, no
+//! over an **accept set** of concrete classes. No runtime helper, no
 //! global table — LLVM folds the chain into a switch / icmp+or sequence
 //! under `-O1+`. Two target families share one lowering:
 //!
@@ -33,7 +37,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::{invariant_md, range_md};
+use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
@@ -60,14 +64,22 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
-    range_md::attach_tag_range(cg.context, tag_loaded, read::layout::type_count(cg) as u64)?;
+    // No `!range` on the load. A normal class's tag is derived from its name
+    // (`rtti_tag`), so it is a value spread over the whole `i32`, not an index
+    // below the program's type count — and a `!range` that claimed otherwise
+    // would license LLVM to fold away comparisons that are the whole check.
     invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
     let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
     let accept = accept_set(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;
     for id in accept {
-        let case = cg.ir().const_int_of(i32_ty, id.0 as u64, false);
+        // The same value the allocation stamped — `rtti_tag` owns it, so a
+        // reader cannot spell the receiver's identity differently from the
+        // writer.
+        let case = cg
+            .ir()
+            .const_int_of(i32_ty, u64::from(cg.rtti_tag_value(id)?), false);
         let cmp = cg
             .ir()
             .int_compare(IntPredicate::EQ, tag, case, labels::LL_RTTI_IS_CHECK)?;
