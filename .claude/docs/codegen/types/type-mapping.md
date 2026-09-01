@@ -119,6 +119,10 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
+`declare_all` then refuses a program in which two tagged classes derive to one
+runtime tag (see the next section) — a build-time diagnostic rather than an `is`
+that answers true for the wrong class.
+
 ## The `__type_id` tag is keyed by name, not by `TypeId`
 
 A polymorphic class carries a hidden `__type_id : i32` header at slot 0; a
@@ -142,6 +146,8 @@ The algorithm is written out in `axle_common` rather than taken from a library
 because it is **ABI**: a blob built yesterday must dispatch against a program
 built today, so changing it invalidates every previously built `stdlib.bc`.
 
+A derivation is not an injection, so `decl_types::declare_all` checks the
+program's tagged classes for two names landing on one tag and refuses to build.
 A **throwable** class keeps its `TypeId`: its identity already crosses by name
 through the runtime's exception-class registry, and a second bridge over one
 identity would have to be kept in step with the first.

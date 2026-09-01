@@ -588,6 +588,17 @@ pub fn rtti_tag_type_has_no_name(ty: axle_hir::TypeId) -> String {
     format!("RTTI tag requested for type id {} which has no name", ty.0)
 }
 
+/// Two classes whose qualified names derive to one runtime tag. Refused rather
+/// than tolerated: an `is` check would answer true for the wrong class, and a
+/// trait `switch` would enter one class's case holding an instance of the
+/// other, calling a method against a layout that is not its own.
+pub fn rtti_tag_collision(first: &str, second: &str, tag: u32) -> String {
+    format!(
+        "runtime type tags collide: `{first}` and `{second}` both derive to {tag}; \
+         rename one of them"
+    )
+}
+
 // ── VarDecl / locals invariants — `hir_codegen::dispatch_stmt` ──────────
 
 /// A `Direct` local (no spill, lives in SSA) was emitted without an
