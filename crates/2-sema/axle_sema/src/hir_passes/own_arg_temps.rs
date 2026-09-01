@@ -21,8 +21,17 @@
 //!
 //! Only when the call **is** the statement's whole expression — a bare
 //! expression statement, a `let`'s initialiser, a `return`'s operand. There the
-//! arguments are the first things the statement evaluates, in order, so lifting
-//! them to just before it is where they already ran.
+//! arguments are the first things the statement evaluates, so lifting them to
+//! just before it is where they already ran.
+//!
+//! *In order* is the second half of that, and it does not come for free. This
+//! pass lifts a **subset** — only the arguments that own something — and a
+//! lifted one lands ahead of every predecessor left behind. `two(noisy(),
+//! mk())` ran `mk()` first, which the source does not say and no diagnostic
+//! reported. So an argument is lifted only while every argument before it is
+//! [`is_inert`]: a read of storage or a constant, which nothing can observe on
+//! either side of the value. The first predecessor that can act closes the door
+//! for the rest of the list.
 //!
 //! Anywhere else it declines, and declining leaks — today's behaviour. A call
 //! under a `? :` or behind `&&` is evaluated conditionally, and hoisting its
@@ -79,6 +88,15 @@ impl Binder<'_> {
         let mut decls = Vec::new();
         for arg in c.args.iter_mut() {
             if !needs_a_name(arg) {
+                // Lifting a *subset* of the arguments is not lifting them "in
+                // order": a hoisted one lands ahead of every predecessor left
+                // behind. That is only unobservable while those predecessors
+                // are inert, so the first one that can act closes the door on
+                // the rest — and closing it leaks, which is the trade this
+                // pass already takes everywhere it declines.
+                if !is_inert(arg) {
+                    break;
+                }
                 continue;
             }
             let span = arg.span;
@@ -134,6 +152,35 @@ impl HirStmtRewrite for Binder<'_> {
         }
         walk_stmt_rewrite(self, stmt, out);
     }
+}
+
+/// Whether an argument left in place, and so evaluated *after* a later one that
+/// was hoisted, cannot be observed to have moved.
+///
+/// A read of storage and a constant are the two shapes that qualify: neither
+/// writes, allocates, calls or throws, so nothing can tell which side of the
+/// hoisted value they ran on. Everything else is refused without looking
+/// closer — a call is the obvious case, but an index can throw and a field can
+/// hang off a call, and this pass has no business proving otherwise when the
+/// cost of being wrong is a reordered program and the cost of being
+/// conservative is the leak that was already there.
+///
+/// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
+/// inert and a run of owned arguments lifts whole.
+fn is_inert(e: &HirExpr) -> bool {
+    matches!(
+        e.kind,
+        HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::SelfExpr
+    )
 }
 
 /// `true` for an argument that owns a single-owner allocation and has no name
@@ -223,6 +270,42 @@ mod tests {
     #[test]
     fn test_needs_a_name_refuses_an_unowned_type() {
         assert!(!needs_a_name(&a_call(Vec::new(), HirType::I64)));
+    }
+
+    // ── the order rule ───────────────────────────────────────────────────
+
+    /// A read of storage and a constant are the two shapes a hoisted value may
+    /// pass: nothing can tell which side of it they ran on.
+    #[test]
+    fn test_is_inert_accepts_a_read_and_a_constant() {
+        for kind in [
+            HirExprKind::Local(LocalId::new(0)),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::SelfExpr,
+            HirExprKind::IntLiteral(3),
+            HirExprKind::BoolLiteral(true),
+            HirExprKind::NullLiteral,
+        ] {
+            assert!(is_inert(&node(kind, HirType::I64)));
+        }
+    }
+
+    /// A call is the shape that made this rule necessary — and an index is
+    /// refused with it, since a bounds failure is an effect with a position.
+    #[test]
+    fn test_is_inert_refuses_a_call_and_an_index() {
+        assert!(!is_inert(&a_call(Vec::new(), HirType::I64)));
+        let indexed = node(
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
+                idx: Box::new(node(HirExprKind::IntLiteral(0), HirType::I64)),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+            }),
+            HirType::I64,
+        );
+        assert!(!is_inert(&indexed));
     }
 
     /// A field read names storage its container owns. Naming it again would

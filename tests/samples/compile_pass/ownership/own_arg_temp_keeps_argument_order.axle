@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// An owned argument is given a name so a release can be filed against it, and
+// that name is declared ahead of the statement. Lifting a *subset* of the
+// arguments is not lifting them "in order": the lifted one lands ahead of
+// every predecessor left behind.
+//
+// Here `mk` allocates and `tick` does not, so only `mk`'s value is a candidate
+// for a name — and hoisting it would run it before `tick`, which the source
+// does not say. Nothing is refused and the sum is still 3, so only the order
+// itself can catch it: each call stamps a monotonic counter into its own slot,
+// and the assertions read the stamps back.
+//
+// `tick` is not inert, so the hoist declines and the argument keeps its place.
+// Declining leaks that one allocation, which is the trade the pass takes
+// everywhere it cannot prove the move safe — a leak against a reordered
+// program is not a trade at all.
+class Box {
+    pub(file) v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+
+fn tick(log : i64[], slot : i64) : i64 {
+    log[0] = log[0] + 1;
+    log[slot] = log[0];
+    return 1;
+}
+
+fn mk(log : i64[]) : Box {
+    log[0] = log[0] + 1;
+    log[2] = log[0];
+    return new Box(2);
+}
+
+fn two(a : i64, b : Box) : i64 {
+    return a + b.v;
+}
+
+fn main() : i32 {
+    let log : i64[] = malloc<i64>(4);
+    log[0] = 0;
+    log[1] = 0;
+    log[2] = 0;
+
+    let r : i64 = two(tick(log, 1), mk(log));
+
+    // The source evaluates `tick` first, so it holds the first stamp.
+    if (log[1] != 1) { return 1; }
+    if (log[2] != 2) { return 2; }
+    if (r != 3) { return 3; }
+    return 0;
+}

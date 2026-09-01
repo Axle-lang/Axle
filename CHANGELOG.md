@@ -138,10 +138,13 @@ under **Breaking**.
   the heap for the life of the program.
 
   It is released where the call is the whole statement — `let t = f(g());`,
-  `f(g());`, `return f(g());`. An argument to a call nested in a larger
-  expression, or one evaluated conditionally (behind `&&`, inside `? :`), keeps
-  the old behaviour: releasing it would mean moving its evaluation, which is a
-  changed program rather than a fixed one.
+  `f(g());`, `return f(g());`. Three shapes keep the old behaviour, for one
+  reason: releasing them would mean moving an evaluation, which is a changed
+  program rather than a fixed one. An argument to a call nested in a larger
+  expression; one evaluated conditionally (behind `&&`, inside `? :`); and one
+  that sits after an argument which can itself do something — `f(g(), make())`
+  releases nothing, because giving `make()` a name ahead of the statement would
+  run it before `g()`.
 
 - **A constructor that stores a field twice releases the value it displaces.**
   The second store leaked the first, once per construction — so a field
