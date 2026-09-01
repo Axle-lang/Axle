@@ -31,6 +31,7 @@ use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVaria
 use super::release::{Backed, Withheld};
 use super::{is_drop_owned_object, Walker};
 use axle_hir_facts::ownership::param::capture::CapturePolicy;
+use axle_sema_kernel::ownership::Origin;
 
 /// The `own` parameters of a type the ledger releases, each with the verdict
 /// its body earns.
@@ -141,6 +142,11 @@ impl Walker<'_> {
             let local = self.minter.fresh(|_| name.clone(), p.ty.clone(), span);
             self.local_tys.insert(local, p.ty.clone());
             self.adopted_params.insert(local);
+            // The transfer is the acquisition: `own` handed the storage in, so
+            // the parameter's backing is this body's to release, and every
+            // name that reaches it — the entry binding first — inherits that.
+            self.releases
+                .originate(Backed::Param(p.id), Origin::Acquired);
             // No claim against the parameter itself: the entry binding below is
             // a declaration, and the declaration path files the claim through
             // `join_backing`, which `alias`es the local onto this very backing.

@@ -135,7 +135,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         stdlib_classes,
         type_modules,
         stdlib_handle_teardowns,
-        stdlib_opaque_string_returns,
+        stdlib_opaque_returns,
         stdlib_exception_classes,
         // The id allocator's high-water mark. Minting an id is not a decision,
         // and the node that carries it is hashed where it lands.
@@ -202,7 +202,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(stdlib_classes, h);
     unordered(type_modules, h);
     unordered(stdlib_handle_teardowns, h);
-    unordered(stdlib_opaque_string_returns, h);
+    unordered(stdlib_opaque_returns, h);
     unordered(stdlib_exception_classes, h);
 
     // Effects and purity.

@@ -92,6 +92,7 @@
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
 
+mod acquisition;
 mod block_tail;
 mod classify;
 mod collectors;
@@ -313,7 +314,17 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // provably return a fresh owned object. Computed once under a shared
     // borrow, before the mutable per-function rewrite loop.
     let facts = OwnershipFacts::build(program);
-    let returns_owned_fresh = returns_fresh::compute(program);
+    let returns_owned_fresh = returns_fresh::compute(program, &facts);
+    // The bodiless functions of this compilation and the stdlib methods whose
+    // body hands back a receiver field — what `acquisition_of` reads to tell a
+    // shim minting a handle from a getter handing one back.
+    let native_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_native)
+        .map(|f| f.id.0)
+        .collect();
+    let opaque_returns: HashSet<u32> = program.stdlib_opaque_returns.iter().map(|f| f.0).collect();
     // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
     // { return (x)=>x+n; }`) — a caller binding the result owns the env.
     let returns_owned_closure = compute_returns_owned_closure(program);
@@ -328,7 +339,11 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         // path yields an allocation made on that path — so a transformation
         // that re-routes the returns drops the claim instead of inheriting it.
         // A `false` is the conservative default, which no rule established.
-        f.returns_fresh_alloc = if storage.is_fresh_alloc() {
+        // Stamped for an owned-object return only: that is the slot codegen
+        // marks `noalias`, and the verdict now also covers buffers and values
+        // whose return slot it does not describe.
+        let object_return = matches!(f.return_type, HirType::HeapOwned(_));
+        f.returns_fresh_alloc = if object_return && storage.is_fresh_alloc() {
             axle_hir::Stamped::new(
                 true,
                 axle_hir::PassId::DropInsertion,
@@ -364,6 +379,8 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         owning_enums: &owning_enums,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
+        native_fns: &native_fns,
+        opaque_returns: &opaque_returns,
         returns_owned_closure: &returns_owned_closure,
         dtor_elided_containers,
         handle_teardowns,
@@ -439,6 +456,11 @@ struct ProgramTables<'a> {
     returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
     returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// `FunctionId.0` of every function with no body in this compilation.
+    native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib method whose body hands back a receiver
+    /// field ([`HirProgram::stdlib_opaque_returns`]).
+    opaque_returns: &'a HashSet<u32>,
     /// `(function, local)` of every inlined stack container whose owned graph
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
@@ -603,6 +625,8 @@ fn rewrite_function(
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
+        native_fns: tables.native_fns,
+        opaque_returns: tables.opaque_returns,
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
@@ -732,6 +756,14 @@ pub(super) struct Walker<'a> {
     /// caller frees the environment once at scope exit, and carries the
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// `FunctionId.0` of every bodiless function — a shim, or a stdlib method
+    /// compiled into `stdlib.bc`. Read with [`Self::opaque_returns`] by
+    /// `acquisition_of` to tell a shim minting a handle from a method handing
+    /// one back off its receiver.
+    pub(super) native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib method whose body returns a receiver
+    /// field ([`HirProgram::stdlib_opaque_returns`]).
+    pub(super) opaque_returns: &'a HashSet<u32>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; drained into
@@ -929,11 +961,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
-            body: HirBlock::with_result(
-                vec![array_local_decl(0), array_local_decl(1)],
-                assign,
-                sp(),
-            ),
+            body: HirBlock::with_result(vec![seed_array(0), seed_array(1)], assign, sp()),
             locals: vec![array_local(0), array_local(1)],
             span: sp(),
             ..Default::default()
@@ -1199,6 +1227,22 @@ mod tests {
         }
     }
 
+    /// `let a<id> = [..];` — a local holding a buffer this body obtained, so
+    /// the aliases the tests below declare have a backing with a stated
+    /// origin to collapse onto. A local read from nowhere has none, and the
+    /// ledger grants it no release.
+    fn seed_array(id: u32) -> HirStmt {
+        dyn_array_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                dyn_array_ty(),
+                HirExprKind::ArrayInit(Vec::new()),
+            ),
+        )
+    }
+
     fn count_free_arrays(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1215,16 +1259,15 @@ mod tests {
     /// buffers) and would register both → double-free.
     #[test]
     fn test_free_array_declaration_alias_freed_once() {
-        // `a` init is a bare local read of a param-like local (id 9, not
-        // owned) so `a` is NOT seen as an alias and is registered; `b`
-        // aliases `a`.
+        // `a` is declared from a seeded local (id 9) and `b` from `a`: three
+        // names, one buffer this body obtained.
         let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));
         let b_decl = dyn_array_decl(1, dyn_array_local_expr(0));
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1268,7 +1311,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1297,7 +1340,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(8), seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1353,6 +1396,25 @@ mod tests {
         }
     }
 
+    /// `let w<id> = downgrade(s);` — a weak reference this body minted.
+    fn seed_weak(id: u32) -> HirStmt {
+        let shared = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Local(LocalId::new(100)),
+        );
+        weak_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                weak_ty(),
+                HirExprKind::Downgrade(Box::new(shared)),
+            ),
+        )
+    }
+
     fn count_weak_decs(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1372,15 +1434,14 @@ mod tests {
     /// like an array buffer. Guards the S1 weak-alias double-decrement.
     #[test]
     fn test_weak_declaration_alias_decremented_once() {
-        // `w0` init is a bare local read of a non-owned local (id 9) so
-        // `w0` is registered; `w1` aliases `w0`.
+        // `w0` is declared from a seeded weak (id 9); `w1` aliases `w0`.
         let w0_decl = weak_decl(0, weak_local_expr(9));
         let w1_decl = weak_decl(1, weak_local_expr(0));
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            body: HirBlock::new(vec![seed_weak(9), w0_decl, w1_decl], sp()),
             locals: vec![weak_hir_local(0), weak_hir_local(1), weak_hir_local(9)],
             span: sp(),
             ..Default::default()
@@ -1405,7 +1466,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            body: HirBlock::new(vec![seed_weak(8), seed_weak(9), w0_decl, w1_decl], sp()),
             locals: vec![
                 weak_hir_local(0),
                 weak_hir_local(1),
@@ -1461,7 +1522,10 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
-            body: HirBlock::new(vec![w0_decl, w1_decl, nested_stmt], sp()),
+            body: HirBlock::new(
+                vec![seed_weak(8), seed_weak(9), w0_decl, w1_decl, nested_stmt],
+                sp(),
+            ),
             locals: vec![
                 weak_hir_local(0),
                 weak_hir_local(1),
@@ -1520,6 +1584,27 @@ mod tests {
         }
     }
 
+    /// `let h<id> = new Handle(..);` — a registry index the runtime minted
+    /// for this body, the shape `new Pattern(..)` lowers to.
+    fn seed_handle(id: u32) -> HirStmt {
+        handle_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                handle_ty(),
+                HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                    escape: Default::default(),
+                    ctor: Default::default(),
+                    ty: TypeId::new(5),
+                    args: vec![],
+                    strategy: Default::default(),
+                    unwind: Default::default(),
+                }),
+            ),
+        )
+    }
+
     fn count_close_handles(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1547,14 +1632,13 @@ mod tests {
     /// B4 handle-alias double-free (the SIGSEGV family).
     #[test]
     fn test_handle_declaration_alias_closed_once() {
-        // `h0` init reads a non-owned local (id 9) so `h0` is registered;
-        // `h1` aliases `h0`.
+        // `h0` is declared from a seeded handle (id 9); `h1` aliases `h0`.
         let h0_decl = handle_decl(0, handle_local_expr(9));
         let h1_decl = handle_decl(1, handle_local_expr(0));
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(9), h0_decl, h1_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),
@@ -1585,7 +1669,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl, h2_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(9), h0_decl, h1_decl, h2_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),
@@ -1615,7 +1699,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(8), seed_handle(9), h0_decl, h1_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),

@@ -30,7 +30,7 @@
 
 use axle_hir::{HirLValue, HirNodeId};
 use axle_hir_facts::place::receiver::{lvalue_field_key, PlaceRoot};
-use axle_sema_kernel::ownership::{Claim, ReleaseLedger};
+use axle_sema_kernel::ownership::{Claim, Origin, ReleaseLedger};
 
 /// The storage a field store displaces, as the registry names it.
 ///
@@ -145,7 +145,11 @@ impl Accounting {
     /// File `verdict` against the generation this store ends, and move the
     /// place on to the one it begins.
     pub(super) fn record(&mut self, r: Displaced, verdict: &Verdict) -> Claim {
-        self.ledger.declare(r);
+        // The displaced value is the container's: eligibility proved every
+        // store moved a unique fresh owner into the slot, so the generation a
+        // store ends was placed by this program and is the container's to
+        // release.
+        self.ledger.originate(r, Origin::Held);
         let claim = match verdict {
             Verdict::Reclaim(_) => self.ledger.resource(r).claim(()),
             Verdict::Declined(why) => {

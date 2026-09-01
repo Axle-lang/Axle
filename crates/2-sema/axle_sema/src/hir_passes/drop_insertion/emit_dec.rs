@@ -236,6 +236,8 @@ mod tests {
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<TypeId, axle_hir::FunctionId>,
+        native_fns: HashSet<u32>,
+        opaque_returns: HashSet<u32>,
     }
 
     impl Fixture {
@@ -250,6 +252,8 @@ mod tests {
                 returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
                 handle_teardowns: HashMap::new(),
+                native_fns: HashSet::new(),
+                opaque_returns: HashSet::new(),
             }
         }
 
@@ -275,6 +279,8 @@ mod tests {
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,
+                native_fns: &self.native_fns,
+                opaque_returns: &self.opaque_returns,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),

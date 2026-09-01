@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A method that hands back a buffer its object still owns is not an
+// acquisition, so the caller passing that result straight into a call must
+// not release it. The argument is named by `own_arg_temps`, the name reaches
+// storage nothing here obtained, and the ledger refuses the claim: no free.
+//
+// The loop is what makes the failure observable rather than lucky — one
+// wrong free of the object's buffer may go unnoticed, two hundred land on a
+// reused block, and the read after the loop is a read of a freed buffer.
+class Frame {
+    px : i32[] = malloc<i32>(8);
+
+    pub fn pixels(self) : i32[] {
+        return self.px;
+    }
+}
+
+fn fill(buf : i32[], v : i32) : void {
+    let i : i64 = 0;
+    while (i < 8) {
+        buf[i] = v;
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let f = new Frame();
+    let turn : i32 = 0;
+    while (turn < 200) {
+        fill(f.pixels(), turn);
+        turn = turn + 1;
+    }
+    if (f.pixels()[0] != 199) {
+        return 1;
+    }
+    if (f.pixels()[7] != 199) {
+        return 2;
+    }
+    return 0;
+}

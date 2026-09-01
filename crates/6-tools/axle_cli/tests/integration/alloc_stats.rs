@@ -486,3 +486,92 @@ fn main() : i32 {
         "a temporary is released by whoever ended up holding it, exactly once"
     );
 }
+
+/// **A getter's result is not an acquisition.** A method that hands back a
+/// buffer its object still owns (`return self.px`) yields a value nothing in
+/// the caller names, so the release ledger used to grant the first claim on it
+/// — the object's own buffer, freed by its caller once per call and once more
+/// by the destructor. The ledger now files a release only against a stated
+/// acquisition, and a call nothing proves fresh states none.
+///
+/// Three shapes, because each reached the door a different way: the argument
+/// form is what `own_arg_temps` names, the bound form is the hand-written
+/// declaration, and the object form is the control that was already refused
+/// by the fresh-return proof and must stay refused.
+#[test]
+fn test_alloc_stats_getter_result_is_not_released_by_the_caller() {
+    const GETTERS: &str = r#"
+class Frame {
+    px : i32[] = malloc<i32>(8);
+    pub fn pixels(self) : i32[] { return self.px; }
+    pub fn viaLocal(self) : i32[] { let p : i32[] = self.px; return p; }
+}
+
+class Leaf { pub(file) n : i32 = 0; }
+class Holder {
+    leaf : Leaf = new Leaf();
+    pub fn inner(self) : Leaf { return self.leaf; }
+}
+
+fn fill(buf : i32[], v : i32) : void { buf[0] = v; }
+fn bump(l : Leaf) : void { l.n = l.n + 1; }
+
+fn main() : i32 {
+    let f = new Frame();
+    let h = new Holder();
+    let k : i32 = 0;
+    while (k < 50) {
+        fill(f.pixels(), k);                 // argument form
+        let p : i32[] = f.pixels();          // bound form
+        p[1] = k;
+        fill(f.viaLocal(), k);               // a field parked in a local first
+        bump(h.inner());                     // the object control
+        k = k + 1;
+    }
+    if (f.pixels()[0] != 49 || f.pixels()[1] != 49) { return 1; }
+    if (h.inner().n != 50) { return 2; }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(GETTERS, "getter_result");
+    assert!(
+        allocs >= 1,
+        "the frame's buffer is a real allocation, got {allocs}"
+    );
+    assert_eq!(
+        frees, allocs,
+        "a buffer handed back by its owner's method is released by that owner alone"
+    );
+}
+
+/// **A hand-back chain is proven link by link.** `wrap` returns `fresh()`'s
+/// result, and `fresh` returns a buffer it allocated: the fresh-return verdict
+/// is a fixpoint over the call graph, so the caller of `wrap` owns what it
+/// binds and releases it. Before the fixpoint a call on a return path was
+/// unproven and the chain leaked one buffer per level.
+#[test]
+fn test_alloc_stats_a_returned_call_result_is_proven_through_the_chain() {
+    const CHAIN: &str = r#"
+fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn wrap(v : i64) : i64[] { return fresh(v); }
+fn twice(v : i64) : i64[] { let w = wrap(v); return w; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = wrap(k);
+        if (a[0] != k) { return 1; }
+        let b = twice(k);
+        if (b[0] != k) { return 2; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(CHAIN, "returned_call_chain");
+    assert!(allocs >= 40, "two buffers per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "each level hands the buffer on, and the last owner releases it"
+    );
+}

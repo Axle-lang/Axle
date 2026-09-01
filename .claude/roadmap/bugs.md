@@ -29,11 +29,17 @@ réponse de `c`.
 Mesuré : fuite, jamais un double free — le tampon abandonné n'a plus *aucun*
 releveur. C'est la direction sûre, et c'est pourquoi ce n'est pas 🔴.
 
-Le kernel a besoin d'une opération de plus : `repoint(name, of)`, qui détache
-`name` comme `rebind` puis le rattache à `root(of)` **sans** emporter son ancien
-ensemble. `union` reste la déclaration, `repoint` devient la réaffectation. Les
-tests du kernel valident aujourd'hui la sémantique déclaration ; aucun ne pose la
-question de la réaffectation avec un alias antérieur.
+Le kernel a l'opération : `ReleaseLedger::repoint(name, of)` détache `name`
+sans emporter ses alias, passe le dépôt au premier nom qui atteint encore
+l'ancien backing (`Repointed::successor`) ou le retire et rapporte `abandoned`
+(soupe de 720 permutations `prop_a_reassignment_never_leaves_a_backing_with_two_releases`).
+
+Reste le consommateur : `handle_stmt::defuse_realiased_assigns` appelle encore
+`alias(target, src)`. Le passer à `repoint`, tenir `decl_scope: HashMap<LocalId,
+u32>` dans le walker (posé dans `handle_variable_decl`) et enregistrer le
+successeur par `register_cleanup_in(b, decl_scope[b])` — le bloc de `b`, pas
+celui du store. Garde-fou : le programme ci-dessus sous `--alloc-stats`
+(`allocs=2 frees=2`).
 
 ---
 
@@ -81,68 +87,48 @@ c'est un champ sur `HirLocal` (ou sur le `StackAlloc`), lu par `handle_decl`.
 
 ---
 
-### 0.0.21. Le chemin `T[]` de `handle_decl` revendique un résultat d'appel sans provenance 🔴
+### 0.0.24. Résidus du chantier « provenance » (branche `fix/ownership-provenance`) 🟠
 
-```axle
-class Frame {
-    px : i32[] = malloc<i32>(8);
-    pub fn pixels(self) : i32[] { return self.px; }
-}
+Le registre exige désormais une acquisition (`Origin`) avant d'accorder une
+libération, et `drop_insertion` la déclare par une seule table
+(`drop_insertion/acquisition.rs`). Ce qui reste, dans l'ordre du plan
+(`~/.claude/plans/sleepy-chasing-alpaca.md`) :
 
-fn fill(buf : i32[], v : i32) : void { ... }
+1. **§0.0.20** — `dtor_elided_containers` → stamp `HirAllocation.owned_graph`
+   (`#[serde(default)]`), lu par `handle_decl` comme un
+   `withhold(local, Withheld::FrameReclaims)`.
+2. **§40** — replier l'émission de `field_reclaim` dans la marche de
+   `drop_insertion` (`handle_field_store.rs`), sur le registre de la fonction ;
+   l'éligibilité (`FieldPlan`) reste un fait de programme. Supprimer la rangée
+   de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
+   l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
+   générations en `Held`.
+3. **§0.0.18** côté sema (ci-dessus).
+4. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
+   pierres tombales ; un free répété ⇒ `abort` avec message, un free étranger
+   ⇒ compteur `foreign_frees=` dans `report()`.
+5. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
+   `// ALLOC_BALANCED` (`allocs == frees`).
+6. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
+   `.originate(` / `.repoint(` seulement dans `drop_insertion/release.rs` ;
+   fixtures `bad_claim`, `bad_originate`, `good` ; ligne CONVENTIONS §11.
+7. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+   `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
+   (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
+   entrée `[0.12.1]` **Fixed** + bump.
 
-fn main() : i32 {
-    let f = new Frame();
-    let turn : i32 = 0;
-    while (turn < 200) {
-        fill(f.pixels(), turn);     // libère le tampon de `f`, à chaque tour
-        turn = turn + 1;
-    }
-    println(f.pixels()[0]);         // lecture après libération
-    return 0;
-}
-```
+Deux faits découverts en route, à ne pas perdre :
 
-Le HIR produit :
-
-```
-let own$arg$2 : i32[] = Frame::method#0(local#0);
-fill(local#2, local#1);
-free_array(local#2);                 // ← le tampon de l'objet
-...
-Frame::__dtor { free_array(param#0.field#0); }
-```
-
-`handle_decl.rs` dépose **inconditionnellement** pour une liaison `T[]`
-dynamique : le commentaire explique que le registre effondre les alias, ce qui
-est vrai d'une projection (`let b = obj.buf`) et d'une re-liaison (`let b = a`)
-— l'un et l'autre nomment un stockage que le registre voit. Le résultat d'un
-**appel** n'en nomme aucun : rien ne dit au registre que le pointeur rendu est
-`self.px`, donc le temporaire ouvre sa propre entrée et le tampon reçoit deux
-releveurs.
-
-`register_owned_object_cleanup` pose la même question correctement pour un objet
-possédé — elle passe par `call_returns_fresh_owned`, et `returns_fresh` classe
-justement un champ rendu en `Unproven`. Le chemin tableau ne la consulte pas.
-
-Ce que 0.12 a changé : `own_arg_temps` fabrique cette déclaration là où le
-programme n'en écrivait aucune, donc la forme *empruntée* — passer le tampon
-directement en argument — tombe désormais dedans. Elle était le contournement
-documenté de la forme liée à la main, qui a toujours été fausse.
-
-Direction : **double free + UAF silencieux**, sans diagnostic. smalt le prend sur
-`SoftDevice::pixels()`, dont deux exemples (`donut3d`, `mario3d`) sont l'usage
-prévu ; ils segfaultent.
-
-Correctif visé : refuser le dépôt quand l'initialiseur est un `Call` que
-`returns_fresh` classe `Unproven`, exactement comme le fait le chemin objet. Le
-garde-fou doit échouer sans le correctif — le programme ci-dessus, dans le
-corpus qui compile-ET-exécute.
-
-Voisin, même racine : une méthode qui rend un champ `Closeable` fait de l'appel
-un transfert, donc `SysCursor::showCursor(win.native(), …)` réclame un E0511 sur
-un `own$arg$`. Là le compilateur refuse au lieu de miscompiler, mais la question
-posée est la même — un appel dont le résultat est un emprunt d'un champ.
+- `let a : T[];` sans initialiseur puis `a = malloc(..)` : la déclaration n'a
+  pas de provenance, donc plus de libération (fuite sûre). Aucun sample du
+  corpus n'écrit cette forme ; la règle à poser est une lecture avant-coup des
+  affectations (« toute valeur affectée à `a` est une acquisition » ⇒
+  `Allocated` à la déclaration), à côté d'`acquisition_of`.
+- `returns_fresh::compute` **écrase** le stamp `returns_fresh_alloc` porté par
+  les métadonnées stdlib : une fonction importée sans corps est `Unproven`, et
+  son résultat possédé fuit chez l'appelant (déjà le cas avant ce chantier).
+  L'amorcer depuis le stamp est un changement de comportement à mesurer sur le
+  corpus (un `close()` écrit à la main plus un free ajouté = double free).
 
 ---
 

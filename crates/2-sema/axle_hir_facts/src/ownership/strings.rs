@@ -17,7 +17,7 @@
 //! The predicate is two id sets read together, and a consumer that rebuilds
 //! them inline gets one of them subtly wrong. `container_acquire` did exactly
 //! that — `f.is_native && return_type == String`, without the
-//! [`HirProgram::stdlib_opaque_string_returns`] exclusion — so
+//! [`HirProgram::stdlib_opaque_returns`] exclusion — so
 //! `m.put(e.getMessage(), v)` handed the container the **exception's own
 //! `message` field**, which both then freed. The failure is a heap corruption
 //! and no test in the corpus sees it, because the divergence is invisible at
@@ -71,7 +71,7 @@ impl OwnedStringProducers {
 /// both a real `#[axle_native]` shim and a stdlib method whose Axle body was
 /// compiled into `stdlib.bc`. The malloc contract belongs to the first only, so
 /// the second is excluded via
-/// [`HirProgram::stdlib_opaque_string_returns`] — which is where the reason,
+/// [`HirProgram::stdlib_opaque_returns`] — which is where the reason,
 /// and which way the exclusion errs, is written down.
 pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
     program
@@ -80,7 +80,7 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
         .filter(|f| {
             f.is_native
                 && matches!(f.return_type, HirType::String)
-                && !program.stdlib_opaque_string_returns.contains(&f.id)
+                && !program.stdlib_opaque_returns.contains(&f.id)
         })
         .map(|f| f.id.0)
         .collect()
@@ -148,7 +148,7 @@ mod tests {
     fn test_owned_string_producers_opaque_stdlib_return_is_not_a_producer() {
         let mut p = HirProgram::new();
         p.push_function(stdlib_string_method(0, "Exception.getMessage"));
-        p.stdlib_opaque_string_returns.insert(FunctionId::new(0));
+        p.stdlib_opaque_returns.insert(FunctionId::new(0));
         assert!(
             !produces_owned(&p, 0),
             "a stdlib method reported as returning a receiver field must not be \

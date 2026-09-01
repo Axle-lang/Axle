@@ -396,6 +396,8 @@ mod tests {
             Vec::new();
         let mut unwind_stamps = HashMap::new();
         let handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId> = HashMap::new();
+        let native_fns: HashSet<u32> = HashSet::new();
+        let opaque_returns: HashSet<u32> = HashSet::new();
         let mut walker = Walker {
             self_param: None,
             next_scope_serial: 0,
@@ -417,6 +419,8 @@ mod tests {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             returns_owned_closure: &returns_owned_closure,
+            native_fns: &native_fns,
+            opaque_returns: &opaque_returns,
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),

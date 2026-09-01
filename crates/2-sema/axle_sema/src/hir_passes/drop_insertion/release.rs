@@ -40,7 +40,7 @@
 //! owes. It registers its cleanup directly, and the ledger never sees it.
 
 use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, ParamId, TypeId};
-use axle_sema_kernel::ownership::{Claim, Displaced};
+use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
 use super::collectors::{init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot};
 use super::{ClosureEnvDrop, Walker};
@@ -174,11 +174,21 @@ pub(super) enum ReleasePlan {
 
 impl Walker<'_> {
     /// The one door a single-owner cleanup registration goes through: join the
-    /// backing this initialiser reaches, file the release it owes, and — only
-    /// when the filing was granted — register it on the innermost cleanup
+    /// backing this initialiser reaches, state how this body obtained it when
+    /// it is not already someone else's name, file the release it owes, and —
+    /// only when the filing was granted — register it on the innermost cleanup
     /// scope.
     ///
-    /// The three ways a binding can fail to own what it names are all expressed
+    /// The provenance is the first link. A binding that reaches storage nothing
+    /// here already names gets its origin from [`Walker::acquisition_of`] —
+    /// an allocation, a proven call, a transferred parameter — and a binding
+    /// whose initialiser is none of those originates nothing, so its claim
+    /// comes back [`Claim::Unproven`] and no release is emitted. That is what
+    /// keeps a call result the body did not obtain (`f.pixels()`, a getter
+    /// handing back its receiver's buffer) from being freed by its caller:
+    /// not a skip a producer remembers, but a fact the ledger requires.
+    ///
+    /// The four ways a binding can fail to own what it names are all expressed
     /// as ledger operations rather than as skips this function must remember:
     ///
     /// * `let b = a` — [`ReleaseLedger::alias`] merges the two names, so the
@@ -193,6 +203,9 @@ impl Walker<'_> {
     ///   Shared` transition — withheld before the walk, so the claim comes back
     ///   [`Claim::Withheld`] whichever order the two facts were discovered in.
     ///
+    /// * a call result nothing proves this body obtained — no origin is stated,
+    ///   so the claim comes back [`Claim::Unproven`].
+    ///
     /// [`ReleaseLedger::alias`]: axle_sema_kernel::ownership::ReleaseLedger::alias
     pub(super) fn file_release(
         &mut self,
@@ -200,7 +213,12 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
     ) -> Claim {
-        self.join_backing(local, init);
+        if !self.join_backing(local, init) {
+            if let Some(acquired) = self.acquisition_of(local, init) {
+                self.releases
+                    .originate(Backed::Local(local), acquired.origin());
+            }
+        }
         let claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
             self.register_cleanup(local);
@@ -208,32 +226,38 @@ impl Walker<'_> {
         claim
     }
 
-    /// Collapse `local` onto whatever storage its initialiser already reaches.
+    /// Collapse `local` onto whatever storage its initialiser already reaches,
+    /// answering whether it did — a name that joined an existing backing
+    /// inherits that backing's origin and needs none of its own.
     ///
     /// Split out because the *element* projection (`arr[i]`) has no name for
     /// the container's slot: the local is filed as [`ReleasePlan::Container`]
     /// under its own name, which claims the backing without owing a release, so
     /// a downstream `let c = b` re-bind collapses onto it rather than
     /// registering a free of storage the container owns.
-    pub(super) fn join_backing(&mut self, local: LocalId, init: Option<&HirExpr>) {
+    pub(super) fn join_backing(&mut self, local: LocalId, init: Option<&HirExpr>) -> bool {
         if let Some(src) = init.and_then(|e| peel_to_backed(e, self.self_param)) {
             let displaced = self.releases.alias(Backed::Local(local), src);
             self.honour(displaced);
-            return;
+            return true;
         }
         if let Some((root, index)) = init.and_then(projection_field_key) {
             let field = Backed::Field(root, index);
+            self.releases.originate(field, Origin::Held);
             let _ = self.releases.claim(field, ReleasePlan::Container);
             let displaced = self.releases.alias(Backed::Local(local), field);
             self.honour(displaced);
             self.note_field_reader(local, (root, index), init);
-            return;
+            return true;
         }
         if init.is_some_and(init_reads_projection) {
+            self.releases.originate(Backed::Local(local), Origin::Held);
             let _ = self
                 .releases
                 .claim(Backed::Local(local), ReleasePlan::Container);
+            return true;
         }
+        false
     }
 
     /// Take the emission consequence of a ledger operation that revoked a
