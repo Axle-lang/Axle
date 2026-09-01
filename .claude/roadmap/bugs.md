@@ -81,6 +81,132 @@ c'est un champ sur `HirLocal` (ou sur le `StackAlloc`), lu par `handle_decl`.
 
 ---
 
+### 0.0.21. Le chemin `T[]` de `handle_decl` revendique un résultat d'appel sans provenance 🔴
+
+```axle
+class Frame {
+    px : i32[] = malloc<i32>(8);
+    pub fn pixels(self) : i32[] { return self.px; }
+}
+
+fn fill(buf : i32[], v : i32) : void { ... }
+
+fn main() : i32 {
+    let f = new Frame();
+    let turn : i32 = 0;
+    while (turn < 200) {
+        fill(f.pixels(), turn);     // libère le tampon de `f`, à chaque tour
+        turn = turn + 1;
+    }
+    println(f.pixels()[0]);         // lecture après libération
+    return 0;
+}
+```
+
+Le HIR produit :
+
+```
+let own$arg$2 : i32[] = Frame::method#0(local#0);
+fill(local#2, local#1);
+free_array(local#2);                 // ← le tampon de l'objet
+...
+Frame::__dtor { free_array(param#0.field#0); }
+```
+
+`handle_decl.rs` dépose **inconditionnellement** pour une liaison `T[]`
+dynamique : le commentaire explique que le registre effondre les alias, ce qui
+est vrai d'une projection (`let b = obj.buf`) et d'une re-liaison (`let b = a`)
+— l'un et l'autre nomment un stockage que le registre voit. Le résultat d'un
+**appel** n'en nomme aucun : rien ne dit au registre que le pointeur rendu est
+`self.px`, donc le temporaire ouvre sa propre entrée et le tampon reçoit deux
+releveurs.
+
+`register_owned_object_cleanup` pose la même question correctement pour un objet
+possédé — elle passe par `call_returns_fresh_owned`, et `returns_fresh` classe
+justement un champ rendu en `Unproven`. Le chemin tableau ne la consulte pas.
+
+Ce que 0.12 a changé : `own_arg_temps` fabrique cette déclaration là où le
+programme n'en écrivait aucune, donc la forme *empruntée* — passer le tampon
+directement en argument — tombe désormais dedans. Elle était le contournement
+documenté de la forme liée à la main, qui a toujours été fausse.
+
+Direction : **double free + UAF silencieux**, sans diagnostic. smalt le prend sur
+`SoftDevice::pixels()`, dont deux exemples (`donut3d`, `mario3d`) sont l'usage
+prévu ; ils segfaultent.
+
+Correctif visé : refuser le dépôt quand l'initialiseur est un `Call` que
+`returns_fresh` classe `Unproven`, exactement comme le fait le chemin objet. Le
+garde-fou doit échouer sans le correctif — le programme ci-dessus, dans le
+corpus qui compile-ET-exécute.
+
+Voisin, même racine : une méthode qui rend un champ `Closeable` fait de l'appel
+un transfert, donc `SysCursor::showCursor(win.native(), …)` réclame un E0511 sur
+un `own$arg$`. Là le compilateur refuse au lieu de miscompiler, mais la question
+posée est la même — un appel dont le résultat est un emprunt d'un champ.
+
+---
+
+### 0.0.22. Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide 🟠
+
+```axle
+fn tail(m : i32) : i32 {
+    match m {
+        1 | 2 => { return 10; }
+        7     => { return 70; }
+        _     => { return 0; }
+    }
+}
+```
+
+```
+Function return type does not match operand type of return inst!
+  ret i8 %match.val
+ i32
+```
+
+Le `match` est la dernière instruction du corps, donc il est lu comme
+l'expression résultat de la fonction ; les bras à bloc ne rendent pas de valeur
+(la doc le dit : « un bras `{ block }` exécute des instructions, il ne *rend*
+rien »), et le résultat synthétisé arrive en `i8` face à un `i32`.
+
+La construction est refusée par la vérification LLVM, donc rien ne passe en
+silence — c'est une compilation qui échoue sur une forme que la doc décrit comme
+valide. Les deux formes voisines sont saines : le même `match` suivi d'un
+`return`, et le même `match` dans une fonction `void`.
+
+Le corps devrait être une instruction quand tous ses bras sont des blocs, ou
+bien la forme devrait être refusée avec un diagnostic qui la nomme.
+
+---
+
+### 0.0.23. Un champ `static` de classe ne traverse pas la frontière de crate 🟠
+
+```axle
+// crate liba
+pub class Flags { pub static RESIZABLE : i32 = 1; }
+
+// crate app
+use liba::Flags;
+let x : i32 = Flags::RESIZABLE;
+// Type mismatch: declared i32, initializer is Flags
+```
+
+Le chemin `Flags::RESIZABLE` se résout sur le **type** au lieu du champ : ce que
+le crate consommateur reçoit est un `Flags`. Dans le crate déclarant, le même
+chemin fonctionne, donc le champ existe et c'est la table d'export qui ne le
+porte pas.
+
+Conséquence pratique : une constante publiée reste un `pub const` global, et le
+champ `static` — dont l'intérêt est justement de rendre le préfixe
+`WINDOW_RESIZABLE` inutile — ne sert qu'à l'intérieur d'un crate. smalt écrit
+les deux pour cette raison, et le dit dans ses doc-comments.
+
+Voisin : un champ `static` en position de motif est lu comme un motif de variante
+(`E0001` — « a variant pattern matches an enum, but the scrutinee has type
+`i32` »), donc une table `match` doit garder ses `const` de fichier.
+
+---
+
 ### 0.0.10. Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée 🟢
 
 `expr catch e { … }` en position de valeur se désucre en un bloc à temporaire :
