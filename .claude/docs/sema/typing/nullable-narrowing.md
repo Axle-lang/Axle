@@ -92,6 +92,11 @@ purely lexical-frame-scoped.
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
+- `?.` reaches a **method** on every receiver kind, and a **field** only when
+  that field is pointer-shaped. `b?.value` on an `i32` field is refused, and by
+  codegen (`CodegenError::Unsupported`) rather than by a sema `E0xxx` — the
+  wrong end, since sema is where a shape the pipeline cannot lower is meant to
+  be named. Ledger §43.
 
 ## See also
 

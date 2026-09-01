@@ -705,9 +705,13 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-038 | soft | `reviewer` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
-(caps the `CodegenError::Unsupported` sites — each one is a feature sema
-should reject upstream with an E0xxx, the end-to-end application of
-CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1 — it also pins the
+(a ratchet on the `CodegenError::Unsupported` sites — each one is codegen
+deciding what CONV-001 gives sema, so a user who wrote the expression gets a
+codegen message where a spanned E0xxx belongs. The ratchet turns **both
+ways**: above the baseline fails, and *below* it fails too, naming the number
+to write. A baseline left above the real count is slack, and slack is room for
+a removed site to return with nothing going red — it sat at 13 against 8 for
+exactly that reason), `check_layers.sh` (R-01…R-08 layering, see §0/§1 — it also pins the
 five edges that would invert the shared fact layer: `axle_hir_facts` sits below
 every pass family, so it depends on neither `axle_sema` nor the front end nor
 codegen. Those are not cycles, which is why cargo does not refuse them and a

@@ -236,8 +236,48 @@ fn firstValue(b : Box | null) : i32 {
 
 The narrowing is flow-sensitive: an `if (x != null)` guard, a
 `while (x != null)` guard, or the else-branch of an `x == null`
-test proves the binding non-null for the guarded body only. For
-the null-handling operators (`??`, `??=`), see
+test proves the binding non-null for the guarded body only. A
+member reached without one of those is refused — a method call
+included, not only a field read.
+
+### Safe navigation
+
+`?.` is the guard written inline. It evaluates the receiver once,
+yields `null` when it is null, and otherwise reaches the member —
+so the result is nullable and pairs with `??`:
+
+```axle
+class Box {
+    pub value : i32,
+    constructor(v : i32) { self.value = v; }
+    pub fn doubled(self) : i32 { return self.value * 2; }
+}
+
+struct Point {
+    pub x : i32;
+    pub y : i32;
+    pub fn sum(self) : i32 { return self.x + self.y; }
+}
+
+fn main() : i32 {
+    let b : Box | null = new Box(21);
+    let none : Box | null = null;
+    let p : Point | null = Point { x: 3, y: 4 };
+
+    if ((b?.doubled() ?? 0) != 42) { return 1; }
+    if ((none?.doubled() ?? -1) != -1) { return 2; }
+    if ((p?.sum() ?? 0) != 7) { return 3; }   // a value receiver, too
+    return 0;
+}
+```
+
+`?.method()` works on every receiver kind — a class, a trait, a
+`struct` held by value, a primitive. `?.field` needs a field that
+is itself pointer-shaped: reaching a primitive field through it
+(`b?.value`) is refused, and the check-then-read form above is
+what to write instead.
+
+For the null-handling operators (`??`, `??=`), see
 [Operators](#operators).
 
 ## Control flow
@@ -610,19 +650,22 @@ own type too, not only through the trait.
 
 There is no `public` / `private` / `protected` keyword; the marker is
 always `pub`, optionally narrowed. Two more modifiers attach to members:
-`static` for class-level members and `readonly` for write-once fields:
+`static` for class-level members and `readonly` for write-once fields.
+A field may also carry an **initialiser**, `= value`:
 
 ```axle
 class Account {
+    pub static MAX_OVERDRAFT : i64 = 500;   // one slot for the class
+
     pub owner       : string,    // everywhere
     pub(crate) tag  : i64,       // this crate
     pub(file) cache : i64,       // this file
-    balance         : i64,       // no marker = this class only
+    balance         : i64 = 0,   // no marker = this class only; runs in every ctor
     readonly id     : i64,       // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
         self.owner = owner;
-        self.balance = 0;
+        self.cache = 0;
         self.id = id;            // ✓ readonly write — inside the ctor
     }
 
@@ -635,6 +678,22 @@ class Account {
     }
 }
 ```
+
+A field's initialiser is prepended to every constructor body, in
+declaration order and after a leading `super(…)`, so it runs in the
+class's own scope and the constructor's own statements still win over
+it. A class that declares one and writes no constructor gets one, so
+`new Account(…)` never leaves an initialised field zeroed. A struct's
+default differs in *where* it runs, not in what it means: it applies at
+a literal that omits the field.
+
+A `static` field is one slot for the **class**, not one per instance —
+it takes no space in an object and is read through `::`
+(`Account::MAX_OVERDRAFT`). It requires a constant initialiser, since
+nothing constructs a class-level slot per object, and that value is
+materialised at each use, which makes a `static` field a class-scoped
+constant. A `struct` field and an `enum` variant refuse `static`: a
+struct is a value with no class behind it, and a variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
 is rejected at compile time (E0004 — the same error as a write
