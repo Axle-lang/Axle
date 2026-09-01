@@ -34,9 +34,10 @@ use crate::hir_codegen::mem::array_size::{
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, Addr};
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
+use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
@@ -343,9 +344,9 @@ fn write_array_header<'ctx, 'hir>(
             .byte_gep(base, header, labels::LL_ARR_HDR_USER_GEP)?
     };
     let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
-    cg.ir().store(cap_slot, count)?;
+    cg.ir().store_at(cap_slot, count)?;
     let len_slot = header_slot(cg, user, ARRAY_LEN_OFFSET, labels::LL_ARR_HDR_LEN_GEP)?;
-    cg.ir().store(len_slot, count)?;
+    cg.ir().store_at(len_slot, count)?;
     Ok(user)
 }
 
@@ -361,16 +362,20 @@ pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     user_ptr: PointerValue<'ctx>,
     offset: i64,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let off = cg.ir().const_i64(offset);
+    let i64_ty = cg.context.i64_type().as_basic_type_enum();
     // SAFETY: `user_ptr` is the user-visible payload pointer of a buffer
     // that always carries its header immediately before that pointer
     // (`ARRAY_HEADER_SIZE` for arrays, `STRING_HEADER_SIZE` for strings),
-    // so the in-range negative header offsets and forward element offsets
-    // stay within the allocation — the `inbounds` obligation `byte_gep`
-    // carries. `byte_gep` is `unsafe` only as an inkwell API boundary; it
-    // emits a non-dereferencing byte-granular address computation.
-    Ok(unsafe { cg.ir().byte_gep(user_ptr, off, label)? })
+    // so the in-range negative header offsets stay within the allocation —
+    // the `inbounds` obligation `byte_addr` carries. It emits a
+    // non-dereferencing byte-granular address computation.
+    //
+    // Every slot a header holds is an `i64` — the array's capacity and
+    // length, the string's tagged length — so the address says so, and no
+    // reader restates a width the slot might not have.
+    Ok(unsafe { cg.ir().byte_addr(user_ptr, off, i64_ty, label)? })
 }
 
 /// Recover the libc allocation base of a dynamic-array buffer from its
@@ -380,5 +385,9 @@ pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     user_ptr: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)
+    // The capacity slot's address *is* the allocation base, but what is wanted
+    // here is the pointer `free` / `realloc` take, not a slot to read — the two
+    // coincide in the arithmetic and not in what they are for, so the `i64` the
+    // slot holds is dropped rather than carried into a deallocator's argument.
+    Ok(header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)?.ptr())
 }

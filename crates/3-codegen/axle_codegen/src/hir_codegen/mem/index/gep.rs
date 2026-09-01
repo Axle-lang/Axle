@@ -16,7 +16,7 @@ use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, expect_int, ElemGep};
+use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
@@ -120,7 +120,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: IndexAccess<'_>,
     plan: GepPlan<'_>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let IndexAccess {
         receiver,
         idx,
@@ -312,7 +312,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         hint: matches!(plan.addressing, Addressing::Hint),
     };
     if let Some(cached) = cg.cached_gep(key) {
-        return Ok(cached);
+        return Ok(Addr::assume(cached, shape.element_type()));
     }
     // SAFETY: a `Checked` index has already been trapped by `emit_bounds_trap`
     // above if out of range, and an `Elided` / unchecked index carries
@@ -331,7 +331,10 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         },
     };
     cg.record_gep(key, gep);
-    Ok(gep)
+    // The element type the address holds is `shape`'s own — the same value the
+    // GEP was computed through, so a load or a store at this address cannot ask
+    // for a width the addressing did not use.
+    Ok(Addr::assume(gep, shape.element_type()))
 }
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
@@ -343,14 +346,13 @@ fn load_dynamic_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base_ptr: PointerValue<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
     let len_gep = crate::hir_codegen::mem::header_slot(
         cg,
         base_ptr,
         ARRAY_LEN_OFFSET,
         labels::LL_IDX_LEN_GEP,
     )?;
-    let len_loaded = cg.ir().load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
+    let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
     invariant_md::attach_to_load_value(cg.context, len_loaded)?;
     Ok(expect_int(
         len_loaded,

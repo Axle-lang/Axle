@@ -155,7 +155,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         }
         // `outer[i].f = …` / `outer[i][j] = …`: the inner index is addressed as
         // a place too, or the write lands in a copy of `outer[i]`.
-        HirExprKind::Index(i) => compute_index_gep(
+        HirExprKind::Index(i) => index_place_ptr(
             cg,
             super::IndexAccess {
                 receiver: &i.receiver,
@@ -212,6 +212,21 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
         return Ok(slot_ptr);
     }
     load_cached_heap_pointer(cg, slot_ptr, cache_key)
+}
+
+/// The element address of a nested `outer[i]`, as the bare pointer the
+/// recursion is written in.
+///
+/// The element type the address carries is dropped deliberately: what this
+/// recursion wants is *where* the sub-object sits, and the caller GEPs on from
+/// there through the field or index below it. The type is re-established at the
+/// access that finally reads or writes.
+fn index_place_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    access: super::IndexAccess<'_>,
+    plan: GepPlan<'_>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    Ok(compute_index_gep(cg, access, plan)?.ptr())
 }
 
 /// Read a `Direct` slot as a buffer pointer for the index path.

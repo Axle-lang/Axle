@@ -277,7 +277,7 @@ where
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
     let len_val = expect_int(
-        cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?,
+        cg.ir().load_at(len_ptr, labels::LL_ARR_FREE_LEN)?,
         "dynamic-array length header is i64",
     )?;
 

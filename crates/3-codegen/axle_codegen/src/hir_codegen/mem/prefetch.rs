@@ -171,7 +171,9 @@ fn emit_hint<'ctx, 'hir>(
     // the extent cannot be picked from two different answers about one buffer.
     let access = mem::IndexAccess::hinted(&ix.receiver, &ix.idx, ix.len_source);
     let plan = mem::GepPlan::hint(labels::LL_PREFETCH_TMP, labels::LL_PREFETCH_IDX);
-    let addr = mem::compute_index_gep(cg, access, plan)?;
+    // The bare pointer: a prefetch names a line, it does not read a value,
+    // so the type the address holds has no consumer here.
+    let addr = mem::compute_index_gep(cg, access, plan)?.ptr();
 
     // `Low` keeps the line in the last level only. The access this anticipates
     // is a gather: the line is read once and the next index lands elsewhere, so

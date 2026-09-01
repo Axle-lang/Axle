@@ -114,5 +114,5 @@ pub(super) fn index_place_ptr<'ctx, 'hir>(
     access: mem::IndexAccess<'_>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let plan = mem::GepPlan::place(labels::LL_LV_ARR_TMP, labels::LL_LV_IDX);
-    mem::compute_index_gep(cg, access, plan)
+    Ok(mem::compute_index_gep(cg, access, plan)?.ptr())
 }

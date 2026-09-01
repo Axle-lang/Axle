@@ -28,16 +28,18 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let plan = super::plan::GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
-    let gep = gep::compute_index_gep(cg, access, plan)?;
+    let addr = gep::compute_index_gep(cg, access, plan)?;
+    let gep = addr.ptr();
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return crate::hir_codegen::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
-    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
-    // `typed_load` attaches the `!range` implied by the HIR element type
-    // (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`) along with the rest
-    // of the type-implied load metadata, so this site states no bound of
-    // its own.
-    let raw = cg.typed_load(storage_ty, gep, result_ty, labels::LL_IDX_LOAD)?;
+    // The width comes from the address, which took it from the `ElemGep` the
+    // GEP was computed through. Deriving it a second time off `result_ty` here
+    // was two answers to one question — they agreed, and nothing said they had
+    // to. `typed_load` still attaches the `!range` implied by the HIR element
+    // type (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`), so this site states
+    // no bound of its own.
+    let raw = cg.typed_load(addr.holds(), gep, result_ty, labels::LL_IDX_LOAD)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

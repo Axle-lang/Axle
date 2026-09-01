@@ -154,7 +154,7 @@ fn emit_header_read<'ctx, 'hir>(
     let header_ptr =
         crate::hir_codegen::mem::header_slot(cg, src, header_offset, labels::LL_STR_CLONE_HDR)?;
     let raw = expect_int(
-        cg.ir().load(i64_ty, header_ptr, labels::LL_STR_CLONE_RAW)?,
+        cg.ir().load_at(header_ptr, labels::LL_STR_CLONE_RAW)?,
         "__string_clone loaded length header is an i64",
     )?;
     // Mask the static-literal tag off: the clone is a heap buffer, so it must

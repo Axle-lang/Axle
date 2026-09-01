@@ -229,9 +229,7 @@ fn spread_len<'ctx, 'hir>(
         ARRAY_LEN_OFFSET,
         labels::LL_CONCAT_LEN_GEP,
     )?;
-    let len = cg
-        .ir()
-        .load(cg.context.i64_type(), len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
+    let len = cg.ir().load_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
     Ok(expect_int(len, "dynamic array length loads as an i64")?)
 }
 

@@ -136,8 +136,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         labels::LL_STRLEN_HEADER_PTR,
     )?;
     let raw = expect_int(
-        cg.ir()
-            .load(i64_ty, header_ptr, labels::LL_STRLEN_HEADER_LOAD)?,
+        cg.ir().load_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?,
         "__string_byte_len loaded length header is an i64",
     )?;
     // Mask off the static-literal tag: a literal's header carries the
