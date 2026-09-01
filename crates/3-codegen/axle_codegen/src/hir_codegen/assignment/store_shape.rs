@@ -4,10 +4,12 @@
 //! decides *where* a write lands, this one decides whether what is being
 //! written is what the slot holds — and says so by name when it is not.
 //!
-//! Every shape here is older than the check that sees it. `store_at` refuses a
-//! value that is not the address's type, and the two that reach it are named
-//! below rather than waved through, so a third arriving later is a refusal and
-//! not a silent widening of what the checked store accepts.
+//! Every shape here is older than the check that sees it. The verdict this
+//! module returns is *which store emits it* — the checked one, which refuses a
+//! value that is not the address's type, or the raw one, which does not. Only
+//! the shape that no conversion expresses takes the second door, and it is
+//! named. Anything unrecognised goes to the checked store and is refused there,
+//! which is what keeps a new mismatch from being waved through in silence.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -20,7 +22,8 @@ use inkwell::values::BasicValueEnum;
 ///
 /// Two shapes reach a store disagreeing with their slot, and both are older
 /// than the check that now sees them (ledger §46). Neither is adapted blindly:
-/// each is named, and anything else stays a refusal.
+/// each is named. Anything else is routed to the **checked** store, whose
+/// refusal is where an unrecognised mismatch surfaces.
 ///
 /// * **An address held as an integer.** An async coroutine frame declares a
 ///   field at an integer width and the lowering stores the address that lives
@@ -39,29 +42,41 @@ pub(super) fn reconcile_store_shape<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
 ) -> Result<StoreShape<'ctx>, CodegenError> {
     if v.get_type() == addr.holds() {
-        return Ok(StoreShape::Fits(v));
+        return Ok(StoreShape::Checked(v));
     }
     match (v, addr.holds()) {
-        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(int_ty)) => Ok(StoreShape::Fits(
-            cg.ir()
-                .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
-                .into(),
-        )),
+        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(int_ty)) => {
+            Ok(StoreShape::Checked(
+                cg.ir()
+                    .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
+                    .into(),
+            ))
+        }
         (BasicValueEnum::PointerValue(_), BasicTypeEnum::ArrayType(_)) => {
             Ok(StoreShape::PromotedArrayRebind(v))
         }
-        // Everything else keeps the refusal: a shape nobody has named is a
-        // shape nobody has looked at.
-        _ => Ok(StoreShape::Fits(v)),
+        // Handed to the checked store *unconverted*, so its refusal is what
+        // reports the mismatch. A shape nobody has named is a shape nobody has
+        // looked at, and the diagnostic belongs where the type is compared —
+        // not in a silent adaptation here.
+        _ => Ok(StoreShape::Checked(v)),
     }
 }
 
-/// What [`reconcile_store_shape`] concluded.
+/// Which store emits the write — the verdict [`reconcile_store_shape`] reaches.
+///
+/// Named for the door, not for the value's fitness: the two arms differ in
+/// whether the type is compared before the write, and a variant claiming the
+/// value "fits" would be a false claim on the fall-through, where it plainly
+/// does not and the refusal is the point.
 pub(super) enum StoreShape<'ctx> {
-    /// The value is what the slot holds, or was converted into it.
-    Fits(BasicValueEnum<'ctx>),
-    /// The §46 shape: a pointer written into an inline-array slot, which no
-    /// conversion expresses. Named so the store that emits it is one `match`
-    /// arm rather than a silent fall-through.
+    /// Emit through the **checked** store. Either the value is what the slot
+    /// holds, was converted into it — or it is neither, and `store_at`'s type
+    /// comparison is what refuses it.
+    Checked(BasicValueEnum<'ctx>),
+    /// Emit through the **raw** store. The §46 shape: a pointer written into an
+    /// inline-array slot, which no conversion expresses and whose bytes the
+    /// program's behaviour rests on today. One `match` arm rather than a silent
+    /// fall-through, so the exception is visible where it is taken.
     PromotedArrayRebind(BasicValueEnum<'ctx>),
 }

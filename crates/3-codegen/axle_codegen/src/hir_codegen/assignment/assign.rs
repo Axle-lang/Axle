@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         v
     };
     let store_inst = match reconcile_store_shape(cg, addr, stored)? {
-        StoreShape::Fits(v) => cg.typed_store(addr, v, target_ty)?,
+        StoreShape::Checked(v) => cg.typed_store(addr, v, target_ty)?,
         // §46: no conversion is honest for this one, and the program's
         // behaviour today rests on the bytes it writes. Emitted through the
         // unchecked store so the exception is visible here rather than hidden
