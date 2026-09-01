@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
-use crate::hir_shared::schedule_report::report_mandatory_transform;
+use crate::pass::report::report_mandatory_transform;
+use crate::pass::watch::run_step;
 use crate::{
     hir_analyses as analysis, hir_checks as checks, hir_passes as transforms, SemanticError,
 };
@@ -205,7 +206,7 @@ impl<'a> SemaPipeline<'a> {
         // dtors unmangled (`Foo::__dtor`) — two dependency crates with a
         // homonymous heap-field class then collide at link (or silently fuse
         // onto one dtor that frees the wrong layout).
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "synth-destructors",
             prof,
@@ -215,7 +216,7 @@ impl<'a> SemaPipeline<'a> {
         // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
         // static `impl Self` body (a primitive has no RTTI header for trait
         // dispatch). After instantiation (lowering), before the safety walkers.
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "prim-bound-dispatch",
             prof,
@@ -230,7 +231,7 @@ impl<'a> SemaPipeline<'a> {
         // hoists such a call out of a concat) and `ffi_string_ownership`
         // (which frees a local bound to one). Computed on the original
         // HIR — materialising temps never changes a return-path's shape.
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "returns-owned-string",
             prof,
@@ -241,7 +242,7 @@ impl<'a> SemaPipeline<'a> {
         // copy at the `put` site, and running first means the `put` it sees is
         // already the one inside the miss arm — so the copy lands on the insert
         // path without this pass having to move anything.
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "upsert-idiom",
             prof,
@@ -254,7 +255,7 @@ impl<'a> SemaPipeline<'a> {
         // the distinction this decision rests on is gone. Runs on the stamped
         // HIR, so instantiation (which marks the consuming parameters) is
         // already behind us.
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "container-acquire",
             prof,
@@ -265,7 +266,7 @@ impl<'a> SemaPipeline<'a> {
         // analysis frees them instead of leaking the temporary. Pure
         // structural rewrite — must precede `run_blocking_checks`
         // (drop-insertion) and `run_analyses` (ffi_string_ownership).
-        analysis::pass_watch::run_step(
+        run_step(
             &mut self.ctx.program,
             "materialize-temps",
             prof,

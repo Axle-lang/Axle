@@ -34,19 +34,28 @@ libère si le spawn échoue ; ou le runtime avorte le process sur échec (auquel
 fuite est sans objet — mais il faut le dire) ; ou le handle porte la propriété.
 
 Cas voisin déjà inscrit au ledger vivant : `spawn new Class()` dont le ctor throw fuit
-le `self_ptr` malloc'é (`roadmap/README.md`, thunk F-01).
+le `self_ptr` malloc'é (`.claude/roadmap/reference.md:314`, thunk F-01).
+
+L'arête *allocation* est fermée et documentée : `axle_spawn_args_alloc`
+(`axle_runtime/src/concurrency/thread.rs:285-303`) abort de façon déterministe
+sur échec d'allocateur, motif écrit sur place. L'arête *création de thread* ne
+l'est pas : `axle_thread_spawn` (`thread.rs:133-166`) appelle
+`std::thread::spawn` sans garde et rend `id` inconditionnellement — le cas « l'OS
+refuse le thread » reste sans nom et sans propriétaire pour la struct d'args.
 
 ## 2. Le widening du résultat en `i64`
 
-Le résultat de la cible est widené vers l'ABI handle uniforme `i64`
-(`widen_value_to_i64`). Pour un type retourné signé plus étroit, le widening doit être
-un `sext` : un `zext` transformerait un `i32` négatif en grand positif, et le
-récepteur du handle lirait une valeur fausse — sans crash, donc sans signal. Le test
-qui tranche tient en une ligne : une task qui retourne un entier négatif, dont
-l'`await` doit rendre exactement cette valeur.
+Le résultat de la cible est widené vers l'ABI handle uniforme `i64`. Le code fait
+le bon geste : `I8 | I16 | I32` passent par `int_s_extend`
+(`concurrency/thunk.rs:316-317`), `Bool | Char` par `int_z_extend` (`:313-315`)
+avec le motif écrit sur place — deux valeurs non signées, pour lesquelles un
+`sext` serait faux. Le bug redouté (un `zext` transformant un `i32` négatif en
+grand positif, lu sans crash donc sans signal) ne peut pas se produire.
 
-Le sujet est le même que celui du rapport casts (`sext` vs `zext` gouverné par un fait
-de flot) ; ici la valeur traverse en plus une frontière de thread.
+Ce qui manque est le **test**, qui tient en une ligne : une task qui retourne un
+entier négatif, dont l'`await` doit rendre exactement cette valeur. Aucun sample
+de `tests/samples/compile_pass/concurrency/` ne l'exerce, donc rien ne rougirait
+si le bras `I8 | I16 | I32` repassait un jour en `zext`.
 
 ## 3. Les cleanups de la cible doivent tourner dans le thunk
 

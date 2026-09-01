@@ -12,6 +12,7 @@
 //! body-local property) and is purely conservative : anything it
 //! cannot prove fresh-and-distinct is assumed to alias.
 
+use axle_hir_facts::place::addr_taken;
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -55,6 +56,17 @@ impl AliasMap {
         // collapse it to Unknown regardless of its declared origin.
         for id in &b.reassigned {
             b.origins.insert(*id, Origin::Unknown);
+        }
+        // A local whose address is handed out is rebindable with no
+        // syntactic store — `&a` then `*p = other` leaves `a` naming a
+        // buffer this map never saw. The scan above reads assignment
+        // targets, and an address-of names an operand rather than a
+        // destination, so it is invisible to it. Collapsing them is the
+        // conservative direction: an unproven origin only declines the
+        // idiom, while a stale `Fresh` admits an overlapping
+        // `@llvm.memcpy` between two names for one buffer.
+        for local in addr_taken::collect(body).locals {
+            b.origins.insert(local.0, Origin::Unknown);
         }
         AliasMap { origins: b.origins }
     }
@@ -290,5 +302,63 @@ mod tests {
         let m = AliasMap::build(&body);
         // `1` was rebound inside a sub-expression → Unknown → not distinct.
         assert!(!m.provably_distinct(1, 2));
+    }
+
+    /// `&a` hands out a channel that can rebind `a` with no assignment
+    /// anywhere in the body, so `a` may name any buffer at the copy site.
+    ///
+    /// The write scan cannot see it: an address-of names an operand, not a
+    /// destination, so `lvalue_write_target` answers `None` and the `Fresh`
+    /// origin survives. Without the address-taken collapse the two locals
+    /// read as provably distinct and `ArrayCopy` lowers to an
+    /// `@llvm.memcpy` that may be handed two names for one buffer —
+    /// undefined behaviour.
+    #[test]
+    fn test_alias_address_taken_local_collapses_to_unknown() {
+        let take = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirExprKind::AddrOf(Box::new(local_read(0))),
+                HirType::HeapOwned(Box::new(arr_ty())),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, fresh_array_init()),
+                take,
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(
+            !m.provably_distinct(0, 1),
+            "a local whose address is handed out has no provable origin"
+        );
+    }
+
+    /// The other half: an address taken of a *different* local leaves the
+    /// pair provable. Without it the guard above would pass on a collapse
+    /// that swallowed every local, which proves nothing.
+    #[test]
+    fn test_alias_address_taken_elsewhere_leaves_the_pair_distinct() {
+        let take = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirExprKind::AddrOf(Box::new(local_read(2))),
+                HirType::HeapOwned(Box::new(arr_ty())),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, fresh_array_init()),
+                decl(2, fresh_array_init()),
+                take,
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(m.provably_distinct(0, 1));
     }
 }

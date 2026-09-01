@@ -11,7 +11,7 @@ use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirT
 use crate::hir_analyses::thread_locality::{
     collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
 };
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Record `id` as escaping and, if newly discovered, push it onto the
 /// field-graph worklist. The single mutator every seed / closure step

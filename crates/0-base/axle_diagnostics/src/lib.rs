@@ -1,3 +1,6 @@
+//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Depends on: nothing in-workspace.
+//!
 //! Diagnostics — Layer 1 (L1 DOMAIN).
 //!
 //! Single source of truth for everything diagnostic-shaped:

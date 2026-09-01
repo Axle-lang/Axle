@@ -10,16 +10,16 @@ class Counter {
         self.n = 0;
     }
 
-    fn bump(mut self) : void {
+    pub fn bump(mut self) : void {
         self.n = self.n + 1;
     }
 
-    fn bumpTwice(mut self) : void {
+    pub fn bumpTwice(mut self) : void {
         self.bump();          // calling a `mut self` method on a `mut self` receiver — ok
         self.bump();
     }
 
-    fn get(self) : i32 {       // read-only receiver
+    pub fn get(self) : i32 {       // read-only receiver
         return self.n;
     }
 }

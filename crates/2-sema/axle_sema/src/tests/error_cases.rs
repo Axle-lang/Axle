@@ -220,7 +220,7 @@ fn test_error_duplicate_function_definition() {
     // Cannot define same function twice
     let result = analyze_code(
         "fn add(a : i32, b : i32) : i32 { return a + b; } \
-             fn add(x : i32, y : i32) : i32 { return x * y; } \
+             pub fn add(x : i32, y : i32) : i32 { return x * y; } \
              fn main() : void { }",
     );
     assert!(result.is_err());

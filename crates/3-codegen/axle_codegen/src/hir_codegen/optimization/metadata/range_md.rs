@@ -7,10 +7,7 @@
 //!   * fold downstream comparisons (`v < hi` → `true`)
 //!   * pick `jmp_table` over chained `cmp+je` for `match`/`switch`
 //!
-//! The bool case (`Bool` stored as `i8` carries
-//! `!range !{i8 0, i8 2}`) and the enum-tag extension
-//! (`attach_tag_range`) on the RTTI tag load in `expr/rtti.rs`
-//! constrain descendants of the loaded `i32` to `[0, n_types)`.
+//! The bool case (`Bool` stored as `i8`) carries `!range !{i8 0, i8 2}`.
 //!
 //! # Why only representation-invariant ranges live here
 //!
@@ -187,117 +184,11 @@ fn attach_fixed_range<'ctx>(
     attach_int_range(context, inst, expected_bits, lo, hi_exclusive)
 }
 
-/// Stamp `!range !{ iN 0, iN n_variants }` onto the load that
-/// produced `value`. Used on enum-tag and RTTI-tag loads where
-/// the language guarantees the tag stays inside `[0, n_variants)`.
-/// No-op when `value` is not the result of a Load instruction
-/// (constants, already-narrowed values, …).
-///
-/// A tag count this width cannot express — an `i8` tag with 256
-/// variants, or the vacuous `n_variants == 0` — is dropped by
-/// [`attach_int_range`], which owns that judgement for every caller.
-/// The type already constrains the tag, so the missing hint only
-/// forgoes a redundant-check elimination.
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
-pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
-    context: &'ctx Context,
-    value: BasicValueEnum<'ctx>,
-    n_variants: u64,
-) -> Result<(), CodegenError> {
-    let BasicValueEnum::IntValue(iv) = value else {
-        return Ok(());
-    };
-    let bit_width = iv.get_type().get_bit_width();
-    let Some(inst) = iv.as_instruction() else {
-        return Ok(());
-    };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return Ok(());
-    }
-    attach_int_range(context, inst, bit_width, 0, n_variants)
-}
-
 #[cfg(test)]
-mod tag_range_tests {
+mod int_range_tests {
     use super::*;
     use inkwell::context::Context;
     use inkwell::AddressSpace;
-
-    /// Load an `iN` value from a pointer parameter and return the
-    /// loaded `BasicValueEnum` plus the IR text, so tests can assert
-    /// what range metadata (if any) was stamped.
-    fn load_int_and_ir(context: &Context, bit_width: u32, n_variants: u64) -> String {
-        let module = context.create_module("tag_range_test");
-        let builder = context.create_builder();
-        let int_ty = context
-            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
-            .expect("valid integer width");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_tag", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
-        let loaded = builder
-            .build_load(int_ty, ptr, "tag")
-            .expect("build_load must succeed");
-        attach_tag_range(context, loaded, n_variants).expect("attach tag range");
-        builder
-            .build_return(Some(&loaded))
-            .expect("build_return must succeed");
-        module.print_to_string().to_string()
-    }
-
-    /// `n_variants == 2^bit_width` (i8 tag, 256 variants): the
-    /// exclusive endpoint `256` is not representable in `i8`, so no
-    /// `!range` is attached. Stamping `!{i8 0, i8 0}` here would mark
-    /// the loaded tag poison and fold the match to `unreachable`.
-    #[test]
-    fn tag_range_skipped_when_endpoint_not_representable_i8_256() {
-        let context = Context::create();
-        let ir = load_int_and_ir(&context, 8, 256);
-        assert!(
-            !ir.contains("!range"),
-            "no !range when the exclusive endpoint is unrepresentable; got:\n{}",
-            ir
-        );
-    }
-
-    /// A representable endpoint (i8 tag, 200 variants) still gets the
-    /// `!range` hint — the guard must not over-suppress — and the node
-    /// carries the endpoints asked for, not merely *some* range.
-    #[test]
-    fn tag_range_attached_when_endpoint_representable_i8_200() {
-        let context = Context::create();
-        let ir = load_int_and_ir(&context, 8, 200);
-        assert!(
-            ir.contains("!range"),
-            "!range must attach for a representable endpoint; got:\n{}",
-            ir
-        );
-        // 200 does not fit an `i8` signed, and LLVM's constant printer
-        // has a free choice of spelling for the endpoint; accept either
-        // so the assertion pins the *value*, not the formatter.
-        assert!(
-            ir.contains("i8 0, i8 -56") || ir.contains("i8 0, i8 200"),
-            "the tag range node must be [0, 200) on i8; got:\n{ir}"
-        );
-    }
-
-    /// A tag with no variants names the empty set. Stamping `[0, 0)`
-    /// marks the loaded tag poison and folds the match to `unreachable`;
-    /// the shared well-formedness guard must drop it.
-    #[test]
-    fn test_attach_tag_range_zero_variants_is_noop() {
-        let context = Context::create();
-        let ir = load_int_and_ir(&context, 32, 0);
-        assert!(
-            !ir.contains("!range"),
-            "a zero-variant tag must attach no range; got:\n{ir}"
-        );
-    }
 
     /// Emit an `iN` load, call [`attach_int_range`] directly with
     /// `(lo, hi_exclusive)`, and return the module IR. Exercises the

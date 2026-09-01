@@ -49,7 +49,7 @@ class ArrayList<T> {
     }
 
     /** Number of elements currently stored. */
-    fn size(self) : i32 {
+    pub fn size(self) : i32 {
         return self.len as i32;
     }
 
@@ -63,14 +63,14 @@ class ArrayList<T> {
      * @param capacity  minimum slot count to guarantee; a smaller value
      *                  than the current capacity is a no-op
      */
-    fn reserve(mut self, capacity : i64) : void {
+    pub fn reserve(mut self, capacity : i64) : void {
         if (capacity > self.cap) {
             self.__growTo(capacity);
         }
     }
 
     /** True when the list holds no elements. */
-    fn isEmpty(self) : bool {
+    pub fn isEmpty(self) : bool {
         return self.len == 0;
     }
 
@@ -78,7 +78,7 @@ class ArrayList<T> {
      * Drop every element. Resets the length to zero but keeps the
      * backing buffer, so subsequent `add`s reuse the existing capacity.
      */
-    fn clear(mut self) : void {
+    pub fn clear(mut self) : void {
         self.len = 0;
     }
 
@@ -110,7 +110,7 @@ class ArrayList<T> {
      * @param value  element to append after the current last slot
      * @return `true` — the append always changes the list
      */
-    fn add(mut self, value : T) : bool {
+    pub fn add(mut self, value : T) : bool {
         if (self.len >= self.cap) {
             self.__growTo(self.cap * 2);
         }
@@ -136,7 +136,7 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to read
      */
-    fn get(self, index : i32) : T | null {
+    pub fn get(self, index : i32) : T | null {
         // The widening is spelled twice — here and at the access — and
         // binding it once above the guard would be wrong, in all three
         // accessors. The shape is what `hir_analyses::relational`
@@ -168,7 +168,7 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite; must be in `[0, size)`
      * @param value  replacement element stored at `index`
      */
-    fn set(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
+    pub fn set(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
         }
@@ -189,7 +189,7 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to drop; must be in `[0, size)`
      */
-    fn removeAt(mut self, index : i32) : T ! IndexOutOfBoundsException {
+    pub fn removeAt(mut self, index : i32) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
         }
@@ -226,7 +226,7 @@ class ArrayList<T> {
      *
      * @param value  element to search for; matched by `==`
      */
-    fn indexOf(self, value : T) : i32 {
+    pub fn indexOf(self, value : T) : i32 {
         let i : i64 = 0;
         while (i < self.len) {
             if (self.data[i] == value) { return i as i32; }
@@ -241,7 +241,7 @@ class ArrayList<T> {
      *
      * @param value  element to test for membership; matched by `==`
      */
-    fn contains(self, value : T) : bool {
+    pub fn contains(self, value : T) : bool {
         return self.indexOf(value) >= 0;
     }
 
@@ -266,7 +266,7 @@ class ArrayList<T> {
      * last for floats), `string` lexicographically, class elements by
      * pointer identity (unspecified but stable within a run).
      */
-    fn sort(mut self) : void {
+    pub fn sort(mut self) : void {
         if (self.len > 1) {
             match type T {
                 i8 | i16 | i32 | i64 | bool | char | f32 | f64 => self.__radixSort(0),
@@ -282,7 +282,7 @@ class ArrayList<T> {
      * pass. `string` / class fall back to the ascending introsort followed
      * by an in-place reverse.
      */
-    fn sortDescending(mut self) : void {
+    pub fn sortDescending(mut self) : void {
         if (self.len > 1) {
             match type T {
                 i8 | i16 | i32 | i64 | bool | char | f32 | f64 => self.__radixSort(-1),
@@ -304,7 +304,7 @@ class ArrayList<T> {
      *
      * @param dir  `Sort::Up` for ascending, `Sort::Down` for descending
      */
-    fn sort(mut self, dir : Sort) : void {
+    pub fn sort(mut self, dir : Sort) : void {
         match dir {
             Sort::Up => { self.sort(); },
             Sort::Down => { self.sortDescending(); },

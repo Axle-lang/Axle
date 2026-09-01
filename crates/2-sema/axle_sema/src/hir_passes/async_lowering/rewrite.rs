@@ -23,8 +23,8 @@ use axle_hir::{
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
-use crate::hir_shared::unwind_sites;
 use axle_hir::NodeBuilder;
+use axle_hir_facts::cfg::unwind;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
 /// for the synthesised frame accesses.
@@ -191,7 +191,7 @@ impl HirVisitMut for RefRewriter<'_> {
         // that slot. Reached only through this function's body, so it is scoped
         // to this frame by construction — unlike the side table, which
         // [`rewrite_unwind_cleanups`] must filter by node id.
-        if let Some(cleanups) = unwind_sites::node_unwind_cleanups_mut(expr) {
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut(expr) {
             for stmt in cleanups.iter_mut() {
                 self.rewrite_stmt(stmt);
             }

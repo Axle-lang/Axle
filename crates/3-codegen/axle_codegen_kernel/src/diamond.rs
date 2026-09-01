@@ -14,7 +14,7 @@
 use crate::builder::{FnBuilder, IrError, IrResult};
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, InstructionValue};
 
 /// A lowered branch: its value and the block it exits from, or `(None,
 /// None)` when the branch terminated early (`return` / `throw` / `break`)
@@ -114,6 +114,7 @@ pub struct NullGuardLabels<'a> {
               close it to reach the join"]
 pub struct NullGuard<'ctx> {
     join: BasicBlock<'ctx>,
+    branch: InstructionValue<'ctx>,
 }
 
 impl<'ctx> NullGuard<'ctx> {
@@ -132,9 +133,18 @@ impl<'ctx> NullGuard<'ctx> {
         let work = fb.append_in(function, labels.work);
         let join = fb.append_in(function, labels.join);
         let is_null = fb.is_null(ptr, labels.test)?;
-        fb.cond_br(is_null, join, work)?;
+        let branch = fb.cond_br(is_null, join, work)?;
         fb.position(work);
-        Ok(Self { join })
+        Ok(Self { join, branch })
+    }
+
+    /// The emitted branch, for a caller with a profile to attach.
+    ///
+    /// Handed back rather than annotated here, as [`FnBuilder::guard_index`]
+    /// hands back its own: which side of a null test is hot is a judgement
+    /// about the program, and this module has no view on it.
+    pub fn branch(&self) -> InstructionValue<'ctx> {
+        self.branch
     }
 
     /// Close the region: branch to the join and position there.

@@ -9,7 +9,7 @@ class Counter {
         self.n = 0;
     }
 
-    fn bump(self) : void {
+    pub fn bump(self) : void {
         self.n = self.n + 1;   // E0283 — write through a read-only `self`
     }
 }

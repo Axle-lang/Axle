@@ -24,11 +24,11 @@ class Box {
     constructor() {
         self.n = 0;
     }
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         self.slots[self.n] = v;
         self.n = self.n + 1;
     }
-    fn get(self, i : i64) : i64 {
+    pub fn get(self, i : i64) : i64 {
         return self.slots[i];
     }
 }

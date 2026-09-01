@@ -28,8 +28,8 @@
 //! — so reading them requires remembering which. The enums below say the answer
 //! out loud, and their `Default` is that same silence made explicit.
 
-use crate::facts::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
 use crate::ids::{FunctionId, TypeId};
+use crate::verdict::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
 
 /// The sema-decided facts a class definition carries.
 ///

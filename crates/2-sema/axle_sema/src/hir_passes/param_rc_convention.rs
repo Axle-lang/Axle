@@ -11,7 +11,7 @@
 //!
 //! 1. **Non-retention** — the parameter's reference escapes through *no*
 //!    channel. The shared
-//!    [`captured_params`](crate::hir_shared::param_capture::captured_params)
+//!    [`captured_params`](axle_hir_facts::ownership::param::capture::captured_params)
 //!    walk over the body marks the parameter *captured* the instant its bare
 //!    value reaches any position that is not a pure read-through (a field /
 //!    element / deref *read*, a comparison): a field / element / deref
@@ -47,10 +47,10 @@
 //! the param-rooted co-ownership inc for a `Borrows` slot) and the codegen
 //! refcount emitter (skips the inc/dec of a bare `Borrows`-param operand).
 
-use crate::hir_shared::param_capture::captured_params;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention};
+use axle_hir_facts::ownership::param::capture::captured_params;
 use std::collections::HashMap;
 
 /// Stamp `rc_convention` on every strong-refcounted parameter of every

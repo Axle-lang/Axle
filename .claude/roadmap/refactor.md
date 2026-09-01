@@ -218,9 +218,9 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   priority: it traverses a resolved inheritance index, not HIR expr
   shape.
 
-### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg_descent` 🟢
+### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg::descent` 🟢
 
-`hir_shared::cfg_descent` porte la descente structurée partagée, et deux passes
+`axle_hir_facts::cfg::descent` porte la descente structurée partagée, et deux passes
 la pilotent : `drop_insertion::local_cfg` et
 `loop_bounds_hoist::every_iteration`. Deux autres pilotent encore le
 `StructuredBuilder` du kernel elles-mêmes —
@@ -248,7 +248,7 @@ câblage. Vérifié dans les deux fichiers :
   qui le retient est le **vocabulaire de `Part`** : la relationnelle a besoin de
   nœuds d'hypothèse *polarisés* (`if (i < n)` prouve `i < n` dans une branche et
   `i ≥ n` dans l'autre, cf. `cfg::wire::assume_payload(cond, truth)`), et
-  `cfg_descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
+  `cfg::descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
   de branche toutes sous le même `Part::Synthetic` opaque. Un consommateur ne
   peut pas distinguer « l'arme vraie de cette condition » d'« une jonction ».
   L'ouvrir demande une variante qui nomme la garde et sa polarité (`Part::Guard
@@ -261,3 +261,121 @@ une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
 propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
 existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
 qui doivent rendre le **même** nombre de gardes élidées avant et après.
+
+## §31. `int_eval` dérive un fait partagé depuis `hir_builder` 🟢
+
+`hir_builder/int_eval/` (456 l.) plie une expression littérale en `i64` sous une
+politique de débordement, et `hir_passes/const_fold` la lit précisément pour que
+« les mêmes règles de débordement / division par zéro qui pilotent le contrôle
+de débordement d'un `let` décident aussi ce qui est plié » — une exigence de
+réponse unique, énoncée en prose et tenue par le seul `use`.
+
+Il ne descend pas dans `axle_hir_facts` tel quel : la politique de débordement
+*est* une décision, et le critère (2) de ce crate la refuse. Ce qui descendrait
+est la partie qui n'en est pas une — le pliage lui-même — la politique restant
+un paramètre du site appelant. À trancher avant de bouger quoi que ce soit.
+
+## §32. `HirProgram` porte 39 tables annexes 🟡
+
+52 champs publics, dont 39 collections, dont **10 clées par `HirNodeId`** —
+portant notamment un `Interval` et trois `Dbc`, c'est-à-dire de l'état de
+domaine abstrait sur le crate de contrat.
+
+`axle_hir::verdict` argumente contre exactement cette forme : « a side table
+keyed by `HirNodeId` does not travel with a cloned subtree — the clone gets
+fresh ids the table has no entry for (the fact is lost) while the old id may be
+reissued to an unrelated node (the fact is transplanted onto it) ». Le crate
+héberge l'argument et le contre-exemple.
+
+Scinder `HirProgram` / `HirFacts` ne règle rien : ce sont les mêmes tables avec
+les mêmes clés, donc le même danger, et seul le nom de la responsabilité change.
+Le travail utile est **table par table**, une question chacune : pourquoi ce
+fait n'est-il pas un champ sur le nœud ? La réponse est parfois bonne (codegen a
+besoin d'une recherche à l'échelle du programme, `call_site_unwind_cleanups`),
+parfois non. Les dix ne se traitent pas ensemble.
+
+## §33.1. La vérification avant émission d'objet est une convention, pas un gate 🟡
+
+`CONVENTIONS.md` §11 décrit longuement une règle — « LLVM's backend is invoked
+in exactly one place, `axle_codegen_kernel::emit::verify_and_write`, which
+verifies the module before writing it » — et nomme le gate
+`check_object_emit_is_confined.sh` qui la tiendrait.
+
+**Ni le gate ni la fonction n'existent.** `tools/watchdogs/` n'a pas ce script,
+et `verify_and_write` ne se trouve nulle part dans `crates/`.
+
+La propriété, elle, tient — mais par convention et à deux endroits :
+`compiler/pipeline.rs:404 verify_module`, appelé par `prepare_user_module` avant
+les passes LLVM, et une seconde vérification au point d'émission
+`binary/object.rs:239`. Il reste **deux** sites `write_to_file`
+(`object.rs:115` et `:247`), et seul le second vérifie lui-même ; le premier
+hérite de la vérification faite *avant* les passes.
+
+Fermer ça veut dire converger les deux sites sur un seul, puis écrire le gate
+sur l'appel (`write_to_file` n'apparaît qu'à un endroit) plutôt que sur la
+vérification — un chemin qui a atteint inkwell tout seul est exactement celui
+qui n'a pas de ligne `verify` à trouver.
+
+**Et le second fait explique le premier.** `axle_doccheck` valide `check_*.sh`
+comme un espace de noms fermé, mais ses racines sont `.claude/docs` et `docs`
+(`axle_doccheck/src/lib.rs:57`). `CONVENTIONS.md` — le fichier qui *est* la
+liste autoritative des watchdogs — n'est scanné par rien. Un nom de gate
+inventé y survit indéfiniment, et c'est le seul endroit du dépôt où ça compte.
+Étendre les racines à `.claude/rules` est un changement d'une ligne ; ce qu'il
+coûte est le bruit que les autres fichiers de ce dossier apporteraient, à
+mesurer avant de le poser.
+
+## §35. Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois 🟢
+
+`axle_hir_facts::ownership::retention::OwnershipFacts::build` parcourt tout le
+programme (résolution d'appel, table de propriété par paramètre, plus la
+saturation interprocédurale de `param::store_away`) et est reconstruite à **9**
+sites de production, dont deux dans `escape` seul (`escape/mod.rs:109` et
+`:124`). `axle_hir::query::indices::TypeIndices::compute` l'est **5** fois
+(`zero_init.rs:32`, `exception_check.rs:55`, `no_constructor.rs:24`,
+`drop_insertion/mod.rs:305`, `collectors.rs:895`).
+
+Ce n'est pas une divergence — c'est la même réponse recalculée, donc le coût
+est du temps de compilation et rien d'autre. La forme du correctif n'est pas
+un cache : c'est une place où le fait vit une fois pour la durée d'un run.
+`OwnershipFacts` est le cas dur, et pour une raison énoncée
+(ledger S3-001) : il garde un snapshot autonome parce qu'il survit à un emprunt
+mutable du programme.
+
+## §40 — Un registre vivant ne traverse pas deux passes
+
+`field_reclaim` et `drop_insertion` libèrent toutes deux de la mémoire atteinte
+par un champ. Chacune a **son** registre, construit par fonction, donc les deux
+espaces de backing sont disjoints : un `claim` de l'une ne peut pas répondre
+`Held` à l'autre.
+
+**Ce qui est fermé.** Les deux passes partagent désormais le *vocabulaire de
+place* (`axle_hir_facts::place::receiver` — `PlaceRoot`,
+`projection_field_key`, `lvalue_field_key`), donc elles ne peuvent plus diverger
+sur ce qu'est un receveur. Et `field_reclaim` modélise le store comme un
+`rebind` : une place porte une **suite de générations**, un store termine celle
+qu'il déplace et commence la suivante, et la dernière est remise au teardown par
+`withhold(HeldByTeardown)` en fin de parcours. La répartition entre les deux
+producteurs est donc un fait que le registre porte, par génération.
+
+**Ce qui reste.** Le plafond *entre* les deux. Il demande un registre unique,
+vivant pendant les deux parcours — donc soit une passe unique, soit un état qui
+survit entre deux rangs de la table, là où chaque passe prend aujourd'hui
+`&mut HirProgram` et ne transmet rien.
+
+**Deux corrections à la formulation d'origine de cette entrée :**
+
+1. *Partager `Withheld` / `ReleasePlan` n'est pas souhaitable.* `ReleaseLedger`
+   est générique sur `R` et `P` précisément pour que chaque producteur garde son
+   vocabulaire : les motifs de `drop_insertion` (`MovedOut`, `CallerOwned`, …)
+   et ceux de `field_reclaim` (`NotEligible`, `ValueReadsField`, …) répondent à
+   des questions différentes. Ce qui devait être partagé, c'est la **clé**, et
+   ça l'est.
+2. *Amorcer le registre de `drop_insertion` avec les dépôts de `field_reclaim`
+   ferait fuir.* Un `withhold` est collant et porte sur la place ; le teardown
+   se verrait alors refuser la libération de la valeur **finale**. Ce n'est
+   correct que sous une identité par valeur, c'est-à-dire sous le `rebind`
+   ci-dessus, et donc sous un parcours unique et ordonné.
+
+**Risque.** Réécriture d'une passe mémoire. Branche à soi, `--alloc-stats` sur
+tout le corpus des deux côtés.

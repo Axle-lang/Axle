@@ -1,11 +1,12 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
+use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
 use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
-    WhenBlock,
+    Visibility, WhenBlock,
 };
 use axle_lexer::Token;
 
@@ -62,12 +63,15 @@ impl Parser {
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             self.skip_doc_comments();
             let member_annotations = self.parse_annotations()?;
-            match self.try_parse_method()? {
-                Some(DeclarationKind::Function(mut m)) => {
-                    m.annotations = member_annotations;
-                    methods.push(m);
-                }
-                _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
+            match self.try_parse_member()? {
+                MemberProbe::Method(boxed) => match *boxed {
+                    DeclarationKind::Function(mut m) => {
+                        m.annotations = member_annotations;
+                        methods.push(m);
+                    }
+                    _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
+                },
+                MemberProbe::Field { .. } => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
             }
         }
         self.expect(Token::RBrace)?;
@@ -142,17 +146,23 @@ impl Parser {
             )));
         }
 
-        match self.try_parse_method()? {
-            Some(DeclarationKind::Function(mut method)) => {
-                method.annotations = member_annotations;
-                Ok(BodyItem::Member(ClassMember::Method(method)))
-            }
-            Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+        match self.try_parse_member()? {
+            MemberProbe::Method(boxed) => match *boxed {
+                DeclarationKind::Function(mut method) => {
+                    method.annotations = member_annotations;
+                    Ok(BodyItem::Member(ClassMember::Method(method)))
+                }
+                _ => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+            },
             // A field's annotations are carried, not dropped: sema
             // refuses the ones it does not read, and it can only refuse
-            // what reaches it.
-            None => Ok(BodyItem::Member(ClassMember::Field(
-                self.parse_struct_field(member_annotations)?,
+            // what reaches it. `static` is carried for the same reason —
+            // a class is the one member list that has a home for it.
+            MemberProbe::Field {
+                is_static,
+                visibility,
+            } => Ok(BodyItem::Member(ClassMember::Field(
+                self.parse_struct_field(member_annotations, is_static, visibility)?,
             ))),
         }
     }
@@ -162,9 +172,11 @@ impl Parser {
     pub(crate) fn parse_struct_field(
         &mut self,
         annotations: Vec<Annotation>,
+        is_static: bool,
+        visibility: Visibility,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
-        let mods = self.parse_field_modifiers()?;
+        let mods = self.parse_field_modifiers(visibility)?;
 
         // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;
@@ -197,6 +209,7 @@ impl Parser {
         self.parse_field_separator()?;
 
         Ok(StructField {
+            is_static,
             name: field_name,
             field_type,
             annotations,
@@ -332,5 +345,104 @@ mod destructor_tests {
         };
         assert!(c.when_blocks.is_empty());
         assert_eq!(c.members.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use crate::Parser;
+    use axle_ast::{ClassDecl, ClassMember, DeclarationKind, Visibility};
+    use axle_lexer::tokenize;
+
+    fn parse_class(src: &str) -> Result<ClassDecl, ()> {
+        let tokens = tokenize(src).expect("lex");
+        let mut parser = Parser::new(tokens);
+        match parser.parse_declaration().map_err(|_| ())?.kind {
+            DeclarationKind::Class(c) => Ok(c),
+            _ => Err(()),
+        }
+    }
+
+    /// `(visibility, is_static)` of the class's single method.
+    fn only_method(src: &str) -> (Visibility, bool) {
+        let c = parse_class(src).expect("parse");
+        let m = c
+            .members
+            .iter()
+            .find_map(|m| match m {
+                ClassMember::Method(f) => Some(f),
+                _ => None,
+            })
+            .expect("a method");
+        (m.visibility, m.is_static)
+    }
+
+    /// The rung an absent marker stands for is resolved in sema, not here:
+    /// writing `pub(file)` into the AST would put it into `axle fmt`'s
+    /// output on every unmarked method.
+    #[test]
+    fn test_parse_class_method_without_marker_is_private() {
+        assert_eq!(
+            only_method("class C { fn m(self) : i32 { return 1; } }"),
+            (Visibility::Private, false)
+        );
+    }
+
+    #[test]
+    fn test_parse_class_method_carries_each_rung() {
+        for (marker, rung) in [
+            ("pub", Visibility::Public),
+            ("pub(crate)", Visibility::Crate),
+            ("pub(file)", Visibility::File),
+            ("pub(derived)", Visibility::Derived),
+        ] {
+            let src = format!("class C {{ {marker} fn m(self) : i32 {{ return 1; }} }}");
+            assert_eq!(only_method(&src), (rung, false), "{marker}");
+        }
+    }
+
+    /// A method's modifiers read in the same order a field's do, which is
+    /// the whole point of the ordering: one grammar, not two.
+    #[test]
+    fn test_parse_class_method_reads_visibility_then_static() {
+        assert_eq!(
+            only_method("class C { pub static fn m() : i32 { return 1; } }"),
+            (Visibility::Public, true)
+        );
+    }
+
+    /// The reverse order is not a second spelling of the same thing. Asserted
+    /// through the whole-program entry point, which is where a member's parse
+    /// error surfaces — `parse_declaration` alone recovers past it.
+    #[test]
+    fn test_parse_class_static_before_visibility_is_rejected() {
+        let tokens = tokenize("class C { static pub fn m() : i32 { return 1; } }").expect("lex");
+        assert!(crate::parse(tokens).is_err());
+    }
+
+    /// A native method takes a rung like any other: the marker sits in front
+    /// of the whole `[static] [extern "abi"] fn` run.
+    #[test]
+    fn test_parse_class_extern_method_carries_its_rung() {
+        assert_eq!(
+            only_method("class C { pub extern \"C\" fn m(self) : i32; }"),
+            (Visibility::Public, false)
+        );
+    }
+
+    /// A field and a method put the same two words in the same order.
+    #[test]
+    fn test_parse_class_field_reads_visibility_then_static() {
+        let c = parse_class("class C { pub(file) static MAX : i32 = 1; }").expect("parse");
+        let f = c
+            .members
+            .iter()
+            .find_map(|m| match m {
+                ClassMember::Field(f) => Some(f),
+                _ => None,
+            })
+            .expect("a field");
+        assert_eq!(f.visibility, Visibility::File);
+        assert!(f.is_static);
     }
 }

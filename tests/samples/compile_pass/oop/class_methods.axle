@@ -7,11 +7,11 @@ class Counter {
     constructor(initial : i32) {
         self.value = initial;
     }
-    fn bump(mut self) : i32 {
+    pub fn bump(mut self) : i32 {
         self.value = self.value + 1;
         return self.value;
     }
-    fn double(self) : i32 {
+    pub fn double(self) : i32 {
         return value + value;
     }
 }

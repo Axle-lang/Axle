@@ -3,15 +3,14 @@
 **Date:** 2026-07-13
 **Lens:** Sweep sur le compile-time type-switch `match type <T> { … }`
 (`hir_builder/expr/ctrl/match_type.rs`) et son fold à l'instanciation
-générique (`stdlib_class/instantiate/match_type_fold.rs`, modifiés
-récemment). Focale : un `HirExprKind::MatchType` résiduel qui atteint
+générique (`stdlib_class/instantiate/match_type_fold.rs`). Focale : un
+`HirExprKind::MatchType` résiduel qui atteint
 codegen (viole CONV-001), un diagnostic non-exhaustif prématuré sur
 scrutinee encore abstrait, un type placeholder `Error` qui contamine
 l'aval. Aucun de ces nodes ne doit survivre jusqu'à codegen.
 
 Périmètre lu : les deux fichiers ci-dessus (entiers). Aucune modification.
-Citations `fichier:ligne` sur `sortSimd`. **(à confirmer)** = non
-tranchable sans exécuter.
+**(à confirmer)** = non tranchable sans exécuter.
 
 ---
 
@@ -26,8 +25,9 @@ Deux folders du `match type` :
 Les deux replient par égalité structurelle `HirType == HirType`. Le point
 sensible : le fold à l'instanciation déclare `NonExhaustive` (un diagnostic
 E) dès qu'aucun bras ne matche et qu'il n'y a pas de wildcard — sans vérifier
-si le scrutinee **rewrité** est encore abstrait (instanciation partielle /
-générique imbriquée). Trouvaille F1.
+si le scrutinee **rewrité** est encore abstrait. Trouvaille F1, reproductible
+sur une fonction générique spécialisée avec le paramètre de type d'une classe
+générique comme argument.
 
 Positif : `fold_concrete` utilise `unwrap_or_else` (l.81, pas `unwrap()`),
 les échecs sont routés en diagnostics typés (`match_type_unsupported`,
@@ -40,7 +40,7 @@ les échecs sont routés en diagnostics typés (`match_type_unsupported`,
 
 ### F1 — [S2] `fold` déclare `NonExhaustive` sur un scrutinee encore abstrait après rewrite (diagnostic prématuré)
 
-`crates/axle_sema/src/hir_builder/stdlib_class/instantiate/match_type_fold.rs:85-121`
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/match_type_fold.rs:85-121`
 
 ```rust
 let scrut = rewrite_ty(&mt.scrutinee_ty);
@@ -66,11 +66,13 @@ concret ne matchera, et s'il n'y a pas de wildcard, `Pick::NoMatch` pousse
 node re-replié à l'instanciation suivante). Un `match type` légitime, non
 encore résoluble, produit un faux E de non-exhaustivité.
 
-**Pourquoi latent** : les collections stdlib actuelles instancient en une
-passe complète (`TypeParam(0) → arg` mono-niveau), donc `scrut` est concret.
-Le jour où une classe générique en instancie une autre dans un corps portant
-un `match type`, F1 mord. **(à confirmer)** que l'instanciation imbriquée
-existe déjà dans le corpus.
+**Portée** : les collections stdlib instancient en une passe complète
+(`TypeParam(0) → arg` mono-niveau), donc `scrut` y est concret. Une fonction
+générique portant le `match type` et appelée depuis le corps d'une classe
+générique avec le paramètre de celle-ci pour argument (`fn describe<T>(x : T)`,
+et `Wrap<U>` appelant `describe<U>(…)`) est spécialisée sur un `U` encore
+abstrait : aucun bras ne matche, et le fold pousse
+`E0001 « match on T0 is not exhaustive »` sur un programme légitime.
 
 **Correction** : avant de pousser `NonExhaustive`, tester
 `contains_type_param(&scrut)` (helper déjà utilisé en match_type.rs:46) ; si
@@ -81,7 +83,7 @@ abstrait, laisser le node en place (fold différé) au lieu de diagnostiquer.
 
 ### F2 — [S3] Node `MatchType` abstrait typé `Error` quand le premier bras est `unsupported`
 
-`crates/axle_sema/src/hir_builder/expr/ctrl/match_type.rs:46-59`
+`crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_type.rs:46-59`
 
 **Problème** : pour un scrutinee abstrait, le node `MatchType` prend
 `ty = hir_arms.first().map(|a| a.body.ty.clone()).unwrap_or(HirType::Unit)`
@@ -91,8 +93,10 @@ bras est `unsupported`, le node `MatchType` porte `HirType::Error` comme
 type — une contamination : toute inférence en aval sur la valeur du
 `match type` (assignabilité, coercion) voit `Error`. Le fold à
 l'instanciation remplace le node (`*expr = body`) donc corrige le type au
-final, mais entre-temps le type du template est `Error`, ce qui peut
-fausser un check intermédiaire du template body **(à confirmer)**.
+final, mais entre-temps le type du template est `Error`, et le check du corps
+est perdu : `let s : string = match type T { f64 => unsupported "…",
+i32 => 1, _ => 0 };` passe, alors que le même `let` dont le premier bras est
+normal lève « Type mismatch: declared string, initializer is i32 ».
 
 **Correction** : choisir le type placeholder du node abstrait sur le premier
 bras **non-`unsupported`** (dont le corps est réel), pas simplement `first()`.
@@ -101,8 +105,8 @@ bras **non-`unsupported`** (dont le corps est réel), pas simplement `first()`.
 
 ### F3 — [S4] Repli par `==` structurel : deux `User(id)` d'instances distinctes ne matchent pas
 
-`crates/axle_sema/src/hir_builder/stdlib_class/instantiate/match_type_fold.rs:94-95`
-+ `crates/axle_sema/src/hir_builder/expr/ctrl/match_type.rs:119-125`
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/match_type_fold.rs:94-95`
++ `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_type.rs:119-125`
 
 **Problème** : le match d'un bras repose sur l'égalité structurelle
 `HirType == HirType` (dérivée). Un pattern `Exact(User(a))` et un scrutinee
@@ -122,14 +126,13 @@ cache) ; note.
 
 | # | Sév. | Fichier:ligne | Nature |
 |---|---|---|---|
-| F1 | S2 | match_type_fold.rs:85-121 | `NonExhaustive` prématuré sur scrutinee resté abstrait |
+| F1 | S2 | match_type_fold.rs:85-121 | `NonExhaustive` prématuré sur scrutinee resté abstrait (faux E0001 reproductible) |
 | F2 | S3 | match_type.rs:46-59 | node abstrait typé `Error` si 1er bras `unsupported` |
 | F3 | S4 | match_type_fold.rs:94-95 | repli par `==` structurel dépend de la canonicité des `TypeId` |
 
 **Verdict : NEEDS WORK.** Aucun panic survivant, aucun `MatchType` résiduel
 prouvé atteignant codegen, échecs correctement diagnostiqués. Le point dur
 est F1 : le fold ne re-teste pas `contains_type_param` avant de crier
-non-exhaustif — inoffensif tant que l'instanciation reste mono-niveau, faux
-E dès l'instanciation imbriquée. F1 et F2 sont des lacunes de robustesse à
-honorer **avant** d'introduire des classes génériques imbriquées portant un
-`match type` **(à confirmer)**.
+non-exhaustif, et refuse ainsi un programme légitime dès qu'une fonction
+générique est spécialisée sur un argument encore abstrait. F2 lui coûte un
+diagnostic de type sur le corps du template.

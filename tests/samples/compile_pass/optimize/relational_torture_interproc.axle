@@ -19,16 +19,16 @@ class Grid {
         self.count = 0;
         self.cells = malloc<i64>(32);
     }
-    fn put(mut self, v : i64) : void {
+    pub fn put(mut self, v : i64) : void {
         if (self.count >= self.cap) { return; }
         self.cells[self.count] = v;
         self.count = self.count + 1;
     }
-    fn get(self, i : i64) : i64 {
+    pub fn get(self, i : i64) : i64 {
         if (i < 0 || i >= self.count) { return 0; }
         return self.cells[i];
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         return self.cells[h & self.mask]; // masked in [0,31] < 32
     }
 }

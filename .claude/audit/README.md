@@ -28,8 +28,8 @@ campagne est traitée, ses constats ouverts montent au ledger et la fiche dispar
 | `diagnostics/` | couverture du catalogue `E0xxx`, hints, forme des messages | **oui** (2026-08-09) |
 | `tests/` | lacunes de couverture et architecture des fixtures | **oui** (2026-08-09) |
 | `quality/` | dette transverse : doc-drift, code mort, duplication, traversée HIR, layout, casts, `unsafe`, config pipeline | **oui** (2026-08-09) |
-| `perf/sema-hir/` | passes HIR, une fiche par famille — **lire son README d'abord** : il porte les faits qui cadrent tout le raisonnement | **oui** |
-| `perf/{codegen,linker,runtime}/` | émission IR, édition de liens, `libaxle_runtime` | `linker/` oui ; `codegen/` et `runtime/` non |
+| `perf/sema-hir/` | passes HIR, une fiche par famille — **lire son README d'abord** : il porte les faits qui cadrent tout le raisonnement | **oui** (2026-08-31) |
+| `perf/{codegen,linker,runtime}/` | émission IR, édition de liens, `libaxle_runtime` | **oui** (2026-08-31) |
 | `design/` | plans **non construits** : moteur d'annotations, build incrémental, serveur MCP, outillage LLM, jemalloc, fuzzing | statut vérifié en tête de chaque plan |
 | `decisions/` | décisions prises **contre** la proposition d'origine, à ne pas rouvrir | **oui** (2026-08-09) |
 | `stdlib/` | consolidation `axle_runtime` / `axle_stdlib` | non |
@@ -48,10 +48,9 @@ remediation » et `optimisations.md`), les deux livrables structurels de sprint-
 d'appel et architecture cible, dépassés par le scheduler L0), et le doc de conception du
 reactor IOCP (réalisé via le crate `polling`).
 
-**Le trou connu : sprint-12 n'a jamais été trié.** Les fiches de juillet 2026 —
-`contract/`, `codegen-bugs/`, `bugs/`, `perf/{codegen,linker,runtime}/` — n'ont **aucun**
-constat dans les ledgers, et aucune passe de remédiation ne les a suivies. Une trentaine
-sur cinquante-trois n'ont pas été re-vérifiées. C'est le travail qui reste, et il a un
+**Le trou connu : sprint-12 n'a été trié qu'à moitié.** Les fiches de juillet 2026 —
+`contract/`, `codegen-bugs/`, `bugs/` — n'ont **aucun** constat dans les ledgers, et
+aucune passe de remédiation ne les a suivies. C'est le travail qui reste, et il a un
 précédent : une de ces fiches décrivait le lien non structurel entre les sites qui
 *lisent* le seed de hachage et le prologue qui l'*écrit*. C'est arrivé — les globales ont
 été lues six fois et écrites nulle part, tout hachage se faisant contre la clé zéro, sans
@@ -59,9 +58,14 @@ crash ni diagnostic. C'est gardé aujourd'hui par `check_hash_seed_before_use.sh
 l'en-tête raconte l'accident. La fiche l'avait vu quatre semaines avant, et personne ne
 l'avait lue.
 
-Ordre utile pour le triage : `contract/` d'abord (le recouvrement avec la campagne de
-responsabilité d'août est là où les constats déjà clos se concentrent), puis
-`codegen-bugs/`, `bugs/`, et le reste de `perf/`.
+`perf/` est sorti de ce trou : ses 25 fiches ont été re-vérifiées contre l'arbre le
+31 août 2026, leurs `fichier:ligne` rafraîchis, et les constats fermés supprimés —
+`PERF_RUNTIME_IO_REACTOR` en entier (le réacteur a un seam epoll/kqueue/IOCP
+persistant, `axle_runtime/src/concurrency/io_poller.rs`, et plus aucun `poll(2)`).
+
+Ordre utile pour le triage restant : `contract/` d'abord (le recouvrement avec la
+campagne de responsabilité d'août est là où les constats déjà clos se concentrent), puis
+`codegen-bugs/` et `bugs/`.
 
 ## Sévérités
 

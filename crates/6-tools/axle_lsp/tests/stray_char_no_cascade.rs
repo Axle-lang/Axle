@@ -23,7 +23,7 @@ const SRC: &str = "\
 class Engine {
   power : i32,
   %
-  fn rev(self) : i32 { return self.power; }
+  pub fn rev(self) : i32 { return self.power; }
 }
 class Car {
   engine : Engine,

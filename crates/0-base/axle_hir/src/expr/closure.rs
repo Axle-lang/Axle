@@ -132,5 +132,5 @@ pub struct HirClosure {
     /// the fact makes a skipped promotion indistinguishable from a proven
     /// escape. Not persisted — the analysis runs per compilation.
     #[serde(skip)]
-    pub escape: crate::facts::AllocEscape,
+    pub escape: crate::verdict::AllocEscape,
 }

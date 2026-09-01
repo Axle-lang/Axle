@@ -48,9 +48,9 @@ mod escape;
 mod frame_util;
 mod promote;
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::owned_util::collect_teardown;
 use escape::collect_frame_escape;
@@ -97,13 +97,13 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
     };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     fn sp() -> Span {
         Span::dummy()

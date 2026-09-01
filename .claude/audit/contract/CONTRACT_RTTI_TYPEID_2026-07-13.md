@@ -33,14 +33,20 @@ Trois faits solides :
    sentinelle (`type_ops.rs:290-309`, « rejected here rather than falling
    back to a sentinel id that would silently reference whichever type
    occupies slot 0 »). Le stamp runtime écrit toujours `ty.0` du type le
-   plus dérivé, inconditionnellement après ctor (`rtti_tag.rs:99-110`,
-   `alloc/heap.rs:281-291`, `concurrency/thunk.rs:237-245`) → aucun tag « 0
-   non initialisé ».
-3. **Placement du tag à source unique.** `rtti_tag.rs` détient seul l'offset
-   (leading@0 pour classe normale, trailing pour throwable) ; `is` sur un
-   receveur classe route par `tag_slot_ptr` (gère le trailing),
-   `is`/dispatch sur receveur polymorphe lit offset 0, sûr par E0609
-   (throwable ne peut implémenter un trait).
+   plus dérivé après ctor (`rtti_tag.rs:133-150`, `alloc/heap.rs:201,309-319`,
+   `concurrency/thunk.rs:275-283`) → aucun tag « 0 non initialisé ». Le stamp
+   n'est pas *inconditionnel* : il est gaté sur `class_carries_tag`
+   (`rtti_tag.rs:61-64,142-144`), donc omis exactement là où le layout omet
+   le slot (voir D7).
+3. **Placement du tag à source unique.** `rtti_tag.rs` détient seul l'offset —
+   **trois** familles, pas deux : leading@0 pour classe normale, trailing pour
+   throwable, et **aucun slot** pour une classe monomorphe (`rtti_tag.rs:5-23`).
+   La décision « en-tête conservé ou non » a un lecteur unique,
+   `read::class::keeps_rtti_header` (`read/class.rs:239-244`), qui sert à la
+   fois le layout (`decl_types.rs:212-222`) et l'adressage (`rtti_tag.rs`), donc
+   les deux ne peuvent pas diverger. `is` sur un receveur classe route par
+   `tag_slot_ptr` (gère le trailing), `is`/dispatch sur receveur polymorphe lit
+   offset 0, sûr par E0609 (throwable ne peut implémenter un trait).
 
 **Mais** l'accept set des trois formes de `is` n'a **pas la même source**, ce
 qui constitue le finding principal : `is Trait` **lit** `trait_impl_closure`
@@ -64,7 +70,7 @@ statique). Verdict **NEEDS WORK** (asymétrie CONV-001 à refermer).
 | `is_subclass_of` (statique, sema) | walk chaîne `base` bornée | `types[].base` (sema) | n/a | `assignability/mod.rs:80-129` |
 | placement tag | leading@0 / trailing | `rtti_tag.rs` (unique) | ✅ | `rtti_tag.rs:35,57-95` |
 | `MAX_INHERITANCE_DEPTH` | borne walk | `axle_common::limits:13` | ✅ partagé | sema `:106` / codegen `rtti.rs:142` |
-| stamp tag | `ty.0` le plus dérivé | inconditionnel post-ctor | ✅ | `rtti_tag.rs:99-110` |
+| stamp tag | `ty.0` le plus dérivé | post-ctor, gaté sur `class_carries_tag` | ✅ | `rtti_tag.rs:133-150` |
 
 ---
 
@@ -178,6 +184,7 @@ troncature inoffensive.
 | D4 | offset du tag (leading@0 vs trailing) | `class_is_throwable` stampé | `rtti_tag.rs` (unique) | tag lu au mauvais offset | **Sain** ✅ (propriétaire unique + E0609) |
 | D5 | validité du downcast `as` | preuve `is` (dataflow) | reinterpret non vérifié | confusion de type si preuve non-sound | **confiance statique** (F2) |
 | D6 | borne walk | `MAX_INHERITANCE_DEPTH` (limits) | même const | classe > 64 exclue | **Sain** ✅ (borne partagée + check héritage) |
+| D7 | en-tête `__type_id` présent ou absent | `hir_analyses::rtti_layout` (`rtti_layout.rs:56-100`) → `ClassFacts::rtti` / `HirProgram::tagless_classes` | `read::class::keeps_rtti_header` (`read/class.rs:239-244`), consommé par `decl_types.rs:212-222`, `rtti_tag.rs:80-86,106-113` et le stamp `:142-144` | tag lu à l'offset 0 d'une classe sans tag = champ 0 relu comme type id | **Sain** ✅ — ensemble **négatif** (défaut : toute classe garde son en-tête), un seul lecteur, une seule source ; les receveurs de `is`, les implémenteurs de trait, toute classe avec base ou sous-classe et les throwables sont forcés à le garder (`rtti_layout.rs:73-77,110-146`) |
 
 Le canal **D1** est le seul en re-dérivation (les deux formes sœurs D2/D3
 sont stampées) ; **D5** est le seul où un défaut d'analyse **amont** (preuve
@@ -195,8 +202,9 @@ sont stampées) ; **D5** est le seul où un défaut d'analyse **amont** (preuve
 
 **Points sains confirmés :** `MAX_INHERITANCE_DEPTH` réellement partagé
 (CONV-007) ; `TypeId(0)` neutralisé — `is`/`as` non-user rejeté en sema,
-stamp inconditionnel post-ctor (CONV-025) ; placement du tag à propriétaire
-unique (`rtti_tag.rs`) gérant le trailing throwable ; `is Trait` et le catch
+stamp post-ctor gaté sur le même fait que le layout (CONV-025) ; placement du
+tag à propriétaire unique (`rtti_tag.rs`) gérant le trailing throwable **et**
+l'absence d'en-tête sur une classe monomorphe ; `is Trait` et le catch
 d'exception lisant des closures **stampés** (CONV-001) ; accept set déroulé
 statiquement (pas de table de parents runtime) et trié pour reproductibilité.
 

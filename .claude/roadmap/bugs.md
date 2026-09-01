@@ -111,7 +111,7 @@ prononce.
 
 ---
 
-### 0.0. Kernel L0 / `hir_shared` — résidus ouverts
+### 0.0. Kernel L0 / couche de faits partagés — résidus ouverts
 
 Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
@@ -567,67 +567,6 @@ champ-à-champ. La première est la petite, et elle rend le message vrai.
 
 ---
 
-### 21.12. Le `__type_id` d'un objet est l'index de son unité de compilation 🔴
-
-Un objet construit par la stdlib est indispatchable côté utilisateur. Le
-programme lie, s'exécute, et abandonne :
-
-```
-axle: trait dispatch: receiver __type_id matched no implementor (vtable drift)
-```
-
-Reproduction minimale, sur l'arbre nu, avec `std/io` seul :
-
-```axle
-use std::io::{File, FileInputStream, InputStream};
-
-fn drain(s : InputStream) : i64 ! IOException { /* … s.readBytes(…) … */ }
-
-fn main() : i32 {
-    let src : FileInputStream = new File("x.txt").openRead();  // `new` dans stdlib.bc
-    let n : i64 = drain(src);                                  // switch chez l'utilisateur
-    ...
-}
-```
-
-Le contrôle discrimine : la même trait, le même appel, mais un objet
-construit **dans l'unité de l'utilisateur** rend 0. Ce n'est donc pas la
-machinerie de trait, c'est l'identité qui traverse.
-
-**Le mécanisme.** `stamp_type_id` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`)
-écrit le `TypeId.0` le plus dérivé dans l'en-tête RTTI, au site du `new`.
-`TypeId` est un index dense minté par `HirProgram::push_type` dans l'ordre
-d'enregistrement — donc **la valeur dépend de l'unité qui a abaissé le `new`**,
-et le `switch` de dispatch est construit sur les `TypeId` de l'unité qui a
-abaissé l'*appel*. Dans l'IR : l'`openRead` inliné stampe `store i32 8`, et le
-`drain` de l'utilisateur fait `switch i32 %trait.tag [15, 20, 21]`.
-
-C'est **la même racine que le bug d'étiquette TBAA** que
-`check_no_local_id_in_metadata_label.sh` garde : « un `TypeId` est minté dans
-l'ordre d'enregistrement au sein d'une compilation, et cette donnée survit à
-une compilation ». Là c'était un nom de nœud de métadonnée, ici c'est
-l'étiquette RTTI. Et la stdlib compile **chaque `.axle` en son propre blob**,
-donc la frontière n'est pas seulement stdlib/utilisateur : le `FileInputStream`
-de `std/net` n'est pas celui de `std/io`.
-
-**Ce qui ne se reproduit pas**, et vaut d'être dit pour ne pas le rechercher :
-`std::io::copy(src, dst)` sur des flux ouverts par `File.openRead` /
-`openWrite` fonctionne. Les deux vivent dans `std/io`, donc aucune frontière
-n'est franchie. La panne demande que le `new` et le `switch` soient dans deux
-blobs différents.
-
-**La sortie** est une identité RTTI stable entre unités — un id clé par nom,
-comme le registre d'exceptions le fait déjà, ou un espace d'ids réservé
-distinct de `TypeId`. Touche `stamp_type_id`, `trait_dispatch_rows`,
-`trait_impl_closure`, `subclass_closure`, `rtti_layout`, `instanceof` et le
-`switch` de codegen : une décision `@architect`, pas un correctif local.
-
-**Le garde qui manquera** : un `compile_pass` qui passe un objet construit par
-la stdlib à une fonction utilisateur prenant le trait, et qui assert son code
-de sortie. Aucun n'existe — c'est pourquoi rien n'était rouge.
-
----
-
 
 ### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
@@ -683,3 +622,119 @@ Refuser la construction mettrait la migration sur le geste le plus
 courant du corpus, pour un gain faible : le littéral pose une valeur
 neuve, il ne franchit pas une encapsulation déjà établie. À décider
 volontairement, pas par omission — d'où cette entrée.
+
+## §29 — `&param` ne compte pas comme une mutation pour E0281 🟢
+
+`hir_checks/ownership/mutate.rs:42` lit `lvalue_write_target`, qui rend une
+*destination* et jamais un `ExprWrite::AddrOf` — livrer une adresse nomme un
+opérande, pas une destination. Donc `&p` sur un paramètre `borrowed` ne déclenche
+pas E0281, alors qu'un store à travers ce pointeur mute exactement ce que le
+diagnostic protège.
+
+Ce n'est pas un trou de solidité : la couche mémoire ne s'appuie pas dessus, et
+tout ce qui en dépend (LICM, CSE, l'élision de bornes, la preuve de terminaison,
+la propriété des `String` FFI, les idiomes tableau) lit `axle_hir_facts::place::addr_taken`.
+C'est une question de **complétude de diagnostic**, et donc de langage : élargir
+E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
+un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
+
+## §37 — Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` 🟡
+
+Constats remontés par le balayage des fiches, avec leur site cité. **Seul §36
+ci-dessus a été reproduit à la main** ; les six suivants portent la repro du
+balayage et demandent chacun leur propre échantillon avant d'être attaqués.
+
+- **Sur-alignement en arène** — une classe portant un champ `f64x4`, promue en
+  arène : `-O0`/`-O1` correct, `-O2`/`-O3` SIGSEGV.
+  `alloc/arena_alloc.rs:77` borne l'alignement à 16 pendant que le store garde
+  `align 32`.
+- **`obj?.field` sur un champ de type nullable inverse la branche** — `-O0` rend
+  3, `-O2` rend 7. `load_abi_attrs.rs:135-138` pèle le `Nullable` pour
+  `SafeField` sans condition, donc un champ déclaré `Leaf | null` reçoit
+  `!nonnull` / `!dereferenceable`.
+- **`super(...)` avale l'exception du constructeur de base** — aucun E0005 au
+  site. `SuperCall` est invisible au graphe d'appel partagé
+  (`axle_hir_facts/src/call/from_hir.rs` n'a pas de `visit_stmt`) et au contrôle
+  de non-silence (`exception_check.rs:82-117` n'a pas de bras `SuperCall`),
+  alors que `HirSuperCall::base_ctor` est déjà résolu.
+- **Réassigner un paramètre `own` fuit chaque valeur remplacée** —
+  `local_reclaim.rs:64-72` ne balaie que `f.locals`, jamais les paramètres.
+- **L'escape rend un pointeur vers une frame morte** — `reassign_source`
+  (`collector/mod.rs:206-215`) ne pèle pas `Field` alors que ses deux
+  helpers frères le font ; `q = c.child; return q;` promeut le conteneur sur la
+  pile et retourne dedans.
+- **`getUnchecked(arr, 100000)` sur un `i32[3]`** compile proprement et lit hors
+  bornes ; et les patterns `const bool` au niveau module ne sont pas prouvés
+  exhaustifs alors que ceux locaux à une fonction le sont.
+- **`build.rs:777` du stdlib fait `wrapping_add(1)`** là où sema fait
+  `saturating_add(1)` pour les discriminants d'enum, les deux commentaires
+  affirmant encore le pas-de-deux.
+
+---
+
+
+## §46 — Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie 🟠
+
+`let a : i32[] = i32[8](0);` est typé par son **initialiseur**, donc le slot est
+un `[8 x i32]` inline. Un `a = malloc<i32>(4)` plus loin écrit un pointeur
+par-dessus les deux premiers éléments, chaque `a[i]` ultérieur adresse toujours
+le tableau inline, et le buffer fuit.
+
+`hir_builder::rebound` a fermé la moitié qui se voyait : une liaison que le
+corps re-lie garde désormais le type que sa déclaration a écrit, donc la
+promotion ne s'applique plus quand un `a = …` est visible dans le corps. Ce qui
+reste ouvert est ce que ce scan ne voit pas — une re-liaison via un chemin que
+`rebound_names` ne compte pas, ou une promotion décidée sur une déclaration
+dont le corps n'est pas encore lu.
+
+Côté codegen le store est **émis tel quel**, par
+`StoreShape::PromotedArrayRebind` (`assignment/store_shape.rs`) : aucune
+conversion n'est honnête pour cette forme, et le comportement du programme
+repose aujourd'hui sur les octets qu'elle écrit. Le bras existe pour que
+l'exception soit visible au site plutôt que noyée dans un prédicat qui élargit
+en silence ce que le store vérifié accepte — il n'est pas le correctif.
+
+**Le correctif est en sema**, où la promotion est décidée : un slot dont la
+forme peut changer sous le pied du programme ne doit pas être choisi sur la
+seule foi de l'initialiseur. Le supprimer côté codegen supprimerait le bras et
+sa mention dans `assign`.
+
+**Le garde qui manquera** : un `compile_pass` qui promeut, re-lie par un chemin
+que le scan AST ne voit pas, puis lit — et qui assert la valeur, pas seulement
+la compilation.
+
+
+---
+
+
+## §47 — Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne 🟠
+
+`mem::index::gep` produit désormais la preuve sur laquelle repose son
+`getelementptr inbounds` (`kernel::InBounds`), et un chemin ne peut pas la
+produire : un receveur estampé `Checked` par sema mais dont la source de
+longueur est `HirLenSource::Unknown` — un `HeapOwned<T>` scalaire indexé comme
+un pointeur brut. Rien dans le programme ne dit combien d'éléments il a, donc
+il n'y a pas de longueur à comparer, aucune garde n'est émise, et la
+revendication est faite quand même :
+
+```rust
+(Checked, HirLenSource::Unknown) =>
+    InBounds::assume_static("no length exists for this receiver; unbacked")
+```
+
+Ce n'est pas une régression — le site émettait déjà un `gep inbounds` non
+gardé, et le mécanisme `InBounds` est ce qui l'a rendu **greppable** au lieu de
+le laisser en paragraphe. Mais `inbounds` est une promesse : sur un indice qui
+peut sortir de l'allocation, LLVM est en droit de replier contre elle, y compris
+en supprimant une garde de bornes quelques instructions plus loin — un trap
+propre devient une lecture fausse.
+
+**Deux sorties, à trancher.** Donner une longueur à cette forme (une garde
+dynamique lue sur l'allocation, ce qui suppose un en-tête que ce buffer n'a
+pas), ou retirer `inbounds` de ce seul chemin — ce qui coûte le repliement que
+`inbounds` autorise, sur une forme rare, et rend la revendication vraie. La
+seconde est la petite, et elle est celle qui ne ment pas.
+
+**Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
+`HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
+demande un test-IR à `-O2`, pas un code de sortie.

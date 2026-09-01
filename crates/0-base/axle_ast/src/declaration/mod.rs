@@ -50,9 +50,10 @@ use axle_diagnostics::Span;
 /// `pub(derived)` grants nothing to the file or the crate. A neighbour
 /// that should see it too is `pub(file)` or `pub(crate)`, written as
 /// well and read as such.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Visibility {
     /// No marker — the smallest scope enclosing the declaration.
+    #[default]
     Private,
     /// `pub(derived)` — the declaring type and its derivations.
     Derived,

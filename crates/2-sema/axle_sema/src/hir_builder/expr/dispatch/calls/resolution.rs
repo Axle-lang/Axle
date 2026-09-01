@@ -10,7 +10,23 @@
 
 use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::Sight;
 use axle_hir::{FunctionId, HirExpr, HirType, MethodId, TypeId};
+
+/// One resolved method: what to call, and how far it reaches.
+///
+/// The sight rides along rather than being looked up again by the caller,
+/// because the table that holds it is keyed by *name* and what the caller
+/// holds by then is a [`MethodId`] — a second lookup would be a second
+/// chance to find a different entry.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_builder::expr::dispatch::calls) struct ResolvedMethod {
+    /// The class that declares it, which may be a base of the receiver's.
+    pub class: TypeId,
+    pub method: MethodId,
+    pub function: FunctionId,
+    pub sight: Sight,
+}
 
 /// Look up a method on `class`, falling through to its base classes if
 /// not declared locally. Returns the `(defining_class, MethodId,
@@ -22,7 +38,7 @@ pub(super) fn resolve_method(
     ctx: &LowerCtx,
     class: TypeId,
     method: &str,
-) -> Option<(TypeId, MethodId, FunctionId)> {
+) -> Option<ResolvedMethod> {
     // First overload wins when the caller doesn't disambiguate by arg
     // types (constructor lookup, super-call resolution).
     // `resolve_overload` is the type-aware variant for call sites.
@@ -30,7 +46,12 @@ pub(super) fn resolve_method(
     // already bounded against a cyclic `base` link.
     ctx.program.base_chain(class).find_map(|c| {
         let entry = ctx.naming.sigs.method_overloads(c, method)?.first()?;
-        Some((c, entry.method, entry.function))
+        Some(ResolvedMethod {
+            class: c,
+            method: entry.method,
+            function: entry.function,
+            sight: entry.sight(c),
+        })
     })
 }
 
@@ -58,7 +79,7 @@ pub(super) fn resolve_overload(
     method: &str,
     receiver_class: TypeId,
     user_args: &[HirExpr],
-) -> Option<(TypeId, MethodId, FunctionId)> {
+) -> Option<ResolvedMethod> {
     // `base_chain` is bounded against a cyclic `base` link.
     ctx.program.base_chain(class).find_map(|c| {
         // Within one class, pick the tightest-scoring overload. `min_by_key`
@@ -71,7 +92,12 @@ pub(super) fn resolve_overload(
                 method_match_score(ctx, e.function, receiver_class, user_args).map(|s| (s, e))
             })
             .min_by_key(|(score, _)| *score)
-            .map(|(_, e)| (c, e.method, e.function))
+            .map(|(_, e)| ResolvedMethod {
+                class: c,
+                method: e.method,
+                function: e.function,
+                sight: e.sight(c),
+            })
     })
 }
 

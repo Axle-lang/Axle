@@ -1,0 +1,223 @@
+//! The one place that names which HIR expressions carry an unwind edge.
+//!
+//! A raising site has two exits. The normal one leaves through the statement
+//! list, whose scope-exit cleanups sema already emitted. The unwind one bypasses
+//! that list entirely, so the site carries its own replay list — on
+//! [`axle_hir::CallEffect`] for a call, on [`axle_hir::UnwindEdge`] for an
+//! allocation or an `await`.
+//!
+//! Three passes touch that list: `hir_passes::drop_insertion` writes it,
+//! `hir_passes::async_lowering` redirects the `Local` reads inside it onto frame
+//! fields, and `hir_analyses::thread_locality` stamps the atomicity of the
+//! refcount statements inside it. Each needs the same answer to "which nodes
+//! carry one, and where", and a pass that answered with a shorter list would
+//! leave a site's replay list holding dissolved locals or a mismatched
+//! atomicity. The list lives here once, and the same predicate keys the
+//! program-level snapshot table (`drop_insertion::collect_throwing_site_ids`).
+
+use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindEdge};
+
+/// Whether `expr` is a raising site — one whose unwind edge must replay the
+/// owned-local cleanups live around it.
+///
+/// A call raises because the callee may `throw`; an allocation raises because
+/// the constructor it invokes is an ordinary call; an `await` raises because the
+/// coroutine or thread it consumes may complete exceptionally, and a timed one
+/// also because the deadline throws `TimeoutException`.
+pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
+    matches!(
+        expr.kind,
+        HirExprKind::Call(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::AwaitTimeout(_)
+    )
+}
+
+/// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, for every node
+/// shape [`carries_unwind_edge`] accepts. A node that carries no edge is left
+/// untouched; an empty list stores nothing, so a site with no live owned local
+/// stays in its unstamped state.
+pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
+    match &mut expr.kind {
+        HirExprKind::Call(c) => {
+            if stmts.is_empty() {
+                return;
+            }
+            c.effect.site_mut().unwind_cleanups = stmts.to_vec();
+        }
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            a.unwind.set(stmts.to_vec());
+        }
+        HirExprKind::ArenaAlloc(a) => a.unwind.set(stmts.to_vec()),
+        HirExprKind::Await(a) => a.unwind.set(stmts.to_vec()),
+        HirExprKind::AwaitTimeout(a) => a.unwind.set(stmts.to_vec()),
+        _ => {}
+    }
+    // The predicate and the carrier are two enumerations of one set, and only
+    // this pairing keeps them equal: a raising shape added to the predicate but
+    // not here would key a snapshot the node cannot hold, so its unwind edge
+    // would replay nothing while the program-level table claimed otherwise.
+    debug_assert!(
+        stmts.is_empty() || !carries_unwind_edge(expr) || node_unwind_cleanups_mut(expr).is_some(),
+        "a raising node the predicate accepts must accept the stamp"
+    );
+}
+
+/// The cleanups `expr` already carries, mutably — `None` when it carries none,
+/// so a caller that rewrites the list never materialises one on a site that has
+/// nothing to replay.
+///
+/// The way a later pass keeps the node-borne list in step with the
+/// program-level snapshot it mirrors: both hold the same cloned statements, and
+/// a transformation applied to one alone leaves the other naming storage that no
+/// longer exists.
+pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut [HirStmt]> {
+    match &mut expr.kind {
+        HirExprKind::Call(c) => {
+            let site = c.effect.site.as_mut()?;
+            if site.unwind_cleanups.is_empty() {
+                return None;
+            }
+            Some(site.unwind_cleanups.as_mut_slice())
+        }
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            stamped_cleanups_mut(&mut a.unwind)
+        }
+        HirExprKind::ArenaAlloc(a) => stamped_cleanups_mut(&mut a.unwind),
+        HirExprKind::Await(a) => stamped_cleanups_mut(&mut a.unwind),
+        HirExprKind::AwaitTimeout(a) => stamped_cleanups_mut(&mut a.unwind),
+        _ => None,
+    }
+}
+
+/// The stamped list of `edge`, or `None` when it is unstamped. Guards the
+/// allocating [`UnwindEdge::cleanups_mut`] so probing an unstamped edge does not
+/// turn it into a stamped-but-empty one.
+fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut [HirStmt]> {
+    if edge.is_empty() {
+        return None;
+    }
+    Some(edge.cleanups_mut().as_mut_slice())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirArenaAllocation,
+        HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget, HirNodeId, HirStmtKind, HirType,
+        TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(1), sp(), HirType::I32, kind)
+    }
+
+    fn alloc() -> HirAllocation {
+        HirAllocation {
+            escape: Default::default(),
+            ctor: Default::default(),
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
+        }
+    }
+
+    fn one_cleanup() -> Vec<HirStmt> {
+        vec![HirStmt::new(HirStmtKind::Break, sp())]
+    }
+
+    fn future() -> Box<HirExpr> {
+        Box::new(expr(HirExprKind::NullLiteral))
+    }
+
+    /// Every raising node shape, in the spelling each payload gives it.
+    fn every_raising_node() -> Vec<HirExpr> {
+        vec![
+            expr(HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            })),
+            expr(HirExprKind::HeapAlloc(alloc())),
+            expr(HirExprKind::StackAlloc(alloc())),
+            expr(HirExprKind::SharedAlloc(alloc())),
+            expr(HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty: TypeId::new(1),
+                args: Vec::new(),
+                arena: axle_hir::ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
+                finalizer: None,
+            })),
+            expr(HirExprKind::Await(HirAwait {
+                future: future(),
+                runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
+            })),
+            expr(HirExprKind::AwaitTimeout(HirAwaitTimeout {
+                future: future(),
+                millis: future(),
+                unwind: Default::default(),
+            })),
+        ]
+    }
+
+    /// The predicate and the carrier must name the same set: a node the
+    /// predicate accepts but the setter cannot reach keeps its entry in the
+    /// program-level table alone, and a reader consulting the node replays
+    /// nothing on that unwind edge — the frame's owned locals leak.
+    #[test]
+    fn test_every_carrying_node_accepts_a_stamp() {
+        for mut node in every_raising_node() {
+            assert!(carries_unwind_edge(&node), "predicate: {:?}", node.kind);
+            set_node_unwind_cleanups(&mut node, &one_cleanup());
+            assert_eq!(
+                node_unwind_cleanups_mut(&mut node).map(|c| c.len()),
+                Some(1),
+                "carrier: {:?}",
+                node.kind
+            );
+        }
+    }
+
+    /// A node that raises nothing carries nothing: the predicate rejects it and
+    /// the setter is a no-op, so no spurious replay list is minted.
+    #[test]
+    fn test_non_raising_node_carries_no_edge() {
+        let mut lit = expr(HirExprKind::IntLiteral(1));
+        assert!(!carries_unwind_edge(&lit));
+        set_node_unwind_cleanups(&mut lit, &one_cleanup());
+        assert!(node_unwind_cleanups_mut(&mut lit).is_none());
+    }
+
+    /// An unstamped edge reads back as absent rather than as a stamped empty
+    /// list — probing must not allocate a summary the site never earned.
+    #[test]
+    fn test_unstamped_node_reads_back_absent() {
+        for mut node in every_raising_node() {
+            assert!(
+                node_unwind_cleanups_mut(&mut node).is_none(),
+                "unstamped: {:?}",
+                node.kind
+            );
+            set_node_unwind_cleanups(&mut node, &[]);
+            assert!(
+                node_unwind_cleanups_mut(&mut node).is_none(),
+                "an empty stamp is the unstamped state: {:?}",
+                node.kind
+            );
+        }
+    }
+}

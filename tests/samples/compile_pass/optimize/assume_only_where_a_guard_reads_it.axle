@@ -27,12 +27,12 @@ class Sink {
     }
 
     // `v` is stored, never tested — a bound on it is inert.
-    fn store(mut self, v : i64) : void {
+    pub fn store(mut self, v : i64) : void {
         self.total = self.total + v;
     }
 
     // `idx` is tested, so a bound on it discharges the guard.
-    fn guarded(self, idx : i64) : i64 {
+    pub fn guarded(self, idx : i64) : i64 {
         if (idx < 0 || idx >= 4096) {
             return -1;
         }

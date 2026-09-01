@@ -12,23 +12,21 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{HirType, LoadAbiAttrs, LocalId, ParamId};
+use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
-    ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let slot = cg.resolve_local(LocalId(id), ctx_hint::LOAD)?;
     match slot {
         slot::LocalSlot::Direct(v) => Ok(v),
-        slot::LocalSlot::Alloca(ptr) => {
+        slot::LocalSlot::Alloca(addr) => {
             if let Some(cached) = cg.cached_local_load(id) {
                 return Ok(cached);
             }
-            let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-            let value = cg.ir().load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+            let value = cg.ir().load_at(addr, &labels::ll_load_local(id))?;
             // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` locals
             // load a statically non-null pointer. Read the fact off the
             // binding's sema stamp (`hir_analyses::load_abi_attrs`) rather
@@ -55,9 +53,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     id: u32,
-    ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let slot = cg.resolve_param(ParamId(id), ctx_hint::LOAD)?;
-    let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    slot.read(cg.ir(), llvm_ty, &labels::ll_load_param(id))
+    slot.read(cg.ir(), &labels::ll_load_param(id))
 }

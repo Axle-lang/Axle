@@ -44,7 +44,7 @@ class Counter {
     constructor(initial : i32) {
         self.value = initial;
     }
-    fn bump(self, delta : i32) : i32 {     // method
+    pub fn bump(self, delta : i32) : i32 {     // method
         return self.value + delta;
     }
 }
@@ -236,8 +236,47 @@ fn firstValue(b : Box | null) : i32 {
 
 The narrowing is flow-sensitive: an `if (x != null)` guard, a
 `while (x != null)` guard, or the else-branch of an `x == null`
-test proves the binding non-null for the guarded body only. For
-the null-handling operators (`??`, `??=`), see
+test proves the binding non-null for the guarded body only. A
+member reached without one of those is refused — a method call
+included, not only a field read.
+
+### Safe navigation
+
+`?.` is the guard written inline. It evaluates the receiver once,
+yields `null` when it is null, and otherwise reaches the member —
+so the result is nullable and pairs with `??`:
+
+```axle
+class Box {
+    pub value : i32,
+    constructor(v : i32) { self.value = v; }
+    pub fn doubled(self) : i32 { return self.value * 2; }
+}
+
+struct Point {
+    pub x : i32;
+    pub y : i32;
+    pub fn sum(self) : i32 { return self.x + self.y; }
+}
+
+fn main() : i32 {
+    let b : Box | null = new Box(21);
+    let none : Box | null = null;
+    let p : Point | null = Point { x: 3, y: 4 };
+
+    if ((b?.doubled() ?? 0) != 42) { return 1; }
+    if ((none?.doubled() ?? -1) != -1) { return 2; }
+    if ((p?.sum() ?? 0) != 7) { return 3; }   // a value receiver, too
+    return 0;
+}
+```
+
+`?.` works on every receiver kind — a class, a trait, a `struct`
+held by value, a primitive — and on a field of any type as well as
+a method. `b?.value` on an `i32` field yields `i32 | null`, so a
+present `0` and an absent value stay distinguishable.
+
+For the null-handling operators (`??`, `??=`), see
 [Operators](#operators).
 
 ## Control flow
@@ -308,7 +347,7 @@ class Tag<T> {
     constructor(v : T) {
         self.v = v;
     }
-    fn name(self) : string {
+    pub fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -573,54 +612,87 @@ constructor, and a base class:
 Use a `struct` for small plain-data shapes; reach for a `class` the
 moment you want identity, methods, constructors, or inheritance.
 
-## Visibility and field modifiers
+## Visibility and member modifiers
 
-A field is visible in one place, and the marker names which. The
-places nest, so each rung admits everything the one before it did:
+A member — a field or a method — is visible in one place, and the marker
+names which. The places nest, so each rung admits everything the one
+before it did:
 
-| marker | who reaches the field |
+| marker | who reaches the member |
 |---|---|
-| *(none)* | the class that declares it — for a `struct`, the file |
+| *(none)* | the class that declares it — for a `struct` or `enum`, the file |
 | `pub(derived)` | that class and every type deriving from it |
 | `pub(file)` | the file the class is declared in |
 | `pub(crate)` | the crate |
 | `pub` | everywhere, across the crate boundary |
 
+One ladder, both halves of a class: `pub fn get(self)` and
+`pub balance : i64` put the same word in the same place. A method you
+call from outside its class therefore needs a marker — including from
+`main`, and from another class in the same file, since the unmarked rung
+is the *class* and not the file. That is what leaves `pub(file)` a rung
+worth writing.
+
 `pub(derived)` is the one rung that names a set of types rather than
 a place, and it covers subclasses and trait implementers alike.
 
 The unmarked rung follows the declaration form. A class hides its state
-behind its methods, so an unmarked class field belongs to that class. A
-struct *is* its state, so its unmarked fields belong to the file — which
+behind its methods, so an unmarked class member belongs to that class. A
+struct *is* its state, so its unmarked members belong to the file — which
 is what keeps `Vec2 { x, y }` readable in the code that declared it.
+
+Two members take no marker at all. A **constructor** is reached by
+`new C(…)`, and a class you can name is a class you can build. A **trait
+member** is as visible as the trait: a trait exists to be called through,
+so a method implementing its contract stays reachable on the receiver's
+own type too, not only through the trait.
 
 There is no `public` / `private` / `protected` keyword; the marker is
 always `pub`, optionally narrowed. Two more modifiers attach to members:
-`static` for class-level members and `readonly` for write-once fields:
+`static` for class-level members and `readonly` for write-once fields.
+A field may also carry an **initialiser**, `= value`:
 
 ```axle
 class Account {
+    pub static MAX_OVERDRAFT : i64 = 500;   // one slot for the class
+
     pub owner       : string,    // everywhere
     pub(crate) tag  : i64,       // this crate
     pub(file) cache : i64,       // this file
-    balance         : i64,       // no marker = this class only
+    balance         : i64 = 0,   // no marker = this class only; runs in every ctor
     readonly id     : i64,       // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
         self.owner = owner;
-        self.balance = 0;
+        self.cache = 0;
         self.id = id;            // ✓ readonly write — inside the ctor
     }
 
-    fn deposit(mut self, amount : i64) : void {
+    pub fn deposit(mut self, amount : i64) : void {
         self.balance = self.balance + amount;
     }
 
-    static fn open(owner : string) : Account {
+    pub static fn open(owner : string) : Account {
         return new Account(owner, 0);
     }
 }
 ```
+
+A field's initialiser is prepended to every constructor body, in
+declaration order and after a leading `super(…)`, so it runs in the
+class's own scope and the constructor's own statements still win over
+it. A class that declares one and writes no constructor gets one, so
+`new Account(…)` never leaves an initialised field zeroed. A struct's
+default differs in *where* it runs, not in what it means: it applies at
+a literal that omits the field.
+
+A `static` field is one slot for the **class**, not one per instance —
+it takes no space in an object and is read through `::`
+(`Account::MAX_OVERDRAFT`). It requires a constant initialiser, since
+nothing constructs a class-level slot per object, and that value is
+materialised at each use, which makes a `static` field a class-scoped
+constant. A `struct` field and an `enum` variant refuse `static`: a
+struct is a value with no class behind it, and a variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
 is rejected at compile time (E0004 — the same error as a write
@@ -667,7 +739,7 @@ struct Colour { r : f64; g : f64; b : f64; }
 class Texture {
     px : i32;
     constructor(px : i32) { self.px = px; }
-    static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
+    pub static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
         return new Texture(size * cells);
     }
 }

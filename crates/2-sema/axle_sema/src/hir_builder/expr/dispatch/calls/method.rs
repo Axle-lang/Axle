@@ -50,6 +50,36 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+    // Strict null discipline, the method-call half of the rule
+    // `access::field_access` applies to a field read. Every dispatch below
+    // reaches through the receiver — a class method loads the object, a trait
+    // method loads its `__type_id` tag, a primitive shim takes the value — so
+    // a receiver not proven non-null in this frame is a fault at runtime,
+    // whichever branch claims it.
+    //
+    // It has to be asked here, once, before dispatch. Asking inside a branch
+    // would answer only for that branch: the class path happens to be caught
+    // downstream by the `self` parameter slot in `check_call_signature_subst`,
+    // and the trait path has no slot to be caught by, so the same program was
+    // rejected on a concrete receiver and lowered to a null tag load on a
+    // trait-typed one.
+    //
+    // `?.` reaches this function through `safe_method::safe_method_call`,
+    // whose guard binds the receiver to a temp declared with the **peeled**
+    // type — inside the else-branch the value is proven non-null — so the
+    // safe form passes here without an exemption to carry.
+    if matches!(receiver.ty, HirType::Nullable(_))
+        && !crate::hir_builder::null_scope::receiver_is_proven_non_null(&receiver, ctx)
+    {
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::method_on_nullable_receiver(
+            method,
+            &pretty,
+            method_span,
+        ));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    }
     // `arr.concat(other)` on an array receiver — pure sugar for
     // `[ ...arr, ...other ]` / `arr + other`, routed through the single
     // concat lowering. Sits before the primitive / class paths so an
@@ -214,21 +244,19 @@ pub(crate) fn method_call(
     // method, or drops it for a static one (rare on a value receiver — the
     // user wrote `value.staticMethod()`).
     match resolution {
-        Some(resolved) => {
-            check_private_method_access(ctx, method, resolved.0, method_span);
-            finish_method_call(
-                ctx,
-                MethodCallSite {
-                    resolved,
-                    receiver: ReceiverSource::Value(receiver),
-                    receiver_class_id,
-                    user_hir_args,
-                    labels,
-                    span,
-                    method_span,
-                },
-            )
-        }
+        Some(resolved) => finish_method_call(
+            ctx,
+            MethodCallSite {
+                resolved,
+                method_name: method,
+                receiver: ReceiverSource::Value(receiver),
+                receiver_class_id,
+                user_hir_args,
+                labels,
+                span,
+                method_span,
+            },
+        ),
         None => {
             // A function-typed field invoked as a method (`obj.cb(args)` — a
             // callback stored on the object): resolve `method` as a field,
@@ -305,25 +333,4 @@ fn fn_field_call(
         args,
         span,
     ))
-}
-
-/// Reject a call to a private (`__`-prefixed) method from outside its defining
-/// class. A `__` method is an internal implementation helper that may break the
-/// class's invariants (`HashMap.__rehashInto(0)` would set `cap = 0`), so it is
-/// callable only from within that class. Same-class-only — a subclass or a free
-/// function is rejected — so every call site of a `__` method is lexically
-/// inside the class and seen together, which is what lets a bounds analysis
-/// trust the class invariants the method maintains. Emits the diagnostic and
-/// returns; the call is still built for error recovery.
-pub(super) fn check_private_method_access(
-    ctx: &mut LowerCtx,
-    method: &str,
-    defining_class: TypeId,
-    span: Span,
-) {
-    if !axle_hir::naming::is_internal(method) || ctx.fn_ctx.current_class == Some(defining_class) {
-        return;
-    }
-    let class = ctx.pretty_type(&HirType::User(defining_class));
-    ctx.err(SemanticError::private_method_call(method, &class, span));
 }

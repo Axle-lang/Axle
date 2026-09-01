@@ -8,7 +8,7 @@ class Factory {
     constructor(s : i32) {
         self.seed = s;
     }
-    fn build(self) : Widget {
+    pub fn build(self) : Widget {
         return new Widget(self.seed);
     }
 }
@@ -19,7 +19,7 @@ class Widget {
     constructor(v : i32) {
         self.value = v;
     }
-    fn get(self) : i32 {
+    pub fn get(self) : i32 {
         return self.value;
     }
 }

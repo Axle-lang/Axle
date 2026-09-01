@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 7
+// `obj?.method()` on a **class** receiver — the sibling of the string-receiver
+// case in `stdlib/collections/nullable_safe_method_call.axle`.
+//
+// The guard binds the receiver to a temp whose name is typed by the payload,
+// because the member is built only in the else-branch where the value is
+// proven non-null. That narrowing is what lets the resolved callee accept the
+// receiver in its `self` slot; typed as `Dog*?` the call is refused, which is
+// what confines the safe form to primitive receivers when it is missing.
+class Dog {
+    pub fn speak(self) : i64 {
+        return 7;
+    }
+}
+
+fn main() : i32 {
+    let absent : Dog | null = null;
+    let present : Dog | null = new Dog();
+
+    let a : i64 | null = absent?.speak();
+    let b : i64 | null = present?.speak();
+
+    // The absent receiver short-circuits to null, the present one calls.
+    return ((a ?? 0) + (b ?? 0)) as i32;
+}

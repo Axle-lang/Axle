@@ -392,7 +392,7 @@ Static methods live inside a class but take no implicit `self` :
 
 ```axle
 class StringUtil {
-    static fn isAscii(s : string) : bool {
+    pub static fn isAscii(s : string) : bool {
         let i : i32 = 0;
         let c : i32 = s.charAt(0);
         while (c >= 0) {
@@ -426,7 +426,7 @@ module level and wrap it :
 extern "C" fn libc_getpid() : i32;
 
 class Posix {
-    static fn pid() : i32 {
+    pub static fn pid() : i32 {
         return libc_getpid();
     }
 }

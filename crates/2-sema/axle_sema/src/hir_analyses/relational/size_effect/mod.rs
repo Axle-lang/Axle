@@ -226,13 +226,13 @@ class MiniVec {
         let i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
-    fn size(self) : i64 { return self.len; }
-    fn add(mut self, value : i64) : void {
+    pub fn size(self) : i64 { return self.len; }
+    pub fn add(mut self, value : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = value;
         self.len = self.len + 1;
     }
-    fn setAt(mut self, i : i64, value : i64) : void { self.data[i] = value; }
+    pub fn setAt(mut self, i : i64, value : i64) : void { self.data[i] = value; }
     fn clear(mut self) : void { self.len = 0; }
     fn pop(mut self) : void { self.len = self.len - 1; }
 }

@@ -4,11 +4,15 @@
 > **Sévérité** : robustesse + signal de rigueur — basse.
 
 Le contexte a bougé dans le bon sens depuis la campagne : le kernel codegen est
-`#![deny(unsafe_code)]` et confine ses constructeurs de GEP à un unique module
-`#[allow(unsafe_code)]` audité. Le constat de fond, lui, tient : la règle « un
-`unsafe` = un `// SAFETY:` » que le runtime s'applique n'est **pas** étendue à
-codegen, et l'écart y est toujours mesurable (une vingtaine de blocs, quelques-uns
-sans commentaire adjacent).
+`#![deny(unsafe_code)]` (`axle_codegen_kernel/src/lib.rs:74`) et confine ses
+échappées à trois modules `#[allow(unsafe_code)]` de production — `builder/gep.rs:23`,
+`builder/flags.rs:26`, `metadata/distinct.rs:26` — chacun pour une opération dont
+LLVM n'offre pas de voie sûre, énumérées en tête de crate (`lib.rs:63`).
+
+**L'écart de commentaires est fermé** : tout bloc `unsafe` de production dans
+`crates/3-codegen` porte un `// SAFETY:`. Ce qui reste est la règle elle-même —
+« un `unsafe` = un `// SAFETY:` » n'est tenue que par la discipline, aucun gate
+ne la garde (§1).
 
 ---
 
@@ -28,23 +32,31 @@ doctrine du dépôt décrit.
 
 ## 2. Les sites où le `SAFETY:` doit nommer l'invariant amont
 
-Par ordre de conséquence, un commentaire qui dit « c'est sûr » sans dire **pourquoi**
-ne vaut rien :
+Un commentaire qui dit « c'est sûr » sans dire **pourquoi** ne vaut rien. Trois
+des quatre sites que ce rapport visait nomment désormais leur invariant amont :
 
-- **`mem/index/gep.rs`** — l'arithmétique de pointeur. Le `SAFETY:` doit nommer ce qui
-  borne l'index (le bounds-check sema, ou la construction qui le rend inatteignable),
-  la non-nullité, et le type d'élément.
-- **`mem/malloc_array.rs`** — le calcul de layout : quelle constante de
-  `axle_common::limits` rend le produit `count × sizeof` non débordant. Le ledger
-  porte d'ailleurs un landmine ouvert sur ce multiply pour les counts dynamiques.
-- **`builtins/strings.rs`** — non-nullité, longueur, encodage du buffer.
-- **`binary/lib_lookup.rs`** — durée de vie du handle de bibliothèque et des symboles
-  résolus.
+- **`mem/index/gep.rs:317-322`** — nomme ce qui borne l'index (`emit_bounds_trap`
+  pour `Checked`, `static_array_len` / `static_buf_count` pour `Elided`), la
+  précondition inbounds, et le fait que les constructeurs GEP d'inkwell sont
+  `unsafe` en tant que frontière d'API seulement. `Addressing::Hint` est
+  délibérément routé hors du chemin `unsafe` (`:325-328`).
+- **`builtins/strings.rs:42-47,92-96`** — nomme la dette du caller
+  (`i < length(s)`, puis la plus large `off + 8 <= __string_byte_len(s)`) et la
+  NUL-terminaison garantie par le runtime.
+- **`mem/malloc_array.rs:334-340,366-372`** — nomme l'étendue de l'allocation et
+  l'obligation inbounds du `byte_gep`. **Reste ouvert** : aucun des deux ne nomme
+  la constante de `axle_common::limits` qui rend le produit `count × sizeof` non
+  débordant — la question de l'overflow n'est effleurée qu'en passant (`:125`).
+
+`binary/lib_lookup.rs` n'appartient pas à cette liste : le fichier ne contient
+aucun `unsafe` de handle de bibliothèque. Ses trois blocs (`:136,144,175`) sont
+des appels `std::env` dans son `#[cfg(test)] mod tests` (ouvert `:122-123`).
 
 ## 3. Le `#[allow(unused_unsafe)]` de `binary/lib_lookup.rs`
 
-Toujours en place. `unused_unsafe` dit une de deux choses : soit le bloc n'a plus rien
-d'unsafe (résidu de refactor — retirer le `unsafe` et l'`allow`, un `unsafe` superflu
-dilue le signal), soit il n'est unsafe que sur une plateforme, auquel cas la
-restructuration qui met le `unsafe` **dans** la branche `#[cfg]` qui en a besoin fait
-disparaître l'`allow` au lieu de le documenter.
+Seul du dépôt, à `lib_lookup.rs:135`. Il n'est ni un résidu de refactor ni une
+conditionnelle de plateforme : il est **conditionnel à l'édition**, et il est
+dans du code de test. `std::env::set_var` est `unsafe` en Rust 2024 et ne l'est
+pas avant ; le motif est écrit sur place (`:133-134`). Il n'y a donc pas de
+branche `#[cfg]` où pousser le `unsafe`, et la restructuration que ce rapport
+proposait ne s'applique pas.

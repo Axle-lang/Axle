@@ -51,6 +51,7 @@
 mod key;
 mod writes;
 
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::Mutability;
@@ -70,9 +71,9 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         // Whole-function aliasing floor: a binding whose address escapes a
         // block can be mutated in place by a `*p = …` store the block's write
-        // window cannot attribute to it (`addr_taken` module docs). Computed
+        // window cannot attribute to it (`axle_hir_facts::place::addr_taken` module docs). Computed
         // before the walk borrows the body mutably.
-        let addr_taken = super::addr_taken::collect(&f.body);
+        let addr_taken = addr_taken::collect(&f.body);
         let mut cse = Cse {
             ids: &mut ids,
             minter: super::LocalMinter::for_function(f),
@@ -92,8 +93,8 @@ struct Cse<'a> {
     /// Bindings whose address is taken anywhere in the function. A statement
     /// that writes memory poisons every one of them at its position, so a
     /// candidate reading one is never merged across a store that an escaped
-    /// pointer could route to it (see [`crate::hir_passes::addr_taken`]).
-    addr_taken: super::addr_taken::AddressTaken,
+    /// pointer could route to it (see [`axle_hir_facts::place::addr_taken`]).
+    addr_taken: AddressTaken,
 }
 
 impl axle_hir::NodeBuilder for Cse<'_> {
@@ -545,7 +546,7 @@ mod tests {
     fn run_block_with_addr(
         stmts: Vec<HirStmt>,
         mut locals: Vec<HirLocal>,
-        addr_taken: crate::hir_passes::addr_taken::AddressTaken,
+        addr_taken: AddressTaken,
     ) -> Vec<HirStmt> {
         let mut ids = NodeIdAllocator::new(1000);
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
@@ -792,7 +793,7 @@ mod tests {
     /// so `b`'s `x*3` forms no key and is NOT merged with `a`'s stale value.
     #[test]
     fn test_cse_not_reused_across_a_store_to_an_address_taken_operand() {
-        let mut addr = crate::hir_passes::addr_taken::AddressTaken::default();
+        let mut addr = AddressTaken::default();
         addr.locals.insert(LocalId::new(0));
         let out = run_block_with_addr(
             vec![

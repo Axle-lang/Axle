@@ -46,7 +46,7 @@ class Holder<T : Marked> {
         self.base = base;
         self.item = item;
     }
-    fn total(self) : i32 {
+    pub fn total(self) : i32 {
         return self.base + self.item.mark();
     }
 }

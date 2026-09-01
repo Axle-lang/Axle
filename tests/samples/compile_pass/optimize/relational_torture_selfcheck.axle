@@ -55,29 +55,29 @@ class Ring {
         while (z < 16) { self.data[z] = 0; z = z + 1; }
     }
 
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) { return; }
         self.data[self.len] = v;          // 0 <= len < cap == data.length
         self.len = self.len + 1;
     }
 
-    fn at(self, i : i64) : i64 {
+    pub fn at(self, i : i64) : i64 {
         if (i < 0 || i >= self.len) { return -1; }
         return self.data[i];              // elides via len <= cap
     }
 
-    fn slot(self, h : i64) : i64 {
+    pub fn slot(self, h : i64) : i64 {
         return self.data[h & self.mask];  // masked into [0, mask] < cap
     }
 
-    fn size(self) : i64 { return self.len; }
+    pub fn size(self) : i64 { return self.len; }
 
     // A prefix sum over a length the CALLER must justify — the interprocedural
     // entry-precondition path (`n <= self.len <= data.length`). Written as a
     // method because an array does not cross a free function's boundary in
     // Axle: neither `malloc<T>(n)` (an `i64*`) nor a static `i64[N]` coerces to
     // an `i64[]` parameter.
-    fn sumPrefix(self, n : i64) : i64 {
+    pub fn sumPrefix(self, n : i64) : i64 {
         let t : i64 = 0;
         let i : i64 = 0;
         while (i < n && i < self.len) { t = t + self.data[i]; i = i + 1; }

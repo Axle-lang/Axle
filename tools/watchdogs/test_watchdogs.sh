@@ -269,6 +269,17 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an u
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
+# check_layer_declaration — R-07. `bad_stale` is the fixture that matters: the
+# header is present, well-formed, and wrong. A gate checking only that the two
+# lines exist accepts it, and the declaration then rots exactly the way any
+# unverified comment does — which is the difference between a rule and a
+# decoration. The `good` fixture carries a dev-dependency the header does not
+# name, because a test edge is not a layering edge and a whole-manifest scan
+# would wrongly demand it.
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_missing"     "a lib.rs with no layer declaration is rejected"
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_stale"     "a declaration that omits a real manifest edge is rejected"
+expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good"     "a matching declaration, with a dev-dependency left unnamed, is accepted"
+
 # check_no_manual_full_hir_walk — the stricter sibling of the wildcard gate, and
 # the one whose must-reject case is easy to get wrong: the bad fixture
 # enumerates EVERY arm, so nothing about it is non-exhaustive. What is wrong is
@@ -297,6 +308,32 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_table"              "a [dependencies.axle_hir] table is rejected — the crate names the table, not a line in it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
+
+# check_visibility_decided_once — the gate exists because the two halves of the
+# ladder *did* drift: a field was answered by its rung while a method was
+# answered by its name. The bad fixture is rustfmt-split, since a second
+# resolver arrives already formatted and a gate that knows only the joined
+# expression would greet it as clean. The good fixture pins the one companion
+# that must stay accepted: the refusal's wording names every rung to say who is
+# admitted, and it runs only after the resolver has already decided.
+expect_gate fail check_visibility_decided_once.sh \
+    "${FIXTURES}/visibility_decided_once/bad_second_resolver" \
+    "a rustfmt-split second reading of the ladder is rejected"
+expect_gate pass check_visibility_decided_once.sh \
+    "${FIXTURES}/visibility_decided_once/good" \
+    "the resolver itself, and the message factory that words its refusal"
+
+# check_memory_writer_invalidates — the bad fixture is rustfmt-split, because
+# that is the shape a real one arrives in: `cg.ir()` on one line and `.memset(`
+# on the next, which a gate keyed on the joined call would greet as clean. The
+# good fixture pins both halves of the rule: the facade that calls the kernel,
+# and a caller going through it.
+expect_gate fail check_memory_writer_invalidates.sh \
+    "${FIXTURES}/memory_writer_invalidates/bad_raw_write" \
+    "a rustfmt-split raw memset is rejected"
+expect_gate pass check_memory_writer_invalidates.sh \
+    "${FIXTURES}/memory_writer_invalidates/good" \
+    "the facade itself, and a caller that goes through it"
 
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being

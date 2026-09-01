@@ -283,7 +283,7 @@ fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
              pub(file) v : i64;
              constructor(v : i64) { self.v = v; }
              drop() { }
-             fn chain(self) : Node { return self; }
+             pub fn chain(self) : Node { return self; }
          }
          fn use_it() : i64 { let n = new Node(1); let c = n.chain(); return c.v; }
 ",

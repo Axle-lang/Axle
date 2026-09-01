@@ -84,25 +84,25 @@ class Game : World {
     // ── Input intent ────────────────────────────────────────────
 
     /** Record a horizontal steering intent for the next few frames. */
-    fn inputDir(mut self, d : i32) : void {
+    pub fn inputDir(mut self, d : i32) : void {
         self.inDir = d;
         self.inTimer = moveCoyote;
     }
 
     /** Buffer a jump press so a slightly-early tap still fires. */
-    fn inputJump(mut self) : void {
+    pub fn inputJump(mut self) : void {
         self.jumpBuffer = jumpBufferFrames;
     }
 
     /** Whether the run has ended (win or out of lives). */
-    fn finished(self) : bool {
+    pub fn finished(self) : bool {
         return self.state != GameState::Playing;
     }
 
     // ── One simulation step ─────────────────────────────────────
 
     /** Advance one frame: the hero always, enemies only while playing. */
-    fn step(mut self) : void {
+    pub fn step(mut self) : void {
         self.updatePlayer();
         if (self.state == GameState::Playing) {
             self.updateEnemies();
@@ -314,7 +314,7 @@ class Game : World {
      * its 2×2 body (row-major); otherwise -1. Used by the renderer to
      * pick the right sprite cell.
      */
-    fn enemyLocalAt(self, wx : i32, wy : i32) : i32 {
+    pub fn enemyLocalAt(self, wx : i32, wy : i32) : i32 {
         let i : i32 = 0;
         while (i < self.enemies.count) {
             if (self.enemies.live[i] == 1) {

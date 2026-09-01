@@ -1,3 +1,6 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: axle_codegen_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1).
+//!
 //! LLVM IR code generation for Axle language.
 //!
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to

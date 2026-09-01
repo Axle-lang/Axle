@@ -65,7 +65,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         return Ok(());
     }
 
-    let slot_ptr = cg.resolve_local(local, ctx_hint::LOAD)?.as_alloca()?;
+    let slot_ptr = cg.resolve_local(local, ctx_hint::LOAD)?.as_alloca()?.ptr();
     let enum_st = cg
         .mcg
         .type_mapper

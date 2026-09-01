@@ -32,14 +32,18 @@ pointer plutôt que d'affirmer « ça ne peut pas arriver ».
 
 Un `IntLiteral(i64)` casté vers un type < 64 bits doit être **précédé** du check
 `int_eval::limits::fits`, sinon une valeur écrite par l'utilisateur est tronquée sans
-diagnostic. La table `signed_range_of` sur laquelle `fits` repose est désormais
-exhaustive et gardée par le compilateur ; ce qui reste à confirmer, c'est que tous les
-sites de cast passent bien par elle.
+diagnostic. `fits` (`crates/2-sema/axle_sema/src/hir_builder/int_eval/limits.rs:24`)
+et `signed_range_of` (`:15`) ne sont plus des tables mais deux one-liners au-dessus
+d'`axle_common::IntKind` — c'est là, dans `crates/0-base/axle_common/src/int_kind.rs`,
+que l'exhaustivité est gardée par le compilateur. La garantie tient, à une autre
+adresse ; ce qui reste à confirmer, c'est que tous les sites de cast passent bien
+par elle.
 
 ## Hôtes 32-bit
 
 Sur un hôte 32 bits, `usize` fait 32 bits et un `u64 as usize` tronque. Le dépôt
-tranche déjà partiellement : `axle_runtime` porte un `compile_error!` sur toute cible
+tranche déjà partiellement : `axle_runtime` porte un `compile_error!`
+(`src/exception/native_throw.rs:204-205`, seul du workspace) sur toute cible
 non-64-bit. Le reste du workspace n'a pas cette garde, et `refactor.md` §6.6 note que
 le support 32-bit demanderait un balayage de cibles.
 

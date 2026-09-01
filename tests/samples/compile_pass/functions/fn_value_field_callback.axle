@@ -11,7 +11,7 @@ class Adder {
         self.op = f;
         self.base = base;
     }
-    fn apply(self, a : i32, b : i32) : i32 {
+    pub fn apply(self, a : i32, b : i32) : i32 {
         // The callback is invoked from inside a real method too.
         return self.op(a, b) + self.base;
     }

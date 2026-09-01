@@ -270,21 +270,21 @@ class Path {
      * point. The text is stored verbatim.
      * @param s  path text, relative to the process working dir
      */
-    static fn from(s : string) : Path {
+    pub static fn from(s : string) : Path {
         let p : Path = new Path();
         p.repr = s;
         return p;
     }
 
     /** Current working directory ("" if the OS query fails). */
-    static fn cwd() : Path {
+    pub static fn cwd() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(false);
         return p;
     }
 
     /** Path of the running executable ("" if the OS refuses). */
-    static fn exe() : Path {
+    pub static fn exe() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(true);
         return p;
@@ -296,7 +296,7 @@ class Path {
      * The parent directory — this path with its last component
      * removed; "" when there is no parent (bare name or pure root).
      */
-    fn parent(self) : Path {
+    pub fn parent(self) : Path {
         let p : Path = new Path();
         let t : string = __pathTrimEnd(self.repr);
         let rl : i64 = __pathRootLen(t);
@@ -317,7 +317,7 @@ class Path {
      * `part` replaces this path entirely.
      * @param part  one path component to append; not multi-segment
      */
-    fn join(self, part : string) : Path {
+    pub fn join(self, part : string) : Path {
         let p : Path = new Path();
         if (__pathRootLen(part) > 0 || self.repr.isEmpty()) {
             p.repr = part;
@@ -336,7 +336,7 @@ class Path {
      * The final component (file or directory name), with no
      * directory prefix; "" for a pure root.
      */
-    fn fileName(self) : string {
+    pub fn fileName(self) : string {
         return __pathFileName(self.repr);
     }
 
@@ -344,7 +344,7 @@ class Path {
      * The extension of the final component in leading-dot form
      * (`.txt`); "" when there is none. A dotfile has no extension.
      */
-    fn extension(self) : string {
+    pub fn extension(self) : string {
         let name : string = __pathFileName(self.repr);
         let d : i64 = __pathExtDot(name);
         if (d < 0) { return ""; }
@@ -355,7 +355,7 @@ class Path {
      * This path with the final component's extension (and its dot)
      * removed; unchanged when there is no extension.
      */
-    fn stripExtension(self) : Path {
+    pub fn stripExtension(self) : Path {
         let p : Path = new Path();
         let t : string = __pathTrimEnd(self.repr);
         let name : string = __pathFileName(t);
@@ -374,7 +374,7 @@ class Path {
      * lexically — no file-system access, so symlinks are not
      * resolved. Emits `/` separators.
      */
-    fn normalize(self) : Path {
+    pub fn normalize(self) : Path {
         let p : Path = new Path();
         p.repr = __pathNormalize(self.repr);
         return p;
@@ -384,29 +384,29 @@ class Path {
      * Whether this path starts from a root: a leading separator or
      * a drive prefix (`X:`).
      */
-    fn isAbsolute(self) : bool {
+    pub fn isAbsolute(self) : bool {
         return __pathRootLen(self.repr) > 0;
     }
 
     /** Display — the stored path text. */
-    fn toString(self) : string {
+    pub fn toString(self) : string {
         return self.repr;
     }
 
     // ─── Predicates (silent-false; the I/O methods throw) ─────
 
     /** Whether anything (file or directory) exists at this path. */
-    fn exists(self) : bool {
+    pub fn exists(self) : bool {
         return pathKind(self.repr) != PathKind::MISSING as i32;
     }
 
     /** Whether this path exists and is a regular file. */
-    fn isFile(self) : bool {
+    pub fn isFile(self) : bool {
         return pathKind(self.repr) == PathKind::FILE as i32;
     }
 
     /** Whether this path exists and is a directory. */
-    fn isDirectory(self) : bool {
+    pub fn isDirectory(self) : bool {
         return pathKind(self.repr) == PathKind::DIRECTORY as i32;
     }
 
@@ -416,7 +416,7 @@ class Path {
      * Size of the file in bytes.
      * @throws IOException if the path cannot be opened (e.g. missing).
      */
-    fn size(self) : i64 ! IOException {
+    pub fn size(self) : i64 ! IOException {
         let stream : ptr = fs::fopen(self.repr, "rb");
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path::size: cannot open file");
@@ -432,7 +432,7 @@ class Path {
      * Last-modification time as a Unix timestamp in milliseconds.
      * @throws IOException if the path cannot be stat-ed (e.g. missing).
      */
-    fn lastModified(self) : i64 ! IOException {
+    pub fn lastModified(self) : i64 ! IOException {
         let ms : i64 = pathMtimeMs(self.repr);
         if (ms < 0) {
             throw IOException("Path::lastModified: cannot stat path");
@@ -446,7 +446,7 @@ class Path {
      * Read the whole file into a `string`, byte-exact (binary mode).
      * @throws IOException if the file is missing or unreadable.
      */
-    fn readText(self) : string ! IOException {
+    pub fn readText(self) : string ! IOException {
         const CHUNK : i64 = 8192;
         let src : FileInputStream = new FileInputStream(self.repr);
         let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
@@ -467,7 +467,7 @@ class Path {
      * @param content  text to write; replaces the whole file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    fn writeText(self, content : string) : void ! IOException {
+    pub fn writeText(self, content : string) : void ! IOException {
         let out : FileOutputStream = new FileOutputStream(self.repr, FileOpenMode::WRITE);
         __pathWriteAll(out, content);
         out.close();
@@ -478,7 +478,7 @@ class Path {
      * @param content  text appended after the existing file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    fn appendText(self, content : string) : void ! IOException {
+    pub fn appendText(self, content : string) : void ! IOException {
         let out : FileOutputStream = new FileOutputStream(self.repr, FileOpenMode::APPEND);
         __pathWriteAll(out, content);
         out.close();
@@ -488,7 +488,7 @@ class Path {
      * Create the directory; the parent must already exist.
      * @throws IOException if the parent is missing or creation fails.
      */
-    fn mkdir(self) : void ! IOException {
+    pub fn mkdir(self) : void ! IOException {
         if (pathMkdir(self.repr) != 0) {
             throw IOException("Path::mkdir: cannot create directory");
         }
@@ -498,7 +498,7 @@ class Path {
      * Create the directory and every missing ancestor.
      * @throws IOException if creation fails.
      */
-    fn mkdirs(self) : void ! IOException {
+    pub fn mkdirs(self) : void ! IOException {
         if (pathMkdirs(self.repr) != 0) {
             throw IOException("Path::mkdirs: cannot create directories");
         }
@@ -510,7 +510,7 @@ class Path {
      *            `Path::from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the move fails.
      */
-    fn rename(self, to : string) : void ! IOException {
+    pub fn rename(self, to : string) : void ! IOException {
         if (fs::rename(self.repr, to) != 0) {
             throw IOException("Path::rename failed");
         }
@@ -522,7 +522,7 @@ class Path {
      *            `Path::from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the copy fails.
      */
-    fn copy(self, to : string) : void ! IOException {
+    pub fn copy(self, to : string) : void ! IOException {
         let src : ptr = fs::fopen(self.repr, "rb");
         if (__pathStreamId(src) == 0) {
             throw IOException("Path::copy: cannot open source");
@@ -548,7 +548,7 @@ class Path {
      * Delete the file or directory (recursively for directories).
      * @throws IOException if nothing exists here or removal fails.
      */
-    fn delete(self) : void ! IOException {
+    pub fn delete(self) : void ! IOException {
         if (pathRemoveRecursive(self.repr) != 0) {
             throw IOException("Path::delete failed");
         }

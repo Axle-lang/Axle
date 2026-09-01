@@ -188,7 +188,7 @@ fn tally(source: &str, tag: &str) -> (u64, u64) {
 #[test]
 fn test_alloc_stats_own_parameter_is_released_by_the_callee() {
     const OWN_ARRAY: &str = r#"
-fn take(own xs : i64[]) : i64 { return xs[0]; }
+pub fn take(own xs : i64[]) : i64 { return xs[0]; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -205,7 +205,7 @@ fn main() : i32 {
 class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
-fn take(own b : Box) : i64 { return b.v; }
+pub fn take(own b : Box) : i64 { return b.v; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -223,7 +223,7 @@ fn main() : i32 {
     // *provenance* a bare parameter is none of. Same fact, two answers, because
     // it was being read off the initialiser's shape.
     const REBOUND_ARRAY: &str = r#"
-fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
+pub fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -240,7 +240,7 @@ fn main() : i32 {
 class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
-fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
+pub fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
 
 fn main() : i32 {
     let k : i64 = 0;
@@ -355,5 +355,134 @@ fn main() : i32 {
     assert_eq!(
         frees, allocs,
         "each object is released exactly once, by whoever ended up holding it"
+    );
+}
+
+/// **A field store that supersedes one the same constructor made releases the
+/// value it displaces.**
+///
+/// A class field's `= expr` initialiser is prepended to every constructor body,
+/// so a defaulted field the constructor also assigns is two stores into one
+/// slot. The first value has no other reference: unreclaimed it leaks once per
+/// construction, and a constructor is the one place `field_reclaim`'s general
+/// walk does not go — before a field's first store the slot holds whatever
+/// `zero_init` left, which is nothing to free.
+///
+/// `Defaulted` is that shape and `ByHand` is the same two stores written out,
+/// because they must not be able to answer differently: the initialiser is
+/// sugar for the assignment, and a reclaim that read the sugar rather than the
+/// store would cover one and miss the other.
+///
+/// `Once` is the control, and it carries the whole weight of the assertion
+/// being about *this* rule: it balances only if the reclaim stays off a first
+/// store. A blanket release in constructors would free a slot holding
+/// zero-init null there — harmless — but the same blanket over a real value is
+/// the double-free this pass exists to make impossible, so a green result here
+/// with `Once` absent would prove nothing.
+///
+/// Both leaking shapes measured `frees` at half `allocs` before the reclaim
+/// reached a constructor's superseded stores, and neither changes an exit code
+/// — which is why this is asserted on the counter and cannot be a sample.
+#[test]
+fn test_alloc_stats_superseded_constructor_store_is_released() {
+    const SUPERSEDED: &str = r#"
+class Defaulted {
+    pub(file) buf : i64[] = malloc<i64>(4);
+    constructor() { self.buf = malloc<i64>(8); }
+}
+
+class ByHand {
+    pub(file) buf : i64[];
+    constructor() {
+        self.buf = malloc<i64>(4);
+        self.buf = malloc<i64>(8);
+    }
+}
+
+class Once {
+    pub(file) buf : i64[];
+    constructor() { self.buf = malloc<i64>(8); }
+}
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a = new Defaulted();
+        a.buf[0] = k;
+        if (a.buf[0] != k) { return 1; }
+        let b = new ByHand();
+        b.buf[0] = k;
+        if (b.buf[0] != k) { return 2; }
+        let c = new Once();
+        c.buf[0] = k;
+        if (c.buf[0] != k) { return 3; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(SUPERSEDED, "superseded_ctor_store");
+    // Five buffers per iteration — two each for the shapes that store twice,
+    // one for the control — plus the three objects holding them.
+    assert!(allocs >= 100, "five buffers per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the displaced buffer is released by the store that displaces it"
+    );
+}
+
+/// **An owned value passed straight into a call is released.**
+///
+/// Every provenance of sole ownership the drop pass recognises is recognised in
+/// *initialiser* position, against a `VariableDecl`'s local. A value that never
+/// becomes a local was therefore never released: `sum(make(), 3)` measured
+/// `frees=0` against `allocs=50`, where the same value bound first measured
+/// 50/50. `own_arg_temps` gives it the name, and the machinery that already
+/// works on names decides — including the decision *not* to release.
+///
+/// That last part is what `given_away` is here for, and it is the direction
+/// that would corrupt rather than leak: the callee takes the object with `own`,
+/// so the temp is moved out of and must get **no** release. Balanced either
+/// way, so what it guards is what the counter cannot show — which is why the
+/// program also checks its own values and the sample corpus runs the shape.
+///
+/// `bound` is the control on the other side: it was already correct, so a fix
+/// that somehow doubled its releases would show here rather than in a tally
+/// that only ever went up.
+#[test]
+fn test_alloc_stats_owned_argument_temporary_is_released() {
+    const TEMPORARIES: &str = r#"
+class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
+
+fn mk(v : i64) : Box { return new Box(v); }
+fn borrowed(b : Box) : i64 { return b.v; }
+fn given_away(own b : Box) : i64 { return b.v; }
+
+fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn first(xs : i64[]) : i64 { return xs[0]; }
+
+fn main() : i32 {
+    let k : i64 = 0;
+    while (k < 20) {
+        let a : i64 = first(fresh(k));      // buffer, never bound
+        if (a != k) { return 1; }
+        let b : i64 = borrowed(mk(k));      // object, never bound, caller keeps
+        if (b != k) { return 2; }
+        let c : i64 = given_away(mk(k));    // object, never bound, callee takes
+        if (c != k) { return 3; }
+        let held : i64[] = fresh(k);        // the control: bound first
+        let d : i64 = first(held);
+        if (d != k) { return 4; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(TEMPORARIES, "owned_arg_temporary");
+    // Four allocations an iteration: two buffers, two objects.
+    assert!(allocs >= 80, "four per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "a temporary is released by whoever ended up holding it, exactly once"
     );
 }

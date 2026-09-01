@@ -6,19 +6,46 @@
 //! exit, so a narrowing established by a then-branch never leaks
 //! into siblings or the enclosing scope.
 //!
-//! The narrowing is consumed by `expr::access::field_access` to
-//! decide whether to peel a `Nullable<T>` receiver: if the receiver
-//! is a tracked binding proven non-null, the field lookup runs
-//! against the inner type; otherwise sema rejects the access with
-//! [`crate::error::SemanticError::field_on_nullable_receiver`] and
-//! suggests `?.` or a `if (x != null) { … }` narrowing.
+//! The narrowing is consumed by the two member-access paths — field
+//! reads (`expr::access::field_access`) and method calls
+//! (`expr::dispatch::calls::method::method_call`) — through the one
+//! predicate [`receiver_is_proven_non_null`]. If the receiver is a
+//! tracked binding proven non-null, the lookup runs against the inner
+//! type; otherwise sema rejects the access with
+//! [`field_on_nullable_receiver`](crate::error::SemanticError::field_on_nullable_receiver)
+//! or [`method_on_nullable_receiver`](crate::error::SemanticError::method_on_nullable_receiver)
+//! and suggests `?.` or an `if (x != null) { … }` narrowing.
+//!
+//! One predicate rather than one per access form, because the two
+//! answers cannot differ: dereferencing a null receiver to read a
+//! field and dereferencing it to load a dispatch tag fault the same
+//! way, and a path that answered "proven" where the other answered
+//! "not" would accept a program the other rejects.
 //!
 //! Symmetric in spirit to [`crate::hir_builder::bounds::BoundsScope`]
 //! — same frame stack discipline, different payload (a flat set of
 //! "known non-null" keys instead of per-id `IntRange` entries).
 
-use axle_hir::{LocalId, ParamId};
+use crate::hir_builder::ctx::LowerCtx;
+use axle_hir::{HirExpr, HirExprKind, LocalId, ParamId};
 use axle_sema_kernel::scope::ScopeStack;
+
+/// `true` when `receiver` is a binding the current narrowing frame has
+/// proven non-null.
+///
+/// Only a `Local` / `Param` can be proven: those are the shapes
+/// [`NullKey`] gives a stable identity, and a field read or a call result
+/// has none across two reads. Anything else answers `false`, which is the
+/// safe direction — it declines the access and points the user at `?.` or
+/// an explicit narrowing, where the alternative is a load that faults.
+pub(crate) fn receiver_is_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
+    let key = match &receiver.kind {
+        HirExprKind::Local(id) => NullKey::Local(*id),
+        HirExprKind::Param(id) => NullKey::Param(*id),
+        _ => return false,
+    };
+    ctx.fn_ctx.null_scope.is_non_null(key)
+}
 
 /// Stable identity for a binding the narrowing can mention. Locals
 /// and params are the only shapes today; field reads / call results

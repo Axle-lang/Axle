@@ -54,8 +54,8 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::StringLiteral(id) => leaves::string_literal::lower(cg, id.0),
         HirExprKind::NullLiteral => leaves::literals::lower_null(cg),
 
-        HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0, &expr.ty),
-        HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0, &expr.ty),
+        HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0),
+        HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0),
         // Top-level `let`/`const` globals are compile-time constants;
         // sema stamped the value on the `HirGlobal`, so the read
         // materialises that constant inline (no module storage).
@@ -82,7 +82,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::Ternary(c) => {
             control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
-        HirExprKind::Block(b) => control::block_expr(cg, b),
+        HirExprKind::Block(b) => control::block_expr(cg, b, &expr.ty),
 
         HirExprKind::Cast(c) => casts::lower(cg, c),
         HirExprKind::TupleInit(elems) => aggregates::tuple_init(cg, elems, &expr.ty),
@@ -107,7 +107,7 @@ fn lower_kind<'ctx, 'hir>(
         } => aggregates::array_repeat(
             cg, value, count, *uninit_ok, *strategy, *fill_byte, *headered,
         ),
-        HirExprKind::SelfExpr => aggregates::self_expr(cg, &expr.ty),
+        HirExprKind::SelfExpr => aggregates::self_expr(cg),
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)
         }

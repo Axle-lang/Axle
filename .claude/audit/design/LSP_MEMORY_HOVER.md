@@ -1,25 +1,37 @@
 # LSP Memory Tier Hover & Inlay Hints — Implementation Spec
 
-> **⚠️ Hover PART LANDÉE (vérifié 2026-06-15) — §2 modèle de données INEXACT.**
-> Le **hover** affiche déjà le tier mémoire + ownership + escape/mutation :
-> `crates/axle_lsp/src/memory.rs` (`describe()`/`storage_label()`/
-> `ownership_label()`), câblé dans `hover.rs`. Mais il lit le **4-tier
-> `axle_hir::ty::Tier`** (Stack/Arena/Heap/Shared) directement sur le `HirType`
-> stampé — **pas** l'enum `HirAllocStrategy` à 8 variantes ni les champs
-> `SymbolMetadata{alloc_strategy,…}` que la §2 invente (ceux-ci n'existent pas ;
-> suivre la §2 telle quelle induirait en erreur). La règle clé « le LSP ne
-> re-dérive rien, il lit le champ stampé » est respectée.
+> **⚠️ Hover PART LANDÉE — §2 modèle de données INEXACT.**
+> Le **hover** affiche déjà tier + ownership + mutation + slot :
+> `crates/6-tools/axle_lsp/src/memory.rs` (`describe()` / `storage_label()` /
+> `ownership_label()`), câblé dans `hover.rs` (`hover.rs:74`, `:126`, `:132`). Mais il lit
+> le **4-tier `axle_hir::ty::Tier`** (Stack/Arena/Heap/Shared) via `HirType::type_tier()`
+> sur le type **déclaré** — donc l'ownership que la source a écrite, pas la décision
+> d'allocation : `memory.rs::storage_label` le dit lui-même, « les passes d'escape
+> réécrivent le nœud d'allocation et laissent l'annotation en place ».
 >
-> **Restent ouverts** (forward work valide) : inlay hints de tier (§3.2 — les
-> inlay hints n'émettent aujourd'hui que le **type**), CodeLens d'empreinte
-> d'alloc (§3.3), modificateurs de semantic-tokens par tier (§3.4),
-> `AllocAnalysisCache` incrémental (§4), et les réglages `axle.memoryTiers.*`
-> (§5). À loger dans `lsp-roadmap.md` (le hover y est déjà marqué landé).
+> L'enum `HirAllocStrategy` que la §2.2 liste **existe**, avec exactement ces huit
+> variantes et `Default = LibcMalloc`
+> (`crates/0-base/axle_hir/src/program/alloc_strategy.rs:16`) ; il est stampé par
+> `axle_sema::hir_analyses::alloc_routing` — pas par un `analysis::escape_and_promotion`,
+> qui n'existe pas. Ce qui reste faux dans la §2 : les chemins de champ qu'elle invente
+> (`HirLetStmt.init_expr.alloc_strategy`, `HirExpr::Call.return_alloc_strategy`) — la
+> strategy vit sur les nœuds d'allocation eux-mêmes (`HirAllocation.strategy`,
+> `HirArenaAllocation.strategy`, `HirMallocArray.strategy`,
+> `ArrayRepeat { …, strategy }`, `crates/0-base/axle_hir/src/expr/payloads.rs`) — et la
+> struct `SymbolMetadata`, absente du LSP.
+> **Le plan corrigé et applicable est [`LSP_MEMORY_HOVER_prepared.md`](LSP_MEMORY_HOVER_prepared.md).**
+>
+> **Restent ouverts** (forward work valide) : inlay hints de tier (§3.2 — les inlay hints
+> émettent aujourd'hui le type et les noms de paramètres, jamais le tier), CodeLens
+> d'empreinte d'alloc (§3.3 — `code_lens.rs` n'expose que « N references » /
+> « N implementors »), modificateurs de semantic-tokens par tier (§3.4),
+> `AllocAnalysisCache` incrémental (§4), et les réglages `axle.memoryTiers.*` (§5 — le
+> serveur n'a aucun handler de configuration). À loger dans `lsp-roadmap.md`.
 >
 > ---
 >
 > **Status:** Draft v0.1 — hover shipped, inlay/codelens/incremental pending  
-> **Target:** Axle Language LSP (`axle-lsp` / `crates/axle_lsp/`)  
+> **Target:** Axle Language LSP (`axle-lsp` / `crates/6-tools/axle_lsp/`)  
 > **Scope:** Expose memory-tier decisions in IDE via LSP hover + inlay hints  
 > **Author:** Generated for Claude Code implementation  
 
@@ -40,7 +52,7 @@ The user must see *where* their allocations live without writing annotations.
 
 ### 2.1 Origin
 
-`HirAllocStrategy` is stamped during sema's escape-analysis pass (`analysis::escape_and_promotion`). It lives on:
+`HirAllocStrategy` is stamped by `axle_sema::hir_analyses::alloc_routing`. It lives on:
 
 | HIR Node | Field Path |
 |----------|-----------|
@@ -53,7 +65,7 @@ The user must see *where* their allocations live without writing annotations.
 ### 2.2 Strategy Variants
 
 ```rust
-// From axle_hir / axle_common — exact names may vary by repo version
+// crates/0-base/axle_hir/src/program/alloc_strategy.rs — verbatim variant set
 enum HirAllocStrategy {
     StackAlloca,       // alloca in entry block — zero malloc/free
     LibcCalloc,        // calloc — zero-initialized heap
@@ -71,7 +83,7 @@ enum HirAllocStrategy {
 A new field in the symbol table / HIR metadata cache:
 
 ```rust
-// crates/axle_lsp/src/symbols.rs (or equivalent)
+// crates/6-tools/axle_lsp/src/symbols.rs (or equivalent)
 pub struct SymbolMetadata {
     // ... existing fields (type, span, kind, etc.)
 
@@ -231,7 +243,7 @@ Escape analysis is **function-local but caller-sensitive**. Changing `fn foo()` 
 ### 4.2 Solution: Tiered Invalidation
 
 ```rust
-// crates/axle_lsp/src/incremental.rs
+// crates/6-tools/axle_lsp/src/incremental.rs
 pub struct AllocAnalysisCache {
     /// HIR → alloc strategy, per function
     per_function: HashMap<FunctionId, FunctionAllocSummary>,
@@ -312,16 +324,7 @@ Use **incremental document sync** (`TextDocumentSyncKind.Incremental`). On chang
 
 ## 6. Edge Cases & Honesty
 
-### 6.1 Codegen-unsupported features
-
-`Shared.wrap` / `Shared.try_unwrap` are sema-valid but codegen-unsupported (doc: `CodegenError::Unsupported`).
-
-**Display:**
-- Hover: `Shared<Cache> (SharedAlloc — codegen: unsupported)`
-- Inlay: `: shared ⚠️`
-- Tooltip: "This transition is recognized by the compiler but not yet emitted in codegen."
-
-### 6.2 Conservative escape analysis
+### 6.1 Conservative escape analysis
 
 When sema is uncertain, it defaults to heap. The LSP must **not** suggest that the user "should" get stack — the analysis is conservative by design.
 
@@ -329,7 +332,7 @@ When sema is uncertain, it defaults to heap. The LSP must **not** suggest that t
 - Heap allocations get neutral badge (not red/warning).
 - No diagnostic warning for heap allocations (would be false-positive noise).
 
-### 6.3 Broken / incomplete code
+### 6.2 Broken / incomplete code
 
 If sema fails (parse error, unresolved symbol), `alloc_strategy` is `None`.
 
@@ -337,7 +340,7 @@ If sema fails (parse error, unresolved symbol), `alloc_strategy` is `None`.
 - Inlay hints disappear (or show last cached value with `~` prefix if <5s old).
 - Hover falls back to type-only (no tier info).
 
-### 6.4 Cross-file / cross-crate calls
+### 6.3 Cross-file / cross-crate calls
 
 If `fn foo()` is in crate A and called from crate B, crate B's LSP instance may not have crate A's HIR.
 
@@ -345,18 +348,20 @@ If `fn foo()` is in crate A and called from crate B, crate B's LSP instance may 
 - For external functions: show `heap (unknown — external function)` or omit tier info.
 - Future: LSP workspace mode with cross-crate HIR sharing.
 
-### 6.5 `unsafe { }` blocks
+### 6.4 `unsafe { }` blocks
 
-Doc says `unsafe` is currently parsed but not sema-enforced. The LSP should still show tiers inside `unsafe` blocks (the allocations exist and have tiers), but may add a subtle indicator that the block is "documentation-only unsafe".
+`unsafe` is sema-enforced (E0707 confines the unchecked surface; the watchdog
+`check_no_raw_ptr_outside_unsafe.sh` is its early-warning mirror on the stdlib `.axle`
+surface). The LSP shows tiers inside `unsafe` blocks like anywhere else — the allocations
+exist and carry the same stamped strategy.
 
 ---
 
 ## 7. Implementation Checklist
 
 ### Phase 1 — Core plumbing (MVP)
-- [ ] Add `alloc_strategy: Option<HirAllocStrategy>` to HIR nodes (`HirLetStmt`, `HirReturn`, `HirExpr::New`)
-- [ ] Ensure sema's escape-analysis pass stamps this field (verify it's already happening per doc)
-- [ ] Expose `HirAllocStrategy` through the LSP's symbol provider
+- [ ] Read the strategy off the allocation nodes (`HirAllocation`, `HirArenaAllocation`, `HirMallocArray`, `ArrayRepeat`) — `alloc_routing` already stamps them, so no HIR or sema change is needed
+- [ ] Expose `HirAllocStrategy` through the LSP's read path (`goto::find_expr_with_fn`)
 - [ ] Implement hover provider: read `alloc_strategy`, format markdown
 - [ ] Implement inlay hint provider for `new` expressions only
 - [ ] Add LSP settings schema for `axle.memoryTiers.*`
@@ -377,13 +382,13 @@ Doc says `unsafe` is currently parsed but not sema-enforced. The LSP should stil
 
 ---
 
-## 8. Open Questions for the Axle Team
+## 8. Questions tranchées contre l'arbre
 
-1. **HIR stability:** Is `HirAllocStrategy` guaranteed to exist on all `new` expressions after sema? What about `malloc<T>(n)` for dynamic arrays?
-2. **Error recovery:** If sema hits a type error, does the escape-analysis pass still run partially (best-effort) or abort entirely? The LSP needs best-effort for UX.
-3. **Cross-compilation:** The LSP defaults to `SimdCapabilities::baseline()` when no target is wired. Should the tier analysis also use a default host profile, or should it read from `.axle/config.toml`?
-4. **Arena scoping for loops:** The doc mentions per-iteration arena mark/reset when proven safe. Is this stamped on the HIR loop node? The LSP needs access to loop-level scoping info.
-5. **Null safety:** The user mentioned `string | null` syntax. Is this represented in the HIR as a union type or a nullable wrapper? Does it affect alloc strategy (e.g., `Nullable::Some(own T)`)?
+1. **HIR stability** — la strategy est sur les nœuds d'allocation, pas sur le `let` : pour un objet, la décision d'escape est dans la *variante* (`StackAlloc` vs `HeapAlloc`), `alloc_routing` laissant `HirAllocation.strategy` à son défaut `LibcMalloc` dans les deux cas (`hir_analyses/alloc_routing/mod.rs:97`). `malloc<T>(n)` porte la sienne dans `HirMallocArray.strategy`.
+2. **Error recovery** — `run_analyses()` ne tourne que si la compilation est propre ; sur erreur les champs gardent leur `Default`. Le LSP lit donc « heap » sur un fichier cassé, pas une valeur partielle.
+3. **Cross-compilation** — sans objet : le LSP ne touche jamais `SimdCapabilities`, et le manifeste projet est `axle.toml` (`axle_project/src/manifest.rs:39`), pas `.axle/config.toml`.
+4. **Arena scoping for loops** — stampé sur le nœud de boucle : `arena_per_iteration` et `arena_finalizers_per_iteration` (`crates/0-base/axle_hir/src/stmt/payloads.rs:139`).
+5. **Null safety** — `T | null` n'est pas un wrapper uniforme : une charge utile pointeur dépense le pointeur nul comme sentinelle, une charge utile inline devient la paire taguée `{ i1 present, T value }` (`crates/0-base/axle_hir/src/ty/nullable.rs`). Sans effet sur la strategy d'allocation.
 
 ---
 
@@ -392,7 +397,7 @@ Doc says `unsafe` is currently parsed but not sema-enforced. The LSP should stil
 **Source:**
 
 ```axle
-fn process(path : string) : string throws IOException {
+fn process(path : string) : string ! IOException {
     let f = File.open(path);           // inlay: `: heap (handle)`
     defer f.close();
 

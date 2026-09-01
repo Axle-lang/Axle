@@ -21,7 +21,7 @@ class Ring {
         self.cap = n;
         self.mask = n - 1;
     }
-    fn peek(mut self) : i64 {
+    pub fn peek(mut self) : i64 {
         return self.cap;
     }
 }
@@ -41,7 +41,7 @@ class Ring {
         self.cap = n;
         self.mask = n - 1;
     }
-    fn bump(mut self) : i64 {
+    pub fn bump(mut self) : i64 {
         self.cap = self.cap + 1;
         return self.cap;
     }
@@ -93,7 +93,7 @@ class MiniVec {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn grow(mut self, newCap : i64) : void {
+    pub fn grow(mut self, newCap : i64) : void {
         let old : i64[] = self.data;
         self.data = malloc<i64>(newCap);
         self.cap = newCap;
@@ -103,7 +103,7 @@ class MiniVec {
             i = i + 1;
         }
     }
-    fn removeAt(mut self, index : i64) : void ! IndexOutOfBoundsException {
+    pub fn removeAt(mut self, index : i64) : void ! IndexOutOfBoundsException {
         if (index < 0 || index >= self.len) {
             throw IndexOutOfBoundsException("out of bounds");
         }
@@ -146,7 +146,7 @@ class Bag {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn add(mut self, v : i64) : void {
+    pub fn add(mut self, v : i64) : void {
         self.data[0] = v;
         self.len = self.len + 1;
     }
@@ -193,7 +193,7 @@ class MiniVec {
             i = i + 1;
         }
     }
-    fn add(mut self, value : i64) : void {
+    pub fn add(mut self, value : i64) : void {
         if (self.len >= self.cap) {
             self.__growTo(self.cap * 2);
         }
@@ -238,12 +238,12 @@ class MiniVec {
             i = i + 1;
         }
     }
-    fn reserve(mut self, capacity : i64) : void {
+    pub fn reserve(mut self, capacity : i64) : void {
         if (capacity > self.cap) {
             self.__growTo(capacity);
         }
     }
-    fn add(mut self, value : i64) : void {
+    pub fn add(mut self, value : i64) : void {
         if (self.len >= self.cap) {
             self.__growTo(self.cap * 2);
         }
@@ -294,13 +294,13 @@ class MiniVec {
         let i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
-    fn reserve(mut self, capacity : i64) : void {
+    pub fn reserve(mut self, capacity : i64) : void {
         if (capacity > self.cap) {
             capacity = 0;
             self.__growTo(capacity);
         }
     }
-    fn add(mut self, value : i64) : void {
+    pub fn add(mut self, value : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = value;
         self.len = self.len + 1;
@@ -340,11 +340,11 @@ class Table {
         self.mask = 15;
         self.keys = malloc<i64>(16);
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
         return self.keys[slot];
     }
-    fn evil(mut self) {
+    pub fn evil(mut self) {
         let r : Table = self;
         r.mask = 268435455;
     }
@@ -383,7 +383,7 @@ class Table {
         self.mask = 15;
         self.keys = malloc<i64>(16);
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
         return self.keys[slot];
     }
@@ -428,7 +428,7 @@ class Table {
         self.mask = 15;
         self.keys = malloc<i64>(16);
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
         return self.keys[slot];
     }
@@ -469,7 +469,7 @@ class Table {
         self.mask = 15;
         self.keys = malloc<i64>(16);
     }
-    fn probe(self, h : i64) : i64 {
+    pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
         return self.keys[slot];
     }
@@ -517,13 +517,13 @@ class Vec {
         let i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
     }
-    fn size(self) : i64 { return self.len; }
-    fn add(mut self, v : i64) : void {
+    pub fn size(self) : i64 { return self.len; }
+    pub fn add(mut self, v : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = v;
         self.len = self.len + 1;
     }
-    fn setAt(mut self, i : i64, v : i64) : void { self.data[i] = v; }
+    pub fn setAt(mut self, i : i64, v : i64) : void { self.data[i] = v; }
 }
 fn hpush(h : Vec, size : i64, v : i64) : void {
     if (size < h.size()) {

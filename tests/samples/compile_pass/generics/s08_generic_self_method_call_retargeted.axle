@@ -20,23 +20,23 @@ class Counter<T> {
         self.value = v;
         self.count = 0;
     }
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
     fn step(mut self) : void {
         self.count = self.count + 1;
     }
     // Self-method call: `self.step()` inside the same generic body.
-    fn stepTwice(self) : void {
+    pub fn stepTwice(self) : void {
         self.step();
         self.step();
     }
     // Two-level self-call chain: stepThrice -> stepTwice + step.
-    fn stepThrice(self) : void {
+    pub fn stepThrice(self) : void {
         self.stepTwice();
         self.step();
     }
-    fn countOf(self) : i32 {
+    pub fn countOf(self) : i32 {
         return self.count;
     }
 }

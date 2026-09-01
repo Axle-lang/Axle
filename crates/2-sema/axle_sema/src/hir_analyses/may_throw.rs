@@ -51,8 +51,8 @@ use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKin
 use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::trait_dispatch_rows::build_table;
-use crate::hir_shared::call_graph::edge::CallEdge;
-use crate::hir_shared::call_graph::from_hir::{self, TraitPolicy};
+use axle_hir_facts::call::edge::CallEdge;
+use axle_hir_facts::call::from_hir::{self, TraitPolicy};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once

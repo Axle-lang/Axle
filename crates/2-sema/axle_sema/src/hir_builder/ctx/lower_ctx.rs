@@ -7,6 +7,7 @@
 use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::module_key::ModuleKey;
+use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::UnknownExceptionPolicy;
 use crate::SemanticError;
@@ -198,23 +199,38 @@ impl LowerCtx {
         }
     }
 
-    /// What an unresolved throwable name costs in this compilation.
+    /// Whether a name this compilation cannot resolve may be dropped in
+    /// silence rather than reported.
     ///
-    /// [`UnknownExceptionPolicy::Degrade`] only where there is provably no
-    /// table to resolve against: a stdlib-mode source whose metadata names no
-    /// module at all. That is the runtime's own `.axle` sources, which declare
-    /// `! IOException` against a class the stdlib declares while the stdlib is
-    /// built on top of them — and it is the predicate rather than a proxy for
-    /// one, because rejecting a name no table could hold rejects every
-    /// legitimate cross-module throwable.
+    /// True only where there is provably no table to resolve against: a
+    /// stdlib-mode source whose metadata names no module at all. That is the
+    /// runtime's own `.axle` sources, which name types the stdlib declares
+    /// while the stdlib is built on top of them — and it is the predicate
+    /// rather than a proxy for one, because rejecting a name no table could
+    /// hold rejects every legitimate cross-module reference.
     ///
     /// The stdlib's own build is handed the pre-discovery view of every
-    /// sibling module, so its metadata is never empty and a name that still
-    /// fails there is a name that is wrong. Degrading one puts a type with no
-    /// class id into an `!` set, which `exception_check` has nothing to compare
-    /// and skips in silence — the direction this refuses to run in.
+    /// sibling module, so its metadata is never empty and **a name that still
+    /// fails there is a name that is wrong**. `is_stdlib_module` alone is the
+    /// proxy: it answers "this source may name a sibling", not "this
+    /// compilation is blind to its siblings", and the two differ exactly where
+    /// the dispensation stops being warranted.
+    ///
+    /// Three readers ask it, and each pays a different price for a silent
+    /// drop: an unresolved throwable becomes a type with no class id in an `!`
+    /// set, which `exception_check` has nothing to compare and skips; an
+    /// unresolved class base becomes a class with no parent, whose field
+    /// layout is its own fields alone and whose every inherited slot index is
+    /// off by the base's field count; an unresolved trait supertype becomes a
+    /// trait with one fewer contract to satisfy. None of the three is
+    /// recoverable later, and none is visible.
+    pub(crate) fn may_drop_unresolved_name(&self) -> bool {
+        self.is_stdlib_module && self.stdlib_meta.modules.is_empty()
+    }
+
+    /// What an unresolved throwable name costs in this compilation.
     pub(crate) fn unknown_exception_policy(&self) -> UnknownExceptionPolicy {
-        if self.is_stdlib_module && self.stdlib_meta.modules.is_empty() {
+        if self.may_drop_unresolved_name() {
             UnknownExceptionPolicy::Degrade
         } else {
             UnknownExceptionPolicy::Reject
@@ -360,6 +376,34 @@ impl LowerCtx {
         self.fn_ctx.type_scope.pop();
         self.fn_ctx.null_scope.pop();
         self.fn_ctx.bounds_scope.pop();
+        r
+    }
+
+    /// Run `f` with `key` proven non-null in a fresh narrowing frame.
+    ///
+    /// The single-binding sibling of [`Self::with_narrowed_guard`]: that one
+    /// reads a condition the source wrote, this one records a proof the
+    /// *desugar* holds — the `?.` guard builds its member only on the branch
+    /// where the receiver's temp is known non-null, and says so here.
+    ///
+    /// Recording it as a narrowing rather than by handing the member builder a
+    /// pre-peeled type is the load-bearing part: a read of the binding then
+    /// takes the ordinary narrowed path, which peels a `T | null` by emitting
+    /// a `CastKind::NullableUnwrap` — the only reading that reaches past the
+    /// present-flag of a tagged `{ i1, T }` pair.
+    ///
+    /// Balanced for the normal return path, on the same terms as its two
+    /// siblings above: `f` returns by value and production code never panics
+    /// (CONV-023), so the pop always runs. This is not a `Drop` guard.
+    pub(crate) fn with_proven_non_null<R>(
+        &mut self,
+        key: NullKey,
+        f: impl FnOnce(&mut LowerCtx) -> R,
+    ) -> R {
+        self.fn_ctx.null_scope.push();
+        self.fn_ctx.null_scope.mark_non_null(key);
+        let r = f(self);
+        self.fn_ctx.null_scope.pop();
         r
     }
 
@@ -624,6 +668,66 @@ mod tests {
             );
         });
         assert!(!ctx.in_unsafe(), "depth restored to zero on exit");
+    }
+
+    /// The dispensation is bounded by what is *knowable*, not by who is
+    /// compiling. A stdlib source analysed with no sibling view has no table
+    /// to ask, so an unresolved name is dropped; the stdlib's own build is
+    /// handed the pre-discovery view of every sibling, and a name that still
+    /// fails there is a name that is wrong.
+    ///
+    /// This is the probe that used to build green: adding
+    /// `class P : NoSuchBaseAnywhere` to a stdlib module produced a class with
+    /// no parent, whose every inherited slot index was off by the base's field
+    /// count, and nothing was reported. `is_stdlib_module` alone answers "this
+    /// source may name a sibling" — not "this compilation is blind to its
+    /// siblings", which is the question the silence needs answered yes.
+    #[test]
+    fn test_may_drop_unresolved_name_only_without_a_sibling_view() {
+        let mut ctx = LowerCtx::new();
+        assert!(
+            !ctx.may_drop_unresolved_name(),
+            "a user program resolves against the full stdlib metadata"
+        );
+
+        ctx.is_stdlib_module = true;
+        assert!(
+            ctx.may_drop_unresolved_name(),
+            "a stdlib source with no module view has no table to ask"
+        );
+
+        ctx.stdlib_meta
+            .modules
+            .push(axle_hir::stdlib_metadata::StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
+        assert!(
+            !ctx.may_drop_unresolved_name(),
+            "with the sibling view in hand, an unresolved name is wrong"
+        );
+    }
+
+    /// The exception policy is the same question with a different price, so it
+    /// must move with the predicate rather than carry its own copy.
+    #[test]
+    fn test_unknown_exception_policy_follows_the_same_predicate() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        assert!(matches!(
+            ctx.unknown_exception_policy(),
+            UnknownExceptionPolicy::Degrade
+        ));
+        ctx.stdlib_meta
+            .modules
+            .push(axle_hir::stdlib_metadata::StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
+        assert!(matches!(
+            ctx.unknown_exception_policy(),
+            UnknownExceptionPolicy::Reject
+        ));
     }
 
     #[test]

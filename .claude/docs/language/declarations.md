@@ -5,21 +5,48 @@ The shape of a declaration: what order a file's items may appear in, the visibil
 ## Canonical declaration order
 
 ```
-[visibility] [static] [readonly] [volatile] [async] name : Type [= value]
+[visibility] [static] [const] [readonly] [volatile] name : Type [= value]
 ```
 
 Example:
 ```axle
-pub static readonly MAX_SIZE : i32 = 1024;
-counter : i64 = 0;              // no marker = the narrowest rung
+class Limits {
+    pub static MAX_SIZE : i32 = 1024;   // class-level, read as `Limits::MAX_SIZE`
+    pub(file) used : i32 = 0;           // per instance, set at construction
+}
 ```
+
+One ladder governs both halves of a class. A member — field or method — is its
+declaring class's own unless a marker widens it, and the marker is the same
+word in both places:
+
+```axle
+class Cache {
+    entries : i32 = 0;                       // the class's own
+    pub(file) hits : i32 = 0;                // every declaration in this file
+
+    fn grow(mut self, n : i32) { … }         // the class's own
+    pub(file) fn stats(self) : i32 { … }     // every declaration in this file
+    pub fn get(self, k : string) : i32 { … } // everywhere
+}
+```
+
+A method's grammar is the field's with the type dropped, so
+`pub static fn parse(s : string)` and `pub static MAX : i32 = 1` put the same
+two words in the same order — one rule, not two. The unmarked rung follows the
+declaration form: the declaring class for a `class` member, the declaring file
+for a `struct` or `enum` one, since a struct **is** its state and hiding it
+from the file that wrote it would make the literal unwritable.
+
+The rule, its module key and its exemptions are in
+[`sema/checks/visibility.md`](../sema/checks/visibility.md).
 
 ## Visibility / modifiers
 
 | Modifier | Effect |
 |---|---|
-| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a field the rungs nest — the declaring class (a `struct`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub` — and sema enforces them; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
-| `static` | Class-level (not instance) |
+| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
+| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and today that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |

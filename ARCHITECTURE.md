@@ -45,7 +45,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-one crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-two crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp
@@ -55,7 +55,7 @@ L3  BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_mac
      │            · axle_project · axle_fmt
      │            HIR → LLVM IR → binary; the C-ABI runtime; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
@@ -73,9 +73,10 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
 | | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
 | | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
-| | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
+| | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract — and the verdicts, stamps and decision journal a node carries |
 | **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
+| | [`axle_hir_facts`](crates/2-sema/axle_hir_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
 | | [`axle_sema`](crates/2-sema/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |

@@ -61,8 +61,8 @@ use axle_sema_kernel::interval::{Interval, POS_INF};
 use std::collections::{HashMap, HashSet};
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RELATIONAL};
-use crate::hir_analyses::range::tyrange::int_type_range;
-use crate::hir_shared::int_transfers;
+use axle_hir_facts::int::transfers;
+use axle_hir_facts::int::ty_range::int_type_range;
 
 /// The claim this pass deposits for a value it has proven `≥ 0`: a floor of
 /// zero, ceilinged by the **type's** own window.
@@ -228,14 +228,14 @@ fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
             {
                 return nonneg_window(&e.ty);
             }
-            int_transfers::arith_binary(
+            transfers::arith_binary(
                 b.op,
                 interval_of(&b.lhs, set, slf),
                 interval_of(&b.rhs, set, slf),
                 int_type_range(&e.ty),
             )
         }
-        HirExprKind::BitBinary(b) => int_transfers::bit_binary(
+        HirExprKind::BitBinary(b) => transfers::bit_binary(
             b,
             interval_of(&b.lhs, set, slf),
             interval_of(&b.rhs, set, slf),

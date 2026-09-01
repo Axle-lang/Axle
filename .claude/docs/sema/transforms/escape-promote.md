@@ -84,7 +84,7 @@ Pre-check, after `ctor_inline` (which runs after `array_idioms`), before safety 
 ## Algorithm
 
 Callee argument retention is resolved through the shared
-`hir_shared::ownership_facts::OwnershipFacts` (built once per program):
+`axle_hir_facts::ownership::retention::OwnershipFacts` (built once per program):
 `retains_arg_async` for call arguments — an `async` callee retains
 **every** argument — and `ctor_retains_arg` for a `new Class(...)`
 allocation's value arguments (it carries no static call target).

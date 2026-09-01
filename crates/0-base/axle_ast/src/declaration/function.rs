@@ -3,6 +3,7 @@
 use super::annotation::Annotation;
 use super::extern_abi::ExternLink;
 use super::variable::OwnershipKind;
+use super::Visibility;
 use crate::statement::Block;
 use crate::types::AxleType;
 use axle_diagnostics::Span;
@@ -87,6 +88,19 @@ pub struct FunctionDecl {
     /// annotations can live — and reading them here means one code path serves
     /// both.
     pub annotations: Vec<Annotation>,
+
+    /// The rung this function sits at, from its optional leading marker.
+    ///
+    /// Lives here for the reason `annotations` does: a **class method** has no
+    /// enclosing [`crate::Declaration`] to carry it, and a member's rung is
+    /// read on the same path whether it was written on a method or a field.
+    ///
+    /// [`Visibility::Private`] is the absence of a marker, and what that
+    /// smallest scope *is* depends on the declaration form — the declaring
+    /// class for a `class` member, the declaring file for a `struct` one. That
+    /// resolution happens when the declaration is lowered, so what a consumer
+    /// reads here is the rung as written.
+    pub visibility: Visibility,
 }
 
 impl FunctionDecl {

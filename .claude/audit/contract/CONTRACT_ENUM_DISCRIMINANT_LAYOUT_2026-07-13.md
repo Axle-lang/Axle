@@ -9,7 +9,7 @@ rapport à la fiche sprint-11 TYPE_LAYOUT (qui a validé la symétrie
 écriture/lecture) : on regarde la **dualité tag-par-valeur / payload-par-index**
 au sein d'un même stamp, le **bit-pattern des discriminants signés/négatifs**,
 le **couplage d'alignement** de la ré-interprétation d'union, et la
-**politique de largeur i64** du const-folding des discriminants explicites.
+**politique de largeur** du const-folding des discriminants explicites.
 
 ---
 
@@ -96,9 +96,15 @@ tag → `0xFFFFFFFF`.
 **Pourquoi.** Le résultat est **correct** parce que les deux côtés
 produisent exactement le même bit-pattern tronqué : l'égalité `EQ` sur les
 bits est valide indépendamment de la signedness. C'est un point **vérifié
-sain**, pas un bug — mais il n'est explicité nulle part, et un refactor
-naïf (ex. passer `sign_extend=true` d'un seul côté) le casserait
-silencieusement.
+sain**, pas un bug. L'invariant est écrit — mais à un seul endroit,
+`aggregates/scoped_path.rs:35-37` — et ni `enum_ctor.rs:77` ni
+`match_enum.rs:38` ne le portent, alors que ce sont eux qu'un refactor naïf
+(ex. passer `sign_extend=true` d'un seul côté) casserait silencieusement. Un
+**troisième** écrivain existe désormais, `stmt/drop_enum.rs:199`, dont le code
+est symétrique donc correct, mais dont le commentaire (`:188-198`) affirme que
+« sema assigne les discriminants dans `[0, 2^width)` » — ce qui est faux :
+`enum_.rs:63` valide via `limits::fits` contre `limits::signed_range_of`
+(`:171`), donc `Red = -1` sur `i32` est accepté.
 
 **Correction.** Aucune action fonctionnelle. Éventuellement un commentaire
 d'invariant sur `enum_ctor.rs:77` / `match_enum.rs:38` notant que la
@@ -136,15 +142,16 @@ en tête de `bind_enum_payload`. Aucune action code.
 ### [S4] F4 — Const-folding des discriminants explicites en i64, largeur backing non appliquée aux sous-termes
 
 **Problème.** `eval_const_int` évalue **toute** l'expression du
-discriminant en `i64` (`enum_.rs:245-282`), puis `enum_def` ne valide que
-la **valeur finale** contre la largeur du backing (`limits::fits`,
-`enum_.rs:70`). Les sous-termes intermédiaires ne sont **pas** réduits à la
-largeur du backing.
+discriminant en `i128` (`enum_.rs:222-244`, le fold entier tournant en `i128`
+depuis `:47-48`), puis `enum_def` ne valide que la **valeur finale** contre la
+largeur du backing (`limits::fits`, `enum_.rs:63`) avant de la rétrécir une
+seule fois (`i64::try_from`, `:97`). Les sous-termes intermédiaires ne sont
+**pas** réduits à la largeur du backing.
 
-**Pourquoi.** C'est **délibéré et documenté** (`enum_.rs:236-244`) : le
+**Pourquoi.** C'est **délibéré et documenté** (`enum_.rs:207-221`) : le
 discriminant *est* la constante gravée dans le tag, sans ré-évaluation
 runtime, donc un enum à backing étroit dont un sous-terme déborde le backing
-mais dont la valeur finale tient est accepté avec sa valeur i64. Divergence
+mais dont la valeur finale tient est accepté. Divergence
 assumée vs la sémantique de wrap de `int_eval`. Pas un drift (aucun chemin
 runtime ne ré-évalue). Noté pour complétude.
 
@@ -174,7 +181,7 @@ runtime ne ré-évalue). Noté pour complétude.
 | 1 | F1 | S3 | `variant_index`/`discriminant` non cross-checkés en codegen | Dériver le disc depuis `variants[index]` OU assertion debug |
 | 2 | F3 | S4 | Sûreté du load ré-interprété couplée à `max_align` (implicite) | Documenter le couplage en tête de `bind_enum_payload` |
 | 3 | F2 | S4 | Bit-pattern disc signé sain mais non commenté | Commentaire d'invariant sur la symétrie `const_int(_, false)` |
-| 4 | F4 | S4 | Const-fold i64, largeur backing non appliquée aux sous-termes | Aucune (délibéré, documenté) |
+| 4 | F4 | S4 | Const-fold i128, largeur backing non appliquée aux sous-termes | Aucune (délibéré, documenté) |
 
 **Points sains à ne pas régresser :** source unique de taille d'union
 (codegen/TargetData) ; dériveur de layout de variant partagé écriture/lecture ;

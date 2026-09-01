@@ -155,7 +155,7 @@ fn pos_of(src: &str, needle: &str, within: usize) -> Position {
 #[test]
 fn hover_on_documented_call_shows_description_and_tags() {
     let src = "/** Adds two ints.\n * @param a the left addend\n * @return the sum */\n\
-               fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+               pub fn add(a : i32, b : i32) : i32 { return a + b; }\n\
                fn main() : void { let r = add(1, 2); }";
     let doc = doc_with(src);
     // Cursor on the `add` of the call site in `main`.
@@ -185,7 +185,7 @@ fn hover_on_documented_call_shows_description_and_tags() {
 fn test_signature_help_parameter_carries_param_doc() {
     use tower_lsp::lsp_types::Documentation;
     let src = "/** Adds two ints.\n * @param a the left addend\n * @param b the right addend */\n\
-               fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+               pub fn add(a : i32, b : i32) : i32 { return a + b; }\n\
                fn main() : void { let r = add(1, 2); }";
     let doc = doc_with(src);
     // Cursor between the two arguments of `add(1, 2)`.
@@ -361,7 +361,7 @@ const BOX_SRC: &str = "class Box {\n\
   pub(file) v : i32,\n\
   constructor() { self.v = 0; }\n\
   static fn make() : i32 { return 1; }\n\
-  fn get(self) : i32 { return self.v; }\n\
+  pub fn get(self) : i32 { return self.v; }\n\
 }\n\
 fn main() : void {\n\
   let b : Box = new Box();\n\

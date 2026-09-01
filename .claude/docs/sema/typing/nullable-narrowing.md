@@ -37,9 +37,18 @@ pushed inner frame.
 Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
 frame discards every narrowing it established, so a fact proven in a
 then-branch never leaks into siblings or the enclosing scope. The
-narrowing is consumed by `expr::access::field_access` to decide whether
-to peel a `Nullable<T>` receiver; an un-narrowed `T | null` field access is
-rejected with `field_on_nullable_receiver`.
+narrowing is consumed by the two member-access paths — `expr::access::field_access`
+and `expr::dispatch::calls::method::method_call` — through one predicate,
+`null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
+access is rejected with `field_on_nullable_receiver` or
+`method_on_nullable_receiver`.
+
+One predicate for both, because the two answers cannot differ: dereferencing a
+null receiver to read a field and dereferencing it to load a dispatch tag fault
+identically. Asking per dispatch kind answers only for that kind — a class
+method is caught downstream by its resolved callee's `self` parameter slot, and
+a trait method resolves against a contract that has no slot, so the check has
+to sit above the dispatch rather than inside a branch of it.
 
 ## Narrowing triggers
 
@@ -55,17 +64,69 @@ Driven from `if` conditions by `null_propagate.rs`:
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
 
+## The `?.` desugar narrows its own temp
+
+`expr::dispatch::calls::safe_nav::guard_null` binds the receiver to a
+single-evaluation temp and builds the member only on the else-branch of the
+null test. It records that proof the ordinary way — a `NullScope` frame marking
+the temp non-null — rather than by declaring the temp's name at the payload
+type.
+
+The distinction is load-bearing, not stylistic. A read through the name then
+takes the narrowed path above, which peels a `T | null` by emitting a
+`CastKind::NullableUnwrap`; for a **tagged** nullable (a value payload, laid out
+`{ i1 present, T }` — see [`../../codegen`](../../codegen/README.md)) that cast
+is the only reading that reaches past the present flag. A name merely relabelled
+`T` skips it, and the receiver becomes the address of the whole tagged pair:
+the callee then reads the present flag as its first field. Nothing is refused
+and nothing faults — the program answers wrongly.
+
 ## De-narrowing
 
 The only de-narrowing is frame pop on scope exit. There is no special
 handling for re-assignment or aliasing calls today — the narrowing is
 purely lexical-frame-scoped.
 
-## Limits
-
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
+## Where the wrap is stamped
+
+A value widening into a `T | null` slot carries a
+[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/expr/mod.rs), and
+sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
+which an annotated `let`, a struct literal's field and an assignment's
+right-hand side all pass through. Codegen transcribes the cast and decides
+nothing about it.
+
+That single point is the whole guarantee. Over a *pointer* payload the two
+representations coincide and a missing wrap is invisible; over a **value**
+payload the nullable is the tagged `{ i1 present, T }` pair, and a bare `T`
+written into that slot lands on the present flag — the flag then reads as the
+low bit of the value and the value reads as 0. `let` wrapped and the other two
+did not, so a field kept its flag and lost its payload with nothing red.
+
+The kernel holds the floor under it: `FnBuilder::store_field` asks the struct
+what the field holds and refuses a value of another shape
+([`IrError::IllegalArgument`]). A forgotten wrap is then a typed refusal at
+assembly rather than a wrong answer at run time — which is what a guarded
+builder is for, since an LLVM pointer carries no pointee type and the raw
+store is well-formed IR.
+
+[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+
+## Limits
+
+- `?.` reaches a **method** and a **field** on every receiver and field kind
+  alike. Over a value payload the result is the tagged `{ i1, T }` pair, built
+  by `nullable::coerce_nullable_boundary` — the one wrap the nullable ternary
+  and the `?.` method path already go through, so the three cannot disagree
+  about what a present value looks like.
+- The field's **declared** type is read from the declaration
+  (`read::class::field_type`), not recovered by peeling the expression's own
+  type: `x?.f` is `T | null` whether `f` was written `T` or already `T | null`,
+  because the two collapse, and peeling the second would load an `i8` out of an
+  `{ i1, i8 }` slot.
 
 ## See also
 

@@ -81,7 +81,11 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // unchecked. Always elide.
     let access = IndexAccess::unchecked(cg, buf, idx);
     let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
-    let gep = compute_index_gep(cg, access, plan)?;
+    // The bare pointer, and the type is restated on purpose: a lane load reads
+    // `N` elements through an address that describes one. That reinterpretation
+    // is the builtin's whole contract, so it is the one place a width other than
+    // the address's is the right question — `load_at` would ask the wrong one.
+    let gep = compute_index_gep(cg, access, plan)?.ptr();
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
     // `build_load <NxT>` always produces a `VectorValue` whose
@@ -113,7 +117,9 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let access = IndexAccess::unchecked(cg, buf, idx);
     // A store: the lanes must land in the buffer, not in a copy of it.
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
-    let gep = compute_index_gep(cg, access, plan)?;
+    // The bare pointer, for the reason the lane load takes one: `N` lanes are
+    // written through an address that describes one element.
+    let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
     inst.set_alignment(lane_align(cg, shape))

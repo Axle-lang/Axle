@@ -457,7 +457,7 @@ impl Visibility {
     /// The visibility a member's *name* declares under the language's
     /// convention: a `__`-prefixed **simple** name (past any `Class.` /
     /// `Class::` qualifier) is `Private` — rejected at any call site outside its
-    /// own class (E0519) — otherwise `Public`. This is the single derivation of
+    /// own class — otherwise `Public`. This is the single derivation of
     /// method privacy from the name; the `HirFunctionBuilder` calls it once at
     /// build time to stamp `HirFunction::visibility`, so downstream analyses read
     /// the stamped field instead of re-parsing the name.

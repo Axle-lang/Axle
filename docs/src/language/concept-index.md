@@ -31,10 +31,11 @@ section covers it.
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive--synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive--synthesised-boilerplate) |
 | `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `pub` (the only visibility marker, on a field **and** a method) / `readonly` | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
+| `static` **field** (one slot for the class, read `Class::FIELD`) · `field : T = v` on a class (initialiser) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
-| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
@@ -85,6 +86,7 @@ section covers it.
 | `(A, B)` / `(w: A, h: B)` (tuple, optionally named) | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
 | `T | null` (nullable) | [Language tour → Nullable types](./tour.md#nullable-types) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
+| `?.` (safe navigation — the guard written inline) | [Language tour → Safe navigation](./tour.md#safe-navigation) |
 
 ## Annotations
 
@@ -154,7 +156,7 @@ section covers it.
 | `E0740` | A reference field construction may leave unassigned, or a class with no constructor to assign it | [Structs & value semantics](./tour.md#structs--value-semantics) |
 | `E0743`–`E0744` | `Struct { … }` literal omitting a field, or naming one twice | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0746`–`E0747` | Default on a class field; `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |

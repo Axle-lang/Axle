@@ -31,7 +31,7 @@ class Buffer {
         }
     }
 
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) {
             self.__growTo(self.cap * 2);
         }
@@ -39,7 +39,7 @@ class Buffer {
         self.len = self.len + 1;
     }
 
-    fn at(self, i : i64) : i64 {
+    pub fn at(self, i : i64) : i64 {
         return self.data[i];
     }
 }

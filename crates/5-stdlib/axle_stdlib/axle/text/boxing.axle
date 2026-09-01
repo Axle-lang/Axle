@@ -382,7 +382,7 @@ class Float {
      *
      * @param s    floating-point text to parse
      */
-    static fn parse(s : string) : f32 ! ParseException {
+    pub static fn parse(s : string) : f32 ! ParseException {
         let wide : f64 = parseF64(s);
         return wide as f32;
     }
@@ -394,7 +394,7 @@ class Float {
      *
      * @param v    `f32` to render
      */
-    static fn toString(v : f32) : string {
+    pub static fn toString(v : f32) : string {
         return f64ToString(v as f64);
     }
 
@@ -404,7 +404,7 @@ class Float {
      *
      * @param v    `f32` to classify
      */
-    static fn isNaN(v : f32) : bool {
+    pub static fn isNaN(v : f32) : bool {
         return __f32IsNaN(v);
     }
 
@@ -413,7 +413,7 @@ class Float {
      *
      * @param v    `f32` to classify
      */
-    static fn isInfinite(v : f32) : bool {
+    pub static fn isInfinite(v : f32) : bool {
         return __f32IsInfinite(v);
     }
 
@@ -422,22 +422,22 @@ class Float {
      *
      * @param v    `f32` to classify
      */
-    static fn isFinite(v : f32) : bool {
+    pub static fn isFinite(v : f32) : bool {
         return __f32IsFinite(v);
     }
 
     /** Smallest positive normal `f32`. */
-    static fn min() : f32 {
+    pub static fn min() : f32 {
         return __f32FromBits(0x00800000);
     }
 
     /** Largest finite `f32`. */
-    static fn max() : f32 {
+    pub static fn max() : f32 {
         return __f32FromBits(0x7F7FFFFF);
     }
 
     /** `+∞`. */
-    static fn positiveInfinity() : f32 {
+    pub static fn positiveInfinity() : f32 {
         return __f32FromBits(0x7F800000);
     }
 
@@ -446,12 +446,12 @@ class Float {
      * an `i32` hex literal directly — the two's complement of
      * `0x00800000` is exactly that pattern.
      */
-    static fn negativeInfinity() : f32 {
+    pub static fn negativeInfinity() : f32 {
         return __f32FromBits(0 - 0x00800000);
     }
 
     /** A quiet NaN. */
-    static fn notANumber() : f32 {
+    pub static fn notANumber() : f32 {
         return __f32FromBits(0x7FC00000);
     }
 }
@@ -475,7 +475,7 @@ class Char {
      *
      * @param c    char to read the codepoint of
      */
-    static fn toI32(c : char) : i32 {
+    pub static fn toI32(c : char) : i32 {
         return __charToI32(c);
     }
 
@@ -484,7 +484,7 @@ class Char {
      *
      * @param cp    Unicode codepoint, must be a valid scalar value
      */
-    static fn fromI32(cp : i32) : char ! IllegalArgumentException {
+    pub static fn fromI32(cp : i32) : char ! IllegalArgumentException {
         if (!__isValidScalarValue(cp)) {
             throw IllegalArgumentException("Char.fromI32: not a valid Unicode scalar value");
         }
@@ -496,7 +496,7 @@ class Char {
      *
      * @param s    text that must hold exactly one character
      */
-    static fn parse(s : string) : char ! ParseException {
+    pub static fn parse(s : string) : char ! ParseException {
         if (s.length != 1) {
             throw ParseException("Char.parse: expected exactly one character");
         }
@@ -510,19 +510,19 @@ class Char {
      *
      * @param c    char to render
      */
-    static fn toString(c : char) : string {
+    pub static fn toString(c : char) : string {
         let sb : StringBuilder = new StringBuilder();
         sb.appendChar(__charToI32(c));
         return sb.toString();
     }
 
     /** Smallest `char` (the NUL scalar value, `U+0000`). */
-    static fn min() : char {
+    pub static fn min() : char {
         return __i32ToCharUnchecked(0);
     }
 
     /** Largest `char` (the highest Unicode scalar value, `U+10FFFF`). */
-    static fn max() : char {
+    pub static fn max() : char {
         return __i32ToCharUnchecked(1114111);
     }
 
@@ -531,7 +531,7 @@ class Char {
      *
      * @param c    char to classify
      */
-    static fn isDigit(c : char) : bool {
+    pub static fn isDigit(c : char) : bool {
         let cp : i32 = __charToI32(c);
         return cp >= 48 && cp <= 57;
     }
@@ -543,7 +543,7 @@ class Char {
      *
      * @param c    char to classify
      */
-    static fn isWhitespace(c : char) : bool {
+    pub static fn isWhitespace(c : char) : bool {
         let sb : StringBuilder = new StringBuilder();
         sb.appendChar(__charToI32(c));
         return sb.toString().isBlank();
@@ -557,7 +557,7 @@ class Char {
      *
      * @param c    char to fold
      */
-    static fn toUpperCase(c : char) : char {
+    pub static fn toUpperCase(c : char) : char {
         let sb : StringBuilder = new StringBuilder();
         sb.appendChar(__charToI32(c));
         let upper : string = sb.toString().toUpperCase();
@@ -571,7 +571,7 @@ class Char {
      *
      * @param c    char to fold
      */
-    static fn toLowerCase(c : char) : char {
+    pub static fn toLowerCase(c : char) : char {
         let sb : StringBuilder = new StringBuilder();
         sb.appendChar(__charToI32(c));
         let lower : string = sb.toString().toLowerCase();

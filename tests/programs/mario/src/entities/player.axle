@@ -45,7 +45,7 @@ class Player {
     }
 
     /** Reset to `(sx, sy)` at rest (used on respawn). */
-    fn placeAt(mut self, sx : i32, sy : i32) : void {
+    pub fn placeAt(mut self, sx : i32, sy : i32) : void {
         self.x = sx;
         self.y = sy;
         self.vx = 0;
@@ -54,7 +54,7 @@ class Player {
     }
 
     /** Accelerate toward `dir` (-1/0/+1); `0` coasts to a stop. */
-    fn accelerate(mut self, dir : i32) : void {
+    pub fn accelerate(mut self, dir : i32) : void {
         if (dir != 0) {
             self.vx = self.vx + moveAccel * dir;
             if (self.vx > maxRun) { self.vx = maxRun; }
@@ -71,25 +71,25 @@ class Player {
     }
 
     /** Launch into a jump. The world gates this on coyote time. */
-    fn forceJump(mut self) : void {
+    pub fn forceJump(mut self) : void {
         self.vy = -jumpVel;
         self.onGround = false;
     }
 
     /** One frame of gravity; clears the grounded flag until a landing. */
-    fn applyGravity(mut self) : void {
+    pub fn applyGravity(mut self) : void {
         self.onGround = false;
         self.vy = self.vy + gravity;
         if (self.vy > maxFall) { self.vy = maxFall; }
     }
 
     /** Bounce upward after stomping an enemy. */
-    fn bounce(mut self) : void {
+    pub fn bounce(mut self) : void {
         self.vy = -stompBounce;
     }
 
     /** Apply `vx`, then snap the box out of any wall entered. */
-    fn stepX(mut self, level : Level) : void {
+    pub fn stepX(mut self, level : Level) : void {
         let cell : i32 = fp;
         let pw : i32 = playerW * cell;
         let ph : i32 = playerH * cell;
@@ -116,7 +116,7 @@ class Player {
     }
 
     /** Apply `vy`, then land or bonk; a head bonk records the tile. */
-    fn stepY(mut self, level : Level) : void {
+    pub fn stepY(mut self, level : Level) : void {
         let cell : i32 = fp;
         let pw : i32 = playerW * cell;
         let ph : i32 = playerH * cell;

@@ -232,8 +232,18 @@ is a normal (header) class whose tag is the **leading** `i32` at offset 0 (a
 throwable would prepend its exception header and shift the tag).
 
 `trait_dispatch::lower` loads that tag and emits a `switch` with one case block
-per implementing class, keyed by `TypeId.0` and sorted for a bit-reproducible
-build. Each case calls the concrete `FunctionId` read from
+per implementing class, keyed by the class's **runtime tag**. The case *order*
+is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a
+bit-reproducible build — an ordering, not the key. The *key* is
+`abi::rtti::tag_for_name` of the class's
+qualified name, minted in one place (`rtti_tag::rtti_tag_value`) for both the
+allocation that stamps it and the `switch` that tests it. A `TypeId` cannot key
+it: the object may have been built by another compilation — `openRead` allocates
+inside `std/io`'s blob while the `switch` is emitted where the call is written —
+and a `TypeId` is a dense index minted in registration order *within* one
+compilation, so the two units would hold different numbers for one class and
+every case would miss. See [`../../types/type-mapping.md`](../../types/type-mapping.md)
+for the slot and the value it holds. Each case calls the concrete `FunctionId` read from
 `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
 `trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot
 the cases store into and the merge reads back.

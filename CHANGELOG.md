@@ -10,7 +10,344 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.12.0] - 2026-08-31
+
+### Breaking
+
+- **A method now sits on the visibility ladder, like a field.** One rule
+  governs both halves of a class: a member is its declaring class's own unless
+  a marker widens it, and the marker is the same word in both places.
+
+  ```axle
+  class Cache {
+      entries : i32 = 0;                       // the class's own
+      pub(file) hits : i32 = 0;                // every declaration in this file
+
+      fn grow(mut self, n : i32) { … }         // the class's own
+      pub(file) fn stats(self) : i32 { … }     // every declaration in this file
+      pub fn get(self, k : string) : i32 { … } // everywhere
+  }
+  ```
+
+  **Migration:** a method called from outside its class needs a marker. That
+  includes a call from `main`, and from a sibling class in the same file — the
+  unmarked rung is the *class*, not the file, which is what leaves `pub(file)`
+  a rung worth writing. The compiler names each one (E0004), so building the
+  program lists the work.
+
+  Two members are exempt, and neither takes a marker: a **constructor** (a
+  class you can name is a class you can build) and a **trait member**, which is
+  as visible as the trait — so a method implementing a trait's contract stays
+  reachable on the receiver's own type, not only through the trait.
+
+  What this replaces: method privacy used to be spelled by *renaming* — a `__`
+  prefix, refused from outside by E0519. That code is retired. The prefix keeps
+  its three other jobs and still reads as internal, and the stdlib's helpers
+  keep their names; what changed is that privacy is now a rung, so promoting a
+  helper no longer means editing every call site, and `pub(file)` on a method —
+  previously inexpressible — now exists. Writing a widening marker on a `__`
+  name is refused: the name and the marker would say opposite things.
+
+  The standard library declares its own rungs under the same rule, and the
+  surface a program can reach is the set it could reach before: what was
+  callable stays callable, and what the `__` prefix refused is now refused by
+  the rung it carries.
+
+### Added
+
+- **A class field may carry an initialiser.** `n : i32 = 5;` on a class field
+  now runs, where it was refused (E0746, retired):
+
+  ```axle
+  class Config {
+      pub(file) retries : i32 = 3;
+      pub(file) name : string = "axle";
+
+      constructor(retries : i32) {
+          self.retries = retries;   // the constructor may still overwrite it
+      }
+  }
+  ```
+
+  The initialiser is prepended to every constructor body, in declaration order,
+  after a leading `super(…)` — so it is evaluated in the class's own scope (a
+  `pub(file)` helper called from it resolves) and the constructor's own
+  statements win over it. A class that declares an initialiser and no
+  constructor gets one, so `new Config()` runs the initialisers rather than
+  leaving the fields zeroed.
+
+  A struct's default is unchanged: it is evaluated at the literal that omits the
+  field, which is that shape's construction site.
+
+- **A class may declare a `static` field.** One slot for the class rather than
+  one per instance, read through the class:
+
+  ```axle
+  class Limits {
+      static MAX_SIZE : i32 = 1024;
+      static NAME : string = "axle";
+  }
+
+  fn main() : i32 { return Limits::MAX_SIZE; }
+  ```
+
+  It takes no space in an instance and no GEP offset. It requires a constant
+  initialiser — nothing constructs a class-level slot per object, so there is no
+  later moment at which it could be given a value — and that value is
+  materialised at each use, which makes a `static` field a class-scoped
+  **constant** today; assigning to one has no form yet.
+
+  `static` is written after the visibility (`pub static MAX : i32 = 1024;`),
+  like every other field modifier. A `struct` field and an `enum` variant refuse
+  it: a struct is a value with no class behind it, and a variant is not storage.
+  Both were previously consumed by the parser and dropped, so the modifier read
+  as accepted and meant nothing.
+
+### Fixed
+
+- **A read after a bulk write, or after a call, now sees what was written.**
+  The compiler remembers values it has already loaded so it can answer a second
+  read of the same place without going back to memory. What it did not do is
+  forget them when the memory underneath moved: filling or copying a buffer, or
+  calling into the runtime — which may reallocate a buffer you still hold a
+  pointer to — left those remembered values in place. A later read could answer
+  with the value from *before* the write, and nothing said so.
+
+  ```axle
+  let buf : i32[] = malloc<i32>(4);
+  let seen : i32 = buf[0];   // remembered
+  fill(buf, 7);              // the memory moved underneath it
+  return buf[0];             // could still answer the old value
+  ```
+
+  Both are now the writing operation's own responsibility rather than something
+  each site had to remember, so the answer is the written one — at every
+  optimisation level, since a value forwarded in place of a load is not
+  something a later pass can recover. The extra reloads this costs land in
+  unoptimised builds only; above `-O0` the optimiser was already collapsing
+  them, from the memory as it really is.
+
+- **An object the standard library built is now dispatchable in your own
+  code.** Passing a stream you obtained from the library to a function of yours
+  typed by the trait linked, ran, and aborted:
+
+  ```axle
+  fn drain(s : InputStream) : i32 ! IOException { … }
+
+  let src : InputStream = new File(path).openRead();
+  let n : i32 = drain(src);
+  // axle: trait dispatch: receiver __type_id matched no implementor
+  ```
+
+  The two halves are compiled separately — the library allocates the stream
+  inside its own module, while the dispatch that selects the method body is
+  built where you wrote the call — and each was labelling the object's class
+  with a number that only meant something inside itself. Every case missed, on
+  a receiver whose class plainly implements the trait, and nothing was refused
+  at build time. The label is now derived from the class's name, which means
+  the same thing everywhere, so `is` checks and trait calls answer across that
+  boundary. Programs that only ever built and dispatched objects within one
+  module were never affected.
+
+- **A standard-library class is now seen to implement the traits it
+  declares.** Each stdlib source is analysed on its own, so a supertype
+  declared by a sibling module — `class Socket : Closeable`, where `Closeable`
+  lives elsewhere — did not resolve, and was dropped in silence rather than
+  reported. The exported class then carried no trait at all: an unclosed
+  `Socket` was never reported as a resource leak, and a stdlib value was not
+  recognised where its trait was expected. The silence is now bounded by what
+  is actually knowable, so those names resolve and the ones that genuinely do
+  not exist are reported instead.
+
+  **What you may notice:** the unclosed-resource diagnostic (E0511) now fires
+  on standard-library resources it never reached — a `File` or a stream left
+  unclosed. That is the enforcement the documentation already describes; pair
+  the open with `defer f.close();` as it shows.
+
+  A stdlib **handle** class — `Pattern`, `Socket` — is exempt, and always was
+  in substance: the compiler emits a single scope-exit release on the sole
+  owner of the handle, so asking for a visible `close()` would be asking for a
+  call it already writes.
+
+- **Re-binding a `T[]` array now writes the buffer it names.** A binding
+  declared `T[]` and initialised from an inline constructor took the
+  initialiser's fixed shape, so the slot became inline storage:
+
+  ```axle
+  let a : i32[] = i32[8](0);
+  let b : i32[] = malloc<i32>(4);
+  b[0] = 100;
+  a = b;        // stored a pointer over the first elements
+  a[0] = 35;    // still wrote the inline array
+  return b[0];  // 100, not 35 — and b's buffer leaked
+  ```
+
+  Nothing was refused and nothing faulted: the write landed beside the buffer
+  and the reads answered from the wrong memory. A binding the body ever
+  re-binds now keeps exactly the type its declaration wrote, and its
+  initialiser is materialised as a real buffer. Its bounds checks read the
+  runtime length instead of a compile-time count, which is the cost of the
+  binding being re-bindable at all; a binding that is never re-bound is
+  unaffected.
+
+- **A method call on a `T | null` receiver is refused rather than compiled.**
+  `s.speak()` on a `Speaker | null` passed `axle check` and the produced binary
+  faulted: the trait path dispatches by loading the receiver's type tag, and
+  nothing had rejected the null. The rule now runs once, above the dispatch and
+  for every receiver kind, so a concrete and a trait-typed receiver answer the
+  same question — and the diagnostic names the null instead of reporting a
+  parameter-slot mismatch on `self`.
+
+- **A `T | null` field over a value payload keeps what was written into it.**
+  `Point { tag: 7 }` on a `tag : i8 | null` field read back as `0`, and
+  `tag != null` still answered true. That nullable is the tagged
+  `{ present, value }` pair; a bare value stored into the slot landed on the
+  present flag, so the flag became the low bit of the value and the value
+  became `0` — a wrong answer with no diagnostic and no fault. A `let` was
+  unaffected, which is why it went unseen.
+
+  The wrap is now stamped once, where an annotated `let`, a struct literal's
+  field and an assignment's right-hand side already share their coercion, so
+  the three spellings cannot answer differently.
+
+- **`obj?.field` reaches a field of any type.** `b?.value` on an `i32` field was
+  refused — and refused by *codegen*, on an expression the author wrote, where a
+  spanned diagnostic would belong if the form were genuinely unsupported. It was
+  not: `x?.f` has type `typeof(f) | null`, which over a value payload is the
+  tagged pair the nullable ternary and the `?.` method path already build. The
+  field path now builds it through that same wrap, so a present `0` and an
+  absent value stay distinguishable.
+
+- **`obj?.method()` works on every receiver kind.** The safe form resolved on a
+  primitive receiver and nowhere else — the guard binds the receiver to a temp,
+  and the class and trait paths refused it as still nullable. It now reaches a
+  class, a trait and a `struct` receiver alike, and reaches the *payload* in
+  each: a `T | null` over a value type is a tagged pair in memory, and the guard
+  now proves its temp non-null rather than relabelling it, so the read peels the
+  tag instead of handing the method the pair's address.
+
+- **An array whose address is handed out no longer lowers to an overlapping
+  `memcpy`.** `&a` can rebind `a` with no assignment the write scan can see, so
+  two names for one buffer read as provably distinct and the array-copy idiom
+  emitted a `@llvm.memcpy` over overlapping memory — undefined behaviour. Such a
+  binding now has no provable origin and the idiom declines.
+
+- **A string local whose address is handed out is no longer freed at scope
+  exit.** Same shape, opposite cost: the local was flagged an exclusive owner, so
+  the scope-exit release freed whatever the pointer had last stored there.
+
+- **An owned value passed straight into a call is released.** `sum(make(), 3)`
+  leaked its buffer on every call, where `let b = make(); sum(b, 3)` did not —
+  and the same held for an owned object, `take(mk(k))`. A value that never
+  became a binding had nothing to release it, so `f(g())` and `f(new T())` grew
+  the heap for the life of the program.
+
+  It is released where the call is the whole statement — `let t = f(g());`,
+  `f(g());`, `return f(g());`. Three shapes keep the old behaviour, for one
+  reason: releasing them would mean moving an evaluation, which is a changed
+  program rather than a fixed one. An argument to a call nested in a larger
+  expression; one evaluated conditionally (behind `&&`, inside `? :`); and one
+  that sits after an argument which can itself do something — `f(g(), make())`
+  releases nothing, because giving `make()` a name ahead of the statement would
+  run it before `g()`.
+
+- **A constructor that stores a field twice releases the value it displaces.**
+  The second store leaked the first, once per construction — so a field
+  initialiser the constructor then assigns over (`buf : i64[] = malloc<i64>(4);`
+  beside a `constructor() { self.buf = ...; }`) leaked its buffer on every
+  `new`, and so did the same two stores written by hand. A scalar default cost
+  nothing; one that allocated grew the heap for the life of the program.
+
+- **The runtime aborts with a diagnostic when the OS refuses a thread.**
+  `RLIMIT_NPROC`, an exhausted address space or a container's pid cap made
+  thread creation panic across an `extern "C"` boundary, which is undefined
+  behaviour. The refusal now aborts and names the OS error, the same contract
+  the allocator-failure and handle-exhaustion paths beside it already took.
+
 ## [0.11.0] - 2026-08-30
+
+### Added
+
+- **Ports — one module path, one implementation per backend.** Axle has no `cfg`
+  expression language: a compilation unit is the closure of a file's `use` edges,
+  and a boolean attribute grammar over arbitrary code would be a second language
+  model beside that one. A crate instead declares its backends in `axle.toml`,
+  and a module path resolves to a different file depending on the target:
+
+  ```toml
+  [port.win32]
+  when = { os = "windows" }
+  dirs = ["win32"]
+
+  [port.x11]
+  when = { os = "linux" }
+  dirs = ["x11"]
+  ```
+
+  `use crate::video::sys_window;` then reaches `video/win32/sys_window.axle` or
+  `video/x11/sys_window.axle`, and the source that imports it names neither. Two
+  checks hold the arrangement honest: every port must provide every seam the
+  crate promises, and two ports implementing one seam must offer the same
+  surface — a function one backend exports and the other does not is caught
+  before the other target is ever built.
+
+- **`@target(…)` — the same rule at a declaration's granularity.** When what
+  differs is one declaration rather than a whole module, a seam is ceremony:
+
+  ```axle
+  @target(os = windows)
+  fn pageSize() : i32 { return systemInfo().dwPageSize as i32; }
+
+  @target(os = linux)
+  fn pageSize() : i32 { return sysconf(SC_PAGESIZE); }
+  ```
+
+  The filter runs before a single name is registered, which is what a boolean
+  expression could not do: a declaration this target does not select never
+  typechecks, so it may call an API this target does not have. Two declarations
+  of one name do not collide, because only one survives. The axes are closed —
+  a key nothing recognises is E0757 rather than a declaration that silently
+  applies nowhere.
+
+- **`target::os` and `target::arch` — the same facts, as a value.** When the
+  declaration exists everywhere and only its answer changes, annotating a pair
+  of them is ceremony for a one-line difference:
+
+  ```axle
+  let sep : string = match target::os {
+      TargetOs::Windows => "\\",
+      TargetOs::Linux | TargetOs::Macos => "/",
+  };
+  ```
+
+  Both lower to a literal before any pass sees them, so the backend keeps one
+  arm. The variants are the axis's whole value set, so the `match` is exhaustive
+  with no `_` arm and a spelling no target has is an unknown-variant error rather
+  than an arm quietly never taken.
+
+- **`axle ports` and `axle check --target`.** The mechanism's own strength hides
+  the seams: an import that never names a backend cannot be told from an ordinary
+  one by reading the file. `axle ports` prints, per crate, the promises, each port
+  with its predicate and directories, which one is active, and a matrix of
+  seam × port naming the file to write for every hole. `axle check --target
+  x86_64-unknown-linux-gnu` analyses the *other* backend's source from here, with
+  no cross toolchain and no backend — which is how a Windows host finds a typo in
+  its X11 port.
+
+- **A dependency's `pub const` is an item a `use` can bind.** `use mathx::TAU;`
+  reported an unknown name for a declaration the dependency had marked `pub`: the
+  export table was built from the declaration kinds that had a home in it rather
+  than from what `pub` means.
+
+### Changed
+
+- **A diagnostic names the file that produced it.** Every file of a crate used to
+  be concatenated into one string before the compiler saw it, so an error raised
+  in an imported module was reported against the file named on the command line,
+  at a line counted from a text nobody wrote — for a two-file project, the wrong
+  file and the wrong line. `build`, `run` and `check` now compile a unit of files
+  that each keep their own path and line numbering, in a single-crate project and
+  across a workspace alike.
 
 ### Breaking
 
@@ -87,6 +424,27 @@ under **Breaking**.
     line. Width is not the only thing a list is judged on; a list whose `(`
     is followed by a newline now stays stacked, and every other list is laid
     out by width as before.
+
+- **A `T[]` local declared and not yet assigned no longer segfaults on release.**
+  A released array's header sits 16 bytes below its buffer, and both release
+  paths computed that address before testing the pointer — so a null buffer
+  became a read at `-16`.
+
+- **A `defer` body runs while the bindings it names are still whole.** The
+  deferred body and the scope's releases were one sequence ordered by two rules,
+  so a body reading an owned local could run after that local had been dropped.
+
+- **An inherited field is at one offset.** The layout pass permutes a record's
+  fields to close padding holes and permuted a base and its subclass
+  independently, so one inherited field sat at two offsets: a base method
+  addresses it through the base's arrangement and runs on a derived instance,
+  and the write landed at whichever the callee was compiled against. Nothing
+  went red — the write happened, to the wrong bytes.
+
+- **An annotation above a `struct` method is read.** A class body carried it
+  out and a struct body dropped it, so the two forms disagreed on whether an
+  annotation above a method means anything, and the answer for a struct was
+  silently no.
 
 ## [0.10.1] - 2026-08-28
 

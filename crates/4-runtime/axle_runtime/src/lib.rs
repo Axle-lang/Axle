@@ -1,3 +1,6 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: axle_stdlib_macros (L3), axle_common (L1).
+//!
 //! Runtime library for Axle.
 //!
 //! Provides runtime support for concurrent programs, memory

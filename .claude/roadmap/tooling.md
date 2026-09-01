@@ -155,6 +155,12 @@ pattern never having been shown to fire. The harness prints the ratio it
 achieves on every run, so the size of the gap is read off the run rather
 than off a number written here, which would rot.
 
+One fixture directory is not wired: `tools/watchdogs/fixtures/no_local_id_in_metadata_label/`
+exists and no `expect_gate` line names it, so the harness's ratio counts it
+against the gap and nothing exercises it. A fixture nobody runs proves exactly
+as much as a gate nobody watched fail — which is the whole subject of this
+entry, one level up.
+
 The cost of that is measured, not hypothetical. `check_no_burst_builder.sh`
 reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
 chain on one line and rustfmt splits it across three.
@@ -397,3 +403,31 @@ a déjà en main, mais `seams` devrait passer de `BTreeSet<(PathBuf,
 String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
 `merge` → `ports::audit` → `ports::surface` et le CLI.
 
+## §42 — Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins
+
+`--alloc-stats` redirige `malloc` / `free` via
+`axle_codegen_kernel::redirect::redirect_allocators`, qui réécrit les références
+**dans le module LLVM**. Or `axle_runtime` appelle `libc::free` depuis son propre
+code — 32 sites — et cette archive est *liée*, pas fusionnée. Ces libérations ne
+sont donc jamais comptées, alors que l'allocation correspondante, faite par le
+module, l'est.
+
+Conséquence : le compteur sous-compte systématiquement les `frees`, et
+`frees == allocs` **n'est pas un gate correct** aujourd'hui. Mesuré sur 198
+échantillons du corpus : 41 équilibrés, 55 en déficit, 102 qui n'allouent rien.
+La signature dit que ce ne sont pas 55 bugs distincts — 48 des déficits sont à
+delta=1, et tout le sous-système `async` est à `N/0` (`async_fn_basic.axle` :
+`allocs=1 bytes=4 frees=0`, le slot de résultat de coroutine que
+`coro/types.rs:102` libère avec `libc::free`).
+
+**Ce que ça bloque.** Un gate d'équilibre sur tout le corpus, qui est ce qui
+aurait attrapé §39 et attraperait §41 sans que personne ait à deviner la forme.
+Le compteur reste juste en **différentiel** — une forme contre son contrôle sur
+le même programme, ce que font les tests d'`alloc_stats` — et c'est la seule
+lecture sur laquelle s'appuyer d'ici là.
+
+**Pistes**, non tranchées : rediriger aussi côté runtime (une variante du
+staticlib compilée contre les shims), ou faire remonter au compteur les
+libérations que le runtime effectue lui-même (un appel explicite aux compteurs
+depuis `axle_runtime`, qui les rendrait visibles sans dépendre du linkage).
+La seconde ne demande pas de seconde archive et se teste seule.

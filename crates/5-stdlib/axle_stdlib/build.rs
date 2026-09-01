@@ -34,6 +34,15 @@ use std::path::{Path, PathBuf};
 /// `throws` list degrades to `HirType::Error`. The names survive in
 /// the AST and are re-resolved on the user-compilation side.
 type ModuleThrows = HashMap<String, Vec<String>>;
+/// Per-module map of `"Class.method"` → the rung its source declared.
+///
+/// Sourced from the AST for the same reason [`ModuleThrows`] is: the lowered
+/// `HirFunction::visibility` answers a *different* question — whether the
+/// declaring class is the complete set of a member's call sites, which is what
+/// the relational discharges read — and `pub(file)` answers "no" to that while
+/// still refusing a user crate. One field cannot carry both answers, so the
+/// blob takes its own from the source.
+type ModuleRungs = HashMap<String, axle_ast::Visibility>;
 
 /// Per-module declared-symbol filter — captured lexically from the
 /// source AST so [`build_stdlib_metadata`] can drop everything that
@@ -159,7 +168,7 @@ struct ModuleSource {
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
     let mut issues: Vec<String> = Vec::new();
-    let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows)> = Vec::new();
+    let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
 
     // Lexical class-discovery pass. Walks every `.axle` AST and
     // surfaces its class declarations into a transient
@@ -180,7 +189,7 @@ fn run_pipeline() -> Result<(), BuildError> {
                 // `.axle` to compare against.
                 continue;
             }
-            Ok((hir, throws)) => compiled.push((m.module_path.clone(), hir, throws)),
+            Ok((hir, throws, rungs)) => compiled.push((m.module_path.clone(), hir, throws, rungs)),
         }
         if let Some(native) = &m.native_file {
             // A module's `extern "C" fn`s may be satisfied by symbols in
@@ -248,7 +257,7 @@ fn run_pipeline() -> Result<(), BuildError> {
 /// via `cargo:rustc-env` so consumers know where to
 /// `include_bytes!` them from.
 fn emit_stdlib_artifacts(
-    compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
+    compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
 ) -> Result<(), BuildError> {
@@ -282,7 +291,7 @@ fn emit_stdlib_artifacts(
     // inlining, `mergefunc` — cleans up the merged blob every downstream
     // user compile re-optimizes, without the hazard above.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
-    for (module_path, hir, _throws) in compiled {
+    for (module_path, hir, _throws, _rungs) in compiled {
         let mut mangled = hir.clone();
         rewrite_stdlib_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
@@ -568,13 +577,14 @@ fn parse_axle_file(
     path: &Path,
     module_path: &str,
     discovered_meta: &axle_hir::stdlib_metadata::StdlibMetadata,
-) -> Result<(axle_hir::HirProgram, ModuleThrows), String> {
+) -> Result<(axle_hir::HirProgram, ModuleThrows, ModuleRungs), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
     // Capture `throws` class names from the AST before sema — see
     // `ModuleThrows`.
     let throws = collect_throws_names(&program);
+    let rungs = collect_member_rungs(&program);
     // Name the module so every type declared here carries its declaration
     // site. Each `.axle` compiles to its own bitcode blob and the blobs are
     // merged; a bare class name would let LLVM equate two unrelated layouts.
@@ -588,7 +598,7 @@ fn parse_axle_file(
             preview.join("\n    "),
         )
     })?;
-    Ok((hir, throws))
+    Ok((hir, throws, rungs))
 }
 
 /// Walk a parsed `.axle` AST and collect each declared `throws` class name,
@@ -638,6 +648,25 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
                 }
             }
             _ => {}
+        }
+    }
+    map
+}
+
+/// Every `"Class.method"` in this module, with the rung its declaration
+/// carries. Only class members: a free function's reach is decided by the
+/// module's import surface, not by the member ladder.
+fn collect_member_rungs(program: &axle_ast::Program) -> ModuleRungs {
+    use axle_ast::{ClassMember, DeclarationKind};
+
+    let mut map = ModuleRungs::new();
+    for decl in &program.declarations {
+        if let DeclarationKind::Class(c) = &decl.kind {
+            for member in &c.members {
+                if let ClassMember::Method(m) = member {
+                    map.insert(format!("{}.{}", c.name, m.name), m.visibility);
+                }
+            }
         }
     }
     map
@@ -921,6 +950,36 @@ fn prediscover_stdlib_classes(
     (meta, own_by_module)
 }
 
+/// The rung a declaration is exported at — the blob's single answer to
+/// "can a *user* crate reach this?".
+///
+/// A **class member** (`Some(rung)`) carries the source ladder, projected onto
+/// the three rungs that can still differ once a user crate reads the blob:
+/// `pub(file)` and `pub(crate)` name scopes inside the stdlib, and a user
+/// crate is neither, so they say exactly what the unmarked rung says.
+/// **`None`** is a free function, whose reach is decided by the module's
+/// import surface rather than by the member ladder — exported at the top rung
+/// so the blob records nothing it would then have to keep true.
+///
+/// One projection, two producers: the prediscovery pass builds an export from
+/// the AST and `metadata` builds one from the lowered HIR, and a blob whose
+/// two halves disagreed about a rung would refuse a call in one build and
+/// admit it in the next.
+pub(crate) fn exported_rung(
+    declared: Option<axle_ast::Visibility>,
+) -> axle_hir::stdlib_metadata::Visibility {
+    use axle_hir::stdlib_metadata::Visibility;
+    match declared {
+        None | Some(axle_ast::Visibility::Public) => Visibility::Public,
+        Some(axle_ast::Visibility::Derived) => Visibility::Derived,
+        Some(
+            axle_ast::Visibility::Private
+            | axle_ast::Visibility::File
+            | axle_ast::Visibility::Crate,
+        ) => Visibility::Private,
+    }
+}
+
 /// Build the exported signature for a free function or a class method.
 ///
 /// For an instance method (`receiver = Some(class)`, not `is_static`) a
@@ -936,7 +995,7 @@ fn function_export(
     link_name: Option<String>,
     receiver: Option<&str>,
 ) -> axle_hir::stdlib_metadata::HirFunctionExport {
-    use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, Visibility};
+    use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
     let mut params: Vec<HirTypeRef> = Vec::new();
     let mut param_names: Vec<String> = Vec::new();
     // A leading `self` / `mut self` receiver (the parser's `self`-named,
@@ -983,7 +1042,7 @@ fn function_export(
         is_static: f.is_static,
         ffi_symbol: None,
         link_name,
-        visibility: Visibility::Public,
+        visibility: exported_rung(receiver.is_some().then_some(f.visibility)),
         doc: None,
         // Prediscovery exports are AST-shallow (no lowered HIR body here);
         // the generic-method bodies + their ref tables are attached from

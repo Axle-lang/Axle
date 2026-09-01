@@ -31,6 +31,7 @@ use crate::hir_codegen::mem::array_alloc_guards;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
+use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -211,7 +212,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // right that null is reachable.
     if zero_data {
         let zero = cg.context.i8_type().const_zero();
-        cg.ir().memset(base, 8, zero, total)?;
+        cg.memset_buffer(base, 8, zero, total)?;
     }
     write_array_header(cg, base, count).map(Into::into)
 }
@@ -330,55 +331,27 @@ fn write_array_header<'ctx, 'hir>(
     base: PointerValue<'ctx>,
     count: inkwell::values::IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let header = cg.context.i64_type().const_int(ARRAY_HEADER_SIZE, false);
-    // SAFETY: `base` points at an allocation of `ARRAY_HEADER_SIZE + data`
-    // bytes, so the byte-granular step by `ARRAY_HEADER_SIZE` lands one-past
-    // the header — the user element-0, inside the same allocation. That is
-    // the `inbounds` obligation `byte_gep` carries, and the header slots
-    // written just below step back through the same `byte_gep`, so the whole
-    // header arithmetic uses one coordinate system. The GEP computes an
-    // address without dereferencing, so no memory is touched here.
-    let user = unsafe {
-        cg.ir()
-            .byte_gep(base, header, labels::LL_ARR_HDR_USER_GEP)?
-    };
-    let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
-    cg.ir().store(cap_slot, count)?;
-    let len_slot = header_slot(cg, user, ARRAY_LEN_OFFSET, labels::LL_ARR_HDR_LEN_GEP)?;
-    cg.ir().store(len_slot, count)?;
+    // The forward half of the same coordinate system the header slots below
+    // step back through: one width, named once, and the kernel carries the
+    // obligation for both directions.
+    let user = cg
+        .ir()
+        .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)?;
+    let cap_slot = header_slot(
+        cg,
+        user,
+        ARRAY_HEADER_SIZE,
+        ARRAY_CAP_OFFSET,
+        labels::LL_ARR_HDR_CAP_GEP,
+    )?;
+    cg.ir().store_at(cap_slot, count)?;
+    let len_slot = header_slot(
+        cg,
+        user,
+        ARRAY_HEADER_SIZE,
+        ARRAY_LEN_OFFSET,
+        labels::LL_ARR_HDR_LEN_GEP,
+    )?;
+    cg.ir().store_at(len_slot, count)?;
     Ok(user)
-}
-
-/// GEP to the header slot `offset` bytes from the user-visible
-/// pointer. The single place header arithmetic lives for every
-/// buffer that carries one: dynamic arrays (driven by the
-/// `ARRAY_*_OFFSET` constants — the allocation's header write, the
-/// free paths, the dynamic bounds guard) and strings (the `i64`
-/// length header at `-STRING_HEADER_SIZE`, read by
-/// `builtins::strings`).
-pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
-    offset: i64,
-    label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let off = cg.ir().const_i64(offset);
-    // SAFETY: `user_ptr` is the user-visible payload pointer of a buffer
-    // that always carries its header immediately before that pointer
-    // (`ARRAY_HEADER_SIZE` for arrays, `STRING_HEADER_SIZE` for strings),
-    // so the in-range negative header offsets and forward element offsets
-    // stay within the allocation — the `inbounds` obligation `byte_gep`
-    // carries. `byte_gep` is `unsafe` only as an inkwell API boundary; it
-    // emits a non-dereferencing byte-granular address computation.
-    Ok(unsafe { cg.ir().byte_gep(user_ptr, off, label)? })
-}
-
-/// Recover the libc allocation base of a dynamic-array buffer from its
-/// user-visible pointer: the capacity slot at `ARRAY_CAP_OFFSET` is the
-/// start of the allocation. Used by the `Free` / `FreeArray` lowerings.
-pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)
 }

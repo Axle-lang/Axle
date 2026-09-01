@@ -107,8 +107,8 @@ use axle_hir::{
 
 use call_edges::{build_dtor_lookup, owning_object_class};
 
-use crate::hir_shared::call_graph::edge::CallEdge;
-use crate::hir_shared::call_graph::resolve::{resolve_target, CtorIndex};
+use axle_hir_facts::call::edge::CallEdge;
+use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
 use counted_for::{collect_addr_taken, Root};
 use loop_class::{loop_class, LoopClass};
 

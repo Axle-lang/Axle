@@ -11,7 +11,7 @@ class Counter {
     constructor(start : i32) {
         self.value = start;
     }
-    fn doubled(self) : i32 {
+    pub fn doubled(self) : i32 {
         return self.value + self.value;
     }
 }

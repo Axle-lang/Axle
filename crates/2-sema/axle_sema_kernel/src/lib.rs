@@ -1,3 +1,6 @@
+//! Layer: L0 — Kernel — language-agnostic mechanism.
+//! Depends on: axle_common (L1).
+//!
 //! Semantic construction kernel — Layer 0 (L0 KERNEL).
 //!
 //! The low-level, language-agnostic **mechanism** on which `axle_sema`
@@ -107,7 +110,6 @@ pub mod dataflow;
 pub mod error;
 pub mod graph;
 pub mod interval;
-pub mod layout;
 pub mod ownership;
 pub mod pass;
 pub mod provenance;

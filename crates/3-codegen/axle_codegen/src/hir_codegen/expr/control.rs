@@ -163,19 +163,36 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
+    result_ty: &axle_hir::HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     for stmt in &block.stmts {
         dispatch_stmt::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
-            // Early terminator (inner `return` / `throw` / `break`).
-            // Merge value is unreachable; hand back a zero of Unit so
-            // callers in a phi slot still have something to store.
-            return Ok(cg.unit_placeholder());
+            // Early terminator (inner `return` / `throw` / `break`): the merge
+            // value is unreachable, and the caller still needs *something* to
+            // put in its φ or its slot.
+            //
+            // A zero of the block's **own** type, not of `Unit`. Nothing reads
+            // it either way, but a `Unit` here is an `i8` handed to a caller
+            // holding an `i32` slot — a dead store of the wrong width, which
+            // is indistinguishable from a live one that is wrong. Typing the
+            // dead value keeps the only difference the one that matters:
+            // whether the path runs.
+            let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+            return Ok(cg.zero_of(llvm_ty));
         }
     }
     match &block.result {
         Some(r) => cg.lower_expr(r),
-        None => Ok(cg.unit_placeholder()),
+        // No trailing expression. For a `Unit` block that is the whole story;
+        // for a block typed otherwise it means every path out of it diverged,
+        // so the value is unreachable — and it is typed for the same reason
+        // the early-terminator arm above types its own: an untyped dead store
+        // reads exactly like a live one that is wrong.
+        None => {
+            let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+            Ok(cg.zero_of(llvm_ty))
+        }
     }
 }
 

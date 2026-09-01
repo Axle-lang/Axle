@@ -12,10 +12,10 @@ class Box<T> {
     constructor(v : T) {
         self.value = v;
     }
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
-    fn setOne(mut self, v : T) : void {
+    pub fn setOne(mut self, v : T) : void {
         self.value = v;
     }
 }

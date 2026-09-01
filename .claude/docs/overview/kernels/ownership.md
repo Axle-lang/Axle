@@ -118,12 +118,70 @@ backing and an untouched one, so the check has something to be about — and it
 asserts that some ordering actually displaced a filing, so a green result cannot
 mean "collapsed nothing".
 
+## The ceiling, and the floor
+
+The four operations bound a backing at **at most one** release. That is the
+ceiling, and it is the direction that corrupts: two producers filing against one
+allocation is a double free. It says nothing about the other direction — a
+backing that gets **no** release — and no per-producer check can, because the
+failure there is that no producer ran.
+
+`ResourceState` (`ownership/resource.rs`) names the three answers instead of
+leaving the third as the absence of two lookups:
+
+| State | Meaning |
+|---|---|
+| `Claimed { by, plan }` | a release is filed; `by` owes it |
+| `Withheld { reason, plan }` | released outside the ledger, for a stated reason |
+| `Unaccounted { plan }` | **nobody decided** |
+
+`ReleaseLedger::unaccounted()` enumerates the third. A deliberate leak is not in
+it — a producer that means to leave storage alone `withhold`s it, which is a
+decision and is recorded as one. What remains is storage nobody decided about,
+which is what a forgotten release actually is.
+
+`rebind` puts the shape a store to a place creates into that set: after
+`self.f = malloc(...)` the old allocation is abandoned under no name, and unless
+a surviving alias claims it, it is unaccounted. That is the reading a
+constructor's second store into one field needs.
+
+`ReleaseLedger::resource(name)` returns a `Resource` handle whose `claim` /
+`withhold` / `alias_of` / `rebind` are the same operations addressed **to the
+storage** rather than about its name — one resource at a time, which is the
+shape a transition wants.
+
+`withhold_unaccounted(reason)` is the closing move of a walk that files as it
+goes: whatever is still open at the end goes to `reason` in one call, and an
+existing filing is never revoked. Only the kernel can offer it — `withhold`
+closes a backing by *name*, and the ledger hands out no names, so a consumer
+doing this itself keeps a parallel set of everything it touched, which is the
+second table this structure exists to remove.
+
 ## What rides it
 
 `axle_sema::hir_passes::drop_insertion` — see
 [`../../sema/transforms/overview.md`](../../sema/transforms/overview.md) for the
 six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.
+
+`axle_sema::hir_passes::field_reclaim` rides it too, for the *superseded* value
+a field store displaces — one resource per store, since a field is a place that
+outlives every value it holds. It files a claim when it splices a reclaim and a
+`withhold` carrying its reason when it declines, so `unaccounted()` over a
+function is zero: a store that reached no verdict would be a clause nobody
+wrote.
+
+It models a field the way the place actually behaves: a **sequence of
+generations**, where a store ends the one it displaces and `rebind`s to the one
+it places. The generation each place ends on is handed to the container's
+teardown, so the split between the two producers is a fact the registry holds
+per generation rather than a sentence in two module docs. Both name places
+through the same `axle_hir_facts::place::receiver` vocabulary, so neither can
+see two places where the other sees one.
+
+They still hold **separate** registries, so the ceiling does not run *between*
+them: that needs one registry live across both walks, which is
+`.claude/roadmap/refactor.md` §40.
 
 ## See also
 

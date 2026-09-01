@@ -186,7 +186,7 @@ enum Shape {
     Circle(i32),
     Rect(i32, i32),
 
-    fn area(self) : i32 {
+    pub fn area(self) : i32 {
         return match self {
             Shape::Circle(r)  => r * r,
             Shape::Rect(w, h) => w * h,
@@ -211,7 +211,7 @@ enum Switch {
     Off,
     On,
 
-    fn toggled(self) : Switch {          // returns the flipped value
+    pub fn toggled(self) : Switch {          // returns the flipped value
         return match self {
             Switch::Off => Switch::On,
             Switch::On  => Switch::Off,
@@ -239,11 +239,11 @@ enum Direction {
     South,
     West,
 
-    fn default() : Direction {           // no `self` — an associated fn
+    pub fn default() : Direction {           // no `self` — an associated fn
         return Direction::West;
     }
 
-    fn index(self) : i32 {               // a method — has `self`
+    pub fn index(self) : i32 {               // a method — has `self`
         return match self {
             Direction::North => 0,
             Direction::East  => 1,
@@ -281,7 +281,7 @@ enum Shape : Area {              // the `: Area` clause opts in
     Circle(i32),
     Rect(i32, i32),
 
-    fn area(self) : i32 {
+    pub fn area(self) : i32 {
         return match self {
             Shape::Circle(r)  => r * r,
             Shape::Rect(w, h) => w * h,

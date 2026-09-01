@@ -232,13 +232,13 @@ class Cache {
         self.data = new HashMap<i32, i32>();
     }
 
-    fn lookup(self, key : i32) : i32 {
+    pub fn lookup(self, key : i32) : i32 {
         self.rw.readLock();
         defer self.rw.readUnlock();
         return self.data.getOrDefault(key, -1);   // -1 on a miss
     }
 
-    fn store(self, key : i32, value : i32) : void {
+    pub fn store(self, key : i32, value : i32) : void {
         self.rw.writeLock();
         defer self.rw.writeUnlock();
         self.data.put(key, value);

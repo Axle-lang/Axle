@@ -33,15 +33,15 @@
 
 use std::collections::HashSet;
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{
-    arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
-};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
     HirStmtKind, HirType, LocalId,
 };
+use axle_hir_facts::ownership::reclaim::{
+    arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
+};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// `true` for a local type whose teardown frees a single-owner allocation
 /// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
@@ -279,12 +279,12 @@ impl HirVisit for Scan<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFunction, HirLocal,
         HirMallocArray, HirNodeId, HirProgram, HirVariableDecl, MallocRuntimeCheck, TypeId,
     };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     fn sp() -> Span {
         Span::dummy()

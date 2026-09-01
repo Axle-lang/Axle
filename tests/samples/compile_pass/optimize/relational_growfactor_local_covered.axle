@@ -22,7 +22,7 @@ class Ring {
         self.mask = newCap - 1;
         self.buf = malloc<i64>(newCap);
     }
-    fn insert(mut self, h : i64) : void {
+    pub fn insert(mut self, h : i64) : void {
         let factor : i64 = 2;
         // Never taken (`zero(3)` is 0), and no analysis will ever say so: a
         // recursive call is opaque to an interval domain, and to a dead-branch

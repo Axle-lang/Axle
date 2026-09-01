@@ -28,8 +28,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::local_cfg::{build_cfg, NodeEffect};
-use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::{HirFunction, HirNodeId};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};
 use axle_sema_kernel::error::defaults;

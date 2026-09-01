@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// The class-receiver half of the same rule, so the two spellings are pinned
+// to one diagnostic. Both name the method and the receiver type; neither
+// surfaces the parameter-slot mismatch the resolved callee would otherwise
+// report, which named `self` and told the reader nothing about the null.
+class Dog {
+    fn speak(self) : i64 {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    let d : Dog | null = null;
+    return d.speak() as i32;
+}

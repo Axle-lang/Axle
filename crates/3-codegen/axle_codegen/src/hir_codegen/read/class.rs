@@ -5,7 +5,7 @@
 //! RTTI / exception lowerers.
 
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{FunctionId, HirTypeDef, LayoutRepr, RttiLayout, TypeId};
+use axle_hir::{FunctionId, HirType, HirTypeDef, LayoutRepr, RttiLayout, TypeId};
 
 /// The permutation sema assigned `id`'s fields, in declaration order, or
 /// `None` when the type is laid out as written.
@@ -111,6 +111,28 @@ pub(in crate::hir_codegen) fn has_inlined_children(
 /// How many stored fields `id` declares — the length any permutation of them
 /// must have. Zero for a definition that stores none, which is also the length
 /// no permutation can match, so such a type is never permuted.
+/// The type field `logical` of `id` is **declared** at — the type a load of it
+/// reads.
+///
+/// Not recoverable from the reading expression's own type once `?.` has wrapped
+/// it. `x?.f` has type `T | null` whether `f` was declared `T` or already
+/// `T | null`, because the two collapse into one type; peeling the result to
+/// guess which was written loads an `i8` out of an `{ i1, i8 }` slot for the
+/// second. The declaration is the only reading that tells them apart, so the
+/// lowerer asks it rather than inferring from the shape it was handed.
+pub(in crate::hir_codegen) fn field_type<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+    logical: u32,
+) -> Option<&'hir HirType> {
+    match cg.type_def(id)? {
+        HirTypeDef::Struct { fields, .. }
+        | HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. } => fields.get(logical as usize).map(|f| &f.ty),
+        _ => None,
+    }
+}
+
 fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
     match cg.type_def(id) {
         Some(

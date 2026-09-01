@@ -14,7 +14,7 @@ class Tagged<T> {
     constructor(v : T) {
         self.value = v;
     }
-    fn tag(self) : i32 {
+    pub fn tag(self) : i32 {
         return match type T {
             i32 => 1,
             i64 => 2,

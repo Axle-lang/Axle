@@ -252,6 +252,12 @@ fn lower_class_members(
             ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
     }
+    // The constructor the author did not write, filled by the field defaults.
+    // Lowered through `lower_constructor` like any other so the synthesised one
+    // and a hand-written empty one cannot diverge.
+    if function::needs_synthetic_constructor(c) {
+        lower_constructor(ctx, &c.name, &function::synthetic_constructor(span), span);
+    }
 }
 
 /// Lower one class method into the `FunctionId` reserved for its
@@ -423,8 +429,8 @@ mod tests {
 class Box {\n\
     tag : i32;\n\
     constructor() { self.tag = 0; }\n\
-    fn take(self, x : i64) : i64 { return x + 1; }\n\
-    fn take(self, s : string) : i64 { return 99; }\n\
+    pub fn take(self, x : i64) : i64 { return x + 1; }\n\
+    pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 fn call_i64(b : Box) : i64 { return b.take(41); }\n\
 fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
@@ -485,8 +491,8 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
         let src = "\
 struct Box {\n\
     tag : i32,\n\
-    fn take(self, x : i64) : i64 { return x + 1; }\n\
-    fn take(self, s : string) : i64 { return 99; }\n\
+    pub fn take(self, x : i64) : i64 { return x + 1; }\n\
+    pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 ";
         let hir =

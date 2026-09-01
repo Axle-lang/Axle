@@ -12,7 +12,7 @@
 //! This module recovers it by an **assume-guarantee fixpoint with argument
 //! preconditions**: assume `cap >= 1` at every method entry, then discharge, at
 //! every call site, that the argument bound to the rebinding parameter is itself
-//! `>= 1`. `__`-privacy (E0519) is the enabling contract: a `__`-prefixed method
+//! `>= 1`. `__`-privacy is the enabling contract: a `__`-prefixed method
 //! is unreachable from outside its class, so **every** call site is one of the
 //! class's own methods and is enumerated here — an external `map.__rehashInto(0)`
 //! cannot exist.

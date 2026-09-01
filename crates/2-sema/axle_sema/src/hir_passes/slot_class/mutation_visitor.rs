@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
 
-use crate::hir_builder::util::root_binding::{root_binding_of_expr, RootBinding};
+use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
 
 #[derive(Default)]
 pub(super) struct MutationVisitor {

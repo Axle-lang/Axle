@@ -11,7 +11,10 @@
 //!   ([`Backings`], a union–find). `let b = a`, `a = c`, a field read parked in
 //!   a local: each gives one piece of storage a second name.
 //! * [`ledger`] — **arity**. That one storage carries at most one release
-//!   ([`ReleaseLedger`]), filed with the plan its allocation determines, and
+//!   ([`ReleaseLedger`]) — and, through [`ResourceState`], whether it carries
+//!   one at all: `Unaccounted` is storage no producer decided about, which is
+//!   the state a forgotten release lives in. Filed with the plan its
+//!   allocation determines, and
 //!   that a second filing is refused instead of created.
 //!
 //! The consumer keeps *ordering* (LIFO within a scope, before a `return`, at a
@@ -22,6 +25,8 @@
 
 pub mod backing;
 pub mod ledger;
+pub mod resource;
 
 pub use backing::{BackingId, Backings, Merge};
 pub use ledger::{Claim, Displaced, ReleaseLedger};
+pub use resource::{Resource, ResourceState};

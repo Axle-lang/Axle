@@ -26,12 +26,12 @@ class Limiter {
     }
 
     /// Calls a static declared below it.
-    fn apply(self, v : i32) : i32 {
+    pub fn apply(self, v : i32) : i32 {
         return Limiter::clamp(v, self.ceiling);
     }
 
     /// A static calling a static declared below it.
-    static fn applyDefault(v : i32) : i32 {
+    pub static fn applyDefault(v : i32) : i32 {
         return Limiter::clamp(v, 10);
     }
 

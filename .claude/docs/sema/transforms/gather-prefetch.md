@@ -26,7 +26,7 @@ reason:
   the value at `j + D` is a shift of an expression the pass can re-materialise,
   where a scattered inner index would have to be run forward to be known.
 
-Both classifications come from `hir_analyses::loop_unroll::scatter_index::classify`,
+Both classifications come from `axle_hir_facts::place::index::classify`,
 which answers about the whole index expression rather than testing whether it is
 *spelled* as a bare local — so `table[seq[i] * 4 + seq[i + 1]]` and
 `table[k]` (`let k = seq[i] …`) classify alike.

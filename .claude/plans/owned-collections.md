@@ -1,163 +1,157 @@
-# Design — collections of owned / `Shared` elements
+# Design — collections of owned elements
 
-Turnkey design for letting a generic stdlib collection (`ArrayList<T>`,
-`HashMap<K,V>`, `HashSet<T>`) hold elements that need per-element teardown —
-`Shared<U>` (refcounted co-ownership) and, later, `own U` (move ownership) —
-so the collection frees / releases its elements on drop. Today neither
-compiles; the carried-body cleanup is frozen as `None`, so the leak it would
-cause is unreachable (see `stdlib/collections.md`,
-`sema/lowering/stdlib-generic-monomorphisation.md`).
+> **VIABLE — the `Shared<U>` half is in the tree; the owned half is not.**
+> A generic stdlib collection (`ArrayList<T>`, `HashMap<K,V>`, `HashSet<T>`)
+> holds `Shared<U>` elements soundly today: the per-instance element passes
+> (`hir_builder/stdlib_class/instantiate/{element_ownership,element_reclaim}.rs`)
+> inc each public-mutator element store and the synthesised destructor decs
+> each live slot. A **by-value owned class** element is refused by `E0604`
+> (`instantiate/bounds.rs::owned_element_in_carried_collection`), and `own U`
+> move elements are unimplemented. This plan is the design for that
+> remainder.
 
-## The blockers (today)
+Scope: letting a carried-body generic collection hold elements that need
+per-element **teardown** — a by-value class with a destructor or an owned
+heap field, and the `own U` move surface over it.
 
-0. **Writing the nested type — RESOLVED.** `ArrayList<Shared<Point>>` once
-   failed at the parser: the lexer's longest-match DFA fuses the two closing
-   `>` into one `>>` token. `Parser::expect_generic_close` now splits the fused
-   token in place, so nested generics parse. (Was the actual first wall — the
-   ABI / E0513 blockers below were never reached.)
-1. **ABI flattening — already handled, NOT a blocker.** `mono_dimension_in`
-   (`stdlib_class/instantiate/mod.rs`) calls `ty.peel_class_id()`
-   (`axle_hir/src/ty/peel.rs`), which peels `HeapShared` / `HeapOwned` /
-   `HeapWeak` / `Borrow` / `Nullable` / `ArenaRef` recursively to the inner
-   `User(id)` and returns `i64`. So `HeapShared<HeapOwned<User(id)>>` flattens
-   fine — a `Shared<U>` *is* a flat 64-bit refcounted pointer. (Earlier drafts
-   of this plan listed an E0001 "no flat ABI" rejection; that is stale — the
-   live rejection is the store escape below.)
-2. **Element store escapes — the live blocker (E0513).** `add(value : T)` takes
-   `value` as a borrow and stores it into `self.data[i]` (a field that outlives
-   the call), so the borrow escapes — for both a `Shared<U>` and an `own U`
-   element. The compiler already suggests the fix: take the element as `own`
-   (transfer) or `Shared` (co-own).
+## What is in place, and what the remainder rests on
+
+- **Per-instance element passes.** `instantiate/method_clone.rs` runs, per
+  instantiated method, `element_ownership::insert_element_incs` (the
+  `RefcountInc` on a `Shared<U>` element store) and
+  `element_reclaim::insert_reclaim_and_mark_moves` (a
+  `HirStmtKind::ReclaimSlot` before an overwriting store, plus the
+  `ContainerMove::Consumes` stamp on the source parameter), both under the
+  public-mutator gate so a rehash / grow helper — where the displaced
+  element is a *move*, not a drop — never reclaims.
+- **The aliasing answer.** A move-in is sound only because the caller
+  guarantees sole ownership, and `hir_passes::container_acquire` settles that
+  upstream: at every call site whose parameter is stamped
+  `ContainerMove::Consumes` it clones the argument when its source survives
+  the call, leaving a dying temporary bare. Two earlier attempts died on this
+  question; it is answered, and the owned-element work inherits the answer.
+- **Per-slot cleanup classification.** `ArrayElementCleanup::classify`
+  (`axle_hir/src/stmt/mod.rs`) already returns `DtorThenFree` for an owned
+  class. The classification is not the gap.
+- **Instance stamping precedent.** `element_ownership::owned_string_array_fields`
+  stamps `(instance, field)` into `HirProgram::owned_string_array_fields`,
+  which `synth_dtor` reads to classify the backing field
+  `ArrayElementCleanup::FreeString`. An owned-class backing needs the
+  analogous stamp and consumer.
+
+## The remaining gap
+
+`instantiate/bounds.rs::element_needs_cleanup` rejects (E0604) any type
+argument that peels to a class declaring a destructor or owning a heap field.
+Behind that gate, two things are missing:
+
+1. **No owned-class backing stamp.** There is no counterpart to
+   `owned_string_array_fields` for a `TypeParam(i)[]` field instantiated at an
+   owned class, so `synth_dtor` has nothing to read and emits no per-slot
+   `DtorThenFree`.
+2. **No store disposition.** `element_reclaim::store_disposition` classes an
+   owned-class store as consume-only **without** a reclaim — deliberately: a
+   plain class has no destructor to run on the displaced slot, and an
+   unpaired `free` would corrupt. Closing this means the reclaim becomes real
+   and the double-free of an alias must be non-representable.
+
+The ledger tracks this as open work in
+[`.claude/roadmap/bugs.md`](../roadmap/bugs.md) §0.0 ("Fuite ownership des
+collections — généralisation owned-class"), which also records that it
+closes together with the §2(a) rehash-before-grow residual: they share the
+`field_reclaim` / `synth_dtor` / codegen `array_free` machinery.
 
 ## Ownership contract — the decision
 
-Two models. **`Shared<U>` co-ownership is the primary path; `own U` move
-ownership is a deferred follow-up.**
+Two models for an element the collection must tear down.
 
-| | `Shared<U>` (co-own, refcounted) | `own U` (move, exclusive) |
+| | `own U` (move, exclusive) | `Shared<U>` (co-own, refcounted) |
 |---|---|---|
-| `add` | takes `Shared<U>`; collection co-owns (refcount++) | takes `own U`; collection becomes sole owner |
-| `get` | returns `Shared<U>` (a new co-owner, refcount++) — **sound, no escape** | can only return a **borrow** into storage — needs a collection-tied lifetime Axle does not have → **unsound / unsupported** |
-| `removeAt` / `remove` | returns `Shared<U>` (ownership of one ref moves out) | returns `own U` (moves out) — sound |
-| drop | `RefcountDec` per live slot | dtor + free per live slot |
-| `contains` / `indexOf` | compares by value/identity on the `Shared` — fine | needs a borrow to peek — same escape problem as `get` |
+| `add` | takes `own U`; collection becomes sole owner | **shipped** |
+| `get` | can only return a **borrow** into storage — needs a collection-tied lifetime Axle does not have → **unsound / unsupported** | **shipped** (returns a new co-owner) |
+| `removeAt` / `remove` | returns `own U` (moves out) — sound | **shipped** |
+| drop | dtor + free per live slot | **shipped** (`RefcountDec` per live slot) |
+| `contains` / `indexOf` | needs a borrow to peek — same escape problem as `get` | **shipped** |
 
-The decisive asymmetry is **`get`**: with `Shared`, peeking returns another
-co-owner (clean); with `own`, peeking must return a borrow that outlives the
-call only as long as the collection holds the element — Axle has no
-lifetime-parameterised borrow, so a sound `get` is impossible. Therefore:
+The decisive asymmetry is **`get`**: with `own`, peeking must return a borrow
+that outlives the call only as long as the collection holds the element, and
+Axle has no lifetime-parameterised borrow. Therefore the `own U` surface is
+**move-only** — `add(own)`, `removeAt → own`, consuming iteration, **no
+borrowing `get`**. A peeking accessor waits on borrow-lifetime work and is
+out of scope here.
 
-- **Ship `Shared<U>` elements first** — it makes the full surface
-  (`add`/`get`/`remove`/`contains`/iterate) sound via refcounting.
-- **`own U` elements**: defer, and when done restrict to a **move-only**
-  surface (`add(own)`, `removeAt → own`, consuming iteration) with **no
-  borrowing `get`**; a peeking accessor would need the borrow-lifetime work
-  first. Out of scope here.
-
-## Design — `Shared<U>` element collections
-
-### A. Lift the ABI rejection (sema)
-`mono_dimension_in` must accept a `Shared<class>` arg whatever its inner
-wrapping. Peel through `HeapShared`/`HeapOwned`/`Borrow`/`ArenaRef` to the
-inner `User(id)` (recursively) and return `Some("i64")` — every such value is
-a 64-bit pointer at the ABI. A `Shared<primitive>` stays rejected (no class
-to co-own; surface is `ArrayList<i32>`, never `ArrayList<Shared<i32>>`). One
-focused change to the `user_id` match in `instantiate/mod.rs:92-103`.
-
-### B. Per-element refcount discipline (the hard part — carried-body interaction)
-A `Shared<U>` element lives in the backing array as a refcounted pointer. Two
-refcount events must exist **per instance**:
-
-- **store into the backing slot** (`self.data[i] = value`, `self.values[slot]
-  = value`) → `RefcountInc` (the collection becomes a co-owner). Normally
-  `hir_passes::refcount_balance` inserts this; for a carried body it is
-  **skipped** (`carried_body`), and at stdlib-build time the element was a
-  `TypeParam` (not a known `Shared`), so the inc was never inserted.
-- **drop the collection** → `FreeArray.element_cleanup = RefcountDec(dtor?)`
-  per live slot. Frozen as `None` at template time; `drop_insertion` skipped
-  for carried bodies.
-
-The carried-body skip of `refcount_balance` + `drop_insertion` is exactly what
-blocks this. **Do not un-skip the full passes** (they would re-process the
-rest of the body → double-free / unbalanced). Instead add a **targeted
-per-instance "element-ownership re-derivation"** that runs on a carried body
-after monomorphisation (when the element type is concrete), doing only:
-
-1. **Re-classify** every `FreeArray.element_cleanup` from the concrete element
-   type via `ArrayElementCleanup::classify(elem_of(ptr.ty), has_dtor)` —
-   `RefcountDec` for `Shared<U>`, `DtorThenFree` for an owned class, `None`
-   for a primitive. **Safe**: a discriminator upgrade on an existing
-   statement, no structural insert; codegen emits the per-slot loop. This is
-   the fix already scoped in the review.
-2. **Insert `RefcountInc`** on each store of a `Shared<U>` element into a
-   backing-array slot. This is the genuinely new piece: walk the body for
-   `this.<arr>[i] = value` (or the `HirLValue::Index` assign) whose stored
-   value type is `HeapShared`, and wrap the stored value in
-   `HirExprKind::RefcountInc` — mirroring what `refcount_balance` does for the
-   non-generic "shared stored in collection" case (the `VariableDecl`-only
-   path documented in the `refcount-shared-aliasing-sound` note). Reuse that
-   pass's store-detection so the two stay in lockstep.
-
-Run this targeted pass from the instantiation path (after `BodySubstituter`,
-where the element type is concrete) gated on `carried_body && element is
-Shared/owned` — primitives skip it entirely (no change, no risk).
-
-### C. Method signatures (stdlib `.axle`)
-For the **value-type** dimensions nothing changes (`add(value: T)` with a
-primitive is a copy). For a `Shared<U>` element the contract is co-ownership
-and the existing borrow rules already permit storing a `Shared` (it is
-co-owned, not a borrow) — so `add(value: T)` with `T = Shared<U>` should
-**already pass the borrow checker** once blocker A is lifted (a `Shared` store
-is not an escaping borrow). Verify: if E0513 still fires for the `Shared`
-case, mark the element param `own`/`Shared`-aware so the store is accepted.
-`get`/`getOrDefault` returning `T = Shared<U>` returns a co-owner — sound.
-
-### D. `get` returning a `Shared` co-owner
-`get(k) : V | null` with `V = Shared<U>` returns the stored `Shared` as a new
-co-owner. The return path must `RefcountInc` the returned slot (the caller now
-co-owns). Same targeted re-derivation as B, on the return expression. Confirm
-the `V | null` nullable-of-Shared lowering is sound (a `HeapShared` is a
-non-null pointer; `null` is the absent case).
+A by-value owned class element that is *not* spelled `own` (today's E0604
+shape) is the same teardown problem without the move surface: the collection
+owns each live slot and frees it at drop. It is the first half to land,
+because it needs no new spelling.
 
 ## Implementation steps (each green-able)
-1. **Blocker A** — extend `mono_dimension_in` to accept `Shared<class>`; add a
-   compile_pass sample `ArrayList<Shared<Point>>` that builds (will leak until
-   step 3, but compiles + runs). Verify E0001 gone.
-2. **Targeted re-derivation scaffold** — the per-instance pass (B/D) gated on
-   `carried_body`, initially doing only the **FreeArray re-classification**
-   (the safe half). Now `Shared` elements are released on collection drop.
-   Test: build + run + (if a leak harness exists) assert no leak; the
-   integration corpus' double-free tripwire must stay green (a wrong
-   RefcountDec → double-free → SIGSEGV/exit None).
-3. **Store/return `RefcountInc`** — add the inc-on-store and inc-on-get,
-   reusing `refcount_balance`'s store detection. Test refcount balance with a
-   value escaping the collection (`get` then drop both).
-4. **Samples + docs** — `compile_pass` covering add/get/remove/iterate of
-   `Shared<U>`, drop balance; promote the limitation notes (collections.md,
-   destructors.md, the mono doc) from "unreachable leak" to "supported".
-5. **(Deferred) `own U` move elements** — `add(own)`, `removeAt → own`,
-   consuming iteration, `DtorThenFree` element cleanup; **no borrowing `get`**
-   until lifetime-tied borrows exist.
+
+1. **Owned-class backing stamp.** Add the counterpart to
+   `owned_string_array_fields`: at instantiation, record `(instance, field)`
+   for a template `TypeParam(i)[]` field whose concrete argument is a class
+   that declares a destructor or owns a heap field. Keyed on the *template*
+   field being a type parameter, never a literal class array — the same
+   blast-radius bound the string stamp uses.
+2. **`synth_dtor` consumption.** Read the new stamp and classify the backing
+   field `ArrayElementCleanup::DtorThenFree` (or a plain per-slot free for a
+   class with no destructor but an owned heap field). The per-slot loop is
+   already what codegen emits for `FreeArray`; this is a discriminator
+   upgrade on an existing statement, not a structural insert.
+3. **Store disposition.** Extend `element_reclaim::store_disposition` to
+   reclaim an owned-class displaced slot, paired with the
+   `ContainerMove::Consumes` stamp `container_acquire` already honours at the
+   call site. The inc-on-store half has no analogue here — a move transfers,
+   it does not acquire — so the pairing to keep exact is
+   *reclaim-on-overwrite* ↔ *free-at-drop*, over the same slot set.
+4. **Lift E0604.** Narrow `element_needs_cleanup` to whatever step 3 does not
+   cover, and add `compile_pass` samples in the **run** corpus covering
+   add / removeAt / overwrite / iterate / drop of an owned-class element,
+   beside the existing `Shared` crossings
+   (`tests/samples/compile_pass/collections/arraylist_shared_many_grows_sum.axle`,
+   `hashmap_shared_rehash_probe_every_key.axle`). The compile-and-run corpus
+   is the anti-double-free tripwire: a regression reads as exit `None` /
+   SIGSEGV, not as a failed assertion.
+5. **`own U` move surface.** `add(own)`, `removeAt → own`, consuming
+   iteration; no borrowing `get`. Only after 1–4 are green, since it adds a
+   spelling over a teardown that must already be correct.
+6. **Docs.** Update `.claude/docs/stdlib/collections.md` (the "by-value owned
+   / heap class elements are rejected" paragraph),
+   `.claude/docs/memory/runtime/destructors.md`, and
+   `.claude/docs/sema/lowering/stdlib-generic-monomorphisation.md` (the
+   "Still gated (E0604)" paragraph) in the same commit as the behaviour
+   (CONV-035). `.claude/docs/north-star.md`'s owned/`Shared`-element row and
+   the `carried_body` doc comment on `HirFunction`
+   (`axle_hir/src/program/function.rs`) both still describe the pre-`Shared`
+   state and move with it.
 
 ## Risks
-- **Double-free / unbalanced refcount** is the dominant hazard: a `RefcountInc`
-  without its matching `Dec` (or vice-versa) leaks or double-frees. Mitigation:
-  the inc-on-store and the dec-on-drop are the two halves of one pairing —
-  keep them in one targeted pass, reuse `refcount_balance`'s store detector so
-  the inc sites match exactly the slots the dec loop releases. The
-  compile-and-run integration corpus (the anti-double-free tripwire) is the
-  gate; a regression shows as exit None / SIGSEGV.
+
+- **Double-free** is the dominant hazard, and it changes shape from the
+  `Shared` case: there the inc and the dec were two halves of one pairing;
+  here the reclaim-on-overwrite and the free-at-drop must cover **exactly**
+  the live slot set, once each. Removing the public-mutator instance gate
+  (step 3) is what makes an alias double-free non-representable, and it is
+  what demands a drop-counter validation on a clean tree rather than a
+  sample-level check.
 - **Carried-body re-processing**: never un-skip the full `drop_insertion` /
-  `refcount_balance` for a carried body — only the targeted element pass runs.
-- **`get` aliasing**: returning a co-owner must inc; missing it → use-after-free
-  when the collection drops while the caller still holds the value.
+  `refcount_balance` for a carried body — only the targeted per-instance
+  element passes run. They would re-process the rest of the body and desync
+  the statements the stdlib build already froze.
+- **Grow / rehash helpers**: the displaced element there is a move, not a
+  drop. The public-mutator gate is what keeps the reclaim out of them; step 3
+  must keep that distinction when it widens the disposition.
 
 ## Files
-- Sema: `stdlib_class/instantiate/mod.rs` (`mono_dimension_in`),
-  a new targeted pass beside `instantiate/` or in `hir_passes/refcount_balance`
-  (reuse its store detector), `instantiate/body_subst.rs` (invoke after subst).
-- HIR: `ArrayElementCleanup::classify` (reuse), `HirExprKind::RefcountInc/Dec`.
-- Stdlib `.axle`: collection method signatures (only if the `Shared` store
-  still trips E0513 after blocker A).
-- Docs: `stdlib/collections.md`, `memory/runtime/destructors.md`,
-  `sema/lowering/stdlib-generic-monomorphisation.md`, this plan.
+
+- Sema: `hir_builder/stdlib_class/instantiate/element_ownership.rs` (the new
+  stamp), `.../element_reclaim.rs` (`store_disposition`),
+  `.../bounds.rs` (`element_needs_cleanup` / E0604),
+  `.../method_clone.rs` (the per-method invocation point),
+  `.../mod.rs` (where the instance stamps are published),
+  `hir_passes/container_acquire.rs` (call-site clone, already in place).
+- HIR: `HirProgram` (the owned-class backing stamp, beside
+  `owned_string_array_fields`), `ArrayElementCleanup::classify`,
+  `HirStmtKind::ReclaimSlot`, `ContainerMove`.
+- Codegen: the `FreeArray` per-slot loop and `array_free`.
+- Docs: as listed in step 6.

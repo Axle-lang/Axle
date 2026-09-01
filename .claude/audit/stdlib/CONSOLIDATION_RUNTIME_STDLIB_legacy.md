@@ -33,8 +33,8 @@
 > - **E5** (chemins d'import courts `std::math` / `std::random` / `std::path`
 >   …) — fait via `MODULE_PATH_ALIASES` (`axle_hir::stdlib_metadata`).
 > - **E9/E10** (`Path` en Axle) — fait : `native/io/path.rs` supprimé,
->   `axle/io/path.axle` en place ; `native/io/` ne garde que l'async
->   (`async_io.rs`).
+>   `axle/io/path.axle` en place ; `native/io/` ne garde qu'un `mod.rs` —
+>   le shim IO async vit dans `native/net/async_io.rs` (+ `async_io_sys.rs`).
 > - **E11** (watchdogs + allowlist) — fait : `check_facade_delegates.sh`,
 >   `check_single_libc_binding.sh`, `check_no_vestigial_handle.sh` existent ;
 >   le joker `crates/axle_stdlib/native/` de `check_file_lengths.sh` est
@@ -58,7 +58,7 @@
   tables résiduelles (`TASKS` dans `axle_runtime` = `TaskTable` spécialisée avec
   waiters, `mutex.rs` KEYS, registre d'exceptions, cache env) sont *cross-crate*
   et de formes divergentes — les unifier serait une abstraction nette-négative.
-  Reste seulement un `HandleOps<T>` ergonomique sur 132 sites `with::<T,…>` à
+  Reste seulement un `HandleOps<T>` ergonomique sur les sites `with::<T,…>` à
   `T` divers : churn élevé, gain marginal → **non fait à dessein**.
 - **E6** — **no-op.** `cargo clippy -p axle_stdlib -- -D warnings` ne remonte
   aucune simplif (`let-else`/expr-tail) : le natif est déjà idiomatique.

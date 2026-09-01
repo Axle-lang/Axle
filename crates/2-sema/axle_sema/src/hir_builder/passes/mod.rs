@@ -23,6 +23,7 @@
 
 use super::tables;
 
+mod class_statics;
 mod field_layouts;
 mod global_const_eval;
 mod inheritance_check;

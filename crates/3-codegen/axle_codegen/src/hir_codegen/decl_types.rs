@@ -14,6 +14,8 @@
 //!      sound.
 
 use super::{read, ProgramCodegen};
+use std::collections::HashMap;
+
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
@@ -52,7 +54,66 @@ pub(super) fn declare_all<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), id)))?;
         st.set_body(&body, packed);
     }
-    Ok(())
+    refuse_colliding_rtti_tags(cg)
+}
+
+/// Refuse a program in which two tagged classes would answer to one runtime
+/// tag.
+///
+/// The tag is derived from the class's qualified name (`rtti_tag`), and a
+/// derivation is not an injection: two names can land on one value. What that
+/// costs is not a near miss — an `x is A` would answer true for a `B`, and a
+/// trait `switch` would enter `A`'s case holding a `B`, calling a method
+/// against the wrong layout. So it is checked rather than assumed, once, over
+/// the classes this program actually declares.
+///
+/// Only classes that **carry** a tag are compared: a monomorphic class
+/// (`tagless_classes`) has no slot, so it answers to no tag and cannot
+/// collide with anything.
+///
+/// The two tagged families — normal classes keyed by name, throwable ones
+/// keyed by `TypeId` — are pooled into one comparison rather than checked
+/// apart. That runs conservative *towards refusing*: no reader compares a
+/// throwable's tag against a normal class's today, so pooling can reject a
+/// program that would have run. The direction is deliberate — the slot is one
+/// `i32` and the refusal is a build-time message, while separating the pools
+/// would make a future reader that does span them a wrong dispatch with nothing
+/// red.
+fn refuse_colliding_rtti_tags(cg: &ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
+    let tagged = read::class::all_classes(cg)
+        .into_iter()
+        .filter(|id| cg.class_carries_tag(*id))
+        .filter_map(|id| read::class::qualified_name(cg, id).map(|name| (id, name)))
+        .map(|(id, name)| cg.rtti_tag_value(id).map(|tag| (name, tag)))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    match first_tag_collision(tagged) {
+        Some((first, second, tag)) => {
+            Err(internal_err(msg::rtti_tag_collision(&first, &second, tag)))
+        }
+        None => Ok(()),
+    }
+}
+
+/// The first pair of **distinct** names sharing a tag, if any.
+///
+/// Split out from the walk it serves so the detection can be exercised on a
+/// colliding pair: the walk cannot produce one on demand — two classes always
+/// have two qualified names, so a real collision needs an FNV accident — and a
+/// refusal never shown to fire is not a gate.
+///
+/// One name seen twice is not a collision: the same class reached by two ids is
+/// still one class, and refusing that would reject a correct program.
+fn first_tag_collision(tagged: Vec<(String, u32)>) -> Option<(String, String, u32)> {
+    let mut seen: HashMap<u32, String> = HashMap::new();
+    for (name, tag) in tagged {
+        if let Some(other) = seen.insert(tag, name.clone()) {
+            if other != name {
+                return Some((other, name, tag));
+            }
+        }
+    }
+    None
 }
 
 /// The order Phase 2 must fill bodies in: a type that stores a child **inside**
@@ -331,5 +392,48 @@ fn type_name(def: &HirTypeDef) -> &str {
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_tag_collision;
+
+    /// The gate's whole reason to exist: two classes deriving to one tag are
+    /// named back, so the accident is a build-time message instead of an `x is
+    /// A` that answers true for a `B`.
+    #[test]
+    fn test_first_tag_collision_two_names_on_one_tag_are_reported() {
+        let found = first_tag_collision(vec![
+            ("std/io.Reader".to_string(), 7),
+            ("std/net.Writer".to_string(), 9),
+            ("app.Parser".to_string(), 7),
+        ]);
+        assert_eq!(
+            found,
+            Some(("std/io.Reader".to_string(), "app.Parser".to_string(), 7))
+        );
+    }
+
+    /// A program whose tags are all distinct is accepted — the half that
+    /// distinguishes a gate from a refusal that always fires.
+    #[test]
+    fn test_first_tag_collision_distinct_tags_are_accepted() {
+        let found = first_tag_collision(vec![
+            ("std/io.Reader".to_string(), 7),
+            ("std/net.Writer".to_string(), 9),
+        ]);
+        assert_eq!(found, None);
+    }
+
+    /// One class reached twice is still one class. Refusing it would reject a
+    /// correct program, so the check is on the name and not on the repeat.
+    #[test]
+    fn test_first_tag_collision_one_name_seen_twice_is_not_a_collision() {
+        let found = first_tag_collision(vec![
+            ("std/io.Reader".to_string(), 7),
+            ("std/io.Reader".to_string(), 7),
+        ]);
+        assert_eq!(found, None);
     }
 }

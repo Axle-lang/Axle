@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 7
+// `obj?.method()` on a **value** receiver — the case a pointer-shaped one
+// (`oop/safe_method_call_on_class_receiver.axle`) cannot stand for.
+//
+// A `T | null` over a value payload has no spare bit pattern to spend on the
+// sentinel, so it is the tagged `{ i1 present, T value }` pair. Reaching the
+// payload therefore means reaching past the present flag, and only the
+// narrowed read — a `NullableUnwrap` cast — does that.
+//
+// The guard binds the receiver to a temp and marks it non-null for the member
+// build, so the read by name takes that narrowed path. Handing the builder a
+// name merely *relabelled* `Point` skips the cast instead: the receiver becomes
+// the address of the whole tagged pair, `sum()` reads the present flag as `x`
+// and the real `x` as `y`, and the program answers 1 + 3 rather than 3 + 4.
+// Nothing is refused and nothing faults — it is a wrong answer, which is why
+// this sample asserts the value and not merely the build.
+struct Point {
+    pub x : i32;
+    pub y : i32;
+
+    pub fn sum(self) : i32 {
+        return self.x + self.y;
+    }
+}
+
+fn main() : i32 {
+    let present : Point | null = Point { x: 3, y: 4 };
+    let absent : Point | null = null;
+
+    let a : i32 | null = present?.sum();
+    let b : i32 | null = absent?.sum();
+
+    // The present receiver reaches its payload, the absent one short-circuits.
+    return (a ?? 0) + (b ?? 0);
+}

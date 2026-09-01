@@ -3,12 +3,16 @@
 > **Statut** : document de conception. **Vérifié le 2026-08-09 : toujours aucune
 > implémentation** — aucune dépendance jemalloc dans le workspace, l'allocateur
 > système reste en place. Le plan tient donc entier.
-> **Prémisse à réévaluer avant de reprendre** : `Shared<T>` ne va plus directement à
-> l'allocateur système. `runtime/src/mem/shared_cache.rs` interpose depuis un cache
-> thread-local de blocs par classe de taille (LIFO, profondeur plafonnée), donc la
-> pression d'allocation que ce document mesurait sur ptmalloc2 n'est plus celle que
-> le chemin `Shared` produit. L'analyse de fragmentation vaut toujours pour l'arène,
-> les chaînes et les tableaux ; elle est à re-mesurer pour le refcount.
+> **Prémisse à réévaluer avant de reprendre** : ni `Shared<T>` ni les chaînes ne vont
+> plus directement à l'allocateur système. `axle_runtime/src/mem/shared_cache.rs` et
+> `axle_runtime/src/mem/string_cache.rs` interposent chacun un cache thread-local de blocs
+> par classe de taille (LIFO, profondeur plafonnée) au-dessus de `axle_runtime/src/mem/block_cache.rs`,
+> lui-même bâti sur `std::alloc`. La pression d'allocation que ce document mesurait sur
+> ptmalloc2 n'est donc plus celle que ces deux chemins produisent, et le seul flux qui
+> reste directement sur `libc::malloc` est celui que codegen émet lui-même
+> (`axle_common::abi::symbol::MALLOC`, les instances de classe et les objets levés) plus
+> quelques blocs de résultat de coroutine (`concurrency/coro/join.rs`). L'analyse de
+> fragmentation est à re-mesurer contre cette forme-là.
 > **Date d'origine** : 2026-06-13
 > **Contexte** : sur un serveur long-running (24h+), ptmalloc2 (allocateur système Linux
 > par défaut) accumule de la fragmentation externe et ne retourne pas les pages à l'OS.
@@ -33,7 +37,9 @@ Flux sur 24h à 22 000 req/s :
 ~2 KB de strings par requête → ~44 GB de throughput malloc/free sur 24h
 ```
 
-Toutes les allocations de strings passent par `libc::malloc` (voir `marshal.rs`).
+Les allocations de strings passent par le recycleur thread-local
+`axle_runtime/src/mem/string_cache.rs` (voir `ffi/marshal/mod.rs::alloc_string_uninit`), qui
+s'adosse à `std::alloc` — donc à l'allocateur global Rust, pas directement à ptmalloc.
 
 ### Comportement ptmalloc2 sur ce pattern
 
@@ -66,39 +72,44 @@ définitifs jusqu'à la fin du processus.
 ### 2.1 Arena — pas de problème
 
 ```rust
-// axle_runtime/src/arena.rs
+// axle_runtime/src/mem/arena.rs
 // Bump allocator par thread. Avance un pointeur.
 // Reset groupé en fin de fonction → free O(1), zéro fragmentation.
 ```
 
-L'arena ne passe jamais par ptmalloc. Elle gère ses chunks via `libc::malloc` une fois
-en entrée de fonction, puis alloue en bump pointer. Le reset remet le pointeur à zéro
-sans appeler free(). Zéro fragmentation externe.
+L'arena ne passe jamais par ptmalloc directement. Elle gère ses chunks via
+`std::alloc::{alloc, dealloc}` (`arena.rs:86`) et alloue ensuite en bump pointer ; le reset
+remet le pointeur à zéro sans libérer. Zéro fragmentation externe.
 
 ### 2.2 Frame pool — pas de problème
 
 ```rust
-// axle_runtime/src/frame_pool.rs
-// Recycle les frames async après completion.
-// Après warmup : 0 malloc dans le hot path.
+// axle_runtime/src/mem/frame_pool.rs
+// Recycle les frames async après completion (std::alloc::alloc en secours).
+// Après warmup : 0 allocation dans le hot path.
 ```
 
 Le pool absorbe les allocs/free de frames coroutines. Après les premières
 requêtes, aucune allocation dans le chemin critique pour les frames.
 
-### 2.3 Strings — le vrai problème
+### 2.3 Strings — recyclées, plus le problème qu'elles étaient
 
 ```rust
-// axle_runtime/src/marshal.rs
-pub unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
-    let base = libc::malloc(HEADER + len + 1) as *mut u8;  // ← va dans ptmalloc
+// axle_runtime/src/ffi/marshal/mod.rs
+pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
+    let total = len + axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
+    let base = crate::string_cache::axle_string_pool_alloc(total);  // ← recycleur, pas malloc
     ...
 }
-// axle_string_free → libc::free
+// axle_string_free → retour au même recycleur
 ```
 
-**Toutes les strings Axle passent par ptmalloc.** C'est le seul flux d'allocation
-significatif dans le hot path du serveur.
+Les deux bouts du buffer passent par `string_cache`, un LIFO par classe de taille au-dessus
+de `block_cache` (`std::alloc`). Le volume d'allocation reste celui que ce document
+décrivait — c'est le flux dominant du langage — mais il n'atteint plus ptmalloc à chaque
+requête. Ce qui reste directement sur `libc::malloc` est ce que **codegen** émet
+(`axle_common::abi::symbol::MALLOC` : instances de classe, objets levés) et les blocs de
+résultat de coroutine.
 
 ---
 
@@ -138,7 +149,7 @@ réduit la RSS sur 24h de **3x le working set → 1.2x le working set**.
 ### 4.1 Ajouter tikv-jemallocator comme dépendance
 
 ```toml
-# crates/axle_runtime/Cargo.toml
+# crates/4-runtime/axle_runtime/Cargo.toml
 
 [dependencies]
 # ... dépendances existantes ...
@@ -161,26 +172,29 @@ serait l'alternative pour Windows, voir §6).
 ### 4.2 Déclarer le global allocator
 
 ```rust
-// crates/axle_runtime/src/lib.rs
+// crates/4-runtime/axle_runtime/src/lib.rs
 
 #[cfg(all(feature = "jemalloc", not(target_env = "msvc")))]
 #[global_allocator]
 static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 ```
 
-Deux lignes. Ça remplace automatiquement **tous** les `libc::malloc`/`libc::free`
-dans le processus entier (y compris ceux de axle_stdlib, axle_codegen, etc.) par
-les équivalents jemalloc.
+Deux lignes. Elles remplacent l'allocateur derrière **`std::alloc`**, donc tout ce qui
+passe par lui : l'arène, le frame pool, `block_cache` et par lui `string_cache` et
+`shared_cache`. C'est aujourd'hui la majeure partie du volume.
 
-L'arena et le frame pool utilisent `libc::malloc` pour leurs chunks internes —
-ils bénéficieront aussi automatiquement.
+Ce que `#[global_allocator]` ne touche **pas** : un appel direct à `libc::malloc`. Le
+symbole reste celui de la libc, et `tikv-jemallocator` n'interpose pas la libc (c'est une
+substitution Rust, pas un `LD_PRELOAD`). Les allocations que codegen émet lui-même
+(`axle_common::abi::symbol::MALLOC`) resteraient donc sur ptmalloc — les router demande de
+changer le symbole émis, pas d'ajouter un `global_allocator`.
 
 ### 4.3 Activer dans axle_cli pour les builds de production
 
 ```toml
-# crates/axle_cli/Cargo.toml
+# crates/6-tools/axle_cli/Cargo.toml
 [dependencies]
-axle_runtime = { path = "../axle_runtime", features = ["jemalloc"] }
+axle_runtime = { path = "../../4-runtime/axle_runtime", features = ["jemalloc"] }
 ```
 
 ```toml
@@ -192,7 +206,7 @@ axle_runtime = { path = "../axle_runtime", features = ["jemalloc"] }
 ### 4.4 Scripts bench et CI
 
 ```bash
-# tests/bench/http_server/windows.sh et linux.sh
+# tests/http_server/windows.sh et linux.sh
 # La line de build Axle devient :
 AXLE_LIB_DIR="$REPO_ROOT/target/release" cargo run -q -p axle_cli -- \
     build "$HERE/server.axle" -O 3 -o "$BIN/server_axle${EXE}"
@@ -205,7 +219,7 @@ dans axle_runtime.
 ### 4.5 Tests à ajouter
 
 ```rust
-// crates/axle_runtime/tests/allocator_stability.rs
+// crates/4-runtime/axle_runtime/tests/allocator_stability.rs
 // Test de non-régression : alloue/libère 1M strings de tailles variées,
 // vérifie que la RSS ne dérive pas au-delà d'un facteur x1.5 du peak.
 // Pas de test de perf — juste de stabilité.
@@ -290,9 +304,11 @@ best-alloc = ["jemalloc"]                  # alias auto-plateforme (todo)
 - Le code Axle/sema/codegen est inchangé.
 - L'ABI est inchangée.
 - Les tests existants passent sans modification.
-- Les allocations `unsafe` dans le code natif Rust (stdlib, runtime) qui appellent
-  `libc::malloc` directement bénéficient automatiquement du remplacement via
-  `#[global_allocator]` — c'est bien ça l'avantage.
+- Les allocations qui appellent `libc::malloc` **directement** — celles que codegen émet,
+  et les quelques blocs de coroutine du runtime — ne sont pas touchées par
+  `#[global_allocator]` : il substitue `std::alloc`, pas la libc. Les faire bénéficier de
+  jemalloc demande de changer le symbole émis, ce qui n'est plus « zéro changement
+  codegen ».
 
 ---
 
@@ -304,13 +320,13 @@ best-alloc = ["jemalloc"]                  # alias auto-plateforme (todo)
   axle_cli/Cargo.toml : feature jemalloc activée par défaut en release
 
 Étape 2 — global_allocator (30 min)
-  Deux lignes dans axle_runtime/src/lib.rs
+  Deux lignes dans crates/4-runtime/axle_runtime/src/lib.rs
 
 Étape 3 — Feature Windows / mimalloc (2h)
   Optionnel mais recommandé pour avoir un bénéfice sur nos benchmarks Windows
 
 Étape 4 — Test de non-régression RSS (4h)
-  Ajouter allocator_stability.rs dans axle_runtime/tests/
+  Ajouter allocator_stability.rs dans crates/4-runtime/axle_runtime/tests/
 
 Étape 5 — Bench long-running (1h)
   Lancer windows.sh / linux.sh avec COUNT=100000 et mesurer la RSS

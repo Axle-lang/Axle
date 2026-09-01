@@ -1,0 +1,12 @@
+// EXPECT_ERROR: PARSE
+// `static` is class-level storage, and a struct is a value with no class
+// behind it to hold one. Refused at parse rather than consumed and dropped:
+// a modifier that parses and means nothing reads to the author as accepted.
+struct P {
+    static X : i32 = 1;
+    y : i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

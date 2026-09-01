@@ -69,7 +69,7 @@ directly, because the proof half and the recognition half fail invisibly through
 each other), `axle_cli/tests/integration/relational_bound_ir.rs` (IR guards,
 covered < uncovered), and the sample pairs
 `tests/samples/compile_pass/optimize/relational_{transitive,stencil,downneighbour,modulo,maskfield,writepath}_*.axle`.
-E0519 privacy: `compile_fail/classes/private_method_external_call.axle` +
+Rung privacy: `compile_fail/classes/private_method_external_call.axle` +
 `compile_pass/oop/private_method_internal_call.axle`.
 
 ---

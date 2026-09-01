@@ -39,7 +39,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | id | Sujet | Fichier |
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
-| `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
+| `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
 | `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
 | `§0.0.18` | `Backings::union` modélise la déclaration, pas la réaffectation | [`bugs.md`](bugs.md) |
 | `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
@@ -129,15 +129,25 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
 | `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
-| `§21.12` | Le `__type_id` d'un objet est l'index de son unité de compilation — dispatch de trait cassé entre blobs | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
-| `§22.4` | Deux descentes HIR→CFG hors de `cfg_descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
+| `§22.4` | Deux descentes HIR→CFG hors de `cfg::descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 | `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | [`tooling.md`](tooling.md) |
 | `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`bugs.md`](bugs.md) |
 | `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`bugs.md`](bugs.md) |
+| `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`bugs.md`](bugs.md) |
+| `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
+| `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
+| `§33.1` | La vérification avant émission d'objet est une convention, pas un gate | [`refactor.md`](refactor.md) |
+| `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
+| `§37` | Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` | [`bugs.md`](bugs.md) |
+| `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
+| `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
+| `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
+| `§46` | Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie | [`bugs.md`](bugs.md) |
+| `§47` | Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

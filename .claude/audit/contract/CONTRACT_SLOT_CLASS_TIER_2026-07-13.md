@@ -98,7 +98,7 @@ mutées / non address-taken **et** SSA-compatibles (`apply_locals:85`
 `!l.ty.fits_in_ssa_value() ⇒ Alloca`). Le défaut `Alloca` (`binding.rs:29`) est
 la forme correcte. Côté codegen, `var_decl.rs:38-40` retombe sur `Alloca` pour
 un local absent de la table (« match-arm binders never go through var_decl ») —
-sûr. Un local minté tardivement (`HirLocalMint::fresh`, `hir_passes/mod.rs`,
+sûr. Un local minté tardivement (`LocalMinter::fresh`, `hir_passes/mod.rs:110`,
 `drop_insertion`, `refcount_balance`, `auto_vectorize`) naît `..Default::default()`
 ⇒ `slot_class: Alloca`, et son tier suit l'expression d'init (parcourue par
 `alloc_routing` sur tout le corps). Pas de local orphelin de tier.

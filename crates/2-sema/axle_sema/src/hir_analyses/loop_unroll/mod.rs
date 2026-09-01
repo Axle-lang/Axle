@@ -21,7 +21,6 @@
 
 mod nested;
 mod random_access;
-pub(crate) mod scatter_index;
 mod small_unroll;
 mod strided;
 mod vector_main;

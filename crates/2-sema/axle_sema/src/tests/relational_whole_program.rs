@@ -22,7 +22,7 @@ use crate::hir_analyses::relational::whole_program_verified;
 const SINGLE_LOOP: &str = r#"
 use std::collections::ArrayList;
 
-fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
+pub fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
     if (n < v.size()) {
         v.set(n, 7);
     } else {
@@ -46,7 +46,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 const NESTED_LOOP: &str = r#"
 use std::collections::ArrayList;
 
-fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
+pub fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
     if (n < v.size()) {
         v.set(n, 7);
     } else {
@@ -77,7 +77,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 const COUNTER_OUTRUNS_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
-fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
+pub fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
     if (n < v.size()) {
         v.set(n, 7);
     } else {
@@ -131,10 +131,10 @@ trait Sink {
 class Counter : Sink {
     total : i32;
     constructor() { self.total = 0; }
-    fn take(mut self, n : i32) : void { self.total = self.total + n; }
+    pub fn take(mut self, n : i32) : void { self.total = self.total + n; }
 }
 
-fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
+pub fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
     if (n < v.size()) {
         v.set(n, 7);
     } else {

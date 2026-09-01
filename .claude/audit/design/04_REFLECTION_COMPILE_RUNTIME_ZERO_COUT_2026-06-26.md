@@ -55,19 +55,22 @@
 L'audit (rapport 01) a confirmé deux faits **déjà vrais dans le codebase**, qui rendent la réflexion
 statique gratuite :
 
-1. **Ordre des champs déterministe.**
-   `axle_codegen/src/hir_codegen/decl_types.rs` : « Field order is preserved so `HirFieldExpr.index`
-   stays a 0-based user-visible offset. » Le compilateur connaît donc, pour chaque type, la suite
-   exacte `(name, ty, offset)`. **Aucune table de layout n'est nécessaire** pour itérer les champs :
-   c'est une donnée de compilation.
+1. **Placement des champs décidé à la compilation.**
+   Sema assigne à chaque champ son slot (`hir_analyses::field_layout` → `HirProgram::field_slots`)
+   et `decl_types.rs::permute` place les types LLVM dans ces slots ; l'index utilisateur est
+   traduit à chaque accès par `ProgramCodegen::phys_field_index`. Le compilateur connaît donc, pour
+   chaque type, la suite exacte `(name, ty, slot)`. **Aucune table de layout n'est nécessaire** pour
+   itérer les champs : c'est une donnée de compilation.
 
-2. **Slot RTTI `__type_id : i32` déjà émis.**
-   `decl_types.rs` : chaque classe normale porte « the hidden `__type_id : i32` RTTI slot — leading
-   (index 0) … readable through a polymorphic receiver ». Ce tag *existe déjà* pour le dispatch
-   polymorphe. Il devient **gratuitement** la clé d'indexation de la table runtime opt-in — on ne
-   paie pas un seul octet de plus pour la clé.
+2. **Slot RTTI `__type_id : i32` déjà émis là où il compte.**
+   `decl_types.rs::body_field_types` : une classe **polymorphe** porte le slot `__type_id : i32` en
+   tête (index 0), « readable through any base/trait-typed receiver ». Une classe prouvée monomorphe
+   ne le porte pas — `ClassFacts::rtti` vaut alors `RttiLayout::Tagless`, stampé par
+   `hir_analyses::rtti_layout` — mais c'est précisément la classe qu'aucun récepteur polymorphe ne
+   peut atteindre, donc jamais une ligne de la table runtime. Le régime dynamique s'indexe ainsi sur
+   un tag qui existe déjà pour le dispatch : on ne paie pas un octet de plus pour la clé.
 
-`phys_field_index` (codegen) sait déjà décaler l'index utilisateur pour sauter ce header. La
+`phys_field_index` (codegen) compose déjà le décalage du header et la permutation de slots. La
 réflexion réutilise ce helper tel quel.
 
 ---
@@ -230,27 +233,27 @@ fn from_row<T: Entity>(row : Row) : T {
 | Propriété | Mécanisme | Garde-fou |
 |---|---|---|
 | Réflexion statique = 0 coût runtime | déroulage sema + GEP directs + DCE | invariant : aucun appel `getFields`/`fieldsOf`/`f.get`/`f.set` ne survit au lowering en mode `-O0` |
-| Aucune table émise sans usage dynamique | détection `reflect_runtime_required` | `tools/check_no_reflect_table_without_use.sh` : grep table émise ⇒ doit exister ≥1 site `fieldsOf` sur récepteur `dyn` |
-| Clé runtime gratuite | réutilise `__type_id` existant | aucun nouveau champ caché ; `decl_types` inchangé |
+| Aucune table émise sans usage dynamique | détection `reflect_runtime_required` | `tools/watchdogs/check_no_reflect_table_without_use.sh` : grep table émise ⇒ doit exister ≥1 site `fieldsOf` sur récepteur `dyn` |
+| Clé runtime gratuite | réutilise le `__type_id` que porte déjà toute classe polymorphe | aucun nouveau champ caché ; `decl_types` inchangé |
 | Pas de table de layout par défaut | offsets connus à la compilation | la table n'apparaît **que** dans le régime dynamique |
 | Aucune merde mémoire | tables `const` en `.rodata`, `axle_attr` forbid(unsafe) | `check_no_raw_ptr_outside_unsafe.sh` (existant) couvre le store dynamique |
 | Pas d'alourdissement du binaire pour le code non réflexif | `AttrSet` vide = `Vec` vide = 0 alloc ; handlers `stamp` ne tournent que sur items annotés | mesure : taille binaire des samples `compile_pass` inchangée (±0) |
 
 ---
 
-## 7. Frontière feature : conçu vs livré ce sprint
+## 7. Frontière feature : dans le mandat vs hors mandat
 
-| Élément | Statut sprint-10 | Justification |
+| Élément | Périmètre du mandat | Justification |
 |---|---|---|
-| `axle_attr` (AttrSet sur fn/champ/classe) | **LIVRÉ** | consolidation : porte l'info aujourd'hui jetée |
-| Re-routage `@link_name`/`@vectorize`/`@unroll`/`@derive` via le moteur | **LIVRÉ (iso-sémantique)** | aucune nouvelle surface, même comportement |
-| `reflect/{fields,methods,query}` (vues sema) | **LIVRÉ** | requêtes read-only, servent au LSP + préparent la suite |
+| `axle_attr` (AttrSet sur fn/champ/classe) | **dans le mandat** | consolidation : porte l'info aujourd'hui jetée |
+| Re-routage `@link_name`/`@vectorize`/`@unroll`/`@derive` via le moteur | **dans le mandat (iso-sémantique)** | aucune nouvelle surface, même comportement |
+| `reflect/{fields,methods,query}` (vues sema) | **dans le mandat** | requêtes read-only, servent au LSP + préparent la suite |
 | Module surface `std::reflect` (`getFields<T>()`, `fieldsOf(obj)`, `getField<T>(name)`) + `dyn` | **CONÇU, non activé** | feature de langage → respecte « pas de feature cette fois » |
 | Porte générique `getFields<T>()` : dépend de la monomorphisation des **fns libres génériques** | **À VALIDER** | parsable (`generic_params` existe) mais non exercée ; repli sûr = facade-classe `Reflect<T>::fields()` (réutilise la monomo de classe, éprouvée comme `Box<T>`). La porte `fieldsOf(obj)` (instance) ne dépend, elle, d'aucun générique |
 | Table runtime opt-in + `@Entity`/`@Column` | **CONÇU, non activé** | idem ; devient un handler + un builtin une fois le socle posé |
 
-> Autrement dit : ce sprint pose **tout le socle** (donnée, registre, handlers, vues réflexives) de
-> façon que la réflexion utilisateur soit, plus tard, *l'ajout d'un fichier handler et d'un builtin*,
+> Autrement dit : le mandat pose **tout le socle** (donnée, registre, handlers, vues réflexives) de
+> façon que la réflexion utilisateur soit, ensuite, *l'ajout d'un fichier handler et d'un builtin*,
 > sans retoucher l'architecture. La consigne « débloquer toutes les possibilités de Java/TS » est
 > satisfaite *architecturalement* ; son activation surface est une étape feature séparée et
 > explicitement bornée.

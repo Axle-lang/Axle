@@ -6,6 +6,7 @@
 //! order. Each function gets a placeholder `HirFunction` pushed onto
 //! `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites it.
 
+use super::class_statics;
 use super::global_const_eval::eval_global_const;
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
 use crate::error::SemanticError;
@@ -195,8 +196,20 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                     let fid = self.take_fn(ctx, &dtor, span);
                     reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
                 }
+                ClassMember::Field(f) if f.is_static => {
+                    class_statics::register(ctx, &c.name, f);
+                }
                 ClassMember::Field(_) => {}
             }
+        }
+        // A class with a defaulted field and no constructor gets one, so the
+        // initialiser has something to run in. The slot is reserved here
+        // because ids are write-once and frozen before pass 3 — the lowering
+        // asks the same predicate and fills exactly this slot.
+        if crate::hir_builder::function::needs_synthetic_constructor(c) {
+            let ctor = naming::ctor_of(&c.name);
+            let fid = self.take_fn(ctx, &ctor, span);
+            reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
         }
         type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
     }

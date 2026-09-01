@@ -112,9 +112,7 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
 
     let dst_ptr = offset_buffer(cg, dst_buffer, dst_start_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, src_start_bytes)?;
-    cg.ir()
-        .memmove(dst_ptr, align, src_ptr, align, total_bytes)?;
-    cg.invalidate_loads_through_buffer();
+    cg.memmove_buffer(dst_ptr, align, src_ptr, align, total_bytes)?;
     Ok(())
 }
 
@@ -204,8 +202,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, elem_hir)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
-    cg.ir().memset(dst, align, byte, total_bytes)?;
-    cg.invalidate_loads_through_buffer();
+    cg.memset_buffer(dst, align, byte, total_bytes)?;
     Ok(())
 }
 
@@ -247,11 +244,9 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.ir()
-                .memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.memcpy_buffer(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
-    cg.invalidate_loads_through_buffer();
     Ok(())
 }
 

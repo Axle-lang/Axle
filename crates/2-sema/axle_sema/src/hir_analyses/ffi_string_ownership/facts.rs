@@ -4,10 +4,10 @@
 //! per-function loop that stamps the flag — the registries this reads are
 //! program-wide and never change while a function is being annotated.
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::param_capture::captured_params_with;
-use crate::hir_shared::string_facts::OwnedStringProducers;
 use axle_hir::{HirCallTarget, HirProgram};
+use axle_hir_facts::ownership::param::capture::captured_params_with;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use std::collections::HashSet;
 
 /// The callee facts the candidate and disqualifier walks share, snapshotted
@@ -19,7 +19,7 @@ pub(super) struct OwnedStringFacts {
     /// malloc-backed `AxleString`, and user functions proven to transfer their
     /// result. Held as the shared pair rather than rebuilt here: the two are
     /// only meaningful together and a local rebuild drops the exclusion that
-    /// keeps a receiver-field return out (see `hir_shared::string_facts`).
+    /// keeps a receiver-field return out (see `axle_hir_facts::ownership::strings`).
     pub(super) producers: OwnedStringProducers,
     /// Every `is_native` function id — a callee with **no Axle body**, whose
     /// argument contract is therefore exactly its declared signature: there

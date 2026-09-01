@@ -10,11 +10,11 @@ class Counter {
     constructor() {
         self.n = 0;
     }
-    fn bump(mut self) : Counter {
+    pub fn bump(mut self) : Counter {
         self.n = self.n + 1;
         return self; // exempt: returning the receiver
     }
-    fn get(self) : i32 {
+    pub fn get(self) : i32 {
         return self.n;
     }
 }

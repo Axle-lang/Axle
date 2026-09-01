@@ -239,7 +239,7 @@ fn take(own xs : i64[]) : i64 {
 ```
 
 "Solely" is the shared
-[`param_capture`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)
+[`ownership::param::capture`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)
 verdict: the parameter owes the release only when its pointer never reaches a
 position that is not a pure load-through. Every give-away is one of those
 positions — `free(xs)`, `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn` —
@@ -362,6 +362,35 @@ because `promote_array_size` demotes the binding to the headerless
 header) — that demotion is what the arm exists for, and it applies to no
 other initialiser. A **field** is never demoted — `self.buf = i32[200]`
 stores the inline constructor's value into a genuine `T[]` slot.
+
+**Unless the local is re-bound.** Every demotion `promote_array_size`
+performs states the slot's shape from the *initialiser*, and that is only
+what the binding means for as long as the binding is never rewritten. A
+later `x = <heap buffer>` has to fit the slot the declaration produced:
+narrowing `T[]` to the initialiser's inline `T[N]` gives it inline storage,
+where the store writes a pointer over the first elements and every later
+`x[i]` still addresses the inline array — nothing refused, nothing crashed,
+the buffer leaked and the reads answering from the wrong memory. Adopting
+`HeapOwned<T>` is a pointer slot and so stores correctly, but re-spells the
+type: `malloc<T>(n)` is a `T[]`, which assignability refuses into a `T*`.
+
+So a binding the body re-binds keeps exactly the type its declaration wrote,
+and its initialiser is lowered through `lower_rhs_for_slot` — the same
+function a store into a field of that type goes through, for the same
+reason: the slot's storage contract does not depend on whether the write is
+a declaration or an assignment. The local then holds a headered buffer in a
+`T[]` slot, which is the pairing the rest of this section describes. The
+widening arm (a declared `T[N]` adopting a dynamic initialiser) is *not*
+gated — refusing it would leave an inline slot holding a heap pointer, which
+is the same fault with the two sides swapped.
+
+The question is asked by [`hir_builder::rebound`](../../../../crates/2-sema/axle_sema/src/hir_builder/rebound.rs)
+off the AST, before the body is lowered, because the reader decides a slot
+and a slot is emitted rather than revised. Its answer is by name, so two
+bindings sharing a name in sibling scopes share it — a false *yes* costs a
+promotion, a false *no* costs the fault above. Held end-to-end by
+`compile_pass/optimize/rebound_array_writes_the_new_buffer.axle`, which
+asserts the *value* read back through the other name.
 
 An inline `T[N]` is otherwise headerless, and for a small / byte-replicable
 fill it is *stack-promoted* (an `alloca` that also dangles once the

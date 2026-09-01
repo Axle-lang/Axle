@@ -35,7 +35,7 @@ class StrMap {
             i = i + 1;
         }
     }
-    fn size(self) : i32 {
+    pub fn size(self) : i32 {
         return self.len;
     }
     fn isEmpty(self) : bool {
@@ -87,7 +87,7 @@ class StrMap {
             i = (i + 1) & m;
         }
     }
-    fn put(mut self, key : string, value : i32) : void {
+    pub fn put(mut self, key : string, value : i32) : void {
         // Resize on 0.75 load factor so the probe distance stays bounded.
         if ((self.len * 4) >= (self.cap * 3)) {
             self.rehashInto(self.cap * 2);
@@ -127,7 +127,7 @@ class StrMap {
             probed = probed + 1;
         }
     }
-    fn get(self, key : string) : i32 {
+    pub fn get(self, key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
@@ -147,7 +147,7 @@ class StrMap {
         }
         return -1;
     }
-    fn containsKey(self, key : string) : bool {
+    pub fn containsKey(self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
@@ -165,7 +165,7 @@ class StrMap {
         }
         return false;
     }
-    fn removeKey(mut self, key : string) : bool {
+    pub fn removeKey(mut self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;

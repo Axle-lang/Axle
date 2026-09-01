@@ -18,6 +18,7 @@
 
 use super::method_clone::{clone_method_for_instance, Instantiation};
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
+use axle_ast::Visibility;
 use axle_hir::{HirTypeDef, MethodId, TypeId};
 
 /// One gated method satisfied by this instantiation: its template
@@ -32,6 +33,14 @@ struct Satisfied {
 pub(super) fn materialise(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
     let satisfied = collect_satisfied(ctx, inst);
     for s in satisfied {
+        // A materialised clone reaches exactly as far as the template it was
+        // cut from; the template's own table entry is where that is recorded.
+        let template_sight = ctx
+            .naming
+            .sigs
+            .method_overloads(inst.template_id, &s.short_name)
+            .and_then(|entries| entries.first())
+            .map(|e| (e.visibility, e.declared_in));
         let Some(new_fid) = clone_method_for_instance(ctx, s.template_fid, inst) else {
             continue;
         };
@@ -48,6 +57,8 @@ pub(super) fn materialise(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
             .push(MethodEntry {
                 method: MethodId::new(method_idx),
                 function: new_fid,
+                visibility: template_sight.map(|(v, _)| v).unwrap_or(Visibility::Public),
+                declared_in: template_sight.map(|(_, m)| m).unwrap_or(ctx.current_module),
             });
     }
 }

@@ -60,7 +60,6 @@ pub(crate) mod nonneg_facts;
 pub mod nonneg_params;
 pub mod param_abi_attrs;
 pub mod param_ref_attrs;
-pub(crate) mod pass_watch;
 pub mod positive_range;
 pub mod purity;
 pub mod range;
@@ -69,7 +68,6 @@ pub mod returns_owned_string;
 pub mod rtti_layout;
 pub mod scalar_signedness;
 pub mod shared_weak_usage;
-pub mod slot_preserving;
 pub mod subclass_closure;
 pub mod tail_call;
 pub mod tail_expr;
@@ -88,7 +86,8 @@ mod return_summary;
 /// tier rules are global, and a per-table check cannot see them.
 pub(crate) mod schedule;
 
-use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::pass::report::report_schedule_error;
+use crate::pass::watch;
 use crate::SemanticError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
@@ -114,7 +113,7 @@ pub(crate) fn run_all(
     let ctx = schedule::AnalysesCtx { run_optional };
     match schedule::analyses_table() {
         Ok(mut table) => {
-            table.run_observed(program, &mut (), &ctx, prof, pass_watch::observer());
+            table.run_observed(program, &mut (), &ctx, prof, watch::observer());
         }
         Err(e) => report_schedule_error(errors, &e),
     }

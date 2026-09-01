@@ -22,15 +22,39 @@
 //!   slot at all, so `class_carries_tag` is false and its allocation
 //!   skips the stamp; fields map 1:1.
 //!
-//! This module is the single owner of **where** the slot lives and **how**
-//! user fields shift around it, so the write sites
+//! This module is the single owner of **where** the slot lives, **how** user
+//! fields shift around it, and **what number goes in it**, so the write sites
 //! (`alloc::heap::stamp_type_id`, `concurrency::thunk`) and the read sites
-//! (`expr::rtti::type_check`, trait dispatch) never drift on the
-//! layout. Structs / enums / coroutine frames carry no tag at all.
+//! (`expr::rtti::type_check`, trait dispatch) never drift on the layout or on
+//! the value. Structs / enums / coroutine frames carry no tag at all.
+//!
+//! # The value, and why it is not a `TypeId`
+//!
+//! An object can be **built** by one compilation and **dispatched** by
+//! another: the standard library compiles each module to its own bitcode blob,
+//! the blobs are merged into the user's program, and `new File(p).openRead()`
+//! allocates inside `std/io`'s blob while the `switch` selecting a trait body
+//! is emitted where the user wrote the call. A `TypeId` is a dense index
+//! minted in registration order **within one compilation**, so the two units
+//! hold different numbers for one class, every case misses, and the program
+//! aborts on a receiver whose class plainly implements the trait — with
+//! nothing refused at build time, because each unit is internally consistent.
+//!
+//! So a normal class's tag is [`abi::rtti::tag_for_name`] of its **qualified
+//! name**, the identity that already survives leaving a compilation and the
+//! same key the TBAA type nodes are built from, for the same reason.
+//!
+//! A **throwable** class keeps its `TypeId`. Its identity already crosses by
+//! name through the runtime's exception-class registry, which the entry point
+//! fills with the ids of the unit owning `main` and which stamps those ids
+//! into the payloads the runtime builds. A second bridge over one identity
+//! would have to be kept in step with the first; there is one, and it is the
+//! registry's.
 
 use super::{read, ProgramCodegen};
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
@@ -128,8 +152,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .struct_gep(st, ptr, self.tag_slot_index(ty), labels::LL_RTTI_TAG_PTR)?)
     }
 
-    /// Stamp the most-derived `TypeId.0` into the `__type_id` slot of a
-    /// freshly-constructed `st`-typed instance of class `ty`.
+    /// Stamp `ty`'s runtime tag ([`Self::rtti_tag_value`]) into the
+    /// `__type_id` slot of a freshly-constructed `st`-typed instance, `ty`
+    /// being the most-derived class. A class carrying no slot stamps nothing.
     pub(in crate::hir_codegen) fn stamp_tag(
         &self,
         st: StructType<'ctx>,
@@ -144,8 +169,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
         let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
         let i32_ty = self.context.i32_type();
+        let tag = self.rtti_tag_value(ty)?;
         self.ir()
-            .store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+            .store(tag_ptr, i32_ty.const_int(u64::from(tag), false))?;
         Ok(())
+    }
+
+    /// The number stamped into `ty`'s `__type_id`, and the number every reader
+    /// compares against. See the module docs for why a normal class's is
+    /// derived from its name and a throwable's is not.
+    ///
+    /// # Errors
+    /// [`CodegenError`] when `ty` has no recoverable name — a type observed
+    /// through its tag with no identity to derive one from is a drift between
+    /// the layout that reserved the slot and the definition behind it.
+    pub(in crate::hir_codegen) fn rtti_tag_value(&self, ty: TypeId) -> Result<u32, CodegenError> {
+        if read::class::is_throwable(self, ty) {
+            return Ok(ty.0);
+        }
+        let name = read::class::qualified_name(self, ty)
+            .ok_or_else(|| internal_err(msg::rtti_tag_type_has_no_name(ty)))?;
+        Ok(abi::rtti::tag_for_name(&name))
     }
 }

@@ -45,7 +45,6 @@ mod collector;
 mod origin;
 mod owned_stack;
 mod owned_util;
-pub(crate) mod positions;
 mod promoter;
 mod seal;
 mod stamp;
@@ -57,7 +56,7 @@ pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 use axle_hir::{HirProgram, HirVisitMut};
 
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use collector::collect_escaped_block;
 use promoter::StackPromoter;
 use stamp::EscapeStamper;

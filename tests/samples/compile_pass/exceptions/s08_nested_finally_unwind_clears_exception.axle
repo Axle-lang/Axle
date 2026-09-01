@@ -22,7 +22,7 @@ class Counter {
     constructor() {
         self.n = 0;
     }
-    fn bump(mut self) : void {
+    pub fn bump(mut self) : void {
         self.n = self.n + 1; // a call inside a finally
     }
 }

@@ -24,7 +24,7 @@ class Tally {
     constructor() {
         self.count = 0;
     }
-    fn bump(mut self) : void {
+    pub fn bump(mut self) : void {
         self.count = self.count + 1;
     }
 }

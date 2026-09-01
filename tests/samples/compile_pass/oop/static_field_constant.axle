@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 42
+// A `static` class field: one slot for the class, read as `Class::FIELD`.
+//
+// It takes no space in any instance — `Config` has an `instances` field and
+// nothing else, so the static ones cost no GEP offset. It is registered as a
+// global keyed by the qualified name, which is why the read is the same node a
+// top-level `const` produces and why two classes may each declare a `MAX`.
+class Config {
+    // `static` sits where every other field modifier sits: after the
+    // visibility. `pub static`, not `static pub`.
+    pub static MAX : i32 = 42;
+    static NAME : string = "axle";
+
+    pub(file) instances : i32 = 0;
+}
+
+class Other {
+    static MAX : i32 = 7;
+}
+
+fn readIt() : i32 {
+    // Readable from anywhere the class is, without an instance.
+    return Config::MAX;
+}
+
+fn main() : i32 {
+    if (Config::NAME != "axle") { return 1; }
+    if (Other::MAX != 7) { return 2; }
+    let c : Config = new Config();
+    if (c.instances != 0) { return 3; }
+    return readIt();
+}

@@ -13,10 +13,10 @@ class Pair<K, V> {
         self.key = k;
         self.value = v;
     }
-    fn getKey(self) : K {
+    pub fn getKey(self) : K {
         return self.key;
     }
-    fn getValue(self) : V {
+    pub fn getValue(self) : V {
         return self.value;
     }
 }

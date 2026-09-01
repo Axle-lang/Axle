@@ -11,10 +11,10 @@ class Counter {
         self.start = start; // OK: readonly write inside the ctor
         self.count = start;
     }
-    fn advance(mut self) : void {
+    pub fn advance(mut self) : void {
         self.count = self.count + 1; // plain field — writable anywhere
     }
-    fn delta(self) : i32 {
+    pub fn delta(self) : i32 {
         return self.count - self.start; // readonly field read — always fine
     }
 }

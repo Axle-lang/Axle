@@ -178,6 +178,10 @@ impl Parser {
             is_static: false,
             generic_params: vec![],
             annotations: Vec::new(),
+            // A derived method exists so code outside the class can call it —
+            // an `@derive` that generated an unreachable `equals` would
+            // satisfy the trait and serve nobody.
+            visibility: axle_ast::Visibility::Public,
         };
         class.members.push(ClassMember::Method(method));
     }

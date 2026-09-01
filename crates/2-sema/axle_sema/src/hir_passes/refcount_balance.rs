@@ -44,7 +44,7 @@
 //! The classification of a binding's co-ownership state —
 //! "fresh count", "pure alias, inc due", "effectful alias, inc
 //! impossible" — lives in
-//! [`hir_shared::rc_coownership`](crate::hir_shared::rc_coownership), so
+//! [`axle_hir_facts::ownership::rc`], so
 //! `drop_insertion` decides the scope-exit dec from the very same verdict.
 //! An inc this pass could not emit must not be balanced by a dec: that dec
 //! decrements a count nobody raised and frees the object while another
@@ -71,7 +71,6 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
-use crate::hir_shared::rc_coownership::{classify_init, is_inc_balanced_shared, RcInitSource};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
@@ -83,6 +82,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, ParamId,
     ParamRcConvention,
 };
+use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
 use std::collections::{HashMap, HashSet};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases

@@ -86,17 +86,17 @@ class HashMap<K, V> {
     }
 
     /** Number of live entries currently stored. */
-    fn size(self) : i32 {
+    pub fn size(self) : i32 {
         return self.len as i32;
     }
 
     /** True when no live entries are stored. */
-    fn isEmpty(self) : bool {
+    pub fn isEmpty(self) : bool {
         return self.len == 0;
     }
 
     /** Reset every slot to empty and drop all entries and tombstones. */
-    fn clear(mut self) : void {
+    pub fn clear(mut self) : void {
         // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
         const metaMirror : i64 = 16;
         let ctrlEmpty : i8 = -128 as i8;
@@ -121,7 +121,7 @@ class HashMap<K, V> {
      * @param value  value bound to `key`, overwriting any prior binding
      */
     @upsert("insert")
-    fn put(mut self, key : K, value : V) : void {
+    pub fn put(mut self, key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
         const groupWidth : i64 = 16;
         const metaMirror : i64 = 16;
@@ -341,7 +341,7 @@ class HashMap<K, V> {
      *
      * @param key  key whose presence is tested; matched by `==`
      */
-    fn containsKey(self, key : K) : bool {
+    pub fn containsKey(self, key : K) : bool {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
@@ -384,7 +384,7 @@ class HashMap<K, V> {
      *
      * @param key  key to look up; matched by `==`
      */
-    fn get(self, key : K) : V | null {
+    pub fn get(self, key : K) : V | null {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
@@ -433,7 +433,7 @@ class HashMap<K, V> {
      * @param defaultValue  value returned unchanged when `key` is absent
      */
     @upsert("lookup")
-    fn getOrDefault(self, key : K, defaultValue : V) : V {
+    pub fn getOrDefault(self, key : K, defaultValue : V) : V {
         // The probe below is `__locate`'s, written out a second time rather
         // than delegated, and the duplication is **required** rather than
         // tolerated. Handing `key` on to `self.__locate(key)` makes this a
@@ -595,7 +595,7 @@ class HashMap<K, V> {
      *
      * @param key  key to delete; matched by `==`, no-op when absent
      */
-    fn remove(mut self, key : K) : bool {
+    pub fn remove(mut self, key : K) : bool {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
         const groupWidth : i64 = 16;
         const metaMirror : i64 = 16;

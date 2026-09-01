@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 9
+// `pub(file)` on a method — the rung that had no way to be written before the
+// ladder covered methods. `Helper.compute` is reachable from `Facade`, which
+// is a different class in the same file, and would not be from another file.
+class Helper {
+    pub(file) fn compute(self, x : i32) : i32 {
+        return x + 4;
+    }
+}
+
+class Facade {
+    pub fn run(self, x : i32) : i32 {
+        let h : Helper = new Helper();
+        return h.compute(x);
+    }
+}
+
+fn main() : i32 {
+    let f : Facade = new Facade();
+    return f.run(5);
+}

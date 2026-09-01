@@ -28,7 +28,7 @@ class ArgPosition {
     constructor() {
         depth(self.a = new shared Node(1));
     }
-    fn value(self) : i32 {
+    pub fn value(self) : i32 {
         return self.a.v;
     }
 }
@@ -43,7 +43,7 @@ class InitPosition {
             return;
         }
     }
-    fn value(self) : i32 {
+    pub fn value(self) : i32 {
         return self.b.v;
     }
 }
@@ -57,7 +57,7 @@ class BeforeReturn {
         depth(self.c = new shared Node(3));
         return;
     }
-    fn value(self) : i32 {
+    pub fn value(self) : i32 {
         return self.c.v;
     }
 }

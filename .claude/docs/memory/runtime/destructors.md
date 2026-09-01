@@ -117,7 +117,7 @@ is concrete:
 > `drop_insertion` emits the matching scope-exit `RefcountDec`. They are
 > different passes walking the HIR differently, so "did this binding receive a
 > co-ownership inc?" must have exactly one answer — it is classified in
-> `hir_shared::rc_coownership` and read by both. A dec whose inc was never
+> `axle_hir_facts::ownership::rc` and read by both. A dec whose inc was never
 > emitted decrements a count that was never raised: the object is freed while
 > another owner still holds it, and nothing on the failing path names the pass
 > that got it wrong.

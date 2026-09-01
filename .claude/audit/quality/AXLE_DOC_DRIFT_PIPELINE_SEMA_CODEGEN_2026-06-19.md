@@ -30,14 +30,16 @@ inexistant n'est plus dans `.claude/docs`.
 HirStmtKind::TryCatch(…) => exceptions::lower_try_catch(…),
 ```
 
-Les trois constructs que le commentaire décrit comme « pending » sont implémentés
-juste en dessous : `TryCatch` route vers `exceptions::lower_try_catch`, `Synchronized`
-vers `synchronized::lower_synchronized`, `Defer` pousse sur la `defer_stack`. Seul
-`TryResources` retourne encore un `internal_err`, et pour une raison différente : sema
-le rejette en amont (E0703), donc l'atteindre signifie que le check a été sauté — de la
-défense en profondeur, pas une implémentation en attente.
+Les constructs que le commentaire décrit comme « pending » ne le sont plus :
+`TryCatch` route vers `exceptions::lower_try_catch` (`:142`), `Synchronized` vers
+`synchronized::lower_synchronized` (`:147`). Trois bras rendent encore un
+`internal_err`, et tous pour la raison inverse — sema les rejette en amont, donc
+les atteindre signifie qu'un check a été sauté : `TryResources` (`:146`, E0703),
+`Defer` (`:157`, retiré par `hir_passes::drop_insertion`), `NestedItemRef::Type`
+(`:170-172`, E0705). De la défense en profondeur, pas une implémentation en attente.
 
-C'est le cas d'école de CONV-031 : une justification qui a survécu au mécanisme
-qu'elle justifiait. Le remède est de distinguer les deux familles — implémenté d'un
-côté, gaté par sema de l'autre — et de dire pour chaque `internal_err` **quel** check
-amont le rend inatteignable.
+Le remède que ce rapport prescrivait — dire pour chaque `internal_err` **quel**
+check amont le rend inatteignable — est déjà appliqué aux trois bras
+(`:143-145`, `:149-156`, `:169`). Ce qui reste est l'en-tête `:132-137` lui-même :
+une justification qui a survécu au mécanisme qu'elle justifiait, désormais
+contredite par les six lignes qui la suivent. Cas d'école de CONV-031.

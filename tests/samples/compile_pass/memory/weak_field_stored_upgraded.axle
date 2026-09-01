@@ -21,7 +21,7 @@ class Holder {
     constructor(c : Shared<Cell>) {
         self.w = Shared::downgrade(c);
     }
-    fn peek(self) : i32 {
+    pub fn peek(self) : i32 {
         let up = Weak::upgrade(self.w);
         if (up != null) {
             return up.n;

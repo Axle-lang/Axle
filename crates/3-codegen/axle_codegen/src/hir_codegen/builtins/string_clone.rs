@@ -151,10 +151,15 @@ fn emit_header_read<'ctx, 'hir>(
     // header size, derived from the `axle_common::limits` SSOT rather than
     // restated, exactly as `strings::lower_string_byte_len` addresses it.
     let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr =
-        crate::hir_codegen::mem::header_slot(cg, src, header_offset, labels::LL_STR_CLONE_HDR)?;
+    let header_ptr = crate::hir_codegen::mem::header_slot(
+        cg,
+        src,
+        STRING_HEADER_SIZE,
+        header_offset,
+        labels::LL_STR_CLONE_HDR,
+    )?;
     let raw = expect_int(
-        cg.ir().load(i64_ty, header_ptr, labels::LL_STR_CLONE_RAW)?,
+        cg.ir().load_at(header_ptr, labels::LL_STR_CLONE_RAW)?,
         "__string_clone loaded length header is an i64",
     )?;
     // Mask the static-literal tag off: the clone is a heap buffer, so it must
@@ -241,7 +246,7 @@ fn emit_copy<'ctx, 'hir>(
     // Byte alignment on both sides: a literal source is a module global of
     // unknown alignment, and claiming more than one byte would be a promise
     // neither side makes. LLVM still widens the copy itself.
-    cg.ir().memcpy(data, 1, src, 1, len)?;
+    cg.memcpy_buffer(data, 1, src, 1, len)?;
     // SAFETY: as above — `data + len` is the NUL slot inside the same
     // allocation, one byte before its end.
     let end = unsafe { cg.ir().byte_gep(data, len, labels::LL_STR_CLONE_END)? };

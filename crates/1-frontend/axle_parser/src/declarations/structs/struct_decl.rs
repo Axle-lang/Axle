@@ -1,6 +1,8 @@
 //! `struct Name { … }` declarations.
 
+use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 use axle_ast::{DeclarationKind, FunctionDecl, StructDecl, StructField};
 use axle_lexer::Token;
@@ -66,18 +68,31 @@ impl Parser {
         self.skip_doc_comments();
         let member_annotations = self.parse_annotations()?;
 
-        match self.try_parse_method()? {
+        match self.try_parse_member()? {
             // A method carries its own annotations, as it does in a class
             // body: they are what `@target` and the rest are read from,
             // and a method that lost them applies everywhere.
-            Some(DeclarationKind::Function(mut method)) => {
-                method.annotations = member_annotations;
-                Ok(Some(StructBodyMember::Method(method)))
-            }
-            Some(_) => Ok(None),
-            None => Ok(Some(StructBodyMember::Field(
-                self.parse_struct_field(member_annotations)?,
-            ))),
+            MemberProbe::Method(boxed) => match *boxed {
+                DeclarationKind::Function(mut method) => {
+                    method.annotations = member_annotations;
+                    Ok(Some(StructBodyMember::Method(method)))
+                }
+                _ => Ok(None),
+            },
+            // A `static` field is class-level storage, and a struct is a value
+            // with no class behind it to hold one. Refused rather than parsed
+            // into an ordinary field, which is what a dropped modifier means.
+            MemberProbe::Field {
+                is_static: true, ..
+            } => Err(self.error(messages::ERR_STATIC_ON_STRUCT_FIELD)),
+            MemberProbe::Field {
+                is_static: false,
+                visibility,
+            } => Ok(Some(StructBodyMember::Field(self.parse_struct_field(
+                member_annotations,
+                false,
+                visibility,
+            )?))),
         }
     }
 }

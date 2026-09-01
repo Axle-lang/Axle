@@ -16,7 +16,7 @@ use axle_hir::{
     record_binding_write, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, LocalId, ParamId,
 };
 
-use crate::hir_passes::addr_taken::AddressTaken;
+use axle_hir_facts::place::addr_taken::AddressTaken;
 
 /// Locals / params a position gates against — a value reading any of these
 /// is not stable there, so it is never CSE'd at that position.
@@ -43,7 +43,7 @@ impl WriteWindow {
     /// may reach a binding whose `&x` escaped an outer scope this block never
     /// shows, so every address-taken binding is marked written at that
     /// statement's index — a candidate reading one is then not merged across
-    /// the store (see [`crate::hir_passes::addr_taken`]).
+    /// the store (see [`axle_hir_facts::place::addr_taken`]).
     pub(super) fn build(block: &HirBlock, addr_taken: &AddressTaken) -> Self {
         let mut first_local: HashMap<LocalId, usize> = HashMap::new();
         let mut first_param: HashMap<ParamId, usize> = HashMap::new();

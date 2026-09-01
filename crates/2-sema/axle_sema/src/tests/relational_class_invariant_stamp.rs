@@ -26,7 +26,7 @@ class Buf {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         if (self.len < self.cap) {
             self.data[self.len] = v;
             self.len = self.len + 1;
@@ -54,7 +54,7 @@ class Buf {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn bump(mut self) : void {
+    pub fn bump(mut self) : void {
         self.len = self.len + 100;
     }
 }
@@ -106,7 +106,7 @@ class Buf {
         self.data = nd;
         self.cap = newCap;
     }
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) { self.__grow(); }
         self.data[self.len] = v;
         self.len = self.len + 1;
@@ -142,7 +142,7 @@ class Buf {
         self.data = nd;
         self.cap = newCap;
     }
-    fn push(mut self, v : i8) : void {
+    pub fn push(mut self, v : i8) : void {
         if (self.len + 1 > self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = v;
         self.len = self.len + 1;
@@ -180,7 +180,7 @@ class Buf {
         let n : i64 = self.cap;
         self.cap = n;
     }
-    fn fill(mut self) : void {
+    pub fn fill(mut self) : void {
         self.__noop();
         self.len = self.len + 1;
     }

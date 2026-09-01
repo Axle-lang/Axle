@@ -92,7 +92,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // (the allocators over-align), so passing it lets LLVM widen the
     // copy into aligned vector stores instead of a byte-wise loop.
     let align = cg.abi_layout().abi_alignment(&st);
-    cg.ir().memcpy(shared, align, src, align, size)?;
+    cg.memcpy_buffer(shared, align, src, align, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here — through the
     // resolver so this `free` matches the allocator's `free` symbol.
@@ -161,7 +161,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     }
     let own = cg.emit_struct_malloc(st)?;
     let align = cg.abi_layout().abi_alignment(&st);
-    cg.ir().memcpy(own, align, shared, align, size)?;
+    cg.memcpy_buffer(own, align, shared, align, size)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)

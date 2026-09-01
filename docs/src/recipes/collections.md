@@ -454,16 +454,16 @@ class Index {
         self.byName = new HashMap<string, i64>();
     }
 
-    fn add(self, id : i64, name : string) : void {
+    pub fn add(self, id : i64, name : string) : void {
         self.byId.put(id, name + "");     // a fresh copy for the value …
         self.byName.put(name + "", id);   // … and one for the key
     }
 
-    fn lookupById(self, id : i64) : string | null {
+    pub fn lookupById(self, id : i64) : string | null {
         return self.byId.get(id);
     }
 
-    fn lookupByName(self, name : string) : i64 | null {
+    pub fn lookupByName(self, name : string) : i64 | null {
         return self.byName.get(name);
     }
 }

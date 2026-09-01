@@ -33,15 +33,14 @@ pub const CATCH_NON_CLASS_TYPE: &str =
 pub const CATCH_CLOSURE_EMPTY: &str =
     "catch dispatch reached an empty id closure — catch_closure must return at least expected_id";
 
-/// `?.` safe-field operator applied to a non-pointer field
-/// type. The runtime null guard requires a nullable pointer
-/// receiver; primitive fields go through the normal `.` op.
-pub fn safe_field_non_pointer(inner_llvm: impl std::fmt::Display) -> String {
+/// A `?.` whose field index names no field of the type it was resolved
+/// against. Sema resolved the index off that same declaration, so the two
+/// disagreeing is drift, not a user error.
+pub fn safe_field_unknown_field(origin: impl std::fmt::Debug, index: u32) -> String {
     format!(
-        "`?.` safe field access on non-pointer field type {} — wrap the \
-         field in a reference (class / struct pointer) or use the \
-         normal `.` operator with an explicit null check",
-        inner_llvm
+        "safe field access resolved index {} on {:?}, which declares no such \
+         field; sema resolved it against the same declaration",
+        index, origin
     )
 }
 
@@ -136,10 +135,10 @@ mod tests {
     }
 
     #[test]
-    fn test_safe_field_non_pointer_embeds_the_type() {
-        let msg = safe_field_non_pointer("i32");
-        assert!(msg.contains("i32"));
-        assert!(msg.starts_with("`?.` safe field access on non-pointer field type i32"));
+    fn test_safe_field_unknown_field_names_the_index_and_the_type() {
+        let msg = safe_field_unknown_field(7u32, 3);
+        assert!(msg.contains("index 3"));
+        assert!(msg.contains("7"));
     }
 
     #[test]
@@ -150,15 +149,15 @@ mod tests {
         );
     }
 
-    /// `safe_field_non_pointer` (the field's inner type) and
-    /// `safe_field_receiver_not_pointer` (the receiver's type) diagnose
-    /// two different values at two different `?.` lowering checkpoints
-    /// — they must not collapse to the same wording even when fed the
-    /// "same" type text, or a bug report can't tell which check fired.
+    /// `safe_field_unknown_field` (the index against the declaration) and
+    /// `safe_field_receiver_not_pointer` (the receiver's shape) diagnose two
+    /// different drifts at two different `?.` lowering checkpoints — they must
+    /// not collapse to the same wording, or a bug report cannot say which
+    /// check fired.
     #[test]
-    fn test_safe_field_inner_and_receiver_messages_are_distinct() {
+    fn test_safe_field_lookup_and_receiver_messages_are_distinct() {
         assert_ne!(
-            safe_field_non_pointer("i32"),
+            safe_field_unknown_field(7u32, 3),
             safe_field_receiver_not_pointer("i32")
         );
     }

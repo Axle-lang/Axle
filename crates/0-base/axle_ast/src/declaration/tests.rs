@@ -6,6 +6,7 @@ use axle_diagnostics::Span;
 #[test]
 fn test_declaration_creation() {
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "foo".to_string(),
         params: vec![],
@@ -61,6 +62,7 @@ fn test_struct_decl() {
 #[test]
 fn test_function_decl() {
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),
         params: vec![

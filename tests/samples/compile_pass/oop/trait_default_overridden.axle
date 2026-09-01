@@ -11,7 +11,7 @@ trait Counter {
 
 class C : Counter {
     constructor() {}
-    fn val(self) : i32 {
+    pub fn val(self) : i32 {
         return 9;
     }
 }

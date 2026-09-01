@@ -22,7 +22,7 @@ fn signature_help_renders_callee_signature_at_cursor() {
     // Cursor inside the call argument list of `add(1, |2)` should
     // return the signature of `add`.
     let src = "\
-fn add(a: i32, b: i32) : i32 { return a + b; }
+pub fn add(a: i32, b: i32) : i32 { return a + b; }
 fn main() : i32 { return add(1, 2); }
 ";
     let doc = doc_with(src);
@@ -89,7 +89,7 @@ fn signature_help_active_param_tracks_cursor() {
     // The active parameter follows the cursor: on the first argument it
     // is 0, on the second (past the comma) it is 1.
     let src = "\
-fn add(a: i32, b: i32) : i32 { return a + b; }
+pub fn add(a: i32, b: i32) : i32 { return a + b; }
 fn main() : i32 { return add(1, 2); }
 ";
     let doc = doc_with(src);

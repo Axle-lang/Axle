@@ -20,16 +20,16 @@ class Buffer<T> {
         self.cap = c;
         self.data = malloc<T>(c);
     }
-    fn set(mut self, i : i32, v : T) : void {
+    pub fn set(mut self, i : i32, v : T) : void {
         self.data[i] = v;
     }
-    fn get(self, i : i32) : T {
+    pub fn get(self, i : i32) : T {
         let out : T = self.data[i];
         return out;
     }
 
     // Exercises a `T == T` comparison whose `unified_ty` must be mono'd.
-    fn slotEquals(self, i : i32, probe : T) : bool {
+    pub fn slotEquals(self, i : i32, probe : T) : bool {
         let cur : T = self.data[i];
         return cur == probe;
     }

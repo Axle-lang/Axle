@@ -129,6 +129,27 @@ pub(crate) fn next_handle() -> i64 {
 /// spawned thread. If non-null, `arg` must point at a heap object
 /// that stays live until the thread exits — by convention the thunk
 /// calls `axle_spawn_args_free` on it before returning.
+///
+/// # When the OS refuses
+///
+/// Thread creation fails on a real limit — `RLIMIT_NPROC`, an exhausted
+/// address space, a container's pid cap — and the refusal is unrecoverable
+/// *at this boundary*, for two reasons that are properties of the ABI rather
+/// than of the failure:
+///
+/// - the signature answers a bare handle, so there is no value that means
+///   "no thread"; handle `0` is the never-spawned sentinel, and codegen emits
+///   the spawn site's handle use unconditionally;
+/// - the args block cannot be released here. `axle_spawn_args_free` needs the
+///   `size` that allocated it, and only the thunk — which never runs — holds
+///   it. Answering a sentinel would leak that block on the very path taken
+///   when the process is already out of resources.
+///
+/// So the refusal aborts with a diagnostic naming the OS error, the same
+/// contract [`axle_spawn_args_alloc`] takes on an allocator failure and
+/// [`next_handle`] on handle exhaustion. What this replaces is worse than an
+/// abort and not a choice: `std::thread::spawn` **panics** on refusal, and an
+/// unwind crossing `extern "C"` is undefined behaviour.
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
     // The counter is `AtomicI64` because handle 0 doubles as a "never
@@ -149,7 +170,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     // on the worker side. Safety of the target object is the thunk /
     // caller's contract.
     let arg_addr = arg as usize;
-    let jh = thread::spawn(move || {
+    let spawned = thread::Builder::new().spawn(move || {
         let p = arg_addr as *mut u8;
         let result = f(p);
         // A `throw` inside the spawned function arms THIS worker thread's
@@ -161,6 +182,12 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         let exception = crate::coro_scheduler::capture_pending();
         (result, exception)
     });
+    let jh = match spawned {
+        Ok(jh) => jh,
+        Err(e) => crate::diag::abort_with_diag(format_args!(
+            "Axle runtime: the OS refused to create a thread ({e})"
+        )),
+    };
     with_tasks(|t| t.insert_plain(id, TaskEntry::Thread(jh)));
     id
 }

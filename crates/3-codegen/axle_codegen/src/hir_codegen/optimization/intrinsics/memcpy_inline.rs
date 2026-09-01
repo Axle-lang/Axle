@@ -74,6 +74,10 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
         apply_call_param_align(cg.context, site, align as u64, 0)?;
         apply_call_param_align(cg.context, site, align as u64, 1)?;
     }
+    // An inlined `memcpy` writes memory like any other, so it invalidates what
+    // was cached through it — the same duty `memset_buffer` carries for the
+    // library form, discharged here because this one emits its own call.
+    cg.invalidate_loads_through_buffer();
     Ok(())
 }
 

@@ -44,8 +44,8 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
         HirExprKind::Local(id) => {
             let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
-                slot::LocalSlot::Alloca(alloca) => {
-                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
+                slot::LocalSlot::Alloca(a) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, a.ptr(), HeapPtrSlot::Local(id.0))
                 }
                 slot::LocalSlot::Direct(v) => direct_slot_ptr(v, receiver),
             }
@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
             let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
             let alloca = match s {
                 slot::ParamSlot::Direct(v) => return direct_slot_ptr(v, receiver),
-                slot::ParamSlot::Alloca(alloca) => alloca,
+                slot::ParamSlot::Alloca(a) => a.ptr(),
             };
             let key = HeapPtrSlot::Param(id.0);
             // A static inline `T[N]` param crosses the ABI as an opaque
@@ -151,11 +151,11 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
             let base = place_base_ptr(cg, &f.receiver, tmp_label)?;
             // Shift past the class `__type_id` header (no-op for structs).
             let idx = cg.phys_field_index(f.origin, f.index);
-            cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))
+            Ok(cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))?.ptr())
         }
         // `outer[i].f = …` / `outer[i][j] = …`: the inner index is addressed as
         // a place too, or the write lands in a copy of `outer[i]`.
-        HirExprKind::Index(i) => compute_index_gep(
+        HirExprKind::Index(i) => index_place_ptr(
             cg,
             super::IndexAccess {
                 receiver: &i.receiver,
@@ -212,6 +212,21 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
         return Ok(slot_ptr);
     }
     load_cached_heap_pointer(cg, slot_ptr, cache_key)
+}
+
+/// The element address of a nested `outer[i]`, as the bare pointer the
+/// recursion is written in.
+///
+/// The element type the address carries is dropped deliberately: what this
+/// recursion wants is *where* the sub-object sits, and the caller GEPs on from
+/// there through the field or index below it. The type is re-established at the
+/// access that finally reads or writes.
+fn index_place_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    access: super::IndexAccess<'_>,
+    plan: GepPlan<'_>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    Ok(compute_index_gep(cg, access, plan)?.ptr())
 }
 
 /// Read a `Direct` slot as a buffer pointer for the index path.

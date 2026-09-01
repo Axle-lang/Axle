@@ -1,3 +1,6 @@
+//! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
+//! Depends on: axle_stdlib_macros (L3), axle_common (L1), axle_runtime (L3).
+//!
 //! Axle Standard Library — Rust Runtime
 //!
 //! Implementations of I/O, networking, concurrency, and collections.

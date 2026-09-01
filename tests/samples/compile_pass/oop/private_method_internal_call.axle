@@ -1,12 +1,12 @@
-// A class may freely call its own `__`-prefixed helpers — privacy (E0519) only
+// A class may freely call its own `__`-prefixed helpers — privacy only
 // blocks callers outside the defining class. `set` reaches `__setRaw` through
 // `self`, which is same-class and allowed.
 class Box {
     v : i64;
     constructor() { self.v = 0; }
     fn __setRaw(mut self, x : i64) : void { self.v = x; }
-    fn set(mut self, x : i64) : void { self.__setRaw(x); }
-    fn get(self) : i64 { return self.v; }
+    pub fn set(mut self, x : i64) : void { self.__setRaw(x); }
+    pub fn get(self) : i64 { return self.v; }
 }
 fn main() : i32 {
     let b : Box = new Box();

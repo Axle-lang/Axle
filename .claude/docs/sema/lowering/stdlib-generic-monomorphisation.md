@@ -172,7 +172,7 @@ not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's
 parameter ownership off the shared
-`hir_shared::ownership_facts::OwnershipFacts::ctor_retains_arg`) and the
+`axle_hir_facts::ownership::retention::OwnershipFacts::ctor_retains_arg`) and the
 synthesised destructor frees the concrete field exactly once. Only the
 per-element cleanup of a *stdlib collection* remains open.
 

@@ -139,10 +139,11 @@ mapping `TypeParam`. Transforme un miscompile latent en échec typé.
 
 ### [S3] F3 — La table de types HIR (`push_type`) est append-only, sans garde write-once (CONV-027)
 
-**Problème.** `HirProgram::push_type` (`program/mod.rs:410-414`) est un
+**Problème.** `HirProgram::push_type` (`program/mod.rs:793-797`) est un
 simple `Vec.push` : `id = types.len()`, aucune garde `freeze`. Les instances
-génériques y sont poussées **au milieu du lowering** (`mod.rs:339`) puis
-patchées via `types_def_mut` (`mod.rs:397`). L'unicité des instances ne vient
+génériques y sont poussées **au milieu du lowering** (`instantiate/mint.rs:59`
+pour un struct, `:70` pour une classe, appelés depuis `mod.rs:319-330`) puis
+patchées via `types_def_mut` (`mod.rs:395`). L'unicité des instances ne vient
 d'**aucun gel structurel** — seulement de la discipline du cache
 `generic_instances` + injectivité de `instantiation_key` (F1).
 

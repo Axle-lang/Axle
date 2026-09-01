@@ -16,7 +16,7 @@ mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
 
 Which body a call site enters is not resolved here. It comes from
-`hir_shared::call_graph` — the one resolution six passes read — which
+`axle_hir_facts::call` — the one resolution six passes read — which
 classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
 of judging one. This pass then applies its own policy to that classification,
 and the policy is stated at the arm rather than implied by the resolution: an
@@ -178,7 +178,7 @@ Two families of call edge are inserted by sema/codegen rather than written as a
 - a **constructor edge** — `new Foo()` lowers to an allocation expression and
   `super(...)` to a statement, both running a real ctor body. The allocation's
   `Foo::__ctor` and the base ctor are resolved through the shared
-  `hir_shared::call_graph` index and fed to the fixpoint like any callee, so a
+  `axle_hir_facts::call` index and fed to the fixpoint like any callee, so a
   program that only *allocates* keeps its proof instead of forfeiting it to a
   phantom opaque edge;
 - a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
@@ -266,8 +266,8 @@ Classifies which user functions transfer ownership of a freshly-built
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
 native `String` shim or an already-classified function, resolved
-through the shared `hir_shared::string_facts` /
-`ownership_facts::OwnershipFacts` (so a free function and a static
+through the shared `axle_hir_facts::ownership::strings` /
+`ownership::retention::OwnershipFacts` (so a free function and a static
 method are treated identically). `ffi_string_ownership` reads the same
 shared predicate, keeping "who owns this string" in lock-step between
 the two passes.
@@ -290,7 +290,7 @@ The analysis is the symmetric counterpart of the [`../../memory/runtime/destruct
 The flag survives a call only when the callee is known not to keep the pointer.
 `facts.rs` answers that per kind of callee: a builtin by the `BUILTINS` effect
 table, a callee with **no body** by its declared signature, and a callee **with**
-a body by walking it (`param_capture::captured_params_with`). A carried stdlib
+a body by walking it (`axle_hir_facts::ownership::param::capture::captured_params_with`). A carried stdlib
 body is walked like any other — the distinction that keeps this sound is between
 *walking* a body and *inferring from a stamp*: inferring "non-retaining" from the
 absence of `ContainerMove::Consumes` would be a false proof, because only element
@@ -322,7 +322,7 @@ a shim and wrong for a stdlib method whose Axle body was compiled into
 freeing it frees the exception's own field. The build that *did* see the body
 stamps `HirFunctionExport::returns_borrowed_field`
 (`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
-`HirProgram::stdlib_opaque_string_returns`, and `string_facts::native_string_fns`
+`HirProgram::stdlib_opaque_string_returns`, and `ownership::strings::native_string_fns`
 excludes those ids. A member of that set is treated as no producer at all, so an
 Axle-bodied method that really allocates its result leaks it rather than crashing.
 
@@ -331,9 +331,9 @@ The producer question is two id sets read together, and a consumer that rebuilds
 them inline gets one of them subtly wrong — `hir_passes::container_acquire` did,
 and `m.put(e.getMessage(), v)` then handed the container the exception's own
 `message` field, which both freed (exit 127, silent on Windows). So the pair is
-`string_facts::OwnedStringProducers`, built once, and there is no loose `filter`
+`ownership::strings::OwnedStringProducers`, built once, and there is no loose `filter`
 left to copy: `ffi_string_ownership` and `container_acquire` both go through it.
-Locked by `string_facts`' own unit pair and by
+Locked by `ownership::strings`' own unit pair and by
 `compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
 which aborts without the exclusion.
 

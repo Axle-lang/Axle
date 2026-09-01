@@ -55,10 +55,10 @@ class Slice {
         while (z < n) { self.data[z] = z; z = z + 1; }   // every slot written
     }
 
-    fn size(self) : i64 { return self.len; }
+    pub fn size(self) : i64 { return self.len; }
 
     // Sum of [lo, hi), clamped to the real extent on both ends.
-    fn sumRange(self, lo : i64, hi : i64) : i64 {
+    pub fn sumRange(self, lo : i64, hi : i64) : i64 {
         let t : i64 = 0;
         let i : i64 = lo;
         if (i < 0) { i = 0; }

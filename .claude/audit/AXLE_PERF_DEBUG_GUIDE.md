@@ -18,8 +18,7 @@
 
 **Partie I — Inspection du compilateur**
 
-1. [État actuel du CLI — ce qui existe et ce qui manque](#1-cli-state)
-2. [Ajout des flags `--emit-*` au CLI](#2-emit-flags)
+1. [Les flags d'inspection du CLI](#1-cli-state)
 3. [Comprendre la sortie LLVM IR](#3-ir-reading)
 4. [Comprendre la sortie assembleur](#4-asm-reading)
 5. [Dump du HIR intermédiaire](#5-hir-dump)
@@ -27,9 +26,9 @@
 
 **Partie II — Analyse de performance**
 
-7. [Outils de mesure — wrk, hyperfine, perf](#7-measurement)
+7. [Outils de mesure — `axle bench`, hyperfine, wrk, perf](#7-measurement)
 8. [Profiling runtime — perf, callgrind, samply](#8-profiling)
-9. [Flamegraphs](#9-flamegraphs)
+9. [Flamegraphs — `axle profile`](#9-flamegraphs)
 10. [Compteurs hardware — ce qu'ils veulent dire](#10-hw-counters)
 11. [Comparaison Axle vs Rust/Zig sur un même benchmark](#11-comparison)
 
@@ -60,34 +59,69 @@
 
 <a id="1-cli-state"></a>
 
-## 1. Inspecter le compilateur — flags `--emit-*` shipped
+## 1. Les flags d'inspection du CLI
 
-Les flags décrits dans les §1-§2 originaux (`--emit=llvm/asm/hir/ast/bitcode/object`,
-`-O <0..3>`, `-g`, `--timings`, `-v`, `--no-strip`, `--target`) sont **tous livrés**
-côté CLI. Run `axle build --help` pour la liste à jour.
+`axle build` accepte `--emit=<kind>` avec neuf valeurs
+(`cli_args.rs:15-36`) : `binary` (défaut), `llvm`, `llvm-raw`, `bitcode`, `asm`,
+`object`, `hir`, `ast`, `header`. Plus `-O <0..3>`, `--timings`, `-v`,
+`--target`, `--target-cpu`, `--target-features`, `--pie`, `--alloc-stats`,
+`--incremental`, `--features`. Run `axle build --help` pour la liste à jour.
+
+**Deux distinctions qui décident de ce que tu regardes** :
+
+- `--emit=llvm-raw` sort l'IR **exactement comme codegen l'émet, avant toute
+  passe LLVM** ; `--emit=llvm` sort l'IR **après** le pipeline. Les niveaux sous
+  `-O2` font tourner `always-inline,mem2reg,sroa,early-cse,simplifycfg`
+  (`axle_codegen/src/config.rs:192`), donc la memory-SSA que codegen émet
+  volontairement (liaisons, compteurs, merges de `match`) a déjà été promue dans
+  un `--emit=llvm`, même à `-O0`. Un audit qui compte des `alloca` doit dire
+  lequel des deux il lit.
+- Le **défaut de `-O` est 1**, pas 0 : `-O 0` ne fait tourner ni les transforms
+  HIR ni le pipeline LLVM, et c'est le niveau auquel poser la question « est-ce
+  qu'une optimisation est responsable ? ».
+
+**Il n'y a pas de flag `-g`.** Les symboles de debug sont pilotés par la
+variable d'environnement `AXLE_DEBUG_INFO` (`binary/linker/flags.rs:24`) : quand
+elle est posée, le link garde `.symtab` (`--strip-debug` au lieu de
+`--strip-all`, `linker.rs:340-341`) et, sur Windows, demande un `.pdb`
+(`linker.rs:216-218`). C'est ce que `axle profile` pose lui-même
+(`axle_bench/src/profile/windows.rs:34`). Il n'y a pas non plus de
+`--no-strip` ni de `--sanitize`.
 
 **Workflows courants** :
 
 ```bash
-# IR LLVM lisible
+# IR LLVM après le pipeline de passes
 axle build foo.axle --emit=llvm -o foo.ll
+
+# IR LLVM tel que codegen l'émet, avant toute passe
+axle build foo.axle --emit=llvm-raw -o foo.raw.ll
 
 # Assembleur natif
 axle build foo.axle --emit=asm -O3 -o foo.s
 
-# HIR pretty-print (provisoire `{:#?}`)
+# HIR pretty-print (§5)
 axle build foo.axle --emit=hir
 
-# Binaire optimisé avec debug info
-axle build foo.axle -O3 -g -o foo
+# AST debug print
+axle build foo.axle --emit=ast
+
+# Binaire optimisé, symboles conservés
+AXLE_DEBUG_INFO=1 axle build foo.axle -O3 -o foo
 
 # Timings du pipeline
 axle build foo.axle --timings
+
+# Comptage d'allocations du programme produit (coûte du temps : ne pas
+# chronométrer avec)
+axle build foo.axle --alloc-stats
 ```
 
 Les §3-§11 ci-dessous expliquent comment **lire** ces sorties.
 
 ---
+
+<a id="3-ir-reading"></a>
 
 ## 3. Comprendre la sortie LLVM IR
 
@@ -173,18 +207,24 @@ loop:
   ...
 ```
 
-Les getter/setter triviaux **doivent** s'inliner. Si non, ajouter un attribut `alwaysinline` côté codegen pour les méthodes de ≤ 5 instructions.
+Les getter/setter triviaux **doivent** s'inliner, et le mécanisme est déjà là :
+`hir_analyses::inline_decision` stampe `InlineHint::Always` sur tout corps
+non-récursif, non-arena de ≤ 16 statements
+(`INLINE_ALWAYS_STMT_THRESHOLD`, `axle_common/src/limits.rs:172`), et
+l'`AlwaysInliner` de LLVM tourne dès `-O0`. Un getter non inliné n'est donc pas
+un attribut manquant : c'est un corps qui a raté le stamp — regarder pourquoi
+dans `inline_decision.rs`, pas ajouter un `alwaysinline` à la main.
 
 #### 3.2.4. Vérifier les bounds checks
 
-**Cherche** : `__axle_bounds_panic`, `@llvm.trap`, branches conditionnelles avant chaque `getelementptr`.
+**Cherche** : `axle_panic_oob` (le symbole réel, `axle_common::abi::symbol::PANIC_OOB`), `@llvm.trap`, branches conditionnelles avant chaque `getelementptr`.
 
 ```llvm
 ; Anti-pattern : bounds check à chaque accès
 %idx_ok = icmp ult i32 %i, %arr.len
 br i1 %idx_ok, label %ok, label %panic
 panic:
-  call void @__axle_bounds_panic()
+  call void @axle_panic_oob(i64 %i, i64 %arr.len)
   unreachable
 ok:
   %elem = load i32, ptr %elem_ptr
@@ -306,7 +346,12 @@ Sur un code compute-bound (mandelbrot, nbody), tu **veux** voir du SIMD. S'il n'
 - Dépendances de données (chaque itération utilise la précédente).
 - Types non-alignés.
 
-Passer en `-O3 -mcpu=native` pour forcer l'usage du meilleur CPU local. Si toujours pas de SIMD : investigation plus profonde.
+Le codegen est **déjà tuné sur le CPU hôte par défaut** (`get_host_cpu_name` /
+`get_host_cpu_features`, `binary/object.rs:221-222`) ; `--target-cpu` et
+`--target-features` servent à *écraser* ce défaut, typiquement pour un build
+reproductible. Il n'y a pas de `-mcpu`. Si `-O3` ne vectorise toujours pas :
+investigation plus profonde (la vectorisation sema est
+`hir_passes/auto_vectorize`, gatée par `legality.rs`).
 
 #### 4.3.4. Branches dans les boucles chaudes
 
@@ -336,7 +381,8 @@ Le HIR est la représentation après sema. Si le codegen produit du code bizarre
 ### 5.1. Pretty-printer HIR — livré
 
 Le HIR pretty-printer dédié vit dans `axle_sema::pretty::pretty_hir`
-et est branché sur `axle build --emit=hir`. Une ligne par statement,
+(`axle_sema/src/pretty/hir_dump/mod.rs:30`) et est branché sur
+`axle build --emit=hir` (`axle_cli/src/pipeline/emit.rs:230`). Une ligne par statement,
 une par expression, types rendus via `pretty_type` (`Array<i32>`,
 `Point*`), opérateurs infix, ID `local#N` / `param#N` / `field#N`.
 
@@ -377,8 +423,9 @@ Technique très utile : `cargo insta` pour snapshot-tester les HIR :
 #[test]
 fn hir_snapshot_hello() {
     let source = include_str!("../samples/hello.axle");
-    let (_, typed) = pipeline::run_analysis_pipeline(source, "hello.axle").unwrap();
-    insta::assert_snapshot!(pretty_print(typed.hir.as_ref().unwrap()));
+    let (_, typed) =
+        front::run_analysis_pipeline(source, "hello.axle", opt_level, &target_facts, &prof);
+    insta::assert_snapshot!(axle_sema::pretty::pretty_hir(typed.hir.as_ref().unwrap()));
 }
 ```
 
@@ -395,15 +442,18 @@ Plus rarement utile que le HIR, mais parfois indispensable :
 - Ambigüité syntaxique (opérateurs, priorités).
 - Désaccord entre ce que tu as écrit et ce que le parser a vu.
 
-Aujourd'hui `{:#?}` sur `Program` fait l'affaire :
+Aujourd'hui `{:#?}` sur `Program` fait l'affaire. C'est un flag de `build`, pas
+de `check` — `axle check` n'accepte que `--target` et `--features` :
 
 ```bash
-axle check --emit=ast hello.axle
+axle build --emit=ast hello.axle
 ```
 
 **Trop verbeux** en pratique (chaque `Span` est imprimé en 5 lignes). Un pretty-printer AST plus compact serait bienvenu mais c'est rarement critique.
 
-Pour investiguer le parser sans dump AST complet, **`axle_parser` expose des tests** comme `let tokens = tokenize(src)` → inspecter les tokens. Ça suffit généralement.
+Pour investiguer le parser sans dump AST complet, **`axle_parser`
+(`crates/1-frontend/axle_parser`) expose des tests** comme
+`let tokens = tokenize(src)` → inspecter les tokens. Ça suffit généralement.
 
 ---
 
@@ -413,7 +463,34 @@ Pour investiguer le parser sans dump AST complet, **`axle_parser` expose des tes
 
 ## 7. Outils de mesure
 
-### 7.1. hyperfine — le go-to pour benchmarking
+### 7.0. `axle bench` — le harnais intégré
+
+Avant de sortir hyperfine, il y a `axle bench` (`axle_cli/src/commands/bench.rs`,
+moteur `crates/6-tools/axle_bench/`) : il compile, chauffe, mesure, et sait
+comparer aux mêmes sources écrites dans un autre langage.
+
+```bash
+# Balaye O0..O3 en une invocation (omettre -O)
+axle bench prog.axle
+
+# Un niveau, 30 runs mesurés après 5 de chauffe
+axle bench prog.axle -O 3 --runs 30 --warmup 5
+
+# Budget de temps plutôt qu'un nombre de runs
+axle bench prog.axle --min-seconds 10
+
+# Comparer à prog.cpp / prog.rs posés à côté
+axle bench prog.axle --compare cpp,rust
+
+# Rapport structuré
+axle bench prog.axle --format json --output report.json
+```
+
+`--compare` lit `<stem>.cpp` / `<stem>.rs` à côté de l'entrée et saute avec un
+avertissement si le compilateur ou la source manque. `--min-seconds` calibre le
+nombre de runs sur les timings de chauffe (plafonné à 5000).
+
+### 7.1. hyperfine — pour comparer des binaires déjà construits
 
 ```bash
 cargo install hyperfine
@@ -478,7 +555,10 @@ Ce sont **deux worlds différents**. Un binaire rapide peut sortir d'un compilat
 
 ### 7.4. wrk pour HTTP
 
-Une fois qu'Axle aura un serveur HTTP fonctionnel :
+Le dépôt porte déjà un serveur de charge TCP cross-langage sous
+`tests/http_server/` (`server.axle` + `server.c` / `server.rs` / `server_win.c`,
+pilotés par `driver.rs` et `linux.sh` / `windows.sh` — voir son `README.md`).
+Pour un serveur ad hoc :
 
 ```bash
 wrk -t8 -c100 -d30s --latency http://localhost:8080/
@@ -562,9 +642,16 @@ Sortie :
 
 ### 8.2. Pour que `perf` ait des noms de fonction lisibles
 
-Le binaire doit avoir les **symboles DWARF**. Si tu lances `axle build -g` (après ajout du flag), ça devrait produire un binaire avec debug info.
+Le binaire doit garder ses symboles. Par défaut le link passe `--strip-all` ;
+poser `AXLE_DEBUG_INFO` bascule sur `--strip-debug`, qui conserve `.symtab`
+(`binary/linker.rs:340-341`) :
 
-Sans `-g`, `perf` affiche des adresses hex anonymes — quasi inutilisable.
+```bash
+AXLE_DEBUG_INFO=1 axle build foo.axle -O3 -o foo
+```
+
+Sans ça, `perf` affiche des adresses hex anonymes — quasi inutilisable.
+(`axle profile` pose la variable lui-même, il n'y a rien à faire.)
 
 Vérification :
 
@@ -626,7 +713,22 @@ callgrind_annotate callgrind.out.* | head -30
 
 Représentation visuelle des callstacks agrégés. **Le meilleur outil** pour "où passe le temps" sur du code complexe.
 
-### 9.1. Génération
+### 9.0. `axle profile` — le chemin intégré
+
+```bash
+axle profile prog.axle                      # → prog.svg
+axle profile prog.axle -O 3 --frequency 999 -o out.svg --timeout 60
+```
+
+Compile, lance sous `perf record`, replie les stacks et écrit le SVG
+(`axle_cli/src/commands/profile.rs`, moteur `axle_bench/src/profile/linux.rs`).
+Il pose `AXLE_DEBUG_INFO` lui-même, donc les symboles sont là sans réglage.
+**Linux + perf uniquement** ; le chemin Windows
+(`axle_bench/src/profile/windows.rs`) passe par un `.pdb`. Les sections
+ci-dessous restent utiles quand tu veux piloter `perf` à la main (differential
+flamegraphs, options de record particulières).
+
+### 9.1. Génération manuelle
 
 ```bash
 # Install
@@ -862,7 +964,7 @@ Exemple de tableau publiable :
 ## binarytrees (N=18)
 
 Hardware: AMD Ryzen 9 7950X, 32 GB DDR5-5600, Ubuntu 24.04
-Toolchains: axle 0.3.0, rustc 1.78.0, zig 0.12.0, clang 18.0.0
+Toolchains: axle <version>, rustc <version>, zig <version>, clang <version>
 
 | Language   | Time (mean)  | Stdev    | vs Axle |
 |------------|--------------|----------|---------|
@@ -884,9 +986,16 @@ Reproducible: https://github.com/you/axle-benchmarks
 
 ## 12. Debugging du compilateur (côté Rust)
 
-### 12.1. Logging structuré avec `tracing`
+### 12.1. Logging structuré avec `tracing` — **proposition, pas état actuel**
 
-Le compilateur actuel utilise des `println!` ad hoc. Passer à `tracing` transforme l'expérience :
+`tracing` / `tracing-subscriber` ne sont branchés que dans **`axle_lsp`**
+(`crates/6-tools/axle_lsp/Cargo.toml:44-45`, init
+`axle_lsp/src/logging.rs`, qui respecte `RUST_LOG`). Le reste du compilateur n'a
+pas de subscriber : `RUST_LOG=axle_sema=debug axle build …` n'affiche rien
+aujourd'hui. Ce qui existe côté `axle build` est `--timings` / `-v`
+(`axle_cli/src/pipeline/profiling.rs`).
+
+Ce qui suit décrit donc la **cible**, pas l'existant :
 
 ```rust
 // Dans chaque crate :
@@ -980,7 +1089,7 @@ Meilleur que `println!` pour du debug ponctuel. Affiche le type et la valeur for
 cargo build  # version debug
 rust-gdb --args target/debug/axle build foo.axle
 
-(gdb) break axle_sema::hir_builder::build_with_ctx
+(gdb) break axle_sema::hir_builder::build_with_ctx   # mod.rs:328
 (gdb) run
 (gdb) print ctx.errors
 (gdb) step
@@ -1008,29 +1117,31 @@ Tu vois la stack trace au moment du freeze. Souvent : récursion infinie dans un
 
 ## 13. Debugging des programmes Axle compilés
 
-### 13.1. Compiler avec debug info (`-g`)
+### 13.1. Compiler en conservant les symboles
 
-**Aujourd'hui absent du CLI.** À ajouter (§2). Une fois en place :
+Il n'y a pas de flag `-g` : c'est la variable d'environnement `AXLE_DEBUG_INFO`
+qui fait garder `.symtab` au link (`binary/linker.rs:340-341`), et sur Windows
+demander un `.pdb` (`linker.rs:216-218`).
 
 ```bash
-axle build -g -O0 foo.axle      # débogable
-axle build -g -O2 foo.axle      # optimisé mais débogable (variables souvent optimisées out)
+AXLE_DEBUG_INFO=1 axle build -O 0 foo.axle   # débogable
+AXLE_DEBUG_INFO=1 axle build -O 2 foo.axle   # optimisé, symboles présents
+                                             # (variables souvent optimisées out)
 ```
 
-Sans `-g`, un debugger voit des adresses hex, pas des noms.
+Sans elle, un debugger voit des adresses hex, pas des noms. Noter la limite :
+c'est la **table de symboles** qui est conservée, pas un DWARF complet — il n'y
+a pas d'émission de debug info de niveau source, donc `break foo.axle:42` et
+`list` restent hors de portée (cf. §14.5).
 
 ### 13.2. Vérifier que le binaire a les symboles
 
 ```bash
 file foo
-# cible : ELF 64-bit LSB executable, ..., with debug_info, not stripped
+# cible : ELF 64-bit LSB executable, ..., not stripped
 
 # Liste les fonctions :
 nm foo | head
-
-# Inspecte les sections DWARF :
-objdump -h foo | grep debug
-# cible : voir .debug_info, .debug_line, etc.
 ```
 
 ### 13.3. `println` debugging
@@ -1051,7 +1162,7 @@ Limites :
 
 ### 13.4. Logging conditionnel
 
-Aujourd'hui Axle n'a pas de macro `#[cfg(debug_assertions)]`. Workaround : une fonction `debug_log(msg: string)` dans la stdlib qui no-op en release :
+Axle n'a pas d'équivalent de `#[cfg(debug_assertions)]`. Workaround : une fonction `debug_log(msg: string)` qui no-op en release :
 
 ```axle
 fn debug_log(msg: string) : void {
@@ -1191,25 +1302,26 @@ pub fn arena_reset(arena: &mut Arena) {
 
 Valgrind comprend alors **vraiment** le pattern arena.
 
-### 15.2. AddressSanitizer (ASan)
+### 15.2. AddressSanitizer (ASan) — **non livré**
 
-Plus rapide que valgrind (~2x slowdown vs 10-50x), **équivalent en détection**. Compilé directement dans le binaire :
+Plus rapide que valgrind (~2x slowdown vs 10-50x), **équivalent en détection**. Compilé directement dans le binaire. Il n'y a **aucun flag `--sanitize`** dans le CLI aujourd'hui ; ce qui suit décrit la forme visée :
 
 ```bash
-# À ajouter au CLI : --sanitize=address
+# CIBLE, pas encore livré
 axle build --sanitize=address foo.axle -o foo-asan
 ./foo-asan
 ```
 
-Implémentation côté Axle : passer `-fsanitize=address` à `clang` lors du linking final.
+Implémentation côté Axle : passer `-fsanitize=address` à `clang` lors du linking final (`configure_unix_linker`, `binary/linker.rs:293`).
 
 **Détecte** : use-after-free, buffer overflow, use-after-scope, double-free.
 
-### 15.3. UndefinedBehaviorSanitizer (UBSan)
+### 15.3. UndefinedBehaviorSanitizer (UBSan) — **non livré**
 
-Détecte les comportements indéfinis qui se glissent via l'IR :
+Détecte les comportements indéfinis qui se glissent via l'IR. Même statut que §15.2 :
 
 ```bash
+# CIBLE, pas encore livré
 axle build --sanitize=undefined foo.axle
 ./foo
 # → si overflow signed, division par 0, etc. : message détaillé
@@ -1219,9 +1331,11 @@ axle build --sanitize=undefined foo.axle
 
 ### 15.4. ThreadSanitizer (TSan)
 
-Une fois Axle aura du threading réel :
+Axle a bien du threading réel (`spawn` → `Task<T>` sur un thread OS,
+`synchronized` sur `parking_lot::RawMutex`, pool de workers d'offload) :
 
 ```bash
+# CIBLE, pas encore livré
 axle build --sanitize=thread foo.axle
 ./foo
 # → détecte data races
@@ -1231,9 +1345,13 @@ Essentiel pour valider la soutenance "no data races by design".
 
 ### 15.5. Recommandation
 
-- **Dev** : ASan activé en permanence (2x slowdown tolérable).
+- **Dev** : ASan activé en permanence (2x slowdown tolérable) — dès qu'il existe.
 - **CI** : valgrind sur les samples critiques, ASan sur tous les tests.
 - **Release** : aucun sanitizer.
+
+En attendant les flags, le levier réel côté correction mémoire est le corpus
+`cargo test -p axle_cli --test integration`, qui **compile ET exécute** : un
+double-free y sort comme un mauvais code de sortie ou un SIGSEGV.
 
 ---
 
@@ -1262,9 +1380,17 @@ label %merge:
 **Étape 1** : sortir l'IR avant verify.
 
 ```bash
-axle build --emit=llvm foo.axle
-# → foo.ll produit même si verify échoue plus tard
+axle build --emit=llvm-raw foo.axle
+# → l'IR tel que codegen l'a émis, avant toute passe
 ```
+
+Note : la vérification du module se fait au **point d'étranglement de
+l'émission**, `axle_codegen/src/binary/object.rs:243-245` — un `module.verify()`
+juste avant le `write_to_file`, avec le commentaire qui dit pourquoi il est là
+plutôt qu'en amont (`prepare_user_module` vérifie le chemin de compilation avant
+ses passes, mais `ir_to_binary` et les `--emit=object|asm` nus le contournent).
+Si le message vient de `module_verify_failed`, l'IR était invalide **avant** le
+backend.
 
 **Étape 2** : faire tourner verify manuellement sur une copie :
 
@@ -1274,10 +1400,13 @@ opt -verify -S foo.ll -o /dev/null 2>&1 | head -20
 
 **Étape 3** : localiser la fonction fautive. Le message pointe vers une fonction et un bloc. Ouvre `foo.ll`, cherche la fonction.
 
-**Étape 4** : retour au HIR. Souvent, le bug est en amont. Dump le HIR :
+**Étape 4** : retour au HIR. Souvent, le bug est en amont. Dump le HIR — et
+dumper aussi l'IR **pré-passes** pour savoir si c'est codegen ou une passe LLVM
+qui a produit la forme invalide :
 
 ```bash
-axle check --emit=hir foo.axle
+axle build --emit=hir foo.axle
+axle build --emit=llvm-raw foo.axle
 ```
 
 Cherche l'anomalie dans le HIR (§5.2). **La plupart des erreurs LLVM viennent d'un HIR incohérent.**
@@ -1290,12 +1419,15 @@ Cherche l'anomalie dans le HIR (§5.2). **La plupart des erreurs LLVM viennent d
 | "Argument type does not match" | Un cast manquant entre types différents (i32 ↔ i64, ptr ↔ ptr différents) |
 | "Instruction does not dominate all uses" | Variable utilisée avant d'être stored (anti-pattern codegen) |
 | "Unreachable basic block" | Block orphelin après un return / unreachable inséré sans cleanup |
-| "Invalid type for llvm.dbg.declare" | Debug info mal formée (n'arrive que si `-g`) |
+| "Invalid type for llvm.dbg.declare" | Debug info mal formée |
 | "Function return type does not match" | HIR dit i32, LLVM fn signature dit i64 ou autre |
 
 ### 16.4. Astuce anti-régression
 
 Ajouter un test qui lance `opt -verify` sur l'IR produit pour chaque sample :
+
+(La vérification est déjà faite par le kernel à chaque émission d'objet ; le test
+ci-dessous reste utile pour couvrir les chemins qui n'émettent pas d'objet.)
 
 ```rust
 #[test]
@@ -1369,13 +1501,17 @@ Symptôme : `free(): invalid pointer` ou abort via `malloc_consolidate`.
 
 **Cause Axle typique** : un `ArenaRef<T>` est promu en heap par escape analysis, puis drop automatique appelle `free` alors que l'arena reset le ré-utilise.
 
-**Diagnostic** : ASan te dit exactement où le premier free et le deuxième free se sont produits.
+**Diagnostic** : ASan te dirait exactement où le premier free et le deuxième
+free se sont produits — mais le flag n'existe pas encore (§15.2). En attendant :
+`valgrind --leak-check=full ./foo`, et surtout le corpus
+`cargo test -p axle_cli --test integration`, qui **compile et exécute** chaque
+sample : un double-free y sort comme un mauvais code de sortie ou un SIGSEGV.
+C'est le tripwire anti-double-free du dépôt.
 
 ```bash
-axle build --sanitize=address foo.axle
-./foo
-# → "double-free detected at ..."
-# → "previously freed at ..."
+cargo build -p axle_stdlib -p axle_runtime   # les deux staticlibs d'abord
+cargo test -p axle_cli --test integration
+valgrind --leak-check=full ./foo
 ```
 
 ### 17.4. Use-after-free
@@ -1408,8 +1544,10 @@ Les pires. Symptôme : le programme donne de mauvais résultats sans crasher. Ca
 
 **Diagnostic** :
 1. ASan pour buffer overflow.
-2. TSan (une fois threading existe) pour race conditions.
-3. Diffs entre HIR et IR pour bug codegen.
+2. TSan pour race conditions (dès que le flag existe).
+3. Diffs entre HIR (`--emit=hir`) et IR **pré-passes** (`--emit=llvm-raw`) pour
+   un bug codegen ; diff `--emit=llvm-raw` vs `--emit=llvm` pour incriminer une
+   passe LLVM.
 
 ---
 
@@ -1491,7 +1629,7 @@ Claude peut automatiser cette dichotomie.
 
 > "Stack trace du panic :
 > ```
-> thread 'main' panicked at crates/axle_sema/src/hir_builder/expr/calls.rs:229:40:
+> thread 'main' panicked at crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method.rs:229:40:
 > index out of bounds: the len is 3 but the index is 4
 > stack backtrace:
 >    0: ...
@@ -1499,7 +1637,7 @@ Claude peut automatiser cette dichotomie.
 >    8: axle_sema::hir_builder::expr::calls::method_call
 > ```
 >
-> Voici le fichier qui reproduit : [fichier]. Voici le code de `calls.rs:229` : [extrait]. Analyse ce qui se passe : pourquoi l'index 4 est utilisé alors que la len est 3 ?"
+> Voici le fichier qui reproduit : [fichier]. Voici le code de `method.rs:229` : [extrait]. Analyse ce qui se passe : pourquoi l'index 4 est utilisé alors que la len est 3 ?"
 
 Claude a **tout** pour raisonner : trace, code, input. Il peut pointer la cause exacte.
 
@@ -1521,7 +1659,7 @@ Claude a **tout** pour raisonner : trace, code, input. Il peut pointer la cause 
 
 Quand le code impliqué est trop gros :
 
-> "Le bug est dans `axle_sema/src/hir_builder/escape.rs`. Lis-le entièrement. Ensuite regarde le test qui échoue dans `axle_sema/src/tests/escape_test.rs::test_heap_to_stack_promotion`. Explique-moi pourquoi ce test échoue après la modification [diff] que j'ai faite."
+> "Le bug est dans `crates/2-sema/axle_sema/src/hir_passes/escape/`. Lis le dossier entièrement (`mod.rs`, `collector/`, `promoter.rs`, `seal.rs`, `arena/`). Ensuite regarde le test qui échoue dans `hir_passes/escape/tests.rs`. Explique-moi pourquoi ce test échoue après la modification [diff] que j'ai faite."
 
 ---
 
@@ -1632,30 +1770,36 @@ Pas parfait mais donne un premier jet automatisé.
 
 Liste des optimisations à vérifier en priorité quand tu profiles un hot spot Axle. Classées par effort / gain.
 
-### Effort faible, gain potentiellement élevé
+Le catalogue vivant des leviers ouverts, avec le **fait manquant** qui bloque
+chacun, vit dans [`../roadmap/optimisations.md`](../roadmap/optimisations.md) —
+c'est là qu'on regarde avant d'ouvrir un chantier. Ce qui suit est la checklist
+de *diagnostic* : ce qu'on vérifie sur un hot spot avant de conclure.
 
-- [ ] **`-O3` au lieu de `-O0`** : gain 2-10x sur code compute-bound.
-- [ ] **`-march=native`** : active AVX2/AVX-512 si CPU le supporte.
-- [ ] **LTO (Link-Time Optimization)** : passer `-flto` au linker. Gain 5-15% cumulatif.
-- [ ] **jemalloc/mimalloc** au lieu du malloc système : gain 10-30% sur les workloads allocation-heavy.
-- [ ] **Inlining des méthodes triviales** : ajouter `alwaysinline` attribute sur les accessors.
-- [ ] **Suppression des refcount inutiles** sur `ArenaRef` : bug connu, doit être fixé.
-- [ ] **Bounds check elision** dans les boucles invariantes : vérifier que LLVM le fait, sinon forcer.
+### À vérifier d'abord, sur le binaire qu'on mesure
 
-### Effort moyen
+- [ ] **Le niveau `-O`.** Le défaut est `1`. Comparer `-O 1` et `-O 3` avant toute conclusion.
+- [ ] **Le tuning CPU.** Host-tuné par défaut ; un `--target-cpu` posé pour la reproductibilité désactive AVX2/AVX-512.
+- [ ] **Le compte de gardes à `-O0`.** Une preuve sema perdue (bornes, non-négativité) se voit à `-O0` et se fait masquer par LLVM à `-O3`. Compter les gardes au bon niveau.
+- [ ] **`--emit=llvm-raw` vs `--emit=llvm`.** Un `alloca` vu dans le second n'est pas le même signal que dans le premier.
+- [ ] **`--alloc-stats`** pour savoir si le hot spot est du trafic d'allocation (mais ne pas chronométrer avec : il coûte un appel et deux atomiques par allocation).
 
-- [ ] **Escape analysis plus fine** : promouvoir plus d'allocations en stack.
-- [ ] **Devirtualisation** : résoudre les appels de méthodes sur types scellés à compile-time.
-- [ ] **String interning** : strings littérales identiques partagent la même adresse.
-- [ ] **Constant folding étendu** : `"a" + "b"` → `"ab"` à compile-time.
-- [ ] **Strength reduction** : `x * 2` → `x << 1`, `x % 8` → `x & 7`.
-- [ ] **Loop unrolling manuel** sur les boucles chaudes à count connu.
+### Déjà livré — ne pas re-proposer
 
-### Effort élevé
+- **Inlining des méthodes triviales** : `inline_decision` stampe `Always` à ≤ 16 statements, l'`AlwaysInliner` tourne dès `-O0`.
+- **Strength reduction** : `hir_passes/strength_reduce.rs` (`x * 2^k`, `x * -(2^k)`, et `x / 2^k` → `ushr` / `x % 2^k` → masque sous preuve de non-négativité).
+- **String interning** : `intern_cstring` / `interned_string` (`hir_codegen/expr/leaves/string_literal.rs`), globals en `Private`.
+- **SIMD exposé côté Axle** : types vectoriels natifs (`i8x16`, `f64x4`, …) avec `splat` / `load` / `movemask` — la `HashMap` stdlib s'en sert pour son probe.
+- **Auto-vectorisation** : `hir_passes/auto_vectorize` (map, zip-map, AXPY, réduction additive).
+- **ICF + `--gc-sections` + internalisation** : voir `perf/linker/`.
 
-- [ ] **SIMD intrinsics** exposées côté Axle (type `Vec<T, N>` avec support LLVM).
-- [ ] **Profile-Guided Optimization** : collecter un profile d'exécution, recompiler avec ce profile pour optimiser les hot paths.
-- [ ] **Custom allocator per type** : allocateur spécialisé pour les objets les plus alloués.
+### Leviers ouverts — chacun a son entrée dans `optimisations.md`
+
+- [ ] **Escape analysis plus fine** (arène → stack généralisé) — `ALLOC_ROUTING` F2.
+- [ ] **`match` dense en jump table** — `perf/codegen/PERF_CODEGEN_SWITCH_TABLE`, le plus rentable de la campagne codegen.
+- [ ] **Devirtualisation** sur types scellés.
+- [ ] **PRE / GVN inter-bloc** — `CSE_GVN` F6.
+- [ ] **`!noalias` scopé** — bloqué sur un oracle d'alias absent, et un `!noalias` faux est un miscompile que `module.verify` ne voit pas.
+- [ ] **Profile-Guided Optimization**.
 - [ ] **Struct layout optimization** : reorder fields pour aligner sur cache lines.
 
 ---
@@ -1672,13 +1816,13 @@ Erreurs courantes qui font perdre des jours.
 - **Un seul run** sans moyenne/stdev → variance masque le signal.
 - **Pas de warmup** → premier run pénalisé par cold cache.
 - **Background processes** actifs (Slack, browser, backups) → bruit ±20%.
-- **Oublier de stripper les symboles debug** dans un run de prod → biais.
+- **Mesurer avec `AXLE_DEBUG_INFO` posé** → le binaire garde `.symtab`, ce qui n'est pas la forme livrée.
 - **Comparer le mauvais chose** : `axle build` (compilation) vs `./bin` (exécution) sont deux métriques différentes.
 
 ### 22.2. Profiling
 
-- **Profiler un -O0** → Claude voit des hot spots qui disparaissent en -O2.
-- **Pas de debug symbols** → flamegraph illisible.
+- **Profiler un `-O 0`** → des hot spots qui disparaissent en `-O 2`. (Inversement : **compter des gardes à `-O3`** cache une preuve sema perdue.)
+- **Pas de symboles** (`AXLE_DEBUG_INFO` non posé, ou `axle profile` non utilisé) → flamegraph illisible.
 - **Sampling frequency trop basse** → manquer des fonctions courtes chaudes.
 - **Ne pas vérifier la validation** : un profile où le résultat final est faux n'enseigne rien.
 
@@ -1744,38 +1888,42 @@ Erreurs courantes qui font perdre des jours.
 
 ```bash
 # ─── INSPECTION ────────────────────────────────────────
-axle build --emit=llvm   foo.axle    # IR LLVM texte
-axle build --emit=asm    foo.axle    # assembleur
-axle build --emit=bitcode foo.axle   # bitcode
-axle check --emit=hir    foo.axle    # HIR pretty-print
-axle check --emit=ast    foo.axle    # AST debug print
-axle build -g -O0        foo.axle    # binaire débogable
-axle build -O3           foo.axle    # binaire optimisé
+axle build --emit=llvm     foo.axle  # IR LLVM APRÈS les passes
+axle build --emit=llvm-raw foo.axle  # IR LLVM AVANT toute passe
+axle build --emit=asm      foo.axle  # assembleur
+axle build --emit=bitcode  foo.axle  # bitcode
+axle build --emit=object   foo.axle  # .o pré-link
+axle build --emit=hir      foo.axle  # HIR pretty-print
+axle build --emit=ast      foo.axle  # AST debug print
+axle build --emit=header   foo.axle  # .h des exports extern "C"
+axle build --timings       foo.axle  # timings par phase
+axle build --alloc-stats   foo.axle  # tally d'allocations du programme
+axle build -O 3            foo.axle  # binaire optimisé (défaut : -O 1)
+AXLE_DEBUG_INFO=1 axle build foo.axle   # garde .symtab (pas de flag -g)
 
 # ─── MEASURE ──────────────────────────────────────────
+axle bench foo.axle                          # balaye O0..O3
+axle bench foo.axle -O 3 --runs 30 --warmup 5
+axle bench foo.axle --compare cpp,rust       # lit foo.cpp / foo.rs
+axle bench foo.axle --format json --output r.json
 hyperfine --warmup 3 --runs 20 './foo'
 time ./foo
 /usr/bin/time -v ./foo              # peak mem + page faults
 wrk -t8 -c100 -d30s http://.../     # HTTP stress
 
 # ─── PROFILE ──────────────────────────────────────────
+axle profile foo.axle -O 3 -o foo.svg    # perf + flamegraph, Linux
 perf record -F 999 --call-graph dwarf ./foo
 perf report
 perf stat -d ./foo
 samply record ./foo                  # cross-platform
 
-# ─── FLAMEGRAPH ───────────────────────────────────────
-cargo flamegraph -- ./foo
-
 # ─── DEBUG ────────────────────────────────────────────
 gdb ./foo                            # interactif
 rust-gdb --args target/debug/axle build foo.axle   # debug le compilateur
 lldb ./foo                           # macOS / Linux
-
-# ─── SANITIZERS ───────────────────────────────────────
-axle build --sanitize=address foo.axle && ./foo
-axle build --sanitize=undefined foo.axle && ./foo
 valgrind --leak-check=full ./foo
+# (pas de --sanitize dans le CLI : voir §15.2)
 
 # ─── IR INVESTIGATION ─────────────────────────────────
 opt -verify -S foo.ll -o /dev/null
@@ -1784,13 +1932,13 @@ opt -O3 -stats foo.ll -o /dev/null 2>&1
 llc -O3 -filetype=asm foo.bc -o foo.s
 
 # ─── RUST COMPILER DEBUG ──────────────────────────────
-RUST_LOG=axle_sema=debug,axle_codegen=trace axle build foo.axle
 RUST_BACKTRACE=full axle build foo.axle
 cargo test -p axle_sema test_name -- --nocapture
+# RUST_LOG n'agit que sur axle_lsp (seul crate avec un subscriber tracing)
 
 # ─── COMPARE AXLE vs RUST ─────────────────────────────
-axle build --emit=asm -O3 foo.axle      -o foo-axle.s
-rustc      --emit=asm -O foo.rs         -o foo-rust.s
+axle build --emit=asm -O 3 foo.axle     -o foo-axle.s
+rustc      --emit=asm -O   foo.rs       -o foo-rust.s
 delta foo-axle.s foo-rust.s
 ```
 

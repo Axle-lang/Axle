@@ -280,7 +280,7 @@ mod tests {
     /// input `env_set`'s store clamp reads.
     fn ctx_with_local_ty(id: u32, ty: HirType) -> RangeCtx {
         let mut ranges = HashMap::new();
-        if let Some(iv) = crate::hir_analyses::range::tyrange::int_type_range(&ty) {
+        if let Some(iv) = axle_hir_facts::int::ty_range::int_type_range(&ty) {
             ranges.insert(LocalId::new(id), iv);
         }
         RangeCtx::for_test_with_ranges(ranges)

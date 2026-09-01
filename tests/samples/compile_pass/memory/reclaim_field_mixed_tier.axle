@@ -11,7 +11,7 @@
 class C {
     buf : i8[];
     constructor() { self.buf = malloc<i8>(8); }
-    fn cycle(mut self) {
+    pub fn cycle(mut self) {
         self.buf = malloc<i8>(3000000);
         self.buf = malloc<i8>(16);
     }

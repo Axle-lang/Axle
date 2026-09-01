@@ -21,6 +21,15 @@
 //!
 //! The walker is intentionally conservative — any visible release call OR a
 //! `return local` (ownership transfer to the caller) clears the local.
+//!
+//! A **stdlib handle class with a registered teardown** is not tracked at all:
+//! `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the sole
+//! owner of the handle and collapses every alias onto it, so the resource is
+//! released and the premise above does not hold. The skip is keyed on the
+//! registered teardown rather than on being a handle class, because one
+//! *without* a release method is deliberately left un-torn-down — a leak, never
+//! a double-free, since a handle is a shared `i64` — and is exactly the case
+//! this check should still report.
 //! Parameters are never tracked: the caller passed the handle in and stays
 //! responsible for releasing it (the borrowed-handle convention).
 //!
@@ -33,6 +42,7 @@
 //!   tracked, so a resource that escapes into one is not this check's business.
 
 use crate::error::SemanticError;
+use axle_common::abi;
 use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
@@ -111,6 +121,21 @@ fn check_function(
             continue;
         }
         if let Some(class) = l.ty.peel_class_id() {
+            // A stdlib **handle** class whose release method is registered is
+            // torn down by the compiler: `drop_insertion` stamps a single
+            // scope-exit `CloseStdlibHandle` on the sole owner of the handle,
+            // collapsing every alias onto it. The resource is released, so the
+            // premise of this check — that a local never closed is a local
+            // that leaks — does not hold, and the diagnostic would ask the
+            // author to write a call the compiler already emits.
+            //
+            // Keyed on the registered teardown rather than on "is a handle
+            // class", because a handle class *without* one is left
+            // un-torn-down on purpose (a leak, never a double-free) and is
+            // exactly the case this check should still report.
+            if program.stdlib_handle_teardown(class).is_some() {
+                continue;
+            }
             if program.class_implements(class, closeable_id) {
                 tracked.insert(
                     l.id,
@@ -204,33 +229,51 @@ impl<'a> CloseableVisitor<'a> {
     }
 }
 
-/// `true` iff the method name's final segment is `member`, in any form a
-/// body carries: the bare source spelling (a synthesised stdlib method keeps
-/// its source name, the FFI symbol living in `link_name`), the dotted user form
-/// `Class.member`, or a legacy FFI-mangled `__axle_stdlib_..._member` (final
-/// `_`-segment).
+/// `true` iff the method name names `member`, in any form a body carries: the
+/// dotted user form `Class.member`, the bare source spelling (a synthesised
+/// stdlib method keeps its source name, the FFI symbol living in `link_name`),
+/// or a legacy FFI-mangled `__axle_stdlib_..._member`.
 ///
 /// `member` is [`CLOSEABLE_RELEASE_METHOD`]. Linking an implementation to its
 /// contract by name is the language's own rule — it is how `trait_conformance`
 /// matches every trait — and here that name is reserved.
 ///
-/// A name carrying [`LLVM_SEP`] is matched only on the exact segment after the
-/// separator, so a `pre_close` / `auto_close` / `force_close` user method is
-/// **not** mistaken for the contract's own (which would silently whiten a
-/// genuine resource leak, E0511). A separator-free name matches `member`
-/// exactly first, then falls back to the trailing `_`-segment for the legacy
-/// mangled form.
+/// Nothing here matches a *suffix* of a name the author chose. Splitting on
+/// `'_'` and taking the trailing segment would read `force_close` /
+/// `auto_close` / `pre_close` as the contract's own `close`, which silently
+/// whitens a genuine resource leak (E0511) — the worst direction for this
+/// check, since the diagnostic simply stops appearing. So the `'_'` reading is
+/// admitted only for a name carrying the [`abi`] mangling prefix, which is what
+/// the legacy form is and what no author writes.
 fn method_name_is(qualified: &str, member: &str) -> bool {
-    let sep = axle_hir::naming::LLVM_SEP;
-    match qualified.rsplit_once(sep) {
-        // Dotted user form `Class.method`: the segment after the
-        // separator is the exact method name — no re-split on '_'.
+    match qualified.rsplit_once(axle_hir::naming::LLVM_SEP) {
+        // Dotted user form `Class.method`: the segment after the separator is
+        // the exact method name — no re-split on '_'.
         Some((_, m)) => m == member,
-        // Bare source spelling (`close`) or the legacy FFI-mangled form
-        // (`__axle_..._close`): match the whole name, then its trailing
-        // `_`-segment.
-        None => qualified == member || qualified.rsplit_once('_').is_some_and(|(_, m)| m == member),
+        // Bare source spelling (`close`), or the legacy FFI-mangled form whose
+        // prefix is what entitles it to the trailing-segment reading.
+        None => {
+            qualified == member
+                || (is_ffi_mangled(qualified)
+                    && qualified.rsplit_once('_').is_some_and(|(_, m)| m == member))
+        }
     }
+}
+
+/// Whether `name` is a symbol the FFI mangler produced rather than a name an
+/// author wrote — the three `__axle_*_` families of [`abi`].
+///
+/// Read off the shared prefix constants and not off a `__` test: an author's
+/// `__close` is internal, not mangled, and the trailing-segment reading must
+/// not reach it.
+fn is_ffi_mangled(name: &str) -> bool {
+    [
+        abi::stdlib_symbol::PREFIX,
+        abi::runtime_symbol::PREFIX,
+        abi::crate_symbol::PREFIX,
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
 }
 
 impl<'a> HirVisit for CloseableVisitor<'a> {
@@ -551,6 +594,23 @@ mod tests {
         prog
     }
 
+    /// As [`program_with_named_method`], but the method is registered under a
+    /// **bare** name — no [`LLVM_SEP`] — which is the form a synthesised stdlib
+    /// method carries and the one the trailing-`_` reading applies to.
+    fn program_with_bare_named_method(
+        method_name: &str,
+        body_stmts: Vec<HirStmt>,
+        locals: Vec<HirLocal>,
+    ) -> HirProgram {
+        let mut prog = program_with_named_method(method_name, body_stmts, locals);
+        let m = prog
+            .functions
+            .first_mut()
+            .expect("program_with_named_method pushes the method first");
+        m.name = method_name.to_string();
+        prog
+    }
+
     /// A user method named `pre_close` (dotted `File.pre_close`) is NOT
     /// the `Closeable` contract's `close()`. Calling it must leave the
     /// resource tracked, so the un-closed local still leaks (E0511). The
@@ -591,5 +651,86 @@ mod tests {
         let errs = run(&prog);
         assert_eq!(errs.len(), 1, "{:?}", errs);
         assert!(errs[0].message.contains("f1"), "{:?}", errs[0]);
+    }
+
+    /// The same trap one spelling over. A method whose name carries no
+    /// separator — the form a synthesised stdlib method keeps — used to reach
+    /// the trailing-`_` reading, so a `force_close` matched the contract's
+    /// `close` and quietly cleared the local. The dotted form was guarded and
+    /// tested; this one was neither.
+    #[test]
+    fn closeable_local_with_bare_close_suffix_method_still_leaks() {
+        for name in ["force_close", "auto_close", "pre_close"] {
+            let stmts = vec![HirStmt::new(
+                HirStmtKind::Expression(close_call_on(0)),
+                sp(),
+            )];
+            let prog = program_with_bare_named_method(name, stmts, vec![file_local(0, "f")]);
+            let errs = run(&prog);
+            assert_eq!(
+                errs.len(),
+                1,
+                "`{name}` is not the contract's close: {errs:?}"
+            );
+            assert_eq!(errs[0].code, ErrorCode::E0511);
+        }
+    }
+
+    /// And the bare contract spelling still clears it — the half that keeps the
+    /// tightening from turning every synthesised `close()` into a false E0511.
+    #[test]
+    fn closeable_local_with_bare_close_method_is_clean() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(close_call_on(0)),
+            sp(),
+        )];
+        let prog = program_with_bare_named_method("close", stmts, vec![file_local(0, "f")]);
+        assert!(
+            run(&prog).is_empty(),
+            "a bare `close` is the contract's own"
+        );
+    }
+
+    /// The legacy FFI-mangled form keeps its trailing-segment reading: its
+    /// prefix is what entitles it to one, and no author writes that prefix.
+    #[test]
+    fn closeable_local_with_ffi_mangled_close_is_clean() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(close_call_on(0)),
+            sp(),
+        )];
+        let mangled = format!("{}io_File_close", axle_common::abi::stdlib_symbol::PREFIX);
+        let prog = program_with_bare_named_method(&mangled, stmts, vec![file_local(0, "f")]);
+        assert!(run(&prog).is_empty(), "the mangled release still clears");
+    }
+
+    /// A stdlib handle class with a registered release method is torn down by
+    /// the compiler — `drop_insertion` stamps one scope-exit
+    /// `CloseStdlibHandle` on the sole owner and collapses every alias onto
+    /// it. The premise of this check does not hold there, and the diagnostic
+    /// would ask the author to write the call the compiler already emits.
+    #[test]
+    fn handle_class_with_a_registered_teardown_is_not_reported() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        assert_eq!(run(&prog).len(), 1, "the same local, before registration");
+
+        prog.add_stdlib_handle_teardown(TypeId::new(1), FunctionId::new(0));
+        assert!(
+            run(&prog).is_empty(),
+            "a local the compiler closes is not a local that leaks"
+        );
+    }
+
+    /// And the skip is keyed on the *registered teardown*, not on being a
+    /// handle class: one with no release method is deliberately left
+    /// un-torn-down (a leak, never a double-free, since a handle is a shared
+    /// `i64`), which is exactly the case that must still be reported.
+    #[test]
+    fn handle_class_without_a_teardown_is_still_reported() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        prog.stdlib_handle_classes.insert(TypeId::new(1));
+        let errs = run(&prog);
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 }

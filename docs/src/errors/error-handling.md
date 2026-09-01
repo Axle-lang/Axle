@@ -266,7 +266,7 @@ first, then any snippet below drops in beside it:
 class Config {
     name : string;
     constructor(name : string) { self.name = name; }
-    static fn defaults() : Config { return new Config("default"); }
+    pub static fn defaults() : Config { return new Config("default"); }
 }
 
 fn defaultConfig() : Config { return Config::defaults(); }
@@ -706,7 +706,7 @@ class Pipeline {
         self.started = false;
     }
 
-    fn start(mut self) : void ! IllegalStateException {
+    pub fn start(mut self) : void ! IllegalStateException {
         if (self.started) {
             throw IllegalStateException("pipeline already started");
         }

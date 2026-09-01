@@ -21,6 +21,7 @@
 //! Every answer is one-sided: `false` only forfeits an optimisation,
 //! `true` is a claim codegen turns into `mustprogress`.
 
+use axle_hir_facts::place::addr_taken;
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -187,34 +188,22 @@ fn bound_is_invariant(
     }
 }
 
-/// Every scalar binding whose address is taken anywhere in `body`.
+/// Every scalar binding whose address is taken anywhere in `body`, in this
+/// module's [`Root`] vocabulary.
+///
+/// The walk itself is [`axle_hir_facts::place::addr_taken`]'s: a store through
+/// a handed-out address rebinds a scalar with no syntactic assignment, and the
+/// set of bindings that can happen to is one question with one answer. What
+/// stays here is the projection onto `Root`, which is this proof's own
+/// vocabulary and nobody else's.
 pub(super) fn collect_addr_taken(body: &HirBlock) -> HashSet<Root> {
-    let mut c = AddrCollector {
-        roots: HashSet::new(),
-    };
-    c.visit_block(body);
-    c.roots
-}
-
-struct AddrCollector {
-    roots: HashSet<Root>,
-}
-
-impl HirVisit for AddrCollector {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            match &inner.kind {
-                HirExprKind::Local(id) => {
-                    self.roots.insert(Root::Local(*id));
-                }
-                HirExprKind::Param(id) => {
-                    self.roots.insert(Root::Param(*id));
-                }
-                _ => {}
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
+    let taken = addr_taken::collect(body);
+    taken
+        .locals
+        .into_iter()
+        .map(Root::Local)
+        .chain(taken.params.into_iter().map(Root::Param))
+        .collect()
 }
 
 /// Every scalar binding directly rebound (`x = …` / `x += …` / `x++`)

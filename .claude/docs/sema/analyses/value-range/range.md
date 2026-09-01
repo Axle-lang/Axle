@@ -116,8 +116,8 @@ is the weaker one: the parameter appears in a comparison, an index, or a
 divisor position — directly, or forwarded to a call position that does
 (a fixpoint, because the property composes through a wrapper). The
 forwarding half runs as a least fixpoint over `(function, parameter)` nodes —
-`hir_shared::call_graph::ParamIndex`, the same flattening
-`param_store_away` addresses its interprocedural saturation by, driven by the
+`axle_hir_facts::call::param_index::ParamIndex`, the same flattening
+`ownership::param::store_away` addresses its interprocedural saturation by, driven by the
 kernel's `dataflow::propagate` — so each node settles once rather than the
 whole program being re-walked per round.
 
@@ -127,7 +127,7 @@ a slower binary, never as a failure — nothing downstream reports it. So an
 empty set reproduces the emit-everything behaviour exactly, and every
 unresolved callee keeps its `assume`: indirect, trait-dispatched, builtin,
 constructor, or native with no body to read. The **constructor** is the one
-the shared `hir_shared::call_graph` does resolve and this pass still declines:
+the shared `axle_hir_facts::call` does resolve and this pass still declines:
 `directly_tested` indexes a ctor's parameters against its own body, while an
 allocation node's arguments are shifted by the implicit receiver, so reading a
 ctor row would compare argument `i` against parameter `i` and withhold a bound
@@ -170,7 +170,7 @@ Split across the `range/` submodules:
 |---|---|
 | `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` / `receiver_static_len` |
-| `tyrange.rs` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
+| `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |

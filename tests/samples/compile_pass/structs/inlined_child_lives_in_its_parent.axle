@@ -40,7 +40,7 @@ class Pair {
         self.a = new Wrap(v1);
         self.b = new Wrap(v2);
     }
-    fn total(self) : i64 {
+    pub fn total(self) : i64 {
         return self.a.value + self.b.value;
     }
 }

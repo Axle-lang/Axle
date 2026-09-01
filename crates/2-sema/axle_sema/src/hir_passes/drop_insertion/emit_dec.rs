@@ -207,12 +207,12 @@ impl Walker<'_> {
 mod tests {
     use super::*;
     use crate::hir_passes::LocalMinter;
-    use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
         HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
     };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use std::collections::{HashMap, HashSet};
 
     fn sp() -> Span {

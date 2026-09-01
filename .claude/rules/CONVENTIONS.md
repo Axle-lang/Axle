@@ -705,9 +705,27 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-038 | soft | `reviewer` |
 
 Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
-(caps the `CodegenError::Unsupported` sites — each one is a feature sema
-should reject upstream with an E0xxx, the end-to-end application of
-CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1),
+(a ratchet on the `CodegenError::Unsupported` sites — each one is codegen
+deciding what CONV-001 gives sema, so a user who wrote the expression gets a
+codegen message where a spanned E0xxx belongs. The ratchet turns **both
+ways**: above the baseline fails, and *below* it fails too, naming the number
+to write. A baseline left above the real count is slack, and slack is room for
+a removed site to return with nothing going red — it sat at 13 against 8 for
+exactly that reason), `check_layers.sh` (R-01…R-08 layering, see §0/§1 — it also pins the
+five edges that would invert the shared fact layer: `axle_hir_facts` sits below
+every pass family, so it depends on neither `axle_sema` nor the front end nor
+codegen. Those are not cycles, which is why cargo does not refuse them and a
+gate must),
+`check_layer_declaration.sh` (R-07: every library `lib.rs` declares
+`//! Layer: L<0-4>` and a `//! Depends on:` list, **cross-checked against the
+manifest's `[dependencies]`**. The cross-check is the rule: the directory tree
+encodes the pipeline stage and the layer model encodes dependency depth, and the
+two disagree exactly at the L0 kernels — filed under the phase that consumes
+them — so `crates/0-base/axle_hir` depending on
+`crates/2-sema/axle_sema_kernel` reads as an upward edge and is not one. A
+header answers that where the question is asked, and a header nothing verifies
+is a comment about a list that changes, which rots on the first edit (CONV-031).
+`[dev-dependencies]` are out of scope — a test edge is not a layering edge),
 `track_hardcoded_strings.sh` (informational literal tracking, supports §2),
 `check_no_hir_stmt_walk_wildcard.sh` (a hand-rolled HIR statement walk
 outside an `impl HirVisit*` carries no wildcard arm, so a new
@@ -775,7 +793,29 @@ about its position — its ordering constraint survives only as prose in the
 comment above it. The ten that predate the tables are listed in the gate with a
 reason each; the list exists so an eleventh cannot arrive the way they did,
 which was silently. The table files themselves are deliberately not scanned:
-naming a pass is what a row *is*), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
+naming a pass is what a row *is*), `check_memory_writer_invalidates.sh` (codegen caches loads per block, so a
+`memset` / `memcpy` / `memmove` must drop what was cached through the memory it
+moves. That was a *duty*: nine of the ten writers did not discharge it, and the
+one that did discharged it on the line below its own call — where the next
+writer would have had to notice and copy it. The invalidation belongs to the
+operation, so `ProgramCodegen::{memset,memcpy,memmove}_buffer` emit the write
+*and* drop the value caches, and this gate says they are the only way in. The
+narrow invalidation is deliberate: a bulk write changes a buffer's contents,
+not its SSA identity, so the pointer caches survive. Exempt: `ctx/llvm_helpers.rs`,
+where the three facades call the kernel, and comment lines — the idiom lowerers
+spell out the `@llvm.memset` they emit in their docs, and a gate that read
+those would cry wolf on the files it protects), `check_visibility_decided_once.sh` (one ladder governs every class member, and
+`hir_builder::visibility::is_visible_here` is the single function that turns a
+rung into a verdict. A second `match` over it is not a style problem: the two
+copies answer the same question, and the day one learns a new rung — or reads
+`declared_by` where the other reads the receiver — a member is reachable
+through one kind of access and refused through the other, with nothing red to
+say so. That is the drift the shared resolver removed: the method half used to
+answer by *name*, a `__` prefix, while the field half answered by rung. The
+signature of a full resolution is a `match` naming the three rungs no partial
+reading needs together — `Derived`, `File`, `Crate` — so a projection onto the
+coarser rungs the metadata blob records mentions at most two and is not caught.
+Two allowlisted paths, each with its reason in the script), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
 `axle_codegen_kernel` — are language-agnostic mechanism; they depend
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
 no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the
@@ -792,20 +832,6 @@ kernel's fallible `expect_*` value family and `expect_*_type` type family
 each surface a typed `IrError::Shape` that `?` propagates via
 `From<IrError>` instead of aborting the process; one documented
 `Option`-returning exemption in `hir_codegen/ops/mod.rs`),
-`check_object_emit_is_confined.sh` (LLVM's backend is invoked in exactly
-one place — `axle_codegen_kernel::emit::verify_and_write` — which verifies
-the module before writing it. The rule is on the *call*, not on the
-verification, because that is what makes the mistake unwritable: a gate
-saying "every emit path must verify" has nothing to grep, since a path
-that reached inkwell on its own is exactly the path with no `verify` line
-to find. `TargetMachine::write_to_file` accepts an invalid module, writes
-an object the linker takes, and the build stays green until the produced
-program does not — or until LLVM faults inside the write, which is what
-the kernel's own guard shows when the verification is removed. The bill:
-the split-binary path reused the pass pipeline's machine and called
-`write_to_file` on it inline, so every `-O ≥ 1` build of two or more
-codegen units skipped the verification a single-module build does, on the
-one path where every module is freshly lowered),
 `check_alloca_in_entry.sh` (every stack allocation is emitted in the
 function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
 `FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a

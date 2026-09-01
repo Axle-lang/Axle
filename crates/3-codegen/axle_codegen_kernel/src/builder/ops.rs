@@ -9,7 +9,9 @@
 use axle_common::{IntBits, IntKind};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::BuilderError;
-use inkwell::types::{BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType};
+use inkwell::types::{
+    BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType, StructType,
+};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
     CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
@@ -17,6 +19,7 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
+use super::gep::Addr;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
 
 /// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block to
@@ -40,6 +43,9 @@ const LOAD_NOT_AN_INSTRUCTION: &str =
 /// See [`LOAD_NOT_AN_INSTRUCTION`].
 const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
 
+/// See [`FnBuilder::store_at`].
+const STORE_AT_TYPE: &str = "store_at: the value is not what the address holds";
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
     ///
@@ -51,6 +57,74 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: V,
     ) -> IrResult<InstructionValue<'ctx>> {
         Ok(self.builder.build_store(ptr, value)?)
+    }
+
+    /// Load what `addr` holds.
+    ///
+    /// The type is the address's, never the caller's, so a read cannot ask for
+    /// a width the slot does not have — which `load` cannot refuse, since the
+    /// pointer it takes says nothing about its pointee.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<BasicValueEnum<'ctx>> {
+        self.load(addr.holds(), addr.ptr(), name)
+    }
+
+    /// Store `value` at `addr` — refused when it is not what the address holds.
+    ///
+    /// The refusal is the point, and it is a refusal rather than an adaptation:
+    /// a caller holding a value of another shape has a conversion to emit, and
+    /// which conversion that is, is a decision about the language. The kernel
+    /// guards the shape; it does not decide the meaning.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `value` is not of the address's type;
+    /// otherwise propagates an inkwell [`BuilderError`].
+    pub fn store_at<V: BasicValue<'ctx>>(
+        &self,
+        addr: Addr<'ctx>,
+        value: V,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        let got = value.as_basic_value_enum().get_type();
+        if got != addr.holds() {
+            return Err(IrError::illegal_argument(
+                STORE_AT_TYPE,
+                format!("the address holds {}, the value is {got}", addr.holds()),
+            ));
+        }
+        self.store(addr.ptr(), value)
+    }
+
+    /// Store `value` into field `index` of `struct_ty` at `base` — checked
+    /// against the type that field is declared to hold.
+    ///
+    /// The check is the whole reason this exists beside [`Self::store`]. A
+    /// pointer carries no pointee type, so storing an `i8` into a slot the
+    /// struct declares as `{ i1, i8 }` is well-formed IR: it writes one byte at
+    /// the field's base and leaves the rest of it holding whatever was there.
+    /// LLVM refuses nothing, nothing faults, and the program answers wrongly —
+    /// which is the costliest way to be wrong, because only a test that reads
+    /// the value back can see it.
+    ///
+    /// The struct type is already in hand to do the GEP, so the field can be
+    /// asked what it expects. A caller that has a value of a different shape
+    /// has a conversion to emit first, and that conversion is a decision about
+    /// the language, which is why this refuses rather than adapts.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `index` names no field, or when
+    /// `value` is not of the field's type; otherwise propagates the GEP's
+    /// error.
+    pub fn store_field<V: BasicValue<'ctx>>(
+        &self,
+        struct_ty: StructType<'ctx>,
+        base: PointerValue<'ctx>,
+        index: u32,
+        value: V,
+        name: &str,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        self.store_at(self.field_addr(struct_ty, base, index, name)?, value)
     }
 
     /// Emit a `return value` (or `return void` when `value` is `None`).

@@ -67,7 +67,7 @@ load, a wrong `nocapture` reuse a live allocation — all silent
 miscompiles — so any unmodelled use defaults to the disqualifying case.
 
 The escape half is the shared
-[`hir_shared::param_capture`](../../../../../crates/2-sema/axle_sema/src/hir_shared/param_capture/mod.rs)
+[`axle_hir_facts::ownership::param::capture`](../../../../../crates/2-sema/axle_hir_facts/src/ownership/param/capture/mod.rs)
 walk, which `hir_passes::param_rc_convention` also reads, so the two cannot
 disagree about what escapes. It classifies *positions a parameter occurs in* —
 and one call in the language occurs nowhere: `super(args)` carries the

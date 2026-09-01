@@ -4,7 +4,9 @@ use crate::error::ParseError;
 use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
 use crate::messages::HINT_WHERE_CLAUSES;
 use crate::parser::Parser;
-use axle_ast::{AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter};
+use axle_ast::{
+    AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter, Visibility,
+};
 use axle_lexer::Token;
 
 /// Leading method modifiers consumed by the caller (the top-level
@@ -17,6 +19,9 @@ use axle_lexer::Token;
 pub(crate) struct FnModifiers {
     pub is_async: bool,
     pub is_static: bool,
+    /// The rung the member probe read before it could tell a method from a
+    /// field. Threaded rather than re-read: one spelling, parsed once.
+    pub visibility: Visibility,
 }
 
 /// Already-parsed signature pieces that `build_function_decl` finishes
@@ -30,6 +35,7 @@ pub(crate) struct FunctionHeader {
     pub extern_abi: Option<ExternAbi>,
     pub is_inline: bool,
     pub is_static: bool,
+    pub visibility: Visibility,
 }
 
 impl Parser {
@@ -95,6 +101,7 @@ impl Parser {
             is_static: header.is_static,
             generic_params: header.generic_params,
             annotations: Vec::new(),
+            visibility: header.visibility,
         }))
     }
 
@@ -103,9 +110,11 @@ impl Parser {
     pub(crate) fn parse_fn_function_decl(
         &mut self,
         is_async: bool,
+        visibility: Visibility,
     ) -> Result<DeclarationKind, ParseError> {
         self.parse_fn_function_decl_with_modifiers(FnModifiers {
             is_async,
+            visibility,
             ..FnModifiers::default()
         })
     }
@@ -145,6 +154,7 @@ impl Parser {
                 extern_abi,
                 is_inline,
                 is_static: mods.is_static,
+                visibility: mods.visibility,
             },
             false,
         )

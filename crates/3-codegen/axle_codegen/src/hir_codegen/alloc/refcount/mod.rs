@@ -45,7 +45,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, NullGuard, NullGuardLabels};
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
@@ -188,18 +188,22 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let cont_bb = match nullability {
-        PointerNullability::MaybeNull => {
-            let parent_fn = cg.current_function()?;
-            let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_INC_DO_BB);
-            let cont_bb = cg
-                .ir()
-                .append_in(parent_fn, labels::LL_REFCOUNT_INC_CONT_BB);
-            let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_INC_NULL_CMP)?;
-            cg.ir().cond_br(is_null, cont_bb, do_bb)?;
-            cg.ir().position(do_bb);
-            Some(cont_bb)
-        }
+    // Incrementing a null handle is a no-op, so the null path is the branch
+    // itself and needs no block: the kernel's guard. Opening it here and
+    // closing it below is the shape it exists for — the overflow guard between
+    // the two splits the do-path, and a hand-written `br` to a `cont_bb`
+    // remembered across that split is where an unterminated block gets left
+    // behind.
+    let guard = match nullability {
+        PointerNullability::MaybeNull => Some(NullGuard::open(
+            &cg.ir(),
+            ptr,
+            NullGuardLabels {
+                test: labels::LL_REFCOUNT_INC_NULL_CMP,
+                work: labels::LL_REFCOUNT_INC_DO_BB,
+                join: labels::LL_REFCOUNT_INC_CONT_BB,
+            },
+        )?),
         PointerNullability::NonNull => None,
     };
 
@@ -225,9 +229,8 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
         labels::LL_REFCOUNT_INC_OVF_ABORT,
         REFCOUNT_INC_OVERFLOW_MSG,
     )?;
-    if let Some(cont_bb) = cont_bb {
-        cg.ir().br(cont_bb)?;
-        cg.ir().position(cont_bb);
+    if let Some(guard) = guard {
+        guard.close(&cg.ir())?;
     }
     Ok(())
 }

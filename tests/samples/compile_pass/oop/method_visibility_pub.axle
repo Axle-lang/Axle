@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// `pub` on a method is the same word, in the same place, as `pub` on a field:
+// one ladder for both halves of a class. Marked, the method is reachable from
+// a free function; the state it guards stays the class's own.
+class Counter {
+    n : i32 = 0;
+
+    pub fn bump(mut self, by : i32) : void {
+        self.n = self.n + by;
+    }
+
+    pub fn value(self) : i32 {
+        return self.n;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump(7);
+    return c.value();
+}

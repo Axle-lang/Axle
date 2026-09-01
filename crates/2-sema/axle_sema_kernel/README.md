@@ -8,6 +8,25 @@ Depends only on `axle_common`. References no Axle domain type
 (`HirProgram`, `HirExpr`, …) — enforced by `tools/watchdogs/check_l0_purity.sh`
 (rule R-09) and `tools/watchdogs/check_layers.sh`.
 
+## The membership rule
+
+**Mechanism a static analysis repeats, expressed without naming a language.**
+Abstract domains, fixpoint engines, the graphs a flow-sensitive walker runs
+over, the scheduler that drives them, the justification an engine reports beside
+its answer. What you would reach for to build a linter, a verifier or an
+abstract interpreter — never to produce code.
+
+The rule is written here because R-09 alone does not decide membership.
+`check_l0_purity.sh` asks "does it name an Axle type", and a great deal that
+answers *no* still does not belong: a record-layout solver names none and proves
+nothing about a program either — it computes a target's arithmetic, so it lives
+with the other target arithmetic in `axle_common::layout`, beside
+`strength_reduce` and `target`.
+
+The other half of the pairing is `axle_hir_facts`: this crate holds mechanism
+that names no program, that one holds facts derived *from* a program. Neither
+holds a pass.
+
 ## Modules
 
 - **`pass`** — the pass schedulers, sharing one ordering walk
@@ -94,10 +113,32 @@ Depends only on `axle_common`. References no Axle domain type
   carried as the ordinary interval `[0, +∞)` rather than a boolean
   consulted beside the query.
 
+- **`ownership`** — the exactly-once release discipline. `Backings`
+  collapses every name that reaches one piece of storage onto a single
+  `BackingId`, and `ReleaseLedger` files at most one release against
+  each, carrying the plan its allocation determined. A second filing is
+  **refused** (`Claim::Held`) rather than created, and storage released
+  outside the ledger is withheld from filing whichever order the two
+  facts are discovered in — so a double free stops being a defect a
+  producer must remember to avoid and becomes a state the structure
+  cannot hold.
+
+- **`provenance`** — `Why` and `Proven`, the justification an engine
+  reports beside its answer, so a caller can tell an exhausted hop
+  budget from a fact nothing bounds from a store that contradicts
+  itself. Three refusals a bare `false` collapses into one, and the
+  distinction is the difference between "raise the budget" and "this
+  cannot be proven".
+
 - **`scope`** — the lexically-scoped shadowing key→value stack
   (`ScopeStack`): push/pop a nested frame, inner bindings shadow outer,
   clear-across-all-frames on invalidation — the discipline a
   flow-sensitive walker repeats for every scoped fact.
+
+- **`error`** — `KernelError`, the one refusal every engine returns, so
+  a caller composing several of them propagates with `?` instead of
+  reconciling three error types. Carries the message table and the
+  recommended numeric defaults.
 
 ## Consumers
 

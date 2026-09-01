@@ -28,6 +28,7 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::Addr;
 use axle_hir::{CallEffect, FunctionId, HirExpr, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -92,7 +93,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         _ => Some(cg.build_entry_alloca(result_llvm, labels::LL_TRAIT_DISPATCH_SLOT)?),
     };
 
-    // One case block per implementing class, keyed by its `TypeId.0`.
+    // One case block per implementing class, in `rows` order.
     let case_blocks: Vec<(inkwell::basic_block::BasicBlock<'ctx>, FunctionId)> = rows
         .iter()
         .enumerate()
@@ -103,16 +104,19 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             )
         })
         .collect();
-    let cases: Vec<(
+    // Each case is keyed by the implementing class's runtime tag — the same
+    // value its allocation stamped, whichever compilation emitted that
+    // allocation. `rtti_tag` owns it for exactly that reason: a `TypeId` is an
+    // index into the unit that minted it, and the object may have been built
+    // by another one.
+    let mut cases: Vec<(
         inkwell::values::IntValue<'ctx>,
         inkwell::basic_block::BasicBlock<'ctx>,
-    )> = rows
-        .iter()
-        .zip(case_blocks.iter())
-        .map(|((class_id, _), (bb, _))| {
-            (cg.ir().const_int_of(i32_ty, class_id.0 as u64, false), *bb)
-        })
-        .collect();
+    )> = Vec::with_capacity(rows.len());
+    for ((class_id, _), (bb, _)) in rows.iter().zip(case_blocks.iter()) {
+        let tag = cg.rtti_tag_value(*class_id)?;
+        cases.push((cg.ir().const_int_of(i32_ty, u64::from(tag), false), *bb));
+    }
     cg.ir().switch(tag, default_bb, &cases)?;
 
     for (bb, fid) in &case_blocks {
@@ -153,9 +157,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     }
     match slot {
-        Some(slot) => {
-            Ok(cg.typed_load(result_llvm, slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?)
-        }
+        Some(slot) => Ok(cg.typed_load(
+            Addr::assume(slot, result_llvm),
+            result_ty,
+            labels::LL_TRAIT_DISPATCH_VAL,
+        )?),
         None => Ok(cg.unit_placeholder()),
     }
 }

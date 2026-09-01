@@ -9,6 +9,8 @@
 use super::ProgramCodegen;
 use super::{numeric, slot, HeapPtrSlot};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::coerce_enum_boundary;
+use axle_codegen_kernel::Addr;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -62,7 +64,11 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // an exact-width match.
         let v = numeric::coerce_numeric(cg, v, ty)?;
         let v = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)?;
-        let store_inst = cg.typed_store(alloca, v, ty)?;
+        // See `assign`: an enum-typed slot holds the wrapper, a variant
+        // literal is the bare tag, and a store is one of the crossings
+        // `enum_boundary` promises to cover.
+        let v = coerce_enum_boundary(cg, ty, v)?;
+        let store_inst = cg.typed_store(Addr::assume(alloca, llvm_ty), v, ty)?;
         // A local whose slot holds the buffer address rather than the
         // buffer (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,
         // `ArenaRef<T>`, `T[]`, `ptr<T>`) caches the SSA pointer so the
@@ -87,10 +93,10 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         cg.record_local_load(local_id, v);
         cg.record_pending_local_store(local_id, store_inst);
     }
-    cg.state
-        .bindings
-        .locals
-        .insert(local_id, slot::LocalSlot::Alloca(alloca));
+    cg.state.bindings.locals.insert(
+        local_id,
+        slot::LocalSlot::Alloca(Addr::assume(alloca, llvm_ty)),
+    );
     // Sema flagged this local as owning a malloc'd `AxleString`
     // buffer returned from a `#[axle_native]` shim — register the
     // alloca so `emit_owned_ffi_string_frees` releases it at every

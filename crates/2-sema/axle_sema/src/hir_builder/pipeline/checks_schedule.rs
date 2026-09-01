@@ -18,8 +18,8 @@
 //! re-sort, so the intermediate HIR the downstream checks observe stays
 //! byte-identical.
 
-use crate::hir_shared::facts::{self, FactSet};
-use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::pass::facts::{self, FactSet};
+use crate::pass::report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
 use axle_hir::HirProgram;
@@ -108,6 +108,18 @@ fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
         check("ownership", &[], checks::ownership::check),
+        // Mutating transform: give an owned rvalue argument a name, so the
+        // release machinery — which recognises every provenance of sole
+        // ownership in *initialiser* position, against a local — can reach a
+        // value that would otherwise never become one. Decides nothing about
+        // ownership itself; after `ownership`, whose move discipline the
+        // hoisted binding is then read under, and before `drop_insertion`,
+        // whose vocabulary it widens.
+        transform(
+            "own_arg_temps",
+            &["ownership"],
+            transforms::own_arg_temps::run,
+        ),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
         // calling convention (`Consumes` default / proven `Borrows`). After
         // ownership settled the moves it reads (own vs borrow, escape shapes)
@@ -245,6 +257,7 @@ mod tests {
     /// step reddens here rather than as a downstream miscompile.
     const EXPECTED_ORDER: &[&str] = &[
         "ownership",
+        "own_arg_temps",
         "param_rc_convention",
         "refcount_balance",
         "field_reclaim",

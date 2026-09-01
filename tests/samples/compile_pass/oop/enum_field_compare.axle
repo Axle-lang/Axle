@@ -21,10 +21,10 @@ class User {
     constructor(own role : Role) {
         self.role = role;
     }
-    fn isAdmin(self) : bool {
+    pub fn isAdmin(self) : bool {
         return self.role == Role::ADMIN;
     }
-    fn sameRoleAs(self, other : User) : bool {
+    pub fn sameRoleAs(self, other : User) : bool {
         return self.role == other.role;
     }
 }

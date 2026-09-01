@@ -10,11 +10,10 @@
 
 use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldSight, LowerCtx};
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
-use crate::hir_builder::module_key::ModuleKey;
-use crate::hir_builder::null_scope::NullKey;
+use crate::hir_builder::visibility::is_visible_here;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::builtin_properties::builtin_property;
@@ -46,7 +45,9 @@ pub(crate) fn field_access(
     // else, surface E0001 and steer the user toward `?.` or an
     // explicit `if (x != null)` narrowing — codegen would otherwise
     // emit a load that null-derefs at runtime.
-    if matches!(receiver.ty, HirType::Nullable(_)) && !is_receiver_proven_non_null(&receiver, ctx) {
+    if matches!(receiver.ty, HirType::Nullable(_))
+        && !crate::hir_builder::null_scope::receiver_is_proven_non_null(&receiver, ctx)
+    {
         let pretty = ctx.pretty_type(&receiver.ty);
         ctx.err(SemanticError::field_on_nullable_receiver(
             field, &pretty, span,
@@ -154,20 +155,6 @@ pub(crate) fn tuple_access(
     )
 }
 
-/// `true` when the receiver is a `Local` / `Param` binding that the
-/// current null-narrowing scope has proven non-null. Field access
-/// chains (`a.b.c`) and call results don't have a stable identity
-/// to track, so they always read as "unproven" — the caller must
-/// fall back to `?.` for those.
-fn is_receiver_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
-    let key = match &receiver.kind {
-        HirExprKind::Local(id) => NullKey::Local(*id),
-        HirExprKind::Param(id) => NullKey::Param(*id),
-        _ => return false,
-    };
-    ctx.fn_ctx.null_scope.is_non_null(key)
-}
-
 /// `obj?.field` — null-guarded read. Shares the same field-lookup
 /// machinery as [`field_access`], but emits [`HirExprKind::SafeField`]
 /// so codegen can insert the explicit null guard (returning `null`
@@ -192,12 +179,19 @@ pub(crate) fn safe_field_access(
     // the guard has proven the receiver non-null. Reuses the shared
     // safe-navigation ternary so the two paths cannot drift.
     if let Some(lowering) = builtin_property(field, receiver.ty.peel_nullable()) {
+        let object_span = object.span;
         return safe_nav::guard_null(ctx, receiver, span, |ctx, binding| {
-            let recv_read = ctx.make_expr(
-                span,
-                binding.ty.peel_nullable().clone(),
-                HirExprKind::Local(binding.tmp),
+            // Read the temp by name, exactly as the method path does: inside
+            // the guard it is proven non-null, so the identifier lowering
+            // hands back the unwrapped payload. Assembling a `Local` from an
+            // id and a peeled type here would be a second reading of the same
+            // binding, and the one that misses the unwrap.
+            let recv_ast = AstExpression::new(
+                axle_ast::ExpressionKind::Identifier(binding.name.clone()),
+                object_span,
+                axle_common::NodeId::new(0),
             );
+            let recv_read = convert_expression(ctx, &recv_ast);
             lower_builtin_property(ctx, recv_read, lowering, span)
         });
     }
@@ -254,62 +248,6 @@ fn resolve_field_or_error(
     }
 }
 
-/// Whether the access being lowered may see this field.
-///
-/// Four rungs name a place, nested — the declaring class, its file, its
-/// crate, everywhere — and `pub(derived)` names a set of types instead,
-/// so it is answered by the inheritance relation rather than by the
-/// module key.
-///
-/// The unmarked rung is the declaring class for a `class` member and the
-/// declaring file for a `struct` one; the two are told apart when the
-/// declaration is lowered, so what arrives here is already the resolved
-/// rung.
-fn is_field_visible_here(ctx: &LowerCtx, sight: FieldSight) -> bool {
-    // The stdlib compiling itself reaches its own fields. The flag is set
-    // only when the *source* being compiled is a stdlib module, so it
-    // grants user code nothing — and it is what keeps 44 files that
-    // declare no marker at all compiling.
-    if ctx.is_stdlib_module {
-        return true;
-    }
-    let FieldSight {
-        visibility,
-        declared_in,
-        declared_by,
-    } = sight;
-    match visibility {
-        axle_ast::Visibility::Public => true,
-        axle_ast::Visibility::Crate => match (declared_in, ctx.current_module) {
-            (ModuleKey::User { krate: a, .. }, ModuleKey::User { krate: b, .. }) => a == b,
-            // A stdlib field never reaches a user crate, whatever it is
-            // marked: the two are not the same crate.
-            _ => false,
-        },
-        axle_ast::Visibility::File => declared_in == ctx.current_module,
-        // The two rungs below refuse on a missing owner rather than
-        // admitting: an unattributable field is one the compiler
-        // synthesised, and no user source names one. Refusing costs a
-        // diagnostic nobody can trigger; admitting would open every
-        // synthesised field to every module.
-        // The class being lowered, or one that derives from the declaring
-        // one — `is_subclass_or_same` answers for a subclass and for a
-        // trait implementer alike.
-        axle_ast::Visibility::Derived => match (declared_by, ctx.fn_ctx.current_class) {
-            (Some(owner), Some(here)) => ctx.is_subclass_or_same(here, owner),
-            _ => false,
-        },
-        // Without a marker a field is its own declaration's. Keyed on
-        // `declared_by` rather than on the class the layout belongs to: a
-        // flattened layout carries a base's fields, and inheriting one
-        // does not grant the subclass a reach its author never gave.
-        axle_ast::Visibility::Private => match (declared_by, ctx.fn_ctx.current_class) {
-            (Some(owner), Some(here)) => owner == here,
-            _ => false,
-        },
-    }
-}
-
 /// The field's index and type — with its visibility already answered.
 ///
 /// The check lives here, not at the call sites, because a call site can
@@ -334,7 +272,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .enumerate()
         .find(|(_, e)| e.name == name)
         .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
-    if !is_field_visible_here(ctx, sight) {
+    if !is_visible_here(ctx, sight) {
         // The class to name is the one that *wrote* the field, not the one
         // the access went through: a flattened layout carries a base's
         // fields, and the declaration the reader must go widen is the

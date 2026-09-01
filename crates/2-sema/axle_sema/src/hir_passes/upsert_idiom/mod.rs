@@ -40,7 +40,7 @@
 //! proven**, not because the role says so. A declaration names which method
 //! plays a part; it carries no authority over whether the method rehashes, and a
 //! `slot_write` that did would write through a stale index into a freed buffer.
-//! [`hir_analyses::slot_preserving`](crate::hir_analyses::slot_preserving)
+//! [`slot_preserving`]
 //! answers that question from the two bodies — no whole-field store, no
 //! allocation, no teardown, and nothing called that fails the same test — and a
 //! container whose two methods do not pass is left alone. The probe and the
@@ -66,6 +66,7 @@ mod inert;
 mod recognise;
 mod roles;
 mod shape;
+mod slot_preserving;
 #[cfg(test)]
 mod tests;
 
@@ -90,7 +91,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Resolved before anything is taken apart: a container that declared the five
     // roles but cannot prove the two inside the window is absent from the answer,
     // exactly like one that declared nothing.
-    let preserving = crate::hir_analyses::slot_preserving::compute(program);
+    let preserving = slot_preserving::compute(program);
     let ops = roles::resolve(program, &preserving);
     if ops.is_empty() {
         return;

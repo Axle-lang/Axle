@@ -104,7 +104,7 @@ Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by
 `borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
 (`arena/escape.rs`) consults the `ctor_ownership` table of
-`hir_shared::ownership_facts` and ties the argument to its container
+`axle_hir_facts::ownership::retention` and ties the argument to its container
 instead of marking it frame-escaping. An `own` parameter — the constructor
 stores the argument in a field — keeps the old refusal.
 
@@ -135,7 +135,7 @@ fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 ```
 
 The HIR is unambiguous — `keep`'s entire body is `param#0.field#0 = param#1` —
-so `hir_shared::param_store_away` derives it, and `retains_arg` reads that
+so `axle_hir_facts::ownership::param::store_away` derives it, and `retains_arg` reads that
 table **before** the convention.
 
 A constructor is the same body under another spelling, and the commonest one:
@@ -167,7 +167,7 @@ releases the same block.
 So the table is built in two stages. Each body settles what it can alone, and
 records the argument positions it forwards a parameter into; those forwardings
 are the edges of a graph over `(function, parameter)` pairs — flattened to bare
-node numbers by `hir_shared::call_graph::ParamIndex`, so the kernel driver never
+node numbers by `axle_hir_facts::call::param_index::ParamIndex`, so the kernel driver never
 learns what a node stands for (R-09) — and the fact is saturated along them by
 the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
@@ -197,7 +197,7 @@ Constructors need no special case: a constructor is a function, and an
 allocation node resolves to its `FunctionId` like a call resolves to its
 target — the only difference is the implicit `self` receiver, which shifts the
 argument index by one. Both the resolution and that shift come from
-`hir_shared::call_graph` (`resolve_target` / `resolve_alloc` /
+`axle_hir_facts::call` (`resolve_target` / `resolve_alloc` /
 `ALLOC_SELF_OFFSET`), the one copy the interprocedural passes share: reading the
 shift as zero attributes the store to `self`, and the parameter that was
 actually parked comes back unretained — the double-free direction.

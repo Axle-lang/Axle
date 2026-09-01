@@ -15,12 +15,12 @@ class Box {
         self.len = 0;
         self.data = malloc<i64>(8);
     }
-    fn push(mut self, v : i64) : void {
+    pub fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) { return; }
         self.data[self.len] = v;
         self.len = self.len + 1;
     }
-    fn at(self, i : i64) : i64 {
+    pub fn at(self, i : i64) : i64 {
         if (i < 0 || i >= self.len) { return -1; }
         return self.data[i];
     }

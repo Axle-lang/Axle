@@ -42,7 +42,7 @@ pub enum SlotClass {
 /// (`hir_checks::ownership::flow::diagnostics`), which transitions the
 /// argument to `Consumed` so a later read fires `use_after_consume`; and the
 /// escape / stack-promotion pass
-/// (`hir_shared::ownership_facts::OwnershipFacts::moves_into_container`),
+/// (`axle_hir_facts::ownership::retention::OwnershipFacts::moves_into_container`),
 /// which keeps a `HeapAlloc` moved into the slot heap-resident so each stored
 /// element is a distinct allocation. A two-variant enum, not a `bool`
 /// (CONV-015).

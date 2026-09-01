@@ -29,7 +29,7 @@ class Enemies {
     }
 
     /** Add a goomba at cell `(cx, cy)`, walking left. */
-    fn addGoomba(mut self, cx : i32, cy : i32) : void {
+    pub fn addGoomba(mut self, cx : i32, cy : i32) : void {
         let i : i32 = self.count;
         self.ex[i] = cx * fp;
         self.ey[i] = cy * fp;
@@ -40,12 +40,12 @@ class Enemies {
     }
 
     /** The goomba's cell column (`i`-th enemy). */
-    fn cellX(self, i : i32) : i32 {
+    pub fn cellX(self, i : i32) : i32 {
         return self.ex[i] / fp;
     }
 
     /** The goomba's cell row (`i`-th enemy). */
-    fn cellY(self, i : i32) : i32 {
+    pub fn cellY(self, i : i32) : i32 {
         return self.ey[i] / fp;
     }
 }

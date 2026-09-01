@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0004
+// The rule the whole ladder turns on: an unmarked method is the declaring
+// *class's* own, not the declaring file's. `main` is in no class, so it does
+// not reach `bump` even though the declaration sits directly above it.
+// `pub(file)` exists as a rung of its own, which is why the unmarked one has
+// to be narrower than the file — otherwise that marker would mean nothing.
+class Counter {
+    n : i32 = 0;
+
+    fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump();
+    return 0;
+}

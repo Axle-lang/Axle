@@ -44,7 +44,7 @@ trait Encoder {
 }
 
 class Base64 : Encoder {
-    fn encode(self, s : string) : string {
+    pub fn encode(self, s : string) : string {
         return s;
     }
 }
@@ -155,7 +155,7 @@ never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
 class Config {
     name : string;
     constructor(name : string) { self.name = name; }
-    static fn defaults() : Config { return new Config("default"); }
+    pub static fn defaults() : Config { return new Config("default"); }
 }
 
 fn readFile(path : string) : string ! IOException {
@@ -384,12 +384,12 @@ class User {
     }
 
     // 3. Query methods (no side effects)
-    fn isAdmin(self) : bool {
+    pub fn isAdmin(self) : bool {
         return self.role == Role::ADMIN;
     }
 
     // 4. Mutators
-    fn rename(mut self, newName : string) : void {
+    pub fn rename(mut self, newName : string) : void {
         self.name = newName;
     }
 }

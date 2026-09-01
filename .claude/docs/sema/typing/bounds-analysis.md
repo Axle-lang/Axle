@@ -116,7 +116,7 @@ That premise has three parts, and each is its own way to get it wrong:
 
 1. **The access runs on every iteration** — post-dominance of the loop body's
    entry, answered on the graph the shared descent builds
-   (`crates/2-sema/axle_sema/src/hir_shared/cfg_descent.rs`) with the kernel's
+   (`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`) with the kernel's
    `PostDomTree`.
 2. **The loop reaches every index in the range** — post-dominance answers "on
    every iteration that happens", which a `return` or a `throw` in the body
@@ -156,7 +156,7 @@ write path ── while (true) ──▶ no local premise ─▶ positivity tier
 ```
 
 That interprocedural discharge is *complete* rather than merely sound because
-E0519 `__`-method privacy makes the class's own methods the only possible call
+an unmarked method's rung makes the class's own methods the only possible call
 sites. Full design: [`../analyses/relational.md`](../analyses/relational.md).
 
 ## Limits
@@ -178,7 +178,7 @@ sites. Full design: [`../analyses/relational.md`](../analyses/relational.md).
 - **Class invariants need a rebinding-method survey.** The inference tier is only
   as complete as the set of methods it verifies against; a container whose
   private rebind is reachable from outside its own class would break the
-  positivity discharge. E0519 is what rules that out, so the two are coupled.
+  positivity discharge. The ladder is what rules that out, so the two are coupled.
 - **`range_check` is a different concern.** It gates non-`Range<T>` for-of
   iterables (E0517), not index bounds. The name collision is unfortunate.
 

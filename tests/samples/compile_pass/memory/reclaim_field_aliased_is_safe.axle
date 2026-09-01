@@ -14,7 +14,7 @@ class Holder {
         self.buf[0] = 7 as i8;
     }
 
-    fn swap_and_read_old(mut self) : i8 {
+    pub fn swap_and_read_old(mut self) : i8 {
         let alias : i8[] = self.buf;
         self.buf = malloc<i8>(16);
         return alias[0];

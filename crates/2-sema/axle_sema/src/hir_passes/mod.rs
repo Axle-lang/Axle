@@ -4,8 +4,6 @@
 //! in place and runs after the lower / sema-check phase.
 
 pub mod abs_idiom;
-pub mod addr_taken;
-pub mod alias;
 pub mod array_idioms;
 pub mod async_lowering;
 pub mod auto_vectorize;
@@ -23,7 +21,8 @@ pub mod inline_trivial;
 pub mod licm;
 pub mod materialize_temps;
 pub mod monotonic_break;
-pub mod param_rc_convention;
+pub mod own_arg_temps;
+pub(crate) mod param_rc_convention;
 pub mod peephole;
 pub mod pipeline;
 pub mod prim_bound_dispatch;

@@ -167,15 +167,13 @@ fn array_repeat_headered<'ctx, 'hir>(
     let len_slot = crate::hir_codegen::mem::header_slot(
         cg,
         buffer_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
         axle_common::limits::ARRAY_LEN_OFFSET,
         crate::labels::LL_ARR_HDR_LEN_GEP,
     )?;
     let count_v = axle_codegen_kernel::expect_int(
-        cg.ir().load(
-            cg.context.i64_type(),
-            len_slot,
-            crate::labels::LL_ARR_HDR_LEN_LOAD,
-        )?,
+        cg.ir()
+            .load_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?,
         "dynamic-array length header is i64",
     )?;
     let v_raw = cg.lower_expr(value)?;

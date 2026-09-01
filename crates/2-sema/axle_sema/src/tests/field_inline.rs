@@ -135,7 +135,7 @@ class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
     pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
-    fn swap(mut self, v : i64) : void { self.a = new Wrap(v); }
+    pub fn swap(mut self, v : i64) : void { self.a = new Wrap(v); }
 }
 fn use_it(v : i64) : i64 {
     let h : Holder = new Holder(v);
@@ -181,7 +181,7 @@ class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
     pub(file) a : Wrap;
     constructor(v : i64) { self.a = new Wrap(v); }
-    fn child(self) : Wrap { return self.a; }
+    pub fn child(self) : Wrap { return self.a; }
 }
 fn use_it(v : i64) : i64 {
     let h : Holder = new Holder(v);

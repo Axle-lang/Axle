@@ -9,17 +9,15 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
+use super::length::{emit_bounds_trap, load_dynamic_array_len};
 pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
-use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, expect_int, ElemGep};
-use axle_common::limits::ARRAY_LEN_OFFSET;
+use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep, InBounds};
 use axle_hir::HirExpr;
-use inkwell::values::PointerValue;
 
 /// One indexed access and every fact sema stamped on it.
 ///
@@ -120,7 +118,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: IndexAccess<'_>,
     plan: GepPlan<'_>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let IndexAccess {
         receiver,
         idx,
@@ -235,21 +233,31 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // an `Elided` access could otherwise populate the GEP cache and a
     // later `Checked` access to the same GEP would return early and skip
     // its trap. Trap-then-lookup keeps the guard dominating every reuse.
-    if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
-        match len_source {
-            axle_hir::HirLenSource::Const(n) => {
-                emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
-            }
-            axle_hir::HirLenSource::Header => {
-                let len_v = load_dynamic_array_len(cg, ptr)?;
-                emit_bounds_trap(cg, idx_val, len_v)?
-            }
-            // No length exists for this receiver — see the "deliberately left
-            // unguarded" case above. Emitting a header load here would compare
-            // the index against whatever precedes the buffer.
-            axle_hir::HirLenSource::Unknown => {}
+    // The evidence the `inbounds` claim rests on, produced before it is made.
+    // Every path names what it rests on, so an unbacked claim is one grep and
+    // carries its reason where it is written.
+    let proof = match (check, len_source) {
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
+            emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
         }
-    }
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {
+            let len_v = load_dynamic_array_len(cg, ptr)?;
+            emit_bounds_trap(cg, idx_val, len_v)?
+        }
+        // No length exists for this receiver — see the "deliberately left
+        // unguarded" case above. A header load here would compare the index
+        // against whatever precedes the buffer, so nothing is emitted, and the
+        // claim below is the one thing here that is not backed. Ledger §47
+        // carries the two ways out and which one is the small one.
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
+            InBounds::assume_static("no length exists for this receiver; unbacked")
+        }
+        // Sema elided the guard on a bound it proved — a static array's length
+        // or a stamped element count.
+        (axle_hir::BoundsCheckPolicy::Elided, _) => {
+            InBounds::assume_static("sema proved the bound and elided the guard")
+        }
+    };
     // The addressing shape and the pointee type are one decision, carried in
     // a single `ElemGep` so the `[0, i]`-vs-`[i]` index count can never be
     // paired with the wrong pointee (a `[0, i]` on a scalar, or a `[i]` on an
@@ -312,124 +320,23 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         hint: matches!(plan.addressing, Addressing::Hint),
     };
     if let Some(cached) = cg.cached_gep(key) {
-        return Ok(cached);
+        return Ok(Addr::assume(cached, shape.element_type()));
     }
-    // SAFETY: a `Checked` index has already been trapped by `emit_bounds_trap`
-    // above if out of range, and an `Elided` / unchecked index carries
-    // sema-proven static bounds (`static_array_len` / `static_buf_count`) — so
-    // `idx_val` is within the allocation and `element_gep`'s inbounds
-    // precondition holds. inkwell's GEP builders are `unsafe` only as an API
-    // boundary: they emit a non-dereferencing address computation.
     let gep = match plan.addressing {
-        // The hint has no in-bounds obligation to discharge, so it does not
-        // take the `unsafe` path — see `Addressing::Hint`.
+        // A hint makes no in-bounds claim at all — see `Addressing::Hint` — so
+        // it takes the address that carries none, and the proof above is not
+        // consulted.
         Addressing::Hint => cg
             .ir()
             .element_gep_unchecked(shape, ptr, idx_val, plan.gep_label)?,
-        Addressing::Value | Addressing::Place => unsafe {
-            cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)?
-        },
+        Addressing::Value | Addressing::Place => cg
+            .ir()
+            .element_addr(shape, ptr, idx_val, proof, plan.gep_label)?
+            .ptr(),
     };
     cg.record_gep(key, gep);
-    Ok(gep)
-}
-
-/// Load the runtime `length` of a dynamic array `T[]` from its
-/// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`). The
-/// load carries `!invariant.load`: a `malloc<T>(n)` buffer never
-/// resizes, so LLVM may hoist the length fetch out of an indexing loop
-/// and CSE it across accesses.
-fn load_dynamic_array_len<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    base_ptr: PointerValue<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let len_gep = crate::hir_codegen::mem::header_slot(
-        cg,
-        base_ptr,
-        ARRAY_LEN_OFFSET,
-        labels::LL_IDX_LEN_GEP,
-    )?;
-    let len_loaded = cg.ir().load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
-    invariant_md::attach_to_load_value(cg.context, len_loaded)?;
-    Ok(expect_int(
-        len_loaded,
-        "dynamic array length loads as an i64",
-    )?)
-}
-
-/// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64` element
-/// count, from the source sema stamped on the node.
-///
-/// A length that is not stamped is loaded from the `[capacity | length]`
-/// header — the shape every heap buffer carries, and what an unstamped node
-/// (a pre-field `stdlib_meta.bin` blob) would have produced before the stamp
-/// existed. The fallback is here and not in the *guard* path because reading a
-/// length is not the same risk as trusting one: `arr.length` on a receiver with
-/// no header is already a malformed program, where a bounds guard reading the
-/// wrong length silently admits an out-of-bounds access.
-pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    len: &axle_hir::HirArrayLen,
-) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-    if let axle_hir::HirLenSource::Const(n) = len.len_source {
-        return Ok(cg.context.i64_type().const_int(n, false).into());
-    }
-    let base_ptr = receiver::receiver_base_ptr(cg, &len.receiver, labels::LL_IDX_LEN_GEP)?;
-    let loaded = load_dynamic_array_len(cg, base_ptr)?;
-    Ok(loaded.into())
-}
-
-/// The element count of a receiver whose length source sema stamped — the
-/// hoisted-precheck counterpart of the per-access guard above, reading the same
-/// field so the two cannot pick different lengths for the same buffer.
-///
-/// [`HirLenSource::Unknown`] is a typed internal error rather than a fallback:
-/// `loop_bounds_hoist` only ever hoists an access whose length it could read,
-/// so reaching here unstamped means the stamp and the hoist gate have drifted.
-/// Guessing a header load there is the failure mode this signature exists to
-/// make impossible — it reads whatever precedes the buffer.
-pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    len_source: axle_hir::HirLenSource,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    match len_source {
-        axle_hir::HirLenSource::Const(n) => Ok(cg.context.i64_type().const_int(n, false)),
-        axle_hir::HirLenSource::Header => {
-            let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
-            load_dynamic_array_len(cg, base_ptr)
-        }
-        axle_hir::HirLenSource::Unknown => {
-            Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED))
-        }
-    }
-}
-
-/// Emit the array-bounds trap shared by every `arr[i]` guard:
-/// `icmp uge idx, len → axle_panic_oob(idx, len)`. One unsigned
-/// compare covers both bounds — a negative index sext'd to i64 becomes
-/// a huge unsigned value ≥ len, a too-large positive one is caught
-/// directly — and aborts naming the offending values. `len_v` is the
-/// element count: the compile-time `N` for a static / const-count
-/// array, the header `length` ([`load_dynamic_array_len`]) for a
-/// runtime-length dynamic one.
-fn emit_bounds_trap<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_i64: inkwell::values::IntValue<'ctx>,
-    len_v: inkwell::values::IntValue<'ctx>,
-) -> Result<(), CodegenError> {
-    use inkwell::IntPredicate;
-    let bad = cg
-        .ir()
-        .int_compare(IntPredicate::UGE, idx_i64, len_v, labels::LL_IDX_BOUNDS_CMP)?;
-    crate::hir_codegen::runtime_call::emit_oob_guard(
-        cg,
-        bad,
-        idx_i64,
-        len_v,
-        labels::LL_IDX_BOUNDS_PANIC,
-        labels::LL_IDX_BOUNDS_OK,
-        labels::LL_IDX_BOUNDS_CALL,
-    )
+    // The element type the address holds is `shape`'s own — the same value the
+    // GEP was computed through, so a load or a store at this address cannot ask
+    // for a width the addressing did not use.
+    Ok(Addr::assume(gep, shape.element_type()))
 }

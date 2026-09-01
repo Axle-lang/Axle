@@ -7,6 +7,7 @@ use axle_ast::*;
 #[test]
 fn test_decl_function_simple() {
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "hello".to_string(),
         params: vec![],
@@ -48,6 +49,7 @@ fn test_decl_function_with_params() {
         },
     ];
     let func = FunctionDecl {
+        visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),
         params,
@@ -116,6 +118,7 @@ fn test_decl_struct_simple() {
 #[test]
 fn test_decl_struct_with_fields() {
     let field1 = StructField {
+        is_static: false,
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
@@ -128,6 +131,7 @@ fn test_decl_struct_with_fields() {
         span: Span::new(18, 19),
     };
     let field2 = StructField {
+        is_static: false,
         name: "y".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],

@@ -97,7 +97,7 @@ fn emit_memset_fill<'ctx, 'hir>(
             )?;
         } else {
             let total_v = cg.context.i64_type().const_int(total, false);
-            cg.ir().memset(buffer, align, byte, total_v)?;
+            cg.memset_buffer(buffer, align, byte, total_v)?;
         }
         return Ok(());
     }
@@ -125,7 +125,7 @@ fn emit_memset_fill<'ctx, 'hir>(
         .int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
-    cg.ir().memset(buffer, align, byte, total_bytes)?;
+    cg.memset_buffer(buffer, align, byte, total_bytes)?;
     Ok(())
 }
 

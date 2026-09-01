@@ -23,10 +23,10 @@ class InputStream : Closeable {
      * write side (EOF).
      * @param max  maximum byte count to read in one call (clamped to 65536)
      */
-    extern "C" fn read(self, max : i32) : string ! IOException;
+    pub extern "C" fn read(self, max : i32) : string ! IOException;
 
     /** Shuts down the read side and releases this stream handle. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 /**
@@ -42,17 +42,17 @@ class OutputStream : Closeable {
      * has been accepted by the OS send buffer.
      * @param data  bytes to send
      */
-    extern "C" fn write(self, data : string) : void ! IOException;
+    pub extern "C" fn write(self, data : string) : void ! IOException;
 
     /**
      * Flush any buffered bytes to the peer. For TCP streams this is a
      * no-op at the Rust layer (the OS manages send buffering), but the
      * call still propagates any pending socket errors.
      */
-    extern "C" fn flush(self) : void ! IOException;
+    pub extern "C" fn flush(self) : void ! IOException;
 
     /** Shuts down the write side and releases this stream handle. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 // ─── Socket / ServerSocket — TCP endpoints ─────────────────
@@ -81,26 +81,26 @@ class Socket : Closeable {
      * @throws IOException if the host is unreachable or the connection
      *                     is refused
      */
-    extern "C" fn connect(self) : void ! IOException;
+    pub extern "C" fn connect(self) : void ! IOException;
 
     /**
      * Non-blocking connect — the returned future resolves on the
      * event loop once the TCP handshake completes. The socket then
      * belongs to the async verbs (readAsync / writeAsync).
      */
-    extern "C" fn connectAsync(self) : Future<void> ! IOException;
+    pub extern "C" fn connectAsync(self) : Future<void> ! IOException;
 
     /**
      * Read the next inbound chunk (up to max bytes) without blocking
      * the event loop. An empty string means the peer closed.
      */
-    extern "C" fn readAsync(self, max : i32) : Future<string> ! IOException;
+    pub extern "C" fn readAsync(self, max : i32) : Future<string> ! IOException;
 
     /**
      * Flush every byte of data to the peer without blocking the
      * event loop.
      */
-    extern "C" fn writeAsync(self, data : string) : Future<void> ! IOException;
+    pub extern "C" fn writeAsync(self, data : string) : Future<void> ! IOException;
 
     /**
      * Returns an `InputStream` for reading inbound bytes from the peer.
@@ -109,7 +109,7 @@ class Socket : Closeable {
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    extern "C" fn getInputStream(self) : InputStream ! IOException;
+    pub extern "C" fn getInputStream(self) : InputStream ! IOException;
 
     /**
      * Returns an `OutputStream` for writing outbound bytes to the peer.
@@ -118,17 +118,17 @@ class Socket : Closeable {
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    extern "C" fn getOutputStream(self) : OutputStream ! IOException;
+    pub extern "C" fn getOutputStream(self) : OutputStream ! IOException;
 
     /** Whether the underlying socket is currently connected. */
-    extern "C" fn isConnected(self) : bool;
+    pub extern "C" fn isConnected(self) : bool;
     /** Resolved IP address of the remote peer, as a string. */
-    extern "C" fn getInetAddress(self) : string;
+    pub extern "C" fn getInetAddress(self) : string;
     /** Remote port this socket is connected to. */
-    extern "C" fn getPort(self) : i32;
+    pub extern "C" fn getPort(self) : i32;
 
     /** Closes the connection and releases the socket handle. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 /**
@@ -151,23 +151,23 @@ class ServerSocket : Closeable {
      * Binds and starts listening on the recorded port.
      * @throws IOException if the port is already in use or denied
      */
-    extern "C" fn bind(self) : void ! IOException;
+    pub extern "C" fn bind(self) : void ! IOException;
     /**
      * Blocks until an inbound connection arrives and returns it as a
      * connected `Socket`.
      */
-    extern "C" fn accept(self) : Socket ! IOException;
+    pub extern "C" fn accept(self) : Socket ! IOException;
 
     /**
      * Accept the next peer without blocking the event loop — the
      * future resolves to a connected Socket.
      */
-    extern "C" fn acceptAsync(self) : Future<Socket> ! IOException;
+    pub extern "C" fn acceptAsync(self) : Future<Socket> ! IOException;
     /** Local port actually bound (useful when the ctor port was 0). */
-    extern "C" fn getLocalPort(self) : i32;
+    pub extern "C" fn getLocalPort(self) : i32;
 
     /** Stops listening and releases the socket handle. */
-    extern "C" fn close(self) : void ! IOException;
+    pub extern "C" fn close(self) : void ! IOException;
 }
 
 // ─── HttpClient — request helpers over HTTP ────────────────
@@ -184,40 +184,40 @@ class HttpClient {
      * Issues a blocking GET and returns the response body.
      * @param url  absolute request URL, e.g. `https://host/path`
      */
-    extern "C" fn get(self, url : string) : string ! IOException;
+    pub extern "C" fn get(self, url : string) : string ! IOException;
 
     /** GET on a worker thread — awaitable full round-trip. Stateless
      * (no per-client config), so it is static: the native shim takes no
      * receiver. */
-    static extern "C" fn getAsync(url : string) : Future<string> ! IOException;
+    pub static extern "C" fn getAsync(url : string) : Future<string> ! IOException;
     /**
      * Issues a blocking POST with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`
      * @param body  raw request payload sent verbatim
      */
-    extern "C" fn post(self, url : string, body : string) : string ! IOException;
+    pub extern "C" fn post(self, url : string, body : string) : string ! IOException;
 
     /** POST on a worker thread — awaitable full round-trip. Stateless,
      * so static for the same reason as `getAsync`. */
-    static extern "C" fn postAsync(url : string, body : string) : Future<string> ! IOException;
+    pub static extern "C" fn postAsync(url : string, body : string) : Future<string> ! IOException;
     /**
      * Issues a blocking PUT with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`
      * @param body  raw request payload sent verbatim
      */
-    extern "C" fn put(self, url : string, body : string) : string ! IOException;
+    pub extern "C" fn put(self, url : string, body : string) : string ! IOException;
     /**
      * Issues a blocking DELETE and returns the response body.
      * @param url  absolute request URL, e.g. `https://host/path`
      */
-    extern "C" fn delete(self, url : string) : string ! IOException;
+    pub extern "C" fn delete(self, url : string) : string ! IOException;
 
     /**
      * Builder-driven send for customised requests. The
      * `HttpRequest` carries url + method + headers + body.
      * @param request  fully-built request carrying url, method, headers, body
      */
-    extern "C" fn send(self, request : HttpRequest) : HttpResponse ! IOException;
+    pub extern "C" fn send(self, request : HttpRequest) : HttpResponse ! IOException;
 }
 
 // ─── HttpRequest / HttpResponse builders ───────────────────
@@ -246,30 +246,30 @@ class HttpRequest {
      * @param method  HTTP verb (case-insensitive); unrecognised verbs raise.
      * @throws IllegalArgumentException when `method` is not a known HTTP verb.
      */
-    extern "C" fn setMethod(self, method : string) : HttpRequest ! IllegalArgumentException;
+    pub extern "C" fn setMethod(self, method : string) : HttpRequest ! IllegalArgumentException;
     /**
      * Sets the request body. Returns `self` for chaining.
      * @param body  raw request payload sent verbatim
      */
-    extern "C" fn setBody(self, body : string) : HttpRequest;
+    pub extern "C" fn setBody(self, body : string) : HttpRequest;
     /**
      * Adds one request header. Returns `self` for chaining.
      * @param name   header field name, e.g. `Content-Type`
      * @param value  header field value
      */
-    extern "C" fn addHeader(self, name : string, value : string) : HttpRequest;
+    pub extern "C" fn addHeader(self, name : string, value : string) : HttpRequest;
     /**
      * Sets the overall request timeout. Returns `self` for chaining.
      * @param millis  timeout in milliseconds
      */
-    extern "C" fn setTimeoutMillis(self, millis : i32) : HttpRequest;
+    pub extern "C" fn setTimeoutMillis(self, millis : i32) : HttpRequest;
 
     /** The target URL. */
-    extern "C" fn getUrl(self) : string;
+    pub extern "C" fn getUrl(self) : string;
     /** The HTTP verb currently set. */
-    extern "C" fn getMethod(self) : string;
+    pub extern "C" fn getMethod(self) : string;
     /** The request body currently set (empty string if none). */
-    extern "C" fn getBody(self) : string;
+    pub extern "C" fn getBody(self) : string;
 }
 
 /**
@@ -279,16 +279,16 @@ class HttpResponse {
     handle : i64;
 
     /** Numeric HTTP status code (e.g. 200, 404). */
-    extern "C" fn statusCode(self) : i32;
+    pub extern "C" fn statusCode(self) : i32;
     /** The full response body. */
-    extern "C" fn body(self) : string;
+    pub extern "C" fn body(self) : string;
     /**
      * Value of one response header, or empty string if absent.
      * @param name  header field name to look up, e.g. `Content-Type`
      */
-    extern "C" fn header(self, name : string) : string;
+    pub extern "C" fn header(self, name : string) : string;
     /** Whether the status code is in the 2xx success range. */
-    extern "C" fn isSuccess(self) : bool;
+    pub extern "C" fn isSuccess(self) : bool;
 }
 
 // ─── InetAddress — host + IP address pair ──────────────────
@@ -311,19 +311,19 @@ class InetAddress {
      * zero — detect via `getHostAddress() == ""`.
      * @param host  hostname or IP literal to resolve
      */
-    extern "C" fn getByName(self, host : string) : InetAddress;
+    pub extern "C" fn getByName(self, host : string) : InetAddress;
     /** The local machine's primary address. */
-    extern "C" fn getLocalHost(self) : InetAddress;
+    pub extern "C" fn getLocalHost(self) : InetAddress;
 
     /** Hostname associated with this address. */
-    extern "C" fn getHostName(self) : string;
+    pub extern "C" fn getHostName(self) : string;
     /** Dotted/colon IP string, or empty if the address is unresolved. */
-    extern "C" fn getHostAddress(self) : string;
+    pub extern "C" fn getHostAddress(self) : string;
 
     /**
      * Non-throwing for the same codegen reason — false on
      * unreachable or invalid handle.
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
-    extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
+    pub extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
 }

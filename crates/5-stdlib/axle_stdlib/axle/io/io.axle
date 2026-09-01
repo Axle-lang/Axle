@@ -170,7 +170,7 @@ class File : Closeable {
     }
 
     /** Whether the file can be opened for reading. */
-    fn exists(self) : bool {
+    pub fn exists(self) : bool {
         let stream : ptr = fs::fopen(self.path, "rb");
         if (streamHandle(stream) == 0) { return false; }
         fs::fclose(stream);
@@ -181,7 +181,7 @@ class File : Closeable {
      * Size of the file in bytes; 0 if it cannot be opened or is
      * non-seekable.
      */
-    fn length(self) : i64 {
+    pub fn length(self) : i64 {
         let stream : ptr = fs::fopen(self.path, "rb");
         if (streamHandle(stream) == 0) { return 0; }
         fs::fseek(stream, 0, fs::SEEK_END());
@@ -197,7 +197,7 @@ class File : Closeable {
      * Remove the file from disk.
      * @throws IOException if the file cannot be removed.
      */
-    fn delete(self) : void ! IOException {
+    pub fn delete(self) : void ! IOException {
         if (fs::remove(self.path) != 0) {
             throw IOException("File.delete: cannot remove file");
         }
@@ -208,7 +208,7 @@ class File : Closeable {
      * @return a `FileInputStream` the caller must close
      * @throws FileNotFoundException if the path cannot be opened.
      */
-    fn openRead(self) : FileInputStream ! FileNotFoundException {
+    pub fn openRead(self) : FileInputStream ! FileNotFoundException {
         return new FileInputStream(self.path);
     }
 
@@ -217,7 +217,7 @@ class File : Closeable {
      * @return a `FileOutputStream` the caller must close
      * @throws IOException if the path cannot be opened for writing.
      */
-    fn openWrite(self) : FileOutputStream ! IOException {
+    pub fn openWrite(self) : FileOutputStream ! IOException {
         return new FileOutputStream(self.path, FileOpenMode::WRITE);
     }
 
@@ -227,7 +227,7 @@ class File : Closeable {
      * @return a `FileOutputStream` positioned past the last byte
      * @throws IOException if the path cannot be opened for appending.
      */
-    fn openAppend(self) : FileOutputStream ! IOException {
+    pub fn openAppend(self) : FileOutputStream ! IOException {
         return new FileOutputStream(self.path, FileOpenMode::APPEND);
     }
 
@@ -235,7 +235,7 @@ class File : Closeable {
      * A path wrapper holds no open handle, so `close()` is a no-op that
      * satisfies the `Closeable` contract.
      */
-    fn close(self) : void ! IOException {}
+    pub fn close(self) : void ! IOException {}
 }
 
 // ─── FileInputStream ──────────────────────────────────────────
@@ -269,7 +269,7 @@ class FileInputStream : InputStream {
      * @param file  a `File` wrapper whose path is opened
      * @throws FileNotFoundException if the path cannot be opened.
      */
-    static fn fromFile(file : File) : FileInputStream ! FileNotFoundException {
+    pub static fn fromFile(file : File) : FileInputStream ! FileNotFoundException {
         return new FileInputStream(file.path);
     }
 
@@ -277,7 +277,7 @@ class FileInputStream : InputStream {
      * Next byte 0..255, or -1 at EOF / once closed.
      * @throws IOException if the underlying read fails.
      */
-    fn read(self) : i32 ! IOException {
+    pub fn read(self) : i32 ! IOException {
         if (self.handle == 0) { return fs::EOF(); }
         return fs::fgetc(asStream(self.handle));
     }
@@ -290,7 +290,7 @@ class FileInputStream : InputStream {
      * @return bytes read, or -1 at EOF
      * @throws IOException if the stream is closed or a read error occurs.
      */
-    fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+    pub fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
         if (self.handle == 0) {
             throw IOException("FileInputStream.readBytes: stream closed");
         }
@@ -313,7 +313,7 @@ class FileInputStream : InputStream {
      * @return   bytes actually skipped (may be less at EOF)
      * @throws IOException if the stream is closed.
      */
-    fn skip(self, n : i64) : i64 ! IOException {
+    pub fn skip(self, n : i64) : i64 ! IOException {
         if (self.handle == 0) {
             throw IOException("FileInputStream.skip: stream closed");
         }
@@ -329,7 +329,7 @@ class FileInputStream : InputStream {
      * Bytes remaining between the current position and EOF.
      * Returns 0 when closed.
      */
-    fn available(self) : i64 {
+    pub fn available(self) : i64 {
         if (self.handle == 0) { return 0; }
         let stream : ptr = asStream(self.handle);
         let cur : i64 = fs::ftell(stream);
@@ -341,7 +341,7 @@ class FileInputStream : InputStream {
     }
 
     /** Close the handle; idempotent once closed. */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
             fs::fclose(asStream(self.handle));
             self.handle = 0;
@@ -386,7 +386,7 @@ class FileOutputStream : OutputStream {
      * @param file  a `File` wrapper whose path is opened
      * @throws IOException if the path cannot be opened.
      */
-    static fn fromFile(file : File) : FileOutputStream ! IOException {
+    pub static fn fromFile(file : File) : FileOutputStream ! IOException {
         return new FileOutputStream(file.path, FileOpenMode::WRITE);
     }
 
@@ -395,7 +395,7 @@ class FileOutputStream : OutputStream {
      * @param b  source value; only its low 8 bits are emitted
      * @throws IOException if the stream is closed.
      */
-    fn write(self, b : i32) : void ! IOException {
+    pub fn write(self, b : i32) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("FileOutputStream.write: stream closed");
         }
@@ -409,7 +409,7 @@ class FileOutputStream : OutputStream {
      * @param len     number of bytes to write
      * @throws IOException if the stream is closed or a partial write occurs.
      */
-    fn writeBytes(self, buf : i8[], offset : i64, len : i64) : void ! IOException {
+    pub fn writeBytes(self, buf : i8[], offset : i64, len : i64) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("FileOutputStream.writeBytes: stream closed");
         }
@@ -422,14 +422,14 @@ class FileOutputStream : OutputStream {
     }
 
     /** Flush libc's buffer to disk. */
-    fn flush(self) : void ! IOException {
+    pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
         }
     }
 
     /** Flush then close the handle; idempotent once closed. */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
             fs::fclose(asStream(self.handle));
@@ -470,7 +470,7 @@ class ByteArrayInputStream : InputStream {
      * can be freed independently.
      * @param s  source string; its bytes become the stream content
      */
-    static fn fromString(s : string) : ByteArrayInputStream {
+    pub static fn fromString(s : string) : ByteArrayInputStream {
         let n : i64 = s.byteLength;
         let buf : i8[] = malloc<i8>(n);
         let i : i64 = 0;
@@ -485,7 +485,7 @@ class ByteArrayInputStream : InputStream {
      * Next byte 0..255, or -1 at end of data (no throw).
      * @return byte value, or -1 at EOF
      */
-    fn read(mut self) : i32 ! IOException {
+    pub fn read(mut self) : i32 ! IOException {
         if (self.cursor >= self.len) { return fs::EOF(); }
         let b : i32 = self.data[self.cursor] as i32;
         self.cursor = self.cursor + 1;
@@ -500,7 +500,7 @@ class ByteArrayInputStream : InputStream {
      * @return bytes copied, or -1 at EOF (0 when `len` is 0)
      * @throws IOException never — present to satisfy the trait.
      */
-    fn readBytes(mut self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+    pub fn readBytes(mut self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
         if (len <= 0) { return 0; }
         if (self.cursor >= self.len) {
             return fs::EOF() as i64;
@@ -523,7 +523,7 @@ class ByteArrayInputStream : InputStream {
      * @return   bytes actually skipped
      * @throws IOException never — present to satisfy the trait.
      */
-    fn skip(mut self, n : i64) : i64 ! IOException {
+    pub fn skip(mut self, n : i64) : i64 ! IOException {
         if (n <= 0) { return 0; }
         let avail : i64 = self.len - self.cursor;
         let count : i64 = avail;
@@ -536,19 +536,19 @@ class ByteArrayInputStream : InputStream {
      * Bytes remaining between the cursor and the end of the buffer.
      * Returns 0 at EOF.
      */
-    fn available(self) : i64 {
+    pub fn available(self) : i64 {
         let rem : i64 = self.len - self.cursor;
         if (rem < 0) { return 0; }
         return rem;
     }
 
     /** Rewind the cursor to byte 0. */
-    fn reset(mut self) : void {
+    pub fn reset(mut self) : void {
         self.cursor = 0;
     }
 
     /** No-op: no OS handle to release. */
-    fn close(self) : void ! IOException {}
+    pub fn close(self) : void ! IOException {}
 }
 
 // ─── ByteArrayOutputStream ───────────────────────────────────
@@ -604,7 +604,7 @@ class ByteArrayOutputStream : OutputStream {
      * @param b  source value; only its low 8 bits are appended
      * @throws IOException never — present to satisfy the trait.
      */
-    fn write(mut self, b : i32) : void ! IOException {
+    pub fn write(mut self, b : i32) : void ! IOException {
         self.__grow(1);
         self.buf[self.len] = b as i8;
         self.len = self.len + 1;
@@ -617,7 +617,7 @@ class ByteArrayOutputStream : OutputStream {
      * @param len     number of bytes to copy in
      * @throws IOException never — present to satisfy the trait.
      */
-    fn writeBytes(mut self, buf : i8[], offset : i64, len : i64) : void ! IOException {
+    pub fn writeBytes(mut self, buf : i8[], offset : i64, len : i64) : void ! IOException {
         if (len <= 0) { return; }
         self.__grow(len);
         let i : i64 = 0;
@@ -629,16 +629,16 @@ class ByteArrayOutputStream : OutputStream {
     }
 
     /** No-op: in-memory; nothing to flush to an OS sink. */
-    fn flush(self) : void ! IOException {}
+    pub fn flush(self) : void ! IOException {}
 
     /** No-op: no OS handle; the backing buffer is freed with the object. */
-    fn close(self) : void ! IOException {}
+    pub fn close(self) : void ! IOException {}
 
     /**
      * Copy the written bytes into a fresh `i8[]`.
      * @return a new array containing bytes `0 .. len-1`
      */
-    fn toByteArray(self) : i8[] {
+    pub fn toByteArray(self) : i8[] {
         let out : i8[] = malloc<i8>(self.len);
         let i : i64 = 0;
         while (i < self.len) {
@@ -652,7 +652,7 @@ class ByteArrayOutputStream : OutputStream {
      * Materialise the written bytes as an owned UTF-8 `string`.
      * @return a new string containing bytes `0 .. len-1`
      */
-    fn toString(self) : string {
+    pub fn toString(self) : string {
         let out : i8[] = malloc<i8>(self.len);
         let i : i64 = 0;
         while (i < self.len) {
@@ -666,12 +666,12 @@ class ByteArrayOutputStream : OutputStream {
      * Bytes written so far.
      * @return count of bytes appended since construction or last `reset`
      */
-    fn size(self) : i64 {
+    pub fn size(self) : i64 {
         return self.len;
     }
 
     /** Discard written bytes; keep the allocated capacity. */
-    fn reset(mut self) : void {
+    pub fn reset(mut self) : void {
         self.len = 0;
     }
 }
@@ -710,7 +710,7 @@ class BufferedReader : Closeable {
      * @param path  filesystem path to open for reading
      * @throws FileNotFoundException if the path cannot be opened.
      */
-    static fn open(path : string) : BufferedReader ! FileNotFoundException {
+    pub static fn open(path : string) : BufferedReader ! FileNotFoundException {
         return new BufferedReader(new FileInputStream(path));
     }
 
@@ -719,7 +719,7 @@ class BufferedReader : Closeable {
      * pushes it back with `ungetc` so the next `readLine` still sees it.
      * @return true while the stream has at least one more byte
      */
-    fn hasMoreLines(self) : bool {
+    pub fn hasMoreLines(self) : bool {
         if (self.handle == 0) { return false; }
         let stream : ptr = asStream(self.handle);
         let b : i32 = fs::fgetc(stream);
@@ -736,7 +736,7 @@ class BufferedReader : Closeable {
      * @return the line content without its terminator, or "" at EOF
      * @throws IOException if the underlying read fails.
      */
-    fn readLine(self) : string ! IOException {
+    pub fn readLine(self) : string ! IOException {
         const NEWLINE_CHAR : i32 = 10; // '\n'
         const CR_CHAR : i32 = 13;      // '\r'
 
@@ -763,7 +763,7 @@ class BufferedReader : Closeable {
     }
 
     /** Close the handle; idempotent once closed. */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
             fs::fclose(asStream(self.handle));
             self.handle = 0;
@@ -794,7 +794,7 @@ class BufferedWriter : Closeable {
      * @param content  text written verbatim to the stream
      * @throws IOException if the stream is closed.
      */
-    fn write(self, content : string) : void ! IOException {
+    pub fn write(self, content : string) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("BufferedWriter.write: stream closed");
         }
@@ -806,7 +806,7 @@ class BufferedWriter : Closeable {
      * @param content  text written before the appended newline
      * @throws IOException if the stream is closed.
      */
-    fn writeLine(self, content : string) : void ! IOException {
+    pub fn writeLine(self, content : string) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("BufferedWriter.writeLine: stream closed");
         }
@@ -816,14 +816,14 @@ class BufferedWriter : Closeable {
     }
 
     /** Flush libc's buffer to disk. */
-    fn flush(self) : void ! IOException {
+    pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
         }
     }
 
     /** Flush then close the handle; idempotent once closed. */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
             fs::fclose(asStream(self.handle));
@@ -855,7 +855,7 @@ class PrintWriter : Closeable {
      * @param text  text written verbatim to the stream
      * @throws IOException if the stream is closed.
      */
-    fn print(self, text : string) : void ! IOException {
+    pub fn print(self, text : string) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("PrintWriter.print: stream closed");
         }
@@ -867,7 +867,7 @@ class PrintWriter : Closeable {
      * @param text  text written before the appended newline
      * @throws IOException if the stream is closed.
      */
-    fn println(self, text : string) : void ! IOException {
+    pub fn println(self, text : string) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("PrintWriter.println: stream closed");
         }
@@ -882,7 +882,7 @@ class PrintWriter : Closeable {
      * @param format  format string written verbatim; no substitution
      * @throws IOException if the stream is closed.
      */
-    fn printf(self, format : string) : void ! IOException {
+    pub fn printf(self, format : string) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("PrintWriter.printf: stream closed");
         }
@@ -890,14 +890,14 @@ class PrintWriter : Closeable {
     }
 
     /** Flush libc's buffer to disk without closing. */
-    fn flush(self) : void ! IOException {
+    pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
         }
     }
 
     /** Flush then close the handle; idempotent once closed. */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
             fs::fclose(asStream(self.handle));
@@ -944,7 +944,7 @@ class Scanner : Closeable {
      * @return the line content without its terminator, or "" at EOF
      * @throws IOException if the scanner has been closed.
      */
-    fn nextLine(self) : string ! IOException {
+    pub fn nextLine(self) : string ! IOException {
         const NEWLINE_CHAR : i32 = 10; // '\n'
         const CR_CHAR : i32 = 13;      // '\r'
 
@@ -975,7 +975,7 @@ class Scanner : Closeable {
      * Whether another line is available before EOF. Peeks one byte into
      * the pushback slot so the following read still returns it.
      */
-    fn hasNextLine(mut self) : bool {
+    pub fn hasNextLine(mut self) : bool {
         if (self.handle == 0) { return false; }
         if (self.peeked >= 0) { return true; }
         let b : i32 = fs::fgetc(asStream(self.handle));
@@ -989,7 +989,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    fn nextI32(self) : i32 ! IOException, ParseException {
+    pub fn nextI32(self) : i32 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI32: end of input");
         }
@@ -1001,7 +1001,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    fn nextI64(self) : i64 ! IOException, ParseException {
+    pub fn nextI64(self) : i64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI64: end of input");
         }
@@ -1013,7 +1013,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid number.
      */
-    fn nextF64(self) : f64 ! IOException, ParseException {
+    pub fn nextF64(self) : f64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextF64: end of input");
         }
@@ -1024,7 +1024,7 @@ class Scanner : Closeable {
      * Release the scanner. The process-wide stdin handle is shared, so
      * `close()` does not `fclose` it; it only marks this Scanner inert.
      */
-    fn close(mut self) : void ! IOException {
+    pub fn close(mut self) : void ! IOException {
         self.handle = 0;
         self.peeked = -1;
     }

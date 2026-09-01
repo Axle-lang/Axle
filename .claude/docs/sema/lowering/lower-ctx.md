@@ -20,7 +20,7 @@ Survives the whole sema run.
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
-| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source |
+| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source. Not the predicate for the *isolation* ones — see below |
 | `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
 | `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
 | `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
@@ -32,6 +32,42 @@ Survives the whole sema run.
 | `class_param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |
 | `instantiate_depth: u32` | recursion guard for `try_instantiate` |
 | `current_crate` / `dep_aliases` / `exports` | workspace state — the crate being lowered, its `use <alias>` → `CrateId` map, and the whole-workspace `pub`-export index; inert on the single-crate path |
+
+### One dispensation, three readers — `may_drop_unresolved_name`
+
+Each stdlib `.axle` file is analysed on its own, so a name declared by a
+sibling module does not resolve. Three sites would otherwise report it, and
+each drops it in silence instead: an unresolved throwable
+(`unknown_exception_policy` → `Degrade`), an unresolved class base
+(`type_def::class_inherit::resolve_inherited_type`), an unresolved trait
+supertype (`type_def::trait_def::resolve_trait_supertype`).
+
+The predicate for all three is `LowerCtx::may_drop_unresolved_name`, and it is
+**not** `is_stdlib_module`:
+
+```rust
+self.is_stdlib_module && self.stdlib_meta.modules.is_empty()
+```
+
+`is_stdlib_module` alone answers *"this source may name a sibling"*. The
+question the silence needs answered yes is *"this compilation is blind to its
+siblings"*, and the two differ exactly where the dispensation stops being
+warranted: the stdlib's own build is handed the pre-discovery view of every
+sibling module (`axle_stdlib/build.rs`), so its metadata is never empty, and a
+name that still fails there is a name that is wrong. The empty-metadata case is
+the runtime's own `.axle` sources, which name types the stdlib declares while
+the stdlib is built on top of them.
+
+What a silent drop costs, per reader, and why none of it is visible:
+
+| reader | dropped name becomes | consequence |
+|---|---|---|
+| `unknown_exception_policy` | a type with no class id in an `!` set | `exception_check` has nothing to compare and skips it |
+| `resolve_inherited_type` | a class with no parent | its layout is its own fields alone, so **every inherited slot index is off by the base's field count** — and codegen transcribes those into GEP offsets |
+| `resolve_trait_supertype` | a trait with one fewer contract | every implementer is checked against the shorter one |
+
+Held by `test_may_drop_unresolved_name_only_without_a_sibling_view`, plus one
+reader-level guard per site — each shown red against `is_stdlib_module` alone.
 
 ## Per-function state (`fn_ctx: FunctionCtx`)
 

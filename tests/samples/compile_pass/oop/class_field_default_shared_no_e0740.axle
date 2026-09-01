@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 3
+// A defaulted `Shared<T>` field satisfies E0740 without the rule knowing about
+// defaults at all.
+//
+// E0740 proves, per constructor, that every non-nullable heap field is
+// definitely assigned on every path reaching a normal exit — a zero there is a
+// null pointer held by a non-null type, whose teardown dereferences it. A class
+// with no constructor is caught by the same rule's degenerate half.
+//
+// `Holder` declares neither an assignment nor a constructor, and passes:
+// the initialiser is prepended to the constructor synthesised for it, so the
+// definite-assignment walk sees an ordinary store. The rule is unchanged; it
+// simply has something to find. This sample is what would notice if the
+// prologue stopped being emitted, or stopped being visible to the check.
+class Leaf {
+    pub(file) v : i32 = 3;
+}
+
+class Holder {
+    pub(file) r : Shared<Leaf> = Shared::wrap(new Leaf());
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    return h.r.v;
+}

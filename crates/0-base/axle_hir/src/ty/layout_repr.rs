@@ -33,10 +33,10 @@ impl LayoutRepr {
     /// between what the source declared and what the layout engine is
     /// handed, so a new repr is one arm here rather than a condition
     /// spelled out at each call site.
-    pub fn policy(self) -> axle_sema_kernel::layout::LayoutPolicy {
+    pub fn policy(self) -> axle_common::layout::LayoutPolicy {
         match self {
-            Self::C => axle_sema_kernel::layout::LayoutPolicy::SourceOrder,
-            Self::CPacked => axle_sema_kernel::layout::LayoutPolicy::NoPadding,
+            Self::C => axle_common::layout::LayoutPolicy::SourceOrder,
+            Self::CPacked => axle_common::layout::LayoutPolicy::NoPadding,
         }
     }
 
@@ -51,7 +51,7 @@ impl LayoutRepr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_sema_kernel::layout::LayoutPolicy;
+    use axle_common::layout::LayoutPolicy;
 
     #[test]
     fn test_policy_c_keeps_source_order() {

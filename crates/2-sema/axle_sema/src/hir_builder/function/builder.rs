@@ -18,14 +18,14 @@
 //! the appropriate shape and calling `.build(body)`.
 
 use super::declared::Declared;
-use super::lower_param::lower_param;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::function::receiver::{self, SelfBinding};
+use crate::hir_builder::rebound::rebound_names;
 use crate::hir_builder::stmt::block;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, HirType, TypeId};
+use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId};
 
 /// Provisional kind tag carried by the builder while the implicit
 /// `self_param` id is still being allocated. `build()` resolves the
@@ -96,15 +96,6 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// Generic type-parameter names for a generic free function. Non-empty
     /// marks the abstract template (skipped by codegen, instantiated per call).
     type_params: Vec<String>,
-}
-
-struct SelfBinding {
-    class_type_id: TypeId,
-    pin_self_param: bool,
-    /// Declared receiver ownership (`self` → `Borrowed`, `mut self` →
-    /// `Mutable`, `own self` → `Owned`). Stamped on the injected receiver
-    /// param so the receiver const-correctness check reads it.
-    ownership: axle_common::OwnershipKind,
 }
 
 impl<'a> HirFunctionBuilder<'a> {
@@ -264,89 +255,13 @@ impl<'a> HirFunctionBuilder<'a> {
 
         ctx.begin_function();
 
-        // A value-self receiver (primitive `impl Self`) injects a leading
-        // by-value `self` param and pins `current_value_self` so `self`
-        // resolves to a `Param` read. Exclusive with `self_class`.
-        let value_self_param = match (&self_class, value_self) {
-            (None, Some(ty)) => {
-                let id = ctx.alloc_param_id();
-                ctx.fn_ctx.scope.declare(
-                    naming::SELF_PARAM_NAME.to_string(),
-                    Symbol {
-                        kind: SymbolKind::Param(id),
-                        ty: ty.clone(),
-                        mutability: axle_ast::Mutability::Mutable,
-                    },
-                );
-                let p = HirParameter {
-                    id,
-                    name: naming::SELF_PARAM_NAME.to_string(),
-                    ty: ty.clone(),
-                    ..Default::default()
-                };
-                Some((p, id, ty))
-            }
-            _ => None,
-        };
-
-        let (self_param, self_param_id) = match self_class {
-            Some(binding) => {
-                let id = ctx.alloc_param_id();
-                // Override the pre-allocated `id` (the call counter is
-                // owned by `ctx.fn_ctx`, not `ParamId::new(0)`); the
-                // pointer shape the body emits comes from `self_ptr`.
-                let p = HirParameter {
-                    id,
-                    // Carry the declared receiver ownership (`self` /
-                    // `mut self` / `own self`) so the receiver
-                    // const-correctness check reads it off the param.
-                    ownership: binding.ownership,
-                    ..HirParameter::self_ptr(binding.class_type_id, span)
-                };
-                ctx.fn_ctx.scope.declare(
-                    naming::SELF_PARAM_NAME.to_string(),
-                    Symbol {
-                        kind: SymbolKind::Param(id),
-                        ty: p.ty.clone(),
-                        mutability: axle_ast::Mutability::Mutable,
-                    },
-                );
-                let pinned = binding.pin_self_param.then_some(id);
-                (Some(p), pinned)
-            }
-            None => (None, None),
-        };
-
-        let value_self_pin = value_self_param
-            .as_ref()
-            .map(|(_, id, ty)| (*id, ty.clone()));
-        // The id of the *injected* receiver (object `self` or value `self`),
-        // captured before the params vec is built. Using this instead of
-        // `params.first()` is load-bearing: a Method/Ctor/Dtor template built
-        // without a receiver but WITH user params would otherwise bind
-        // `self_param` to the first user argument (a corrupt `self`/GEP).
-        let injected_self_id = self_param
-            .as_ref()
-            .map(|p| p.id)
-            .or_else(|| value_self_param.as_ref().map(|(p, _, _)| p.id));
-        // The receiver's ABI shape, declared where the receiver is injected —
-        // the only point that knows one was injected at all. Two of the callers
-        // that reach here leave the kind `Free` (a trait default body grafted
-        // onto an implementing class, a primitive `impl Self` method), so
-        // `HirFunctionKind::self_param` alone would not say a receiver exists,
-        // and `HirFunction::receiver_param` reads both.
-        let self_abi = if self_param.is_some() {
-            axle_hir::SelfAbiKind::Pointer
-        } else if value_self_param.is_some() {
-            axle_hir::SelfAbiKind::Value
-        } else {
-            axle_hir::SelfAbiKind::None
-        };
-        let mut params: Vec<HirParameter> = self_param
-            .into_iter()
-            .chain(value_self_param.map(|(p, _, _)| p))
-            .collect();
-        params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
+        let receiver::InjectedReceiver {
+            params,
+            self_param_id,
+            value_self_pin,
+            injected_self_id,
+            self_abi,
+        } = receiver::inject(ctx, self_class, value_self, user_params, span);
 
         // Pin the ctor class so `lvalue::convert` permits `readonly`
         // field writes on `self` inside the constructor body.
@@ -361,7 +276,12 @@ impl<'a> HirFunctionBuilder<'a> {
         // Pin the declared return type so `return expr;` can box a primitive
         // flowing into a trait-typed return slot (primitive→trait coercion).
         let prev_return = ctx.fn_ctx.current_return_type.replace(return_type.clone());
+        // Which names this body re-binds, asked before the walk because the
+        // reader — `promote_array_size` — decides a local's slot shape at its
+        // declaration, and a slot is emitted, not revisable.
+        let prev_rebound = std::mem::replace(&mut ctx.fn_ctx.rebound_names, rebound_names(body));
         let hir_body = block::convert(ctx, body);
+        ctx.fn_ctx.rebound_names = prev_rebound;
         ctx.fn_ctx.current_return_type = prev_return;
         if let Some(p) = prev_class {
             ctx.fn_ctx.current_class = p;

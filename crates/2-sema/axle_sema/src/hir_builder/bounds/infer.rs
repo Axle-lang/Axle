@@ -10,7 +10,7 @@
 //! It decides **which node maps to which operand** — a literal, a local's
 //! scope entry, the negation a negative literal parses as, the two operands of a
 //! binary. It decides nothing numeric: every bound comes from
-//! [`crate::hir_shared::int_transfers`], the same table the two post-lowering
+//! [`axle_hir_facts::int::transfers`], the same table the two post-lowering
 //! evaluators read, over the kernel's saturating `i128` interval domain.
 //!
 //! That is not only a tidying. This file carried its own arithmetic — 26 arms
@@ -47,9 +47,9 @@
 
 use super::BoundsScope;
 use super::IntRange;
-use crate::hir_analyses::range::tyrange::int_type_range;
-use crate::hir_shared::int_transfers;
 use axle_hir::{HirExpr, HirExprKind, UnaryOp};
+use axle_hir_facts::int::transfers;
+use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
 /// Infer a static range for `expr` against the current `scope`.
@@ -77,15 +77,15 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
         // wrapping binaries get.
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
             let operand = infer_interval(&u.operand, scope);
-            crate::hir_analyses::range::tyrange::fit_or_top(operand.neg(), self_ty_range)
+            axle_hir_facts::int::ty_range::fit_or_top(operand.neg(), self_ty_range)
         }
-        HirExprKind::ArithBinary(ab) => int_transfers::arith_binary(
+        HirExprKind::ArithBinary(ab) => transfers::arith_binary(
             ab.op,
             infer_interval(&ab.lhs, scope),
             infer_interval(&ab.rhs, scope),
             self_ty_range,
         ),
-        HirExprKind::BitBinary(bb) => int_transfers::bit_binary(
+        HirExprKind::BitBinary(bb) => transfers::bit_binary(
             bb,
             infer_interval(&bb.lhs, scope),
             infer_interval(&bb.rhs, scope),

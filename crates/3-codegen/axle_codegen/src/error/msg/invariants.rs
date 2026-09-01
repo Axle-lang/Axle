@@ -329,6 +329,15 @@ pub const SELF_OUTSIDE_METHOD: &str =
     "`self` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
+/// A binding named as an lvalue that the current function does not declare.
+///
+/// The write needs the type the binding's slot was created at, and only the
+/// declaration holds it. A missing one is a sema↔codegen drift: the id came
+/// from the HIR the same function was lowered from.
+pub const LVALUE_BINDING_HAS_NO_TYPE: &str =
+    "lvalue names a binding the current function does not declare, so the \
+     type its slot holds cannot be read";
+
 pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
     "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
      sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";
@@ -568,6 +577,26 @@ pub const IS_CHECK_NON_CLASS_TYPEDEF: &str =
 /// `type_ops::type_check` before reaching codegen.
 pub fn is_check_receiver_not_class(ty: impl std::fmt::Debug) -> String {
     format!("is-check receiver isn't a class type: {:?}", ty)
+}
+
+/// A type whose layout reserves a `__type_id` slot, but whose definition
+/// carries no recoverable name. The tag is derived from the qualified name, so
+/// a nameless type observed through its tag is a drift between the layout that
+/// reserved the slot and the definition behind it — and a stamp that guessed a
+/// value would put an object in a class no reader names.
+pub fn rtti_tag_type_has_no_name(ty: axle_hir::TypeId) -> String {
+    format!("RTTI tag requested for type id {} which has no name", ty.0)
+}
+
+/// Two classes whose qualified names derive to one runtime tag. Refused rather
+/// than tolerated: an `is` check would answer true for the wrong class, and a
+/// trait `switch` would enter one class's case holding an instance of the
+/// other, calling a method against a layout that is not its own.
+pub fn rtti_tag_collision(first: &str, second: &str, tag: u32) -> String {
+    format!(
+        "runtime type tags collide: `{first}` and `{second}` both derive to {tag}; \
+         rename one of them"
+    )
 }
 
 // ── VarDecl / locals invariants — `hir_codegen::dispatch_stmt` ──────────

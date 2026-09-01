@@ -7,9 +7,9 @@
 class Counter {
     n : i64;
     constructor() { self.n = 0; }
-    fn bump(mut self) : void { self.n = self.n + 1; }
-    fn copyFrom(mut self, other : Counter) : void { self.n = other.n; }
-    fn get(self) : i64 { return self.n; }
+    pub fn bump(mut self) : void { self.n = self.n + 1; }
+    pub fn copyFrom(mut self, other : Counter) : void { self.n = other.n; }
+    pub fn get(self) : i64 { return self.n; }
 }
 
 fn main() : i32 {

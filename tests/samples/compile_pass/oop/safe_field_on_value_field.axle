@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `?.` on a field whose type is a **value** — the case codegen used to refuse
+// rather than lower.
+//
+// `x?.f` has type `typeof(f) | null`, and over a value payload that is the
+// tagged `{ i1 present, T }` pair. The pair is a shape the language already
+// has: the nullable ternary builds it, and the `?.` *method* path goes through
+// the very same wrap. Refusing it here was one lowerer declining a
+// representation the rest of the compiler emits — and refusing it from
+// **codegen**, on an expression the author wrote, where a spanned diagnostic
+// would belong if the form were genuinely unsupported.
+//
+// The null receiver must answer null, not a zeroed payload that reads as a
+// present 0 — which is why this asserts both halves and both values.
+class Box {
+    pub value : i32,
+    constructor(v : i32) { self.value = v; }
+}
+
+fn main() : i32 {
+    let some : Box | null = new Box(21);
+    let none : Box | null = null;
+
+    if ((some?.value ?? 0) != 21) { return 1; }
+    if ((none?.value ?? -1) != -1) { return 2; }
+    // A present 0 and an absent value must stay distinguishable.
+    let zero : Box | null = new Box(0);
+    if ((zero?.value ?? -1) != 0) { return 3; }
+    return 0;
+}

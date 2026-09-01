@@ -54,6 +54,7 @@ macro_rules! assert_valid {
 }
 
 mod abi64;
+mod addr;
 mod arith_ops;
 mod attr_plan;
 mod builder_core;

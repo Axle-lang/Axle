@@ -10,12 +10,12 @@
 
 No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
-The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `hir_shared::schedule_report` instead of running out of order), and execution follows the declared order, never re-sorting.
+The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `axle_sema::pass::report` instead of running out of order), and execution follows the declared order, never re-sorting.
 
 Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built from one of four adapters, so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
 
 **What a rewrite destroys.** A row that rewrites the HIR declares which derived
-facts it spoils (`hir_shared::facts::FactSet`), and the driver applies the
+facts it spoils (`axle_sema::pass::facts::FactSet`), and the driver applies the
 declaration — the pass never holds it, so there is no call to omit. One fact so
 far, `SemaFact::DropPlan`: the scope-exit cleanups match the allocations they
 were chosen for. `drop_insertion` publishes it through its row's `on_ran`; the
@@ -86,6 +86,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
+│    ⟂ own_arg_temps::run     — name an owned rvalue in      │
+│                               argument position            │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
 │                                 refcount convention        │
 │    ⟂ refcount_balance::run  — RefcountInc on alias         │
@@ -252,11 +254,12 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: nineteen table rows — fourteen read-only checks plus five interleaved mutating transforms (`param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty table rows — fourteen read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The five interleaved transforms sit inside the check block by design :
+The six interleaved transforms sit inside the check block by design :
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
+- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `field_reclaim` / `drop_insertion` (so they see the balanced `RefcountInc` / `RefcountDec` pairs).
 - `field_reclaim` `requires: ["refcount_balance"]`: reclaims the superseded value of an owned single-owner slot before a reassignment overwrites it — after `ownership` (E0513 single-owner fill established) and `refcount_balance` (refcounted slots left untouched), before `drop_insertion` whose scope-exit / destructor frees release each slot's *final* value (a disjoint set from the superseded values, so nothing is freed twice).
 - `drop_insertion` `requires: ["field_reclaim"]`: runs **after** `field_reclaim`, emitting the per-scope cleanup at every exit edge. It is the one transform that also pushes errors.

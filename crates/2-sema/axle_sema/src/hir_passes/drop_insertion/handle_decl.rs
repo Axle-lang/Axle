@@ -21,8 +21,8 @@
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
-use crate::hir_shared::rc_coownership::scope_exit_dec_due;
 use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
 impl Walker<'_> {
     /// Register the scope-exit cleanup a `VariableDecl` contributes (if any)
@@ -143,7 +143,7 @@ impl Walker<'_> {
             // by the matching `RefcountInc` that `refcount_balance` prepends at
             // every alias site. Which is why the dec is *not* unconditional:
             // both halves read the one co-ownership verdict
-            // (`hir_shared::rc_coownership`), so a binding whose inc could not
+            // (`axle_hir_facts::ownership::rc`), so a binding whose inc could not
             // be emitted — an alias reached through an effectful chain,
             // `make().sharedField` — gets no dec either. Emitting it anyway
             // decrements a count this binding never raised, freeing the object

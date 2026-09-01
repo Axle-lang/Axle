@@ -285,16 +285,17 @@ faut un destructeur, ou le mécanisme de teardown étendu aux classes qui porten
 un handle en champ.
 
 **Les points 1-3 sont implémentables et l'ont été** (patch validé, `socket_streams`
-vert), mais **le gain est bloqué en amont et la prémisse de cette entrée est
-fausse**. « Comme il accepte déjà un fichier » : il ne l'accepte pas. Un objet
-construit dans un blob stdlib porte une étiquette RTTI que le `switch` de
-l'utilisateur n'a jamais vue, et le programme abandonne sur `vtable drift`
-(§21.12). Le point 2 est précisément *« `getInputStream` devient un corps Axle
-faisant `new SocketInputStream(...)` »* — ce `new` est abaissé dans `stdlib.bc`,
-donc tout flux obtenu par la voie documentée serait indispatchable. §5.13 attend
-§21.12.
+vert). L'obstacle qui les rendait sans gain — un objet construit dans un blob
+stdlib portait une étiquette RTTI que le `switch` de l'utilisateur n'avait
+jamais vue, et le programme abandonnait sur `vtable drift` — n'existe plus :
+l'étiquette est dérivée du nom qualifié de la classe
+(`axle_common::abi::rtti::tag_for_name`), donc elle vaut la même chose dans
+toutes les unités. Le point 2 — *« `getInputStream` devient un corps Axle
+faisant `new SocketInputStream(...)` »* — abaisse ce `new` dans `stdlib.bc` et
+le flux qui en sort est dispatchable côté utilisateur, ce que garde
+`tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`.
 
-**Et le teardown, une fois §21.12 levé, n'a qu'une forme.** Un destructeur écrit
+**Et le teardown n'a qu'une forme.** Un destructeur écrit
 en `net.axle` ne marche pas : `HirClassExport` ne porte pas d'emplacement de
 destructeur et `class_method_names` ne filtre que `__ctor`. Donc « étendre le
 teardown » et « donner un destructeur » sont le **même** changement : `synth_dtor`
@@ -770,3 +771,42 @@ cesse de l'être au premier backend qu'une bibliothèque veut activer par
 défaut.
 
 ---
+
+## §38 — Un champ `static` est une constante, pas encore du stockage mutable 🟡
+
+`static MAX : i32 = 42;` dans une classe est enregistré comme `HirGlobal` sous
+la clé `Class::MAX` et lu par `Class::MAX`. Un `HirGlobal` est **matérialisé au
+site d'usage** (`expr/leaves/globals.rs`), donc le champ est une constante de
+classe : `Class::MAX = 7` n'a pas de forme.
+
+Ce qu'il manque pour la mutabilité, mesuré et non estimé :
+
+1. `HirGlobal` gagne `mutable: bool`. `false` garde le chemin actuel exact, donc
+   les `const` globaux et les `static readonly` ne bougent pas.
+2. `HirLValue` gagne `Global(GlobalId)` — il n'a aucune variante pour écrire
+   dans un global. **Coût réel : 4 sites d'exhaustivité**, tous dans `axle_hir`
+   (`query/local_collect.rs`, `visitor/visit.rs`, `visitor/visit_mut.rs`, plus
+   l'import). Les 42 fichiers qui mentionnent `HirLValue` ont déjà un bras
+   naturel ; seuls ces quatre doivent trancher.
+3. Codegen : définir le global adressable (`get_or_create_internal_global`), la
+   lecture devient un load, `HirLValue::Global` donne l'adresse au store.
+
+**Et le piège, qui n'est visible qu'en le cherchant.** `licm::invariance`'s
+`ExternalCheck` (`operands_all_external`) a un bras `_ => {}` : une lecture de
+global y passe pour **invariante**. Avec un global mutable, LICM hisserait
+`Class::counter` hors d'une boucle qui l'écrit — un miscompile silencieux, en IR
+valide. CSE pose la même question. La règle sûre est qu'une lecture de global
+*mutable* n'est jamais invariante ni CSE-able : ça ne coûte qu'une optimisation
+sur une construction rare, et ça ne peut pas être faux.
+
+**Second risque à vérifier avant de poser le codegen** :
+`get_or_create_internal_global` rend un global **par module**. À `-O ≥ 1` avec
+plusieurs unités de codegen, le site qui lit et celui qui écrit adresseraient
+deux mémoires, en IR valide et sans diagnostic. À contrôler sur `--emit=llvm`
+d'un programme à deux unités ; si le risque est réel, la linkage doit être
+externe avec un nom mangled par classe.
+
+**Concurrence** : aucune synchronisation ne sera insérée — sémantique JS.
+`synchronized` est l'outil, et ce serait le seul état mutable partagé du langage,
+dans un modèle bâti sur le propriétaire unique. Ça se dit dans la doc au même
+endroit que la fonctionnalité.

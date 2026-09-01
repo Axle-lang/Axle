@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0004
+// A sibling class in the same file is still outside the declaring class, so
+// an unmarked method is out of its reach. Widening it is `pub(file)`, written.
+class Helper {
+    fn compute(self, x : i32) : i32 {
+        return x + 1;
+    }
+}
+
+class Facade {
+    pub fn run(self, x : i32) : i32 {
+        let h : Helper = new Helper();
+        return h.compute(x);
+    }
+}
+
+fn main() : i32 {
+    let f : Facade = new Facade();
+    return f.run(1);
+}

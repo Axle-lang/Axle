@@ -35,7 +35,7 @@ fn oracle(source: &str) -> (HirProgram, EnumeratedCalls) {
 fn test_enumerated_calls_plain_method_is_complete() {
     let (hir, calls) = oracle(
         "class Ring { cap : i64;\n\
-         fn resize(mut self, n : i64) : void { self.cap = n; }\n\
+         pub fn resize(mut self, n : i64) : void { self.cap = n; }\n\
          }\n\
          fn main() : i32 { let r : Ring = new Ring(); r.resize(4); return 0; }",
     );
@@ -48,7 +48,7 @@ fn test_enumerated_calls_plain_method_is_complete() {
 fn test_enumerated_calls_without_a_main_admits_nothing() {
     let (hir, calls) = oracle(
         "class Ring { cap : i64;\n\
-         fn resize(mut self, n : i64) : void { self.cap = n; }\n\
+         pub fn resize(mut self, n : i64) : void { self.cap = n; }\n\
          }",
     );
     assert!(!calls.complete(fid_of(&hir, ".resize")));
@@ -61,10 +61,10 @@ fn test_enumerated_calls_without_a_main_admits_nothing() {
 fn test_enumerated_calls_overridden_method_and_its_ancestor_are_refused() {
     let (hir, calls) = oracle(
         "class Base { pub(file) cap : i64;\n\
-         fn resize(mut self, n : i64) : void { self.cap = n; }\n\
+         pub fn resize(mut self, n : i64) : void { self.cap = n; }\n\
          }\n\
          class Derived : Base {\n\
-         fn resize(mut self, n : i64) : void { self.cap = n + 1; }\n\
+         pub fn resize(mut self, n : i64) : void { self.cap = n + 1; }\n\
          }\n\
          fn main() : i32 { let d : Derived = new Derived(); d.resize(4); return 0; }",
     );

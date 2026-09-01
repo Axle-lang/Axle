@@ -7,7 +7,7 @@
 //!
 //! This module is the **policy**: which types are packed and which are
 //! left as declared. The arithmetic — order the fields, round each offset
-//! up, round the total up — is [`axle_sema_kernel::layout::solve`], which
+//! up, round the total up — is [`axle_common::layout::solve`], which
 //! knows nothing about Axle.
 //!
 //! # What this pass does **not** answer

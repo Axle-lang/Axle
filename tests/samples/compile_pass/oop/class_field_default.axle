@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 1
+// A class field's `= expr` runs at construction, and the constructor body may
+// overwrite it.
+//
+// A struct's default is evaluated at the literal, because that is the site the
+// author would otherwise have written it at. A class's construction site is its
+// constructor, so the default is prepended to every constructor body — in the
+// class's own scope, before the author's statements, after a leading `super(…)`.
+//
+// Here `n` takes 5 from the declaration, then 1 from the constructor: the
+// author's later word wins over the declaration's. Returning 5 would mean the
+// constructor never ran; returning 0 would mean the default never did.
+
+class Node {
+    pub(file) n : i32 = 5;
+
+    constructor() {
+        self.n = 1;
+    }
+}
+
+fn main() : i32 {
+    let d = new Node();
+    return d.n;
+}

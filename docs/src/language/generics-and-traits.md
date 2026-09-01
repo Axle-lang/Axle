@@ -113,7 +113,7 @@ class Box<T> {
     constructor(value : T) {
         self.value = value;
     }
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
 }
@@ -135,10 +135,10 @@ class Pair<K, V> {
         self.key = k;
         self.value = v;
     }
-    fn getKey(self)   : K {
+    pub fn getKey(self)   : K {
         return self.key;
     }
-    fn getValue(self) : V {
+    pub fn getValue(self) : V {
         return self.value;
     }
 }
@@ -256,7 +256,7 @@ class Tag<T> {
         self.v = v;
     }
 
-    fn name(self) : string {
+    pub fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -293,7 +293,7 @@ compile-time error at the instantiation that selects it:
 ```axle
 class Width<T> {
     constructor() {}
-    fn bytes(self) : i32 {
+    pub fn bytes(self) : i32 {
         return match type T {
             i32 => 4,
             i64 => 8,
@@ -348,7 +348,7 @@ class Label : Printable {
     constructor(t : string) {
         self.text = t;
     }
-    fn print(self) : void {
+    pub fn print(self) : void {
         println(self.text);
     }
 }
@@ -359,13 +359,13 @@ class Wrapper<T> {
         self.value = v;
     }
 
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
 
     when T : Printable {
         // present only on an instantiation whose T satisfies Printable
-        fn tag(self) : i32 {
+        pub fn tag(self) : i32 {
             return 1;
         }
     }

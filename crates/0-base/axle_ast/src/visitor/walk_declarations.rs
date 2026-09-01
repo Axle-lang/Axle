@@ -289,6 +289,7 @@ mod tests {
 
     fn empty_function(name: &str) -> FunctionDecl {
         FunctionDecl {
+            visibility: Default::default(),
             extern_from: None,
             name: name.to_string(),
             params: vec![],
@@ -480,6 +481,7 @@ mod tests {
     #[test]
     fn test_walk_class_visits_field_method_constructor_and_destructor_members_in_order() {
         let field = StructField {
+            is_static: false,
             name: "x".to_string(),
             field_type: AxleType::I32,
             annotations: vec![],
@@ -606,6 +608,7 @@ mod tests {
                 },
             ],
             members: vec![ClassMember::Field(StructField {
+                is_static: false,
                 name: "age".to_string(),
                 field_type: AxleType::I32,
                 annotations: vec![],
@@ -661,6 +664,7 @@ mod tests {
             name: "Point".to_string(),
             fields: vec![
                 StructField {
+                    is_static: false,
                     name: "x".to_string(),
                     field_type: AxleType::I32,
                     annotations: vec![],
@@ -673,6 +677,7 @@ mod tests {
                     span: Span::new(0, 1),
                 },
                 StructField {
+                    is_static: false,
                     name: "y".to_string(),
                     field_type: AxleType::F32,
                     annotations: vec![],

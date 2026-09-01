@@ -4,7 +4,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{HirType, ParamId};
+use axle_hir::ParamId;
 use inkwell::values::BasicValueEnum;
 
 /// `self` — loads the implicit receiver pointer.
@@ -15,7 +15,6 @@ use inkwell::values::BasicValueEnum;
 /// so this function never needs to assume a fixed index.
 pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let self_id = cg
         .state
@@ -31,6 +30,5 @@ pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
     // here means `bind_parameters` skipped the implicit receiver — a
     // sema/codegen wiring bug, not a user error.
     let slot = cg.resolve_param(ParamId(self_id), ctx_hint::THIS)?;
-    let ty = cg.mcg.type_mapper.map(result_ty)?;
-    slot.read(cg.ir(), ty, labels::LL_SELF_LOAD)
+    slot.read(cg.ir(), labels::LL_SELF_LOAD)
 }

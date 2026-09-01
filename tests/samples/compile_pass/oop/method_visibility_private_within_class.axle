@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 12
+// An unmarked method is its class's own, and the class reaches it freely:
+// `run` calls `scale` through `self`, which is the declaring class.
+// Only the marked entry point crosses out.
+class Doubler {
+    n : i32 = 0;
+
+    fn scale(mut self, by : i32) : void {
+        self.n = self.n * by;
+    }
+
+    pub fn run(mut self, start : i32) : i32 {
+        self.n = start;
+        self.scale(2);
+        return self.n;
+    }
+}
+
+fn main() : i32 {
+    let d : Doubler = new Doubler();
+    return d.run(6);
+}

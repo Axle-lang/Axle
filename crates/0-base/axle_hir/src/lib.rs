@@ -1,3 +1,6 @@
+//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_sema_kernel (L0).
+//!
 //! High-level IR — the typed contract between `axle_sema` (producer)
 //! and `axle_codegen` / `axle_memory` (consumers).
 //!
@@ -32,9 +35,11 @@
 //! - [`analysis`] — result shapes for the sema analyses
 //!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
-//! - [`facts`] — the total enums a node carries for a decision sema makes and
-//!   codegen transcribes (`DivGuard`, `CallFaultDisposition`, `ClassOrigin`,
-//!   `ArrayFreePlan`, …), each with a documented conservative `Default`.
+//! - [`verdict`] — the total enums a node **carries** for a decision sema makes
+//!   and codegen transcribes (`DivGuard`, `CallFaultDisposition`, `ClassOrigin`,
+//!   `ArrayFreePlan`, …), each with a documented conservative `Default`. A
+//!   verdict rides on the node it is about, which is what distinguishes it from
+//!   a fact `axle_hir_facts` *derives* by walking the program.
 //! - [`stamp`] — `Stamped<T>`: a fact plus the pass and rule that proved it,
 //!   and `invalidate` / `Invalidates`, the declarative reset a transformation
 //!   calls to drop the facts whose proof it destroyed.
@@ -62,7 +67,6 @@ pub mod analysis;
 pub mod build;
 pub mod decision;
 pub mod expr;
-pub mod facts;
 pub mod ids;
 pub mod naming;
 pub mod ops;
@@ -74,6 +78,7 @@ pub mod stdlib_metadata;
 pub mod stmt;
 pub mod tables;
 pub mod ty;
+pub mod verdict;
 pub mod visitor;
 
 // Module re-exports keep the `axle_hir::<module>::…` paths stable after
@@ -100,12 +105,6 @@ pub use expr::{
     LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, OperatorRef, OwnedEnvField, PlaceRef,
     RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge,
     VectorElem, VectorOp, VectorShape,
-};
-pub use facts::{
-    AllocEscape, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop,
-    CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
-    VectorDispatch, ZeroInitPolicy,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -143,6 +142,12 @@ pub use ty::{
     AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, TupleLabels,
     TupleShape,
 };
+pub use verdict::{
+    AllocEscape, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop,
+    CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
+    Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
+    VectorDispatch, ZeroInitPolicy,
+};
 
 pub use axle_common::VectorizeHint;
 // Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)
@@ -155,7 +160,7 @@ pub use axle_sema_kernel::interval::{Interval, POS_INF};
 // the same path every other shared L0 type takes. The *result* type comes with
 // it, but nothing stores one: the arrangement is a decision (`field_slots`),
 // and the bytes are the target's answer, read at the codegen boundary.
-pub use axle_sema_kernel::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
+pub use axle_common::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,

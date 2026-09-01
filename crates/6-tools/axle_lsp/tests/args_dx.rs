@@ -245,7 +245,7 @@ fn test_hints_in_range_instance_method_skips_receiver_and_names_args() {
     let src = "class Box {\n\
                \x20 v : i32,\n\
                \x20 constructor() { self.v = 0; }\n\
-               \x20 fn put(mut self, dx : i32, dy : i32) : void { self.v = dx + dy; }\n\
+               \x20 pub fn put(mut self, dx : i32, dy : i32) : void { self.v = dx + dy; }\n\
                }\n\
                fn main() : void {\n\
                \x20 let x : Box = new Box();\n\

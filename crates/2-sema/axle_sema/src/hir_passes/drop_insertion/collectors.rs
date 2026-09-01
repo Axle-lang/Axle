@@ -15,13 +15,21 @@
 //! Each is a small `HirVisit` pass over the function body.
 
 use super::release::Backed;
-use crate::hir_passes::alias;
-use crate::hir_shared::ownership_facts::OwnershipFacts;
+/// The place vocabulary this module addresses field storage by, from the
+/// shared fact layer: `field_reclaim` keys on the same one, and two passes
+/// that disagreed about what a receiver is would see two places where the
+/// other saw one.
+pub(crate) use axle_hir_facts::place::receiver::{
+    lvalue_field_key, projection_field_key, PlaceRoot,
+};
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirType, HirTypeDef, LocalId, MethodId, ParamId, TypeId,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 use std::collections::HashSet;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
@@ -549,7 +557,7 @@ impl HirVisit for MovedOutCollector<'_> {
 /// collapse onto, the ledger read `b` as a fresh owner, and the buffer was freed
 /// once here and once by the caller. `self` is a parameter too, which is why the
 /// receiver id is threaded in rather than the `SelfExpr` arm answering `None`;
-/// [`crate::hir_shared::param_capture::place_root`] resolves the same two
+/// [`axle_hir_facts::ownership::param::capture::place_root`] resolves the same two
 /// spellings to the same two names.
 ///
 /// The wrapper set is [`alias::peel_transparent`], shared with the two
@@ -594,51 +602,6 @@ pub(super) fn init_reads_projection(expr: &HirExpr) -> bool {
         alias::peel_transparent(expr).kind,
         HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_)
     )
-}
-
-/// Root of a simple place expression — enough to match a field READ
-/// (`let b = self.f`) against a later field STORE (`self.f = …`) of the same
-/// field within one function. A complex receiver (`a.b.f`) has no root and
-/// is not tracked (the reassignment-ownership promotion then conservatively
-/// leaves the aliasing local a non-owner).
-#[derive(PartialEq, Eq, Hash, Clone, Copy, Debug)]
-pub(crate) enum PlaceRoot {
-    /// The method's `self` receiver.
-    SelfRecv,
-    /// A bare local / parameter receiver.
-    Local(u32),
-}
-
-/// The root of a receiver place, over the same wrapper set as
-/// [`peel_to_local`] — a read key and the store key it must match are both
-/// built from this, so they cannot disagree on what counts as a wrapper.
-fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
-    match &alias::peel_transparent(expr).kind {
-        HirExprKind::SelfExpr => Some(PlaceRoot::SelfRecv),
-        HirExprKind::Local(id) => Some(PlaceRoot::Local(id.0)),
-        _ => None,
-    }
-}
-
-/// The `(receiver-root, field-index)` key of a field-projection READ
-/// (`self.f`, `local.f`), peeling casts. `None` for an element projection
-/// (`arr[i]`) or a complex receiver.
-pub(super) fn projection_field_key(init: &HirExpr) -> Option<(PlaceRoot, u32)> {
-    match &alias::peel_transparent(init).kind {
-        HirExprKind::Field(fe) => Some((receiver_root(&fe.receiver)?, fe.index)),
-        _ => None,
-    }
-}
-
-/// The `(receiver-root, field-index)` key of a field-STORE lvalue, matching
-/// [`projection_field_key`] of the corresponding read.
-pub(super) fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
-    match lv {
-        HirLValue::Field {
-            receiver, index, ..
-        } => Some((receiver_root(receiver)?, *index)),
-        _ => None,
-    }
 }
 
 /// Collects every `target = src` reassignment between two bare locals
@@ -897,7 +860,7 @@ fn main() : i32 {
             .keys()
             .copied()
             .collect();
-        let rebound_locals = crate::hir_shared::local_writes::written_locals(&f.body);
+        let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
         collect_moved_out(
             &f.body,
             facts,

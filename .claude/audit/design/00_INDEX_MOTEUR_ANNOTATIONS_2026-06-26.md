@@ -41,10 +41,10 @@ chacun en occupe une part — le plan doit s'y raccorder au lieu de les doubler.
   main que le rapport 05 §4 visait n'existe plus — il a été fermé par cette route, pas par
   le registre d'attributs. Même chose côté checks bloquants
   (`hir_builder/pipeline/checks_schedule.rs`), exécutés par le scheduler L0
-  `axle_sema_kernel::pass::Schedule`. **Le registre d'attributs ne doit pas re-proposer un
+  `axle_sema_kernel::pass::Pipeline`. **Le registre d'attributs ne doit pas re-proposer un
   ordonnanceur** : il en existe un, générique et testé.
-- **Les faits se regroupent.** `axle_hir::facts::{abi, array, async_result, call, class,
-  ctor, div, range, vector}` rassemble des faits qui étaient des champs épars. C'est un pas
+- **Les faits se regroupent.** `axle_hir::verdict::{abi, array, async_result, call, class,
+  ctor, div, escape, range, vector}` rassemble des faits qui étaient des champs épars. C'est un pas
   vers « un sac de faits par nœud » sans en être un — le plan doit dire s'il absorbe ces
   modules ou s'appuie dessus.
 - **La provenance existe.** `axle_hir::Stamped<T>` porte `{ value, by: PassId, why: Reason }`

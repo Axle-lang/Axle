@@ -10,7 +10,7 @@
 //! whether all of them pass a `>= 1` argument. It does **not** decide whether
 //! seeing those is seeing all of them: that gate is the caller's
 //! (`positivity::rebind_keeps_positive` refuses anything but a `__`-private
-//! method, where E0519 forbids an outside caller and the class's own methods are
+//! method, whose rung forbids an outside caller, so the class's own methods are
 //! therefore the complete set). Calling this walk on a public setter would return
 //! a true answer about an incomplete set, which is exactly why the gate lives at
 //! the call and not here.

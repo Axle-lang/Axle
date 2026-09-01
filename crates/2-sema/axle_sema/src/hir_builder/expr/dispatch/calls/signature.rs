@@ -280,7 +280,7 @@ mod tests {
     /// Every builtin's arity is checked, not two named ones.
     ///
     /// No builtin with a fixed arity is reachable from user source — the
-    /// `__`-prefixed ones are private (E0519) and the two the prelude exposes
+    /// `__`-prefixed ones are private and the two the prelude exposes
     /// are variadic — so no sample can exercise this. It is asserted here
     /// instead, at the level the check works, against a table entry chosen by
     /// its declared [`Arity`] rather than by its name.

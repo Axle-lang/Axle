@@ -94,15 +94,20 @@ fn ensure_layout(
         .members
         .iter()
         .filter_map(|m| match m {
+            // Class-level storage takes no instance slot — see `class_def`.
+            ClassMember::Field(f) if f.is_static => None,
             ClassMember::Field(f) => Some(FieldLayoutEntry {
                 name: f.name.clone(),
                 ty: resolve_type_silent(ctx, &f.field_type, f.span),
                 visibility: f.visibility,
                 declared_in: ctx.current_module,
                 declared_by: Some(id),
-                // A class is built by its constructor, so a class field
-                // carries no default; the declaration form is refused in sema.
-                default: None,
+                // Carried here as well as in the canonical layout `class_def`
+                // overwrites this with: two builders of one entry that
+                // disagree about a field is the drift the single-source rule
+                // exists to prevent, and "this one is provisional" is not a
+                // property a later reader can see.
+                default: f.default.as_deref().cloned(),
                 is_readonly: f.is_readonly,
             }),
             _ => None,
@@ -145,6 +150,7 @@ mod tests {
 
     fn field(name: &str) -> ClassMember {
         ClassMember::Field(StructField {
+            is_static: false,
             name: name.to_string(),
             field_type: AxleType::I32,
             annotations: Vec::new(),

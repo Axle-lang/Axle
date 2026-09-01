@@ -31,7 +31,7 @@ class Box {
     constructor(p : Shared<Cell>) {
         self.item = p;
     }
-    fn me(self) : Box {
+    pub fn me(self) : Box {
         return self;
     }
 }

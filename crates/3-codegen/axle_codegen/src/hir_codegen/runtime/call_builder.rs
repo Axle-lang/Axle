@@ -149,6 +149,16 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // `chunk_end`, so this frame's cached pair is stale. No-op outside an
         // arena scope.
         arena_inline::refill_chunk_slots(cg)?;
+        // The callee is opaque to this frame: it may write through a pointer it
+        // was handed, and a stdlib native may `realloc` the buffer behind one —
+        // which is the exact hazard `clear_all_fn_scope_caches` was written
+        // for, and it was reached only from the *user*-call path. 38 runtime
+        // calls went through here invalidating nothing, so a load cached before
+        // one could answer from memory the callee had already moved.
+        //
+        // Invalidating here rather than at each site is the point: this is the
+        // one place a runtime call is emitted, so no future one can forget.
+        cg.clear_local_load_cache();
         Ok(llvm_helpers::call_site_basic(site))
     }
 

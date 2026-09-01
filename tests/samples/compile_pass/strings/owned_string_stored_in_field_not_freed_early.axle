@@ -9,8 +9,8 @@
 class Box {
     s : string;
     constructor() { self.s = "init"; }
-    fn set(mut self, v : string) : void { self.s = v; }
-    fn get(self) : string { return self.s; }
+    pub fn set(mut self, v : string) : void { self.s = v; }
+    pub fn get(self) : string { return self.s; }
 }
 
 fn main() : i32 {

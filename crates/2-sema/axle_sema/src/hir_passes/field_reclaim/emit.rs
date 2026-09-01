@@ -13,6 +13,7 @@
 //! rather than double-evaluated.
 
 use super::eligibility::FieldPlan;
+use super::ledger::{Accounting, Decline, Displaced, Verdict};
 use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
@@ -21,6 +22,7 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, NodeIdAllocator,
 };
+use axle_sema_kernel::ownership::Claim;
 use std::collections::HashSet;
 
 /// Insert the reclaim before every eligible owned-field reassignment in
@@ -37,27 +39,41 @@ pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
     for f in program.functions.iter_mut() {
         // A destructor already releases `self`'s fields at teardown; a
         // reclaim there would double-free. Native shims carry no HIR body.
-        // Constructors are skipped so the reclaim never depends on the
-        // field being null before its first store: outside a ctor the field
-        // is already set (by the ctor, or zero-init'd null), so the old value
-        // is always valid; a ctor's own first store has no old value to
-        // reclaim, and were `zero_init`'s memset ever elided the field would
-        // hold garbage there — the one case skipping ctors rules out.
-        if f.is_native
-            || matches!(
-                f.kind,
-                HirFunctionKind::Destructor { .. } | HirFunctionKind::Constructor { .. }
-            )
-        {
+        if f.is_native || matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        let mut emitter = Emitter {
-            plan,
-            ids: &mut ids,
-            inlined_container_locals: inlined_container_locals(&f.body, &inlined_sites),
-            field_initialized: HashSet::new(),
-        };
-        emitter.rewrite_block(&mut f.body);
+        // A constructor's field stores are the one place the slot's prior
+        // content is not guaranteed valid: before the first store it holds
+        // whatever `zero_init` left, and an elided memset leaves garbage. So
+        // the general walk stays out of a ctor, and `ctor_restores` handles
+        // it under the one rule that needs no such guarantee — see there.
+        // One registry per function, shared by both emission paths below: they
+        // are mutually exclusive on `f.kind`, and filing against one registry
+        // is what would say so if that ever stopped being true.
+        let mut acct = Accounting::new();
+        if matches!(f.kind, HirFunctionKind::Constructor { .. }) {
+            super::ctor::restores(&mut f.body, plan, &mut ids, &mut acct);
+        } else {
+            let mut emitter = Emitter {
+                plan,
+                ids: &mut ids,
+                inlined_container_locals: inlined_container_locals(&f.body, &inlined_sites),
+                field_initialized: HashSet::new(),
+                acct: &mut acct,
+            };
+            emitter.rewrite_block(&mut f.body);
+        }
+        acct.finish();
+        // Every field store either carries a reclaim or carries the reason it
+        // does not. A store left in neither state is one this pass saw and
+        // reached no conclusion about — the shape a forgotten clause makes, and
+        // the one that reads at every call site exactly like a deliberate leak.
+        debug_assert_eq!(
+            acct.unaccounted(),
+            0,
+            "field store with no verdict in {}",
+            f.name
+        );
     }
     program.restore_node_id_allocator(ids);
 }
@@ -93,6 +109,8 @@ fn inlined_container_locals(block: &HirBlock, sites: &HashSet<HirNodeId>) -> Has
 struct Emitter<'a> {
     plan: &'a FieldPlan,
     ids: &'a mut NodeIdAllocator,
+    /// What became of every displaced value this function's walk saw.
+    acct: &'a mut Accounting,
     /// Locals bound to an inlined-container allocation (see
     /// [`inlined_container_locals`]).
     inlined_container_locals: HashSet<u32>,
@@ -104,11 +122,15 @@ struct Emitter<'a> {
 }
 
 impl Emitter<'_> {
-    /// The reclaim statement for a store into `target`, or `None` when the
-    /// target is not an eligible field, its receiver is not a pure place, or
-    /// the value being stored still reads the field.
+    /// The reclaim to splice ahead of a store into `target`, or `None` when
+    /// `target` is not a field at all — the one answer that is not a verdict,
+    /// because there is no displaced storage to have an opinion about.
+    ///
+    /// Every other answer goes through [`Accounting::record`], so a field store
+    /// this pass looked at and left alone carries the reason it did.
     fn reclaim_for(
         &mut self,
+        site: HirNodeId,
         target: &HirLValue,
         value: &HirExpr,
         span: axle_diagnostics::Span,
@@ -121,8 +143,33 @@ impl Emitter<'_> {
         else {
             return None;
         };
+        let verdict = self.decide(receiver, value, *index, *origin, span);
+        let resource = Displaced::of(target, site);
+        // A `Held` would mean two producers reached one store. The two emission
+        // paths are exclusive, so it cannot happen today; were it to, the
+        // second reclaim is dropped rather than emitted, which leaks — the
+        // direction this pass runs in everywhere else.
+        match (self.acct.record(resource, &verdict), verdict) {
+            (Claim::Granted(_), Verdict::Reclaim(stmt)) => Some(*stmt),
+            _ => None,
+        }
+    }
+
+    /// What to do about the value a store into `origin`'s `index` displaces.
+    ///
+    /// Returns a [`Verdict`], not an `Option`, so a clause added here that
+    /// reaches no conclusion does not compile. Each refusal leaks the displaced
+    /// value on purpose and says which purpose.
+    fn decide(
+        &mut self,
+        receiver: &HirExpr,
+        value: &HirExpr,
+        index: u32,
+        origin: axle_hir::TypeId,
+        span: axle_diagnostics::Span,
+    ) -> Verdict {
         if !is_pure_place(receiver) {
-            return None;
+            return Verdict::Declined(Decline::ImpureReceiver);
         }
         // The reclaim is spliced *before* the store, so it runs before the
         // value is evaluated. When that value reads the field being reclaimed
@@ -136,8 +183,8 @@ impl Emitter<'_> {
         // has not proved side-effect-free would trade this bug for a subtler
         // one. Refusing leaks the displaced value, which is the direction
         // every other clause here runs in.
-        if reads_field(value, *origin, *index) {
-            return None;
+        if reads_field(value, origin, index) {
+            return Verdict::Declined(Decline::ValueReadsField);
         }
         // The constructor-init store of an inlined container's field has no
         // old value to reclaim (the slot is zero-init null). Skip its first
@@ -147,22 +194,24 @@ impl Emitter<'_> {
         // field). Later reassignments of the same field still reclaim.
         if let HirExprKind::Local(id) = &receiver.kind {
             if self.inlined_container_locals.contains(&id.0)
-                && self.field_initialized.insert((id.0, *index))
+                && self.field_initialized.insert((id.0, index))
             {
-                return None;
+                return Verdict::Declined(Decline::FirstStore);
             }
         }
-        let info = self.plan.lookup(*origin, *index)?;
-        let mut recv = (**receiver).clone();
+        let Some(info) = self.plan.lookup(origin, index) else {
+            return Verdict::Declined(Decline::NotEligible);
+        };
+        let mut recv = receiver.clone();
         axle_hir::refresh_subtree_ids(&mut recv, self.ids);
         let field = OwnedField {
-            index: *index,
+            index,
             ty: info.ty.clone(),
             cleanup: info.cleanup.clone(),
         };
-        Some(field_cleanup_stmt_with_receiver(
-            self.ids, recv, *origin, span, &field,
-        ))
+        Verdict::Reclaim(Box::new(field_cleanup_stmt_with_receiver(
+            self.ids, recv, origin, span, &field,
+        )))
     }
 }
 
@@ -177,7 +226,8 @@ impl HirStmtRewrite for Emitter<'_> {
         // freeing the old value before the store overwrites it.
         if let Some(result) = block.result.as_deref() {
             if let HirExprKind::Assign(a) = &result.kind {
-                if let Some(reclaim) = self.reclaim_for(&a.target, &a.value, result.span) {
+                if let Some(reclaim) = self.reclaim_for(result.id, &a.target, &a.value, result.span)
+                {
                     block.stmts.push(reclaim);
                 }
             }
@@ -187,7 +237,7 @@ impl HirStmtRewrite for Emitter<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if let Some(reclaim) = self.reclaim_for(&a.target, &a.value, stmt.span) {
+                if let Some(reclaim) = self.reclaim_for(e.id, &a.target, &a.value, stmt.span) {
                     out.push(reclaim);
                 }
             }
@@ -203,7 +253,7 @@ impl HirStmtRewrite for Emitter<'_> {
 /// be a different object — and it is the side to be wrong on: the cost is one
 /// leaked buffer on a shape nobody writes, against a use-after-free on a shape
 /// everybody does.
-fn reads_field(expr: &HirExpr, origin: axle_hir::TypeId, index: u32) -> bool {
+pub(super) fn reads_field(expr: &HirExpr, origin: axle_hir::TypeId, index: u32) -> bool {
     struct Scan {
         origin: axle_hir::TypeId,
         index: u32,
@@ -232,7 +282,7 @@ fn reads_field(expr: &HirExpr, origin: axle_hir::TypeId, index: u32) -> bool {
 /// receiver (`self` / a parameter / a local) or a field projection chain of
 /// one. Excludes calls, indexing, and derefs (a side effect or an
 /// unrepeatable read), so the reclaim never double-evaluates a receiver.
-fn is_pure_place(expr: &HirExpr) -> bool {
+pub(super) fn is_pure_place(expr: &HirExpr) -> bool {
     match &expr.kind {
         HirExprKind::SelfExpr | HirExprKind::Param(_) | HirExprKind::Local(_) => true,
         HirExprKind::Field(fe) | HirExprKind::SafeField(fe) => is_pure_place(&fe.receiver),

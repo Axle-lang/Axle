@@ -30,7 +30,7 @@ use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVaria
 
 use super::release::{Backed, Withheld};
 use super::{is_drop_owned_object, Walker};
-use crate::hir_shared::param_capture::CapturePolicy;
+use axle_hir_facts::ownership::param::capture::CapturePolicy;
 
 /// The `own` parameters of a type the ledger releases, each with the verdict
 /// its body earns.
@@ -40,7 +40,7 @@ use crate::hir_shared::param_capture::CapturePolicy;
 /// is, is one question, and the answer is filed against the backing.
 ///
 /// The question is
-/// [`captured_params`](crate::hir_shared::param_capture::captured_params), the
+/// [`captured_params`](axle_hir_facts::ownership::param::capture::captured_params), the
 /// shared over-approximation of a pointer reaching a position that is not a
 /// pure load-through. Every hand-off is one of its positions — `free(xs)`,
 /// `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn`, a closure capture,
@@ -63,7 +63,7 @@ use crate::hir_shared::param_capture::CapturePolicy;
 /// handle class is a copied `i64` registry index whose transfer the `close`
 /// gate decides.
 pub(super) fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
-    let captured = crate::hir_shared::param_capture::captured_params_policy(
+    let captured = axle_hir_facts::ownership::param::capture::captured_params_policy(
         &f.body,
         f.receiver_param().map(|p| p.0),
         CapturePolicy {

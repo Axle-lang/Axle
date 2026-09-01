@@ -1,3 +1,6 @@
+//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Depends on: axle_lexer (L2), axle_ast (L1), axle_common (L1).
+//!
 //! Recursive descent parser for Axle language.
 //!
 //! Combines recursive descent for declarations/statements with

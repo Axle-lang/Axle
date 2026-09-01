@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 5
+// `obj?.method()` where the receiver is trait-typed: the guard narrows the
+// temp to the trait payload, and dispatch proceeds by RTTI tag exactly as it
+// does for a receiver that was never nullable.
+//
+// The plain form `s.speak()` on this receiver is refused
+// (`compile_fail/classes/method_on_nullable_trait_receiver.axle`), because the
+// trait contract carries no `self` slot for the resolved-callee check to catch
+// a null in. Both spellings are pinned so neither can drift onto the other's
+// verdict.
+trait Speaker {
+    fn speak(self) : i64;
+}
+
+class Dog : Speaker {
+    pub fn speak(self) : i64 {
+        return 5;
+    }
+}
+
+fn main() : i32 {
+    let d : Dog = new Dog();
+    let present : Speaker = d;
+    let maybe : Speaker | null = present;
+    let absent : Speaker | null = null;
+
+    let a : i64 | null = maybe?.speak();
+    let b : i64 | null = absent?.speak();
+
+    return ((a ?? 0) + (b ?? 0)) as i32;
+}

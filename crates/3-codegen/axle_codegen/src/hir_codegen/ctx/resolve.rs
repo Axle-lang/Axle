@@ -171,10 +171,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .and_then(|f| f.async_frame)
             .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;
-        let ptr_ty = self.opaque_ptr_type();
         let raw = self
             .resolve_param(ASYNC_FRAME_PARAM, ctx_hint::LOAD)?
-            .read(self.ir(), ptr_ty.into(), labels::LL_CORO_FRAME_PTR)?;
+            .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
         let frame_ptr = expect_ptr(raw, "async frame parameter is a pointer")?;
         Ok((frame_ty, frame_ptr))
     }

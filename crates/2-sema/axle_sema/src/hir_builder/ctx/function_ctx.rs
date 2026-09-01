@@ -18,7 +18,7 @@ use crate::hir_builder::scope::ScopeEnv;
 use crate::hir_builder::type_scope::TypeScope;
 use axle_common::id_alloc::IdAllocator;
 use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
 /// at the entry of every function body; snapshotted en bloc by
@@ -93,6 +93,13 @@ pub(crate) struct FunctionCtx {
     /// …, NO => … }` over `const` boolean patterns is proven to cover both
     /// `true` and `false` rather than being reported non-exhaustive.
     pub(crate) const_bool_locals: HashMap<LocalId, bool>,
+    /// Every name the body being lowered re-binds as a whole (`a = …`),
+    /// collected off the AST by `rebound::rebound_names` before the walk
+    /// starts. Read by `var_decl::promote_array_size`, which decides a local's
+    /// slot shape at its declaration and so cannot wait for the body: an
+    /// inline array slot is only sound while the binding is never rewritten.
+    /// See `hir_builder::rebound` for which way the conservative answer runs.
+    pub(crate) rebound_names: HashSet<String>,
     /// Lexical nesting depth of lambda bodies currently being lowered.
     /// `> 0` at the entry of a lambda's `check` means it sits inside
     /// another lambda — a nested capturing closure, rejected in Stage 1
@@ -117,6 +124,7 @@ impl FunctionCtx {
             next_local_id: IdAllocator::new(0),
             next_param_id: IdAllocator::new(0),
             expected_lambda_sig: None,
+            rebound_names: HashSet::new(),
             unsafe_depth: 0,
             const_bool_locals: HashMap::new(),
             lambda_depth: 0,

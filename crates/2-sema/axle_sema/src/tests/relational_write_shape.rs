@@ -43,7 +43,7 @@ class Vec {
     data : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
     }
@@ -65,7 +65,7 @@ class Vec {
     data : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn put(mut self, i : i32, v : i64) : i64 ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : i64 ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         let slot : i32 = i;
         let previous : i64 = self.data[slot];
@@ -89,7 +89,7 @@ class Vec {
     seen : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
         self.seen[i] = 1;
@@ -111,7 +111,7 @@ class Vec {
     len : i32;
     writes : i32;
     constructor() { self.len = 0; self.writes = 0; }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
         self.writes = self.writes + 1;
@@ -133,7 +133,7 @@ class Vec {
     data : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v + 1;
     }
@@ -153,7 +153,7 @@ class Vec {
     data : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         if (v > 0) { self.data[i] = v; }
     }
@@ -248,12 +248,12 @@ class Vec {
     data : i64[64];
     len : i32;
     constructor() { self.len = 0; }
-    fn size(self) : i32 { return self.len; }
-    fn get(self, i : i32) : i64 | null {
+    pub fn size(self) : i32 { return self.len; }
+    pub fn get(self, i : i32) : i64 | null {
         if (i < 0 || i >= self.len) { return null; }
         return self.data[i];
     }
-    fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
     }

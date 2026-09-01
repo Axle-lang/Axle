@@ -16,7 +16,7 @@ class Box<T> {
     constructor(own value : T) {
         self.value = value;
     }
-    fn get(self) : T {
+    pub fn get(self) : T {
         return self.value;
     }
 }

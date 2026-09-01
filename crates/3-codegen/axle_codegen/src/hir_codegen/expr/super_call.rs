@@ -50,8 +50,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
         .current_self
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
-    let ptr_ty = cg.opaque_ptr_type();
-    let self_val = self_slot.read(cg.ir(), ptr_ty.into(), labels::LL_SUPER_SELF)?;
+    let self_val = self_slot.read(cg.ir(), labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`. Width
     // matching against the base ctor's LLVM signature is handled

@@ -40,6 +40,7 @@ pub mod llvm_md;
 pub mod loop_hints;
 pub mod mod_path;
 pub mod printf_spec;
+pub mod rtti;
 pub mod runtime_fn;
 pub mod runtime_symbol;
 pub mod stdlib_math;

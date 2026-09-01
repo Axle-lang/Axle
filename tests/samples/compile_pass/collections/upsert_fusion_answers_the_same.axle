@@ -65,7 +65,7 @@ class Tally {
     }
 
     @upsert("lookup")
-    fn read(self, key : i64, fallback : i64) : i64 {
+    pub fn read(self, key : i64, fallback : i64) : i64 {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -77,7 +77,7 @@ class Tally {
     }
 
     @upsert("insert")
-    fn write(mut self, key : i64, value : i64) : void {
+    pub fn write(mut self, key : i64, value : i64) : void {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -91,7 +91,7 @@ class Tally {
         self.used = self.used + 1;
     }
 
-    fn size(self) : i64 {
+    pub fn size(self) : i64 {
         return self.used;
     }
 }
@@ -148,7 +148,7 @@ class Audited {
     }
 
     @upsert("lookup")
-    fn read(self, key : i64, fallback : i64) : i64 {
+    pub fn read(self, key : i64, fallback : i64) : i64 {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -160,7 +160,7 @@ class Audited {
     }
 
     @upsert("insert")
-    fn write(mut self, key : i64, value : i64) : void {
+    pub fn write(mut self, key : i64, value : i64) : void {
         let slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
@@ -174,7 +174,7 @@ class Audited {
         self.used = self.used + 1;
     }
 
-    fn writeCount(self) : i64 {
+    pub fn writeCount(self) : i64 {
         return self.writes;
     }
 }

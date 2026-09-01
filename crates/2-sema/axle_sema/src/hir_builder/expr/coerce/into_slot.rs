@@ -29,8 +29,10 @@
 use super::super::convert_expression;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirType};
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
@@ -52,15 +54,32 @@ pub(crate) fn lower_into_slot(
     e: &AstExpression,
     declared_ty: Option<&HirType>,
 ) -> HirExpr {
-    // Propagate the declared type into the initializer as target
-    // context. An `IntLiteral` adopts the declared int width; an
-    // `ArrayRepeat` (`T[N]` / `T[N](v)`) re-types its fill literal
-    // to the declared element type so a narrow element annotation
-    // (`f32`, `i8`) isn't shadowed by the literal's wider default.
     let Some(declared) = declared_ty else {
         return convert_expression(ctx, e);
     };
     let declared_ty = Some(declared);
+    let mut lowered = lower_by_shape(ctx, e, declared_ty);
+    // A value widening into a `T | null` slot carries the wrap that gives it
+    // the nullable representation, stamped here rather than left to whichever
+    // lowerer happens to emit the store.
+    //
+    // Over a pointer payload the two representations coincide and nothing
+    // downstream could tell; over a **value** payload `T | null` is the tagged
+    // `{ i1 present, T }` pair, and a bare `T` written into that slot lands on
+    // the present flag — the flag then reads as the low bit of the value and
+    // the value reads as 0. Three paths share this function — an annotated
+    // `let`, a struct literal's field, an assignment's right-hand side — and
+    // stamping it once here is what keeps them from answering differently.
+    if matches!(declared, HirType::Nullable(_)) && !matches!(lowered.ty, HirType::Nullable(_)) {
+        wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
+    }
+    lowered
+}
+
+/// The declared type threaded into the initialiser as target context, by the
+/// shape that can use it: an `IntLiteral` adopts the declared int width, an
+/// `ArrayRepeat` re-types its fill literal, a lambda adopts the signature.
+fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&HirType>) -> HirExpr {
     match &e.kind {
         AstExprKind::IntLiteral(v) => {
             expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)

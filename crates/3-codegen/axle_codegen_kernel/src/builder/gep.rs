@@ -23,10 +23,18 @@
 #![allow(unsafe_code)]
 
 use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{IntValue, PointerValue};
 
-use super::{FnBuilder, IrResult, TERMINATED_GEP};
+use super::bounds::InBounds;
+use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
+
+/// See [`FnBuilder::field_addr`].
+const FIELD_ADDR_INDEX: &str = "field_addr: the struct declares no field at that index";
+/// See [`FnBuilder::header_slot`].
+const HEADER_SLOT_OFFSET: &str = "header_slot: the slot is not inside the declared header";
+/// See [`FnBuilder::header_slot`].
+const HEADER_SLOT_HOLDS: &str = "header_slot: a header slot holds an integer word";
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -66,6 +74,64 @@ impl<'ctx> ElemGep<'ctx> {
     /// distinguish it from the flat `[i]` shape addressing the same base.
     pub fn is_inline(self) -> bool {
         matches!(self, ElemGep::Inline(_))
+    }
+
+    /// The type the computed address **lands on** — which is not
+    /// [`Self::pointee`] for the inline shape: a `[0, i]` walks through the
+    /// `[N x T]` and arrives at a `T`.
+    ///
+    /// The two are asked in different places and confusing them is a
+    /// wrong-width access, so each has its own name: `pointee` is what the GEP
+    /// walks, this is what the resulting address holds.
+    pub fn element_type(self) -> BasicTypeEnum<'ctx> {
+        match self {
+            ElemGep::Inline(arr) => arr.get_element_type(),
+            ElemGep::Flat(elem) => elem,
+        }
+    }
+}
+
+/// An address together with the type it holds.
+///
+/// An LLVM pointer carries no pointee type, so nothing about `store v, ptr`
+/// says whether `v` is what that slot holds — storing an `i8` into a slot laid
+/// out `{ i1, i8 }` is well-formed IR that writes one byte at the field's base
+/// and leaves the rest as it was. Nothing refuses it, nothing faults, and the
+/// program answers wrongly: the costliest way to be wrong, because only a test
+/// that reads the value back can see it.
+///
+/// Every address computation in this builder already knows the type it lands
+/// on — it needed it to compute the offset. Carrying that answer forward, in
+/// the value, is what lets [`FnBuilder::store_at`] and [`FnBuilder::load_at`]
+/// check instead of trust. The caller never restates the type, so the two
+/// cannot disagree.
+#[derive(Debug, Clone, Copy)]
+pub struct Addr<'ctx> {
+    ptr: PointerValue<'ctx>,
+    holds: BasicTypeEnum<'ctx>,
+}
+
+impl<'ctx> Addr<'ctx> {
+    /// Assert that `ptr` addresses a `holds` — for a pointer this builder did
+    /// not compute: a function parameter, a global, a value returned by a call.
+    ///
+    /// Named `assume` because that is what it is. Every address this builder
+    /// *does* compute comes back as an [`Addr`] already, so reaching for this
+    /// is a claim about a pointer whose provenance is elsewhere, and the claim
+    /// is the caller's.
+    pub fn assume(ptr: PointerValue<'ctx>, holds: BasicTypeEnum<'ctx>) -> Self {
+        Self { ptr, holds }
+    }
+
+    /// The raw pointer — for handing to a call, storing as a value, or
+    /// comparing. Reading *through* it goes through [`FnBuilder::load_at`].
+    pub fn ptr(self) -> PointerValue<'ctx> {
+        self.ptr
+    }
+
+    /// The type this address holds.
+    pub fn holds(self) -> BasicTypeEnum<'ctx> {
+        self.holds
     }
 }
 
@@ -247,6 +313,167 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         }
     }
 
+    /// The address of field `index` of `struct_ty` at `base`, carrying the type
+    /// that field holds.
+    ///
+    /// The struct type is in hand to compute the offset, so it can also say
+    /// what lands there — which is the whole difference between this and
+    /// [`Self::struct_gep`]: the answer travels with the address instead of
+    /// being restated at the store.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `index` names no field; otherwise
+    /// propagates the GEP's error.
+    pub fn field_addr(
+        &self,
+        struct_ty: StructType<'ctx>,
+        base: PointerValue<'ctx>,
+        index: u32,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        let holds = struct_ty
+            .get_field_type_at_index(index)
+            .ok_or_else(|| IrError::illegal_argument(FIELD_ADDR_INDEX, index.to_string()))?;
+        let ptr = self.struct_gep(struct_ty, base, index, name)?;
+        Ok(Addr::assume(ptr, holds))
+    }
+
+    /// The address of element `idx`, carrying the element type — and taking
+    /// the in-bounds evidence rather than propagating an obligation.
+    ///
+    /// Not `unsafe`, and that is the change: the obligation used to travel as a
+    /// paragraph beside an `unsafe` block, with nothing tying the paragraph to
+    /// the guard it named. [`InBounds`] is that tie. `proof` is unused in the
+    /// body on purpose — its whole job is to have been produced.
+    ///
+    /// # Errors
+    /// Propagates [`Self::element_gep`]'s error.
+    pub fn element_addr(
+        &self,
+        shape: ElemGep<'ctx>,
+        ptr: PointerValue<'ctx>,
+        idx: IntValue<'ctx>,
+        proof: InBounds,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        let _ = proof;
+        // SAFETY: `proof` is the in-bounds obligation, discharged by its
+        // holder — either a runtime compare whose out-of-range path ends in
+        // `unreachable`, or a bound settled before emission and named at the
+        // site that claimed it.
+        let p = unsafe { self.element_gep(shape, ptr, idx, name)? };
+        Ok(Addr::assume(p, shape.element_type()))
+    }
+
+    /// A slot inside the header a buffer carries immediately before its
+    /// payload pointer.
+    ///
+    /// `header_bytes` is how wide that header is and `offset` is negative,
+    /// measured back from the payload. The pair is **checked**: a slot that is
+    /// not inside the declared header is refused, which is what makes this safe
+    /// where [`Self::byte_addr`] is not. The obligation stops being a
+    /// paragraph — a buffer that carries an `N`-byte header has those `N`
+    /// bytes, so a slot within them is inside the allocation by construction,
+    /// and the only way to be wrong is to name one outside it. That is a
+    /// refusal rather than a read of whatever precedes the buffer.
+    ///
+    /// **Both ends are checked**, which is what makes the claim total rather
+    /// than nearly true: `offset` must start inside the header *and* the
+    /// `holds`-wide read must end at or before the payload. A start-only check
+    /// admits a slot that begins in the header and runs into the payload —
+    /// still inside the allocation, so `inbounds` survives, but no longer the
+    /// header field the caller named.
+    ///
+    /// Ending the check needs the width, and the kernel has no target data to
+    /// size an arbitrary type with — so `holds` must be an **integer**, which
+    /// is what a header field is: a fixed-layout prefix of machine words. A
+    /// wider guarantee over fewer shapes beats a partial one over all of them;
+    /// a header that one day holds something else is a deliberate change, and
+    /// this refusal is what puts it in front of whoever makes it.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `holds` is not an integer, or when
+    /// the slot it names is not wholly inside `[-header_bytes, 0)`; otherwise
+    /// propagates the GEP's error.
+    pub fn header_slot(
+        &self,
+        payload: PointerValue<'ctx>,
+        header_bytes: u64,
+        offset: i64,
+        holds: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        let BasicTypeEnum::IntType(int_ty) = holds else {
+            return Err(IrError::illegal_argument(
+                HEADER_SLOT_HOLDS,
+                format!("a header slot cannot hold {holds}"),
+            ));
+        };
+        // Round the bit width up to whole bytes: an `i1` occupies a byte, and
+        // rounding down would let a sub-byte slot claim to end where it does not.
+        let width_bytes = u64::from(int_ty.get_bit_width()).div_ceil(8);
+        let starts_inside = offset < 0 && offset.unsigned_abs() <= header_bytes;
+        let ends_inside = starts_inside && width_bytes <= offset.unsigned_abs();
+        if !ends_inside {
+            return Err(IrError::illegal_argument(
+                HEADER_SLOT_OFFSET,
+                format!(
+                    "a {width_bytes}-byte slot at offset {offset} is not inside \
+                     a {header_bytes}-byte header"
+                ),
+            ));
+        }
+        let off = self.const_i64(offset);
+        // SAFETY: the offset was just checked to lie inside the header the
+        // buffer carries immediately before `payload`, so the computed address
+        // is within the same allocation — the `inbounds` obligation `byte_gep`
+        // carries. It computes an address and dereferences nothing.
+        Ok(unsafe { self.byte_addr(payload, off, holds, name)? })
+    }
+
+    /// The payload pointer of a buffer whose allocation begins `header_bytes`
+    /// earlier — the forward step [`Self::header_slot`] measures back from.
+    ///
+    /// # Errors
+    /// Propagates the GEP's error.
+    pub fn payload_past_header(
+        &self,
+        base: PointerValue<'ctx>,
+        header_bytes: u64,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        let off = self.const_i64(header_bytes as i64);
+        // SAFETY: the allocation is `header_bytes + payload` long, so stepping
+        // over the header lands on its first payload byte — inside the same
+        // allocation, which is `byte_gep`'s obligation.
+        Ok(unsafe { self.byte_gep(base, off, name)? })
+    }
+
+    /// A byte-granular offset from `base`, landing on a `holds`.
+    ///
+    /// `holds` is the caller's, because a byte offset is exactly the case
+    /// where nothing in the arithmetic says what is there — an object header,
+    /// a payload past a prefix. Naming it at the one site that knows is what
+    /// lets every read and write through the returned address be checked.
+    ///
+    /// # Safety
+    /// The in-bounds obligation of [`Self::byte_gep`], unchanged.
+    ///
+    /// # Errors
+    /// Propagates [`Self::byte_gep`]'s error.
+    pub unsafe fn byte_addr(
+        &self,
+        base: PointerValue<'ctx>,
+        offset: IntValue<'ctx>,
+        holds: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        // SAFETY: the caller's in-bounds obligation, propagated by this fn
+        // being `unsafe`.
+        let p = unsafe { self.byte_gep(base, offset, name)? };
+        Ok(Addr::assume(p, holds))
+    }
+
     /// [`Self::element_gep`] without the `inbounds` claim — the address of an
     /// element the caller may not dereference.
     ///
@@ -291,13 +518,7 @@ mod tests {
     use inkwell::types::BasicType;
     use inkwell::AddressSpace;
 
-    /// The shared refcount header size, mirrored here as a bare literal
-    /// because the language-agnostic L0 kernel cannot depend on
-    /// `axle_common`. The SSOT is `axle_common::limits::SHARED_HEADER_SIZE`
-    /// (= 16), read by the codegen-side `shared_strong_field` accessor that
-    /// drives `byte_gep`; this test locks the byte-offset arithmetic the
-    /// accessor emits through the kernel.
-    const SHARED_HEADER_SIZE: i64 = 16;
+    use axle_common::limits::SHARED_HEADER_SIZE;
 
     /// A `void(ptr)` definition, positioned at its entry block, with a
     /// `FnBuilder` over it and the incoming pointer param as the GEP base.
@@ -327,10 +548,11 @@ mod tests {
     /// transcribe: a change to `SHARED_HEADER_SIZE` or the layout reddens here.
     #[test]
     fn test_byte_gep_shared_header_fields_use_exact_negative_offsets() {
-        assert_eq!(SHARED_HEADER_SIZE, 16, "the header is 16 bytes");
-        let strong_off = -SHARED_HEADER_SIZE; // header + 0
-        let weak_off = -SHARED_HEADER_SIZE + 4; // header + 4 (after strong u32)
-        let size_off = -SHARED_HEADER_SIZE + 8; // header + 8 (after weak u32)
+        let header = SHARED_HEADER_SIZE as i64;
+        assert_eq!(header, 16, "the header is 16 bytes");
+        let strong_off = -header; // header + 0
+        let weak_off = -header + 4; // header + 4 (after strong u32)
+        let size_off = -header + 8; // header + 8 (after weak u32)
         assert_eq!(
             (strong_off, weak_off, size_off),
             (-16, -12, -8),
@@ -355,6 +577,64 @@ mod tests {
                     "missing header offset {needle}; got:\n{ir}"
                 );
             }
+        });
+    }
+
+    /// The header check covers **both** ends. A slot that starts inside the
+    /// header but whose width runs past the payload boundary is refused: it
+    /// stays inside the allocation, so `inbounds` would survive and nothing
+    /// would fault, but it is no longer the header field the caller named.
+    #[test]
+    fn test_header_slot_slot_running_past_the_header_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let r = fb.header_slot(base, 8, -4, ctx.i64_type().into(), "wide");
+            assert!(
+                matches!(r, Err(IrError::IllegalArgument { .. })),
+                "an 8-byte slot at -4 of an 8-byte header must be refused, got {r:?}"
+            );
+        });
+    }
+
+    /// The same slot that exactly fills the header is accepted — the half that
+    /// keeps the check from being a refusal that always fires.
+    #[test]
+    fn test_header_slot_slot_filling_the_header_is_accepted() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let a = fb
+                .header_slot(base, 8, -8, ctx.i64_type().into(), "len")
+                .expect("an 8-byte slot at -8 of an 8-byte header fits");
+            assert_eq!(a.holds(), ctx.i64_type().as_basic_type_enum());
+        });
+    }
+
+    /// An offset outside the header entirely is refused on the start check,
+    /// which is what keeps a header read off whatever precedes the buffer.
+    #[test]
+    fn test_header_slot_offset_outside_the_header_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            for (header, offset) in [(8u64, -16i64), (8, 0), (8, 4)] {
+                let r = fb.header_slot(base, header, offset, ctx.i64_type().into(), "out");
+                assert!(
+                    matches!(r, Err(IrError::IllegalArgument { .. })),
+                    "offset {offset} outside a {header}-byte header must be refused, got {r:?}"
+                );
+            }
+        });
+    }
+
+    /// Ending the check needs a width, and the kernel has no target data to
+    /// size an arbitrary type with — so a non-integer `holds` is refused rather
+    /// than waved through with the start-only check the rest of the family
+    /// would then silently fall back to.
+    #[test]
+    fn test_header_slot_non_integer_holds_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let ptr_ty = ctx.ptr_type(AddressSpace::default());
+            let r = fb.header_slot(base, 16, -8, ptr_ty.into(), "ptr");
+            assert!(
+                matches!(r, Err(IrError::IllegalArgument { .. })),
+                "a header slot holding a pointer must be refused, got {r:?}"
+            );
         });
     }
 

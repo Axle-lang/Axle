@@ -375,6 +375,7 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::NodeIdAllocator;
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use std::collections::HashMap;
     use std::collections::HashSet;
 
@@ -387,8 +388,7 @@ mod tests {
         let mut errors = Vec::new();
         let destructors = HashSet::new();
         let owning_enums = HashSet::new();
-        let facts =
-            crate::hir_shared::ownership_facts::OwnershipFacts::from_tables(Vec::new(), Vec::new());
+        let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let returns_owned_fresh: Vec<
             crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage,
         > = Vec::new();

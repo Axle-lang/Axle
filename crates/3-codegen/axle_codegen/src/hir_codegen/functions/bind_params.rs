@@ -17,6 +17,7 @@
 
 use crate::error::{internal_err, CodegenError};
 use crate::hir_codegen::{read, slot, ProgramCodegen};
+use axle_codegen_kernel::Addr;
 use axle_hir::{HirFunction, SlotClass};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
@@ -47,7 +48,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
             SlotClass::Alloca => {
                 let llvm_ty = cg.mcg.type_mapper.param_abi_type(&p.ty)?;
                 let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
-                slot::ParamSlot::Alloca(alloca)
+                slot::ParamSlot::Alloca(Addr::assume(alloca, llvm_ty))
             }
             SlotClass::Direct => slot::ParamSlot::Direct(incoming),
         };
