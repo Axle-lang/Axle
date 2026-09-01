@@ -58,7 +58,7 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     // Store each capture (read in this — the creating — frame) into its
     // environment field, in capture order.
     for (i, capture) in closure.captures.iter().enumerate() {
-        let value = read_capture_source(cg, &capture.source, &capture.ty)?;
+        let value = read_capture_source(cg, &capture.source)?;
         let field_ptr = cg.ir().struct_gep(
             env_st,
             env_ptr,
@@ -164,11 +164,7 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
         EnvTier::Heap => {
             // Load the closure's fat value from the binding, split off the
             // `env` half, and free that single heap allocation.
-            let local_ty = cg
-                .current_local(env_local)
-                .map(|l| l.ty.clone())
-                .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
-            let fat_val = super::expr::leaves::locals::load_local(cg, env_local.0, &local_ty)?;
+            let fat_val = super::expr::leaves::locals::load_local(cg, env_local.0)?;
             let fat = expect_struct(fat_val, "closure binding holds a fat function value")?;
             let (_code, env) =
                 cg.ir()
@@ -247,11 +243,10 @@ fn env_struct_type<'ctx, 'hir>(
 fn read_capture_source<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     source: &CaptureSource,
-    ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match source {
-        CaptureSource::Local(id) => super::expr::leaves::locals::load_local(cg, id.0, ty),
-        CaptureSource::Param(id) => super::expr::leaves::locals::load_param(cg, id.0, ty),
+        CaptureSource::Local(id) => super::expr::leaves::locals::load_local(cg, id.0),
+        CaptureSource::Param(id) => super::expr::leaves::locals::load_param(cg, id.0),
         CaptureSource::SelfRecv => Err(internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE)),
     }
 }

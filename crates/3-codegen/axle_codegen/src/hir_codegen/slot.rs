@@ -18,9 +18,8 @@
 //! [`CodegenError::Internal`].
 
 use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::FnBuilder;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_codegen_kernel::{Addr, FnBuilder};
+use inkwell::values::BasicValueEnum;
 
 /// Storage classification for a `LocalId`. Either the binding lives
 /// as a direct SSA value (immutable, no alloca) or behind an entry-block
@@ -31,9 +30,16 @@ pub(crate) enum LocalSlot<'ctx> {
     /// value verbatim; writes are forbidden (the binding is `Const`
     /// at the HIR level: today, for-of induction variables).
     Direct(BasicValueEnum<'ctx>),
-    /// Bound to an entry-block alloca. Reads emit `load`; writes
-    /// emit `store`; `&local` returns the alloca pointer directly.
-    Alloca(PointerValue<'ctx>),
+    /// Bound to an entry-block alloca, **with the type it was created at**.
+    /// Reads emit `load`; writes emit `store`; `&local` returns the alloca
+    /// pointer directly.
+    ///
+    /// The type is carried rather than re-derived, because the two derivations
+    /// disagreed: `let a : i32[] = i32[8](0)` allocas at the declared dynamic
+    /// type — a pointer — while `HirLocal::ty` answered the static `i32[8]`, so
+    /// a write resolved through the binding addressed a `[8 x i32]` that is not
+    /// what is there. One record, made where the slot is made.
+    Alloca(Addr<'ctx>),
 }
 
 impl<'ctx> LocalSlot<'ctx> {
@@ -50,12 +56,11 @@ impl<'ctx> LocalSlot<'ctx> {
     pub(in crate::hir_codegen) fn read(
         &self,
         fb: FnBuilder<'ctx, '_>,
-        llvm_ty: BasicTypeEnum<'ctx>,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match self {
             LocalSlot::Direct(v) => Ok(*v),
-            LocalSlot::Alloca(p) => fb.load(llvm_ty, *p, label).map_err(Into::into),
+            LocalSlot::Alloca(a) => fb.load_at(*a, label).map_err(Into::into),
         }
     }
 
@@ -64,9 +69,9 @@ impl<'ctx> LocalSlot<'ctx> {
     /// SSA binding is a sema bug; the diagnostic path runs through
     /// `param_analysis` and `loops::for_of_range` which both mark
     /// their respective bindings `Const`.
-    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {
-            LocalSlot::Alloca(p) => Ok(*p),
+            LocalSlot::Alloca(a) => Ok(*a),
             LocalSlot::Direct(_) => Err(internal_err(msg::DIRECT_LOCAL_ADDR_OF)),
         }
     }
@@ -81,27 +86,27 @@ pub(crate) enum ParamSlot<'ctx> {
     /// no body writes through it and no body takes its address. The
     /// LLVM `FunctionValue` parameter is the SSA value verbatim.
     Direct(BasicValueEnum<'ctx>),
-    /// Mutated or address-taken param — bound to an entry-block
-    /// alloca initialised from the incoming SSA value.
-    Alloca(PointerValue<'ctx>),
+    /// Mutated or address-taken param — bound to an entry-block alloca
+    /// initialised from the incoming SSA value, with the type it was created
+    /// at. See [`LocalSlot::Alloca`].
+    Alloca(Addr<'ctx>),
 }
 
 impl<'ctx> ParamSlot<'ctx> {
     pub(in crate::hir_codegen) fn read(
         &self,
         fb: FnBuilder<'ctx, '_>,
-        llvm_ty: BasicTypeEnum<'ctx>,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match self {
             ParamSlot::Direct(v) => Ok(*v),
-            ParamSlot::Alloca(p) => fb.load(llvm_ty, *p, label).map_err(Into::into),
+            ParamSlot::Alloca(a) => fb.load_at(*a, label).map_err(Into::into),
         }
     }
 
-    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {
-            ParamSlot::Alloca(p) => Ok(*p),
+            ParamSlot::Alloca(a) => Ok(*a),
             ParamSlot::Direct(_) => Err(internal_err(msg::DIRECT_PARAM_ADDR_OF)),
         }
     }
@@ -152,19 +157,23 @@ mod tests {
         let alloca = builder
             .build_alloca(ctx.i32_type(), labels::LL_TEST_LOCAL)
             .unwrap();
-        let slot = LocalSlot::Alloca(alloca);
+        let addr = Addr::assume(alloca, ctx.i32_type().into());
+        let slot = LocalSlot::Alloca(addr);
+        let back = slot.as_alloca().unwrap();
         assert_eq!(
-            slot.as_alloca().unwrap(),
+            back.ptr(),
             alloca,
-            "Alloca slot must round-trip its pointer"
+            "an Alloca slot must round-trip its pointer"
         );
-        // Reading the slot should emit a single `load` instruction.
-        slot.read(
-            FnBuilder::new(&ctx, &builder),
+        assert_eq!(
+            back.holds(),
             ctx.i32_type().into(),
-            labels::LL_TEST_LOAD_TMP,
-        )
-        .unwrap();
+            "and the type it was created at — the whole reason the slot keeps one"
+        );
+        // Reading the slot should emit a single `load` instruction, at the
+        // slot's own width: the caller no longer supplies one to get wrong.
+        slot.read(FnBuilder::new(&ctx, &builder), labels::LL_TEST_LOAD_TMP)
+            .unwrap();
     }
 
     #[test]

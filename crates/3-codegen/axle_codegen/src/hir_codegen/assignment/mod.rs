@@ -56,7 +56,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     use axle_hir::HirExprKind;
-    let dest = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
+    let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
             allocation::AllocSite::new(a, value.id)
@@ -64,11 +64,11 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
         HirExprKind::ArenaAlloc(a) => allocation::AllocSite::invoked(a.ty, &a.args, value.id),
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };
-    allocation::construct_in_place(cg, dest, site)?;
+    allocation::construct_in_place(cg, dest_addr.ptr(), site)?;
     // The sub-object's address is its value, the same answer a read of the
     // field gives — so `let w = (p.a = new Wrap(1))` and a later `p.a` name one
     // location, as they would have with a pointer field.
-    Ok(dest.into())
+    Ok(dest_addr.ptr().into())
 }
 
 pub(super) fn addr_of<'ctx, 'hir>(
@@ -93,11 +93,11 @@ pub(super) fn addr_of<'ctx, 'hir>(
         HirExprKind::Local(id) => cg
             .resolve_local(*id, ctx_hint::ADDR_OF)?
             .as_alloca()
-            .map(|p| p.into()),
+            .map(|a| a.ptr().into()),
         HirExprKind::Param(id) => cg
             .resolve_param(*id, ctx_hint::ADDR_OF)?
             .as_alloca()
-            .map(|p| p.into()),
+            .map(|a| a.ptr().into()),
         // `&arr[i]` / `&obj.f` project into storage that already exists.
         // Every fact the GEP needs — the widening signedness, the bounds
         // policy, the length source, the owning type — is read off the
@@ -112,9 +112,9 @@ pub(super) fn addr_of<'ctx, 'hir>(
                 len_source: i.len_source,
             },
         )
-        .map(|p| p.into()),
+        .map(|p| p.ptr().into()),
         HirExprKind::Field(f) => {
-            lvalue::field_place_ptr(cg, &f.receiver, f.index, f.origin.0).map(|p| p.into())
+            lvalue::field_place_ptr(cg, &f.receiver, f.index, f.origin.0).map(|p| p.ptr().into())
         }
         // `&*p` is `p`: the operand already *is* the address, so
         // re-loading through it would hand back the pointee.

@@ -17,6 +17,7 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::Addr;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -65,7 +66,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let field_tbaa = tbaa::field_tbaa_plan(cg, origin, index);
     // Shift past the class `__type_id` header (no-op for structs).
     let phys_index = cg.phys_field_index(origin, index);
-    let gep = cached_struct_field_gep(
+    let addr = cached_struct_field_gep(
         cg,
         st,
         recv_ptr,
@@ -83,7 +84,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // entry either, for the same reason — the GEP itself is already CSE'd by
     // `cached_struct_field_gep`.
     if read::class::inlined_child(cg, origin, index).is_some() {
-        return Ok(gep.into());
+        return Ok(addr.ptr().into());
     }
     // Forward a repeated `obj.field` read in the same block: the field
     // GEP is CSE'd (same SSA pointer), so a prior load through it is
@@ -91,11 +92,13 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // store-forwarding the `arr[i]` read path already does — see
     // `read::index` — but through a dedicated HIR-typed cache (the value
     // is loaded at `result_ty`, not storage-typed).
-    if let Some(forwarded) = cg.cached_field_load(gep) {
+    if let Some(forwarded) = cg.cached_field_load(addr.ptr()) {
         return Ok(forwarded);
     }
-    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
+    // The width is the field's, read off the struct layout by the address —
+    // not `map(result_ty)` beside it. The two answered the same thing and
+    // nothing held them to it.
+    let loaded = cg.typed_load(addr, result_ty, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
@@ -104,7 +107,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     if let Some(plan) = field_tbaa {
         cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
     }
-    cg.seed_field_load(gep, loaded);
+    cg.seed_field_load(addr.ptr(), loaded);
     Ok(loaded)
 }
 
@@ -137,9 +140,12 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // `T | null` whether `f` was written `T` or already `T | null`, because
     // the two collapse — and peeling the second loads an `i8` out of an
     // `{ i1, i8 }` slot.
+    // The *HIR* type of the field, for the TBAA tag and the `!range` the load
+    // carries. Its LLVM width is the address's, read off the struct layout by
+    // the GEP — asking `map` for it here would be a second answer to a question
+    // already settled.
     let inner_hir = read::class::field_type(cg, origin, index)
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(origin, index)))?;
-    let inner_llvm = cg.mcg.type_mapper.map(inner_hir)?;
 
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
@@ -153,7 +159,10 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     };
 
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
-    let slot = cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?;
+    let slot = Addr::assume(
+        cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?,
+        result_llvm,
+    );
     // Null-initialise the slot so the null branch is a no-op.
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;
@@ -185,8 +194,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg.ir().position(load_bb);
     // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
-    let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
-    let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
+    let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
+    let loaded = cg.typed_load(addr, inner_hir, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
@@ -195,6 +204,6 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     // Merge — reload the slot as the Nullable result.
     cg.ir().position(merge_bb);
-    let merged = cg.typed_load(result_llvm, slot, result_ty, labels::LL_SAFE_VAL)?;
+    let merged = cg.typed_load(slot, result_ty, labels::LL_SAFE_VAL)?;
     Ok(merged)
 }

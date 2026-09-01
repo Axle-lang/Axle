@@ -18,11 +18,18 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::mem;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, Addr};
 use axle_hir::{HirExpr, HirLValue};
-use inkwell::values::PointerValue;
 
-/// Resolve a `HirLValue` to its backing LLVM pointer.
+/// Resolve a `HirLValue` to the address it writes through, carrying the type
+/// that address holds.
+///
+/// Every arm answers the type from its own authority rather than from a second
+/// opinion handed in beside it: a field and an element take it from the layout
+/// the GEP was computed through, a binding from the HIR type its alloca was
+/// created at (`stmt::var_decl`), a deref from the pointer's own payload. A
+/// store through the result is then measured against what is really there —
+/// which an LLVM pointer, carrying no pointee type, cannot say by itself.
 ///
 /// `Local` / `Param` go through `LocalSlot::as_alloca` /
 /// `ParamSlot::as_alloca`, which fail loudly if the slot is
@@ -32,21 +39,11 @@ use inkwell::values::PointerValue;
 pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lv: &HirLValue,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     match lv {
-        HirLValue::Local(id) => cg.resolve_local(*id, ctx_hint::LVALUE)?.as_alloca(),
-        HirLValue::Param(id) => cg.resolve_param(*id, ctx_hint::LVALUE)?.as_alloca(),
-        HirLValue::Deref(expr) => {
-            let v = cg.lower_expr(expr)?;
-            // sema's `deref_non_pointer` gate guarantees the operand of a
-            // `Deref` lvalue is a pointer; if a non-pointer value reaches
-            // here it is a sema↔codegen drift, surfaced as a typed error
-            // rather than inkwell's `into_pointer_value()` panic.
-            if !v.is_pointer_value() {
-                return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
-            }
-            Ok(expect_ptr(v, "deref lvalue operand is a pointer")?)
-        }
+        HirLValue::Local(id) => local_place_addr(cg, *id),
+        HirLValue::Param(id) => param_place_addr(cg, *id),
+        HirLValue::Deref(expr) => deref_place_addr(cg, expr),
         HirLValue::Field {
             receiver,
             index,
@@ -91,7 +88,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     index: u32,
     origin: u32,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let origin_ty = axle_hir::TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
     let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
@@ -104,6 +101,53 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }
 
+/// The address a local's slot is — the slot's own record of it.
+///
+/// The type is not recomputed here. `stmt::var_decl` created the alloca at a
+/// type and the slot kept it, so the write addresses exactly what was made.
+/// Asking a second source is what put a `[8 x i32]` in front of a pointer
+/// slot: `let a : i32[] = i32[8](0)` allocas at the declared dynamic type
+/// while `HirLocal::ty` answers the static one.
+fn local_place_addr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    id: axle_hir::LocalId,
+) -> Result<Addr<'ctx>, CodegenError> {
+    cg.resolve_local(id, ctx_hint::LVALUE)?.as_alloca()
+}
+
+/// The address a parameter's slot is — [`local_place_addr`] for the other
+/// binding kind, and for the same reason.
+fn param_place_addr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    id: axle_hir::ParamId,
+) -> Result<Addr<'ctx>, CodegenError> {
+    cg.resolve_param(id, ctx_hint::LVALUE)?.as_alloca()
+}
+
+/// The address `*p = …` writes through: the pointer's own value, holding what
+/// the pointer's type says it points at.
+///
+/// Sema's `deref_non_pointer` gate guarantees the operand is a pointer; a
+/// non-pointer reaching here is a sema↔codegen drift, surfaced as a typed error
+/// rather than an `into_pointer_value()` panic. The payload type is asked of
+/// the same operand, so a pointer with no payload is that same drift and not a
+/// width to guess at.
+fn deref_place_addr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    expr: &HirExpr,
+) -> Result<Addr<'ctx>, CodegenError> {
+    let v = cg.lower_expr(expr)?;
+    if !v.is_pointer_value() {
+        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
+    }
+    let ptr = expect_ptr(v, "deref lvalue operand is a pointer")?;
+    let pointee = expr
+        .ty
+        .peel_pointer()
+        .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
+    Ok(Addr::assume(ptr, cg.mcg.type_mapper.map(pointee)?))
+}
+
 /// GEP for `receiver[idx] = …` (and for `&receiver[idx]`, which
 /// addresses the same element). Delegates to
 /// [`crate::hir_codegen::mem::compute_index_gep`] so read, write and
@@ -112,7 +156,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
 pub(super) fn index_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: mem::IndexAccess<'_>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let plan = mem::GepPlan::place(labels::LL_LV_ARR_TMP, labels::LL_LV_IDX);
-    Ok(mem::compute_index_gep(cg, access, plan)?.ptr())
+    mem::compute_index_gep(cg, access, plan)
 }

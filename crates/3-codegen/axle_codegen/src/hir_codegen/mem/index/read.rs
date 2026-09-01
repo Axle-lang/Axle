@@ -39,7 +39,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // to. `typed_load` still attaches the `!range` implied by the HIR element
     // type (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`), so this site states
     // no bound of its own.
-    let raw = cg.typed_load(addr.holds(), gep, result_ty, labels::LL_IDX_LOAD)?;
+    let raw = cg.typed_load(addr, result_ty, labels::LL_IDX_LOAD)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

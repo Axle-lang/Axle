@@ -193,7 +193,7 @@ fn array_arg_pointer<'ctx>(
                 // alloca address IS the array's backing storage — pass it
                 // straight through. (Contrast the `Param::Alloca` arm
                 // below, which must *load* a pointer.)
-                slot::LocalSlot::Alloca(p) => Ok(p.into()),
+                slot::LocalSlot::Alloca(a) => Ok(a.ptr().into()),
                 slot::LocalSlot::Direct(v) => Ok(v),
             }
         }
@@ -207,9 +207,11 @@ fn array_arg_pointer<'ctx>(
                 // would hand the callee a pointer-to-pointer and every
                 // GEP/read would land one indirection off, corrupting
                 // memory. Do NOT "harmonise" this branch with the local one.
-                slot::ParamSlot::Alloca(p) => {
+                slot::ParamSlot::Alloca(a) => {
                     let ptr_ty = cg.opaque_ptr_type();
-                    Ok(cg.ir().load(ptr_ty, p, labels::LL_ARRAY_ARG_PTR_LOAD)?)
+                    Ok(cg
+                        .ir()
+                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?)
                 }
             }
         }
@@ -241,6 +243,7 @@ fn array_arg_pointer<'ctx>(
 mod tests {
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::Addr;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
@@ -407,10 +410,10 @@ mod tests {
         let mut cg = cg_with_entry(&context, &hir);
         let arr_ty = cg.context.i32_type().array_type(4);
         let alloca = cg.ir().alloca_in_entry(arr_ty, "arr").expect("alloca");
-        cg.state
-            .bindings
-            .locals
-            .insert(0, slot::LocalSlot::Alloca(alloca));
+        cg.state.bindings.locals.insert(
+            0,
+            slot::LocalSlot::Alloca(Addr::assume(alloca, arr_ty.into())),
+        );
 
         let arg = HirExpr::new(
             HirNodeId::new(0),
@@ -446,10 +449,10 @@ mod tests {
             .ir()
             .alloca_in_entry(ptr_ty, "arr_param_slot")
             .expect("alloca");
-        cg.state
-            .bindings
-            .params
-            .insert(0, slot::ParamSlot::Alloca(slot_alloca));
+        cg.state.bindings.params.insert(
+            0,
+            slot::ParamSlot::Alloca(Addr::assume(slot_alloca, ptr_ty.into())),
+        );
 
         let arg = HirExpr::new(
             HirNodeId::new(0),

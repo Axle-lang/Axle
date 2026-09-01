@@ -18,7 +18,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, Addr};
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -164,11 +164,10 @@ fn pattern_matches<'ctx, 'hir>(
             // `prev` capture preserves them anyway.
             let alloca =
                 cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
-            let prev = cg
-                .state
-                .bindings
-                .locals
-                .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
+            let prev = cg.state.bindings.locals.insert(
+                local_id.0,
+                slot::LocalSlot::Alloca(Addr::assume(alloca, scrutinee.get_type())),
+            );
             bindings.push((local_id.0, prev));
             Ok(cg.const_bool(true))
         }
@@ -249,10 +248,9 @@ fn match_struct<'ctx, 'hir>(
         // layout already encoded the right elem type, so a
         // `build_load` against the loaded BasicTypeEnum reads the
         // exact width.
-        let field_llvm_ty = struct_ty
-            .get_field_type_at_index(phys_idx)
-            .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(phys_idx)))?;
-        let field_val = cg.ir().load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+        // The width is the address's — asked of the struct once, by the GEP
+        // that computed the offset, rather than a second time here.
+        let field_val = cg.ir().load_at(gep, labels::LL_FIELD_LOAD)?;
         let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,

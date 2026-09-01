@@ -3,8 +3,9 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::Addr;
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
 
@@ -24,9 +25,16 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     recv_ptr: PointerValue<'ctx>,
     index: u32,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
+    // What the field holds, asked of the struct once. The identity shortcut
+    // below returns the receiver's own pointer, and *that* is where the answer
+    // earns its keep: the address then reports the field's type rather than the
+    // struct's, so a store through it is measured against the right one.
+    let holds = struct_ty
+        .get_field_type_at_index(index)
+        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
     let key = crate::hir_codegen::ctx::GepCacheKey {
         base: recv_ptr.as_value_ref() as u64,
         index: index as u64,
@@ -37,7 +45,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         hint: false,
     };
     if let Some(cached) = cg.cached_gep(key) {
-        return Ok(cached);
+        return Ok(Addr::assume(cached, holds));
     }
     // Field 0 lives at offset 0 by definition (no struct prologue in
     // LLVM), so `getelementptr %S, ptr %p, i32 0, i32 0` is exactly
@@ -46,9 +54,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     // identity mapping so repeated calls stay O(1).
     if index == 0 {
         cg.record_gep(key, recv_ptr);
-        return Ok(recv_ptr);
+        return Ok(Addr::assume(recv_ptr, holds));
     }
-    let gep = cg.ir().struct_gep(struct_ty, recv_ptr, index, label)?;
-    cg.record_gep(key, gep);
-    Ok(gep)
+    let addr = cg.ir().field_addr(struct_ty, recv_ptr, index, label)?;
+    cg.record_gep(key, addr.ptr());
+    Ok(addr)
 }

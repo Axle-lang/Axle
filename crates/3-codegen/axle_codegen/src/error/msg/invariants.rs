@@ -329,6 +329,15 @@ pub const SELF_OUTSIDE_METHOD: &str =
     "`self` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
+/// A binding named as an lvalue that the current function does not declare.
+///
+/// The write needs the type the binding's slot was created at, and only the
+/// declaration holds it. A missing one is a sema↔codegen drift: the id came
+/// from the HIR the same function was lowered from.
+pub const LVALUE_BINDING_HAS_NO_TYPE: &str =
+    "lvalue names a binding the current function does not declare, so the \
+     type its slot holds cannot be read";
+
 pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
     "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
      sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";

@@ -28,6 +28,7 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::Addr;
 use axle_hir::{CallEffect, FunctionId, HirExpr, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -153,9 +154,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     }
     match slot {
-        Some(slot) => {
-            Ok(cg.typed_load(result_llvm, slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?)
-        }
+        Some(slot) => Ok(cg.typed_load(
+            Addr::assume(slot, result_llvm),
+            result_ty,
+            labels::LL_TRAIT_DISPATCH_VAL,
+        )?),
         None => Ok(cg.unit_placeholder()),
     }
 }

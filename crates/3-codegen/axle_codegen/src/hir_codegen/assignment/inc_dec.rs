@@ -31,25 +31,20 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     op: IncDecOp,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = lvalue_ptr(cg, target)?;
+    let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
     // Load through the array's storage shape and narrow to the HIR shape,
     // keeping read↔write in lock-step on the storage form exactly like
     // `compound` / `assign`. `inc_dec` only reaches numeric element types
     // (sema rejects a non-numeric `++`/`--`), whose storage == map, so
     // this is a no-op today; it keeps the three callers from drifting.
-    let storage_ty = if is_array_elem {
-        cg.mcg.type_mapper.array_elem_storage_type(result_ty)?
-    } else {
-        cg.mcg.type_mapper.map(result_ty)?
-    };
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     // Load through `typed_load` (not a raw `build_load`) so `x++` carries
     // the same TBAA / `!align` / `!noundef` metadata as the `x += 1`
     // compound path — the read-modify-write choreography must not drift
     // between the two callers, and a raw load silently strips the
     // aliasing info the optimiser uses.
-    let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_ID_LOAD)?;
+    let loaded = cg.typed_load(addr, result_ty, labels::LL_ID_LOAD)?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store; drop it from the
@@ -77,7 +72,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     } else {
         new_val
     };
-    let store_inst = cg.typed_store(ptr, stored, result_ty)?;
+    let store_inst = cg.typed_store(addr, stored, result_ty)?;
     attach_field_tbaa_store(cg, target, store_inst)?;
     refresh_local_cache_after_store(cg, target, new_val);
     track_pending_store_for_dse(cg, target, store_inst);
@@ -87,7 +82,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // pre-increment value cached by an earlier load. The cache holds
     // the storage-shaped value the read seeder runs back through
     // `narrow_to_hir`, matching `assign` / `compound`.
-    record_gep_store_forwarding(cg, target, ptr, stored);
+    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,

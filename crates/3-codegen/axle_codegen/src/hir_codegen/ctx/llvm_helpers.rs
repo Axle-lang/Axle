@@ -9,7 +9,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
 use crate::hir_codegen::optimization::metadata::range_md;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
@@ -150,14 +150,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// every pointer-typed load lets transitive GEP / loads see
     /// the alignment without re-deriving from the original
     /// allocation site.
+    ///
+    /// The width is the address's, never a second answer handed in beside it:
+    /// a pointer says nothing about its pointee, so a caller that restated the
+    /// type could restate it wrongly and read the wrong bytes with nothing
+    /// refused. `hir_ty` stays, and describes something else — which *Axle*
+    /// type the load carries, for the TBAA tag and the `!range` it implies.
     pub(in crate::hir_codegen) fn typed_load(
         &mut self,
-        ty: BasicTypeEnum<'ctx>,
-        ptr: PointerValue<'ctx>,
+        addr: Addr<'ctx>,
         hir_ty: &axle_hir::HirType,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let loaded = self.ir().load(ty, ptr, label)?;
+        let loaded = self.ir().load_at(addr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty)?;
         if let Some(inst) = loaded.as_instruction_value() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
@@ -186,11 +191,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// callers can track it for DSE / post-store metadata as needed.
     pub(in crate::hir_codegen) fn typed_store(
         &mut self,
-        ptr: PointerValue<'ctx>,
+        addr: Addr<'ctx>,
         value: BasicValueEnum<'ctx>,
         hir_ty: &axle_hir::HirType,
     ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
-        let inst = self.ir().store(ptr, value)?;
+        let inst = self.ir().store_at(addr, value)?;
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty)?;
         Ok(inst)
     }

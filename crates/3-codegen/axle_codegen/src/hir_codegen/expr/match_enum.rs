@@ -12,7 +12,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, Addr};
 use axle_hir::{LocalId, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -82,11 +82,10 @@ fn bind_enum_payload<'ctx, 'hir>(
         )?;
         let val = cg.ir().load(f_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
         let alloca = cg.entry_alloca_init(f_ty, val, labels::LL_MATCH_BIND)?;
-        let prev = cg
-            .state
-            .bindings
-            .locals
-            .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
+        let prev = cg.state.bindings.locals.insert(
+            local_id.0,
+            slot::LocalSlot::Alloca(Addr::assume(alloca, f_ty)),
+        );
         bindings.push((local_id.0, prev));
     }
     Ok(())

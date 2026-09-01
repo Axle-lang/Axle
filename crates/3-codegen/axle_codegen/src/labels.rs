@@ -613,6 +613,8 @@ pub const LL_ARRAY_ARG_PTR_LOAD: &str = "array.arg.ptr.load";
 
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
+/// The `ptrtoint` a slot that holds an address as an integer takes.
+pub const LL_HANDLE_PTR_AS_INT: &str = "handle.ptr.as.int";
 
 // ── Module-local globals holding the 128-bit process-random hash key ─────────
 // (`k0` = lo, `k1` = hi). Written once from `main`'s prologue by

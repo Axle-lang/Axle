@@ -621,6 +621,51 @@ c'est pourquoi la sonde était verte.
 
 ---
 
+### 46. Un tableau promu ne peut pas être re-lié 🟠
+
+```axle
+let a : i32[] = i32[8](0);   // sema type le local d'après l'INITIALISEUR
+a[0] = 7;
+a = malloc<i32>(4);          // écrit un pointeur dans une slot [8 x i32]
+a[0] = 35;                   // relit le tableau inline, pas le tampon
+```
+
+`promote_array_size` (`hir_builder/stmt/var_decl.rs`) remplace le `T[]` déclaré
+par le `T[N]` de l'initialiseur, pour que les bornes soient statiques. La slot
+devient donc un `[8 x i32]` **inline**. Une réassignation vers un tampon en tas
+y range alors un pointeur par-dessus les deux premiers éléments, et chaque
+`a[i]` suivant continue d'adresser le tableau inline : le rebind ne fait rien,
+le tampon fuit, et le programme rend la bonne valeur par accident.
+
+Ni refus ni crash. `compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle`
+passe aujourd'hui — et son sujet est précisément la re-liaison.
+
+**Ce n'est pas la promotion qui est fautive**, c'est qu'elle n'est gardée par
+rien : elle est juste tant que la liaison n'est jamais réécrite. La retirer
+sèchement a été mesuré et casse d'autres formes ; la sortie est de la
+conditionner à « ce local est-il réassigné ? », le même fait que
+`hir_analyses::buf_count` utilise déjà pour invalider le compte — sauf qu'ici
+il faut le connaître **à l'abaissement**, pas après.
+
+**Comment c'est apparu.** `FnBuilder::store_at` refuse une valeur qui n'est pas
+ce que l'adresse tient, et `LocalSlot::Alloca` porte désormais le type auquel
+son alloca a été créée. Les deux ensemble ont rendu la forme visible ; avant,
+le store écrivait huit octets sur un tableau de trente-deux et rien ne le
+disait. `assignment::assign::reconcile_store_shape` la nomme
+(`StoreShape::PromotedArrayRebind`) et émet le store d'origine, parce que le
+comportement actuel du programme en dépend — la correction est en sema.
+
+**Deuxième forme, réglée en passant** : un champ de frame de coroutine déclaré
+à une largeur entière recevait un pointeur par un store brut. C'est une adresse
+tenue comme entier ; elle passe maintenant par un `ptrtoint`, qui est ce que la
+slot veut dire.
+
+**Le garde qui manquera** : un `compile_pass` qui assure la **valeur** lue
+après une re-liaison — `a = malloc<i32>(4); a[0] = 35;` doit lire 35 *dans le
+nouveau tampon*, ce qu'un `--alloc-stats` verrait aussi comme une fuite.
+
+---
+
 ### 21.12. Le `__type_id` d'un objet est l'index de son unité de compilation 🔴
 
 Un objet construit par la stdlib est indispatchable côté utilisateur. Le

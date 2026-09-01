@@ -7,11 +7,14 @@
 
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::coerce_enum_boundary;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::tbaa;
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::Addr;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue, IntValue, PointerValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
@@ -38,12 +41,39 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
             return super::assign_into_inlined_field(cg, receiver, *index, *origin, value);
         }
     }
-    let ptr = lvalue_ptr(cg, target)?;
+    let addr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
+    // A `Unit` value written into a slot that holds something else is the shape
+    // a **diverging** arm takes: the arm is typed `Unit` *because* every path
+    // out of it left, and the desugar still emits the assignment so both arms
+    // of a `catch` have one shape. The store cannot run and what it stores
+    // cannot be read — but it is emitted, so it is given the slot's own zero
+    // instead of the `Unit` placeholder's `i8`. An untyped dead store reads
+    // exactly like a live one that is wrong.
+    //
+    // Measured against the **address**, not against `target_ty`: for this shape
+    // sema stamps the assignment with the arm's type rather than the target's,
+    // so `seen = <diverging arm>` on an `i32` local arrives claiming `Unit` on
+    // both sides while the slot holds an `i32`. The binding's own declared type
+    // is what the slot was made from, and that is what the address reports.
+    // Ledger §46.
+    let v = if matches!(value.ty, axle_hir::HirType::Unit) && v.get_type() != addr.holds() {
+        cg.zero_of(addr.holds())
+    } else {
+        v
+    };
     // Coerce to the slot width before store — sema accepts narrower
     // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
     // but LLVM `store` needs an exact-width match.
     let v = coerce_numeric(cg, v, target_ty)?;
+    // A variant literal is a bare tag; an enum-typed slot holds the
+    // single-field `%T.<Enum>` wrapper. `enum_boundary`'s own contract is that
+    // the wrap runs *wherever a bare tag crosses into a wrapper-typed
+    // position*, and a store into such a slot is one — it was covered at a
+    // call argument and a return slot and not here, so the tag was written at
+    // the wrapper's offset 0 and read back by a layout coincidence rather than
+    // by a type.
+    let v = coerce_enum_boundary(cg, target_ty, v)?;
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
@@ -52,11 +82,22 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    let store_inst = cg.typed_store(ptr, stored, target_ty)?;
+    let store_inst = match reconcile_store_shape(cg, addr, stored)? {
+        StoreShape::Fits(v) => cg.typed_store(addr, v, target_ty)?,
+        // §46: no conversion is honest for this one, and the program's
+        // behaviour today rests on the bytes it writes. Emitted through the
+        // unchecked store so the exception is visible here rather than hidden
+        // in a predicate that quietly widens what the checked one accepts.
+        StoreShape::PromotedArrayRebind(v) => {
+            let inst = cg.ir().store(addr.ptr(), v)?;
+            cg.mcg.tbaa.attach_store(cg.context, inst, target_ty)?;
+            inst
+        }
+    };
     attach_field_tbaa_store(cg, target, store_inst)?;
     refresh_local_cache_after_store(cg, target, v);
     track_pending_store_for_dse(cg, target, store_inst);
-    record_gep_store_forwarding(cg, target, ptr, stored);
+    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
     Ok(v)
 }
 
@@ -72,20 +113,15 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Single `lvalue_ptr` call: any side effects in the target's
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
-    let ptr = lvalue_ptr(cg, target)?;
+    let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
-    // Load through the array's *storage* shape (`Bool` → i8) and narrow
-    // back to the HIR shape (i1) so the read width matches what the slot
-    // actually holds — read↔write must stay in lock-step on the storage
-    // form (the invariant `assign` and `mem::index::read` already honour).
-    // For every type whose storage == map (all but `Bool`),
-    // `array_elem_storage_type` / `narrow_to_hir` are no-ops.
-    let storage_ty = if is_array_elem {
-        cg.mcg.type_mapper.array_elem_storage_type(result_ty)?
-    } else {
-        cg.mcg.type_mapper.map(result_ty)?
-    };
-    let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    // The read width is the address's — for an element it is the *storage*
+    // shape (`Bool` → i8) the `ElemGep` was computed through, which is what
+    // read↔write staying in lock-step means. Deriving it a second time here
+    // was two answers to one question. `narrow_to_hir` below still takes the
+    // value back to the HIR shape (i8 → i1), which is the other half and asks
+    // `result_ty`, not a width.
+    let loaded = cg.typed_load(addr, result_ty, labels::LL_CPD_LOAD)?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
@@ -111,11 +147,11 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     } else {
         combined
     };
-    let store_inst = cg.typed_store(ptr, stored, result_ty)?;
+    let store_inst = cg.typed_store(addr, stored, result_ty)?;
     attach_field_tbaa_store(cg, target, store_inst)?;
     refresh_local_cache_after_store(cg, target, combined);
     track_pending_store_for_dse(cg, target, store_inst);
-    record_gep_store_forwarding(cg, target, ptr, stored);
+    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
     Ok(combined)
 }
 
@@ -171,7 +207,7 @@ fn apply_bit_op<'ctx, 'hir>(
 /// regression of sema's bitwise gate surfaces as a propagated diagnostic
 /// (the unwind of an inkwell panic could otherwise cross the FFI
 /// boundary).
-fn expect_int<'ctx>(v: BasicValueEnum<'ctx>) -> Result<IntValue<'ctx>, CodegenError> {
+fn expect_int(v: BasicValueEnum) -> Result<IntValue, CodegenError> {
     match v {
         BasicValueEnum::IntValue(iv) => Ok(iv),
         _ => Err(internal_err(msg::COMPOUND_BIT_NON_INTEGER)),
@@ -412,6 +448,56 @@ fn expect_float<'ctx>(v: BasicValueEnum<'ctx>) -> Result<FloatValue<'ctx>, Codeg
         BasicValueEnum::FloatValue(fv) => Ok(fv),
         _ => Err(internal_err(msg::COMPOUND_ARITH_NON_FLOAT)),
     }
+}
+
+/// Reconcile a value with the shape the slot it is written to actually holds.
+///
+/// Two shapes reach a store disagreeing with their slot, and both are older
+/// than the check that now sees them (ledger §46). Neither is adapted blindly:
+/// each is named, and anything else stays a refusal.
+///
+/// * **An address held as an integer.** An async coroutine frame declares a
+///   field at an integer width and the lowering stores the address that lives
+///   there. `ptrtoint` is what that slot means, so it is what is emitted —
+///   a raw store wrote the same bytes and said nothing about why.
+/// * **A promoted array re-bound to a heap buffer.** `let a : i32[] =
+///   i32[8](0)` is typed by its *initialiser*, so the slot is an inline
+///   `[8 x i32]`; a later `a = malloc<i32>(4)` writes a pointer over its first
+///   two elements and every later `a[i]` still addresses the inline array. The
+///   rebind does nothing and the buffer leaks. The store is emitted as it was,
+///   because the program's behaviour today rests on it — the fix is in sema,
+///   where the promotion is decided, and it is §46's subject.
+fn reconcile_store_shape<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    addr: Addr<'ctx>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<StoreShape<'ctx>, CodegenError> {
+    if v.get_type() == addr.holds() {
+        return Ok(StoreShape::Fits(v));
+    }
+    match (v, addr.holds()) {
+        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(int_ty)) => Ok(StoreShape::Fits(
+            cg.ir()
+                .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
+                .into(),
+        )),
+        (BasicValueEnum::PointerValue(_), BasicTypeEnum::ArrayType(_)) => {
+            Ok(StoreShape::PromotedArrayRebind(v))
+        }
+        // Everything else keeps the refusal: a shape nobody has named is a
+        // shape nobody has looked at.
+        _ => Ok(StoreShape::Fits(v)),
+    }
+}
+
+/// What [`reconcile_store_shape`] concluded.
+enum StoreShape<'ctx> {
+    /// The value is what the slot holds, or was converted into it.
+    Fits(BasicValueEnum<'ctx>),
+    /// The §46 shape: a pointer written into an inline-array slot, which no
+    /// conversion expresses. Named so the store that emits it is one `match`
+    /// arm rather than a silent fall-through.
+    PromotedArrayRebind(BasicValueEnum<'ctx>),
 }
 
 #[cfg(test)]
