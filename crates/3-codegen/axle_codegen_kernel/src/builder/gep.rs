@@ -32,7 +32,9 @@ use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
 /// See [`FnBuilder::field_addr`].
 const FIELD_ADDR_INDEX: &str = "field_addr: the struct declares no field at that index";
 /// See [`FnBuilder::header_slot`].
-const HEADER_SLOT_OFFSET: &str = "header_slot: the offset is not inside the declared header";
+const HEADER_SLOT_OFFSET: &str = "header_slot: the slot is not inside the declared header";
+/// See [`FnBuilder::header_slot`].
+const HEADER_SLOT_HOLDS: &str = "header_slot: a header slot holds an integer word";
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -367,18 +369,32 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// payload pointer.
     ///
     /// `header_bytes` is how wide that header is and `offset` is negative,
-    /// measured back from the payload. The pair is **checked**: an offset that
-    /// is not inside the declared header is refused, which is what makes this
-    /// safe where [`Self::byte_addr`] is not. The obligation stops being a
+    /// measured back from the payload. The pair is **checked**: a slot that is
+    /// not inside the declared header is refused, which is what makes this safe
+    /// where [`Self::byte_addr`] is not. The obligation stops being a
     /// paragraph — a buffer that carries an `N`-byte header has those `N`
-    /// bytes, so an offset within them is inside the allocation by
-    /// construction, and the only way to be wrong is to name an offset outside
-    /// it. That is now a refusal rather than a read of whatever precedes the
-    /// buffer.
+    /// bytes, so a slot within them is inside the allocation by construction,
+    /// and the only way to be wrong is to name one outside it. That is a
+    /// refusal rather than a read of whatever precedes the buffer.
+    ///
+    /// **Both ends are checked**, which is what makes the claim total rather
+    /// than nearly true: `offset` must start inside the header *and* the
+    /// `holds`-wide read must end at or before the payload. A start-only check
+    /// admits a slot that begins in the header and runs into the payload —
+    /// still inside the allocation, so `inbounds` survives, but no longer the
+    /// header field the caller named.
+    ///
+    /// Ending the check needs the width, and the kernel has no target data to
+    /// size an arbitrary type with — so `holds` must be an **integer**, which
+    /// is what a header field is: a fixed-layout prefix of machine words. A
+    /// wider guarantee over fewer shapes beats a partial one over all of them;
+    /// a header that one day holds something else is a deliberate change, and
+    /// this refusal is what puts it in front of whoever makes it.
     ///
     /// # Errors
-    /// [`IrError::IllegalArgument`] when `offset` is not in `[-header_bytes,
-    /// 0)`; otherwise propagates the GEP's error.
+    /// [`IrError::IllegalArgument`] when `holds` is not an integer, or when
+    /// the slot it names is not wholly inside `[-header_bytes, 0)`; otherwise
+    /// propagates the GEP's error.
     pub fn header_slot(
         &self,
         payload: PointerValue<'ctx>,
@@ -387,11 +403,24 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         holds: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let inside = offset < 0 && offset.unsigned_abs() <= header_bytes;
-        if !inside {
+        let BasicTypeEnum::IntType(int_ty) = holds else {
+            return Err(IrError::illegal_argument(
+                HEADER_SLOT_HOLDS,
+                format!("a header slot cannot hold {holds}"),
+            ));
+        };
+        // Round the bit width up to whole bytes: an `i1` occupies a byte, and
+        // rounding down would let a sub-byte slot claim to end where it does not.
+        let width_bytes = u64::from(int_ty.get_bit_width()).div_ceil(8);
+        let starts_inside = offset < 0 && offset.unsigned_abs() <= header_bytes;
+        let ends_inside = starts_inside && width_bytes <= offset.unsigned_abs();
+        if !ends_inside {
             return Err(IrError::illegal_argument(
                 HEADER_SLOT_OFFSET,
-                format!("offset {offset} is not inside a {header_bytes}-byte header"),
+                format!(
+                    "a {width_bytes}-byte slot at offset {offset} is not inside \
+                     a {header_bytes}-byte header"
+                ),
             ));
         }
         let off = self.const_i64(offset);
@@ -489,13 +518,7 @@ mod tests {
     use inkwell::types::BasicType;
     use inkwell::AddressSpace;
 
-    /// The shared refcount header size, mirrored here as a bare literal
-    /// because the language-agnostic L0 kernel cannot depend on
-    /// `axle_common`. The SSOT is `axle_common::limits::SHARED_HEADER_SIZE`
-    /// (= 16), read by the codegen-side `shared_strong_field` accessor that
-    /// drives `byte_gep`; this test locks the byte-offset arithmetic the
-    /// accessor emits through the kernel.
-    const SHARED_HEADER_SIZE: i64 = 16;
+    use axle_common::limits::SHARED_HEADER_SIZE;
 
     /// A `void(ptr)` definition, positioned at its entry block, with a
     /// `FnBuilder` over it and the incoming pointer param as the GEP base.
@@ -525,10 +548,11 @@ mod tests {
     /// transcribe: a change to `SHARED_HEADER_SIZE` or the layout reddens here.
     #[test]
     fn test_byte_gep_shared_header_fields_use_exact_negative_offsets() {
-        assert_eq!(SHARED_HEADER_SIZE, 16, "the header is 16 bytes");
-        let strong_off = -SHARED_HEADER_SIZE; // header + 0
-        let weak_off = -SHARED_HEADER_SIZE + 4; // header + 4 (after strong u32)
-        let size_off = -SHARED_HEADER_SIZE + 8; // header + 8 (after weak u32)
+        let header = SHARED_HEADER_SIZE as i64;
+        assert_eq!(header, 16, "the header is 16 bytes");
+        let strong_off = -header; // header + 0
+        let weak_off = -header + 4; // header + 4 (after strong u32)
+        let size_off = -header + 8; // header + 8 (after weak u32)
         assert_eq!(
             (strong_off, weak_off, size_off),
             (-16, -12, -8),
@@ -553,6 +577,64 @@ mod tests {
                     "missing header offset {needle}; got:\n{ir}"
                 );
             }
+        });
+    }
+
+    /// The header check covers **both** ends. A slot that starts inside the
+    /// header but whose width runs past the payload boundary is refused: it
+    /// stays inside the allocation, so `inbounds` would survive and nothing
+    /// would fault, but it is no longer the header field the caller named.
+    #[test]
+    fn test_header_slot_slot_running_past_the_header_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let r = fb.header_slot(base, 8, -4, ctx.i64_type().into(), "wide");
+            assert!(
+                matches!(r, Err(IrError::IllegalArgument { .. })),
+                "an 8-byte slot at -4 of an 8-byte header must be refused, got {r:?}"
+            );
+        });
+    }
+
+    /// The same slot that exactly fills the header is accepted — the half that
+    /// keeps the check from being a refusal that always fires.
+    #[test]
+    fn test_header_slot_slot_filling_the_header_is_accepted() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let a = fb
+                .header_slot(base, 8, -8, ctx.i64_type().into(), "len")
+                .expect("an 8-byte slot at -8 of an 8-byte header fits");
+            assert_eq!(a.holds(), ctx.i64_type().as_basic_type_enum());
+        });
+    }
+
+    /// An offset outside the header entirely is refused on the start check,
+    /// which is what keeps a header read off whatever precedes the buffer.
+    #[test]
+    fn test_header_slot_offset_outside_the_header_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            for (header, offset) in [(8u64, -16i64), (8, 0), (8, 4)] {
+                let r = fb.header_slot(base, header, offset, ctx.i64_type().into(), "out");
+                assert!(
+                    matches!(r, Err(IrError::IllegalArgument { .. })),
+                    "offset {offset} outside a {header}-byte header must be refused, got {r:?}"
+                );
+            }
+        });
+    }
+
+    /// Ending the check needs a width, and the kernel has no target data to
+    /// size an arbitrary type with — so a non-integer `holds` is refused rather
+    /// than waved through with the start-only check the rest of the family
+    /// would then silently fall back to.
+    #[test]
+    fn test_header_slot_non_integer_holds_is_refused() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let ptr_ty = ctx.ptr_type(AddressSpace::default());
+            let r = fb.header_slot(base, 16, -8, ptr_ty.into(), "ptr");
+            assert!(
+                matches!(r, Err(IrError::IllegalArgument { .. })),
+                "a header slot holding a pointer must be refused, got {r:?}"
+            );
         });
     }
 
