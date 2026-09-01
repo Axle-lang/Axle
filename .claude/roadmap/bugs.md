@@ -567,47 +567,40 @@ champ-à-champ. La première est la petite, et elle rend le message vrai.
 
 ---
 
-### 43. `?.` sur un champ décide en codegen ce que sema devrait transcrire 🟠
+### 44. Un champ nullable sur payload valeur perd sa charge utile 🟠
 
 ```axle
-class Box { pub value : i32, constructor(v : i32) { self.value = v; } }
-let b : Box | null = new Box(21);
-let v : i32 = b?.value ?? 0;
+struct S { pub tag : i8 | null; }
+
+let loc : i8 | null = 7 as i8;   // un local  → relit 7
+let s : S = S { tag: 7 as i8 };
+let a : i8 | null = s.tag;       // un champ  → relit 0, drapeau present à vrai
 ```
 
-```
-error[CODEGEN]: Unsupported feature: `?.` safe field access on non-pointer
-field type "i32" — wrap the field in a reference (class / struct pointer) or
-use the normal `.` operator with an explicit null check
-```
+Un `T | null` sur un payload valeur est la paire taguée `{ i1 present, T }`.
+En **local** elle fonctionne : le narrowing prend la branche non-nulle et rend
+7. En **champ** — de struct comme de classe — le drapeau survit et la charge
+utile ne survit pas : le test `!= null` réussit, et la valeur relue est 0.
 
-`b?.doubled()` marche, sur un receveur classe, trait, `struct` valeur ou
-primitif. Un **champ** de type primitif non.
+Ce n'est ni un refus ni un crash : le programme lie, tourne, et rend une
+valeur fausse. La donnée écrite est perdue en silence, ce qui est la direction
+la plus coûteuse — un `EXPECTED_EXIT` la voit, une compilation verte non.
 
-**Ce n'est pas une limite du langage.** Le type de `x?.champ` est
-`typeof(champ) | null`, et un `T | null` sur un payload valeur a une
-représentation : la paire taguée `{ i1 present, T }`. La branche *méthode* de
-`guard_null` la produit déjà — c'est même ce que le ternaire nullable et la
-coercion de `expr::diamond` existent pour faire. Donc la forme est exprimable,
-et le refus est l'incapacité d'**un lowerer**, pas celle de la langue.
+**Ce qui n'est pas en cause.** Le chemin `?.` a été vérifié séparément
+(`compile_pass/oop/safe_field_on_value_field.axle`) : sur un champ `i32` il
+rend la bonne valeur et distingue un 0 présent d'un absent. La panne est sur
+l'accès **direct**, `s.tag`, donc en amont de toute question de
+safe-navigation — le store du littéral, le load du champ, ou l'un des deux
+travaillant sur une largeur qui n'est pas celle de la paire.
 
-**Et c'est le mauvais bout qui refuse.** `CodegenError::Unsupported` sur une
-expression que l'utilisateur a écrite lui-même viole le contrat fondateur :
-sema décide, codegen transcrit (CONV-001). L'utilisateur reçoit un message de
-codegen là où il devrait recevoir un `E0xxx` avec un span et une piste — et
-`check_unsupported_in_codegen.sh` plafonne ces sites précisément parce que
-chacun est une décision prise du mauvais côté de la frontière.
+**Prochaine mesure**, et elle discrimine en une fois : `--emit=llvm` sur le
+programme ci-dessus. Si le `store` du littéral écrit un `i8` là où le slot est
+`{ i1, i8 }`, la faute est au constructeur / au littéral de struct ; s'il écrit
+la paire et que le `load` relit un `i8`, elle est au lecteur de champ.
 
-**La sortie.** Le chemin champ de `guard_null` matérialise son résultat comme
-la paire taguée, exactement comme le chemin méthode ; le lowerer transcrit ce
-que sema a stampé au lieu d'inspecter la forme du champ et de renoncer. Si une
-forme reste réellement non abaissable, c'est sema qui la nomme, avec un code.
-Le site `Unsupported` disparaît dans les deux cas.
-
-**Le garde qui manquera** : un `compile_pass` assurant la **valeur** de
-`b?.value ?? 0` sur un champ primitif — et sur un champ déjà nullable
-(`i8 | null`), où le résultat ne doit pas se taguer deux fois. Aucun n'existe,
-c'est pourquoi rien n'était rouge.
+**Le garde qui manquera** : un `compile_pass` assurant la **valeur** d'un champ
+`i8 | null` relu, en struct et en classe. Aucun n'existe — c'est pourquoi rien
+n'était rouge.
 
 ---
 

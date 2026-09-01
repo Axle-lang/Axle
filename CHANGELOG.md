@@ -113,6 +113,14 @@ under **Breaking**.
   same question — and the diagnostic names the null instead of reporting a
   parameter-slot mismatch on `self`.
 
+- **`obj?.field` reaches a field of any type.** `b?.value` on an `i32` field was
+  refused — and refused by *codegen*, on an expression the author wrote, where a
+  spanned diagnostic would belong if the form were genuinely unsupported. It was
+  not: `x?.f` has type `typeof(f) | null`, which over a value payload is the
+  tagged pair the nullable ternary and the `?.` method path already build. The
+  field path now builds it through that same wrap, so a present `0` and an
+  absent value stay distinguishable.
+
 - **`obj?.method()` works on every receiver kind.** The safe form resolved on a
   primitive receiver and nowhere else — the guard binds the receiver to a temp,
   and the class and trait paths refused it as still nullable. It now reaches a

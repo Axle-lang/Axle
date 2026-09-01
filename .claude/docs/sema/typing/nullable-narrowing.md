@@ -92,11 +92,16 @@ purely lexical-frame-scoped.
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
-- `?.` reaches a **method** on every receiver kind, and a **field** only when
-  that field is pointer-shaped. `b?.value` on an `i32` field is refused, and by
-  codegen (`CodegenError::Unsupported`) rather than by a sema `E0xxx` — the
-  wrong end, since sema is where a shape the pipeline cannot lower is meant to
-  be named. Ledger §43.
+- `?.` reaches a **method** and a **field** on every receiver and field kind
+  alike. Over a value payload the result is the tagged `{ i1, T }` pair, built
+  by `nullable::coerce_nullable_boundary` — the one wrap the nullable ternary
+  and the `?.` method path already go through, so the three cannot disagree
+  about what a present value looks like.
+- The field's **declared** type is read from the declaration
+  (`read::class::field_type`), not recovered by peeling the expression's own
+  type: `x?.f` is `T | null` whether `f` was written `T` or already `T | null`,
+  because the two collapse, and peeling the second would load an `i8` out of an
+  `{ i1, i8 }` slot.
 
 ## See also
 

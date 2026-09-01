@@ -1322,12 +1322,18 @@ fn safe_field_null_guarded_diamond_has_every_block() {
     );
 }
 
-/// Error case (CONV-033): `?.` on a field whose inner type is a scalar
-/// (not pointer-shaped) must surface `Unsupported`, not a wrong-width
-/// load. `Nullable<T>` lowers to `opaque_ptr`, so a value-primitive
-/// field has no nullable representation to null-guard into.
+/// `?.` on a field whose type is a **value** lowers, and lowers into the
+/// tagged pair.
+///
+/// `Nullable<T>` is the opaque pointer only over a pointer payload; over a
+/// value one it is `{ i1 present, T }`, which is what the nullable ternary and
+/// the `?.` method path already build. Refusing it here was a lowerer
+/// declining a representation the rest of the compiler emits — so the
+/// assertion is on the `insertvalue` that sets the present flag, not merely on
+/// the absence of an error: a load stored raw into the slot would also compile,
+/// and would answer a present `0` for every value.
 #[test]
-fn safe_field_non_pointer_inner_is_unsupported_error() {
+fn safe_field_on_a_value_field_builds_the_tagged_pair() {
     use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
     let mut hir = HirProgram::new();
     let node_id = hir.add_type(HirTypeDef::Struct {
@@ -1383,12 +1389,16 @@ fn safe_field_non_pointer_inner_is_unsupported_error() {
     };
     hir.push_function(f);
     let ctx = Context::create();
-    let errs = compile_hir_to_module(&hir, &ctx, "t")
-        .expect_err("safe_field on a scalar field must be rejected");
+    let module = compile_hir_to_module(&hir, &ctx, "t")
+        .expect("safe_field on a value field lowers");
+    let ir = module.print_to_string().to_string();
     assert!(
-        errs.iter()
-            .any(|e| matches!(e, crate::error::CodegenError::Unsupported { .. })),
-        "safe_field on a non-pointer inner type must be a typed Unsupported error — got {errs:?}"
+        ir.contains("insertvalue"),
+        "the loaded value must be wrapped as a present `{{ i1, T }}` — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains("{ i1, i32 }"),
+        "the result slot must be the tagged pair, not a pointer — IR:\n{ir}"
     );
 }
 

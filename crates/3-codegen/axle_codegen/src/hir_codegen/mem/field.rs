@@ -15,7 +15,7 @@ use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
@@ -130,19 +130,15 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // The field stored in the struct has type `inner` where
-    // `result_ty == Nullable(inner)` (or result_ty itself if inner
-    // was already Nullable and sema preserved it).
-    let inner_hir = match result_ty {
-        HirType::Nullable(inner) => inner.as_ref(),
-        other => other,
-    };
+    // What the load reads is the field's **declared** type, asked of the
+    // declaration rather than guessed by peeling `result_ty`. The two are not
+    // the same question and the peel cannot tell them apart: `x?.f` is
+    // `T | null` whether `f` was written `T` or already `T | null`, because
+    // the two collapse — and peeling the second loads an `i8` out of an
+    // `{ i1, i8 }` slot.
+    let inner_hir = read::class::field_type(cg, origin, index)
+        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(origin, index)))?;
     let inner_llvm = cg.mcg.type_mapper.map(inner_hir)?;
-    if !inner_llvm.is_pointer_type() {
-        return Err(crate::error::unsupported(msg::safe_field_non_pointer(
-            inner_llvm,
-        )));
-    }
 
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
@@ -174,10 +170,17 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg.ir().position(null_bb);
     cg.ir().br(merge_bb)?;
 
-    // Load branch — GEP into the struct layout, load the field with
-    // its *inner* LLVM type, and store it into the slot. The slot is
-    // pointer-shaped (Nullable<T> == ptr); the field is also
-    // pointer-shaped (checked above), so they share a layout.
+    // Load branch — GEP into the struct layout, load the field at its declared
+    // LLVM type, and store it into the slot.
+    //
+    // The slot holds the *result*, and the two shapes a nullable takes are not
+    // the same width: over a pointer payload `Nullable<T>` is the pointer
+    // itself and the loaded value goes in as it stands, while over a value
+    // payload it is the tagged `{ i1 present, T }` pair and a bare `T` would
+    // fill it with a present-flag it never set. `coerce_nullable_boundary` is
+    // the one place that wrap is written — the same one the nullable ternary
+    // and the `?.` method path already go through — and it answers "nothing to
+    // do" for the pointer shape, so that path stays what it was.
     cg.ir().position(load_bb);
     // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
@@ -185,7 +188,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
-    cg.typed_store(slot, loaded, result_ty)?;
+    let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
+    cg.typed_store(slot, present, result_ty)?;
     cg.ir().br(merge_bb)?;
 
     // Merge — reload the slot as the Nullable result.

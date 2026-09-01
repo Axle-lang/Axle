@@ -39,33 +39,21 @@ ROOT="${1:-$(pwd)}"
 TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 # Bump only with deliberate review — every new entry is technical debt.
-BASELINE_COUNT=8
+BASELINE_COUNT=10
 
-PATTERN='Err\(unsupported\(|CodegenError::Unsupported[[:space:]]*\{'
+# Every construction of one, however the call is written. The pattern used to
+# be `Err\(unsupported\(`, which is one spelling of four: a fully qualified
+# `Err(crate::error::unsupported(` and an `.ok_or_else(|| unsupported(` both
+# slipped past it, and four production sites were never counted — the same
+# blindness `check_no_burst_builder.sh` was written for, on a different call.
+# `\b` before the name is what keeps the message factories (`*_unsupported(`)
+# out: they name a refusal, they do not raise one.
+PATTERN='\bunsupported\(|CodegenError::Unsupported[[:space:]]*\{'
 
-# Hits minus the error-module definitions, filtered to production by the
-# inline test-module boundary only. Unlike `scan_production_hits`, this
-# deliberately does NOT drop `tests.rs` / `src/tests/` FILES — the original
-# scanner counted their sites too (only inline `#[cfg(test)]` blocks were
-# excluded via the boundary), so preserving the count means matching that.
-hits=$(
-    grep -rnE --include='*.rs' -- "$PATTERN" "$TARGET_DIR" 2>/dev/null \
-        | grep -vE '/error/' \
-        | {
-            last_file="" last_boundary=0
-            while IFS= read -r hit; do
-                file=${hit%%:*}
-                after=${hit#*:}
-                line=${after%%:*}
-                content=${after#*:}
-                if [[ "$file" != "$last_file" ]]; then
-                    last_boundary=$(test_boundary_line "$file")
-                    last_file=$file
-                fi
-                ((line < last_boundary)) && printf '%s:%s:%s\n' "$file" "$line" "$content"
-            done
-        } || true
-)
+# Production only, through the shared scanner: a test that asserts a refusal is
+# not a refusal site, and the `error/` module is where the type and its
+# constructor live.
+hits=$(scan_production_hits "$PATTERN" "$TARGET_DIR" 2>/dev/null | grep -vE '/error/' || true)
 if [[ -z "$hits" ]]; then
     count=0
 else

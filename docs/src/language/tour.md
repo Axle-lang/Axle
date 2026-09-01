@@ -271,11 +271,10 @@ fn main() : i32 {
 }
 ```
 
-`?.method()` works on every receiver kind — a class, a trait, a
-`struct` held by value, a primitive. `?.field` needs a field that
-is itself pointer-shaped: reaching a primitive field through it
-(`b?.value`) is refused, and the check-then-read form above is
-what to write instead.
+`?.` works on every receiver kind — a class, a trait, a `struct`
+held by value, a primitive — and on a field of any type as well as
+a method. `b?.value` on an `i32` field yields `i32 | null`, so a
+present `0` and an absent value stay distinguishable.
 
 For the null-handling operators (`??`, `??=`), see
 [Operators](#operators).
