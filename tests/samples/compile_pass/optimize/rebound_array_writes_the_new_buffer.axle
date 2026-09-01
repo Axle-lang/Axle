@@ -1,0 +1,35 @@
+// A `T[]` binding initialised from an inline constructor and later re-bound:
+// the write through the re-bound name must land in the buffer it now names.
+//
+// `promote_array_size` narrows a declared `T[]` to the initialiser's `T[N]` so
+// the bounds are static. That narrowing turns the slot into **inline storage**,
+// and inline storage is only what the binding means for as long as the binding
+// is never rewritten: a later `a = <heap buffer>` stores a pointer over the
+// first elements, and every subsequent `a[i]` still addresses the inline array.
+// Nothing is refused and nothing crashes — the buffer leaks and the reads
+// answer from the wrong memory.
+//
+// The read-back below is what makes that visible. `a = b` then `a[0] = 35`
+// must be a write into `b`'s buffer, so reading `b[0]` answers 35. With the
+// slot left inline the store lands in the inline array, `b[0]` still holds the
+// 100 it was given, and the program returns 100.
+//
+// The guard is the *value*, deliberately, not the shape of the emitted IR: the
+// narrowing is a legitimate optimisation and may be re-derived by another pass
+// tomorrow. What may never change is which buffer the write reaches.
+// EXPECTED_EXIT: 35
+
+fn main() : i32 {
+    let a : i32[] = i32[8](0);
+    a[0] = 7;
+
+    let b : i32[] = malloc<i32>(4);
+    b[0] = 100;
+
+    // From here `a` names `b`'s buffer.
+    a = b;
+    a[0] = 35;
+
+    // Read through the *other* name: a rebind that did nothing leaves 100.
+    return b[0];
+}

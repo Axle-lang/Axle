@@ -17,6 +17,7 @@ use crate::hir_builder::bounds::IntRange;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::int_eval::limits;
+use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
@@ -39,13 +40,28 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // that silently wraps before widening.
     let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
 
+    let rebind = if ctx.fn_ctx.rebound_names.contains(&decl.name) {
+        Rebind::Possible
+    } else {
+        Rebind::Never
+    };
+
+    // A binding this body re-binds keeps its declared `T[]` — a pointer slot
+    // (see `promote_array_size`) — so an inline array initialiser has to
+    // become a buffer with the `[capacity|length]` header that slot's free and
+    // bounds check read. That is the same reconciliation a store into a field
+    // of that type performs, and it is the same function: the slot's storage
+    // contract does not depend on whether the write is a declaration or an
+    // assignment. Everything else falls through to the ordinary path inside.
     let mut init = decl
         .initializer
         .as_ref()
-        .map(|e| expr::coerce::into_slot::lower_into_slot(ctx, e, declared_ty.as_ref()));
-
+        .map(|e| match (rebind, declared_ty.as_ref()) {
+            (Rebind::Possible, Some(slot)) => expr::assignment::lower_rhs_for_slot(ctx, e, slot),
+            _ => expr::coerce::into_slot::lower_into_slot(ctx, e, declared_ty.as_ref()),
+        });
     let ty = match declared_ty {
-        Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
+        Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty), rebind),
         None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };
 
@@ -231,9 +247,30 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 ///   have its teardown free `ptr - 16` and read a length at `ptr - 8` on a
 ///   buffer that has neither. The same reasoning covers a `&x` initialiser,
 ///   which is a `HeapOwned<T>` pointing at a frame slot.
-fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
+fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebind) -> HirType {
     use axle_hir::ArraySize;
     match (&declared, init_ty) {
+        // Narrowing a declared `T[]` to the initialiser's `T[N]` turns the
+        // slot into inline storage, which is only what the binding means for
+        // as long as the binding is not rewritten. A later `a = <heap buffer>`
+        // would store a pointer over the first elements and leave every
+        // subsequent `a[i]` addressing the inline array — no diagnostic, no
+        // crash, the buffer leaked and the reads answering from the wrong
+        // memory. So the narrowing is refused for a re-bound name, and the
+        // declared `T[]` (a pointer slot) stands.
+        //
+        // `HeapOwned<T>` and `T[]` are two spellings of the same pointer slot,
+        // so adopting the initialiser's is free — until the binding is
+        // re-bound, at which point the two spellings stop agreeing: a
+        // `malloc<T>(n)` is a `T[]`, and assignability refuses it into a
+        // `T*` slot. A re-bound binding therefore keeps exactly the type its
+        // declaration wrote, which is the type every later store was checked
+        // against.
+        //
+        // The middle arm is the opposite case and is *not* gated: it widens a
+        // declared `T[N]` to the initialiser's dynamic `T[]`, and refusing it
+        // would leave an inline slot holding a heap pointer — this bug, with
+        // the two sides swapped.
         (
             HirType::Array {
                 elem,
@@ -243,7 +280,7 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
                 elem: init_elem,
                 size: init_size @ ArraySize::Static(_),
             }),
-        ) if elem == init_elem => HirType::Array {
+        ) if elem == init_elem && rebind == Rebind::Never => HirType::Array {
             elem: elem.clone(),
             size: *init_size,
         },
@@ -265,7 +302,7 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
                 size: ArraySize::Static(_) | ArraySize::Dynamic,
             },
             Some(HirType::HeapOwned(init_elem)),
-        ) if elem == init_elem => HirType::HeapOwned(elem.clone()),
+        ) if elem == init_elem && rebind == Rebind::Never => HirType::HeapOwned(elem.clone()),
         _ => declared,
     }
 }
@@ -350,6 +387,7 @@ mod tests {
     /// Every case below is one `let` an author can write.
     mod promote {
         use super::super::promote_array_size;
+        use crate::hir_builder::rebound::Rebind;
         use axle_hir::{ArraySize, HirType};
 
         fn dynamic(elem: HirType) -> HirType {
@@ -377,7 +415,7 @@ mod tests {
         fn test_promote_array_size_dynamic_slot_from_malloc_keeps_the_declared_array() {
             let init = dynamic(HirType::I32);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
                 dynamic(HirType::I32)
             );
         }
@@ -389,7 +427,7 @@ mod tests {
         fn test_promote_array_size_fixed_slot_from_malloc_keeps_the_heap_buffer() {
             let init = dynamic(HirType::I32);
             assert_eq!(
-                promote_array_size(fixed(HirType::I32, 4), Some(&init)),
+                promote_array_size(fixed(HirType::I32, 4), Some(&init), Rebind::Never),
                 dynamic(HirType::I32)
             );
         }
@@ -400,7 +438,7 @@ mod tests {
         fn test_promote_array_size_dynamic_slot_from_inline_literal_adopts_the_count() {
             let init = fixed(HirType::I32, 3);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
                 fixed(HirType::I32, 3)
             );
         }
@@ -412,7 +450,7 @@ mod tests {
         fn test_promote_array_size_fixed_slot_from_array_repeat_demotes_to_heap_owned() {
             let init = owned(HirType::I32);
             assert_eq!(
-                promote_array_size(fixed(HirType::I32, 8), Some(&init)),
+                promote_array_size(fixed(HirType::I32, 8), Some(&init), Rebind::Never),
                 owned(HirType::I32)
             );
         }
@@ -424,7 +462,7 @@ mod tests {
         fn test_promote_array_size_dynamic_slot_from_array_repeat_demotes_to_heap_owned() {
             let init = owned(HirType::I32);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
                 owned(HirType::I32)
             );
         }
@@ -436,8 +474,59 @@ mod tests {
         fn test_promote_array_size_dynamic_slot_from_address_of_demotes_to_heap_owned() {
             let init = owned(HirType::I32);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
                 owned(HirType::I32)
+            );
+        }
+
+        /// `let a : i32[] = i32[8](0); … a = <heap buffer>;` — the narrowing
+        /// is refused for a re-bound name. It is the only arm that turns the
+        /// slot into inline storage, and inline storage cannot receive a
+        /// pointer: the store would land on the first elements and every later
+        /// `a[i]` would still address the inline array.
+        #[test]
+        fn test_promote_array_size_rebound_name_keeps_the_pointer_slot() {
+            let init = fixed(HirType::I32, 8);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Possible),
+                dynamic(HirType::I32),
+                "a re-bound binding keeps the declared `T[]`"
+            );
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
+                fixed(HirType::I32, 8),
+                "and a binding that is never re-bound still narrows"
+            );
+        }
+
+        /// Widening a declared `T[N]` to the initialiser's dynamic `T[]` is
+        /// the opposite case and stays: refusing it would leave an inline slot
+        /// holding a heap pointer — the same bug with the two sides swapped.
+        #[test]
+        fn test_promote_array_size_rebound_name_still_widens_to_dynamic() {
+            let dyn_init = dynamic(HirType::I32);
+            assert_eq!(
+                promote_array_size(fixed(HirType::I32, 4), Some(&dyn_init), Rebind::Possible),
+                dynamic(HirType::I32)
+            );
+        }
+
+        /// `T*` and `T[]` are one pointer slot under two spellings, so
+        /// adopting the initialiser's is free — until the binding is re-bound,
+        /// when the spellings stop agreeing: `malloc<T>(n)` is a `T[]`, which
+        /// assignability refuses into a `T*` slot. A re-bound binding keeps
+        /// the type its declaration wrote.
+        #[test]
+        fn test_promote_array_size_rebound_name_keeps_the_declared_spelling() {
+            let owned_init = owned(HirType::I32);
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&owned_init), Rebind::Possible),
+                dynamic(HirType::I32)
+            );
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), Some(&owned_init), Rebind::Never),
+                owned(HirType::I32),
+                "and a binding that is never re-bound still adopts it"
             );
         }
 
@@ -448,12 +537,12 @@ mod tests {
         fn test_promote_array_size_mismatched_element_keeps_the_declaration() {
             let init = dynamic(HirType::I64);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&init)),
+                promote_array_size(dynamic(HirType::I32), Some(&init), Rebind::Never),
                 dynamic(HirType::I32)
             );
             let owned_init = owned(HirType::I64);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), Some(&owned_init)),
+                promote_array_size(dynamic(HirType::I32), Some(&owned_init), Rebind::Never),
                 dynamic(HirType::I32)
             );
         }
@@ -463,9 +552,12 @@ mod tests {
         #[test]
         fn test_promote_array_size_non_array_declaration_is_unchanged() {
             let init = dynamic(HirType::I32);
-            assert_eq!(promote_array_size(HirType::I32, Some(&init)), HirType::I32);
             assert_eq!(
-                promote_array_size(dynamic(HirType::I32), None),
+                promote_array_size(HirType::I32, Some(&init), Rebind::Never),
+                HirType::I32
+            );
+            assert_eq!(
+                promote_array_size(dynamic(HirType::I32), None, Rebind::Never),
                 dynamic(HirType::I32)
             );
         }

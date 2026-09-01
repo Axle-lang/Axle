@@ -105,6 +105,27 @@ under **Breaking**.
 
 ### Fixed
 
+- **Re-binding a `T[]` array now writes the buffer it names.** A binding
+  declared `T[]` and initialised from an inline constructor took the
+  initialiser's fixed shape, so the slot became inline storage:
+
+  ```axle
+  let a : i32[] = i32[8](0);
+  let b : i32[] = malloc<i32>(4);
+  b[0] = 100;
+  a = b;        // stored a pointer over the first elements
+  a[0] = 35;    // still wrote the inline array
+  return b[0];  // 100, not 35 — and b's buffer leaked
+  ```
+
+  Nothing was refused and nothing faulted: the write landed beside the buffer
+  and the reads answered from the wrong memory. A binding the body ever
+  re-binds now keeps exactly the type its declaration wrote, and its
+  initialiser is materialised as a real buffer. Its bounds checks read the
+  runtime length instead of a compile-time count, which is the cost of the
+  binding being re-bindable at all; a binding that is never re-bound is
+  unaffected.
+
 - **A method call on a `T | null` receiver is refused rather than compiled.**
   `s.speak()` on a `Speaker | null` passed `axle check` and the produced binary
   faulted: the trait path dispatches by loading the receiver's type tag, and

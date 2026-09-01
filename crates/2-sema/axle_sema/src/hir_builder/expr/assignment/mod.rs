@@ -126,7 +126,16 @@ pub(crate) fn assign(
 ///   element (`Shared<U>`, an owned class, an owned `string`).
 ///
 /// Every other RHS lowers through the ordinary path.
-fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType) -> HirExpr {
+///
+/// A `let` whose binding is re-bound later in the body reaches here too, for
+/// the same reason a field does: refusing to narrow its slot leaves it a
+/// dynamic `T[]`, and the value it is initialised with has to be a buffer with
+/// the header that slot's free and bounds check read.
+pub(in crate::hir_builder) fn lower_rhs_for_slot(
+    ctx: &mut LowerCtx,
+    value: &AstExpression,
+    lv_ty: &HirType,
+) -> HirExpr {
     use axle_ast::expression::ExpressionKind as AstExprKind;
     if let HirType::Array {
         size: axle_hir::ArraySize::Dynamic,

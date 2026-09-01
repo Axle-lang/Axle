@@ -27,6 +27,7 @@ mod field_defaults;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
 mod fp_mode;
 pub(super) mod lower_param;
+mod receiver;
 mod throws;
 mod trait_methods;
 mod upsert_role;

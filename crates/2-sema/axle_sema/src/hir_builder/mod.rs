@@ -19,6 +19,7 @@ pub mod null_propagate;
 pub mod null_scope;
 mod passes;
 mod pipeline;
+pub(crate) mod rebound;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;

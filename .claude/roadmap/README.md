@@ -148,7 +148,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
 | `§45` | La stdlib est dispensée de règles que le code utilisateur doit tenir | [`bugs.md`](bugs.md) |
-| `§46` | Un tableau promu ne peut pas être re-lié | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
