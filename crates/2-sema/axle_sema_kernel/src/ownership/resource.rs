@@ -11,7 +11,7 @@
 use std::hash::Hash;
 
 use super::backing::BackingId;
-use super::ledger::{Claim, Displaced, ReleaseLedger};
+use super::ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
 
 /// What is known about one backing's release — the resource's state, as a
 /// value rather than as the outcome of two lookups.
@@ -24,13 +24,29 @@ use super::ledger::{Claim, Displaced, ReleaseLedger};
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResourceState<'a, K, P, R> {
     /// A release is filed: `by` owes it, `plan` is its shape.
-    Claimed { by: &'a K, plan: Option<&'a P> },
+    Claimed {
+        by: &'a K,
+        plan: Option<&'a P>,
+        origin: Origin,
+    },
     /// Released outside the ledger, for the caller's `reason`.
-    Withheld { reason: &'a R, plan: Option<&'a P> },
+    Withheld {
+        reason: &'a R,
+        plan: Option<&'a P>,
+        origin: Option<Origin>,
+    },
     /// Nobody has decided. Not a synonym for "deliberately leaked": a
     /// producer that means to leave storage alone says so with
     /// [`ReleaseLedger::withhold`], which moves it out of this arm.
-    Unaccounted { plan: Option<&'a P> },
+    ///
+    /// Two readings, told apart by `origin`. Storage this body acquired and
+    /// nobody decided about is a release nobody filed — a leak by omission.
+    /// Storage with no origin is a release the gate refused for want of a
+    /// fact — the other direction, and the one that is safe.
+    Unaccounted {
+        plan: Option<&'a P>,
+        origin: Option<Origin>,
+    },
 }
 
 impl<K, P, R> ResourceState<'_, K, P, R> {
@@ -45,7 +61,18 @@ impl<K, P, R> ResourceState<'_, K, P, R> {
         match self {
             ResourceState::Claimed { plan, .. }
             | ResourceState::Withheld { plan, .. }
-            | ResourceState::Unaccounted { plan } => *plan,
+            | ResourceState::Unaccounted { plan, .. } => *plan,
+        }
+    }
+
+    /// How this body obtained the storage, whichever arm holds it — `None`
+    /// when nobody said.
+    pub fn origin(&self) -> Option<Origin> {
+        match self {
+            ResourceState::Claimed { origin, .. } => Some(*origin),
+            ResourceState::Withheld { origin, .. } | ResourceState::Unaccounted { origin, .. } => {
+                *origin
+            }
         }
     }
 }
@@ -78,6 +105,18 @@ impl<K: Eq + Hash + Clone, P, R> Resource<'_, K, P, R> {
     /// Make this name reach `of`'s storage. See [`ReleaseLedger::alias`].
     pub fn alias_of(self, of: K) -> Displaced<K> {
         self.ledger.alias(self.name, of)
+    }
+
+    /// State how this body obtained the storage. See
+    /// [`ReleaseLedger::originate`].
+    pub fn originate(self, origin: Origin) -> BackingId {
+        self.ledger.originate(self.name, origin)
+    }
+
+    /// Reassign this name to `of`'s storage, leaving its aliases where they
+    /// were. See [`ReleaseLedger::repoint`].
+    pub fn repoint_to(self, of: K) -> Repointed<K> {
+        self.ledger.repoint(self.name, of)
     }
 
     /// Point this name at fresh storage, abandoning what it reached. See
@@ -114,12 +153,20 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     pub fn state_of(&self, backing: BackingId) -> ResourceState<'_, K, P, R> {
         let idx = self.backings.resolve(backing).index();
         let plan = self.plans.get(&idx);
+        let origin = self.origins.get(&idx).copied();
         if let Some(reason) = self.withheld.get(&idx) {
-            return ResourceState::Withheld { reason, plan };
+            return ResourceState::Withheld {
+                reason,
+                plan,
+                origin,
+            };
         }
-        match self.filed.get(&idx) {
-            Some(by) => ResourceState::Claimed { by, plan },
-            None => ResourceState::Unaccounted { plan },
+        match (self.filed.get(&idx), origin) {
+            // A filing exists only on a backing with an origin: `claim` refuses
+            // before it files. Reading the origin back as the arm's own field
+            // is that invariant, stated where it is consumed.
+            (Some(by), Some(origin)) => ResourceState::Claimed { by, plan, origin },
+            (Some(_), None) | (None, _) => ResourceState::Unaccounted { plan, origin },
         }
     }
 
@@ -176,11 +223,38 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
                 !self.filed.contains_key(&idx) && !self.withheld.contains_key(&idx)
             })
     }
+
+    /// The unaccounted backings this body **acquired** — a release nobody
+    /// filed on storage somebody vouched for. The leak-by-omission reading of
+    /// the floor, and the one a consumer should find empty.
+    pub fn unaccounted_acquired(&self) -> impl Iterator<Item = BackingId> + '_ {
+        self.unaccounted()
+            .filter(|id| self.origins.get(&id.index()) == Some(&Origin::Acquired))
+    }
+
+    /// The unaccounted backings with no stated origin — every claim on them
+    /// came back [`Claim::Unproven`]. Not a defect of the ledger's: the fact
+    /// that would let them through is one no producer supplied, which is
+    /// what a consumer reporting "why is this not released" reads.
+    pub fn unproven(&self) -> impl Iterator<Item = BackingId> + '_ {
+        self.unaccounted()
+            .filter(|id| !self.origins.contains_key(&id.index()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A claim on storage this body acquired, so the tests read as claims.
+    fn claim<P>(
+        l: &mut ReleaseLedger<&'static str, P, &'static str>,
+        k: &'static str,
+        p: P,
+    ) -> Claim {
+        l.originate(k, Origin::Acquired);
+        ReleaseLedger::claim(l, k, p)
+    }
 
     // ── the resource's state, and the arm that had no name ───────────────
 
@@ -190,7 +264,7 @@ mod tests {
     fn test_state_names_all_three_answers() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("open");
-        l.claim("filed", 1);
+        claim(&mut l, "filed", 1);
         // `Displaced` is `#[must_use]`: dropping it is how a revoked releaser
         // once survived on an emission stack. Nothing was filed here, so it
         // supersedes nothing — asserted rather than discarded.
@@ -215,7 +289,7 @@ mod tests {
     fn test_unaccounted_holds_only_what_nobody_decided() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         let open = l.declare("open");
-        l.claim("filed", 1);
+        claim(&mut l, "filed", 1);
         assert_eq!(
             l.withhold("elsewhere", "moved into a callee").superseded,
             None
@@ -253,9 +327,9 @@ mod tests {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("self.buf");
         assert_eq!(l.alias("old", "self.buf").superseded, None);
-        l.claim("old", 7);
+        claim(&mut l, "old", 7);
         let second = l.rebind("self.buf");
-        l.claim("self.buf", 9);
+        claim(&mut l, "self.buf", 9);
 
         let out: Vec<_> = l.unaccounted().collect();
         assert!(out.is_empty(), "both allocations have a releaser: {out:?}");
@@ -267,6 +341,7 @@ mod tests {
     #[test]
     fn test_resource_handle_files_the_same_release() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.resource("a").originate(Origin::Acquired);
         assert!(l.resource("a").claim(3).is_granted());
         assert!(matches!(
             l.resource("a").state(),
@@ -284,7 +359,7 @@ mod tests {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("open.a");
         l.declare("open.b");
-        l.claim("filed", 1);
+        claim(&mut l, "filed", 1);
         assert_eq!(l.withhold_unaccounted("owned elsewhere"), 2);
         assert_eq!(l.unaccounted().count(), 0);
         assert!(matches!(
@@ -299,11 +374,60 @@ mod tests {
     #[test]
     fn test_withhold_unaccounted_leaves_a_filed_release_alone() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
-        l.claim("filed", 1);
+        claim(&mut l, "filed", 1);
         l.withhold_unaccounted("owned elsewhere");
         assert!(matches!(
             l.state(&"filed"),
             Some(ResourceState::Claimed { by: &"filed", .. })
         ));
+    }
+
+    // ── the floor, read two ways ──────────────────────────────────────────
+
+    #[test]
+    fn test_the_floor_tells_a_leak_from_a_refusal() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.originate("acquired_and_forgotten", Origin::Acquired);
+        l.declare("call_result");
+        assert!(matches!(l.claim("call_result", 1), Claim::Unproven(_)));
+        let leaks: Vec<_> = l.unaccounted_acquired().collect();
+        let refused: Vec<_> = l.unproven().collect();
+        assert_eq!(leaks, vec![BackingId(0)], "acquired here, nobody decided");
+        assert_eq!(
+            refused,
+            vec![BackingId(1)],
+            "nobody vouched, so nothing was granted"
+        );
+        assert_eq!(l.unaccounted().count(), 2, "both are on the floor");
+    }
+
+    #[test]
+    fn test_state_reports_the_origin_behind_every_arm() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        claim(&mut l, "filed", 1);
+        l.originate("held", Origin::Held);
+        assert_eq!(l.withhold("held", "container").superseded, None);
+        l.declare("open");
+        assert_eq!(
+            l.state(&"filed").expect("known").origin(),
+            Some(Origin::Acquired)
+        );
+        assert_eq!(
+            l.state(&"held").expect("known").origin(),
+            Some(Origin::Held)
+        );
+        assert_eq!(l.state(&"open").expect("known").origin(), None);
+    }
+
+    #[test]
+    fn test_resource_handle_originates_and_repoints() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.resource("a").originate(Origin::Acquired);
+        assert!(l.resource("a").claim(1).is_granted());
+        let _ = l.resource("b").alias_of("a");
+        l.resource("c").originate(Origin::Acquired);
+        let moved = l.resource("a").repoint_to("c");
+        assert_eq!(moved.successor, Some("b"));
+        assert!(l.holds_release(&"b"));
     }
 }

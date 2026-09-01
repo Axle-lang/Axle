@@ -22,7 +22,29 @@
 //! filing and every withholding that applied to either applies to both from
 //! then on, retroactively and in advance.
 //!
-//! # The three answers, and why they are three
+//! # The first link: a release is filed against an acquisition
+//!
+//! Identity says which names reach one storage and arity says it is released
+//! once. Neither says the storage is this body's to release at all. A name a
+//! producer mints for a value it did not obtain — the result of a call whose
+//! body hands back a field of its receiver — reaches a backing nothing else
+//! names, and a ledger that grants the first claim on any unclaimed backing
+//! grants that one: the object's own buffer, freed by its caller. That was not
+//! a missing alias; it was a release with no acquisition behind it.
+//!
+//! So a backing carries an [`Origin`] — how this body came to hold the storage
+//! — and [`ReleaseLedger::claim`] grants nothing on a backing that has none.
+//! [`Origin::Acquired`] is storage this body obtained: an allocation made here,
+//! a call proven to hand back a fresh value, an `own` parameter transferred in.
+//! [`Origin::Held`] is storage another owner releases — a field or element of a
+//! container, reached through a projection — which a name here may reach and
+//! may hand on, but never releases itself. A producer states the origin when it
+//! declares the name ([`ReleaseLedger::originate`]); a claim on a backing with
+//! no stated origin is [`Claim::Unproven`], and no release is filed. That is the
+//! gate every producer passes through, so a producer that forgets the question
+//! gets the refusal rather than the double free.
+//!
+//! # The four answers, and why they are four
 //!
 //! * [`Claim::Granted`] — this name is the releaser. Exactly one name per
 //!   backing ever gets this.
@@ -34,6 +56,23 @@
 //!   that consumes the operand). No release is filed, and a later
 //!   [`ReleaseLedger::claim`] on the same backing keeps getting this answer,
 //!   whichever order the two facts were discovered in.
+//! * [`Claim::Unproven`] — nobody said how this body obtained the storage. No
+//!   release is filed, which leaks where it cannot prove and never frees what
+//!   it cannot prove it holds. The one answer of the four that names a
+//!   *missing fact* rather than a decision, and [`ReleaseLedger::unproven`]
+//!   enumerates it so the fact can be supplied.
+//!
+//! # Declaration and reassignment are two operations
+//!
+//! `let b = a` makes `b` a second name for `a`'s storage: [`ReleaseLedger::alias`]
+//! merges the two, and every name already collapsed onto `a` comes along, which
+//! is right. `a = c` makes `a` — and only `a` — reach `c`'s storage; `b` still
+//! names the buffer `a` held. A union there carries `b` onto `c`'s backing, and
+//! from then on every question about the old buffer is answered with the new
+//! one's facts, while nobody releases the old one. [`ReleaseLedger::repoint`] is
+//! the reassignment: it moves one name, and when that name held the backing's
+//! release the release passes to the first name still reaching it, reported as
+//! [`Repointed::successor`] so the consumer can emit it where that name lives.
 //!
 //! # The ceiling, and the floor
 //!
@@ -79,6 +118,27 @@ use std::hash::Hash;
 
 use super::backing::{BackingId, Backings};
 
+/// How this body came to hold a backing's storage — the fact a release is
+/// filed against.
+///
+/// Two arms and not a boolean, because "not acquired here" is two different
+/// things: storage another owner releases, which a name here may still reach
+/// and hand on, and storage nobody has said anything about. The first is an
+/// origin; the second is its absence, and [`Claim::Unproven`] is what its
+/// absence answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Origin {
+    /// Obtained by this body: an allocation made here, a call proven to hand
+    /// back a fresh value, a parameter transferred in. The one origin a
+    /// release may be granted against.
+    Acquired,
+    /// Reached through a container that owns it — a field, an element. The
+    /// container's teardown releases it; a name here may claim it only to say
+    /// so ([`ReleaseLedger::claim`] with a plan that emits nothing), which is
+    /// what lets a later alias be told it is second.
+    Held,
+}
+
 /// The answer to a request to release a backing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Claim {
@@ -90,13 +150,18 @@ pub enum Claim {
     /// Refused: the backing is released outside the ledger
     /// ([`ReleaseLedger::withhold`]).
     Withheld(BackingId),
+    /// Refused: nobody stated how this body obtained the storage
+    /// ([`ReleaseLedger::originate`] was never called on any name reaching it).
+    /// A release granted here would be a free of storage this body may not
+    /// hold, so none is filed; the plan is recorded, as for every refusal.
+    Unproven(BackingId),
 }
 
 impl Claim {
     /// The backing the request was about, whatever the verdict.
     pub fn backing(self) -> BackingId {
         match self {
-            Claim::Granted(b) | Claim::Held(b) | Claim::Withheld(b) => b,
+            Claim::Granted(b) | Claim::Held(b) | Claim::Withheld(b) | Claim::Unproven(b) => b,
         }
     }
 
@@ -105,7 +170,7 @@ impl Claim {
     pub fn granted(self) -> Option<BackingId> {
         match self {
             Claim::Granted(b) => Some(b),
-            Claim::Held(_) | Claim::Withheld(_) => None,
+            Claim::Held(_) | Claim::Withheld(_) | Claim::Unproven(_) => None,
         }
     }
 
@@ -133,6 +198,30 @@ pub struct Displaced<K> {
     /// The name whose filed release was dropped, when one was. `None` when
     /// nothing was filed, which is the ordinary case.
     pub superseded: Option<K>,
+}
+
+/// What a [`ReleaseLedger::repoint`] did to the release the moved name held.
+///
+/// `#[must_use]` for the same reason [`Displaced`] is: the name that moved may
+/// have been the one emitting a backing's release, and the release did not
+/// move with it. It passed to `successor`, who must now be registered to emit
+/// it where *that* name lives — or, when no name reaches the backing any
+/// more, it was withdrawn and the storage is `abandoned`, which a consumer
+/// that keeps an emission order has to hear about.
+#[must_use]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Repointed<K> {
+    /// The backing the name reached before, still intact under its other
+    /// names.
+    pub left: BackingId,
+    /// The backing the name reaches from here on.
+    pub joined: BackingId,
+    /// The name the release of `left` passed to, when the moved name held it
+    /// and another name still reaches `left`.
+    pub successor: Option<K>,
+    /// `left`, when no name reaches it any more. Its filing, if any, was
+    /// withdrawn: a release nothing can name is a release nothing can emit.
+    pub abandoned: Option<BackingId>,
 }
 
 /// The exactly-once release registry. See the module documentation.
@@ -164,6 +253,11 @@ pub struct ReleaseLedger<K, P, R = ()> {
     pub(super) filed: BTreeMap<usize, K>,
     /// The backings released outside the ledger, each with the caller's reason.
     pub(super) withheld: BTreeMap<usize, R>,
+    /// How this body obtained each backing's storage, keyed on its dense
+    /// index. A backing absent here has no stated origin, and no claim on it
+    /// is granted: this is the first link, and the other three maps hang off
+    /// it.
+    pub(super) origins: BTreeMap<usize, Origin>,
 }
 
 impl<K, P, R> Default for ReleaseLedger<K, P, R> {
@@ -173,6 +267,7 @@ impl<K, P, R> Default for ReleaseLedger<K, P, R> {
             plans: BTreeMap::new(),
             filed: BTreeMap::new(),
             withheld: BTreeMap::new(),
+            origins: BTreeMap::new(),
         }
     }
 }
@@ -183,11 +278,37 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
         Self::default()
     }
 
-    /// `name` denotes a backing of its own — the declaration of a fresh
-    /// allocation. Idempotent: a name already known keeps the backing it
-    /// reaches, merged or not.
+    /// `name` denotes a backing of its own. Idempotent: a name already known
+    /// keeps the backing it reaches, merged or not.
+    ///
+    /// Says nothing about where the storage came from — a declared backing
+    /// with no [`Self::originate`] refuses every claim as
+    /// [`Claim::Unproven`]. That is deliberate: naming storage and vouching
+    /// for it are two acts, and the producer that can do the first is not
+    /// always the one that can do the second.
     pub fn declare(&mut self, name: K) -> BackingId {
         self.backings.intern(name)
+    }
+
+    /// State how this body obtained the storage `name` reaches — the fact a
+    /// later [`Self::claim`] is granted against.
+    ///
+    /// First writer wins: an origin is a property of the storage, and the
+    /// producer that declared the name is the one that saw it acquired. A
+    /// later, different answer about the same backing is a producer that
+    /// mistook an alias for a fresh value, and the first answer is the one
+    /// that stands — as for the plan and the withholding.
+    pub fn originate(&mut self, name: K, origin: Origin) -> BackingId {
+        let backing = self.backings.intern(name);
+        self.origins.entry(backing.index()).or_insert(origin);
+        backing
+    }
+
+    /// How this body obtained the storage `name` reaches, or `None` when no
+    /// producer said — the state [`Claim::Unproven`] reports.
+    pub fn origin(&self, name: &K) -> Option<Origin> {
+        let backing = self.backings.find(name)?;
+        self.origins.get(&backing.index()).copied()
     }
 
     /// `name` reaches the same storage as `of` from here on.
@@ -211,6 +332,11 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
             // wins" the filing and the withholding follow.
             if let Some(plan) = self.plans.remove(&idx) {
                 self.plans.entry(root).or_insert(plan);
+            }
+            // So does its origin: two names on one storage were acquired the
+            // one way, and the canonical owner's answer stands when it has one.
+            if let Some(origin) = self.origins.remove(&idx) {
+                self.origins.entry(root).or_insert(origin);
             }
             if let Some(reason) = self.withheld.remove(&idx) {
                 // A root already withheld keeps its own reason: the first
@@ -243,12 +369,22 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     /// It describes the storage, not the releaser, so it is as true of a
     /// backing somebody else releases as of one this filing wins — and the
     /// consumer that performs that other release needs it exactly as much.
+    ///
+    /// A withholding answers first: it is a decision about the storage —
+    /// somebody else releases it, for a stated reason the consumer may need
+    /// to read — and a decision outranks a missing fact. Then the gate: a
+    /// backing with no stated [`Origin`] is refused as [`Claim::Unproven`]
+    /// before any filing is considered, so a backing is never both filed and
+    /// unproven.
     pub fn claim(&mut self, name: K, plan: P) -> Claim {
         let backing = self.backings.intern(name.clone());
         let idx = backing.index();
         self.plans.entry(idx).or_insert(plan);
         if self.withheld.contains_key(&idx) {
             return Claim::Withheld(backing);
+        }
+        if !self.origins.contains_key(&idx) {
+            return Claim::Unproven(backing);
         }
         if self.filed.contains_key(&idx) {
             return Claim::Held(backing);
@@ -309,6 +445,40 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     /// (while the name still resolves to it) and claims it under the alias.
     pub fn rebind(&mut self, name: K) -> BackingId {
         self.backings.rebind(name)
+    }
+
+    /// `name` reaches `of`'s storage from here on, and every other name that
+    /// reached `name`'s previous backing keeps reaching it — the reassignment,
+    /// where [`Self::alias`] is the declaration.
+    ///
+    /// The release does not travel with the name. When `name` held its old
+    /// backing's release, that backing still exists under its other names and
+    /// still owes exactly one release: it passes to the first name still
+    /// reaching it, reported as [`Repointed::successor`] so the consumer can
+    /// emit it where that name lives. When no name is left, the filing is
+    /// withdrawn — a release nothing names is a release nothing emits — and the
+    /// backing is reported [`Repointed::abandoned`]: still declared, still
+    /// carrying its plan and origin, and unaccounted from here on.
+    ///
+    /// The joined backing is untouched: its releaser, its plan, its origin and
+    /// its withholding all stand. `name` merely becomes one more of its names.
+    pub fn repoint(&mut self, name: K, of: K) -> Repointed<K> {
+        let moved = self.backings.repoint(name.clone(), of);
+        let left = moved.left.index();
+        let mut successor = None;
+        if moved.left != moved.joined && self.filed.get(&left) == Some(&name) {
+            self.filed.remove(&left);
+            if let Some(next) = self.backings.members(moved.left).first().cloned() {
+                self.filed.insert(left, next.clone());
+                successor = Some(next);
+            }
+        }
+        Repointed {
+            left: moved.left,
+            joined: moved.joined,
+            successor,
+            abandoned: moved.left_empty.then_some(moved.left),
+        }
     }
 
     /// The backing `name` reaches, or `None` when it was never seen.
@@ -401,11 +571,23 @@ mod tests {
 
     type L = ReleaseLedger<&'static str, Plan>;
 
+    /// A claim on storage this body acquired — the ordinary shape, spelled
+    /// once so the tests below read as they did before the origin became the
+    /// first link.
+    fn claim<R>(
+        l: &mut ReleaseLedger<&'static str, Plan, R>,
+        name: &'static str,
+        plan: Plan,
+    ) -> Claim {
+        l.originate(name, Origin::Acquired);
+        ReleaseLedger::claim(l, name, plan)
+    }
+
     #[test]
     fn test_a_second_claim_on_one_backing_is_refused_not_filed() {
         let mut l = L::new();
-        assert_eq!(l.claim("a", Plan(1)), Claim::Granted(BackingId(0)));
-        assert_eq!(l.claim("a", Plan(2)), Claim::Held(BackingId(0)));
+        assert_eq!(claim(&mut l, "a", Plan(1)), Claim::Granted(BackingId(0)));
+        assert_eq!(claim(&mut l, "a", Plan(2)), Claim::Held(BackingId(0)));
         assert_eq!(l.len(), 1, "the refused claim must not be filed");
         assert_eq!(l.plan(&"a"), Some(&Plan(1)), "the first plan stands");
     }
@@ -415,9 +597,9 @@ mod tests {
         // `let b = a` — one buffer, two names. The producer that files against
         // `b` need not have recognised the alias.
         let mut l = L::new();
-        l.claim("a", Plan(1));
+        claim(&mut l, "a", Plan(1));
         let _ = l.alias("b", "a");
-        assert!(matches!(l.claim("b", Plan(2)), Claim::Held(_)));
+        assert!(matches!(claim(&mut l, "b", Plan(2)), Claim::Held(_)));
         assert_eq!(l.len(), 1);
         assert!(l.holds_release(&"a"));
         assert!(!l.holds_release(&"b"), "the alias releases nothing");
@@ -428,8 +610,8 @@ mod tests {
         // The two producers each filed before the alias was known — the case a
         // skip set discovers too late. The merge drops one, and says which.
         let mut l = L::new();
-        l.claim("a", Plan(1));
-        l.claim("c", Plan(2));
+        claim(&mut l, "a", Plan(1));
+        claim(&mut l, "c", Plan(2));
         let d = l.alias("a", "c");
         assert_eq!(d.superseded, Some("a"), "the alias source loses its filing");
         assert_eq!(l.len(), 1);
@@ -445,7 +627,7 @@ mod tests {
     fn test_aliasing_moves_a_lone_filing_onto_the_merged_backing() {
         // Only the absorbed side had filed: the release survives, re-keyed.
         let mut l = L::new();
-        l.claim("a", Plan(1));
+        claim(&mut l, "a", Plan(1));
         l.declare("c");
         let _ = l.alias("a", "c");
         assert_eq!(l.len(), 1);
@@ -464,7 +646,7 @@ mod tests {
         assert!(before.is_empty());
 
         let mut after = L::new();
-        after.claim("a", Plan(1));
+        claim(&mut after, "a", Plan(1));
         let d = after.withhold("a", ());
         assert_eq!(d.superseded, Some("a"));
         assert!(after.is_empty());
@@ -478,10 +660,10 @@ mod tests {
         let _ = l.withhold("a", ());
         let _ = l.alias("b", "a");
         assert!(l.is_withheld(&"b"));
-        assert!(matches!(l.claim("b", Plan(1)), Claim::Withheld(_)));
+        assert!(matches!(claim(&mut l, "b", Plan(1)), Claim::Withheld(_)));
 
         let mut other = L::new();
-        other.claim("c", Plan(1));
+        claim(&mut other, "c", Plan(1));
         let _ = other.withhold("d", ());
         // `c = d` — d's storage is released elsewhere, so c's filing must go.
         let displaced = other.alias("d", "c");
@@ -510,11 +692,11 @@ mod tests {
     #[test]
     fn test_withdraw_reopens_the_backing_where_withhold_closes_it() {
         let mut l = L::new();
-        l.claim("a", Plan(1));
+        claim(&mut l, "a", Plan(1));
         assert!(l.withdraw(&"a"), "there was a filing to retract");
         assert!(l.is_empty());
         assert!(
-            l.claim("a", Plan(2)).is_granted(),
+            claim(&mut l, "a", Plan(2)).is_granted(),
             "a retraction leaves the backing claimable"
         );
         assert!(
@@ -532,7 +714,7 @@ mod tests {
     #[test]
     fn test_the_plan_survives_a_withholding_and_a_retraction() {
         let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
-        l.claim("a", Plan(7));
+        claim(&mut l, "a", Plan(7));
         let _ = l.withhold("a", Why::MovedOut);
         assert_eq!(
             l.plan(&"a"),
@@ -554,7 +736,7 @@ mod tests {
     fn test_a_refused_claim_still_records_the_shape() {
         let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
         let _ = l.withhold("a", Why::Consumed);
-        assert!(matches!(l.claim("a", Plan(3)), Claim::Withheld(_)));
+        assert!(matches!(claim(&mut l, "a", Plan(3)), Claim::Withheld(_)));
         assert_eq!(
             l.plan(&"a"),
             Some(&Plan(3)),
@@ -568,7 +750,7 @@ mod tests {
     #[test]
     fn test_an_alias_carries_the_plan_onto_the_merged_backing() {
         let mut l = L::new();
-        l.claim("src", Plan(1));
+        claim(&mut l, "src", Plan(1));
         let _ = l.alias("dst", "src");
         assert_eq!(l.plan(&"dst"), Some(&Plan(1)));
 
@@ -585,18 +767,18 @@ mod tests {
         // owes nothing. Then `self.f = malloc(...)`: the container will
         // release the *new* buffer, and the old one is `old`'s to free.
         let mut l = L::new();
-        l.claim("self.f", Plan(9));
+        claim(&mut l, "self.f", Plan(9));
         let _ = l.alias("old", "self.f");
-        assert!(matches!(l.claim("old", Plan(1)), Claim::Held(_)));
+        assert!(matches!(claim(&mut l, "old", Plan(1)), Claim::Held(_)));
 
         assert!(l.withdraw(&"self.f"), "the container's filing is retracted");
         l.rebind("self.f");
         assert!(
-            l.claim("old", Plan(1)).is_granted(),
+            claim(&mut l, "old", Plan(1)).is_granted(),
             "the abandoned buffer is the surviving alias's to release"
         );
         assert!(
-            l.claim("self.f", Plan(2)).is_granted(),
+            claim(&mut l, "self.f", Plan(2)).is_granted(),
             "the field's new storage is a backing of its own"
         );
         assert_eq!(l.len(), 2, "two buffers, two releases");
@@ -608,14 +790,14 @@ mod tests {
     #[test]
     fn test_a_second_alias_of_an_abandoned_field_gets_no_release() {
         let mut l = L::new();
-        l.claim("self.f", Plan(9));
+        claim(&mut l, "self.f", Plan(9));
         let _ = l.alias("a", "self.f");
         let _ = l.alias("b", "self.f");
         l.withdraw(&"self.f");
         l.rebind("self.f");
-        assert!(l.claim("a", Plan(1)).is_granted());
+        assert!(claim(&mut l, "a", Plan(1)).is_granted());
         assert!(
-            matches!(l.claim("b", Plan(2)), Claim::Held(_)),
+            matches!(claim(&mut l, "b", Plan(2)), Claim::Held(_)),
             "one abandoned buffer gets one release, however many names reach it"
         );
     }
@@ -624,7 +806,7 @@ mod tests {
     fn test_claims_iterate_in_declaration_order() {
         let mut l = L::new();
         for (n, p) in [("a", 1u8), ("b", 2), ("c", 3)] {
-            l.claim(n, Plan(p));
+            claim(&mut l, n, Plan(p));
         }
         let seen: Vec<_> = l.claims().map(|(k, p)| (*k, p.0)).collect();
         assert_eq!(seen, vec![("a", 1), ("b", 2), ("c", 3)]);
@@ -670,6 +852,9 @@ mod tests {
                 order.push(pool.remove(pick));
             }
             let mut l = L::new();
+            for k in ["a", "b", "c", "z"] {
+                l.originate(k, Origin::Acquired);
+            }
             let mut superseded_here = false;
             for (i, op) in order.iter().enumerate() {
                 match *op {
@@ -711,5 +896,274 @@ mod tests {
             orders_that_superseded > 0,
             "no ordering ever displaced a filing, so the collapse was never tested"
         );
+    }
+
+    // ── the first link: origin ────────────────────────────────────────────
+
+    #[test]
+    fn test_a_claim_on_storage_nobody_vouched_for_is_unproven() {
+        let mut l = L::new();
+        l.declare("result");
+        assert_eq!(l.claim("result", Plan(1)), Claim::Unproven(BackingId(0)));
+        assert!(l.is_empty(), "an unproven claim files nothing");
+        assert_eq!(
+            l.plan(&"result"),
+            Some(&Plan(1)),
+            "the shape is still recorded"
+        );
+        assert_eq!(l.origin(&"result"), None);
+    }
+
+    #[test]
+    fn test_a_stated_origin_lets_the_claim_through_whichever_came_first() {
+        // Origin then claim.
+        let mut l = L::new();
+        l.originate("a", Origin::Acquired);
+        assert!(l.claim("a", Plan(1)).is_granted());
+        // Claim then origin then claim: the first refusal filed nothing, so
+        // the backing is still open once its origin is known.
+        let mut l = L::new();
+        assert!(matches!(l.claim("b", Plan(1)), Claim::Unproven(_)));
+        l.originate("b", Origin::Acquired);
+        assert!(l.claim("b", Plan(2)).is_granted());
+        assert_eq!(l.plan(&"b"), Some(&Plan(1)), "the first plan stands");
+    }
+
+    #[test]
+    fn test_held_storage_may_be_claimed_to_say_who_releases_it() {
+        // `let b = obj.f` — the field is Held; claiming it with a plan that
+        // emits nothing is how a later alias is told it is second.
+        let mut l = L::new();
+        l.originate("obj.f", Origin::Held);
+        assert!(l.claim("obj.f", Plan(0)).is_granted());
+        let _ = l.alias("b", "obj.f");
+        assert!(matches!(l.claim("b", Plan(9)), Claim::Held(_)));
+        assert_eq!(l.origin(&"b"), Some(Origin::Held));
+    }
+
+    #[test]
+    fn test_an_origin_follows_an_alias_onto_a_backing_that_had_none() {
+        // `let b = a` where only `b`'s producer knew the storage was acquired.
+        let mut l = L::new();
+        l.declare("a");
+        l.originate("b", Origin::Acquired);
+        let _ = l.alias("b", "a");
+        assert_eq!(l.origin(&"a"), Some(Origin::Acquired));
+        assert!(l.claim("a", Plan(1)).is_granted());
+    }
+
+    #[test]
+    fn test_the_first_origin_stands_across_an_alias() {
+        let mut l = L::new();
+        l.originate("a", Origin::Held);
+        l.originate("b", Origin::Acquired);
+        let _ = l.alias("b", "a");
+        assert_eq!(
+            l.origin(&"b"),
+            Some(Origin::Held),
+            "the canonical owner's answer"
+        );
+    }
+
+    #[test]
+    fn test_a_rebound_place_starts_with_no_origin() {
+        let mut l = L::new();
+        l.originate("self.f", Origin::Held);
+        l.rebind("self.f");
+        assert_eq!(l.origin(&"self.f"), None, "the store says what it placed");
+        assert!(matches!(l.claim("self.f", Plan(1)), Claim::Unproven(_)));
+    }
+
+    // ── the reassignment: repoint ─────────────────────────────────────────
+
+    /// `let a = malloc(); let b = a; let c = malloc(); a = c;` — the release
+    /// `a` held passes to `b`, which still reaches the first buffer.
+    #[test]
+    fn test_repoint_hands_the_release_to_the_name_left_behind() {
+        let mut l = L::new();
+        assert!(claim(&mut l, "a", Plan(1)).is_granted());
+        let _ = l.alias("b", "a");
+        assert!(claim(&mut l, "c", Plan(2)).is_granted());
+        let r = l.repoint("a", "c");
+        assert_eq!(r.successor, Some("b"));
+        assert_eq!(r.abandoned, None);
+        assert_eq!(l.holder(&"b"), Some(&"b"), "`b` releases the old buffer");
+        assert_eq!(l.holder(&"a"), Some(&"c"), "`c` still releases the new one");
+        assert_eq!(l.len(), 2, "two buffers, two releases");
+        assert!(matches!(l.claim("a", Plan(3)), Claim::Held(_)));
+    }
+
+    #[test]
+    fn test_repoint_of_the_last_name_withdraws_and_reports_abandonment() {
+        let mut l = L::new();
+        assert!(claim(&mut l, "a", Plan(1)).is_granted());
+        assert!(claim(&mut l, "c", Plan(2)).is_granted());
+        let r = l.repoint("a", "c");
+        assert_eq!(r.successor, None);
+        assert_eq!(r.abandoned, Some(BackingId(0)));
+        assert_eq!(l.len(), 1, "the old buffer's release was withdrawn");
+        assert!(
+            l.unaccounted().any(|b| b == BackingId(0)),
+            "the abandoned buffer is what nobody decided about"
+        );
+        assert_eq!(l.plan(&"a"), Some(&Plan(2)), "`a` reads the joined backing");
+    }
+
+    #[test]
+    fn test_repoint_leaves_the_joined_backing_untouched() {
+        let mut l = L::new();
+        claim(&mut l, "a", Plan(1));
+        l.originate("c", Origin::Acquired);
+        let _ = l.withhold("c", ());
+        let r = l.repoint("a", "c");
+        assert_eq!(r.successor, None);
+        assert!(l.is_withheld(&"a"), "`a` now reaches withheld storage");
+        assert!(matches!(l.claim("a", Plan(3)), Claim::Withheld(_)));
+    }
+
+    #[test]
+    fn test_repoint_by_a_name_that_did_not_hold_the_release_moves_nothing() {
+        let mut l = L::new();
+        claim(&mut l, "a", Plan(1));
+        let _ = l.alias("b", "a");
+        claim(&mut l, "c", Plan(2));
+        let r = l.repoint("b", "c");
+        assert_eq!(r.successor, None, "`a` held it and still does");
+        assert_eq!(l.holder(&"a"), Some(&"a"));
+    }
+
+    /// Every ordering of a declaration, an alias, a reassignment and a hand
+    /// free: one release per backing, and the release of the buffer the
+    /// reassigned name left is held by exactly one of the names still
+    /// reaching it.
+    #[test]
+    fn prop_a_reassignment_never_leaves_a_backing_with_two_releases() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Claim(&'static str),
+            Alias(&'static str, &'static str),
+            Repoint(&'static str, &'static str),
+            Withhold(&'static str),
+        }
+        let ops = [
+            Op::Claim("a"),
+            Op::Alias("b", "a"),
+            Op::Claim("c"),
+            Op::Repoint("a", "c"),
+            Op::Withhold("c"),
+            Op::Claim("z"),
+        ];
+        let n = ops.len();
+        let mut orders_with_a_successor = 0usize;
+        for code in 0..720usize {
+            let mut pool: Vec<Op> = ops.to_vec();
+            let mut order = Vec::with_capacity(n);
+            let mut rest = code;
+            for slot in (1..=n).rev() {
+                let pick = rest % slot;
+                rest /= slot;
+                order.push(pool.remove(pick));
+            }
+            let mut l = L::new();
+            for k in ["a", "b", "c", "z"] {
+                l.originate(k, Origin::Acquired);
+            }
+            for (i, op) in order.iter().enumerate() {
+                match *op {
+                    Op::Claim(k) => {
+                        l.claim(k, Plan(i as u8));
+                    }
+                    Op::Alias(k, of) => {
+                        let _ = l.alias(k, of);
+                    }
+                    Op::Repoint(k, of) => {
+                        orders_with_a_successor +=
+                            usize::from(l.repoint(k, of).successor.is_some());
+                    }
+                    Op::Withhold(k) => {
+                        let _ = l.withhold(k, ());
+                    }
+                }
+            }
+            let mut per_backing: std::collections::BTreeSet<usize> = Default::default();
+            for (name, _) in l.claims() {
+                let b = l.backing_of(name).expect("a filed name is interned");
+                assert!(
+                    per_backing.insert(b.index()),
+                    "two releases on backing {b:?} for order {order:?}"
+                );
+                assert!(
+                    l.backings.members(b).contains(name),
+                    "a release held by a name that no longer reaches it, for order {order:?}"
+                );
+                assert!(
+                    !l.is_withheld(name),
+                    "a withheld backing kept a filing for order {order:?}"
+                );
+            }
+        }
+        assert!(
+            orders_with_a_successor > 0,
+            "no ordering ever handed a release on, so the pass-over was never tested"
+        );
+    }
+
+    /// The origin may arrive at any point, or never: a filed release always has
+    /// one behind it, and some ordering must have refused a claim for want of
+    /// it, or the gate was never exercised.
+    #[test]
+    fn prop_a_filed_release_always_has_an_origin_behind_it() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Originate(&'static str),
+            Claim(&'static str),
+            Alias(&'static str, &'static str),
+            Withhold(&'static str),
+        }
+        let ops = [
+            Op::Originate("a"),
+            Op::Claim("a"),
+            Op::Alias("b", "a"),
+            Op::Claim("b"),
+            Op::Withhold("c"),
+            Op::Claim("c"),
+        ];
+        let n = ops.len();
+        let mut refused_unproven = 0usize;
+        for code in 0..720usize {
+            let mut pool: Vec<Op> = ops.to_vec();
+            let mut order = Vec::with_capacity(n);
+            let mut rest = code;
+            for slot in (1..=n).rev() {
+                let pick = rest % slot;
+                rest /= slot;
+                order.push(pool.remove(pick));
+            }
+            let mut l = L::new();
+            for (i, op) in order.iter().enumerate() {
+                match *op {
+                    Op::Originate(k) => {
+                        l.originate(k, Origin::Acquired);
+                    }
+                    Op::Claim(k) => {
+                        refused_unproven +=
+                            usize::from(matches!(l.claim(k, Plan(i as u8)), Claim::Unproven(_)));
+                    }
+                    Op::Alias(k, of) => {
+                        let _ = l.alias(k, of);
+                    }
+                    Op::Withhold(k) => {
+                        let _ = l.withhold(k, ());
+                    }
+                }
+            }
+            for (name, _) in l.claims() {
+                assert!(
+                    l.origin(name).is_some(),
+                    "a release with no origin behind it, for order {order:?}"
+                );
+            }
+        }
+        assert!(refused_unproven > 0, "no ordering ever met the gate");
     }
 }
