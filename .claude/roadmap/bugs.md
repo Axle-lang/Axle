@@ -567,6 +567,60 @@ champ-à-champ. La première est la petite, et elle rend le message vrai.
 
 ---
 
+### 45. La stdlib est dispensée de règles que le code utilisateur doit tenir 🟠
+
+Mesuré en ajoutant trois formes à `axle/text/text.axle` et en construisant :
+
+| forme | stdlib | code utilisateur |
+|---|---|---|
+| `class P : NoSuchBaseAnywhere` | **build vert** | `E0014` |
+| supertype qui n'est pas un trait | build vert | refusé |
+| `x as i32` sur un `f64` | **autorisé** | refusé |
+
+Le compilateur porte 64 références à `is_stdlib_*` (52 en sema, 12 en codegen),
+dont **16 gatent un comportement**. La plupart sont des différences
+structurelles honnêtes — la stdlib n'a pas de `main`, elle possède le namespace
+`__`, ses classes de prélude sont auto-visibles. Quatre sont des dispenses :
+
+1. `type_def/class_inherit.rs:143` — une base non résolue est **abandonnée en
+   silence**. Le commentaire affirme que « la passe codegen qui matérialise le
+   layout voit les métadonnées fusionnées et lie le parent correctement ».
+   Rien ne le vérifie : la sonde ci-dessus construit proprement.
+2. `type_def/trait_def.rs:282` — un supertype qui n'est pas un trait n'est pas
+   signalé.
+3. `expr/coerce/type_ops.rs:162` — la troncature `float → int` est permise.
+4. `hir_builder/visibility/mod.rs:80` — aucune confidentialité de membre à
+   l'intérieur de la stdlib.
+
+Les deux premières ont la **même racine** : chaque `.axle` de la stdlib est
+analysé isolément, donc un nom déclaré chez un voisin n'est pas résolvable, et
+le refus est troqué contre un silence. La 3 et la 4 sont des capacités
+assumées, bornées, et documentées là où elles s'appliquent.
+
+**Ce qui manque n'est pas le silence, c'est le rattrapage.** `lower_ctx.rs:218`
+montre la forme correcte à deux pas de là : il ne dégrade *que* si la vue
+pré-découverte est vide, « un nom qui échoue encore là est un nom qui est
+faux ». Les deux dispenses d'isolation n'ont pas cet équivalent — elles se
+taisent inconditionnellement et personne ne repose la question sur l'arbre
+fusionné.
+
+C'est le même sol que **§21.12** : la compilation par blob isolé. Là c'est une
+identité RTTI qui ne traverse pas, ici une résolution de nom qui ne traverse
+pas ; dans les deux cas la donnée manquante est remplacée par une valeur
+plausible au lieu d'une question posée plus tard.
+
+**La sortie**, et elle est petite : appliquer à ces deux gates la forme de
+`unknown_exception_policy` — ne se taire que si `stdlib_meta.modules` est vide,
+refuser sinon. La pré-découverte lexicale (`build.rs`) fournit déjà cette vue à
+chaque module, donc le cas « vraiment inconnaissable » est rare et le reste
+redevient une erreur.
+
+**Le garde qui manquera** : un test du build stdlib qui ajoute une base
+inexistante à un module et exige que la construction échoue. Aucun n'existe —
+c'est pourquoi la sonde était verte.
+
+---
+
 ### 21.12. Le `__type_id` d'un objet est l'index de son unité de compilation 🔴
 
 Un objet construit par la stdlib est indispatchable côté utilisateur. Le
