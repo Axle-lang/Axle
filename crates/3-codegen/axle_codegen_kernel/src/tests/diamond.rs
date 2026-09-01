@@ -1,9 +1,10 @@
 //! [`Diamond::seal`] live-shape coverage — all four shapes plus the
-//! shape-error path.
+//! shape-error path — and [`NullGuard`]'s geometry.
 
 use super::i64_fn_fixture;
-use crate::{Diamond, FnBuilder, IrError};
+use crate::{Addr, Diamond, FnBuilder, IrError, NullGuard, NullGuardLabels};
 use inkwell::context::Context;
+use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
 #[test]
@@ -317,5 +318,86 @@ fn diamond_both_dead_returns_a_zero_of_the_requested_type() {
         "the dead-merge filler must match the requested type"
     );
     assert!(fb.is_terminated(), "the dead merge must be capped");
+    assert_valid!(module);
+}
+
+/// The guard hands its branch back rather than annotating it: which side of a
+/// null test is hot is a judgement about the program, and the caller is the one
+/// holding it.
+#[test]
+fn null_guard_hands_back_the_branch_it_emitted() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    assert!(
+        guard.branch().is_conditional().unwrap(),
+        "the guard's branch is the conditional one a profile attaches to"
+    );
+    guard.close(&fb).unwrap();
+    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
+
+    assert_valid!(module);
+}
+
+/// The shape `?.` lowers to: a slot pre-set to the answer for null, written
+/// again under the guard, and read once at the join. The null path costs no
+/// block of its own — the guard branches straight there — so the function holds
+/// entry, work and join and nothing else.
+#[test]
+fn null_guard_join_reads_the_slot_both_paths_left_written() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").unwrap(), i64t.into());
+    fb.store_at(slot, i64t.const_zero()).unwrap();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    fb.store_at(slot, i64t.const_int(42, false)).unwrap();
+    guard.close(&fb).unwrap();
+
+    let merged = fb.load_at(slot, "val").unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_eq!(
+        f.count_basic_blocks(),
+        3,
+        "entry, work and join — the null path branches to the join directly"
+    );
     assert_valid!(module);
 }
