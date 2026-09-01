@@ -105,6 +105,28 @@ under **Breaking**.
 
 ### Fixed
 
+- **A read after a bulk write, or after a call, now sees what was written.**
+  The compiler remembers values it has already loaded so it can answer a second
+  read of the same place without going back to memory. What it did not do is
+  forget them when the memory underneath moved: filling or copying a buffer, or
+  calling into the runtime — which may reallocate a buffer you still hold a
+  pointer to — left those remembered values in place. A later read could answer
+  with the value from *before* the write, and nothing said so.
+
+  ```axle
+  let buf : i32[] = malloc<i32>(4);
+  let seen : i32 = buf[0];   // remembered
+  fill(buf, 7);              // the memory moved underneath it
+  return buf[0];             // could still answer the old value
+  ```
+
+  Both are now the writing operation's own responsibility rather than something
+  each site had to remember, so the answer is the written one — at every
+  optimisation level, since a value forwarded in place of a load is not
+  something a later pass can recover. The extra reloads this costs land in
+  unoptimised builds only; above `-O0` the optimiser was already collapsing
+  them, from the memory as it really is.
+
 - **An object the standard library built is now dispatchable in your own
   code.** Passing a stream you obtained from the library to a function of yours
   typed by the trait linked, ran, and aborted:
