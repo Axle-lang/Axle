@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A `T | null` field over a **value** payload keeps what was written into it.
+//
+// That nullable is the tagged `{ i1 present, T }` pair. A bare `T` stored into
+// the slot writes the payload's width at the field's base — over the present
+// flag — and leaves the rest holding whatever the zero-init left. The flag
+// then reads as the low bit of the value and the value reads as 0, so
+// `tag != null` answers true and `tag` answers 0: a wrong value, no
+// diagnostic, no fault. Only reading it back can see it, which is why this
+// asserts values.
+//
+// The wrap is stamped in sema, at the one point an annotated `let`, a struct
+// literal's field and an assignment's right-hand side share — so all three
+// spellings below are the same decision, not three that happen to agree.
+struct Point {
+    pub tag : i8 | null;
+}
+
+class Holder {
+    pub(file) tag : i8 | null,
+    constructor(v : i8) { self.tag = v; }   // an assignment
+}
+
+fn main() : i32 {
+    // A local — the form that already worked, kept as the control.
+    let loc : i8 | null = 7 as i8;
+    if (loc == null) { return 1; }
+    if ((loc as i32) != 7) { return 2; }
+
+    // A struct literal's field.
+    let p : Point = Point { tag: 7 as i8 };
+    let from_struct : i8 | null = p.tag;
+    if (from_struct == null) { return 3; }
+    if ((from_struct as i32) != 7) { return 4; }
+
+    // A field written by an assignment, read back through `?.`.
+    let h : Holder | null = new Holder(7 as i8);
+    let from_class : i8 | null = h?.tag;
+    if (from_class == null) { return 5; }
+    if ((from_class as i32) != 7) { return 6; }
+
+    // A zero payload must stay distinguishable from an absent one.
+    let z : Point = Point { tag: 0 as i8 };
+    let zero : i8 | null = z.tag;
+    if (zero == null) { return 7; }
+    if ((zero as i32) != 0) { return 8; }
+
+    return 0;
+}

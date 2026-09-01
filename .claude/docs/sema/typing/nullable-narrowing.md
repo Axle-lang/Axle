@@ -87,11 +87,36 @@ The only de-narrowing is frame pop on scope exit. There is no special
 handling for re-assignment or aliasing calls today — the narrowing is
 purely lexical-frame-scoped.
 
-## Limits
-
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
+## Where the wrap is stamped
+
+A value widening into a `T | null` slot carries a
+[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/expr/mod.rs), and
+sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
+which an annotated `let`, a struct literal's field and an assignment's
+right-hand side all pass through. Codegen transcribes the cast and decides
+nothing about it.
+
+That single point is the whole guarantee. Over a *pointer* payload the two
+representations coincide and a missing wrap is invisible; over a **value**
+payload the nullable is the tagged `{ i1 present, T }` pair, and a bare `T`
+written into that slot lands on the present flag — the flag then reads as the
+low bit of the value and the value reads as 0. `let` wrapped and the other two
+did not, so a field kept its flag and lost its payload with nothing red.
+
+The kernel holds the floor under it: `FnBuilder::store_field` asks the struct
+what the field holds and refuses a value of another shape
+([`IrError::IllegalArgument`]). A forgotten wrap is then a typed refusal at
+assembly rather than a wrong answer at run time — which is what a guarded
+builder is for, since an LLVM pointer carries no pointee type and the raw
+store is well-formed IR.
+
+[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+
+## Limits
+
 - `?.` reaches a **method** and a **field** on every receiver and field kind
   alike. Over a value payload the result is the tagged `{ i1, T }` pair, built
   by `nullable::coerce_nullable_boundary` — the one wrap the nullable ternary

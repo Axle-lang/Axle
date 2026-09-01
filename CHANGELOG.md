@@ -113,6 +113,18 @@ under **Breaking**.
   same question — and the diagnostic names the null instead of reporting a
   parameter-slot mismatch on `self`.
 
+- **A `T | null` field over a value payload keeps what was written into it.**
+  `Point { tag: 7 }` on a `tag : i8 | null` field read back as `0`, and
+  `tag != null` still answered true. That nullable is the tagged
+  `{ present, value }` pair; a bare value stored into the slot landed on the
+  present flag, so the flag became the low bit of the value and the value
+  became `0` — a wrong answer with no diagnostic and no fault. A `let` was
+  unaffected, which is why it went unseen.
+
+  The wrap is now stamped once, where an annotated `let`, a struct literal's
+  field and an assignment's right-hand side already share their coercion, so
+  the three spellings cannot answer differently.
+
 - **`obj?.field` reaches a field of any type.** `b?.value` on an `i32` field was
   refused — and refused by *codegen*, on an expression the author wrote, where a
   spanned diagnostic would belong if the form were genuinely unsupported. It was

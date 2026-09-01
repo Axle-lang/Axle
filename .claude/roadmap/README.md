@@ -147,7 +147,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
-| `§44` | Un champ nullable sur payload valeur perd sa charge utile | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

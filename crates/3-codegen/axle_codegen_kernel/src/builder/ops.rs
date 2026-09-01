@@ -9,7 +9,9 @@
 use axle_common::{IntBits, IntKind};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::BuilderError;
-use inkwell::types::{BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType};
+use inkwell::types::{
+    BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType, StructType,
+};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
     CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
@@ -40,6 +42,11 @@ const LOAD_NOT_AN_INSTRUCTION: &str =
 /// See [`LOAD_NOT_AN_INSTRUCTION`].
 const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
 
+/// See [`FnBuilder::store_field`].
+const STORE_FIELD_INDEX: &str = "store_field: the struct declares no field at that index";
+/// See [`FnBuilder::store_field`].
+const STORE_FIELD_TYPE: &str = "store_field: the value is not what the field holds";
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
     ///
@@ -51,6 +58,48 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: V,
     ) -> IrResult<InstructionValue<'ctx>> {
         Ok(self.builder.build_store(ptr, value)?)
+    }
+
+    /// Store `value` into field `index` of `struct_ty` at `base` — checked
+    /// against the type that field is declared to hold.
+    ///
+    /// The check is the whole reason this exists beside [`Self::store`]. A
+    /// pointer carries no pointee type, so storing an `i8` into a slot the
+    /// struct declares as `{ i1, i8 }` is well-formed IR: it writes one byte at
+    /// the field's base and leaves the rest of it holding whatever was there.
+    /// LLVM refuses nothing, nothing faults, and the program answers wrongly —
+    /// which is the costliest way to be wrong, because only a test that reads
+    /// the value back can see it.
+    ///
+    /// The struct type is already in hand to do the GEP, so the field can be
+    /// asked what it expects. A caller that has a value of a different shape
+    /// has a conversion to emit first, and that conversion is a decision about
+    /// the language, which is why this refuses rather than adapts.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `index` names no field, or when
+    /// `value` is not of the field's type; otherwise propagates the GEP's
+    /// error.
+    pub fn store_field<V: BasicValue<'ctx>>(
+        &self,
+        struct_ty: StructType<'ctx>,
+        base: PointerValue<'ctx>,
+        index: u32,
+        value: V,
+        name: &str,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        let expected = struct_ty
+            .get_field_type_at_index(index)
+            .ok_or_else(|| IrError::illegal_argument(STORE_FIELD_INDEX, index.to_string()))?;
+        let got = value.as_basic_value_enum().get_type();
+        if got != expected {
+            return Err(IrError::illegal_argument(
+                STORE_FIELD_TYPE,
+                format!("field {index} holds {expected}, the value is {got}"),
+            ));
+        }
+        let gep = self.struct_gep(struct_ty, base, index, name)?;
+        self.store(gep, value)
     }
 
     /// Emit a `return value` (or `return void` when `value` is `None`).

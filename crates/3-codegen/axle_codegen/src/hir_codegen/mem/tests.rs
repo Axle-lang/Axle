@@ -1389,8 +1389,8 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
     };
     hir.push_function(f);
     let ctx = Context::create();
-    let module = compile_hir_to_module(&hir, &ctx, "t")
-        .expect("safe_field on a value field lowers");
+    let module =
+        compile_hir_to_module(&hir, &ctx, "t").expect("safe_field on a value field lowers");
     let ir = module.print_to_string().to_string();
     assert!(
         ir.contains("insertvalue"),

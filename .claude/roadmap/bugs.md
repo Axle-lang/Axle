@@ -567,43 +567,6 @@ champ-à-champ. La première est la petite, et elle rend le message vrai.
 
 ---
 
-### 44. Un champ nullable sur payload valeur perd sa charge utile 🟠
-
-```axle
-struct S { pub tag : i8 | null; }
-
-let loc : i8 | null = 7 as i8;   // un local  → relit 7
-let s : S = S { tag: 7 as i8 };
-let a : i8 | null = s.tag;       // un champ  → relit 0, drapeau present à vrai
-```
-
-Un `T | null` sur un payload valeur est la paire taguée `{ i1 present, T }`.
-En **local** elle fonctionne : le narrowing prend la branche non-nulle et rend
-7. En **champ** — de struct comme de classe — le drapeau survit et la charge
-utile ne survit pas : le test `!= null` réussit, et la valeur relue est 0.
-
-Ce n'est ni un refus ni un crash : le programme lie, tourne, et rend une
-valeur fausse. La donnée écrite est perdue en silence, ce qui est la direction
-la plus coûteuse — un `EXPECTED_EXIT` la voit, une compilation verte non.
-
-**Ce qui n'est pas en cause.** Le chemin `?.` a été vérifié séparément
-(`compile_pass/oop/safe_field_on_value_field.axle`) : sur un champ `i32` il
-rend la bonne valeur et distingue un 0 présent d'un absent. La panne est sur
-l'accès **direct**, `s.tag`, donc en amont de toute question de
-safe-navigation — le store du littéral, le load du champ, ou l'un des deux
-travaillant sur une largeur qui n'est pas celle de la paire.
-
-**Prochaine mesure**, et elle discrimine en une fois : `--emit=llvm` sur le
-programme ci-dessus. Si le `store` du littéral écrit un `i8` là où le slot est
-`{ i1, i8 }`, la faute est au constructeur / au littéral de struct ; s'il écrit
-la paire et que le `load` relit un `i8`, elle est au lecteur de champ.
-
-**Le garde qui manquera** : un `compile_pass` assurant la **valeur** d'un champ
-`i8 | null` relu, en struct et en classe. Aucun n'existe — c'est pourquoi rien
-n'était rouge.
-
----
-
 ### 21.12. Le `__type_id` d'un objet est l'index de son unité de compilation 🔴
 
 Un objet construit par la stdlib est indispatchable côté utilisateur. Le
