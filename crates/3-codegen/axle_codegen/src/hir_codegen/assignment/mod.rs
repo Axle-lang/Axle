@@ -5,13 +5,19 @@
 //! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
 //! matching the rvalue path in `mem::index`.
 //!
-//! Split into focused sub-modules — see `lvalue.rs` for the
-//! `HirLValue` → `PointerValue` resolver, `assign.rs` for `=` and
-//! compound assignment (with their shared cache-refresh + arith
-//! helpers), `inc_dec.rs` for the increment / decrement special
-//! case. `addr_of` and `deref` stay here in `mod.rs` — they're
-//! sibling memory ops that don't really belong in their own files
-//! (`addr_of` is ~40 L, `deref` is ~10 L).
+//! Split into focused sub-modules, one question each:
+//!
+//! | Module | Answers |
+//! |---|---|
+//! | `lvalue.rs` | *where* — the `HirLValue` → typed `Addr` resolver |
+//! | `store_shape.rs` | *what it must become* to occupy that slot |
+//! | `assign.rs` | `=` and compound assignment, plus the arith dispatch |
+//! | `inc_dec.rs` | the increment / decrement single-step special case |
+//! | `after_store.rs` | what the write then owes the caches and the metadata |
+//!
+//! `addr_of` and `deref` stay here in `mod.rs` — they're sibling memory ops
+//! that don't really belong in their own files (`addr_of` is ~40 L, `deref` is
+//! ~10 L).
 
 mod after_store;
 mod assign;

@@ -1,9 +1,8 @@
 //! `x++`, `x--`, `++x`, `--x` lowering.
 //!
-//! Reuses `super::assign::apply_arith_op` and
-//! `super::assign::refresh_local_cache_after_store` so the +/- step
-//! and the post-store cache update share their implementations
-//! with the compound-assignment path.
+//! Reuses `super::assign::apply_arith_op` for the +/- step and
+//! `super::after_store::after_store` for what the write then owes, so this
+//! path and the compound-assignment one share both implementations.
 //!
 //! ## Overflow
 //!
@@ -14,10 +13,7 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use super::after_store::{
-    attach_field_tbaa_load, attach_field_tbaa_store, record_gep_store_forwarding,
-    refresh_local_cache_after_store, track_pending_store_for_dse,
-};
+use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
@@ -74,16 +70,20 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         new_val
     };
     let store_inst = cg.typed_store(addr, stored, result_ty)?;
-    attach_field_tbaa_store(cg, target, store_inst)?;
-    refresh_local_cache_after_store(cg, target, new_val);
-    track_pending_store_for_dse(cg, target, store_inst);
-    // `arr[i]++` writes through `ptr` and must invalidate / refresh
-    // the GEP store-forwarding cache for the same SSA pointer, or a
-    // subsequent `arr[i]` read in the same block would observe the
-    // pre-increment value cached by an earlier load. The cache holds
-    // the storage-shaped value the read seeder runs back through
-    // `narrow_to_hir`, matching `assign` / `compound`.
-    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
+    // `arr[i]++` writes through `ptr`, so it owes the same four as `assign` /
+    // `compound` — not least the GEP forwarding cache, or a later `arr[i]` read
+    // in this block would observe the pre-increment value an earlier load
+    // cached.
+    after_store(
+        cg,
+        target,
+        Written {
+            inst: store_inst,
+            addr,
+            hir_shaped: new_val,
+            storage_shaped: stored,
+        },
+    )?;
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,

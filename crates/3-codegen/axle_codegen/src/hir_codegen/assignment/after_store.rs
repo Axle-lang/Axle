@@ -1,21 +1,67 @@
 //! What a store owes the caches and the metadata after it lands.
 //!
-//! Split from [`super::assign`], which decides *what* is written where. These
-//! five are the bookkeeping that follows: the path-aware TBAA tag a field
-//! access earns, the value the next read in this block may forward from, the
-//! binding whose cached load the store just invalidated, and the pending store
-//! a later one may kill.
+//! Split from [`super::assign`], which decides *what* is written where. What
+//! follows a write is bookkeeping on four fronts: the path-aware TBAA tag a
+//! field access earns, the value the next read in this block may forward from,
+//! the binding whose cached load the store just invalidated, and the pending
+//! store a later one may kill.
 //!
-//! They travel together because they run together — every store site calls the
-//! same four in the same order — and because forgetting one is not a crash but
-//! a stale answer: a read that returns the value from before the write, with
-//! nothing red.
+//! Forgetting one is not a crash but a stale answer: a read that returns the
+//! value from before the write, with nothing red. So the four are not four
+//! calls a store site must remember — [`after_store`] is the single door, and
+//! it is the only thing this module exposes to the write paths. The read half
+//! ([`attach_field_tbaa_load`]) is separate because it belongs to the load of a
+//! read-modify-write, not to its store.
+//!
+//! That is the same lesson `check_memory_writer_invalidates.sh` was written
+//! for one layer down: an invalidation that is a *duty* is an invalidation
+//! somebody eventually does not discharge. It belongs to the operation.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::tbaa;
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
+use axle_codegen_kernel::Addr;
 use axle_hir::HirLValue;
 use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
+
+/// A write that landed, in the two shapes its readers need.
+///
+/// The two values are both a `BasicValueEnum` and they are **not** the same
+/// value, which is exactly why they are named rather than positional: a `bool`
+/// written into a `bool[]` is an `i1` to the next reader of the binding and an
+/// `i8` in the slot. Handing one where the other belongs is a wrong answer no
+/// type would catch.
+pub(super) struct Written<'ctx> {
+    /// The `store` that landed the write.
+    pub inst: InstructionValue<'ctx>,
+    /// Where it landed.
+    pub addr: Addr<'ctx>,
+    /// The value in its HIR shape — what a later read of the same binding in
+    /// this block must observe.
+    pub hir_shaped: BasicValueEnum<'ctx>,
+    /// The value in its storage shape — what the GEP forwarding cache hands
+    /// back for a reader to run through `narrow_to_hir`.
+    pub storage_shaped: BasicValueEnum<'ctx>,
+}
+
+/// Discharge everything a store owes, in the one order that is correct.
+///
+/// The single door every write path goes through, so no future one can
+/// discharge three of the four and leave a stale read behind with nothing red.
+///
+/// # Errors
+/// [`CodegenError`] when attaching the field TBAA tag fails.
+pub(super) fn after_store<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    written: Written<'ctx>,
+) -> Result<(), CodegenError> {
+    attach_field_tbaa_store(cg, target, written.inst)?;
+    refresh_local_cache_after_store(cg, target, written.hir_shaped);
+    track_pending_store_for_dse(cg, target, written.inst);
+    record_gep_store_forwarding(cg, target, written.addr.ptr(), written.storage_shaped);
+    Ok(())
+}
 
 /// Refine a field store's flat `!tbaa` into its path-aware field tag,
 /// so LLVM can prove a write to `obj.x` does not alias a load of
@@ -24,7 +70,7 @@ use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 /// fully describable as single-slot scalar/pointer fields — the flat
 /// tag `typed_store` already stamped stands, staying conservatively
 /// sound. Shared by `assign` / `compound` / `super::inc_dec`.
-pub(super) fn attach_field_tbaa_store<'ctx, 'hir>(
+fn attach_field_tbaa_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     store_inst: InstructionValue<'ctx>,
@@ -80,7 +126,7 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
 /// Shared with `super::inc_dec` (`arr[i]++` writes through the same
 /// GEP and must keep the cache coherent — otherwise a subsequent
 /// `arr[i]` read in the same block would forward a stale value).
-pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
+fn record_gep_store_forwarding<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     ptr: PointerValue<'ctx>,
@@ -122,7 +168,7 @@ pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
 /// GEP-forwarding path. Other aliasing concerns (call clobbers,
 /// `&local`) conservatively full-clear the cache elsewhere; only the
 /// single-local store here forwards the written value.
-pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
+fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     new_value: BasicValueEnum<'ctx>,
@@ -156,7 +202,7 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
 /// Register `store_inst` with the per-block dead-store tracker when
 /// the target is a `Local` — the tracker erases any prior pending
 /// store to the same slot.
-pub(super) fn track_pending_store_for_dse<'ctx, 'hir>(
+fn track_pending_store_for_dse<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     store_inst: inkwell::values::InstructionValue<'ctx>,

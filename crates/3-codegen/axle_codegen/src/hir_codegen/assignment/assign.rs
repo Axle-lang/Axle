@@ -1,14 +1,12 @@
 //! `target = value` and compound (`+=`, `-=`, …) lowering.
 //!
-//! Shares the cache-refresh / arithmetic-dispatch helpers with
-//! [`super::inc_dec`] — the helpers live here because `assign` and
-//! `compound` are the primary callers and `inc_dec` is the
-//! single-step special case.
+//! Decides *what* is written where. What the write then owes the caches and
+//! the metadata is [`super::after_store`]'s, and what a value must become to
+//! occupy its slot is [`super::store_shape`]'s. The arithmetic dispatch stays
+//! here and is shared with [`super::inc_dec`], the single-step special case of
+//! the compound path.
 
-use super::after_store::{
-    attach_field_tbaa_load, attach_field_tbaa_store, record_gep_store_forwarding,
-    refresh_local_cache_after_store, track_pending_store_for_dse,
-};
+use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
 use crate::error::{internal_err, msg, CodegenError};
@@ -96,10 +94,16 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
             inst
         }
     };
-    attach_field_tbaa_store(cg, target, store_inst)?;
-    refresh_local_cache_after_store(cg, target, v);
-    track_pending_store_for_dse(cg, target, store_inst);
-    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
+    after_store(
+        cg,
+        target,
+        Written {
+            inst: store_inst,
+            addr,
+            hir_shaped: v,
+            storage_shaped: stored,
+        },
+    )?;
     Ok(v)
 }
 
@@ -150,10 +154,16 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         combined
     };
     let store_inst = cg.typed_store(addr, stored, result_ty)?;
-    attach_field_tbaa_store(cg, target, store_inst)?;
-    refresh_local_cache_after_store(cg, target, combined);
-    track_pending_store_for_dse(cg, target, store_inst);
-    record_gep_store_forwarding(cg, target, addr.ptr(), stored);
+    after_store(
+        cg,
+        target,
+        Written {
+            inst: store_inst,
+            addr,
+            hir_shaped: combined,
+            storage_shaped: stored,
+        },
+    )?;
     Ok(combined)
 }
 
