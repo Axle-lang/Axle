@@ -19,6 +19,7 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
+use super::gep::Addr;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
 
 /// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block to
@@ -42,10 +43,8 @@ const LOAD_NOT_AN_INSTRUCTION: &str =
 /// See [`LOAD_NOT_AN_INSTRUCTION`].
 const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
 
-/// See [`FnBuilder::store_field`].
-const STORE_FIELD_INDEX: &str = "store_field: the struct declares no field at that index";
-/// See [`FnBuilder::store_field`].
-const STORE_FIELD_TYPE: &str = "store_field: the value is not what the field holds";
+/// See [`FnBuilder::store_at`].
+const STORE_AT_TYPE: &str = "store_at: the value is not what the address holds";
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
@@ -58,6 +57,43 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: V,
     ) -> IrResult<InstructionValue<'ctx>> {
         Ok(self.builder.build_store(ptr, value)?)
+    }
+
+    /// Load what `addr` holds.
+    ///
+    /// The type is the address's, never the caller's, so a read cannot ask for
+    /// a width the slot does not have — which `load` cannot refuse, since the
+    /// pointer it takes says nothing about its pointee.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<BasicValueEnum<'ctx>> {
+        self.load(addr.holds(), addr.ptr(), name)
+    }
+
+    /// Store `value` at `addr` — refused when it is not what the address holds.
+    ///
+    /// The refusal is the point, and it is a refusal rather than an adaptation:
+    /// a caller holding a value of another shape has a conversion to emit, and
+    /// which conversion that is, is a decision about the language. The kernel
+    /// guards the shape; it does not decide the meaning.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `value` is not of the address's type;
+    /// otherwise propagates an inkwell [`BuilderError`].
+    pub fn store_at<V: BasicValue<'ctx>>(
+        &self,
+        addr: Addr<'ctx>,
+        value: V,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        let got = value.as_basic_value_enum().get_type();
+        if got != addr.holds() {
+            return Err(IrError::illegal_argument(
+                STORE_AT_TYPE,
+                format!("the address holds {}, the value is {got}", addr.holds()),
+            ));
+        }
+        self.store(addr.ptr(), value)
     }
 
     /// Store `value` into field `index` of `struct_ty` at `base` — checked
@@ -88,18 +124,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: V,
         name: &str,
     ) -> IrResult<InstructionValue<'ctx>> {
-        let expected = struct_ty
-            .get_field_type_at_index(index)
-            .ok_or_else(|| IrError::illegal_argument(STORE_FIELD_INDEX, index.to_string()))?;
-        let got = value.as_basic_value_enum().get_type();
-        if got != expected {
-            return Err(IrError::illegal_argument(
-                STORE_FIELD_TYPE,
-                format!("field {index} holds {expected}, the value is {got}"),
-            ));
-        }
-        let gep = self.struct_gep(struct_ty, base, index, name)?;
-        self.store(gep, value)
+        self.store_at(self.field_addr(struct_ty, base, index, name)?, value)
     }
 
     /// Emit a `return value` (or `return void` when `value` is `None`).

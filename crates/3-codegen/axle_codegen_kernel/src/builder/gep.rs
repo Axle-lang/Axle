@@ -23,10 +23,13 @@
 #![allow(unsafe_code)]
 
 use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{IntValue, PointerValue};
 
-use super::{FnBuilder, IrResult, TERMINATED_GEP};
+use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
+
+/// See [`FnBuilder::field_addr`].
+const FIELD_ADDR_INDEX: &str = "field_addr: the struct declares no field at that index";
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -66,6 +69,64 @@ impl<'ctx> ElemGep<'ctx> {
     /// distinguish it from the flat `[i]` shape addressing the same base.
     pub fn is_inline(self) -> bool {
         matches!(self, ElemGep::Inline(_))
+    }
+
+    /// The type the computed address **lands on** — which is not
+    /// [`Self::pointee`] for the inline shape: a `[0, i]` walks through the
+    /// `[N x T]` and arrives at a `T`.
+    ///
+    /// The two are asked in different places and confusing them is a
+    /// wrong-width access, so each has its own name: `pointee` is what the GEP
+    /// walks, this is what the resulting address holds.
+    pub fn element_type(self) -> BasicTypeEnum<'ctx> {
+        match self {
+            ElemGep::Inline(arr) => arr.get_element_type(),
+            ElemGep::Flat(elem) => elem,
+        }
+    }
+}
+
+/// An address together with the type it holds.
+///
+/// An LLVM pointer carries no pointee type, so nothing about `store v, ptr`
+/// says whether `v` is what that slot holds — storing an `i8` into a slot laid
+/// out `{ i1, i8 }` is well-formed IR that writes one byte at the field's base
+/// and leaves the rest as it was. Nothing refuses it, nothing faults, and the
+/// program answers wrongly: the costliest way to be wrong, because only a test
+/// that reads the value back can see it.
+///
+/// Every address computation in this builder already knows the type it lands
+/// on — it needed it to compute the offset. Carrying that answer forward, in
+/// the value, is what lets [`FnBuilder::store_at`] and [`FnBuilder::load_at`]
+/// check instead of trust. The caller never restates the type, so the two
+/// cannot disagree.
+#[derive(Debug, Clone, Copy)]
+pub struct Addr<'ctx> {
+    ptr: PointerValue<'ctx>,
+    holds: BasicTypeEnum<'ctx>,
+}
+
+impl<'ctx> Addr<'ctx> {
+    /// Assert that `ptr` addresses a `holds` — for a pointer this builder did
+    /// not compute: a function parameter, a global, a value returned by a call.
+    ///
+    /// Named `assume` because that is what it is. Every address this builder
+    /// *does* compute comes back as an [`Addr`] already, so reaching for this
+    /// is a claim about a pointer whose provenance is elsewhere, and the claim
+    /// is the caller's.
+    pub fn assume(ptr: PointerValue<'ctx>, holds: BasicTypeEnum<'ctx>) -> Self {
+        Self { ptr, holds }
+    }
+
+    /// The raw pointer — for handing to a call, storing as a value, or
+    /// comparing. Reading *through* it goes through [`FnBuilder::load_at`].
+    pub fn ptr(self) -> PointerValue<'ctx> {
+        self.ptr
+    }
+
+    /// The type this address holds.
+    pub fn holds(self) -> BasicTypeEnum<'ctx> {
+        self.holds
     }
 }
 
@@ -245,6 +306,76 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             }
             ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
         }
+    }
+
+    /// The address of field `index` of `struct_ty` at `base`, carrying the type
+    /// that field holds.
+    ///
+    /// The struct type is in hand to compute the offset, so it can also say
+    /// what lands there — which is the whole difference between this and
+    /// [`Self::struct_gep`]: the answer travels with the address instead of
+    /// being restated at the store.
+    ///
+    /// # Errors
+    /// [`IrError::IllegalArgument`] when `index` names no field; otherwise
+    /// propagates the GEP's error.
+    pub fn field_addr(
+        &self,
+        struct_ty: StructType<'ctx>,
+        base: PointerValue<'ctx>,
+        index: u32,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        let holds = struct_ty
+            .get_field_type_at_index(index)
+            .ok_or_else(|| IrError::illegal_argument(FIELD_ADDR_INDEX, index.to_string()))?;
+        let ptr = self.struct_gep(struct_ty, base, index, name)?;
+        Ok(Addr::assume(ptr, holds))
+    }
+
+    /// The address of element `idx`, carrying the element type.
+    ///
+    /// # Safety
+    /// The in-bounds obligation of [`Self::element_gep`], unchanged.
+    ///
+    /// # Errors
+    /// Propagates [`Self::element_gep`]'s error.
+    pub unsafe fn element_addr(
+        &self,
+        shape: ElemGep<'ctx>,
+        ptr: PointerValue<'ctx>,
+        idx: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        // SAFETY: the caller's in-bounds obligation, propagated by this fn
+        // being `unsafe`.
+        let p = unsafe { self.element_gep(shape, ptr, idx, name)? };
+        Ok(Addr::assume(p, shape.element_type()))
+    }
+
+    /// A byte-granular offset from `base`, landing on a `holds`.
+    ///
+    /// `holds` is the caller's, because a byte offset is exactly the case
+    /// where nothing in the arithmetic says what is there — an object header,
+    /// a payload past a prefix. Naming it at the one site that knows is what
+    /// lets every read and write through the returned address be checked.
+    ///
+    /// # Safety
+    /// The in-bounds obligation of [`Self::byte_gep`], unchanged.
+    ///
+    /// # Errors
+    /// Propagates [`Self::byte_gep`]'s error.
+    pub unsafe fn byte_addr(
+        &self,
+        base: PointerValue<'ctx>,
+        offset: IntValue<'ctx>,
+        holds: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        // SAFETY: the caller's in-bounds obligation, propagated by this fn
+        // being `unsafe`.
+        let p = unsafe { self.byte_gep(base, offset, name)? };
+        Ok(Addr::assume(p, holds))
     }
 
     /// [`Self::element_gep`] without the `inbounds` claim — the address of an

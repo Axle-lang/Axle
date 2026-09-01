@@ -109,7 +109,7 @@ pub use builder::code_fn_type;
 pub use builder::{
     expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
     expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
-    expect_vector_type, fat_pointer_type, Abi64Encoding, CallShape, ElemGep, FnBuilder,
+    expect_vector_type, fat_pointer_type, Abi64Encoding, Addr, CallShape, ElemGep, FnBuilder,
     IntWrapFlags, IrError, IrResult, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw,
     PrefetchSpec,
 };

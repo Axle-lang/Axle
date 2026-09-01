@@ -118,10 +118,11 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
 ///    merge branch        → load slot
 /// ```
 ///
-/// Requires the field's LLVM representation to be pointer-shaped —
-/// `Nullable<T>` lowers to `opaque_ptr` per `HirTypeMapper::map`.
-/// Returns `Unsupported` for a safe-read of a scalar field so the
-/// user sees a clean diagnostic instead of a wrong-width load.
+/// The slot holds the *result*, and a nullable takes two shapes: over a
+/// pointer payload it is the pointer itself, over a value payload the tagged
+/// `{ i1 present, T }` pair. The loaded field is put through
+/// `nullable::coerce_nullable_boundary` before the store, which is the one
+/// place that wrap is written and a no-op for the pointer shape.
 pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
