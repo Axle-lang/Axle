@@ -167,6 +167,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     let len_slot = crate::hir_codegen::mem::header_slot(
         cg,
         buffer_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
         axle_common::limits::ARRAY_LEN_OFFSET,
         crate::labels::LL_ARR_HDR_LEN_GEP,
     )?;

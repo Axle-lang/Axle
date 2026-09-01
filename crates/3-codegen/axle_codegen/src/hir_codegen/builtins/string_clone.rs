@@ -151,8 +151,13 @@ fn emit_header_read<'ctx, 'hir>(
     // header size, derived from the `axle_common::limits` SSOT rather than
     // restated, exactly as `strings::lower_string_byte_len` addresses it.
     let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr =
-        crate::hir_codegen::mem::header_slot(cg, src, header_offset, labels::LL_STR_CLONE_HDR)?;
+    let header_ptr = crate::hir_codegen::mem::header_slot(
+        cg,
+        src,
+        STRING_HEADER_SIZE,
+        header_offset,
+        labels::LL_STR_CLONE_HDR,
+    )?;
     let raw = expect_int(
         cg.ir().load_at(header_ptr, labels::LL_STR_CLONE_RAW)?,
         "__string_clone loaded length header is an i64",

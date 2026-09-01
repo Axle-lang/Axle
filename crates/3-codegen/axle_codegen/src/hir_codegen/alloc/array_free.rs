@@ -273,6 +273,7 @@ where
     let len_ptr = crate::hir_codegen::mem::header_slot(
         cg,
         arr_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;

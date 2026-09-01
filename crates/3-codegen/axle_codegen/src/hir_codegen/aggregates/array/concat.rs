@@ -226,6 +226,7 @@ fn spread_len<'ctx, 'hir>(
     let len_gep = crate::hir_codegen::mem::header_slot(
         cg,
         src_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
         ARRAY_LEN_OFFSET,
         labels::LL_CONCAT_LEN_GEP,
     )?;

@@ -45,7 +45,13 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 
     // Runtime element count off the futures buffer's `[cap|length]` header —
     // mirrors `array_concat`'s spread-length read (`ARRAY_LEN_OFFSET`).
-    let len_gep = header_slot(cg, futures_ptr, ARRAY_LEN_OFFSET, labels::LL_JOIN_LEN_GEP)?;
+    let len_gep = header_slot(
+        cg,
+        futures_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
+        ARRAY_LEN_OFFSET,
+        labels::LL_JOIN_LEN_GEP,
+    )?;
     let count = expect_int(
         cg.ir().load_at(len_gep, labels::LL_JOIN_LEN_GEP)?,
         "dynamic array length loads as an i64",

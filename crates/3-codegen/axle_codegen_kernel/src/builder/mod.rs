@@ -163,7 +163,7 @@ pub use downcast::{
 };
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
-pub use gep::{Addr, ElemGep};
+pub use gep::{Addr, ElemGep, InBounds, IndexAbort, IndexGuardLabels};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 

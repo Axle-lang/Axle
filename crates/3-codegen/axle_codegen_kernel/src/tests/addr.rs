@@ -13,14 +13,16 @@
 //! a value payload lowers to, and storing a bare `i8` into it is the miscompile
 //! this pair was written for.
 
-// The crate's `deny(unsafe_code)` reaches here; the element-address family
-// propagates its in-bounds obligation through an `unsafe fn`, and a test is a
-// caller like any other. The obligation is discharged below by indexing a
-// four-element array at a constant 1.
-#![allow(unsafe_code)]
-
 use super::i64_fn_fixture;
-use crate::{Addr, ElemGep, FnBuilder, IrError};
+use crate::{Addr, ElemGep, FnBuilder, InBounds, IndexAbort, IndexGuardLabels, IrError};
+
+/// The names both guard tests emit under.
+const GUARD_LABELS: IndexGuardLabels<'static> = IndexGuardLabels {
+    compare: "oob.cmp",
+    abort_block: "oob.panic",
+    ok_block: "oob.ok",
+    abort_call: "oob.call",
+};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 
@@ -116,9 +118,10 @@ fn test_element_addr_on_an_inline_array_lands_on_the_element() {
     let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
     let one = ctx.i64_type().const_int(1, false);
 
-    // SAFETY: `buf` is a four-element array and the index is the constant 1,
-    // so the computed address is inside the allocation.
-    let elem = unsafe { fb.element_addr(ElemGep::Inline(arr), slot, one, "e") }.unwrap();
+    let proof = InBounds::assume_static("a constant 1 into a four-element array");
+    let elem = fb
+        .element_addr(ElemGep::Inline(arr), slot, one, proof, "e")
+        .unwrap();
     assert_eq!(elem.holds(), ctx.i32_type().as_basic_type_enum());
     assert!(fb
         .store_at(elem, ctx.i32_type().const_int(5, false))
@@ -134,15 +137,115 @@ fn test_element_addr_on_a_flat_buffer_lands_on_the_element() {
     let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
     let one = ctx.i64_type().const_int(1, false);
 
-    // SAFETY: as above — a constant index 1 into a four-element allocation.
-    let elem = unsafe {
-        fb.element_addr(
+    let proof = InBounds::assume_static("a constant 1 into a four-element allocation");
+    let elem = fb
+        .element_addr(
             ElemGep::Flat(ctx.i32_type().as_basic_type_enum()),
             slot,
             one,
+            proof,
             "e",
         )
-    }
-    .unwrap();
+        .unwrap();
     assert_eq!(elem.holds(), ctx.i32_type().as_basic_type_enum());
+}
+
+// ── the in-bounds evidence, and the checked header ───────────────────────
+
+/// A constantly-false range compare guards nothing — two blocks, a branch and
+/// a call on a path no execution takes, splitting the block the caller was
+/// mid-way through. The evidence is still handed back, because a compare that
+/// cannot be true *is* a proof.
+#[test]
+fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
+    let ctx = Context::create();
+    let (m, b, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &b);
+    let panic_fn = m.add_function("abort", ctx.void_type().fn_type(&[], false), None);
+
+    let idx = ctx.i64_type().const_int(1, false);
+    let len = ctx.i64_type().const_int(4, false);
+    let (_proof, br) = fb
+        .guard_index(
+            idx,
+            len,
+            GUARD_LABELS,
+            IndexAbort {
+                panic_fn,
+                args: &[],
+            },
+        )
+        .unwrap();
+
+    assert!(br.is_none(), "a folded compare emits no branch");
+    assert_eq!(
+        f.count_basic_blocks(),
+        1,
+        "and no blocks: the caller keeps the one it was in"
+    );
+}
+
+/// The guard's shape: a compare, a branch, and an abort path ending in
+/// `unreachable` — which is what makes the index in range on every path a
+/// caller can observe, and so what the evidence stands on.
+#[test]
+fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
+    let ctx = Context::create();
+    let (m, b, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &b);
+    let panic_fn = m.add_function("abort", ctx.void_type().fn_type(&[], false), None);
+
+    let idx = f.get_first_param().unwrap().into_int_value();
+    let len = ctx.i64_type().const_int(4, false);
+    let (_proof, br) = fb
+        .guard_index(
+            idx,
+            len,
+            GUARD_LABELS,
+            IndexAbort {
+                panic_fn,
+                args: &[],
+            },
+        )
+        .unwrap();
+    assert!(br.is_some(), "a runtime compare emits a branch to annotate");
+
+    // The builder continues in the ok block, so what follows is reachable.
+    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("icmp uge"),
+        "one unsigned compare covers both ends"
+    );
+    assert!(
+        ir.contains("unreachable"),
+        "the out-of-range path ends there"
+    );
+}
+
+/// The header check is the whole reason `header_slot` is safe where a bare
+/// byte offset is not: an offset outside the declared header would read the
+/// bytes before the allocation, so it is refused rather than emitted.
+#[test]
+fn test_header_slot_refuses_an_offset_outside_the_declared_header() {
+    let ctx = Context::create();
+    let (_m, b, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &b);
+    let payload = fb
+        .alloca_in_entry(ctx.i64_type().as_basic_type_enum(), "buf")
+        .unwrap();
+    let i64_ty = ctx.i64_type().as_basic_type_enum();
+
+    // One byte past an 8-byte header.
+    assert!(matches!(
+        fb.header_slot(payload, 8, -9, i64_ty, "slot"),
+        Err(IrError::IllegalArgument { .. })
+    ));
+    // Forward is the payload, not the header.
+    assert!(matches!(
+        fb.header_slot(payload, 8, 0, i64_ty, "slot"),
+        Err(IrError::IllegalArgument { .. })
+    ));
+    // And what a string's length header actually is.
+    assert!(fb.header_slot(payload, 8, -8, i64_ty, "slot").is_ok());
 }

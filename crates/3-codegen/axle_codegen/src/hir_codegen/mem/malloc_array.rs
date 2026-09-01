@@ -331,51 +331,60 @@ fn write_array_header<'ctx, 'hir>(
     base: PointerValue<'ctx>,
     count: inkwell::values::IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let header = cg.context.i64_type().const_int(ARRAY_HEADER_SIZE, false);
-    // SAFETY: `base` points at an allocation of `ARRAY_HEADER_SIZE + data`
-    // bytes, so the byte-granular step by `ARRAY_HEADER_SIZE` lands one-past
-    // the header — the user element-0, inside the same allocation. That is
-    // the `inbounds` obligation `byte_gep` carries, and the header slots
-    // written just below step back through the same `byte_gep`, so the whole
-    // header arithmetic uses one coordinate system. The GEP computes an
-    // address without dereferencing, so no memory is touched here.
-    let user = unsafe {
-        cg.ir()
-            .byte_gep(base, header, labels::LL_ARR_HDR_USER_GEP)?
-    };
-    let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
+    // The forward half of the same coordinate system the header slots below
+    // step back through: one width, named once, and the kernel carries the
+    // obligation for both directions.
+    let user = cg
+        .ir()
+        .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)?;
+    let cap_slot = header_slot(
+        cg,
+        user,
+        ARRAY_HEADER_SIZE,
+        ARRAY_CAP_OFFSET,
+        labels::LL_ARR_HDR_CAP_GEP,
+    )?;
     cg.ir().store_at(cap_slot, count)?;
-    let len_slot = header_slot(cg, user, ARRAY_LEN_OFFSET, labels::LL_ARR_HDR_LEN_GEP)?;
+    let len_slot = header_slot(
+        cg,
+        user,
+        ARRAY_HEADER_SIZE,
+        ARRAY_LEN_OFFSET,
+        labels::LL_ARR_HDR_LEN_GEP,
+    )?;
     cg.ir().store_at(len_slot, count)?;
     Ok(user)
 }
 
-/// GEP to the header slot `offset` bytes from the user-visible
-/// pointer. The single place header arithmetic lives for every
-/// buffer that carries one: dynamic arrays (driven by the
-/// `ARRAY_*_OFFSET` constants — the allocation's header write, the
-/// free paths, the dynamic bounds guard) and strings (the `i64`
-/// length header at `-STRING_HEADER_SIZE`, read by
-/// `builtins::strings`).
+/// The header slot `offset` bytes back from the user-visible pointer. The
+/// single place header arithmetic lives for every buffer that carries one:
+/// dynamic arrays (the `ARRAY_*_OFFSET` constants — the allocation's header
+/// write, the free paths, the dynamic bounds guard) and strings (the `i64`
+/// length header at `-STRING_HEADER_SIZE`, read by `builtins::strings`).
+///
+/// `header_bytes` is the width the caller's buffer shape declares, and the
+/// kernel checks `offset` against it. Passing it rather than assuming the
+/// widest is the point: an array's header is 16 bytes and a string's is 8, so
+/// a single assumed width would accept a `-16` on a string and read the eight
+/// bytes before its allocation.
 pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     user_ptr: PointerValue<'ctx>,
+    header_bytes: u64,
     offset: i64,
     label: &str,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let off = cg.ir().const_i64(offset);
     let i64_ty = cg.context.i64_type().as_basic_type_enum();
-    // SAFETY: `user_ptr` is the user-visible payload pointer of a buffer
-    // that always carries its header immediately before that pointer
-    // (`ARRAY_HEADER_SIZE` for arrays, `STRING_HEADER_SIZE` for strings),
-    // so the in-range negative header offsets stay within the allocation —
-    // the `inbounds` obligation `byte_addr` carries. It emits a
-    // non-dereferencing byte-granular address computation.
+    // The kernel checks the offset against the header's declared width, so an
+    // offset outside it is a refusal rather than a read of whatever precedes
+    // the buffer — which is why there is no obligation left to carry here.
     //
-    // Every slot a header holds is an `i64` — the array's capacity and
-    // length, the string's tagged length — so the address says so, and no
-    // reader restates a width the slot might not have.
-    Ok(unsafe { cg.ir().byte_addr(user_ptr, off, i64_ty, label)? })
+    // Every slot a header holds is an `i64` — the array's capacity and length,
+    // the string's tagged length — so the address says so, and no reader
+    // restates a width the slot might not have.
+    Ok(cg
+        .ir()
+        .header_slot(user_ptr, header_bytes, offset, i64_ty, label)?)
 }
 
 /// Recover the libc allocation base of a dynamic-array buffer from its
@@ -389,5 +398,12 @@ pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
     // here is the pointer `free` / `realloc` take, not a slot to read — the two
     // coincide in the arithmetic and not in what they are for, so the `i64` the
     // slot holds is dropped rather than carried into a deallocator's argument.
-    Ok(header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)?.ptr())
+    Ok(header_slot(
+        cg,
+        user_ptr,
+        ARRAY_HEADER_SIZE,
+        ARRAY_CAP_OFFSET,
+        labels::LL_ARR_HDR_BASE_GEP,
+    )?
+    .ptr())
 }

@@ -14,9 +14,12 @@ use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::optimization::invariant_md;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep};
+use axle_codegen_kernel::{
+    expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexAbort, IndexGuardLabels,
+};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
@@ -235,21 +238,30 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // an `Elided` access could otherwise populate the GEP cache and a
     // later `Checked` access to the same GEP would return early and skip
     // its trap. Trap-then-lookup keeps the guard dominating every reuse.
-    if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
-        match len_source {
-            axle_hir::HirLenSource::Const(n) => {
-                emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
-            }
-            axle_hir::HirLenSource::Header => {
-                let len_v = load_dynamic_array_len(cg, ptr)?;
-                emit_bounds_trap(cg, idx_val, len_v)?
-            }
-            // No length exists for this receiver — see the "deliberately left
-            // unguarded" case above. Emitting a header load here would compare
-            // the index against whatever precedes the buffer.
-            axle_hir::HirLenSource::Unknown => {}
+    // The evidence the `inbounds` claim rests on, produced before it is made.
+    // Every path names what it rests on, so an unbacked claim is one grep and
+    // carries its reason where it is written.
+    let proof = match (check, len_source) {
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
+            emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
         }
-    }
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {
+            let len_v = load_dynamic_array_len(cg, ptr)?;
+            emit_bounds_trap(cg, idx_val, len_v)?
+        }
+        // No length exists for this receiver — see the "deliberately left
+        // unguarded" case above. A header load here would compare the index
+        // against whatever precedes the buffer, so nothing is emitted, and the
+        // claim below is the one thing here that is not backed.
+        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
+            InBounds::assume_static("no length exists for this receiver; unbacked")
+        }
+        // Sema elided the guard on a bound it proved — a static array's length
+        // or a stamped element count.
+        (axle_hir::BoundsCheckPolicy::Elided, _) => {
+            InBounds::assume_static("sema proved the bound and elided the guard")
+        }
+    };
     // The addressing shape and the pointee type are one decision, carried in
     // a single `ElemGep` so the `[0, i]`-vs-`[i]` index count can never be
     // paired with the wrong pointee (a `[0, i]` on a scalar, or a `[i]` on an
@@ -314,21 +326,17 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(Addr::assume(cached, shape.element_type()));
     }
-    // SAFETY: a `Checked` index has already been trapped by `emit_bounds_trap`
-    // above if out of range, and an `Elided` / unchecked index carries
-    // sema-proven static bounds (`static_array_len` / `static_buf_count`) — so
-    // `idx_val` is within the allocation and `element_gep`'s inbounds
-    // precondition holds. inkwell's GEP builders are `unsafe` only as an API
-    // boundary: they emit a non-dereferencing address computation.
     let gep = match plan.addressing {
-        // The hint has no in-bounds obligation to discharge, so it does not
-        // take the `unsafe` path — see `Addressing::Hint`.
+        // A hint makes no in-bounds claim at all — see `Addressing::Hint` — so
+        // it takes the address that carries none, and the proof above is not
+        // consulted.
         Addressing::Hint => cg
             .ir()
             .element_gep_unchecked(shape, ptr, idx_val, plan.gep_label)?,
-        Addressing::Value | Addressing::Place => unsafe {
-            cg.ir().element_gep(shape, ptr, idx_val, plan.gep_label)?
-        },
+        Addressing::Value | Addressing::Place => cg
+            .ir()
+            .element_addr(shape, ptr, idx_val, proof, plan.gep_label)?
+            .ptr(),
     };
     cg.record_gep(key, gep);
     // The element type the address holds is `shape`'s own — the same value the
@@ -349,6 +357,7 @@ fn load_dynamic_array_len<'ctx, 'hir>(
     let len_gep = crate::hir_codegen::mem::header_slot(
         cg,
         base_ptr,
+        axle_common::limits::ARRAY_HEADER_SIZE,
         ARRAY_LEN_OFFSET,
         labels::LL_IDX_LEN_GEP,
     )?;
@@ -420,18 +429,31 @@ fn emit_bounds_trap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_i64: inkwell::values::IntValue<'ctx>,
     len_v: inkwell::values::IntValue<'ctx>,
-) -> Result<(), CodegenError> {
-    use inkwell::IntPredicate;
-    let bad = cg
-        .ir()
-        .int_compare(IntPredicate::UGE, idx_i64, len_v, labels::LL_IDX_BOUNDS_CMP)?;
-    crate::hir_codegen::runtime_call::emit_oob_guard(
-        cg,
-        bad,
+) -> Result<InBounds, CodegenError> {
+    let panic_ty = cg.context.void_type().fn_type(
+        &[cg.context.i64_type().into(), cg.context.i64_type().into()],
+        false,
+    );
+    let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_OOB, panic_ty)?;
+    let (proof, br) = cg.ir().guard_index(
         idx_i64,
         len_v,
-        labels::LL_IDX_BOUNDS_PANIC,
-        labels::LL_IDX_BOUNDS_OK,
-        labels::LL_IDX_BOUNDS_CALL,
-    )
+        IndexGuardLabels {
+            compare: labels::LL_IDX_BOUNDS_CMP,
+            abort_block: labels::LL_IDX_BOUNDS_PANIC,
+            ok_block: labels::LL_IDX_BOUNDS_OK,
+            abort_call: labels::LL_IDX_BOUNDS_CALL,
+        },
+        IndexAbort {
+            panic_fn,
+            args: &[idx_i64.into(), len_v.into()],
+        },
+    )?;
+    // The abort path is cold — which is a judgement about this program, not
+    // about the geometry, so the kernel hands the branch back rather than
+    // deciding it.
+    if let Some(br) = br {
+        branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    }
+    Ok(proof)
 }

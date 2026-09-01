@@ -132,6 +132,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let header_ptr = crate::hir_codegen::mem::header_slot(
         cg,
         s_ptr,
+        STRING_HEADER_SIZE,
         header_offset,
         labels::LL_STRLEN_HEADER_PTR,
     )?;
