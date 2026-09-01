@@ -31,13 +31,13 @@ use crate::hir_codegen::mem::array_alloc_guards;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
+use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, Addr};
+use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
-use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
@@ -354,56 +354,4 @@ fn write_array_header<'ctx, 'hir>(
     )?;
     cg.ir().store_at(len_slot, count)?;
     Ok(user)
-}
-
-/// The header slot `offset` bytes back from the user-visible pointer. The
-/// single place header arithmetic lives for every buffer that carries one:
-/// dynamic arrays (the `ARRAY_*_OFFSET` constants — the allocation's header
-/// write, the free paths, the dynamic bounds guard) and strings (the `i64`
-/// length header at `-STRING_HEADER_SIZE`, read by `builtins::strings`).
-///
-/// `header_bytes` is the width the caller's buffer shape declares, and the
-/// kernel checks `offset` against it. Passing it rather than assuming the
-/// widest is the point: an array's header is 16 bytes and a string's is 8, so
-/// a single assumed width would accept a `-16` on a string and read the eight
-/// bytes before its allocation.
-pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
-    header_bytes: u64,
-    offset: i64,
-    label: &str,
-) -> Result<Addr<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type().as_basic_type_enum();
-    // The kernel checks the offset against the header's declared width, so an
-    // offset outside it is a refusal rather than a read of whatever precedes
-    // the buffer — which is why there is no obligation left to carry here.
-    //
-    // Every slot a header holds is an `i64` — the array's capacity and length,
-    // the string's tagged length — so the address says so, and no reader
-    // restates a width the slot might not have.
-    Ok(cg
-        .ir()
-        .header_slot(user_ptr, header_bytes, offset, i64_ty, label)?)
-}
-
-/// Recover the libc allocation base of a dynamic-array buffer from its
-/// user-visible pointer: the capacity slot at `ARRAY_CAP_OFFSET` is the
-/// start of the allocation. Used by the `Free` / `FreeArray` lowerings.
-pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    // The capacity slot's address *is* the allocation base, but what is wanted
-    // here is the pointer `free` / `realloc` take, not a slot to read — the two
-    // coincide in the arithmetic and not in what they are for, so the `i64` the
-    // slot holds is dropped rather than carried into a deallocator's argument.
-    Ok(header_slot(
-        cg,
-        user_ptr,
-        ARRAY_HEADER_SIZE,
-        ARRAY_CAP_OFFSET,
-        labels::LL_ARR_HDR_BASE_GEP,
-    )?
-    .ptr())
 }
