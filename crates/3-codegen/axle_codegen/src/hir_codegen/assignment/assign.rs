@@ -9,13 +9,14 @@
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::aggregates::coerce_enum_boundary;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
 /// to the slot width (and `Bool`→`i8` array-storage shape), store, then
@@ -186,8 +187,8 @@ fn apply_bit_op<'ctx, 'hir>(
     // a typed guard rather than `into_int_value()` — the latter panics
     // inside inkwell on a `FloatValue`, which would crash the compiler
     // (CONV-021/023) if the gate ever regressed.
-    let l = expect_int(lhs)?;
-    let r = expect_int(rhs)?;
+    let l = expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+    let r = expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     // `x >>= n` must select the same instruction `x = x >> n` does, and that
     // is the shifted value's signedness. `result_ty` is the target's type,
     // which for a compound assignment *is* the left operand — the witness
@@ -211,19 +212,6 @@ fn apply_bit_op<'ctx, 'hir>(
         BitOp::Ushr => cg.ir().right_shift(l, r, false, labels::LL_LSHR)?,
     };
     Ok(out.into())
-}
-
-/// Extract an [`IntValue`] from a coerced operand, returning a typed
-/// `internal_err` instead of panicking when the value is not an integer.
-/// Replaces a raw `into_int_value()` on the compound-bit path so a
-/// regression of sema's bitwise gate surfaces as a propagated diagnostic
-/// (the unwind of an inkwell panic could otherwise cross the FFI
-/// boundary).
-fn expect_int(v: BasicValueEnum) -> Result<IntValue, CodegenError> {
-    match v {
-        BasicValueEnum::IntValue(iv) => Ok(iv),
-        _ => Err(internal_err(msg::COMPOUND_BIT_NON_INTEGER)),
-    }
 }
 
 /// Apply an `ArithOp` to two same-typed scalar values, dispatching
@@ -264,8 +252,8 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // Delegate to the standalone float path so the divisor-zero
         // guard (and FpMode stamping) fires on compound `x /= y` too;
         // the shared helper owns the canonical per-op label.
-        let l = expect_float(lhs)?;
-        let r = expect_float(rhs)?;
+        let l = expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
+        let r = expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
@@ -274,8 +262,8 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // helper owns the canonical per-op label. A compound target
         // carries no per-node signedness stamp, and every current scalar
         // is signed, so the signed witness matches the standalone path.
-        let l = expect_arith_int(lhs)?;
-        let r = expect_arith_int(rhs)?;
+        let l = expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        let r = expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the
         // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
         let out = crate::hir_codegen::ops::arith_int(
@@ -287,74 +275,5 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
             crate::hir_codegen::ops::SignedDivGuard::Emit,
         )?;
         Ok(out.into())
-    }
-}
-
-/// Extract an [`IntValue`] on the integer arith path, returning a typed
-/// `internal_err` instead of panicking when the coerced operand is not
-/// an integer. The `Vec` result type is routed to `arith_vector`
-/// upstream, so this only catches an unexpected LLVM shape rather than a
-/// regressed sema gate.
-fn expect_arith_int<'ctx>(v: BasicValueEnum<'ctx>) -> Result<IntValue<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::IntValue(iv) => Ok(iv),
-        _ => Err(internal_err(msg::COMPOUND_ARITH_NON_INTEGER)),
-    }
-}
-
-/// Extract a [`FloatValue`] on the float arith path, returning a typed
-/// `internal_err` instead of panicking when the coerced operand is not a
-/// float. Mirrors [`expect_arith_int`] so neither scalar path can crash
-/// inkwell on an unexpected LLVM shape.
-fn expect_float<'ctx>(v: BasicValueEnum<'ctx>) -> Result<FloatValue<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::FloatValue(fv) => Ok(fv),
-        _ => Err(internal_err(msg::COMPOUND_ARITH_NON_FLOAT)),
-    }
-}
-
-#[cfg(test)]
-mod typed_guard_tests {
-    use super::{expect_arith_int, expect_float};
-    use inkwell::context::Context;
-    use inkwell::values::BasicValueEnum;
-
-    /// The integer arith guard accepts a scalar `IntValue`.
-    #[test]
-    fn test_expect_arith_int_accepts_int_value() {
-        let ctx = Context::create();
-        let v: BasicValueEnum = ctx.i32_type().const_int(7, false).into();
-        assert!(expect_arith_int(v).is_ok());
-    }
-
-    /// A `VectorValue` on the integer arith path is rejected as a typed
-    /// internal error rather than panicking inside inkwell — the regression
-    /// guard for the `v += w` compound-vector crash.
-    #[test]
-    fn test_expect_arith_int_rejects_vector_value() {
-        let ctx = Context::create();
-        let vec_ty = ctx.i32_type().vec_type(4);
-        let v: BasicValueEnum = vec_ty.const_zero().into();
-        assert!(
-            expect_arith_int(v).is_err(),
-            "a vector operand on the scalar int path must surface a typed error, not panic"
-        );
-    }
-
-    /// The float arith guard accepts a scalar `FloatValue`.
-    #[test]
-    fn test_expect_float_accepts_float_value() {
-        let ctx = Context::create();
-        let v: BasicValueEnum = ctx.f64_type().const_float(1.5).into();
-        assert!(expect_float(v).is_ok());
-    }
-
-    /// A non-float operand on the float arith path is a typed error, never
-    /// an inkwell panic.
-    #[test]
-    fn test_expect_float_rejects_int_value() {
-        let ctx = Context::create();
-        let v: BasicValueEnum = ctx.i32_type().const_int(3, false).into();
-        assert!(expect_float(v).is_err());
     }
 }
