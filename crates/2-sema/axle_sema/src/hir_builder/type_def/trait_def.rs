@@ -279,11 +279,78 @@ fn resolve_trait_supertype(
         // A `User` id that is not a trait (class / enum / struct / alias),
         // or any scalar / composite shape, is not a legal supertype.
         _ => {
-            if !ctx.is_stdlib_module {
+            // Silent only where there is provably no table to resolve
+            // against — a sibling-module supertype during single-module sema.
+            // With the pre-discovery view in hand, a supertype that resolves
+            // to something other than a trait is a supertype that is wrong,
+            // and dropping it leaves the trait with one fewer contract to
+            // satisfy.
+            if !ctx.may_drop_unresolved_name() {
                 let name = as_named(ty).unwrap_or("<non-trait>");
                 ctx.err(SemanticError::trait_extends_non_trait(name, span));
             }
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn named(name: &str) -> axle_ast::AxleType {
+        axle_ast::AxleType::Named {
+            name: name.to_string(),
+            generic_args: Vec::new(),
+            is_dyn: false,
+        }
+    }
+
+    /// A supertype that resolves to a class rather than a trait, in a stdlib
+    /// module that *can* see its siblings, is a supertype that is wrong.
+    /// Dropping it leaves the trait with one fewer contract to satisfy, and
+    /// every implementer is then checked against the shorter one.
+    #[test]
+    fn test_resolve_trait_supertype_stdlib_with_sibling_view_reports_a_non_trait() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        ctx.stdlib_meta
+            .modules
+            .push(axle_hir::stdlib_metadata::StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
+        // A registered class, so the name resolves — to the wrong kind.
+        let id = ctx.program.push_type(HirTypeDef::Class {
+            name: "NotATrait".into(),
+            base: None,
+            fields: Vec::new(),
+            traits: Vec::new(),
+            methods: Vec::new(),
+            span: sp(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            facts: Default::default(),
+        });
+        ctx.naming.ids.insert_type("NotATrait".to_string(), id);
+
+        assert_eq!(
+            resolve_trait_supertype(&mut ctx, &named("NotATrait"), sp()),
+            None
+        );
+        assert_eq!(
+            ctx.errors
+                .iter()
+                .filter(|e| e.code == ErrorCode::E0001)
+                .count(),
+            1,
+            "a resolvable non-trait supertype is reported once the siblings are visible"
+        );
     }
 }

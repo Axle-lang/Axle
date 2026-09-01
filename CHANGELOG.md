@@ -105,6 +105,21 @@ under **Breaking**.
 
 ### Fixed
 
+- **A standard-library class is now seen to implement the traits it
+  declares.** Each stdlib source is analysed on its own, so a supertype
+  declared by a sibling module — `class Socket : Closeable`, where `Closeable`
+  lives elsewhere — did not resolve, and was dropped in silence rather than
+  reported. The exported class then carried no trait at all: an unclosed
+  `Socket` was never reported as a resource leak, and a stdlib value was not
+  recognised where its trait was expected. The silence is now bounded by what
+  is actually knowable, so those names resolve and the ones that genuinely do
+  not exist are reported instead.
+
+  A stdlib **handle** class — `Pattern`, `Socket` — is exempt from the
+  unclosed-resource diagnostic, and always was in substance: the compiler
+  emits a single scope-exit release on the sole owner of the handle, so asking
+  for a visible `close()` would be asking for a call it already writes.
+
 - **Re-binding a `T[]` array now writes the buffer it names.** A binding
   declared `T[]` and initialised from an inline constructor took the
   initialiser's fixed shape, so the slot became inline storage:

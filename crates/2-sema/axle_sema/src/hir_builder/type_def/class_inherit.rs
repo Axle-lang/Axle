@@ -131,16 +131,18 @@ fn resolve_inherited_type(
     if let Some(id) = ctx.naming.ids.lookup_type(name) {
         return Some(id);
     }
-    // Stdlib `.axle` sources can extend classes that live in
-    // sibling modules — e.g. `class IOException extends Exception`
-    // where `Exception` is declared in `runtime/lang`. The full
-    // resolution table isn't available during single-module sema
-    // (each stdlib file is analysed in isolation), so under
-    // `is_stdlib_module` we silently drop unknown bases rather
-    // than throwing E0014. The codegen pass that materialises the
-    // class layout sees the merged metadata and binds the parent
-    // properly there.
-    if ctx.is_stdlib_module {
+    // Stdlib `.axle` sources can extend classes that live in sibling
+    // modules — `class IOException extends Exception`, where `Exception` is
+    // declared in `runtime/lang` — and each stdlib file is analysed in
+    // isolation, so such a base does not resolve here. That is the case the
+    // silence exists for, and it is bounded by `may_drop_unresolved_name`:
+    // only where the metadata names no module at all is there provably no
+    // table to ask. The stdlib's own build is handed the pre-discovery view
+    // of every sibling, so a base that still fails there is a base that does
+    // not exist — and absorbing it is not "a base with no fields": it moves
+    // every own field of this class down by the number of inherited ones, and
+    // codegen transcribes those positions into GEP offsets with nothing red.
+    if ctx.may_drop_unresolved_name() {
         return None;
     }
     // User code path: lazy-synthesise the stdlib class so a user
@@ -165,4 +167,90 @@ fn resolve_inherited_type(
     }
     ctx.err(SemanticError::undefined_type(name, span));
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn named(name: &str) -> axle_ast::AxleType {
+        axle_ast::AxleType::Named {
+            name: name.to_string(),
+            generic_args: Vec::new(),
+            is_dyn: false,
+        }
+    }
+
+    fn with_sibling_view(ctx: &mut LowerCtx) {
+        ctx.stdlib_meta
+            .modules
+            .push(axle_hir::stdlib_metadata::StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
+    }
+
+    /// A stdlib module analysed in isolation genuinely cannot see a base
+    /// declared by a sibling — `class IOException extends Exception` — so the
+    /// silence is warranted and nothing is reported.
+    #[test]
+    fn test_resolve_inherited_type_stdlib_without_sibling_view_stays_silent() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        assert_eq!(
+            resolve_inherited_type(&mut ctx, &named("Exception"), sp()),
+            None
+        );
+        assert!(
+            ctx.errors.is_empty(),
+            "no table exists to resolve against, so there is nothing to report"
+        );
+    }
+
+    /// With the pre-discovery view of every sibling in hand — which is what
+    /// the stdlib's own build is handed — a base that still fails is a base
+    /// that does not exist. This is the probe that used to build green:
+    /// absorbing it is not "a base with no fields", it moves every own field
+    /// of the class down by the number of inherited ones, and codegen
+    /// transcribes those positions into GEP offsets with nothing red.
+    #[test]
+    fn test_resolve_inherited_type_stdlib_with_sibling_view_reports_the_missing_base() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        with_sibling_view(&mut ctx);
+        assert_eq!(
+            resolve_inherited_type(&mut ctx, &named("NoSuchBaseAnywhere"), sp()),
+            None
+        );
+        assert_eq!(
+            ctx.errors
+                .iter()
+                .filter(|e| e.code == ErrorCode::E0014)
+                .count(),
+            1,
+            "an unresolvable base in a module that CAN see its siblings is E0014"
+        );
+    }
+
+    /// The user path never had the dispensation and must be unaffected.
+    #[test]
+    fn test_resolve_inherited_type_user_code_reports_the_missing_base() {
+        let mut ctx = LowerCtx::new();
+        assert_eq!(
+            resolve_inherited_type(&mut ctx, &named("NoSuchBaseAnywhere"), sp()),
+            None
+        );
+        assert_eq!(
+            ctx.errors
+                .iter()
+                .filter(|e| e.code == ErrorCode::E0014)
+                .count(),
+            1
+        );
+    }
 }

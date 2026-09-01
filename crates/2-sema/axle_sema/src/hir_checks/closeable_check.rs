@@ -21,6 +21,15 @@
 //!
 //! The walker is intentionally conservative — any visible release call OR a
 //! `return local` (ownership transfer to the caller) clears the local.
+//!
+//! A **stdlib handle class with a registered teardown** is not tracked at all:
+//! `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the sole
+//! owner of the handle and collapses every alias onto it, so the resource is
+//! released and the premise above does not hold. The skip is keyed on the
+//! registered teardown rather than on being a handle class, because one
+//! *without* a release method is deliberately left un-torn-down — a leak, never
+//! a double-free, since a handle is a shared `i64` — and is exactly the case
+//! this check should still report.
 //! Parameters are never tracked: the caller passed the handle in and stays
 //! responsible for releasing it (the borrowed-handle convention).
 //!
@@ -111,6 +120,21 @@ fn check_function(
             continue;
         }
         if let Some(class) = l.ty.peel_class_id() {
+            // A stdlib **handle** class whose release method is registered is
+            // torn down by the compiler: `drop_insertion` stamps a single
+            // scope-exit `CloseStdlibHandle` on the sole owner of the handle,
+            // collapsing every alias onto it. The resource is released, so the
+            // premise of this check — that a local never closed is a local
+            // that leaks — does not hold, and the diagnostic would ask the
+            // author to write a call the compiler already emits.
+            //
+            // Keyed on the registered teardown rather than on "is a handle
+            // class", because a handle class *without* one is left
+            // un-torn-down on purpose (a leak, never a double-free) and is
+            // exactly the case this check should still report.
+            if program.stdlib_handle_teardown(class).is_some() {
+                continue;
+            }
             if program.class_implements(class, closeable_id) {
                 tracked.insert(
                     l.id,
@@ -591,5 +615,35 @@ mod tests {
         let errs = run(&prog);
         assert_eq!(errs.len(), 1, "{:?}", errs);
         assert!(errs[0].message.contains("f1"), "{:?}", errs[0]);
+    }
+
+    /// A stdlib handle class with a registered release method is torn down by
+    /// the compiler — `drop_insertion` stamps one scope-exit
+    /// `CloseStdlibHandle` on the sole owner and collapses every alias onto
+    /// it. The premise of this check does not hold there, and the diagnostic
+    /// would ask the author to write the call the compiler already emits.
+    #[test]
+    fn handle_class_with_a_registered_teardown_is_not_reported() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        assert_eq!(run(&prog).len(), 1, "the same local, before registration");
+
+        prog.add_stdlib_handle_teardown(TypeId::new(1), FunctionId::new(0));
+        assert!(
+            run(&prog).is_empty(),
+            "a local the compiler closes is not a local that leaks"
+        );
+    }
+
+    /// And the skip is keyed on the *registered teardown*, not on being a
+    /// handle class: one with no release method is deliberately left
+    /// un-torn-down (a leak, never a double-free, since a handle is a shared
+    /// `i64`), which is exactly the case that must still be reported.
+    #[test]
+    fn handle_class_without_a_teardown_is_still_reported() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        prog.stdlib_handle_classes.insert(TypeId::new(1));
+        let errs = run(&prog);
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 }
