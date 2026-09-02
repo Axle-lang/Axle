@@ -209,7 +209,8 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, inner);
             out.push(')');
         }
-        HirExprKind::TryUnwrapShared(inner) => {
+        HirExprKind::TryUnwrapShared(u) => {
+            let inner = &u.inner;
             out.push_str("Shared::try_unwrap(");
             write_expr(out, program, inner);
             out.push(')');

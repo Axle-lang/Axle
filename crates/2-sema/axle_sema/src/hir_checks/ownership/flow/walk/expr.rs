@@ -90,7 +90,8 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 state.set(key, BindingState::Consumed { at: expr.span });
             }
         }
-        HirExprKind::TryUnwrapShared(inner) => {
+        HirExprKind::TryUnwrapShared(u) => {
+            let inner = &u.inner;
             // `Shared::try_unwrap(s)` consumes `s`: the speculative
             // `axle_refcount_decrement` IS the drop of this handle's
             // reference. On the unique branch ownership is recovered as

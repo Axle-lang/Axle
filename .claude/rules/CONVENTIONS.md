@@ -53,7 +53,17 @@ recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: watchdogs `tools/watchdogs/check_no_hir_walker_in_codegen.sh` +
 `tools/watchdogs/check_no_hir_visit_in_codegen.sh` +
 `tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
-from `hir_codegen/read/`, so a lowerer has nothing to re-derive from).
+from `hir_codegen/read/`, so a lowerer has nothing to re-derive from) +
+`tools/watchdogs/check_no_hir_fact_call_in_codegen.sh` (the same rule read at
+the **call**: those three ask where a helper is *declared*, so a
+`fn(&HirExpr) -> fact` hosted in L0 passes all of them and is still codegen
+deriving a fact from HIR shape when codegen calls it —
+`PointerNullability::of_operand` was exactly that, deciding at emission whether
+a refcount decrement keeps its null guard. The forbidden names are **derived**
+from `axle_hir`'s own signatures rather than carried as a list, since a list
+would not know about the next such helper. A `&HirType` parameter is not
+collected: a type is data codegen must read to choose its LLVM types, and that
+is the line CONV-001 draws).
 
 ### CONV-002 — `match &expr.kind` / `match &stmt.kind` is banned outside declared dispatchers
 **Rule**: matching on `HirExprKind` / `HirStmtKind` is allowed only in
@@ -665,7 +675,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `check_no_hir_walker_in_codegen.sh`, `check_no_hir_visit_in_codegen.sh`, `check_hir_read_is_confined.sh` |
+| CONV-001 | hard | `check_no_hir_walker_in_codegen.sh`, `check_no_hir_visit_in_codegen.sh`, `check_hir_read_is_confined.sh`, `check_no_hir_fact_call_in_codegen.sh` |
 | CONV-002 | hard | `check_no_kind_match_outside_dispatcher.sh` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |

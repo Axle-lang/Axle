@@ -424,12 +424,15 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32)))),
-            HirExprKind::TryUnwrapShared(Box::new(HirExpr::new(
-                HirNodeId::new(0),
-                sp(),
-                shared_ty(),
-                HirExprKind::Local(s),
-            ))),
+            HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
+                inner: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    shared_ty(),
+                    HirExprKind::Local(s),
+                )),
+                nullability: Default::default(),
+            })),
         );
         let consume = HirStmt::new(HirStmtKind::Expression(unwrap), sp());
         let mut prog = HirProgram::new();

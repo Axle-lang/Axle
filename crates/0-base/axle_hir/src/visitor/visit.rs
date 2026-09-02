@@ -399,11 +399,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
-        | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
+        HirExprKind::TryUnwrapShared(u) => v.visit_expr(&u.inner),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             v.visit_expr(inner)
         }

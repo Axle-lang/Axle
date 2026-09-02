@@ -249,7 +249,12 @@ struct TransitionConsumedCollector {
 
 impl HirVisit for TransitionConsumedCollector {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
-        if let HirExprKind::ShareOwned(inner) | HirExprKind::TryUnwrapShared(inner) = &expr.kind {
+        let transition = match &expr.kind {
+            HirExprKind::ShareOwned(inner) => Some(inner.as_ref()),
+            HirExprKind::TryUnwrapShared(u) => Some(u.inner.as_ref()),
+            _ => None,
+        };
+        if let Some(inner) = transition {
             if let HirExprKind::Local(id) = inner.kind {
                 self.consumed.insert(id);
             }
