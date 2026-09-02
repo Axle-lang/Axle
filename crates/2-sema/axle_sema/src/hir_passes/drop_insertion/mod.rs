@@ -105,9 +105,12 @@ mod local_cfg;
 mod local_flow;
 mod local_reclaim;
 mod own_params;
+mod realias;
 mod release;
 mod returns_fresh;
 mod terminates;
+#[cfg(test)]
+mod test_support;
 mod walker_ops;
 
 /// Re-exported for `hir_passes::async_lowering`: the exact node-id
@@ -501,6 +504,39 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
         .collect()
 }
 
+/// The locals whose release this body performs somewhere other than a scope
+/// exit, each with the reason — a `free` written by hand, a move into a
+/// callee, an `own ↔ Shared` transition.
+///
+/// Read off the source, and handed straight to the ledger: it is the ledger
+/// that keeps both indexes of the fact (the storage it closes, and the name it
+/// was written against), so nothing here holds a second copy that could
+/// disagree with it.
+fn withheld_by_name(
+    f: &HirFunction,
+    moved_out: &HashSet<LocalId>,
+    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+) -> Vec<(LocalId, Withheld)> {
+    let by_hand =
+        collect_explicit_freed(&f.body)
+            .into_iter()
+            .chain(collect_explicit_handle_closes(
+                &f.body,
+                handle_teardown_methods,
+            ));
+    moved_out
+        .iter()
+        .copied()
+        .map(|l| (l, Withheld::MovedOut))
+        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
+        .chain(
+            collect_transition_consumed(&f.body)
+                .into_iter()
+                .map(|l| (l, Withheld::TransitionConsumed)),
+        )
+        .collect()
+}
+
 /// The ledger a function starts its walk with: empty of claims, and already
 /// carrying every backing this scope will **not** release.
 ///
@@ -524,32 +560,14 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
 ///   is granted it.
 fn withheld_ledger(
     f: &HirFunction,
-    moved_out: &HashSet<LocalId>,
-    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+    released: &[(LocalId, Withheld)],
 ) -> ReleaseLedger<Backed, ReleasePlan, Withheld> {
     let mut ledger = ReleaseLedger::new();
-    let by_hand =
-        collect_explicit_freed(&f.body)
-            .into_iter()
-            .chain(collect_explicit_handle_closes(
-                &f.body,
-                handle_teardown_methods,
-            ));
-    let released = moved_out
-        .iter()
-        .copied()
-        .map(|l| (l, Withheld::MovedOut))
-        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
-        .chain(
-            collect_transition_consumed(&f.body)
-                .into_iter()
-                .map(|l| (l, Withheld::TransitionConsumed)),
-        );
     // Every displacement is discarded deliberately here and below: this runs
     // *before* the walk, so no name is on the emission stack yet and there is
     // nothing a revoked filing could strand. During the walk the answer is the
     // opposite one — see `release::Walker::honour`.
-    for (local, reason) in released {
+    for (local, reason) in released.iter().copied() {
         let _ = ledger.withhold(Backed::Local(local), reason);
     }
     // The caller's names, filed before any claim so the order the two facts are
@@ -598,6 +616,7 @@ fn rewrite_function(
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
+    let released_by_name = withheld_by_name(f, &moved_out, tables.handle_teardown_methods);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -609,6 +628,8 @@ fn rewrite_function(
         fn_span: f.span,
         dtor_elided_containers,
         loop_scope_depth: Vec::new(),
+        decl_scope: HashMap::new(),
+        handed_on: HashSet::new(),
         field_aliases: HashMap::new(),
         handle_teardowns: tables.handle_teardowns,
         destructors: tables.destructors,
@@ -621,7 +642,7 @@ fn rewrite_function(
         // body already uses.
         owning_enums: tables.owning_enums,
         minter: LocalMinter::for_function(f),
-        releases: withheld_ledger(f, &moved_out, tables.handle_teardown_methods),
+        releases: withheld_ledger(f, &released_by_name),
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
@@ -686,6 +707,19 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
+    /// Stores whose superseded buffer was handed to a name that still reaches
+    /// it. The reclaim before such a store stands down: the buffer has a
+    /// releaser, and the name that has it reads the buffer below the store.
+    pub(super) handed_on: HashSet<HirNodeId>,
+    /// The block each local was declared in, by serial.
+    ///
+    /// Recorded for **every** binding, not only the owning ones: the name that
+    /// inherits a release is typically one that owed nothing when it was
+    /// declared (`let b = a` claims nothing — `a` holds the filing), and it is
+    /// exactly that name a later `a = c` hands the abandoned backing to. A
+    /// release is owed at the block of the name that emits it, so the block has
+    /// to be known before anyone knows the name will emit anything.
+    pub(super) decl_scope: HashMap<LocalId, u32>,
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` abandons that buffer, so the alias is promoted to
     /// its sole owner and freed at scope exit (`promote_field_aliases`).
@@ -870,9 +904,29 @@ impl HirStmtRewrite for Walker<'_> {
         }
 
         // A tail-position reassignment (`if { s = malloc }`, `{ …; s = m }`)
-        // overwrites an owned local exactly like a statement-position one, so
-        // reclaim its old value before the tail store is evaluated.
+        // overwrites an owned local exactly like a statement-position one, and
+        // is owed the same two steps in the same order: the ledger learns the
+        // name moved, and only then does the reclaim decide whether the
+        // superseded value still needs freeing here.
+        //
+        // Both, not one — when the tail yields nothing. A block whose last
+        // statement is a store parks it in `result` rather than in `stmts`, so
+        // `handle_stmt` never sees it, and `if (cond) { a = c; }` is that
+        // shape. With the reclaim wired here and the ledger not, the store was
+        // reclaimed but never recorded: the name kept the release of a buffer
+        // it no longer reached, and on the path that took the branch it named
+        // the same storage as the binding that also held one — two releases,
+        // one buffer.
+        //
+        // A target declared in *this* block is the one exception, and
+        // `defuse_tail_realiased_assigns` states why: the value being yielded
+        // is the storage that store produced, so which of this block's
+        // bindings still owes a release is settled by the escape reading in
+        // `hoist_result_past_decs`, not by a move inside the ledger.
         if let Some(result) = block.result.as_ref() {
+            if let Some(serial) = self.scopes.last().map(|s| s.serial) {
+                self.defuse_tail_realiased_assigns(result, serial);
+            }
             self.reclaim_reassigned_local(result, result.span, &mut rewritten);
         }
 
@@ -903,22 +957,6 @@ mod tests {
             size: ArraySize::Dynamic,
             elem: Box::new(HirType::I32),
         }
-    }
-
-    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local, the shape
-    /// `handle_variable_decl` files unconditionally, so its scope exit emits a
-    /// `FreeArray`.
-    fn array_local_decl(id: u32) -> HirStmt {
-        HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(id),
-                name: format!("a{id}"),
-                ty: array_dyn_ty(),
-                init: None,
-                mutability: Mutability::Mutable,
-            }),
-            sp(),
-        )
     }
 
     fn array_local(id: u32) -> HirLocal {
@@ -1486,44 +1524,98 @@ mod tests {
         );
     }
 
-    /// A reassignment `w0 = w1` nested inside a larger expression
-    /// statement (here a comma-free `Block` value position is unavailable
-    /// at the statement level, so an argument-position assign is used) is
-    /// still defused: the nested-`Assign` walk drops `w0`'s `WeakDec` so
-    /// the shared slot is decremented once. Locks DROP_INSERTION F5.
-    #[test]
-    fn test_weak_nested_reassignment_defused() {
+    /// Build `-(w<target> = w<src>)` — a reassignment nested inside a larger
+    /// expression statement, so only the nested-`Assign` walk can reach it. A
+    /// value-position block is unavailable at the statement level, which is why
+    /// the wrapper is a unary.
+    fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
         use axle_hir::{HirAssignExpr, HirLValue};
-        // `let w0 = <local 8>; let w1 = <local 9>; -(w0 = w1);`
-        let w0_decl = weak_decl(0, weak_local_expr(8));
-        let w1_decl = weak_decl(1, weak_local_expr(9));
         let assign = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             weak_ty(),
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
-                value: Box::new(weak_local_expr(1)),
+                target: HirLValue::Local(LocalId::new(target)),
+                value: Box::new(weak_local_expr(src)),
             }),
         );
-        // Wrap the assign in a unary so it is NOT a top-level `Assign`
-        // expression statement — only the nested-walk defuse can reach it.
-        let nested = HirExpr::new(
-            HirNodeId::new(0),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                    op: axle_hir::UnaryOp::Neg,
+                    operand: Box::new(assign),
+                }),
+            )),
             sp(),
-            HirType::Unit,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
-                op: axle_hir::UnaryOp::Neg,
-                operand: Box::new(assign),
-            }),
-        );
-        let nested_stmt = HirStmt::new(HirStmtKind::Expression(nested), sp());
+        )
+    }
+
+    /// A nested reassignment is reached by the walk.
+    ///
+    /// `w0` and `w1` each name their own weak slot and each hold its dec. The
+    /// store makes `w0` name `w1`'s, and nothing is left naming the slot `w0`
+    /// held — abandoned, so its dec cannot be emitted by anyone and the weak
+    /// count stays raised. A leak, and the side to be wrong on: a dec too many
+    /// underflows a count `downgrade` raised once (release: wrap to `u32::MAX`;
+    /// debug: a runtime tripwire).
+    ///
+    /// The count is what makes this test say something. An assign the nested
+    /// walk never reached would leave both decs standing, so **2** is the
+    /// failure this pins and **1** is the walk having seen the store.
+    #[test]
+    fn test_weak_nested_reassignment_is_reached_by_the_walk() {
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
             body: HirBlock::new(
-                vec![seed_weak(8), seed_weak(9), w0_decl, w1_decl, nested_stmt],
+                vec![seed_weak(0), seed_weak(1), nested_weak_reassign(0, 1)],
+                sp(),
+            ),
+            locals: vec![weak_hir_local(0), weak_hir_local(1)],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run_analysed(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_weak_decs(&prog.functions[0].body),
+            1,
+            "the store was seen: the slot the moved name left has no name to dec it"
+        );
+    }
+
+    /// A reassignment does not take an unrelated slot's dec with it.
+    ///
+    /// `w0` reads slot 8 and `w1` reads slot 9; `w0 = w1` moves *one name*. In
+    /// machine terms slot 8 is untouched — local 8 still holds its handle — so
+    /// its dec is still owed, and this is the same program as
+    /// [`test_weak_distinct_slots_each_decremented`] with one store added. A
+    /// store cannot remove a dec from a slot it never wrote.
+    ///
+    /// Merging the two names instead — the operation a *declaration* calls for
+    /// — absorbed slot 8's whole backing into slot 9's, and slot 8's dec was
+    /// superseded: the weak count it raised was never lowered (ledger
+    /// §0.0.18). [`test_weak_declaration_alias_decremented_once`] is the other
+    /// half of the pair, and the two must not answer the same way.
+    #[test]
+    fn test_weak_reassignment_leaves_an_unrelated_slot_decremented() {
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![
+                    seed_weak(8),
+                    seed_weak(9),
+                    weak_decl(0, weak_local_expr(8)),
+                    weak_decl(1, weak_local_expr(9)),
+                    nested_weak_reassign(0, 1),
+                ],
                 sp(),
             ),
             locals: vec![
@@ -1540,8 +1632,8 @@ mod tests {
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
-            1,
-            "a nested reassignment between two Weak slots must collapse to one WeakDec"
+            2,
+            "each weak slot keeps the dec it is owed; the store moved a name, not a slot"
         );
     }
 

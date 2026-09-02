@@ -612,7 +612,21 @@ pub(super) fn init_reads_projection(expr: &HirExpr) -> bool {
 /// skipped (it cannot collapse a single-owner backing).
 #[derive(Default)]
 pub(super) struct AssignPairs {
-    pub(super) pairs: Vec<(LocalId, LocalId)>,
+    pub(super) pairs: Vec<AssignedName>,
+}
+
+/// One `target = src` between two locals, with the node it was written at.
+///
+/// The id travels with the pair because two passes over the same store have to
+/// agree: the one that moves the name in the ledger, and the one that decides
+/// whether the superseded buffer is reclaimed before the store. A nested
+/// assign is reached through the expression walk, so the enclosing statement's
+/// id cannot stand in for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AssignedName {
+    pub(super) at: axle_hir::HirNodeId,
+    pub(super) target: LocalId,
+    pub(super) src: LocalId,
 }
 
 impl HirVisit for AssignPairs {
@@ -621,7 +635,11 @@ impl HirVisit for AssignPairs {
             if let (Some(target), Some(src)) =
                 (assign.target.as_local(), peel_to_local(&assign.value))
             {
-                self.pairs.push((target, src));
+                self.pairs.push(AssignedName {
+                    at: expr.id,
+                    target,
+                    src,
+                });
             }
         }
         walk_hir_expr(self, expr);

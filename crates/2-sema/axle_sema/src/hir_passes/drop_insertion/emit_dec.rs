@@ -268,6 +268,8 @@ mod tests {
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
+                decl_scope: HashMap::new(),
+                handed_on: HashSet::new(),
                 field_aliases: HashMap::new(),
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,

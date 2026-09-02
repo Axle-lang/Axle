@@ -177,15 +177,47 @@ releases `c`'s buffer, then `c`'s free releases it again (double-free).
 Both are the same fact, and `drop_insertion` states it once. Every
 single-owner release is filed against the **backing** — the storage —
 rather than against the binding that names it, in the kernel's
-`ownership::ReleaseLedger`. A `let b = a`, an `a = c` reassignment
-(top-level or nested inside a larger expression), a `let b = obj.buf`
-projection: each merges two names onto one backing, and the second
-filing is refused rather than created, so the buffer is freed exactly
-once however many names reach it. `defuse_realiased_assigns` is now one
-`alias` call — the source remains the canonical owner, and the target's
-previous backing becomes unreachable and leaks, which is memory-safe and
-inherent to reassigning without an explicit `free()` (the same shape as
-`a = malloc()` overwriting a live pointer).
+`ownership::ReleaseLedger`. A `let b = a` and a `let b = obj.buf`
+projection each merge two names onto one backing, and the second filing is
+refused rather than created, so the buffer is freed exactly once however many
+names reach it.
+
+### A declaration merges; a reassignment moves one name
+
+`let b = a` and `a = c` look alike and are opposites, and the ledger has an
+operation for each. `alias` is the declaration: it really does make one storage
+out of two names. `repoint` is the reassignment: `a` reaches `c`'s storage from
+here on, and every other name that reached `a`'s previous backing **keeps
+reaching it** — `b` still holds the old buffer's address in machine terms.
+`defuse_realiased_assigns` calls `repoint`, at a top-level store and at one
+nested inside a larger expression alike, and at a store parked in a block's
+*result* (`if (cond) { a = c; }` is that shape, and it is the only way such a
+store is ever seen).
+
+The release does not travel with the name. Three outcomes, each read off the
+ledger's report rather than recognised by the walker:
+
+- the moved name held the old backing's release and another name still reaches
+  it — the release passes to that name (`Repointed::successor`) and is
+  registered in **its declaring block**, which is where it is owed and nowhere
+  else. A block that has already closed declines, and the buffer leaks;
+- nothing reaches the old backing any more (`Repointed::abandoned`) — no name
+  can emit its release, and the buffer leaks unless `local_reclaim` proves the
+  overwrite safe to reclaim before the store. The same shape as `a = malloc()`
+  overwriting a live pointer;
+- the name was rebound to storage it already reached — a machine no-op, and the
+  ledger is left exactly as it was.
+
+Two refusals keep the successor from becoming a second release. The reclaim
+before the store stands down when the release was handed on: the buffer has a
+releaser, and the name holding it reads the buffer below the store, so
+reclaiming would be a use-after-free before it is a double free. And a release
+the author writes by hand — a `free(a)`, a move into a callee, an `own ↔
+Shared` transition — follows the **name**: `free(a)` releases whatever `a`
+holds when it runs, which after the store is the storage it just joined. That
+one is keyed per name and not per backing, because `let b = a` puts two names
+on one storage and the ledger's own withholding can no longer say which of them
+the author wrote the free against.
 
 The ledger is also where "released elsewhere" lives: a buffer moved into
 a callee, freed by hand, or consumed by an `own ↔ Shared` transition is
