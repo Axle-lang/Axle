@@ -14,6 +14,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **A concatenated array is released again.** `let c = [ ...a, ...b ];` built a
+  fresh buffer that nothing ever freed — and for a `Shared<T>` element type,
+  the per-element reference the concat takes was never given back either, so
+  the referents leaked too:
+
+  ```axle
+  let all : Shared<Node>[] = [ new shared Node(1), ...src ];
+  ```
+
+  A leak faults nothing and changes no answer, so only a counted run sees it.
+  Concatenation now states its provenance like every other allocation, and both
+  the buffer and its element references come back.
+
 - **A `pub static` field of a `pub` class is now readable from a dependent
   crate.** The path resolved to the *type*, so the read came back typed as the
   class:

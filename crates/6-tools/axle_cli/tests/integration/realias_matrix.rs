@@ -419,3 +419,31 @@ fn main() : i32 {
         "and never more than were made: {frees} releases against {allocs} allocations"
     );
 }
+
+/// A concatenation allocates a new header-bearing buffer, and the binding it
+/// initialises owns it.
+///
+/// `ArrayConcat` was absent from the fresh-allocation reading, so that binding
+/// stated no origin and its claim came back `Unproven`: neither the buffer nor
+/// the per-element refcount decrements at its teardown were ever emitted. Two
+/// hundred turns of a loop make the shortfall a number rather than a rounding.
+#[test]
+fn test_array_concat_result_is_released_once_per_turn() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let k : i32 = 0;
+    while (k < 200) {
+        let a : i32[] = malloc<i32>(4);
+        let b : i32[] = [1, 2, 3];
+        let c : i32[] = [ ...a, ...b ];
+        if (c.length as i32 != 7) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#,
+        "array_concat_result",
+        600,
+    );
+}

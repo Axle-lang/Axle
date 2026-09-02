@@ -64,8 +64,17 @@ fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
 }
 
 /// `true` when `expr` produces a fresh, singly-owned heap value — the safe
-/// right-hand side of a move-in store. A call result (no owned-array
-/// producer analysis exists) and a bare read are excluded.
+/// right-hand side of a move-in store, and the storage a binding initialised
+/// with it acquired here. A call result (no owned-array producer analysis
+/// exists) and a bare read are excluded.
+///
+/// `ArrayConcat` belongs here for the same reason the others do, and its
+/// absence is what a missing entry costs: a concat allocates a new
+/// header-bearing buffer through the same path `malloc<T>(n)` uses, and the
+/// binding it initialises owns it. Left out, that binding stated no origin,
+/// its claim came back `Claim::Unproven`, and neither the array nor the
+/// per-element refcount decrements at its teardown were ever emitted — a leak
+/// no exit code can see.
 pub fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
     matches!(
         expr.kind,
@@ -74,6 +83,7 @@ pub fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::StructInit(_)
     )
 }
