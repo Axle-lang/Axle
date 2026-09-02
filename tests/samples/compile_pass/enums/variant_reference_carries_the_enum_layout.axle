@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// A variant reference is an expression of the enum's type, and it produces a
+// value in the enum's own layout — not a bare discriminant that each consumer
+// has to lift.
+//
+// The distinction is invisible until the value crosses into a slot that
+// declares the enum. Below it crosses six ways: a struct literal's field, a
+// field left to its default, an annotated `let`, an assignment, a call
+// argument, and a return. A producer handing back the bare tag makes each of
+// those a separate obligation to repair it, and the sixth one written is the
+// one nobody repairs — a `{ i32 }` slot handed an `i32`, which either reads
+// back by a layout coincidence or fails to assemble at all.
+//
+// The comparisons are what make the sample say something: each one reads the
+// value back out of the slot it crossed into, so a tag that landed at the
+// wrong shape is an exit code and not a silent pass.
+
+enum Kind : i32 {
+    None = 0,
+    Quit = 1,
+    Resize = 9,
+}
+
+struct Event {
+    kind  : Kind;
+    seen  : Kind = Kind::None;
+    stamp : i64;
+}
+
+fn describe(k : Kind) : i32 {
+    return match k {
+        Kind::None => 0,
+        Kind::Quit => 1,
+        Kind::Resize => 9,
+    };
+}
+
+fn latest() : Kind {
+    return Kind::Resize;
+}
+
+fn main() : i32 {
+    // A struct literal's field, and a field the literal leaves to its default.
+    let e = Event { kind: Kind::Quit, stamp: 12 };
+    if (e.kind != Kind::Quit) { return 1; }
+    if (e.seen != Kind::None) { return 2; }
+
+    // An annotated `let`, then an assignment into that same slot.
+    let k : Kind = Kind::None;
+    if (k != Kind::None) { return 3; }
+    k = Kind::Resize;
+    if (k != Kind::Resize) { return 4; }
+
+    // A call argument — both from a variant reference and from a slot.
+    if (describe(Kind::Quit) != 1) { return 5; }
+    if (describe(k) != 9) { return 6; }
+    if (describe(e.kind) != 1) { return 7; }
+
+    // A return slot.
+    if (latest() != Kind::Resize) { return 8; }
+
+    // The discriminant is the one sema stamped, reachable through a cast.
+    if ((Kind::Resize as i32) != 9) { return 10; }
+    if ((e.kind as i32) != 1) { return 11; }
+
+    return 0;
+}

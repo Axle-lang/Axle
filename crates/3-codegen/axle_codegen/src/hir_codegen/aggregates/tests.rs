@@ -72,10 +72,16 @@ fn tuple_access_lowers_to_extractvalue() {
     );
 }
 
-/// Regression: `Color::Blue` on `enum Color { Red, Green, Blue }`
-/// must lower to the variant's index (2), not `i32 0`.
+/// `Color::Blue` on `enum Color { Red, Green, Blue }` must carry the
+/// variant's sema-stamped discriminant (2), not `0`.
+///
+/// The function returns the **enum**, which is what sema builds for
+/// `fn pick() : Color { return Color::Blue; }`. Returning `i32` would be a
+/// program sema cannot produce, and pinning the lowering against it would let
+/// a bare tag pass for an enum value — the shape the return slot does not
+/// hold.
 #[test]
-fn scoped_path_lowers_to_variant_index() {
+fn scoped_path_carries_the_stamped_discriminant() {
     let mut hir = HirProgram::new();
     let color_id = hir.add_type(HirTypeDef::Enum {
         name: "Color".into(),
@@ -104,47 +110,18 @@ fn scoped_path_lowers_to_variant_index() {
         ],
         span: Span::dummy(),
     });
-    // `fn pick() : i32 { return Color::Blue; }` — Blue is at
-    // index 2 so the returned i32 must be 2.
-    let sp = HirExpr::new(
-        HirNodeId::new(0),
-        Span::dummy(),
-        HirType::User(color_id),
-        HirExprKind::ScopedPath {
-            namespace: color_id,
-            name: "Blue".into(),
-        },
-    );
-    let f = HirFunction {
-        name: "pick".into(),
-        return_type: HirType::I32,
-        body: HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Return(Some(sp)), Span::dummy())],
-            Span::dummy(),
-        ),
-        span: Span::dummy(),
-        ..Default::default()
-    };
-    hir.push_function(f);
-    let ctx = Context::create();
-    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-    module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = enum_return_ir(&mut hir, color_id, "pick", "Blue");
     assert!(
-        ir.contains("ret i32 2"),
-        "Color::Blue at index 2 must lower to `ret i32 2`; IR was:\n{}",
-        ir,
-    );
-    assert!(
-        !ir.contains("ret i32 0"),
-        "Regression guard: Color::Blue must not fall back to `ret i32 0`; IR was:\n{}",
+        ir.contains("ret %T.Color { i32 2 }"),
+        "Color::Blue must return the enum carrying discriminant 2; IR was:\n{}",
         ir,
     );
 }
 
-/// Different variants must produce different indices.
+/// Different variants must carry different discriminants — the half that
+/// keeps the lowering from answering with a constant it did not read.
 #[test]
-fn scoped_path_variants_have_distinct_indices() {
+fn scoped_path_variants_carry_distinct_discriminants() {
     let mut hir = HirProgram::new();
     let status_id = hir.add_type(HirTypeDef::Enum {
         name: "Status".into(),
@@ -167,45 +144,55 @@ fn scoped_path_variants_have_distinct_indices() {
         ],
         span: Span::dummy(),
     });
-    let ok = HirExpr::new(
+    enum_return_ir(&mut hir, status_id, "ok", "Ok");
+    let ir = enum_return_ir(&mut hir, status_id, "fail", "Fail");
+    assert!(
+        ir.contains("ret %T.Status zeroinitializer"),
+        "Ok carries discriminant 0, which prints as the zero aggregate\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("ret %T.Status { i32 1 }"),
+        "Fail carries discriminant 1\n{}",
+        ir,
+    );
+}
+
+/// Compile `fn <name>() : <enum> { return <enum>::<variant>; }` into `hir` and
+/// return the whole module's IR. Shared by the two scoped-path tests so both
+/// pin the same shape from one construction.
+fn enum_return_ir(
+    hir: &mut HirProgram,
+    enum_id: axle_hir::TypeId,
+    name: &str,
+    variant: &str,
+) -> String {
+    let sp = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
-        HirType::User(status_id),
+        HirType::User(enum_id),
         HirExprKind::ScopedPath {
-            namespace: status_id,
-            name: "Ok".into(),
+            namespace: enum_id,
+            name: variant.into(),
         },
     );
-    let fail = HirExpr::new(
-        HirNodeId::new(0),
-        Span::dummy(),
-        HirType::User(status_id),
-        HirExprKind::ScopedPath {
-            namespace: status_id,
-            name: "Fail".into(),
-        },
-    );
-    let mk_fn = |name: &str, body_expr: HirExpr| HirFunction {
+    hir.push_function(HirFunction {
         name: name.into(),
-        return_type: HirType::I32,
+        return_type: HirType::User(enum_id),
         body: HirBlock::new(
-            vec![HirStmt::new(
-                HirStmtKind::Return(Some(body_expr)),
-                Span::dummy(),
-            )],
+            vec![HirStmt::new(HirStmtKind::Return(Some(sp)), Span::dummy())],
             Span::dummy(),
         ),
         span: Span::dummy(),
         ..Default::default()
-    };
-    hir.push_function(mk_fn("ok", ok));
-    hir.push_function(mk_fn("fail", fail));
+    });
     let ctx = Context::create();
-    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-    module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
-    assert!(ir.contains("ret i32 0"), "Ok → index 0\n{}", ir);
-    assert!(ir.contains("ret i32 1"), "Fail → index 1\n{}", ir);
+    let module =
+        compile_hir_to_module(hir, &ctx, "t").expect("a function returning an enum assembles");
+    module
+        .verify()
+        .expect("the returned enum matches the return slot");
+    module.print_to_string().to_string()
 }
 
 /// Helper: build a single-statement function `fn mk(): HeapOwned<T>

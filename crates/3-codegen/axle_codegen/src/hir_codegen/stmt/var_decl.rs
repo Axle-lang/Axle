@@ -9,7 +9,6 @@
 use super::ProgramCodegen;
 use super::{numeric, slot, HeapPtrSlot};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::coerce_enum_boundary;
 use axle_codegen_kernel::Addr;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
@@ -64,10 +63,6 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // an exact-width match.
         let v = numeric::coerce_numeric(cg, v, ty)?;
         let v = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)?;
-        // See `assign`: an enum-typed slot holds the wrapper, a variant
-        // literal is the bare tag, and a store is one of the crossings
-        // `enum_boundary` promises to cover.
-        let v = coerce_enum_boundary(cg, ty, v)?;
         let store_inst = cg.typed_store(Addr::assume(alloca, llvm_ty), v, ty)?;
         // A local whose slot holds the buffer address rather than the
         // buffer (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,

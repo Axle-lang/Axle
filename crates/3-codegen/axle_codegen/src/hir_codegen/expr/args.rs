@@ -106,19 +106,13 @@ fn lower_arg<'ctx>(
     }
     let v = cg.lower_expr(arg)?;
     announce_arg_range(cg, v, range)?;
-    // An enum-typed argument must reach the callee in the wrapper-struct
-    // shape the parameter declares. A nullary variant literal lowers to
-    // the bare tag, so lift it to `%T.<Enum>` (a no-op when the value is
-    // already the loaded struct). Without this the call's argument type
-    // disagrees with the signature, which the stdlib bitcode merge
-    // rejects on re-parse. The "is this an enum boundary?" decision is
-    // the single `coerce_enum_boundary` helper, shared with the return
-    // slot, so the guard is not re-spelled per boundary.
-    // A `T | null` parameter is fed the right representation upstream:
-    // sema wraps a widening argument in a `NullableWrap` cast (see
-    // `calls::signature`), and an already-nullable argument arrives in
-    // the target shape. So no nullable boundary coercion is needed here.
-    crate::hir_codegen::aggregates::coerce_enum_boundary(cg, &arg.ty, v)
+    // Nothing is adapted here. An enum-typed argument already carries the
+    // enum's own layout, because every expression that produces an enum
+    // produces it in that layout (see `aggregates::scoped_path`); a `T | null`
+    // parameter is fed the right representation upstream, since sema wraps a
+    // widening argument in a `NullableWrap` cast (see `calls::signature`) and
+    // an already-nullable argument arrives in the target shape.
+    Ok(v)
 }
 
 /// Announce this argument's proven bound to the optimiser: `assume(arg >= lo)`
