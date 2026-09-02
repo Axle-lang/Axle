@@ -1457,3 +1457,183 @@ fn index_non_indexable_receiver_is_internal_error() {
         "indexing a non-indexable receiver must surface an internal error, not panic",
     );
 }
+
+/// A struct literal's field is the third position where a value crosses into a
+/// declared slot, after an annotated `let` and an assignment. It reconciles the
+/// width against the **declaration**, and it reconciles nothing else — the
+/// value's other shapes are already the ones the slot holds.
+mod struct_init_field_slot {
+    use super::*;
+
+    /// `struct Wide { big : <field_ty> }` — one field, so the IR below has one
+    /// store and nothing to attribute it to but this literal.
+    fn wide_with(hir: &mut HirProgram, field_ty: HirType) -> axle_hir::TypeId {
+        hir.add_type(HirTypeDef::Struct {
+            name: "Wide".into(),
+            fields: vec![HirField {
+                name: "big".into(),
+                ty: field_ty,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            }],
+            implements: vec![],
+            methods: vec![],
+            span: Span::dummy(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+        })
+    }
+
+    /// An `i32` parameter — the initialiser shape the front end really produces
+    /// for the narrower side. A literal would not do: sema gives a literal the
+    /// slot's type outright (`coerce::into_slot`), so a hand-built literal
+    /// would exercise the coercion against a case that never reaches it.
+    fn i32_param() -> axle_hir::HirParameter {
+        axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::I32,
+            ownership: axle_common::OwnershipKind::Borrowed,
+            span: Span::dummy(),
+            slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: Default::default(),
+            rc_convention: Default::default(),
+        }
+    }
+
+    fn param_ref() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        )
+    }
+
+    /// `fn f(n : i32) { Wide { big: <init> }; }`, lowered to IR text.
+    ///
+    /// Assembling at all is half of every assertion below: the kernel's checked
+    /// store refuses a value whose shape is not the field's, so a module that
+    /// comes back is one where the crossing was reconciled.
+    fn module_ir(
+        hir: &mut HirProgram,
+        ty: axle_hir::TypeId,
+        init: HirExpr,
+        takes_n: bool,
+    ) -> String {
+        let lit = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(ty),
+            HirExprKind::StructInit(axle_hir::HirStructInit {
+                ty,
+                fields: vec![HirFieldInit {
+                    index: 0,
+                    value: init,
+                    span: Span::dummy(),
+                }],
+                name_span: Span::dummy(),
+            }),
+        );
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            params: if takes_n { vec![i32_param()] } else { vec![] },
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(lit), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        let ctx = Context::create();
+        let module = compile_hir_to_module(hir, &ctx, "t")
+            .expect("a struct literal whose field crossing is reconciled assembles");
+        module
+            .verify()
+            .expect("the reconciled store agrees with the slot LLVM was given");
+        module.print_to_string().to_string()
+    }
+
+    /// Assignability widens, so an `i32` expression is accepted for an `i64`
+    /// field and nothing between sema and here changes its width. The `sext`
+    /// says the width was reached by a conversion rather than by the field
+    /// having been narrow all along.
+    #[test]
+    fn test_struct_init_narrower_field_value_is_widened_to_the_slot() {
+        let mut hir = HirProgram::new();
+        let ty = wide_with(&mut hir, HirType::I64);
+        let ir = module_ir(&mut hir, ty, param_ref(), true);
+        assert!(
+            ir.contains("sext"),
+            "an i32 initialiser must be widened to the i64 slot — IR was:\n{ir}",
+        );
+    }
+
+    /// The half that keeps the widening from being a conversion that always
+    /// fires: a field already at the initialiser's width is stored untouched.
+    /// A guard that cannot tell the two cases apart certifies both.
+    #[test]
+    fn test_struct_init_matching_field_value_is_stored_unconverted() {
+        let mut hir = HirProgram::new();
+        let ty = wide_with(&mut hir, HirType::I32);
+        let ir = module_ir(&mut hir, ty, param_ref(), true);
+        assert!(
+            !ir.contains("sext"),
+            "an i32 initialiser in an i32 slot must not be converted — IR was:\n{ir}",
+        );
+    }
+
+    /// An enum-typed field takes the value as it comes: a variant reference
+    /// already carries the enum's own layout, so the store lands with no
+    /// adaptation at this site. Asserting the *stored operand type* rather
+    /// than an instruction is the point — the reconciliation this test denies
+    /// the need for was an `insertvalue`, and it would fold to the same
+    /// constant, so counting instructions could not tell the two apart.
+    #[test]
+    fn test_struct_init_enum_field_value_arrives_in_the_enum_layout() {
+        let mut hir = HirProgram::new();
+        let kind = hir.add_type(HirTypeDef::Enum {
+            name: "Kind".into(),
+            backing: HirType::I32,
+            variants: vec![
+                axle_hir::HirEnumVariant {
+                    name: "None".into(),
+                    fields: vec![],
+                    discriminant: 0,
+                    span: Span::dummy(),
+                },
+                axle_hir::HirEnumVariant {
+                    name: "Quit".into(),
+                    fields: vec![],
+                    discriminant: 1,
+                    span: Span::dummy(),
+                },
+            ],
+            implements: vec![],
+            methods: vec![],
+            span: Span::dummy(),
+        });
+        let ty = wide_with(&mut hir, HirType::User(kind));
+        let variant = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(kind),
+            HirExprKind::ScopedPath {
+                namespace: kind,
+                name: "Quit".into(),
+            },
+        );
+        let ir = module_ir(&mut hir, ty, variant, false);
+        assert!(
+            ir.contains("store %T.Kind"),
+            "the enum field must be stored as %T.Kind, not as a bare tag — IR was:\n{ir}",
+        );
+        assert!(
+            ir.contains("i32 1"),
+            "the stored constant must carry the Quit discriminant — IR was:\n{ir}",
+        );
+    }
+}

@@ -99,6 +99,20 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
     up was fine.
 
+    What this settles, and what it does not, is worth stating because the
+    boundary between them is where a hole hides. `lower_into_slot` settles a
+    value that has **no type of its own** — the target gives it one, and the
+    HIR then carries it. It does not settle a value that already has a type
+    and a *narrower* one than the slot: assignability widens, so `stamp : i64`
+    accepts an `i32` expression, and no cast is stamped for it at these three
+    boundaries. (A call argument is different: `calls::signature` stamps an
+    explicit `wrap_implicit_widening` cast, so an argument's width is settled
+    in the HIR.) The width is therefore reconciled where the store is —
+    `stmt::var_decl`, `assignment::assign` and `mem::struct_init` each read the
+    **declared** type and widen against it. Reading the initialiser's own type
+    instead would make the reconciliation a no-op, since that type is the
+    narrower side of the very mismatch being closed.
+
 16. **A method on a primitive receiver is an ordinary call by the time codegen
     looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the
     `axle_hir::primitive_methods` tables — the single source of truth shared

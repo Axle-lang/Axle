@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// Assignability widens, so a narrower expression is accepted for a wider
+// field — and the store then needs the exact width the slot holds.
+//
+// `literal_field_takes_the_slot_type` covers the values that have no type
+// until a slot gives them one; sema settles those before codegen sees them.
+// This is the other half: values that already have a type, and a narrower one
+// than the field. Nothing between sema and the store changes their width, so
+// the reconciliation happens where the store is — the same reconciliation an
+// annotated `let` and an assignment do, which is why each value below is also
+// written through those two paths and compared.
+//
+// The parameter is what makes the sample say something. A literal would be
+// re-typed by sema and never reach the crossing, so the narrow side has to be
+// a value the front end cannot fold: an argument the caller supplies.
+
+struct Wide {
+    big    : i64;
+    ratio  : f64;
+    packed : u32;
+}
+
+fn build(n : i32, r : f32, p : u8) : Wide {
+    return Wide { big: n, ratio: r, packed: p };
+}
+
+fn main() : i32 {
+    let w = build(1000003, 1.5, 200);
+
+    if (w.big != 1000003) { return 1; }
+    if (w.ratio < 1.4 || w.ratio > 1.6) { return 2; }
+    if (w.packed != 200) { return 3; }
+
+    // The same crossings through an annotated `let`, which is the path the
+    // field literal shares. If the two ever diverge, one of these blocks is
+    // wrong and this sample says which.
+    let n : i32 = 1000003;
+    let big : i64 = n;
+    if (w.big != big) { return 4; }
+
+    // And through an assignment into an already-declared slot.
+    let packed : u32 = 0;
+    let p : u8 = 200;
+    packed = p;
+    if (w.packed != packed) { return 5; }
+
+    // A field written wide and read back through arithmetic that only fits in
+    // the wide type: a value truncated on the way in would not survive this.
+    if ((w.big * 1000) != 1000003000) { return 6; }
+
+    return 0;
+}
