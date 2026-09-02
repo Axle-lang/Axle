@@ -41,8 +41,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
 | `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
-| `§0.0.26` | Une boucle `for` perd son arête de sortie (`llvm.assume` dans le corps) | [`bugs.md`](bugs.md) |
-| `§0.0.27` | Un `match` à bras mixtes est typé `Unit` alors qu'il rend une valeur | [`bugs.md`](bugs.md) |
 | `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |

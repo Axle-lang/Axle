@@ -39,21 +39,31 @@ under **Breaking**.
   a `pub(file)` method.
 
 - **A `match` written as the last thing in a value-returning function now
-  compiles.** Every arm returning meant the `match` handed back nothing, and
-  routing that into the function's `ret` produced a module LLVM refuses:
+  compiles, in both of its shapes.**
 
   ```axle
-  fn pick(m : i32) : i32 {
-      match m {
-          7 => { return 70; }
-          _ => { return 0; }
-      }
+  fn pick(m : i32) : i32 {          // every arm returns
+      match m { 7 => { return 70; } _ => { return 0; } }
+  }
+
+  fn mixed(m : i32) : i32 {         // one arm returns, one yields
+      match m { 1 => { return 11; } _ => 22 }
   }
   ```
 
-  The same shape written with `if` had always worked. A `match` with one arm
-  that returns and one that yields a value is a separate case and is still
-  refused at build time.
+  The first handed back nothing — the value the signature asks for is produced
+  by the arms — and routing that into the function's `ret` produced a module
+  LLVM refuses. The second was worse and silent: an arm that returns has no
+  value to be typed by, so the whole `match` was typed as if it had none, the
+  `22` was dropped, and the function ran off its own end. **A function running
+  off its end is undefined behaviour, and undefined behaviour is not local** —
+  in one measured program the optimiser used it to delete the exit edge of an
+  unrelated `for` loop, and the binary hung.
+
+  A `match`'s type now comes from the arms that yield one; an arm that returns
+  contributes nothing, and is not measured against the others. The same shapes
+  written with `if` had always worked, because an `if` is a statement and is
+  never read as a function's tail.
 
 - **A reassignment no longer takes the aliases of the name it moves.** Writing
   `a = c` when another binding still reads `a`'s buffer released that buffer
