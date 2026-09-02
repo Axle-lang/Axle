@@ -82,6 +82,23 @@ impl Walker<'_> {
         if is_fresh_owned_alloc(leaf) {
             return Some(Acquisition::Allocated);
         }
+        // A value-position block whose tail is one of its own bindings.
+        //
+        // `peel_transparent` reduces a block to its tail, which is the answer
+        // whenever that tail is the value. It is not when the tail is a *name*
+        // the block declared — an array literal whose elements are built one
+        // store at a time binds the buffer to a temp, fills it, and yields the
+        // temp — and a name is not an acquisition, so the provenance stops one
+        // link short of the allocation sitting in the block.
+        //
+        // Following that link is the same question asked one level in: the
+        // storage the block yields is the storage its own binding was
+        // initialised with. Only a binding the block **declared** is followed,
+        // so a name from an enclosing scope cannot be claimed through a tail
+        // that merely mentions it.
+        if let Some(inner) = Self::block_tail_binding_init(init) {
+            return self.acquisition_of(local, Some(inner));
+        }
         match &leaf.kind {
             // A stack or arena `new` is an allocation this frame made; the
             // shared one is off the ledger, but its provenance is no less
@@ -110,6 +127,50 @@ impl Walker<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The initialiser a value-position block's tail resolves to, following the
+    /// block's **own** bindings.
+    ///
+    /// A block yields a name, and that name may be one hop from the value or
+    /// several: an array literal binds the buffer, fills it, rebinds it and
+    /// yields the rebinding. Each hop is a `let` the block itself declared, so
+    /// each is a name whose value this block produced — following them is the
+    /// same question asked one level in, not a claim on anything outside.
+    ///
+    /// The walk stops at the first initialiser that is not one of those hops,
+    /// and that expression is the answer. A name the block did **not** declare
+    /// ends it with `None`: this body's provenance for such a name is whatever
+    /// its own declaration stated, and reading it here would claim storage
+    /// through a tail that merely mentions it.
+    ///
+    /// Bounded by the statement count, so a cycle — which sema does not build,
+    /// and which nothing here should hang on — terminates instead of spinning.
+    fn block_tail_binding_init(init: &HirExpr) -> Option<&HirExpr> {
+        let HirExprKind::Block(block) = &init.kind else {
+            return None;
+        };
+        let decl_init = |id: &axle_hir::LocalId| {
+            block.stmts.iter().find_map(|s| match &s.kind {
+                axle_hir::HirStmtKind::VariableDecl(d) if d.local == *id => d.init.as_ref(),
+                _ => None,
+            })
+        };
+        let mut cursor = decl_init(match &peel_transparent(block.result.as_deref()?).kind {
+            HirExprKind::Local(id) => id,
+            _ => return None,
+        })?;
+        for _ in 0..block.stmts.len() {
+            let leaf = peel_transparent(cursor);
+            let HirExprKind::Local(id) = &leaf.kind else {
+                return Some(cursor);
+            };
+            match decl_init(id) {
+                Some(next) => cursor = next,
+                None => return None,
+            }
+        }
+        None
     }
 
     /// `true` when `target` is a bodiless shim handing back a stdlib handle

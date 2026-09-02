@@ -213,7 +213,21 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
     ) -> Claim {
-        if !self.join_backing(local, init) {
+        self.join_backing(local, init);
+        // Asked of the **backing**, not of whether the join happened. A name
+        // that joins a backing somebody already originated inherits that
+        // origin and needs none of its own — but a join can land on a backing
+        // nobody ever stated one for, and then the inheritance is of nothing.
+        //
+        // A value-position block in an initialiser is that case:
+        // `let a = [new Item(1), new Item(2)]` lowers to a block that binds
+        // the buffer to a temp, fills it, and yields the temp. Nothing walks
+        // that block's declarations, so the temp is never filed, and `a`
+        // aliases a backing with no origin — the claim comes back `Unproven`
+        // and the buffer is released by nobody. Reading the ledger instead of
+        // the join asks the property rather than the spelling, and the answer
+        // for a joined-and-originated backing is unchanged.
+        if self.releases.origin(&Backed::Local(local)).is_none() {
             if let Some(acquired) = self.acquisition_of(local, init) {
                 self.releases
                     .originate(Backed::Local(local), acquired.origin());

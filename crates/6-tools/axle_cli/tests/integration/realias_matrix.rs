@@ -380,3 +380,42 @@ fn main() : i32 {
         2,
     );
 }
+
+/// An array literal built element by element: the value-position block that
+/// lowers it binds the buffer, fills it, and **yields one of its own names**.
+///
+/// `a` therefore aliases a backing nothing ever stated an origin for — the
+/// block's declarations are not walked — so the claim came back `Unproven` and
+/// the buffer was released by nobody. Not a reassignment fault: this program
+/// has no store in it, which is why it is the control the rest of the matrix
+/// needed (ledger §0.0.25).
+///
+/// The bound, not the equality: the array's *elements* are a separate question
+/// (`ArrayElementCleanup`), and this case is about the buffer that holds them.
+#[test]
+fn test_array_literal_of_objects_releases_its_buffer() {
+    let (allocs, frees) = tally(
+        r#"
+class Item { pub(file) v : i32; constructor(x : i32) { self.v = x; } }
+
+fn main() : i32 {
+    let a : Item[] = [new Item(1), new Item(2)];
+    if (a[0].v != 1 || a[1].v != 2) { return 1; }
+    return 0;
+}
+"#,
+        "array_literal_of_objects",
+    );
+    assert!(
+        allocs >= 3,
+        "the buffer and its two objects are three allocations, got {allocs}"
+    );
+    assert!(
+        frees >= 1,
+        "the array's own buffer must be released — {allocs} allocations against {frees} releases"
+    );
+    assert!(
+        frees <= allocs,
+        "and never more than were made: {frees} releases against {allocs} allocations"
+    );
+}

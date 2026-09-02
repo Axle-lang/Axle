@@ -46,7 +46,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0.22` | Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide | [`bugs.md`](bugs.md) |
 | `§0.0.23` | Un champ `static` de classe ne traverse pas la frontière de crate | [`bugs.md`](bugs.md) |
 | `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
-| `§0.0.25` | Un littéral de tableau d'objets ne libère plus rien | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
