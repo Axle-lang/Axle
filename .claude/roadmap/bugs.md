@@ -9,31 +9,6 @@
 
 ---
 
-### 0.0.19. Codegen dérive la nullité d'un opérande au lieu de la lire 🟢
-
-`transitions.rs:139` appelle `PointerNullability::of_operand(inner)` — un
-`fn(&HirExpr) -> fait` **dans codegen**, la signature que CONV-001 interdit. Il
-échappe à `check_no_hir_walker_in_codegen.sh` parce que la fonction est
-*hébergée* en L0 : le gate mesure où le helper est déclaré, pas d'où il est
-appelé.
-
-Le fait décide si un `RefcountDec` garde son garde nul — la même question que
-`RefcountInc`/`RefcountDec` portent maintenant en champ estampillé. Deux
-réponses possibles à « ce pointeur peut-il être nul », dont une prise à
-l'émission.
-
-Correctif : `TryUnwrapShared` porte le champ, stampé par la passe qui construit
-le nœud, et `emit_try_unwrap` le lit. La variante est un tuple
-(`TryUnwrapShared(Box<HirExpr>)`), donc le changement touche ~14 sites de match ;
-c'est mécanique mais ce n'est pas une ligne.
-
-Pesticide à ajouter avec : un gate sur **l'appel** et non sur la déclaration —
-tout appel depuis `axle_codegen` d'une fonction `axle_hir` prenant `&HirExpr`.
-`of_direct_type(&HirType)` reste légitime : un type est une donnée que codegen
-doit lire pour choisir ses types LLVM.
-
----
-
 ### 0.0.20. `dtor_elided_containers` est une rétention qui vit hors du registre 🟢
 
 `HirProgram::dtor_elided_containers: HashSet<(FunctionId, LocalId)>` est écrit
@@ -96,6 +71,43 @@ Deux faits découverts en route, à ne pas perdre :
   corpus (un `close()` écrit à la main plus un free ajouté = double free).
 
 ---
+
+### 0.0.27. Un `match` à bras mixtes est typé `Unit` alors qu'il rend une valeur 🟠
+
+```axle
+fn mixed(m : i32) : i32 {
+    match m {
+        1 => { return 11; }   // ce bras sort
+        _ => 22,              // celui-ci rend 22
+    }
+}
+```
+
+`module failed LLVM verification: ret i8` contre une signature `i32`. Sema type
+le `match` entier `Unit` — le bras à bloc l'emporte — alors que le second bras
+rend bien un `i32`. La queue est donc routée dans le `ret` de la fonction avec
+le mauvais type.
+
+Distinct de la forme « tous les bras sortent », corrigée : là il n'y a
+réellement aucune valeur, et `tail_expr` le lit maintenant par
+`control_flow::expr_diverges`. Ici il y en a une, et c'est le **typage** du
+`match` qui est faux : le type doit venir des bras qui rendent quelque chose,
+un bras divergent ne contribuant rien (la règle usuelle du type `never`).
+
+Ordre de traitement : le typage d'abord. Une fois `mixed` typé `i32`,
+`tail_expr_returns` reste vrai de lui-même et la queue est routée
+correctement — aucun changement supplémentaire n'est nécessaire côté stamp.
+
+Ne **pas** contourner en relâchant `expr_diverges` : traiter ce `match` comme
+une instruction jette la valeur du bras `_ => 22` et la fonction sort par le
+bas (`unreachable`). Une erreur de build bruyante deviendrait un mauvais
+résultat silencieux — mesuré : `mixed(5)` rendait 22 « par chance » seul, et
+faisait diverger le plancher d'optimisation dès qu'une autre fonction
+l'accompagnait (`opt_floor_equivalence`, `-O0` ≠ `-O1`).
+
+Garde-fou à écrire avec le correctif : `mixed` dans
+`control_flow/match_statement_in_tail_position.axle`, qui le mentionne et
+l'exclut aujourd'hui.
 
 ### 0.0.26. Une boucle `for` perd son arête de sortie : `llvm.assume` posé *dans* le corps 🔴
 
@@ -204,8 +216,30 @@ Deux issues : demander la divergence au site (il faudrait un fait de
 terminaison disponible au lowering — il ne l'est pas), ou déplacer la
 vérification dans un `hir_checks` tardif, après `termination`, qui refuse une
 queue `void` non divergente avec le message `catch_expr_no_value` qui existe
-déjà. La seconde est la petite, et elle rend vraie la phrase que le message
-prononce.
+déjà.
+
+**La seconde ne suffit pas telle quelle, et c'est le premier obstacle réel.**
+`axle_hir::control_flow::block_terminates` — le prédicat partagé, déjà utilisé
+par `hir_checks::flow::reachable_return` — ne voit que `return` / `throw` /
+`break` / `continue` et les branchements dont toutes les branches terminent. Il
+ne voit pas `exit(101)` : côté sema c'est un appel ordinaire. Un contrôle tardif
+bâti dessus refuserait donc la graphie **légitime** que l'acceptation actuelle
+existe pour couvrir.
+
+Ce qui manque est un fait *« ne rend jamais la main »* visible de sema. La
+moitié basse existe déjà : `runtime_attrs.rs` porte une table `noreturn: true`
+côté codegen (`__axle_exit`, `__axle_panic_msg`, `__axle_unhandled_exception`),
+mais clavetée sur le **symbole ABI runtime**, pas sur la fonction Axle. L'ordre
+est donc : (1) un fait `noreturn` sur `HirFunction`, alimenté par les métadonnées
+stdlib (`#[serde(default)]`, comme `returns_fresh_alloc`) ; (2) `block_terminates`
+qui le consulte pour un appel en position d'instruction ; (3) alors seulement le
+contrôle tardif. Sans (1) et (2), (3) casse `catch e { exit(101); }`.
+
+À noter aussi : le lowering assigne le temp **même** pour une queue `Unit`
+(`assign_tmp` est inconditionnel), donc la liaison reçoit une valeur `Unit` dans
+un slot typé `T`. Retirer cette assignation sans le diagnostic échange une
+valeur fausse contre une lecture non initialisée — pas une amélioration ; les
+deux moitiés vont ensemble.
 
 ---
 
