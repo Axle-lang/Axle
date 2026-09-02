@@ -22,32 +22,7 @@ libération, et `drop_insertion` la déclare par une seule table
    de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
    l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
    générations en `Held`.
-2. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
-   pierres tombales ; un free répété ⇒ `abort` avec message, un free étranger
-   ⇒ compteur `foreign_frees=` dans `report()`.
-
-   Le piège à connaître avant d'écrire une ligne : **la ré-entrance**. Les
-   shims sont sur le chemin de l'allocateur, et l'ensemble des vivants
-   alloue quand il grandit. Cette allocation passe par l'allocateur global
-   de Rust, qui appelle `libc::malloc` — que le redirect couvre, puisqu'il
-   porte sur le **module lié** et pas sur le seul code utilisateur. Un
-   `insert` qui déclenche une croissance rappelle donc le shim, qui reprend
-   le même verrou : interblocage, dans un build de diagnostic, à un endroit
-   où personne ne le cherchera. Il faut un drapeau de ré-entrance par thread
-   (« dans un shim ⇒ ne pas tracer »), posé avant de toucher la table.
-
-   Deux autres choses que la table doit gérer, et qui ne sont pas des
-   détails : `realloc` libère l'ancien pointeur et en rend un neuf (deux
-   mouvements, pas un) ; et l'allocateur **réutilise les adresses**, donc
-   une pierre tombale doit être levée à la ré-allocation de la même adresse,
-   sinon le premier `free` légitime d'un bloc recyclé est rapporté comme un
-   double.
-
-   La valeur marginale est à peser : la glibc attrape déjà le cas nominal
-   (`free(): double free detected in tcache 2`, mesuré sur le corpus). Ce
-   que ceci ajoute est le **message** — quel site, quelle taille — et le
-   compteur `foreign_frees`.
-3. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+2. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
    `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
    (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
    entrée `[0.12.1]` **Fixed** + bump.
