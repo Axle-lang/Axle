@@ -10,9 +10,30 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.12.1] - 2026-09-02
 
 ### Fixed
+
+- **A buffer handed back by a getter is no longer freed by its caller.** A
+  method that returns storage its object still owns gave the caller a value
+  nothing else in that scope named, and the caller released it — once per call,
+  and once more when the object was destroyed:
+
+  ```axle
+  class Frame { pixels : i32[]; pub fn pixels(self) : i32[] { return self.pixels; } }
+
+  fill(f.pixels(), i);            // ← the frame's own buffer, freed here
+  ```
+
+  A release is now filed only against storage this body can be shown to have
+  obtained — an allocation made here, a call proven to hand back a fresh value,
+  an `own` parameter transferred in. A call nothing proves fresh is released by
+  nobody, which leaks rather than double-frees.
+
+  The proof runs through the call graph, so a chain hands ownership on link by
+  link: `fn wrap() : i64[] { return fresh(); }` gives its caller a buffer to
+  release, and every single-owner return carries it — a `T[]`, a `Weak<T>`, an
+  enum or struct value, not only a heap object.
 
 - **A `catch` handler that neither yields a value nor exits is refused.** In
   value position, `expr catch e { … }` binds what the handler hands back — and
