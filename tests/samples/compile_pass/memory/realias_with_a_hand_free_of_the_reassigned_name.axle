@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The author frees through the name that was reassigned. `free(a)` releases
+// whatever `a` holds when it runs — the SECOND buffer — so that buffer must
+// not also be released at the scope exit by the name it was declared under.
+//
+// The release written by hand follows the NAME; the release a buffer owes
+// stays with the buffer. Getting the two the same way round is the whole
+// subject.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+
+    if (a[0] != 2) { return 1; }
+    free(a);
+    if (b[0] != 1) { return 2; }
+    return 0;
+}

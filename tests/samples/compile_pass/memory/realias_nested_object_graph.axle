@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a two-level object graph.
+//
+// A parent holding a child holding a buffer. The whole graph is torn down by
+// the parent's destructor, so a reassignment that took the parent's release
+// with the name would tear the graph down twice — or not at all.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+class Leaf {
+    pub(file) data : i32[];
+    constructor(fill : i32) { self.data = malloc<i32>(4); self.data[0] = fill; }
+}
+class Node {
+    pub(file) leaf : Leaf;
+    constructor(fill : i32) { self.leaf = new Leaf(fill); }
+}
+
+fn main() : i32 {
+    let a = new Node(1);
+    let b = a;
+    let c = new Node(2);
+    a = c;
+
+    if (b.leaf.data[0] != 1) { return 1; }
+    if (a.leaf.data[0] != 2) { return 2; }
+    return 0;
+}

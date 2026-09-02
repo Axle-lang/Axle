@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a buffer handed to an `own` parameter.
+//
+// The name was already given away — the callee releases what it was handed —
+// and is then reassigned. The release the callee performs follows the value
+// it received, and the name's later storage is a separate question. Neither
+// buffer may be released twice.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 5;
+    let c = malloc<i64>(4);
+    c[0] = 6;
+
+    let taken = sink(a);
+    a = c;
+
+    if (taken != 5) { return 1; }
+    if (a[0] != 6) { return 2; }
+    return 0;
+}

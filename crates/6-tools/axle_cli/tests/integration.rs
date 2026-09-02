@@ -18,6 +18,10 @@
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
+//! - [`realias_matrix`] — the reassignment matrix, counted: `a = c` moves one
+//!   name, and every buffer it leaves behind is released at most once. The
+//!   `tests/samples` half of the matrix asserts the crash; this half asserts
+//!   the number, which is the only witness a leak has.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
@@ -89,6 +93,9 @@ mod string_byte_length_ir;
 
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
+
+#[path = "integration/realias_matrix.rs"]
+mod realias_matrix;
 
 #[path = "integration/field_packing_ir.rs"]
 mod field_packing_ir;

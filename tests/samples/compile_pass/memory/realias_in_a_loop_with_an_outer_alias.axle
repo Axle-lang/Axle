@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The alias is declared once, outside; the reassignment runs every iteration.
+// The outer name keeps the first buffer for the whole loop while each
+// iteration's buffer is released at its own scope exit. Fifty turns make a
+// mis-attributed release a crash rather than a wrong number.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 7;
+    let b = a;
+
+    let k : i32 = 0;
+    while (k < 50) {
+        let c = malloc<i64>(4);
+        c[0] = k;
+        a = c;
+        if (a[0] != k) { return 1; }
+        k = k + 1;
+    }
+
+    if (b[0] != 7) { return 2; }
+    return 0;
+}

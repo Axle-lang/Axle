@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a loop exited early.
+//
+// The store runs, then the loop breaks. A release registered against the
+// enclosing block must still be emitted on the break edge, and exactly once —
+// a break is an exit like any other, and a loop body's frame is popped on it.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+
+    let k : i32 = 0;
+    while (k < 10) {
+        let c = malloc<i64>(4);
+        c[0] = k;
+        a = c;
+        if (k == 3) { break; }
+        k = k + 1;
+    }
+
+    if (b[0] != 1) { return 1; }
+    if (a[0] != 3) { return 2; }
+    return 0;
+}

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// `a = b` where `b` already names `a`'s buffer. A machine no-op, and the
+// ledger must treat it as one: the name keeps the release it holds. Dropping
+// it here would turn a no-op into a leak; adding one would free the buffer
+// twice.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    a = b;
+
+    if (a[0] != 1) { return 1; }
+    if (b[0] != 1) { return 2; }
+    a[0] = 9;
+    if (b[0] != 9) { return 3; }
+    return 0;
+}

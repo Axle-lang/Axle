@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a owned string.
+//
+// A string built at runtime owns its bytes. Two names, one buffer; the
+// reassignment must leave the surviving name holding the bytes it was given
+// and must not free them twice at scope exit.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn build(n : i32) : string {
+    return "v" + n.toString();
+}
+
+fn main() : i32 {
+    let a = build(1);
+    let b = a;
+    let c = build(2);
+    a = c;
+
+    if (b != "v1") { return 1; }
+    if (a != "v2") { return 2; }
+    if (b.length != 2) { return 3; }
+    return 0;
+}

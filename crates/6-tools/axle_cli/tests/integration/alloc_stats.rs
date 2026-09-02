@@ -160,7 +160,11 @@ fn test_plain_build_reports_nothing() {
 }
 
 /// The tally of a program built with the flag, or a panic naming what it said.
-fn tally(source: &str, tag: &str) -> (u64, u64) {
+///
+/// `pub(super)` so the reassignment matrix in [`super::realias_matrix`] counts
+/// through the same reading — a second tally helper would be a second answer
+/// to "what did this program allocate".
+pub(super) fn tally(source: &str, tag: &str) -> (u64, u64) {
     let (code, stderr) = build_source_and_run(source, true, tag);
     assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
     let report = stderr

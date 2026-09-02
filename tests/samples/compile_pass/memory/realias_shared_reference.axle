@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a Shared<T>.
+//
+// A refcounted reference is exactly-*balanced*, not exactly-*once*: each name
+// carries its own inc and its own dec. A reassignment must leave both counts
+// balanced — a dec too many frees the block while the other name still reads
+// it, a dec too few never frees it.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+class Cell {
+    pub(file) n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+fn main() : i32 {
+    let a : Shared<Cell> = new shared Cell(1);
+    let b = a;
+    let c : Shared<Cell> = new shared Cell(2);
+    a = c;
+
+    if (b.n != 1) { return 1; }
+    if (a.n != 2) { return 2; }
+    b.n = 7;
+    if (a.n != 2) { return 3; }
+    return 0;
+}

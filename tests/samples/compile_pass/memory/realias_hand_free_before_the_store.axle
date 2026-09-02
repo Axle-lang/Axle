@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The `free` is written BEFORE the store. The set of names released by hand is
+// read off the whole body, so the compiler cannot tell the two orders apart —
+// and the direction it errs in is the leak: the second buffer keeps no
+// scope-exit release. Never a second release of the first.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    free(a);
+
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+
+    if (a[0] != 2) { return 1; }
+    return 0;
+}

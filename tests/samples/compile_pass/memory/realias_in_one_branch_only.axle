@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The store happens on one path and not the other. The release the alias
+// inherits is owed at the alias's own block exit, which both paths reach —
+// so it must be emitted once whichever way control went, and never twice on
+// the path that also still names the second buffer.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn pick(n : i32) : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+
+    if (n > 0) {
+        a = c;
+    }
+
+    if (b[0] != 1) { return 1; }
+    if (n > 0 && a[0] != 2) { return 2; }
+    if (n <= 0 && a[0] != 1) { return 3; }
+    return 0;
+}
+
+fn main() : i32 {
+    if (pick(1) != 0) { return 1; }
+    if (pick(-1) != 0) { return 2; }
+    return 0;
+}
