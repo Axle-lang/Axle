@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// A `match` whose arms are blocks, written as the last thing in a function
+// that returns a value.
+//
+//     fn pick(m : i32) : i32 {
+//         match m {
+//             1 | 2 => { return 10; }
+//             _     => { return 0; }
+//         }
+//     }
+//
+// A block's trailing statement is lifted into its `result` slot whatever it
+// is, so the `match` arrives as the function's tail expression. But this match
+// yields nothing — every arm returns, so control never reaches the end of the
+// body and the value the signature asks for is produced by the arms. Routing
+// the tail into the function's `ret` anyway emitted `ret i8` against an `i32`
+// signature: a module LLVM refuses, which is a build that fails rather than a
+// wrong answer.
+//
+// The same shape written with `if` has always worked, because an `if` is a
+// statement and is never lifted. That asymmetry is the whole bug.
+//
+// exit codes: 1..4 — an arm returned the wrong value; 5 — the `if` control
+// disagrees with the `match`, which would mean the two lower differently;
+// 6..7 — a match that DOES yield stopped yielding.
+//
+// The comparisons against the control are written out rather than looped: a
+// `for` here meets an unrelated miscompile (ledger §0.0.26) and the sample
+// would hang instead of failing.
+
+fn pick(m : i32) : i32 {
+    match m {
+        1 | 2 => { return 10; }
+        7     => { return 70; }
+        _     => { return 0; }
+    }
+}
+
+// The same function written with `if`, as the control.
+fn pick_if(m : i32) : i32 {
+    if (m == 1 || m == 2) { return 10; }
+    if (m == 7) { return 70; }
+    return 0;
+}
+
+// A block arm that falls through to a value, mixed with one that returns:
+// this match DOES yield, so it stays the tail expression.
+fn mixed(m : i32) : i32 {
+    match m {
+        1 => { return 11; }
+        _ => 22,
+    }
+}
+
+// A void function whose tail is the same statement-match — the shape that
+// already worked, kept so a fix cannot trade one for the other.
+fn note(m : i32) : void {
+    match m {
+        1 => { return; }
+        _ => { return; }
+    }
+}
+
+fn main() : i32 {
+    if (pick(1) != 10) { return 1; }
+    if (pick(2) != 10) { return 2; }
+    if (pick(7) != 70) { return 3; }
+    if (pick(99) != 0) { return 4; }
+
+    if (pick(3) != pick_if(3)) { return 5; }
+    if (pick(7) != pick_if(7)) { return 5; }
+    if (pick(1) != pick_if(1)) { return 5; }
+
+    if (mixed(1) != 11) { return 6; }
+    if (mixed(5) != 22) { return 7; }
+
+    note(1);
+    note(5);
+    return 0;
+}

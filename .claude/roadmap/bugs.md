@@ -97,38 +97,59 @@ Deux faits découverts en route, à ne pas perdre :
 
 ---
 
-### 0.0.22. Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide 🟠
+### 0.0.26. Une boucle `for` perd son arête de sortie : `llvm.assume` posé *dans* le corps 🔴
 
 ```axle
-fn tail(m : i32) : i32 {
-    match m {
-        1 | 2 => { return 10; }
-        7     => { return 70; }
-        _     => { return 0; }
-    }
+fn pick(m : i32) : i32 { match m { 1 | 2 => { return 10; } 7 => { return 70; } _ => { return 0; } } }
+fn pick_if(m : i32) : i32 { if (m == 1 || m == 2) { return 10; } if (m == 7) { return 70; } return 0; }
+fn mixed(m : i32) : i32 { match m { 1 => { return 11; } _ => 22, } }
+
+fn main() : i32 {
+    if (pick(1) != 10) { return 1; }
+    if (pick(2) != 10) { return 2; }
+    if (pick(7) != 70) { return 3; }
+    if (pick(99) != 0) { return 4; }
+    for (i of 0..10) { if (pick(i) != pick_if(i)) { return 5; } }
+    if (mixed(1) != 11) { return 6; }
+    if (mixed(5) != 22) { return 7; }
+    return 0;
 }
 ```
 
+Le binaire **boucle indéfiniment**. L'IR de `main` :
+
+```llvm
+for.header:
+  %loop.i.load = phi i32 [ %loop.i.inc, %if.merge17 ], [ 0, %pick.exit39 ]
+  %loop.i.cmp = icmp ult i32 %loop.i.load, 10
+  call void @llvm.assume(i1 %loop.i.cmp)      ; ← posé, jamais branché
+  switch i32 %loop.i.load, label %match.next1.i [ … ]
+…
+if.merge17:
+  %loop.i.inc = add nuw nsw i32 %loop.i.load, 1
+  br label %for.header                         ; ← aucune sortie
 ```
-Function return type does not match operand type of return inst!
-  ret i8 %match.val
- i32
-```
 
-Le `match` est la dernière instruction du corps, donc il est lu comme
-l'expression résultat de la fonction ; les bras à bloc ne rendent pas de valeur
-(la doc le dit : « un bras `{ block }` exécute des instructions, il ne *rend*
-rien »), et le résultat synthétisé arrive en `i8` face à un `i32`.
+La comparaison de sortie devient une **assomption**, dans le corps. À
+l'itération où `i == 10` elle est fausse : c'est de l'UB, LLVM en conclut que
+la sortie est inatteignable et la supprime. Un `assume` d'un fait borné par la
+boucle ne vaut qu'à l'entrée ; posé dans l'en-tête il ment sur la dernière
+itération.
 
-La construction est refusée par la vérification LLVM, donc rien ne passe en
-silence — c'est une compilation qui échoue sur une forme que la doc décrit comme
-valide. Les deux formes voisines sont saines : le même `match` suivi d'un
-`return`, et le même `match` dans une fonction `void`.
+Réduction : il faut les trois fonctions **et** les gardes des deux côtés de la
+boucle (`c3` — sans `mixed` — et `c1` — sans les gardes après la boucle —
+tournent toutes deux normalement). Les trois programmes voisins sont dans
+`/tmp/.../probe` de la session ; la forme minimale reste à isoler, et c'est le
+premier pas ici.
 
-Le corps devrait être une instruction quand tous ses bras sont des blocs, ou
-bien la forme devrait être refusée avec un diagnostic qui la nomme.
+Non reproductible sur 0.12.0 : le programme n'y compile pas — un `match` à
+bras-blocs en position finale d'une fonction à valeur y produisait une IR
+invalide, ce qui est corrigé depuis. Écrit sans `match`, il tourne
+correctement des deux côtés — la forme
+`match` à bras-blocs est donc dans le déclencheur, pas forcément dans la cause.
 
----
+Le garde-fou de `control_flow/match_statement_in_tail_position.axle` écrit ses
+comparaisons à la main pour cette raison, et le dit.
 
 ### 0.0.23. Un champ `static` de classe ne traverse pas la frontière de crate 🟠
 

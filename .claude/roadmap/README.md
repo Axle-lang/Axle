@@ -43,7 +43,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
 | `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
 | `§0.0.20` | `dtor_elided_containers` est une rétention hors du registre | [`bugs.md`](bugs.md) |
-| `§0.0.22` | Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide | [`bugs.md`](bugs.md) |
+| `§0.0.26` | Une boucle `for` perd son arête de sortie (`llvm.assume` dans le corps) | [`bugs.md`](bugs.md) |
 | `§0.0.23` | Un champ `static` de classe ne traverse pas la frontière de crate | [`bugs.md`](bugs.md) |
 | `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
