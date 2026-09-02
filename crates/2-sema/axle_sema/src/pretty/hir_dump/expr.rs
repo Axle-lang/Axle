@@ -241,10 +241,20 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         }
         HirExprKind::Ternary(c) => write_conditional(out, program, c),
         HirExprKind::Block(b) => {
-            // Compact inline dump — `write_expr` has no indent state, so
-            // the block prints as `{ N stmts }` with a tail-expr hint if
-            // the last statement is an `Expr`/`Return`.
-            let _ = write!(out, "{{ {} stmt(s) }}", b.stmts.len());
+            // Compact inline dump — `write_expr` has no indent state, so the
+            // statements print as a count. The **result** prints in full: a
+            // value-position block is its tail, and every reader that asks
+            // what a block yields — an ownership pass tracing where a binding's
+            // storage came from, a reader chasing a type through an
+            // initialiser — is asking about that expression and not about how
+            // many statements preceded it. A block whose tail was elided reads
+            // as though it yielded nothing.
+            let _ = write!(out, "{{ {} stmt(s)", b.stmts.len());
+            if let Some(result) = b.result.as_deref() {
+                out.push_str("; ");
+                write_expr(out, program, result);
+            }
+            out.push_str(" }");
         }
         HirExprKind::Match(m) => {
             out.push_str("match ");
