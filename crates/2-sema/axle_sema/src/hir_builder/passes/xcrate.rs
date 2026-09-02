@@ -12,6 +12,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::CrateItem;
 use axle_ast::declaration::{UseItem, UseTree};
 use axle_diagnostics::Span;
+use axle_hir::naming;
 
 /// Resolve a cross-crate `use <dep>::…;` against the dependency's
 /// exports. The caller has already confirmed `dep_alias` is a declared
@@ -22,7 +23,22 @@ pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &Us
     for (local, item) in leaves {
         match ctx.resolve_crate_item(dep_alias, &item) {
             Some(CrateItem::Function(fid)) => ctx.naming.ids.insert_function(local, fid),
-            Some(CrateItem::Type(tid)) => ctx.naming.ids.insert_type(local, tid),
+            Some(CrateItem::Type(tid)) => {
+                // The class's `pub static` fields come with it. They are
+                // globals named `Class::FIELD`, and no `use` ever names one —
+                // a dependent imports the class and writes `Flags::RESIZABLE`.
+                // Keyed by the class's **declared** name, not by the local
+                // alias, because that is the key the reader computes: the
+                // resolver reaches the type first and spells the key from the
+                // type's own name. So `use dep::Flags as F;` then
+                // `F::RESIZABLE` resolves too — `F` names the type, the type
+                // names the key.
+                for exported in ctx.crate_class_statics(dep_alias, &item) {
+                    let key = naming::static_field_of(&item, &exported.field);
+                    ctx.naming.ids.insert_global(key, exported.id, exported.ty);
+                }
+                ctx.naming.ids.insert_type(local, tid)
+            }
             // The dependency's global is in the same merged program, so
             // binding the local name to its slot is all an import is.
             Some(CrateItem::Global(gid, ty)) => ctx.naming.ids.insert_global(local, gid, ty),

@@ -141,34 +141,6 @@ correctement des deux côtés — la forme
 Le garde-fou de `control_flow/match_statement_in_tail_position.axle` écrit ses
 comparaisons à la main pour cette raison, et le dit.
 
-### 0.0.23. Un champ `static` de classe ne traverse pas la frontière de crate 🟠
-
-```axle
-// crate liba
-pub class Flags { pub static RESIZABLE : i32 = 1; }
-
-// crate app
-use liba::Flags;
-let x : i32 = Flags::RESIZABLE;
-// Type mismatch: declared i32, initializer is Flags
-```
-
-Le chemin `Flags::RESIZABLE` se résout sur le **type** au lieu du champ : ce que
-le crate consommateur reçoit est un `Flags`. Dans le crate déclarant, le même
-chemin fonctionne, donc le champ existe et c'est la table d'export qui ne le
-porte pas.
-
-Conséquence pratique : une constante publiée reste un `pub const` global, et le
-champ `static` — dont l'intérêt est justement de rendre le préfixe
-`WINDOW_RESIZABLE` inutile — ne sert qu'à l'intérieur d'un crate. smalt écrit
-les deux pour cette raison, et le dit dans ses doc-comments.
-
-Voisin : un champ `static` en position de motif est lu comme un motif de variante
-(`E0001` — « a variant pattern matches an enum, but the scrutinee has type
-`i32` »), donc une table `match` doit garder ses `const` de fichier.
-
----
-
 ### 0.0.10. Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée 🟢
 
 `expr catch e { … }` en position de valeur se désucre en un bloc à temporaire :

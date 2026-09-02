@@ -14,6 +14,47 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `pub static` field of a `pub` class is now readable from a dependent
+  crate.** The path resolved to the *type*, so the read came back typed as the
+  class:
+
+  ```axle
+  // crate liba
+  pub class Flags { pub static RESIZABLE : i32 = 1; }
+
+  // crate app
+  use liba::Flags;
+  let x : i32 = Flags::RESIZABLE;   // ← Type mismatch: declared i32, initializer is Flags
+  ```
+
+  A static field is a global named `Class::FIELD`, and no `use` ever names one
+  — you import the class and write `Flags::RESIZABLE` — so the entry has to
+  travel with the class, and it did not. The whole point of a class-qualified
+  static is that a published constant needs no `WINDOW_` prefix in its name;
+  until now that held only inside the crate that declared it, and a library had
+  to publish a top-level `const` beside every one.
+
+  It reads under an import alias too (`use liba::Flags as F;` then
+  `F::RESIZABLE`). A `pub(file)` static stays private across the boundary, like
+  a `pub(file)` method.
+
+- **A `match` written as the last thing in a value-returning function now
+  compiles.** Every arm returning meant the `match` handed back nothing, and
+  routing that into the function's `ret` produced a module LLVM refuses:
+
+  ```axle
+  fn pick(m : i32) : i32 {
+      match m {
+          7 => { return 70; }
+          _ => { return 0; }
+      }
+  }
+  ```
+
+  The same shape written with `if` had always worked. A `match` with one arm
+  that returns and one that yields a value is a separate case and is still
+  refused at build time.
+
 - **A reassignment no longer takes the aliases of the name it moves.** Writing
   `a = c` when another binding still reads `a`'s buffer released that buffer
   twice, or not at all, depending on where the store was written:

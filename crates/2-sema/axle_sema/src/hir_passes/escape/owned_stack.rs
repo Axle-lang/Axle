@@ -43,8 +43,8 @@
 use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef, LocalId, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef, LocalId, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
