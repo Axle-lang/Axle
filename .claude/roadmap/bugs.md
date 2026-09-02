@@ -9,40 +9,6 @@
 
 ---
 
-### 0.0.18. `Backings::union` modélise la déclaration, pas la réaffectation 🟠
-
-```axle
-let a = malloc<i64>(4);
-let b = a;                 // b ~ a, backing B0
-let c = malloc<i64>(4);
-a = c;                     // union(a, c) : B0 tout entier absorbé par B_c
-                           // --alloc-stats : allocs=2 frees=1
-```
-
-`alias(a, c)` fait `parent[root(a)] = root(c)` : **tous** les noms déjà effondrés
-sur `a` migrent avec lui. Pour `let b = a` c'est exactement ce qu'il faut ; pour
-`a = c` non — `b` désigne toujours l'ancien tampon en machine, et le registre le
-nomme désormais `B_c`. Le dépôt de `B0` est supprimé (`superseded`), personne ne
-libère plus l'ancien tampon, et toute question ultérieure sur `b` reçoit la
-réponse de `c`.
-
-Mesuré : fuite, jamais un double free — le tampon abandonné n'a plus *aucun*
-releveur. C'est la direction sûre, et c'est pourquoi ce n'est pas 🔴.
-
-Le kernel a l'opération : `ReleaseLedger::repoint(name, of)` détache `name`
-sans emporter ses alias, passe le dépôt au premier nom qui atteint encore
-l'ancien backing (`Repointed::successor`) ou le retire et rapporte `abandoned`
-(soupe de 720 permutations `prop_a_reassignment_never_leaves_a_backing_with_two_releases`).
-
-Reste le consommateur : `handle_stmt::defuse_realiased_assigns` appelle encore
-`alias(target, src)`. Le passer à `repoint`, tenir `decl_scope: HashMap<LocalId,
-u32>` dans le walker (posé dans `handle_variable_decl`) et enregistrer le
-successeur par `register_cleanup_in(b, decl_scope[b])` — le bloc de `b`, pas
-celui du store. Garde-fou : le programme ci-dessus sous `--alloc-stats`
-(`allocs=2 frees=2`).
-
----
-
 ### 0.0.19. Codegen dérive la nullité d'un opérande au lieu de la lire 🟢
 
 `transitions.rs:139` appelle `PointerNullability::of_operand(inner)` — un
@@ -103,16 +69,15 @@ libération, et `drop_insertion` la déclare par une seule table
    de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
    l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
    générations en `Held`.
-3. **§0.0.18** côté sema (ci-dessus).
-4. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
+3. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
    pierres tombales ; un free répété ⇒ `abort` avec message, un free étranger
    ⇒ compteur `foreign_frees=` dans `report()`.
-5. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
+4. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
    `// ALLOC_BALANCED` (`allocs == frees`).
-6. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
+5. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
    `.originate(` / `.repoint(` seulement dans `drop_insertion/release.rs` ;
    fixtures `bad_claim`, `bad_originate`, `good` ; ligne CONVENTIONS §11.
-7. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+6. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
    `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
    (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
    entrée `[0.12.1]` **Fixed** + bump.
@@ -164,6 +129,42 @@ Le corps devrait être une instruction quand tous ses bras sont des blocs, ou
 bien la forme devrait être refusée avec un diagnostic qui la nomme.
 
 ---
+
+### 0.0.25. Un littéral de tableau d'objets ne libère plus rien 🟠
+
+```axle
+class Item { pub(file) v : i32; constructor(x : i32) { self.v = x; } }
+fn main() : i32 {
+    let a : Item[] = [new Item(1), new Item(2)];
+    return 0;
+}
+```
+
+`--alloc-stats` : `allocs=3 frees=0` sur cette branche, `allocs=3 frees=1` sur
+0.12.0. Le tampon externe lui-même n'est plus libéré — régression du chantier
+« provenance », pas du remaniement des réaffectations (mesuré contre
+`4031af760`, qui rend déjà `frees=0`).
+
+Le littéral est abaissé en **bloc de valeur** : `let a : Item*[] = { 4 stmt(s) }`
+(`--emit=hir`). `acquisition_of` pèle le bloc par `peel_transparent`, qui rend
+la queue — et la queue n'est pas l'allocation, c'est un nom que le bloc a
+déclaré lui-même. Aucune origine n'est donc énoncée, la revendication revient
+`Claim::Unproven`, et rien n'est déposé.
+
+Suivre le lien (« le stockage que le bloc rend est celui avec lequel sa propre
+liaison a été initialisée ») a été essayé et **n'a rien changé à la mesure** :
+soit `block.result` est absent, soit la déclaration n'est pas dans
+`block.stmts`. La forme réelle du bloc reste à établir avant d'écrire le
+correctif — c'est la première chose à faire ici.
+
+Voisin mesuré au passage : `let a : Item[] = malloc<Item>(2); a[0] = new Item(1);`
+rend `allocs=6 frees=2` — le tampon externe part, les objets non. Distinct de
+`T[][]`, où la non-possession des éléments est **délibérée** et documentée
+(`memory/array_of_arrays_inner_buffers_freed_once.axle`).
+
+Garde-fou à écrire : les deux formes sous `--alloc-stats` dans
+`crates/6-tools/axle_cli/tests/integration/realias_matrix.rs`, qui porte déjà
+les helpers `exactly_once` / `never_twice`.
 
 ### 0.0.23. Un champ `static` de classe ne traverse pas la frontière de crate 🟠
 
