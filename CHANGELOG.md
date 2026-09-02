@@ -10,6 +10,41 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Fixed
+
+- **A value crossing into a declared slot now arrives in the shape that slot
+  holds — including a struct literal's field.** Two programs failed to compile,
+  each with an internal `store_at` codegen error naming two LLVM types:
+
+  ```axle
+  enum Kind : i32 { None = 0, Quit = 1 }
+
+  struct Event {
+      kind  : Kind;   // an enum-typed field
+      stamp : i64;    // a wider field than the value written into it
+  }
+
+  fn record(n : i32) : Event {
+      return Event { kind: Kind::Quit, stamp: n };
+  }
+  ```
+
+  Both halves were the same omission seen from two sides. An enum-typed field
+  was handed a bare discriminant where the slot holds the enum's aggregate,
+  because a variant reference produced a value that disagreed with its own
+  type and every position an enum could cross into owed it a repair — a repair
+  the field literal had never been given. A narrower expression in a wider
+  field was stored at its own width, because assignability widens (`stamp` is
+  `i64`, `n` is `i32`) and the literal, unlike a `let` and an assignment, did
+  not reconcile the two.
+
+  A variant reference now carries the enum's layout at the point it is
+  produced, so no consumer has to lift it, and a field literal reconciles its
+  width against the field's declared type. Programs that hit either error
+  compile; programs that already compiled are unaffected.
+
 ## [0.12.0] - 2026-08-31
 
 ### Breaking
