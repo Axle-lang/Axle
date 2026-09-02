@@ -43,7 +43,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, ParamId, TypeId};
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
 use super::collectors::{init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot};
-use super::{ClosureEnvDrop, Walker};
+use super::{ClosureEnvDrop, ScopeSerial, Walker};
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 
 /// A name that can reach heap storage inside one function body.
@@ -140,7 +140,7 @@ pub(super) struct FieldReaders {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FieldReader {
     pub(super) local: LocalId,
-    pub(super) scope: u32,
+    pub(super) scope: ScopeSerial,
 }
 
 /// The release a backing owes, decided where its allocation is declared.
@@ -358,7 +358,7 @@ impl Walker<'_> {
         let receiver_ty = field.receiver.ty.clone();
         // The innermost open block is the declaration's own — this runs from
         // `join_backing`, at the `let`.
-        let scope = self.scopes.last().map(|s| s.serial).unwrap_or_default();
+        let scope = self.current_scope();
         let entry = self.field_aliases.entry(key).or_default();
         entry.locals.push(FieldReader { local, scope });
         entry.slot.get_or_insert(ContainerSlot {

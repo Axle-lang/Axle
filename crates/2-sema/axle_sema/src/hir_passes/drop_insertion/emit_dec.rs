@@ -205,6 +205,7 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ScopeSerial;
     use super::*;
     use crate::hir_passes::LocalMinter;
     use axle_common::Mutability;
@@ -261,7 +262,7 @@ mod tests {
             Walker {
                 ids: &mut self.ids,
                 self_param: None,
-                next_scope_serial: 0,
+                next_scope_serial: ScopeSerial(0),
                 adopted_params: HashSet::new(),
                 scopes: Vec::new(),
                 local_tys: local_tys.into_iter().collect(),

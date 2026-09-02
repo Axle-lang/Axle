@@ -22,7 +22,7 @@
 
 use super::collectors::AssignPairs;
 use super::release::{Backed, Withheld};
-use super::Walker;
+use super::{ScopeSerial, Walker};
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
@@ -86,11 +86,11 @@ impl Walker<'_> {
     /// from an enclosing block is the opposite case: this block's tail cannot
     /// decide anything about an enclosing block's releases, so the move is
     /// exactly what is owed.
-    pub(super) fn defuse_tail_realiased_assigns(&mut self, e: &HirExpr, owned_by: u32) {
+    pub(super) fn defuse_tail_realiased_assigns(&mut self, e: &HirExpr, owned_by: ScopeSerial) {
         self.defuse_assigns(e, Some(owned_by))
     }
 
-    fn defuse_assigns(&mut self, e: &HirExpr, skip_declared_in: Option<u32>) {
+    fn defuse_assigns(&mut self, e: &HirExpr, skip_declared_in: Option<ScopeSerial>) {
         let mut collector = AssignPairs::default();
         collector.visit_expr(e);
         for pair in collector.pairs {
@@ -243,6 +243,7 @@ mod tests {
     use super::super::release::{Backed, ReleasePlan};
     use super::super::test_support::{local_operand, with_walker};
     use super::super::{CleanupScope, Walker};
+    use super::ScopeSerial;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirLValue, LocalId};
     use axle_sema_kernel::ownership::Origin;
@@ -267,8 +268,7 @@ mod tests {
         w.releases.originate(name, Origin::Acquired);
         w.releases.claim(name, ReleasePlan::ByType);
         w.register_cleanup(LocalId::new(slot));
-        let serial = w.scopes.last().map(|s| s.serial).unwrap_or_default();
-        w.decl_scope.insert(LocalId::new(slot), serial);
+        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
     }
 
     /// Seed `let b = a`: a second name on `a`'s storage, owing nothing.
@@ -278,17 +278,16 @@ mod tests {
             Backed::Local(LocalId::new(of)),
         );
         w.honour(displaced);
-        let serial = w.scopes.last().map(|s| s.serial).unwrap_or_default();
-        w.decl_scope.insert(LocalId::new(slot), serial);
+        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
     }
 
-    fn push_scope(w: &mut Walker<'_>) -> u32 {
+    fn push_scope(w: &mut Walker<'_>) -> ScopeSerial {
         let serial = w.next_scope_serial;
         w.scopes.push(CleanupScope {
             serial,
             entries: Vec::new(),
         });
-        w.next_scope_serial += 1;
+        w.next_scope_serial = ScopeSerial(serial.0 + 1);
         serial
     }
 

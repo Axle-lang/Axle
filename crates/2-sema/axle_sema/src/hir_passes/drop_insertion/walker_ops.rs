@@ -340,6 +340,8 @@ pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::returns_fresh::ReturnedStorage;
+    use super::super::ScopeSerial;
     use super::*;
     use crate::error::SemanticError;
     use crate::hir_passes::LocalMinter;
@@ -484,7 +486,7 @@ mod tests {
         destructors: HashSet<TypeId>,
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
-        returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
+        returns_owned_fresh: Vec<ReturnedStorage>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
@@ -519,7 +521,7 @@ mod tests {
                 .enumerate()
                 .map(
                     |(i, entries)| crate::hir_passes::drop_insertion::CleanupScope {
-                        serial: i as u32,
+                        serial: ScopeSerial(i as u32),
                         entries: entries.into_iter().map(CleanupEntry::Release).collect(),
                     },
                 )
@@ -527,7 +529,7 @@ mod tests {
             Walker {
                 ids: &mut self.ids,
                 self_param: None,
-                next_scope_serial: scopes.len() as u32,
+                next_scope_serial: ScopeSerial(scopes.len() as u32),
                 adopted_params: HashSet::new(),
                 scopes,
                 local_tys: local_tys.into_iter().collect(),

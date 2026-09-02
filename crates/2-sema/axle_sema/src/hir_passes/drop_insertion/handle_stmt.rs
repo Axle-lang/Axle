@@ -9,7 +9,7 @@
 
 use super::collectors::lvalue_field_key;
 use super::release::{Backed, ReleasePlan};
-use super::{collect_locals, CleanupEntry, Walker};
+use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
 use axle_hir::visitor::walk_stmt_rewrite;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
@@ -45,7 +45,19 @@ impl Walker<'_> {
     }
 
     /// `true` when the block that serial names is still on the stack.
-    pub(super) fn scope_is_open(&self, serial: u32) -> bool {
+    /// The block the walk is inside — the innermost open frame.
+    ///
+    /// `ScopeSerial(u32::MAX)` when the stack is empty, which no correct walk
+    /// reaches: it is a serial `next()` never mints, so a lookup against it
+    /// misses rather than colliding with block zero.
+    pub(super) fn current_scope(&self) -> ScopeSerial {
+        self.scopes
+            .last()
+            .map(|s| s.serial)
+            .unwrap_or(ScopeSerial(u32::MAX))
+    }
+
+    pub(super) fn scope_is_open(&self, serial: ScopeSerial) -> bool {
         self.scopes.iter().any(|s| s.serial == serial)
     }
 
@@ -57,7 +69,7 @@ impl Walker<'_> {
     /// innermost block is the binding's own. This one is called from a field
     /// store that hands an abandoned buffer to a local declared elsewhere — the
     /// release is owed when *that* local's block exits, and nowhere else.
-    pub(super) fn register_cleanup_in(&mut self, local: LocalId, serial: u32) {
+    pub(super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
         match self.scopes.iter_mut().find(|s| s.serial == serial) {
             Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
             None => self

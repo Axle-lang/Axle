@@ -6,6 +6,8 @@
 //! now build walkers, and two copies of a fixture that seeds a pass's state is
 //! two models of that state, which drift the way any duplicated fact does.
 
+use super::returns_fresh::ReturnedStorage;
+use super::ScopeSerial;
 use super::Walker;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
@@ -23,9 +25,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
     let destructors = HashSet::new();
     let owning_enums = HashSet::new();
     let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
-    let returns_owned_fresh: Vec<
-        crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage,
-    > = Vec::new();
+    let returns_owned_fresh: Vec<ReturnedStorage> = Vec::new();
     let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
         Vec::new();
     let mut unwind_stamps = HashMap::new();
@@ -34,7 +34,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
     let opaque_returns: HashSet<u32> = HashSet::new();
     let mut walker = Walker {
         self_param: None,
-        next_scope_serial: 0,
+        next_scope_serial: ScopeSerial(0),
         adopted_params: HashSet::new(),
         ids: &mut ids,
         scopes: Vec::new(),

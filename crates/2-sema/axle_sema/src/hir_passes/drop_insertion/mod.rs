@@ -616,7 +616,7 @@ fn rewrite_function(
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
-        next_scope_serial: 0,
+        next_scope_serial: ScopeSerial(0),
         self_param: f.receiver_param(),
         adopted_params: HashSet::new(),
         local_tys,
@@ -686,7 +686,7 @@ pub(super) struct Walker<'a> {
     /// ledger saying the same thing about who releases what.
     pub(super) scopes: Vec<CleanupScope>,
     /// The serial the next pushed block takes. See [`CleanupScope::serial`].
-    pub(super) next_scope_serial: u32,
+    pub(super) next_scope_serial: ScopeSerial,
     /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
     /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
     /// rather than a linear scan per dec (O(n²) over a function's decs).
@@ -715,7 +715,7 @@ pub(super) struct Walker<'a> {
     /// exactly that name a later `a = c` hands the abandoned backing to. A
     /// release is owed at the block of the name that emits it, so the block has
     /// to be known before anyone knows the name will emit anything.
-    pub(super) decl_scope: HashMap<LocalId, u32>,
+    pub(super) decl_scope: HashMap<LocalId, ScopeSerial>,
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` abandons that buffer, so the alias is promoted to
     /// its sole owner and freed at scope exit (`promote_field_aliases`).
@@ -812,6 +812,27 @@ pub(super) struct Walker<'a> {
     pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
 }
 
+/// Which block a cleanup frame is.
+///
+/// A newtype and not a bare `u32`, because it is an identifier and travels
+/// beside one: `register_cleanup_in(local, serial)` takes a `LocalId` and this,
+/// and two bare integers in that position are a swap the compiler would accept
+/// and nothing would report — a release registered against the wrong block is
+/// a free on a path that never made the allocation.
+///
+/// Minted in the order blocks are entered and never reused within one function
+/// walk, so "is that block still open" is a lookup rather than an assumption
+/// about depth: a sibling block reopens at the same depth.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct ScopeSerial(pub(super) u32);
+
+impl ScopeSerial {
+    /// The serial after this one.
+    fn next(self) -> Self {
+        ScopeSerial(self.0 + 1)
+    }
+}
+
 /// One block's cleanup frame: which bindings it releases, and **which block it
 /// is**.
 ///
@@ -822,9 +843,7 @@ pub(super) struct Walker<'a> {
 /// say so: a sibling block reopens at the same depth, and registering there
 /// releases a binding on a path that never wrote it.
 pub(super) struct CleanupScope {
-    /// Unique for the lifetime of one function walk, so "is that block still
-    /// open" is a lookup rather than an assumption.
-    pub(super) serial: u32,
+    pub(super) serial: ScopeSerial,
     /// What this block owes at exit, in registration order.
     pub(super) entries: Vec<CleanupEntry>,
 }
@@ -878,7 +897,7 @@ impl HirStmtRewrite for Walker<'_> {
             serial: self.next_scope_serial,
             entries: Vec::new(),
         });
-        self.next_scope_serial += 1;
+        self.next_scope_serial = self.next_scope_serial.next();
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = std::mem::take(&mut block.stmts);

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
-    CleanupEntry, Walker,
+    CleanupEntry, ScopeSerial, Walker,
 };
 use axle_hir::NodeBuilder;
 use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType};
@@ -94,7 +94,7 @@ impl Walker<'_> {
                         self.fn_span,
                     ));
                 crate::hir_passes::drop_insertion::CleanupScope {
-                    serial: u32::MAX,
+                    serial: ScopeSerial(u32::MAX),
                     entries: Vec::new(),
                 }
             }

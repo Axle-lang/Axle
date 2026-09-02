@@ -38,9 +38,7 @@ impl Walker<'_> {
         // `let`, before any ownership question is asked, because the binding
         // that later inherits an abandoned backing is the one that owed
         // nothing here — see `Walker::decl_scope`.
-        if let Some(serial) = self.scopes.last().map(|s| s.serial) {
-            self.decl_scope.insert(decl.local, serial);
-        }
+        self.decl_scope.insert(decl.local, self.current_scope());
         // Snapshot the owned-local cleanups active while `init` runs —
         // before this binding is registered — so a throwing call in the
         // initialiser unwinds them on the synthesized post-call edge.
