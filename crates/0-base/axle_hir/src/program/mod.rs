@@ -256,14 +256,6 @@ pub struct HirProgram {
     /// every compile; not serialised.
     pub synth_dtor_classes: std::collections::HashSet<TypeId>,
 
-    /// `(function, local)` of every inlined stack container whose owned graph
-    /// was promoted **entirely** off the heap (every owned heap child →
-    /// `StackAlloc`), so `drop_insertion` elides its destructor — the atomic
-    /// promote ⟺ elide signal (`escape::owned_stack`). Eliding the dtor also
-    /// unblocks SROA on the container alloca (no `__dtor(&self)` address-take).
-    /// Rebuilt every compile.
-    pub dtor_elided_containers: std::collections::HashSet<(FunctionId, crate::LocalId)>,
-
     /// Per-function memory-effect / purity summary, populated by
     /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,
     /// `nofree`, `nosync` LLVM attributes; an absent key means the

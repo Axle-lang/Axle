@@ -81,6 +81,7 @@ mod tests {
                 owns_ffi_string: false,
                 static_buf_count: None,
                 load_nonnull: false,
+                ..Default::default()
             }],
             span: sp,
             ..Default::default()

@@ -216,6 +216,7 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            frame_reclaims_owned_graph: false,
             static_buf_count: None,
             load_nonnull: false,
         });
@@ -316,6 +317,7 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            frame_reclaims_owned_graph: false,
             static_buf_count: None,
             load_nonnull: false,
         });

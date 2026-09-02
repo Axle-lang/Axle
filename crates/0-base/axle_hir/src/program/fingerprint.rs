@@ -144,7 +144,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         cold_functions,
         cold_if_arms,
         synth_dtor_classes,
-        dtor_elided_containers,
         purity,
         termination,
         tail_call_sites,
@@ -216,7 +215,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
 
     // Destruction and ownership.
     unordered(synth_dtor_classes, h);
-    unordered(dtor_elided_containers, h);
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
 

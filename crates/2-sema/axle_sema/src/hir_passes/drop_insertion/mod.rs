@@ -361,11 +361,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // `DropEnumPayload` at scope exit to free the active variant's owned
     // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
-    // The escape passes (pre-check transforms) have already recorded which
-    // inlined stack containers had their whole owned graph promoted off the
-    // heap — read it here (a disjoint field from the `&mut program.functions`
-    // loop below) so their destructors are elided.
-    let dtor_elided_containers = &program.dtor_elided_containers;
     // The `close` teardown FunctionId of every handle class — read here
     // (a disjoint field from the `&mut program.functions` loop below) so a
     // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
@@ -385,7 +380,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         native_fns: &native_fns,
         opaque_returns: &opaque_returns,
         returns_owned_closure: &returns_owned_closure,
-        dtor_elided_containers,
         handle_teardowns,
         handle_teardown_methods: &handle_teardown_methods,
     };
@@ -467,7 +461,6 @@ struct ProgramTables<'a> {
     /// `(function, local)` of every inlined stack container whose owned graph
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
-    dtor_elided_containers: &'a HashSet<(FunctionId, LocalId)>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
     /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
@@ -589,11 +582,14 @@ fn rewrite_function(
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     // Container locals whose destructor the escape passes elided (their owned
-    // graph is fully off the heap) — this function's slice of the program set.
-    let dtor_elided_containers: HashSet<LocalId> = tables
-        .dtor_elided_containers
+    // graph is fully off the heap) — read off each binding's own stamp, so the
+    // fact travels with the node rather than being looked up by id in a table
+    // a later re-materialisation would leave behind.
+    let dtor_elided_containers: HashSet<LocalId> = f
+        .locals
         .iter()
-        .filter_map(|(fid, local)| (*fid == f.id).then_some(*local))
+        .filter(|l| l.frame_reclaims_owned_graph)
+        .map(|l| l.id)
         .collect();
     // The move set is computed first because both reclaim gates read it: a
     // local already given away (an `own` argument, a store into an

@@ -9,25 +9,6 @@
 
 ---
 
-### 0.0.20. `dtor_elided_containers` est une rétention qui vit hors du registre 🟢
-
-`HirProgram::dtor_elided_containers: HashSet<(FunctionId, LocalId)>` est écrit
-par `escape::owned_stack` et lu par `handle_decl` comme un pur « ne dépose pas de
-`StackDtor` pour ce local ». C'est un `Withheld` sous un autre nom, dans une
-table de programme clavetée sur des ids — la forme contre laquelle CLAUDE.md met
-en garde.
-
-L'ironie est que le fait voisin a été corrigé de la bonne manière dans le même
-travail : `AllocEscape` est passé d'une déduction sur la forme à un **stamp sur
-le nœud**, précisément parce qu'un ensemble clé sur des ids perd son entrée dès
-qu'une passe recopie le sous-arbre. `dtor_elided_containers` est le même fait,
-écrit par la même passe, laissé sous l'ancienne forme.
-
-R-09 interdit `LocalId` dans le kernel, donc la cible n'est pas `ReleaseLedger` :
-c'est un champ sur `HirLocal` (ou sur le `StackAlloc`), lu par `handle_decl`.
-
----
-
 ### 0.0.24. Résidus du chantier « provenance » (branche `fix/ownership-provenance`) 🟠
 
 Le registre exige désormais une acquisition (`Origin`) avant d'accorder une
@@ -35,24 +16,21 @@ libération, et `drop_insertion` la déclare par une seule table
 (`drop_insertion/acquisition.rs`). Ce qui reste, dans l'ordre du plan
 (`~/.claude/plans/sleepy-chasing-alpaca.md`) :
 
-1. **§0.0.20** — `dtor_elided_containers` → stamp `HirAllocation.owned_graph`
-   (`#[serde(default)]`), lu par `handle_decl` comme un
-   `withhold(local, Withheld::FrameReclaims)`.
-2. **§40** — replier l'émission de `field_reclaim` dans la marche de
+1. **§40** — replier l'émission de `field_reclaim` dans la marche de
    `drop_insertion` (`handle_field_store.rs`), sur le registre de la fonction ;
    l'éligibilité (`FieldPlan`) reste un fait de programme. Supprimer la rangée
    de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
    l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
    générations en `Held`.
-3. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
+2. **Runtime** — `alloc_stats.rs` : ensemble des allocations vivantes +
    pierres tombales ; un free répété ⇒ `abort` avec message, un free étranger
    ⇒ compteur `foreign_frees=` dans `report()`.
-4. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
+3. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
    `// ALLOC_BALANCED` (`allocs == frees`).
-5. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
+4. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
    `.originate(` / `.repoint(` seulement dans `drop_insertion/release.rs` ;
    fixtures `bad_claim`, `bad_originate`, `good` ; ligne CONVENTIONS §11.
-6. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+5. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
    `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
    (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
    entrée `[0.12.1]` **Fixed** + bump.

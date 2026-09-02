@@ -41,7 +41,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
 | `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
-| `§0.0.20` | `dtor_elided_containers` est une rétention hors du registre | [`bugs.md`](bugs.md) |
 | `§0.0.26` | Une boucle `for` perd son arête de sortie (`llvm.assume` dans le corps) | [`bugs.md`](bugs.md) |
 | `§0.0.27` | Un `match` à bras mixtes est typé `Unit` alors qu'il rend une valeur | [`bugs.md`](bugs.md) |
 | `§0.0.23` | Un champ `static` de classe ne traverse pas la frontière de crate | [`bugs.md`](bugs.md) |

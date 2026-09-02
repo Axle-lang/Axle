@@ -14,7 +14,8 @@
 //! + per-frame `mark`/`reset`) and block that elimination.
 //!
 //! This step rewrites each such child `HeapAlloc`→`StackAlloc` and records the
-//! container in [`axle_hir::HirProgram::dtor_elided_containers`]. Because the
+//! container by stamping [`axle_hir::HirLocal::frame_reclaims_owned_graph`].
+//! Because the
 //! whole owned graph is now stack-resident, the container's synthesised
 //! destructor (which would `libc::free` each child) is elided in lockstep by
 //! `drop_insertion` — a free of a stack pointer would corrupt the frame, and
@@ -34,7 +35,7 @@
 //! A container qualifies **only if every** owned-heap field is written exactly
 //! once with a `HeapAlloc` of a leaf class (no destructor). Promotion and the
 //! dtor-elision record happen together, so membership in
-//! `dtor_elided_containers` ⟺ every owned child is stack. Single-write is
+//! `frame_reclaims_owned_graph` ⟺ every owned child is stack. Single-write is
 //! mandatory twice over: a reassigned owned field is freed by `field_reclaim`
 //! via `libc::free` before its overwrite (a stack pointer must never reach
 //! that free), and the scope-exit dtor is all-or-nothing.
@@ -42,7 +43,7 @@
 use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef, LocalId, TypeId,
 };
 use std::collections::{HashMap, HashSet};
@@ -56,11 +57,9 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
         functions,
         inlined_ctor_sites,
         types,
-        dtor_elided_containers,
         ..
     } = program;
 
-    let mut elided: HashSet<(FunctionId, LocalId)> = HashSet::new();
     for f in functions.iter_mut() {
         // Same skips as the stack / arena passes: async bodies suspend by
         // returning (a stack promotion would die at every suspend), native
@@ -69,19 +68,26 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
         if f.is_async || f.is_native || f.carried_body {
             continue;
         }
+        let mut elided: HashSet<LocalId> = HashSet::new();
         let rewrite = plan_promotions(
             &f.body,
             inlined_ctor_sites,
             types,
             &classes_with_dtor,
-            f.id,
             &mut elided,
         );
+        // Stamped on the binding, not filed in a program set keyed on
+        // `(FunctionId, LocalId)`: the fact is about this binding, and a set
+        // keyed on ids loses its entry the moment a pass re-materialises the
+        // node — a miss there reads exactly like a container that was never
+        // elided, and its destructor then frees stack slots.
+        for l in f.locals.iter_mut() {
+            l.frame_reclaims_owned_graph = elided.contains(&l.id);
+        }
         if !rewrite.is_empty() {
             ChildPromoter { rewrite }.visit_block(&mut f.body);
         }
     }
-    *dtor_elided_containers = elided;
 }
 
 /// Scan `block`, and for every qualifying inlined stack container record it in
@@ -91,8 +97,7 @@ fn plan_promotions(
     inlined_ctor_sites: &HashSet<HirNodeId>,
     types: &[(TypeId, HirTypeDef)],
     classes_with_dtor: &HashSet<TypeId>,
-    fid: FunctionId,
-    elided: &mut HashSet<(FunctionId, LocalId)>,
+    elided: &mut HashSet<LocalId>,
 ) -> HashSet<(u32, u32)> {
     let mut scan = Scan {
         sites: inlined_ctor_sites,
@@ -119,7 +124,7 @@ fn plan_promotions(
             None => false,
         });
         if qualifies {
-            elided.insert((fid, LocalId::new(*local)));
+            elided.insert(LocalId::new(*local));
             for i in &owned {
                 rewrite.insert((*local, *i));
             }
@@ -341,6 +346,16 @@ mod tests {
             id: FunctionId::new(0),
             name: "f".into(),
             body: HirBlock::new(body_stmts, sp()),
+            // The binding list the real lowering builds. The elision verdict
+            // is stamped on it, so a body without one is a shape sema never
+            // produces — and a test built that way would report the verdict
+            // missing whatever the pass decided.
+            locals: vec![axle_hir::HirLocal::new(
+                LocalId::new(0),
+                "p".into(),
+                HirType::HeapOwned(Box::new(HirType::User(PAIR))),
+                sp(),
+            )],
             span: sp(),
             ..Default::default()
         });
@@ -394,6 +409,16 @@ mod tests {
             .collect()
     }
 
+    /// The bindings this pass stamped, read back off the nodes themselves.
+    fn elided_locals(prog: &HirProgram) -> Vec<LocalId> {
+        prog.functions
+            .iter()
+            .flat_map(|f| f.locals.iter())
+            .filter(|l| l.frame_reclaims_owned_graph)
+            .map(|l| l.id)
+            .collect()
+    }
+
     /// The two single-write owned leaf children of a `StackAlloc` container
     /// become `StackAlloc`, and the container is recorded for dtor elision.
     #[test]
@@ -402,9 +427,8 @@ mod tests {
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["stack", "stack"]);
         assert!(
-            prog.dtor_elided_containers
-                .contains(&(FunctionId::new(0), LocalId::new(0))),
-            "the fully-promoted container must be recorded for dtor elision"
+            elided_locals(&prog).contains(&LocalId::new(0)),
+            "the fully-promoted container must be stamped for dtor elision"
         );
     }
 
@@ -420,7 +444,7 @@ mod tests {
         );
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap", "heap"]);
-        assert!(prog.dtor_elided_containers.is_empty());
+        assert!(elided_locals(&prog).is_empty());
     }
 
     /// A child whose own class carries a destructor is a non-leaf owned graph:
@@ -430,7 +454,7 @@ mod tests {
         let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], true);
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
-        assert!(prog.dtor_elided_containers.is_empty());
+        assert!(elided_locals(&prog).is_empty());
     }
 
     /// A container the stack pass left as `HeapAlloc` (it escaped) is not a
@@ -450,6 +474,6 @@ mod tests {
         init.kind = HirExprKind::HeapAlloc(a);
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
-        assert!(prog.dtor_elided_containers.is_empty());
+        assert!(elided_locals(&prog).is_empty());
     }
 }
