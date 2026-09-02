@@ -31,9 +31,6 @@ struct RuntimeAttrSet {
     /// Function never unwinds. Lets LLVM elide unwind-table entries
     /// and fold calls across throwing user-fn calls in the same BB.
     nounwind: bool,
-    /// Function never returns to the caller. Anything dominated by
-    /// the call is dead.
-    noreturn: bool,
     /// Each call returns a pointer distinct from every other live
     /// pointer (libc allocator semantics). Stamped on the return
     /// position, not the function. Critical for vectorising
@@ -292,7 +289,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::UNHANDLED_EXCEPTION,
         RuntimeAttrSet {
             nounwind: true,
-            noreturn: true,
             cold: true,
             memory: MemoryEffect::Unknown,
             ..STUB
@@ -335,7 +331,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::PANIC_MSG,
         RuntimeAttrSet {
             nounwind: true,
-            noreturn: true,
             cold: true,
             memory: MemoryEffect::Unknown,
             ..STUB
@@ -345,7 +340,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::PANIC_OOB,
         RuntimeAttrSet {
             nounwind: true,
-            noreturn: true,
             cold: true,
             memory: MemoryEffect::Unknown,
             ..STUB
@@ -689,7 +683,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::EXIT,
         RuntimeAttrSet {
             nounwind: true,
-            noreturn: true,
             memory: MemoryEffect::Unknown,
             ..STUB
         },
@@ -939,7 +932,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
 /// dance which `const` doesn't accept (Default isn't const-stable).
 const STUB: RuntimeAttrSet = RuntimeAttrSet {
     nounwind: false,
-    noreturn: false,
     returns_noalias: false,
     nofree: false,
     nosync: false,
@@ -967,7 +959,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return;
     };
-    apply_set(context, fn_val, set);
+    apply_set(context, symbol, fn_val, set);
 }
 
 /// Apply the catalogued attribute set for `symbol` to a *native*
@@ -1002,7 +994,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     if set.memory != MemoryEffect::ReadOnly {
         return;
     }
-    apply_set(context, fn_val, set);
+    apply_set(context, symbol, fn_val, set);
 }
 
 /// Stamp the producer attributes (`noalias` return / `nofree` /
@@ -1029,14 +1021,24 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     if !set.native_producer {
         return;
     }
-    apply_set(context, fn_val, set);
+    apply_set(context, symbol, fn_val, set);
 }
 
-fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
+fn apply_set<'ctx>(
+    context: &'ctx Context,
+    symbol: &str,
+    fn_val: FunctionValue<'ctx>,
+    set: RuntimeAttrSet,
+) {
     if set.nounwind {
         apply_fn_attr(context, fn_val, AttrKind::Nounwind);
     }
-    if set.noreturn {
+    // Read from `abi::never_returns`, not from a row of this table. Sema reads
+    // the same list — a `catch` handler whose only statement is `exit` ends the
+    // path it is written on, and nothing else can tell that handler from one
+    // that forgets to yield a value. Two lists of one fact drift, and this one
+    // would drift between a diagnostic and an optimisation.
+    if axle_common::abi::runtime_fn::never_returns(symbol) {
         apply_fn_attr(context, fn_val, AttrKind::Noreturn);
     }
     if set.nofree {
@@ -1113,7 +1115,9 @@ mod tests {
             .find(|(s, _)| *s == sym::UNHANDLED_EXCEPTION)
             .map(|(_, a)| *a)
             .expect("unhandled in catalog");
-        assert!(u.noreturn);
+        assert!(axle_common::abi::runtime_fn::never_returns(
+            sym::UNHANDLED_EXCEPTION
+        ));
         assert!(u.nounwind);
     }
 
@@ -1484,7 +1488,7 @@ mod tests {
     #[test]
     fn lock_not_willreturn_exit_noreturn() {
         assert!(!entry(sym::MUTEX_LOCK).willreturn, "lock can block forever");
-        assert!(entry(sym::EXIT).noreturn);
+        assert!(axle_common::abi::runtime_fn::never_returns(sym::EXIT));
         // None of these synchronising / blocking helpers claim nosync.
         assert!(!entry(sym::MUTEX_LOCK).nosync);
         assert!(!entry(sym::REFCOUNT_INCREMENT).nosync);
@@ -1517,7 +1521,6 @@ mod tests {
     fn assert_exact(name: &str, exp: RuntimeAttrSet) {
         let got = entry(name);
         assert_eq!(got.nounwind, exp.nounwind, "{name}: nounwind");
-        assert_eq!(got.noreturn, exp.noreturn, "{name}: noreturn");
         assert_eq!(
             got.returns_noalias, exp.returns_noalias,
             "{name}: returns_noalias"
@@ -1671,7 +1674,6 @@ mod tests {
                 sym::UNHANDLED_EXCEPTION,
                 RuntimeAttrSet {
                     nounwind: true,
-                    noreturn: true,
                     cold: true,
                     memory: unbounded,
                     ..STUB
@@ -1709,7 +1711,6 @@ mod tests {
                 sym::PANIC_MSG,
                 RuntimeAttrSet {
                     nounwind: true,
-                    noreturn: true,
                     cold: true,
                     memory: unbounded,
                     ..STUB
@@ -1719,7 +1720,6 @@ mod tests {
                 sym::PANIC_OOB,
                 RuntimeAttrSet {
                     nounwind: true,
-                    noreturn: true,
                     cold: true,
                     memory: unbounded,
                     ..STUB
@@ -1954,7 +1954,6 @@ mod tests {
                 sym::EXIT,
                 RuntimeAttrSet {
                     nounwind: true,
-                    noreturn: true,
                     memory: unbounded,
                     ..STUB
                 },
@@ -2383,15 +2382,22 @@ mod tests {
             sym::PANIC_OOB,
             sym::EXIT,
         ];
-        for (name, set) in CATALOG {
+        for (name, _) in CATALOG {
             let expected = terminating.contains(name);
-            assert_eq!(set.noreturn, expected, "{name}: noreturn");
+            assert_eq!(
+                axle_common::abi::runtime_fn::never_returns(name),
+                expected,
+                "{name}: noreturn"
+            );
         }
         assert!(
-            !entry(sym::THROW).noreturn,
+            !axle_common::abi::runtime_fn::never_returns(sym::THROW),
             "throw returns to the poll epilogue"
         );
-        assert!(!entry(sym::NATIVE_THROW).noreturn, "native throw returns");
+        assert!(
+            !axle_common::abi::runtime_fn::never_returns(sym::NATIVE_THROW),
+            "native throw returns"
+        );
     }
 
     /// `cold` is stamped on EXACTLY the exception / panic paths, and on NO

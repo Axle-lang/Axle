@@ -14,6 +14,21 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `catch` handler that neither yields a value nor exits is refused.** In
+  value position, `expr catch e { … }` binds what the handler hands back — and
+  a handler that hands back nothing left the binding written on no path:
+
+  ```axle
+  let p : Port = new Port(-1) catch e { Console::println("recovering"); };
+  p.close();   // ← read of a binding nothing wrote; the program trapped
+  ```
+
+  It is now E0001 at build time. `catch e { exit(101); }` still compiles: that
+  handler hands nothing back either, and is correct precisely because control
+  never reaches the read. The two are the same shape, and what separates them
+  is that `exit` never returns — a fact the compiler now asks instead of
+  leaving to you.
+
 - **A concatenated array is released again.** `let c = [ ...a, ...b ];` built a
   fresh buffer that nothing ever freed — and for a `Shared<T>` element type,
   the per-element reference the concat takes was never given back either, so

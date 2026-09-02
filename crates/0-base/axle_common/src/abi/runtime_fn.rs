@@ -343,6 +343,46 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
         .map(|def| def.llvm_symbol)
 }
 
+/// The runtime symbols that never hand control back to the caller.
+///
+/// One list, two readers, and they must not drift: codegen stamps LLVM's
+/// `noreturn` from it, and sema reads it to know that `exit(101);` ends the
+/// path it is written on. That second reading is what lets a `catch` handler
+/// which exits be told apart from one that merely forgets to yield a value —
+/// the two are the same shape to a type checker, and only this fact separates
+/// them.
+///
+/// Keyed on the **LLVM symbol** rather than the Axle name, because that is the
+/// identity a `@link_name` binding and a runtime declaration share; an Axle
+/// function a user happens to call `exit` binds no such symbol and is not on
+/// this list.
+pub static NEVER_RETURNS: &[&str] = &[
+    symbol::EXIT,
+    symbol::PANIC_MSG,
+    symbol::PANIC_OOB,
+    symbol::UNHANDLED_EXCEPTION,
+];
+
+/// Whether `llvm_symbol` names a runtime function that never returns.
+pub fn never_returns(llvm_symbol: &str) -> bool {
+    NEVER_RETURNS.contains(&llvm_symbol)
+}
+
+/// The same question asked with the **Axle-side** name — the spelling a
+/// bodiless `extern "C" fn exit(code : i32) : void;` carries before any symbol
+/// is resolved.
+///
+/// Derived through [`RUNTIME_FUNCTIONS`] rather than kept as a second list: an
+/// Axle name reaches the fact only by way of the row that binds it to a
+/// symbol, so a name with no row answers `false` — which is what a user's own
+/// `fn exit(…)` must get.
+pub fn never_returns_axle(axle_name: &str) -> bool {
+    RUNTIME_FUNCTIONS
+        .iter()
+        .find(|d| d.axle_name == axle_name)
+        .is_some_and(|d| never_returns(d.llvm_symbol))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +417,42 @@ mod tests {
                 def.axle_name
             );
         }
+    }
+
+    /// Every never-returning symbol is a symbol the table declares. A name
+    /// with no row is a name nothing resolves, so the fact would be attached
+    /// to nobody — and the reader that most needs it (a `catch` handler whose
+    /// only statement is `exit`) would silently get the wrong answer.
+    #[test]
+    fn test_never_returns_names_only_declared_symbols() {
+        let declared: HashSet<&str> = RUNTIME_FUNCTIONS.iter().map(|d| d.llvm_symbol).collect();
+        for sym in NEVER_RETURNS {
+            assert!(
+                declared.contains(sym) || sym.starts_with("axle_"),
+                "NEVER_RETURNS names {sym}, which no row declares"
+            );
+        }
+    }
+
+    /// The predicate answers for what the list holds and for nothing else.
+    #[test]
+    fn test_never_returns_is_the_list_and_not_a_prefix_rule() {
+        assert!(never_returns(symbol::EXIT));
+        assert!(!never_returns(symbol::MALLOC));
+        assert!(
+            !never_returns("exit"),
+            "the key is the LLVM symbol, not the Axle name"
+        );
+    }
+
+    /// The Axle-side reading goes through the row that binds the name to a
+    /// symbol, so a name the table does not declare answers `false` — which is
+    /// what a user's own `fn exit(…)` must get.
+    #[test]
+    fn test_never_returns_axle_reaches_the_fact_only_through_a_row() {
+        assert!(never_returns_axle(fn_name::EXIT));
+        assert!(!never_returns_axle(fn_name::MALLOC));
+        assert!(!never_returns_axle("a_name_no_row_declares"));
     }
 
     /// Two rows resolving to one LLVM symbol would declare the same

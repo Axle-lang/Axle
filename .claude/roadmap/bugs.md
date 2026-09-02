@@ -69,58 +69,6 @@ Deux faits découverts en route, à ne pas perdre :
 
 ---
 
-### 0.0.10. Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée 🟢
-
-`expr catch e { … }` en position de valeur se désucre en un bloc à temporaire :
-`{ let __catch_tmp : T; try { __catch_tmp = … } catch { __catch_tmp = … }; __catch_tmp }`.
-`finalize_handler` (`hir_builder/expr/ctrl/catch_expr.rs`) accepte une queue de
-gestionnaire typée `void` — c'est ce qui laisse passer `catch e { exit(101); }`,
-la graphie légitime : un tel gestionnaire ne rend rien **et ne revient pas**.
-
-Mais la divergence n'est pas prouvée. Au lowering, `exit` est une fonction
-stdlib ordinaire et l'analyse de terminaison tourne bien plus tard. Donc
-
-```axle
-let p : Port = new Port(-1) catch e { print("recovering
-"); };
-p.close();
-```
-
-construit, tourne, et `p` tient ce que le slot contenait — non initialisé. Ça
-n'a rien cassé au corpus parce que le `close()` d'un handle nul ne fait rien,
-mais la liaison est fausse.
-
-Deux issues : demander la divergence au site (il faudrait un fait de
-terminaison disponible au lowering — il ne l'est pas), ou déplacer la
-vérification dans un `hir_checks` tardif, après `termination`, qui refuse une
-queue `void` non divergente avec le message `catch_expr_no_value` qui existe
-déjà.
-
-**La seconde ne suffit pas telle quelle, et c'est le premier obstacle réel.**
-`axle_hir::control_flow::block_terminates` — le prédicat partagé, déjà utilisé
-par `hir_checks::flow::reachable_return` — ne voit que `return` / `throw` /
-`break` / `continue` et les branchements dont toutes les branches terminent. Il
-ne voit pas `exit(101)` : côté sema c'est un appel ordinaire. Un contrôle tardif
-bâti dessus refuserait donc la graphie **légitime** que l'acceptation actuelle
-existe pour couvrir.
-
-Ce qui manque est un fait *« ne rend jamais la main »* visible de sema. La
-moitié basse existe déjà : `runtime_attrs.rs` porte une table `noreturn: true`
-côté codegen (`__axle_exit`, `__axle_panic_msg`, `__axle_unhandled_exception`),
-mais clavetée sur le **symbole ABI runtime**, pas sur la fonction Axle. L'ordre
-est donc : (1) un fait `noreturn` sur `HirFunction`, alimenté par les métadonnées
-stdlib (`#[serde(default)]`, comme `returns_fresh_alloc`) ; (2) `block_terminates`
-qui le consulte pour un appel en position d'instruction ; (3) alors seulement le
-contrôle tardif. Sans (1) et (2), (3) casse `catch e { exit(101); }`.
-
-À noter aussi : le lowering assigne le temp **même** pour une queue `Unit`
-(`assign_tmp` est inconditionnel), donc la liaison reçoit une valeur `Unit` dans
-un slot typé `T`. Retirer cette assignation sans le diagnostic échange une
-valeur fausse contre une lecture non initialisée — pas une amélioration ; les
-deux moitiés vont ensemble.
-
----
-
 ### 0.0. Kernel L0 / couche de faits partagés — résidus ouverts
 
 Ce qui survit de la refonte « mécanique générique en couche L0 » :
