@@ -98,7 +98,10 @@ impl<K: Eq + Hash + Clone, P, R> Resource<'_, K, P, R> {
 
     /// Record that this resource is released elsewhere. See
     /// [`ReleaseLedger::withhold`].
-    pub fn withhold(self, reason: R) -> Displaced<K> {
+    pub fn withhold(self, reason: R) -> Displaced<K>
+    where
+        R: Clone,
+    {
         self.ledger.withhold(self.name, reason)
     }
 
