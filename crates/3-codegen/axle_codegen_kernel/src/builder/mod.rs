@@ -153,6 +153,7 @@ mod phi_seal;
 mod position;
 mod prefetch;
 mod sizes;
+mod tagged;
 mod vector;
 
 pub use abi64::Abi64Encoding;
@@ -168,6 +169,7 @@ pub use flags::IntWrapFlags;
 pub use gep::{Addr, ElemGep};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
+pub use tagged::tag_first_constant;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.
