@@ -7,13 +7,12 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
-use super::collectors::{lvalue_field_key, AssignPairs};
+use super::collectors::lvalue_field_key;
 use super::release::{Backed, ReleasePlan};
-use super::{collect_locals, CleanupEntry, Walker};
+use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
-use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::walk_stmt_rewrite;
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
@@ -45,44 +44,20 @@ impl Walker<'_> {
         }
     }
 
-    /// Collapse every alias a reassignment creates onto the backing it now
-    /// reaches, for every `Assign` node in `e` — not only a top-level `a = c`,
-    /// but one nested in a compound expression (`(a = c) + d`), an argument
-    /// (`f(a = c)`), or a value-position block arm.
+    /// `true` when the block that serial names is still on the stack.
+    /// The block the walk is inside — the innermost open frame.
     ///
-    /// One operation, no per-shape list. `a = c` makes `a` reach `c`'s storage,
-    /// so the ledger merges the two names and the release filed against `a`
-    /// gives way to `c`'s — a dynamic `T[]` buffer, an owning enum's inline
-    /// value, a `Weak<T>` slot, a handle's registry index and a stack object's
-    /// destructor all collapse the same way, because they are the same fact.
-    /// `a`'s previous backing leaks (memory-safe, inherent to overwriting a
-    /// single owner without a reclaim), and `local_reclaim` is what recovers it
-    /// where it can be proven safe.
-    ///
-    /// `Shared<T>` / `Nullable<Shared<T>>` are unaffected: they file no
-    /// release, so merging their names moves nothing, and each alias keeps the
-    /// dec `refcount_balance` balanced.
-    fn defuse_realiased_assigns(&mut self, e: &HirExpr) {
-        let mut collector = AssignPairs::default();
-        collector.visit_expr(e);
-        for (target, src) in collector.pairs {
-            if src == target {
-                continue;
-            }
-            let displaced = self
-                .releases
-                .alias(Backed::Local(target), Backed::Local(src));
-            // A binding that stops holding a release also stops owing a
-            // scope-exit cleanup — the scope stack is the emission order, and
-            // an entry with no filing behind it would emit a second free.
-            if let Some(Backed::Local(dropped)) = displaced.superseded {
-                self.drop_scope_entry(dropped);
-            }
-        }
+    /// `ScopeSerial(u32::MAX)` when the stack is empty, which no correct walk
+    /// reaches: it is a serial `next()` never mints, so a lookup against it
+    /// misses rather than colliding with block zero.
+    pub(super) fn current_scope(&self) -> ScopeSerial {
+        self.scopes
+            .last()
+            .map(|s| s.serial)
+            .unwrap_or(ScopeSerial(u32::MAX))
     }
 
-    /// `true` when the block that serial names is still on the stack.
-    fn scope_is_open(&self, serial: u32) -> bool {
+    pub(super) fn scope_is_open(&self, serial: ScopeSerial) -> bool {
         self.scopes.iter().any(|s| s.serial == serial)
     }
 
@@ -94,7 +69,7 @@ impl Walker<'_> {
     /// innermost block is the binding's own. This one is called from a field
     /// store that hands an abandoned buffer to a local declared elsewhere — the
     /// release is owed when *that* local's block exits, and nowhere else.
-    fn register_cleanup_in(&mut self, local: LocalId, serial: u32) {
+    pub(super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
         match self.scopes.iter_mut().find(|s| s.serial == serial) {
             Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
             None => self
@@ -114,48 +89,6 @@ impl Walker<'_> {
             scope
                 .entries
                 .retain(|e| !matches!(e, CleanupEntry::Release(l) if *l == local));
-        }
-    }
-
-    /// Prepend the old-value cleanup before an eligible owned-local
-    /// reassignment `s = V` (a top-level `Expression` assign to a
-    /// `Local` target in the [`Walker::reclaim_locals`] set). The cleanup
-    /// is `mk_dec_stmt(s)` — the identical origin-aware shape scope-exit
-    /// uses — so the superseded buffer is freed with the same
-    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets. It runs
-    /// immediately before the store (`out` is flushed in execution order, the
-    /// reclaim first).
-    ///
-    /// Being the single owner is not enough to make the reclaim safe: the
-    /// binding may hold a buffer it no longer owns because the author already
-    /// released it. `free(s); s = <new>;` reclaims a block that went back to
-    /// the allocator on the line before — a double free, and the shape every
-    /// hand-rolled `resize()` is written in. So the same
-    /// [`Walker::released_elsewhere`] question the scope-exit registration
-    /// asks is asked here.
-    ///
-    /// It is flow-insensitive, and the direction it errs in is the one to
-    /// state: a binding freed *anywhere* in the body loses the reclaim at
-    /// *every* reassignment, so `s = a; free(s);` written in that order leaks
-    /// `a` instead of double-freeing it.
-    pub(super) fn reclaim_reassigned_local(
-        &mut self,
-        e: &HirExpr,
-        span: Span,
-        out: &mut Vec<HirStmt>,
-    ) {
-        if let HirExprKind::Assign(a) = &e.kind {
-            if let HirLValue::Local(local) = &a.target {
-                // The flow-insensitive floor (`reclaim_locals`) OR the
-                // flow-sensitive per-store refinement (`reclaim_flow_sites`,
-                // keyed by this assignment's id). Either fires one reclaim.
-                let eligible =
-                    self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id);
-                if eligible && !self.released_elsewhere(*local) {
-                    let dec = self.mk_dec_stmt(*local, span);
-                    out.push(dec);
-                }
-            }
         }
     }
 
@@ -372,69 +305,9 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::{local_operand, with_walker};
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::NodeIdAllocator;
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use std::collections::HashMap;
-    use std::collections::HashSet;
-
-    /// Build a bare walker over owned scratch state, hand it to `body`, and
-    /// return whatever diagnostics it recorded. The walker borrows half a
-    /// dozen tables, so they have to outlive it — which a closure gives and a
-    /// returned walker could not.
-    fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticError> {
-        let mut ids = NodeIdAllocator::new(0);
-        let mut errors = Vec::new();
-        let destructors = HashSet::new();
-        let owning_enums = HashSet::new();
-        let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
-        let returns_owned_fresh: Vec<
-            crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage,
-        > = Vec::new();
-        let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
-            Vec::new();
-        let mut unwind_stamps = HashMap::new();
-        let handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId> = HashMap::new();
-        let mut walker = Walker {
-            self_param: None,
-            next_scope_serial: 0,
-            adopted_params: HashSet::new(),
-            ids: &mut ids,
-            scopes: Vec::new(),
-            local_tys: HashMap::new(),
-            errors: &mut errors,
-            fn_span: Span::new(0, 1),
-            loop_scope_depth: Vec::new(),
-            field_aliases: std::collections::HashMap::new(),
-            handle_teardowns: &handle_teardowns,
-            destructors: &destructors,
-            rebound_locals: HashSet::new(),
-            dtor_elided_containers: HashSet::new(),
-            minter: crate::hir_passes::LocalMinter::from_seed(0),
-            releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
-            owning_enums: &owning_enums,
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
-            returns_owned_closure: &returns_owned_closure,
-            unwind_stamps: &mut unwind_stamps,
-            reclaim_locals: HashSet::new(),
-            reclaim_flow_sites: HashSet::new(),
-        };
-        body(&mut walker);
-        drop(walker);
-        errors
-    }
-
-    /// A `Local` operand, the shape a `free(a)` carries.
-    fn local_operand(slot: u32) -> HirExpr {
-        HirExpr::new(
-            axle_hir::HirNodeId::new(slot),
-            Span::new(0, 1),
-            axle_hir::HirType::HeapOwned(Box::new(axle_hir::HirType::I8)),
-            HirExprKind::Local(LocalId::new(slot)),
-        )
-    }
 
     /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
     /// `DropArray` the scope-exit drop would have emitted — header offset and

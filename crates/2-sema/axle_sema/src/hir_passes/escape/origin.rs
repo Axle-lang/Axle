@@ -25,8 +25,8 @@
 //! hand.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
-use std::collections::{HashMap, HashSet};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
+use std::collections::HashMap;
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.
@@ -47,22 +47,13 @@ pub(in crate::hir_passes) enum OriginVariants {
 /// Build once with [`OriginMap::build`] ; query as many times as
 /// needed through [`OriginMap::resolve`].
 pub(in crate::hir_passes) struct OriginMap {
+    /// The origin at *every* use of a local, even one later reassigned after
+    /// a move (`consume(p); p = new U();`): the first use must still escape
+    /// the original alloc, so a reassignment does not remove an origin —
+    /// dropping it would put the allocation on the stack and let the callee
+    /// dangle. A proof that needs "provably still holds that allocation"
+    /// (the fresh-return verdict) keeps its own reassignment guard.
     origins: HashMap<u32, HirNodeId>,
-    /// `LocalId.0`s that are the target of a later `Assign` / `Compound` /
-    /// `IncDec` reassignment anywhere in the block. A `VariableDecl` records
-    /// a binding's origin, but a subsequent `p = <other>` makes the binding
-    /// point somewhere the `let`-init origin can no longer vouch for. This
-    /// map is flow-insensitive, so a reassigned local's origin is *untrusted*
-    /// rather than repointed: a caller wanting the "provably still the fresh
-    /// origin" fact reads [`Self::local_is_reassigned`] and treats a hit as
-    /// disqualifying. Kept separate from `origins` on purpose — the escape
-    /// passes need `resolve` / `lookup_local` to keep returning the origin at
-    /// *every* use of a local, even one later reassigned after a move
-    /// (`consume(p); p = new U();`): the first use must still escape the
-    /// original alloc, so removing its origin would drop it onto the stack
-    /// and let the callee dangle. Only the fresh-return proof wants the
-    /// stricter reading.
-    reassigned: HashSet<u32>,
     variants: OriginVariants,
 }
 
@@ -72,7 +63,6 @@ impl OriginMap {
     pub(in crate::hir_passes) fn build(block: &HirBlock, variants: OriginVariants) -> Self {
         let mut m = OriginMap {
             origins: HashMap::new(),
-            reassigned: HashSet::new(),
             variants,
         };
         m.visit_block(block);
@@ -91,17 +81,6 @@ impl OriginMap {
     /// alloc origin.
     pub(in crate::hir_passes) fn contains_local(&self, local_id: u32) -> bool {
         self.origins.contains_key(&local_id)
-    }
-
-    /// `true` when `local_id` is the target of any `Assign` / `Compound` /
-    /// `IncDec` in the block, so its `let`-init origin no longer proves the
-    /// binding still holds that fresh allocation. A caller that needs the
-    /// "provably still the fresh origin" fact — the fresh-owned-return proof —
-    /// treats a hit as disqualifying (conservative: a leak, never a
-    /// double-free). The escape passes deliberately ignore this and keep
-    /// reading the origin at every use (see the field doc on `reassigned`).
-    pub(in crate::hir_passes) fn local_is_reassigned(&self, local_id: u32) -> bool {
-        self.reassigned.contains(&local_id)
     }
 
     /// Iterator over every `(local_id, origin)` pair the map carries.
@@ -159,21 +138,6 @@ impl HirVisit for OriginMap {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // A reassignment to a bare local slot (`p = …`, `p += …`, `p++`)
-        // makes its `let`-init origin untrustworthy — record the slot so
-        // `local_is_reassigned` can disqualify it from the fresh-return
-        // proof. Only a `Local` target repoints the binding itself; a
-        // `Field` / `Index` / `Deref` write mutates through the binding and
-        // leaves what the local points at unchanged, so it does not count.
-        let target = match &expr.kind {
-            HirExprKind::Assign(a) => Some(&a.target),
-            HirExprKind::Compound(c) => Some(&c.target),
-            HirExprKind::IncDec(d) => Some(&d.target),
-            _ => None,
-        };
-        if let Some(HirLValue::Local(id)) = target {
-            self.reassigned.insert(id.0);
-        }
         walk_hir_expr(self, expr);
     }
 }

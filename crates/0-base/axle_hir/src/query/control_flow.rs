@@ -120,6 +120,102 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
     }
 }
 
+/// `true` when evaluating `expr` never yields control back — every path through
+/// it exits the function.
+///
+/// The question a **tail expression** raises. A block's trailing statement is
+/// lifted into its `result` slot whatever it is, so a `match` written as the
+/// last thing in a body arrives as the function's tail; when every arm returns,
+/// it produces no value and none is owed. That is not the same as "its type is
+/// `Unit`": a `match` with one diverging arm and one that yields is typed
+/// `Unit` too, and it *does* have a value to hand back on the second arm.
+/// Treating that one as a statement would drop the value silently, where
+/// failing to route it is at least a build that stops.
+///
+/// Conservative towards `false`: an expression this cannot prove diverging is
+/// reported as yielding, which keeps whatever the caller does for a real value.
+pub fn expr_diverges(expr: &crate::HirExpr) -> bool {
+    match &expr.kind {
+        crate::HirExprKind::Match(m) => {
+            !m.arms.is_empty() && m.arms.iter().all(|arm| expr_diverges(&arm.body))
+        }
+        crate::HirExprKind::Block(b) => block_terminates(b, false),
+        // Enumerated with no wildcard, for the reason every classifier in this
+        // file is: a new expression kind must be *classified* rather than fall
+        // to `false`. The default direction is safe — an unproven expression is
+        // reported as yielding — but a new diverging shape left here is a tail
+        // that keeps trying to return a value it does not have.
+        crate::HirExprKind::IntLiteral(_)
+        | crate::HirExprKind::FloatLiteral(_)
+        | crate::HirExprKind::BoolLiteral(_)
+        | crate::HirExprKind::CharLiteral(_)
+        | crate::HirExprKind::StringLiteral(_)
+        | crate::HirExprKind::NullLiteral
+        | crate::HirExprKind::Local(_)
+        | crate::HirExprKind::Param(_)
+        | crate::HirExprKind::Global(_)
+        | crate::HirExprKind::Field(_)
+        | crate::HirExprKind::SafeField(_)
+        | crate::HirExprKind::Index(_)
+        | crate::HirExprKind::ArrayLen(_)
+        | crate::HirExprKind::ScopedPath { .. }
+        | crate::HirExprKind::EnumCtor { .. }
+        | crate::HirExprKind::SelfExpr
+        | crate::HirExprKind::ArithBinary(_)
+        | crate::HirExprKind::CmpBinary(_)
+        | crate::HirExprKind::LogicBinary(_)
+        | crate::HirExprKind::BitBinary(_)
+        | crate::HirExprKind::RangeBinary(_)
+        | crate::HirExprKind::StringConcat { .. }
+        | crate::HirExprKind::Unary(_)
+        | crate::HirExprKind::Call(_)
+        | crate::HirExprKind::StackAlloc(_)
+        | crate::HirExprKind::ArenaAlloc(_)
+        | crate::HirExprKind::HeapAlloc(_)
+        | crate::HirExprKind::SharedAlloc(_)
+        | crate::HirExprKind::MallocArray(_)
+        | crate::HirExprKind::StructInit(_)
+        | crate::HirExprKind::ArrayInit(_)
+        | crate::HirExprKind::HeapArrayInit { .. }
+        | crate::HirExprKind::ArrayRepeat { .. }
+        | crate::HirExprKind::ArrayConcat { .. }
+        | crate::HirExprKind::TupleInit(_)
+        | crate::HirExprKind::TupleAccess { .. }
+        | crate::HirExprKind::Ternary(_)
+        | crate::HirExprKind::MatchType(_)
+        | crate::HirExprKind::NullCoalesce(_)
+        | crate::HirExprKind::Assign(_)
+        | crate::HirExprKind::Compound(_)
+        | crate::HirExprKind::IncDec(_)
+        | crate::HirExprKind::Deref(_)
+        | crate::HirExprKind::AddrOf(_)
+        | crate::HirExprKind::RefcountInc { .. }
+        | crate::HirExprKind::RefcountDec { .. }
+        | crate::HirExprKind::ShareOwned(_)
+        | crate::HirExprKind::TryUnwrapShared(_)
+        | crate::HirExprKind::Downgrade(_)
+        | crate::HirExprKind::UpgradeWeak(_)
+        | crate::HirExprKind::WeakDec(_)
+        | crate::HirExprKind::LayoutQuery(_)
+        | crate::HirExprKind::Cast(_)
+        | crate::HirExprKind::TypeCheck(_)
+        | crate::HirExprKind::Spawn(_)
+        | crate::HirExprKind::AsyncBlock(_)
+        | crate::HirExprKind::Await(_)
+        | crate::HirExprKind::TaskIsAlive(_)
+        | crate::HirExprKind::FutureIsDone(_)
+        | crate::HirExprKind::AwaitTimeout(_)
+        | crate::HirExprKind::CoroCreate(_)
+        | crate::HirExprKind::JoinCreate(_)
+        | crate::HirExprKind::Lambda(_)
+        | crate::HirExprKind::FnValue(_)
+        | crate::HirExprKind::Closure(_)
+        | crate::HirExprKind::EnvCapture(_)
+        | crate::HirExprKind::Prefetch(_)
+        | crate::HirExprKind::Error => false,
+    }
+}
+
 /// `true` when every path through `block` leaves the point that would
 /// follow it — either by leaving the function (`return` / `throw` /
 /// divergent loop, i.e. [`block_terminates`]) or by branching out of the

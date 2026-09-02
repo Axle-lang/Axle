@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_BALANCED
 // `let a = i32[N]` lowers to `calloc`, which zeroes every byte. The fill
 // that follows overwrites every one of them with `0xFF`, so the zero-fill
 // is a wasted traversal of the whole buffer. `array_idioms` recognises the

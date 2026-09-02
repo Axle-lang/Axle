@@ -67,22 +67,45 @@ pub(crate) fn check(
             }
         })
         .collect();
-    // Result type is the first NON-`Error` arm's body type: an
-    // already-diagnosed first arm (`HirType::Error`) must not poison the
-    // whole match and cascade false mismatches onto every later arm.
-    // Falls back to the first arm's type (all-`Error`), then `Unit` (no
-    // arms). A full LUB across arms is open work.
+    // Result type is the first arm that both **yields** and is not already
+    // diagnosed.
+    //
+    // A diverging arm contributes no type — the usual `never` rule. `1 => {
+    // return 11; }` hands nothing back, and its body reads `Unit` only because
+    // a block that exits has no value to be typed by; measuring the match
+    // against it types `match m { 1 => { return 11; } _ => 22 }` as `Unit`
+    // while it plainly yields an `i32` on the second arm. What that costs is
+    // not a wrong diagnostic: the tail-expression router then declines to
+    // route the value, and the function runs off its own end.
+    //
+    // An `Error` arm is skipped for the neighbouring reason — an
+    // already-diagnosed first arm must not poison the whole match and cascade
+    // false mismatches onto every later one.
+    //
+    // The fallbacks, in order: every arm diverges, so the match really does
+    // yield nothing and the first non-`Error` type (its `Unit`) is right; then
+    // the first arm's type (all-`Error`); then `Unit` (no arms). A full LUB
+    // across the yielding arms is open work.
+    let yields = |a: &HirMatchArm| !axle_hir::control_flow::expr_diverges(&a.body);
     let ty = hir_arms
         .iter()
+        .filter(|a| yields(a))
         .map(|a| &a.body.ty)
         .find(|t| !matches!(t, HirType::Error))
+        .or_else(|| {
+            hir_arms
+                .iter()
+                .map(|a| &a.body.ty)
+                .find(|t| !matches!(t, HirType::Error))
+        })
         .or_else(|| hir_arms.first().map(|a| &a.body.ty))
         .cloned()
         .unwrap_or(HirType::Unit);
-    // All arm bodies must share a compatible type — the whole
-    // match expression collapses to one slot, so mixing `42` and
-    // `"text"` across arms is a hard error.
-    for arm in hir_arms.iter().skip(1) {
+    // All arm bodies that yield must share a compatible type — the whole match
+    // expression collapses to one slot, so mixing `42` and `"text"` across arms
+    // is a hard error. A diverging arm is exempt for the same reason it does not
+    // decide the type: it reaches the slot on no path.
+    for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
         if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
             let first = ctx.pretty_type(&ty);
             let this = ctx.pretty_type(&arm.body.ty);
@@ -431,6 +454,99 @@ mod tests {
             panic!();
         };
         assert_eq!(m.arms.len(), 1);
+    }
+
+    /// `{ return 42; }` — an arm that exits. Its body reads `Unit` because a
+    /// block that exits has no value to be typed by.
+    fn returning_arm(on: i128) -> MatchArm {
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        MatchArm {
+            pattern: AstPattern::Literal(int(on)),
+            guard: None,
+            body: Expression::new(
+                ExpressionKind::Block(Block {
+                    statements: vec![Statement::new(
+                        StatementKind::Return(Some(int(42))),
+                        sp(),
+                        NodeId::new(0),
+                    )],
+                    span: sp(),
+                }),
+                sp(),
+                NodeId::new(0),
+            ),
+            span: sp(),
+        }
+    }
+
+    /// The catch-all, written last so no arm sits behind an irrefutable one.
+    fn yielding_arm(v: i128) -> MatchArm {
+        MatchArm {
+            pattern: AstPattern::Wildcard,
+            guard: None,
+            body: int(v),
+            span: sp(),
+        }
+    }
+
+    /// A diverging arm contributes no type — the usual `never` rule. Written
+    /// **first**, so a rule that reads the first arm picks its `Unit` and the
+    /// match stops yielding: the tail-expression router then declines to route
+    /// the value and the function runs off its own end, which is undefined
+    /// behaviour and not local to it.
+    #[test]
+    fn test_match_type_comes_from_the_arm_that_yields_not_the_one_that_exits() {
+        let mut ctx = LowerCtx::new();
+        let e = check(
+            &mut ctx,
+            &int(1),
+            &[returning_arm(0), yielding_arm(22)],
+            sp(),
+        );
+        assert_eq!(
+            e.ty,
+            HirType::I32,
+            "the yielding arm decides, whichever position it is written in"
+        );
+    }
+
+    /// The other half: every arm exits, so the match really does yield
+    /// nothing and `Unit` is the answer. Without it the rule above would be
+    /// "skip diverging arms" with no floor, and a match of only such arms
+    /// would fall through to a type nobody stated.
+    #[test]
+    fn test_match_of_only_exiting_arms_is_unit() {
+        let mut ctx = LowerCtx::new();
+        let e = check(
+            &mut ctx,
+            &int(1),
+            &[returning_arm(0), returning_arm(1)],
+            sp(),
+        );
+        assert_eq!(e.ty, HirType::Unit);
+    }
+
+    /// A diverging arm is exempt from the arm-compatibility check for the same
+    /// reason it does not decide the type: it reaches the slot on no path.
+    /// Measured against the yielding arm's `i32`, its `Unit` would be a
+    /// mismatch reported on correct code — so the check is run over three arms
+    /// with the exiting one in the middle, where a positional rule would miss
+    /// it.
+    #[test]
+    fn test_an_exiting_arm_is_not_measured_against_the_yielding_one() {
+        let mut ctx = LowerCtx::new();
+        let e = check(
+            &mut ctx,
+            &int(1),
+            &[returning_arm(0), yielding_arm(22)],
+            sp(),
+        );
+        assert_eq!(e.ty, HirType::I32);
+        assert!(
+            !ctx.errors.iter().any(|e| e.message.contains("match arm")),
+            "an arm that exits is compatible with anything: {:?}",
+            ctx.errors
+        );
     }
 
     #[test]

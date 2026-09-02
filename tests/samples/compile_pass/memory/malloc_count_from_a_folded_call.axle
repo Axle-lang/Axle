@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `malloc` count that only becomes constant AFTER the drop plan is drawn.
 //
 // `inline_trivial` runs in the post-check half and replaces `size()` with its

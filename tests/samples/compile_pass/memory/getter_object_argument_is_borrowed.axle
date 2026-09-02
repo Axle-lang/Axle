@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// The object shape of the same fact — the control: a getter handing back an
+// owned object field was already refused by the fresh-return proof, and must
+// stay refused now that the ledger asks every producer the same question.
+class Leaf {
+    pub(file) n : i32 = 0;
+}
+
+class Holder {
+    leaf : Leaf = new Leaf();
+
+    pub fn inner(self) : Leaf {
+        return self.leaf;
+    }
+}
+
+fn bump(l : Leaf) : void {
+    l.n = l.n + 1;
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    let turn : i32 = 0;
+    while (turn < 200) {
+        bump(h.inner());
+        turn = turn + 1;
+    }
+    if (h.inner().n != 200) {
+        return 1;
+    }
+    return 0;
+}

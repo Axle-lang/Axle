@@ -10,6 +10,175 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.12.1] - 2026-09-02
+
+### Fixed
+
+- **A buffer handed back by a getter is no longer freed by its caller.** A
+  method that returns storage its object still owns gave the caller a value
+  nothing else in that scope named, and the caller released it — once per call,
+  and once more when the object was destroyed:
+
+  ```axle
+  class Frame { pixels : i32[]; pub fn pixels(self) : i32[] { return self.pixels; } }
+
+  fill(f.pixels(), i);            // ← the frame's own buffer, freed here
+  ```
+
+  A release is now filed only against storage this body can be shown to have
+  obtained — an allocation made here, a call proven to hand back a fresh value,
+  an `own` parameter transferred in. A call nothing proves fresh is released by
+  nobody, which leaks rather than double-frees.
+
+  The proof runs through the call graph, so a chain hands ownership on link by
+  link: `fn wrap() : i64[] { return fresh(); }` gives its caller a buffer to
+  release, and every single-owner return carries it — a `T[]`, a `Weak<T>`, an
+  enum or struct value, not only a heap object.
+
+- **A `catch` handler that neither yields a value nor exits is refused.** In
+  value position, `expr catch e { … }` binds what the handler hands back — and
+  a handler that hands back nothing left the binding written on no path:
+
+  ```axle
+  let p : Port = new Port(-1) catch e { Console::println("recovering"); };
+  p.close();   // ← read of a binding nothing wrote; the program trapped
+  ```
+
+  It is now E0001 at build time. `catch e { exit(101); }` still compiles: that
+  handler hands nothing back either, and is correct precisely because control
+  never reaches the read. The two are the same shape, and what separates them
+  is that `exit` never returns — a fact the compiler now asks instead of
+  leaving to you.
+
+- **A concatenated array is released again.** `let c = [ ...a, ...b ];` built a
+  fresh buffer that nothing ever freed — and for a `Shared<T>` element type,
+  the per-element reference the concat takes was never given back either, so
+  the referents leaked too:
+
+  ```axle
+  let all : Shared<Node>[] = [ new shared Node(1), ...src ];
+  ```
+
+  A leak faults nothing and changes no answer, so only a counted run sees it.
+  Concatenation now states its provenance like every other allocation, and both
+  the buffer and its element references come back.
+
+- **A `pub static` field of a `pub` class is now readable from a dependent
+  crate.** The path resolved to the *type*, so the read came back typed as the
+  class:
+
+  ```axle
+  // crate liba
+  pub class Flags { pub static RESIZABLE : i32 = 1; }
+
+  // crate app
+  use liba::Flags;
+  let x : i32 = Flags::RESIZABLE;   // ← Type mismatch: declared i32, initializer is Flags
+  ```
+
+  A static field is a global named `Class::FIELD`, and no `use` ever names one
+  — you import the class and write `Flags::RESIZABLE` — so the entry has to
+  travel with the class, and it did not. The whole point of a class-qualified
+  static is that a published constant needs no `WINDOW_` prefix in its name;
+  until now that held only inside the crate that declared it, and a library had
+  to publish a top-level `const` beside every one.
+
+  It reads under an import alias too (`use liba::Flags as F;` then
+  `F::RESIZABLE`). A `pub(file)` static stays private across the boundary, like
+  a `pub(file)` method.
+
+- **A `match` written as the last thing in a value-returning function now
+  compiles, in both of its shapes.**
+
+  ```axle
+  fn pick(m : i32) : i32 {          // every arm returns
+      match m { 7 => { return 70; } _ => { return 0; } }
+  }
+
+  fn mixed(m : i32) : i32 {         // one arm returns, one yields
+      match m { 1 => { return 11; } _ => 22 }
+  }
+  ```
+
+  The first handed back nothing — the value the signature asks for is produced
+  by the arms — and routing that into the function's `ret` produced a module
+  LLVM refuses. The second was worse and silent: an arm that returns has no
+  value to be typed by, so the whole `match` was typed as if it had none, the
+  `22` was dropped, and the function ran off its own end. **A function running
+  off its end is undefined behaviour, and undefined behaviour is not local** —
+  in one measured program the optimiser used it to delete the exit edge of an
+  unrelated `for` loop, and the binary hung.
+
+  A `match`'s type now comes from the arms that yield one; an arm that returns
+  contributes nothing, and is not measured against the others. The same shapes
+  written with `if` had always worked, because an `if` is a statement and is
+  never read as a function's tail.
+
+- **A reassignment no longer takes the aliases of the name it moves.** Writing
+  `a = c` when another binding still reads `a`'s buffer released that buffer
+  twice, or not at all, depending on where the store was written:
+
+  ```axle
+  fn run(n : i32) : i32 {
+      let a = malloc<i64>(4);
+      let b = a;                  // one buffer, two names
+      let c = malloc<i64>(4);
+      if (n > 0) { a = c; }       // ← aborted: free(): double free detected
+      return b[0] as i32;
+  }
+  ```
+
+  `let b = a` and `a = c` look alike and are opposites. The declaration makes
+  one storage out of two names, and collapsing them is what keeps the buffer
+  from being freed twice. The store collapses nothing: `b` still holds the old
+  buffer's address, and that buffer still owes exactly one release. Both were
+  handled as the declaration, so the buffer `a` left behind lost its releaser —
+  a leak at a top-level store, and a **double free** when the store sat inside a
+  branch, where the ledger never saw it at all.
+
+  A reassignment now moves the one name it names, and the release of the buffer
+  it leaves passes to a binding that still reaches it — freed once, at that
+  binding's own scope exit. Where no name is left the buffer is abandoned and
+  leaks, as `a = malloc(...)` over a live pointer always has. A `free` you write
+  by hand follows the name, so `a = c; free(a);` releases `c`'s buffer once and
+  not twice.
+
+  The same shapes over an object, a `Shared<T>`, a `Weak<T>`, a string, an array
+  of arrays, an `own` argument, in a loop, across a `break`, through a swap and
+  a three-way rotation are all covered by the matrix under
+  `tests/samples/compile_pass/memory/realias_*.axle`.
+
+- **A value crossing into a declared slot now arrives in the shape that slot
+  holds — including a struct literal's field.** Two programs failed to compile,
+  each with an internal `store_at` codegen error naming two LLVM types:
+
+  ```axle
+  enum Kind : i32 { None = 0, Quit = 1 }
+
+  struct Event {
+      kind  : Kind;   // an enum-typed field
+      stamp : i64;    // a wider field than the value written into it
+  }
+
+  fn record(n : i32) : Event {
+      return Event { kind: Kind::Quit, stamp: n };
+  }
+  ```
+
+  Both halves were the same omission seen from two sides. An enum-typed field
+  was handed a bare discriminant where the slot holds the enum's aggregate,
+  because a variant reference produced a value that disagreed with its own
+  type and every position an enum could cross into owed it a repair — a repair
+  the field literal had never been given. A narrower expression in a wider
+  field was stored at its own width, because assignability widens (`stamp` is
+  `i64`, `n` is `i32`) and the literal, unlike a `let` and an assignment, did
+  not reconcile the two.
+
+  A variant reference now carries the enum's layout at the point it is
+  produced, so no consumer has to lift it, and a field literal reconciles its
+  width against the field's declared type. Programs that hit either error
+  compile; programs that already compiled are unaffected.
+
 ## [0.12.0] - 2026-08-31
 
 ### Breaking

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A literal takes the type of the slot it is written into, at every place
 // a slot has a declared type.
 //

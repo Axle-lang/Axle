@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `malloc<T>(n)` and `free(x)` in every arrangement a program actually
 // writes: freed by hand, left to the scope, reassigned mid-life, taken in
 // and out of a loop, and handed across a call boundary.

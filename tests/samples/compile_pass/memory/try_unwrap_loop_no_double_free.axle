@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Audit L-1: the `own Cell` that `Shared::try_unwrap` recovers is a fresh
 // libc allocation the escape pass cannot stack-promote. It now gets a
 // scope-exit teardown (dtor-then-free) — exactly once. Looping the

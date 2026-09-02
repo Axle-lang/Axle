@@ -66,7 +66,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     };
     let facts = OwnershipFacts::build(program);
     // The shared pair, never a local `filter`: the exclusion an inline rebuild
-    // drops (`stdlib_opaque_string_returns`) is exactly the one that decides
+    // drops (`stdlib_opaque_returns`) is exactly the one that decides
     // whether `m.put(e.getMessage(), v)` hands the container the exception's own
     // field. See `string_facts`' module doc.
     let producers = OwnedStringProducers::build(program);

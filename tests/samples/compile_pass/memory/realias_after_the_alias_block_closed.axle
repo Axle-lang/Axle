@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The only surviving name was declared in a block that has already closed.
+// Its release cannot be emitted anywhere — the exit that could have carried
+// it is behind us — so the buffer leaks. A leak is the side to be wrong on;
+// emitting it at the store would free a buffer on a path that never declared
+// the binding.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+
+    if (a[0] == 1) {
+        let b = a;
+        if (b[0] != 1) { return 1; }
+    }
+
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+
+    if (a[0] != 2) { return 2; }
+    return 0;
+}

@@ -9,231 +9,36 @@
 
 ---
 
-### 0.0.18. `Backings::union` modélise la déclaration, pas la réaffectation 🟠
+### 0.0.24. Résidus du chantier « provenance » (branche `fix/ownership-provenance`) 🟠
 
-```axle
-let a = malloc<i64>(4);
-let b = a;                 // b ~ a, backing B0
-let c = malloc<i64>(4);
-a = c;                     // union(a, c) : B0 tout entier absorbé par B_c
-                           // --alloc-stats : allocs=2 frees=1
-```
+Le registre exige désormais une acquisition (`Origin`) avant d'accorder une
+libération, et `drop_insertion` la déclare par une seule table
+(`drop_insertion/acquisition.rs`). Ce qui reste, dans l'ordre du plan
+(`~/.claude/plans/sleepy-chasing-alpaca.md`) :
 
-`alias(a, c)` fait `parent[root(a)] = root(c)` : **tous** les noms déjà effondrés
-sur `a` migrent avec lui. Pour `let b = a` c'est exactement ce qu'il faut ; pour
-`a = c` non — `b` désigne toujours l'ancien tampon en machine, et le registre le
-nomme désormais `B_c`. Le dépôt de `B0` est supprimé (`superseded`), personne ne
-libère plus l'ancien tampon, et toute question ultérieure sur `b` reçoit la
-réponse de `c`.
+1. **§40** — replier l'émission de `field_reclaim` dans la marche de
+   `drop_insertion` (`handle_field_store.rs`), sur le registre de la fonction ;
+   l'éligibilité (`FieldPlan`) reste un fait de programme. Supprimer la rangée
+   de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
+   l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
+   générations en `Held`.
+2. **Version** : entrée `[Unreleased]` **Fixed** remplie au fil des correctifs ;
+   le passage en `[0.12.1]` et le bump du `Cargo.toml` restent une décision de
+   publication, pas une tâche de correctif. Les pages d'aire (`sema/transforms/overview.md`,
+   `memory/tiers/dynamic-arrays.md`) sont à jour.
 
-Mesuré : fuite, jamais un double free — le tampon abandonné n'a plus *aucun*
-releveur. C'est la direction sûre, et c'est pourquoi ce n'est pas 🔴.
+Deux faits découverts en route, à ne pas perdre :
 
-Le kernel a besoin d'une opération de plus : `repoint(name, of)`, qui détache
-`name` comme `rebind` puis le rattache à `root(of)` **sans** emporter son ancien
-ensemble. `union` reste la déclaration, `repoint` devient la réaffectation. Les
-tests du kernel valident aujourd'hui la sémantique déclaration ; aucun ne pose la
-question de la réaffectation avec un alias antérieur.
-
----
-
-### 0.0.19. Codegen dérive la nullité d'un opérande au lieu de la lire 🟢
-
-`transitions.rs:139` appelle `PointerNullability::of_operand(inner)` — un
-`fn(&HirExpr) -> fait` **dans codegen**, la signature que CONV-001 interdit. Il
-échappe à `check_no_hir_walker_in_codegen.sh` parce que la fonction est
-*hébergée* en L0 : le gate mesure où le helper est déclaré, pas d'où il est
-appelé.
-
-Le fait décide si un `RefcountDec` garde son garde nul — la même question que
-`RefcountInc`/`RefcountDec` portent maintenant en champ estampillé. Deux
-réponses possibles à « ce pointeur peut-il être nul », dont une prise à
-l'émission.
-
-Correctif : `TryUnwrapShared` porte le champ, stampé par la passe qui construit
-le nœud, et `emit_try_unwrap` le lit. La variante est un tuple
-(`TryUnwrapShared(Box<HirExpr>)`), donc le changement touche ~14 sites de match ;
-c'est mécanique mais ce n'est pas une ligne.
-
-Pesticide à ajouter avec : un gate sur **l'appel** et non sur la déclaration —
-tout appel depuis `axle_codegen` d'une fonction `axle_hir` prenant `&HirExpr`.
-`of_direct_type(&HirType)` reste légitime : un type est une donnée que codegen
-doit lire pour choisir ses types LLVM.
-
----
-
-### 0.0.20. `dtor_elided_containers` est une rétention qui vit hors du registre 🟢
-
-`HirProgram::dtor_elided_containers: HashSet<(FunctionId, LocalId)>` est écrit
-par `escape::owned_stack` et lu par `handle_decl` comme un pur « ne dépose pas de
-`StackDtor` pour ce local ». C'est un `Withheld` sous un autre nom, dans une
-table de programme clavetée sur des ids — la forme contre laquelle CLAUDE.md met
-en garde.
-
-L'ironie est que le fait voisin a été corrigé de la bonne manière dans le même
-travail : `AllocEscape` est passé d'une déduction sur la forme à un **stamp sur
-le nœud**, précisément parce qu'un ensemble clé sur des ids perd son entrée dès
-qu'une passe recopie le sous-arbre. `dtor_elided_containers` est le même fait,
-écrit par la même passe, laissé sous l'ancienne forme.
-
-R-09 interdit `LocalId` dans le kernel, donc la cible n'est pas `ReleaseLedger` :
-c'est un champ sur `HirLocal` (ou sur le `StackAlloc`), lu par `handle_decl`.
-
----
-
-### 0.0.21. Le chemin `T[]` de `handle_decl` revendique un résultat d'appel sans provenance 🔴
-
-```axle
-class Frame {
-    px : i32[] = malloc<i32>(8);
-    pub fn pixels(self) : i32[] { return self.px; }
-}
-
-fn fill(buf : i32[], v : i32) : void { ... }
-
-fn main() : i32 {
-    let f = new Frame();
-    let turn : i32 = 0;
-    while (turn < 200) {
-        fill(f.pixels(), turn);     // libère le tampon de `f`, à chaque tour
-        turn = turn + 1;
-    }
-    println(f.pixels()[0]);         // lecture après libération
-    return 0;
-}
-```
-
-Le HIR produit :
-
-```
-let own$arg$2 : i32[] = Frame::method#0(local#0);
-fill(local#2, local#1);
-free_array(local#2);                 // ← le tampon de l'objet
-...
-Frame::__dtor { free_array(param#0.field#0); }
-```
-
-`handle_decl.rs` dépose **inconditionnellement** pour une liaison `T[]`
-dynamique : le commentaire explique que le registre effondre les alias, ce qui
-est vrai d'une projection (`let b = obj.buf`) et d'une re-liaison (`let b = a`)
-— l'un et l'autre nomment un stockage que le registre voit. Le résultat d'un
-**appel** n'en nomme aucun : rien ne dit au registre que le pointeur rendu est
-`self.px`, donc le temporaire ouvre sa propre entrée et le tampon reçoit deux
-releveurs.
-
-`register_owned_object_cleanup` pose la même question correctement pour un objet
-possédé — elle passe par `call_returns_fresh_owned`, et `returns_fresh` classe
-justement un champ rendu en `Unproven`. Le chemin tableau ne la consulte pas.
-
-Ce que 0.12 a changé : `own_arg_temps` fabrique cette déclaration là où le
-programme n'en écrivait aucune, donc la forme *empruntée* — passer le tampon
-directement en argument — tombe désormais dedans. Elle était le contournement
-documenté de la forme liée à la main, qui a toujours été fausse.
-
-Direction : **double free + UAF silencieux**, sans diagnostic. smalt le prend sur
-`SoftDevice::pixels()`, dont deux exemples (`donut3d`, `mario3d`) sont l'usage
-prévu ; ils segfaultent.
-
-Correctif visé : refuser le dépôt quand l'initialiseur est un `Call` que
-`returns_fresh` classe `Unproven`, exactement comme le fait le chemin objet. Le
-garde-fou doit échouer sans le correctif — le programme ci-dessus, dans le
-corpus qui compile-ET-exécute.
-
-Voisin, même racine : une méthode qui rend un champ `Closeable` fait de l'appel
-un transfert, donc `SysCursor::showCursor(win.native(), …)` réclame un E0511 sur
-un `own$arg$`. Là le compilateur refuse au lieu de miscompiler, mais la question
-posée est la même — un appel dont le résultat est un emprunt d'un champ.
-
----
-
-### 0.0.22. Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide 🟠
-
-```axle
-fn tail(m : i32) : i32 {
-    match m {
-        1 | 2 => { return 10; }
-        7     => { return 70; }
-        _     => { return 0; }
-    }
-}
-```
-
-```
-Function return type does not match operand type of return inst!
-  ret i8 %match.val
- i32
-```
-
-Le `match` est la dernière instruction du corps, donc il est lu comme
-l'expression résultat de la fonction ; les bras à bloc ne rendent pas de valeur
-(la doc le dit : « un bras `{ block }` exécute des instructions, il ne *rend*
-rien »), et le résultat synthétisé arrive en `i8` face à un `i32`.
-
-La construction est refusée par la vérification LLVM, donc rien ne passe en
-silence — c'est une compilation qui échoue sur une forme que la doc décrit comme
-valide. Les deux formes voisines sont saines : le même `match` suivi d'un
-`return`, et le même `match` dans une fonction `void`.
-
-Le corps devrait être une instruction quand tous ses bras sont des blocs, ou
-bien la forme devrait être refusée avec un diagnostic qui la nomme.
-
----
-
-### 0.0.23. Un champ `static` de classe ne traverse pas la frontière de crate 🟠
-
-```axle
-// crate liba
-pub class Flags { pub static RESIZABLE : i32 = 1; }
-
-// crate app
-use liba::Flags;
-let x : i32 = Flags::RESIZABLE;
-// Type mismatch: declared i32, initializer is Flags
-```
-
-Le chemin `Flags::RESIZABLE` se résout sur le **type** au lieu du champ : ce que
-le crate consommateur reçoit est un `Flags`. Dans le crate déclarant, le même
-chemin fonctionne, donc le champ existe et c'est la table d'export qui ne le
-porte pas.
-
-Conséquence pratique : une constante publiée reste un `pub const` global, et le
-champ `static` — dont l'intérêt est justement de rendre le préfixe
-`WINDOW_RESIZABLE` inutile — ne sert qu'à l'intérieur d'un crate. smalt écrit
-les deux pour cette raison, et le dit dans ses doc-comments.
-
-Voisin : un champ `static` en position de motif est lu comme un motif de variante
-(`E0001` — « a variant pattern matches an enum, but the scrutinee has type
-`i32` »), donc une table `match` doit garder ses `const` de fichier.
-
----
-
-### 0.0.10. Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée 🟢
-
-`expr catch e { … }` en position de valeur se désucre en un bloc à temporaire :
-`{ let __catch_tmp : T; try { __catch_tmp = … } catch { __catch_tmp = … }; __catch_tmp }`.
-`finalize_handler` (`hir_builder/expr/ctrl/catch_expr.rs`) accepte une queue de
-gestionnaire typée `void` — c'est ce qui laisse passer `catch e { exit(101); }`,
-la graphie légitime : un tel gestionnaire ne rend rien **et ne revient pas**.
-
-Mais la divergence n'est pas prouvée. Au lowering, `exit` est une fonction
-stdlib ordinaire et l'analyse de terminaison tourne bien plus tard. Donc
-
-```axle
-let p : Port = new Port(-1) catch e { print("recovering
-"); };
-p.close();
-```
-
-construit, tourne, et `p` tient ce que le slot contenait — non initialisé. Ça
-n'a rien cassé au corpus parce que le `close()` d'un handle nul ne fait rien,
-mais la liaison est fausse.
-
-Deux issues : demander la divergence au site (il faudrait un fait de
-terminaison disponible au lowering — il ne l'est pas), ou déplacer la
-vérification dans un `hir_checks` tardif, après `termination`, qui refuse une
-queue `void` non divergente avec le message `catch_expr_no_value` qui existe
-déjà. La seconde est la petite, et elle rend vraie la phrase que le message
-prononce.
+- `let a : T[];` sans initialiseur puis `a = malloc(..)` : la déclaration n'a
+  pas de provenance, donc plus de libération (fuite sûre). Aucun sample du
+  corpus n'écrit cette forme ; la règle à poser est une lecture avant-coup des
+  affectations (« toute valeur affectée à `a` est une acquisition » ⇒
+  `Allocated` à la déclaration), à côté d'`acquisition_of`.
+- `returns_fresh::compute` **écrase** le stamp `returns_fresh_alloc` porté par
+  les métadonnées stdlib : une fonction importée sans corps est `Unproven`, et
+  son résultat possédé fuit chez l'appelant (déjà le cas avant ce chantier).
+  L'amorcer depuis le stamp est un changement de comportement à mesurer sur le
+  corpus (un `close()` écrit à la main plus un free ajouté = double free).
 
 ---
 

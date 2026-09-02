@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // An inline `T[N]` constructor stored into a dynamic `T[]` field must carry the
 // `[capacity|length]` header a `malloc<T>(n)` buffer has: the synthesised
 // destructor frees the field via `FreeArray` at `ptr - ARRAY_HEADER_SIZE`, and

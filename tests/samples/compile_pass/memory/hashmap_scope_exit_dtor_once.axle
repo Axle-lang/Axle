@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Audit L-2 verification: a stdlib `HashMap` local going out of scope is
 // torn down exactly once. `new HashMap()` lowers to a stack struct
 // (escape analysis), and `drop_insertion` emits a `StackDtor` at every

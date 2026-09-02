@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The alias is declared in the outer block and the store sits in an inner
+// one. The inherited release belongs to the OUTER block — emitting it where
+// the store sits would free the buffer at the inner brace, while the alias is
+// still readable below it.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+
+    if (a[0] == 1) {
+        a = c;
+    }
+
+    // `b` must still be whole here — the release it inherited is owed at the
+    // end of THIS block, not at the closing brace above.
+    if (b[0] != 1) { return 1; }
+    if (a[0] != 2) { return 2; }
+    return 0;
+}

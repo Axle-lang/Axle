@@ -713,6 +713,24 @@ pub enum IncDecOp {
     PostDec,
 }
 
+/// `Shared::try_unwrap(s)` — the speculative payload recovery.
+///
+/// The decrement it performs is a real refcount decrement, so it owes the same
+/// question every `RefcountDec` owes: does this pointer need its null guard.
+/// The answer is not the operand's type alone — a value read out of a
+/// container holds a null a non-nullable element type denies, because the slot
+/// was zeroed before the program wrote it — so it reads the operand's
+/// **shape**, which is a fact sema states and codegen may not re-derive
+/// (CONV-001). Stamped where the node is built, read at the emit site.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirTryUnwrap {
+    /// The `Shared<T>` handle whose payload is being recovered.
+    pub inner: Box<HirExpr>,
+    /// Whether the decrement keeps its null guard.
+    #[serde(default)]
+    pub nullability: crate::PointerNullability,
+}
+
 #[cfg(test)]
 mod unwind_carrier_tests {
     use super::*;

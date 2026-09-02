@@ -207,6 +207,42 @@ unrelated subjects under one number.
 
 ---
 
+## Write it clean, or the next reader pays for it
+
+The code is read far more often than it is written, and the three things below
+cost nothing at the keyboard and a great deal afterwards. They are not style
+preferences; each one is a place where a shortcut hides something.
+
+**Import at the right level; never spell a path out at the call site.** A
+`crate::a::b::c::d::Thing(0)` written inline is a name nobody can scan, a line
+that moves every time a module does, and a signal that the file does not
+actually declare what it depends on. Put it in a `use` at the top — the
+*shallowest* one that reaches it: `use super::{CleanupEntry, ScopeSerial,
+Walker};` inside a module family, a crate-absolute `use crate::…` across
+families, and never a `super::super::` chain climbing out of one. If a type is
+used only inside the `#[cfg(test)]` module, import it *there*, not at file
+scope where it reads as a production dependency. The call site then says
+`ScopeSerial(0)`, which is the whole point: what it does, not where it lives.
+
+**Split by responsibility, into files that say what they hold.** A file is one
+responsibility with a `//!` that names it and states its entry/exit invariants
+(CONV-018, CONV-030); a folder follows the taxonomy of the *compiled language*,
+not of the Rust types (`mem/`, `loops/`, `exceptions/`). When a file grows past
+the cap, the fix is a split along that seam, not an allowlist entry — the cap
+is a symptom, the mixed responsibilities are the defect. A group of values that
+travels together gets a **named struct**, not a tuple: three positional fields
+of which two are a name and a type is an inversion the compiler will accept
+(CONV-014). An identifier gets a **newtype**, always (CONV-016) — two bare
+`u32`s side by side in a signature is a swap nothing reports.
+
+**Leave no shadow.** No dead code kept "in case", no half-applied rename, no
+comment describing behaviour the code does not have, no `_ =>` arm that
+swallows a variant a reader would want to see enumerated. If a thing is
+genuinely unfinished, it is a ledger entry with a repro — not a quiet gap in a
+file that reads as complete.
+
+---
+
 ## The doctrine: a green check is a claim, not a fact
 
 Each rule below was paid for by a real bug that a green gate, a green test, or a

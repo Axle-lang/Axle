@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 6
+// ALLOC_BALANCED
 // A precheck may only be hoisted on an access that runs EVERY iteration.
 //
 // `a[i]` here runs only while `i < 3`, so no index above 2 is ever formed

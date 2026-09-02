@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `let m = forge()` binding whose callee provably returns a FRESH owned
 // object (not a returned alias) is the caller's to free at scope exit —
 // the HeapOwned<class>-received-from-a-Call teardown. `forge` returns a

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 //
 // The transitive shape, and the most ordinary of all: `main` never hands the
 // buffer to the constructor itself — it hands it to `make`, which passes it on.

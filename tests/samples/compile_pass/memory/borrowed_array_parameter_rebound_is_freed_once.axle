@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A borrowed `T[]` parameter given a second name inside the callee is still
 // the caller's buffer.
 //

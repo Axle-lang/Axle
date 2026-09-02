@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a heap object.
+//
+// The object is a single allocation with a destructor to run once. Two names,
+// one object; reassigning one of them must leave the other holding it.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+class Box {
+    pub(file) v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+
+fn main() : i32 {
+    let a = new Box(1);
+    let b = a;
+    let c = new Box(2);
+    a = c;
+
+    if (b.v != 1) { return 1; }
+    if (a.v != 2) { return 2; }
+    a.v = 9;
+    if (b.v != 1) { return 3; }
+    return 0;
+}

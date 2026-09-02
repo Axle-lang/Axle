@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `malloc<T>(n)` is a `T[]`, and the annotation on the binding is taken at
 // its word.
 //

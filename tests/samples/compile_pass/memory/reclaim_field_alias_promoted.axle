@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // A field-projection alias is promoted to owner when its field is reassigned.
 // `let old = self.buf` captures the field's buffer as a non-owning alias;
 // `self.buf = malloc(...)` then makes the field abandon that buffer, so `old`

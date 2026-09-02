@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `Shared<T>` enum payload, freed by the tag-keyed `DropEnumPayload` at
 // scope exit (a strong `RefcountDec`: on the last drop it runs `Guard::drop()`
 // then `axle_shared_free`). `Guard::drop()` bumps a heap cell, so the drop is

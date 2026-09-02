@@ -15,6 +15,14 @@
 //! owned, so the binding is left un-freed (a memory-safe leak) rather than risk
 //! a double-free.
 //!
+//! The verdict covers every single-owner return — an owned object, a dynamic
+//! `T[]`, a `Weak<T>`, an enum or struct value — because the release ledger
+//! grants a release only against a stated acquisition, and a call is an
+//! acquisition exactly when this says so. It is computed as a monotone
+//! fixpoint over the call graph: a function whose return path is a call to
+//! another joins once that one is proven, and mutual recursion that proves
+//! nothing stays `Unproven`.
+//!
 //! # Two provenances, one verdict
 //!
 //! Sole ownership has two sources, not one. A `new T()` made on the return path
@@ -27,8 +35,7 @@
 //! Reading only the first source left `fn hand_back(own n : Node) : Node`
 //! leaking every object that went through it, and the leak was invisible from
 //! either side: the caller saw a call it could not prove fresh, the callee saw a
-//! parameter it had given away. The `T[]` shape did not share it, because the
-//! array declaration path claims unconditionally rather than on a provenance.
+//! parameter it had given away.
 //!
 //! The conservatism stays where it belongs. A returned `self` is still an alias
 //! — the receiver is `Borrowed`, its caller still owns the object. A returned
@@ -50,19 +57,49 @@
 //! So [`ReturnedStorage`] answers with the provenance, and each reader takes the
 //! half it can defend.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::collectors::peel_to_backed;
 use super::release::Backed;
-use crate::hir_passes::escape::{OriginMap, OriginVariants};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, HirType,
 };
+use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias::peel_transparent;
 
 /// What each function leaves the caller holding, at index `fid.0`.
-pub(super) fn compute(program: &HirProgram) -> Vec<ReturnedStorage> {
-    program.functions.iter().map(returned_storage).collect()
+///
+/// A monotone fixpoint: every function starts `Unproven`, and one climbs when
+/// every return path is proven under the verdicts so far — a call on a path
+/// reads its callee's current verdict, so a chain of hand-backs is proven
+/// link by link and a cycle nobody breaks stays at the bottom. Verdicts only
+/// strengthen, so the loop terminates.
+pub(super) fn compute(program: &HirProgram, facts: &OwnershipFacts) -> Vec<ReturnedStorage> {
+    let mut verdicts = vec![ReturnedStorage::Unproven; program.functions.len()];
+    let resolve = |target: &HirCallTarget| facts.resolve(target);
+    loop {
+        let mut changed = false;
+        for (i, f) in program.functions.iter().enumerate() {
+            let v = returned_storage_under(f, &verdicts, &resolve);
+            if verdicts.get(i).is_some_and(|cur| v > *cur) {
+                verdicts[i] = v;
+                changed = true;
+            }
+        }
+        if !changed {
+            return verdicts;
+        }
+    }
+}
+
+/// [`returned_storage_under`] for one function on its own: no callee verdict
+/// is known, so a call on a return path is `Unproven`.
+#[cfg(test)]
+fn returned_storage(f: &HirFunction) -> ReturnedStorage {
+    returned_storage_under(f, &[], &|_| None)
 }
 
 /// What a call's result leaves the caller holding.
@@ -126,22 +163,54 @@ impl Ord for ReturnedStorage {
     }
 }
 
-/// The weakest verdict any of `f`'s return paths earns, when its declared
-/// return is an `own T` heap object. A function with no return at all (e.g. an
-/// `extern "C"` declaration) is [`ReturnedStorage::Unproven`].
-fn returned_storage(f: &HirFunction) -> ReturnedStorage {
-    if !matches!(f.return_type, HirType::HeapOwned(_)) {
+/// The declared return types a caller may come to solely own — the shapes the
+/// release ledger files. A `string` is not among them (its ownership is
+/// `returns_owned_string`'s), and a refcounted `Shared<T>` is off the ledger.
+fn returns_single_owner(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::HeapOwned(_)
+            | HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            }
+            | HirType::HeapWeak(_)
+            | HirType::User(_)
+    )
+}
+
+/// The weakest verdict any of `f`'s return paths earns under the callee
+/// verdicts proven so far, when its declared return is a single-owner type. A
+/// function with no return at all (e.g. an `extern "C"` declaration) is
+/// [`ReturnedStorage::Unproven`].
+fn returned_storage_under(
+    f: &HirFunction,
+    proven: &[ReturnedStorage],
+    resolve: &dyn Fn(&HirCallTarget) -> Option<u32>,
+) -> ReturnedStorage {
+    if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
     }
     let transferred = Transferred::of(f);
-    // `HeapOnly` origins: `lookup_local` answers Some *iff* the local was
-    // initialised from a `HeapAlloc` — exactly the "returns a local that
-    // is a fresh heap object" case, excluding stack / arena / shared
-    // backings (which a returned binding can never legally be anyway).
-    let origins = OriginMap::build(&f.body, OriginVariants::HeapOnly);
-    let mut v = FreshReturnVisitor {
-        origins: &origins,
+    let written = {
+        let mut w = WrittenSlots::default();
+        axle_hir::visitor::walk_hir_block(&mut w, &f.body);
+        w
+    };
+    let mut ctx = PathCtx {
+        proven,
+        resolve,
         transferred: &transferred,
+        written: &written.locals,
+        fresh_locals: HashMap::new(),
+    };
+    // The locals that hold a proven value: declared from one and never
+    // written again. Collected in statement order, so a local declared from
+    // another proven local is proven too.
+    let mut binder = FreshLocals { ctx: &mut ctx };
+    axle_hir::visitor::walk_hir_block(&mut binder, &f.body);
+    let mut v = FreshReturnVisitor {
+        ctx: &ctx,
         verdict: ReturnedStorage::FreshAlloc,
         saw_return: false,
     };
@@ -150,7 +219,7 @@ fn returned_storage(f: &HirFunction) -> ReturnedStorage {
     // nested block tails are intermediate values and are not.
     if let Some(tail) = &f.body.result {
         v.saw_return = true;
-        v.verdict = v.verdict.meet(path_storage(tail, &origins, &transferred));
+        v.verdict = v.verdict.meet(path_storage(tail, &ctx));
     }
     if v.saw_return {
         v.verdict
@@ -159,33 +228,82 @@ fn returned_storage(f: &HirFunction) -> ReturnedStorage {
     }
 }
 
+/// What the path analysis reads: the callee verdicts so far, the names the
+/// caller transferred in, the slots the body writes after binding them, and
+/// the locals found to hold a proven value.
+struct PathCtx<'a> {
+    proven: &'a [ReturnedStorage],
+    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
+    transferred: &'a Transferred,
+    written: &'a HashSet<u32>,
+    /// `LocalId.0` → the verdict of the value it was declared from.
+    fresh_locals: HashMap<u32, ReturnedStorage>,
+}
+
 /// What one return path yields: an allocation made here
 /// ([`FreshAlloc`](ReturnedStorage::FreshAlloc)), storage the caller transferred
-/// in ([`SoleOwner`](ReturnedStorage::SoleOwner)), or nothing proven.
+/// in or a callee proven to hand it over ([`SoleOwner`](ReturnedStorage::SoleOwner)
+/// at least), or nothing proven.
 ///
 /// The reassignment guard is load-bearing for soundness: a local reassigned
 /// after its `let`-init (`let m = new T(); …; m = other; return m;`) no longer
-/// provably holds the fresh allocation its origin records — `other` may be an
-/// aliased parameter / borrow the caller still owns. Trusting the stale origin
-/// would stamp the function fresh, and drop-insertion would free the caller's
-/// `let x = f()` binding at scope exit → a double-free. Treating a reassigned
-/// local as unproven keeps the failure on the safe side (a leak). The same
-/// guard covers the transferred names ([`Transferred`]).
-fn path_storage(e: &HirExpr, origins: &OriginMap, transferred: &Transferred) -> ReturnedStorage {
-    match &e.kind {
-        HirExprKind::HeapAlloc(_) => ReturnedStorage::FreshAlloc,
-        HirExprKind::Cast(c) => path_storage(&c.expr, origins, transferred),
+/// provably holds the fresh allocation its declaration records — `other` may
+/// be an aliased parameter / borrow the caller still owns. Trusting the stale
+/// declaration would stamp the function fresh, and drop-insertion would free
+/// the caller's `let x = f()` binding at scope exit → a double-free. Treating
+/// a reassigned local as unproven keeps the failure on the safe side (a leak).
+/// The same guard covers the transferred names ([`Transferred`]).
+fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let leaf = peel_transparent(e);
+    if is_fresh_owned_alloc(leaf) {
+        return ReturnedStorage::FreshAlloc;
+    }
+    match &leaf.kind {
+        HirExprKind::EnumCtor { .. }
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::TryUnwrapShared(_) => ReturnedStorage::FreshAlloc,
         HirExprKind::Local(id) => {
-            if origins.lookup_local(id.0).is_some() && !origins.local_is_reassigned(id.0) {
-                ReturnedStorage::FreshAlloc
-            } else if transferred.locals.contains(&id.0) {
+            if let Some(v) = ctx.fresh_locals.get(&id.0) {
+                *v
+            } else if ctx.transferred.locals.contains(&id.0) {
                 ReturnedStorage::SoleOwner
             } else {
                 ReturnedStorage::Unproven
             }
         }
-        HirExprKind::Param(id) if transferred.params.contains(&id.0) => ReturnedStorage::SoleOwner,
+        HirExprKind::Param(id) if ctx.transferred.params.contains(&id.0) => {
+            ReturnedStorage::SoleOwner
+        }
+        HirExprKind::Call(call) => (ctx.resolve)(&call.target)
+            .and_then(|fid| ctx.proven.get(fid as usize).copied())
+            .unwrap_or(ReturnedStorage::Unproven),
         _ => ReturnedStorage::Unproven,
+    }
+}
+
+/// Collects the locals declared from a proven value and never written again —
+/// `let a = malloc<i64>(4);`, `let b = make();`, `let c = a;`.
+struct FreshLocals<'a, 'b> {
+    ctx: &'a mut PathCtx<'b>,
+}
+
+impl HirVisit for FreshLocals<'_, '_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            if let Some(init) = &d.init {
+                if !self.ctx.written.contains(&d.local.0) {
+                    let v = path_storage(init, self.ctx);
+                    if v.caller_solely_owns() {
+                        self.ctx.fresh_locals.insert(d.local.0, v);
+                    }
+                }
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -291,22 +409,19 @@ impl HirVisit for TransferredLocals<'_> {
     }
 }
 
-struct FreshReturnVisitor<'a> {
-    origins: &'a OriginMap,
-    transferred: &'a Transferred,
+struct FreshReturnVisitor<'a, 'b> {
+    ctx: &'a PathCtx<'b>,
     /// The weakest verdict seen so far — [`ReturnedStorage::FreshAlloc`] until
     /// a path says otherwise.
     verdict: ReturnedStorage,
     saw_return: bool,
 }
 
-impl HirVisit for FreshReturnVisitor<'_> {
+impl HirVisit for FreshReturnVisitor<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.saw_return = true;
-            self.verdict = self
-                .verdict
-                .meet(path_storage(e, self.origins, self.transferred));
+            self.verdict = self.verdict.meet(path_storage(e, self.ctx));
         }
         walk_hir_stmt(self, stmt);
     }
@@ -706,5 +821,184 @@ mod tests {
             ],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    // ── the `T[]` return, and the chain ───────────────────────────────────
+
+    fn array_ty() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    /// `[1, 2]` — a fresh buffer, the array counterpart of `new Box()`.
+    fn array_init() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            array_ty(),
+            HirExprKind::ArrayInit(Vec::new()),
+        )
+    }
+
+    /// `let l<id> = <init>;` binding an array local.
+    fn let_array(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("l{id}"),
+                ty: array_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `return self.px;` — a field of the receiver.
+    fn return_receiver_field() -> HirStmt {
+        let receiver = HirExpr::new(HirNodeId::new(0), sp(), box_ty(), HirExprKind::SelfExpr);
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                array_ty(),
+                HirExprKind::Field(axle_hir::HirFieldExpr {
+                    receiver: Box::new(receiver),
+                    index: 0,
+                    origin: TypeId::new(1),
+                    load_attrs: Default::default(),
+                }),
+            ))),
+            sp(),
+        )
+    }
+
+    /// `f<id>(…)` — a call to a free function.
+    fn call_to(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(id)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn array_fn(id: u32, stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: format!("f{id}"),
+            kind: HirFunctionKind::Free,
+            return_type: array_ty(),
+            body: HirBlock::new(stmts, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// `fn f() : i64[] { return [..]; }` — an array return is a single-owner
+    /// return, and an allocation on the path is fresh.
+    #[test]
+    fn test_returns_fresh_array_allocation_is_fresh() {
+        let f = array_fn(
+            0,
+            vec![HirStmt::new(HirStmtKind::Return(Some(array_init())), sp())],
+        );
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `let a = [..]; return a;` — through a local that is never reassigned.
+    #[test]
+    fn test_returns_fresh_array_local_is_fresh() {
+        let f = array_fn(0, vec![let_array(0, array_init()), return_local(0)]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `let a = [..]; a = p; return a;` — the reassignment guard holds for a
+    /// buffer as it does for an object.
+    #[test]
+    fn test_returns_fresh_reassigned_array_local_is_not_fresh() {
+        let f = array_fn(
+            0,
+            vec![
+                let_array(0, array_init()),
+                reassign(0, param_read()),
+                return_local(0),
+            ],
+        );
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `return self.px;` — the getter. Its result is the receiver's, and the
+    /// caller must not release it.
+    #[test]
+    fn test_returns_fresh_returned_receiver_field_is_not_fresh() {
+        let f = array_fn(0, vec![return_receiver_field()]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `fn wrap() : i64[] { return fresh(); }` — a call on the return path
+    /// takes its callee's verdict, and the fixpoint proves the chain.
+    #[test]
+    fn test_returns_fresh_fixpoint_proves_a_hand_back_chain() {
+        let mut p = HirProgram::new();
+        p.push_function(array_fn(
+            0,
+            vec![HirStmt::new(HirStmtKind::Return(Some(array_init())), sp())],
+        ));
+        p.push_function(array_fn(
+            1,
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(call_to(0, array_ty()))),
+                sp(),
+            )],
+        ));
+        p.push_function(array_fn(
+            2,
+            vec![let_array(0, call_to(1, array_ty())), return_local(0)],
+        ));
+        let facts = OwnershipFacts::build(&p);
+        let verdicts = compute(&p, &facts);
+        assert_eq!(verdicts[0], ReturnedStorage::FreshAlloc);
+        assert_eq!(
+            verdicts[1],
+            ReturnedStorage::FreshAlloc,
+            "a returned proven call"
+        );
+        assert_eq!(
+            verdicts[2],
+            ReturnedStorage::FreshAlloc,
+            "through a local, two links down"
+        );
+    }
+
+    /// `fn a() { return b(); } fn b() { return a(); }` — a cycle nobody
+    /// breaks proves nothing, and the loop still ends.
+    #[test]
+    fn test_returns_fresh_fixpoint_leaves_a_cycle_unproven() {
+        let mut p = HirProgram::new();
+        p.push_function(array_fn(
+            0,
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(call_to(1, array_ty()))),
+                sp(),
+            )],
+        ));
+        p.push_function(array_fn(
+            1,
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(call_to(0, array_ty()))),
+                sp(),
+            )],
+        ));
+        let facts = OwnershipFacts::build(&p);
+        let verdicts = compute(&p, &facts);
+        assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
     }
 }

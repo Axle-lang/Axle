@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0001
+// E0001: the `catch` handler neither produces a value nor exits.
+//
+// `expr catch e { … }` in value position desugars to a block with a temp:
+//
+//     { let __catch_tmp : T; try { __catch_tmp = … } catch { … }; __catch_tmp }
+//
+// A handler whose tail hands nothing back is well-formed only when it does not
+// return — `catch e { exit(101); }` is the shape that makes it so, and the
+// temp is never read on that path. This handler prints and falls through, so
+// the binding is read having been written on no path: the produced program
+// traps on `p.close()`.
+//
+// The two are the same shape to a type checker. What separates them is a fact
+// about the callee, and it is asked here rather than left with the author.
+
+class Port {
+    pub(file) v : i32;
+    constructor(x : i32) ! Exception {
+        if (x < 0) { throw Exception("neg"); }
+        self.v = x;
+    }
+    pub fn close(self) : i32 { return self.v; }
+}
+
+fn main() : i32 {
+    let p : Port = new Port(-3) catch e { Console::println("recovering"); };
+    return p.close();
+}

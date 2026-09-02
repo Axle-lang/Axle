@@ -130,6 +130,114 @@ fn workspace_bin_calls_lib_pub_fn_and_runs() {
     let _ = fs::remove_dir_all(&base);
 }
 
+/// A `pub static` field of a `pub` class is readable from a dependent crate,
+/// under its own name and under an import alias, while a non-`pub` one is not.
+///
+/// A static field is registered as a global named `Class::FIELD`, and no `use`
+/// ever names one: a dependent imports the *class* and writes
+/// `Flags::RESIZABLE`. So the entry has to travel with the class, and it did
+/// not — the export walk carried the type and stopped there, so the path
+/// resolved to the type and the read came back typed `Flags`.
+///
+/// What that cost is the whole point of the feature: a published constant had
+/// to be a top-level `const` with a prefix in its name, which is exactly what a
+/// class-qualified static exists to make unnecessary.
+///
+/// The three readings are one test because they are one rule. The alias case is
+/// not a variation: the key is spelled from the **type's** name, so `F` and
+/// `Flags` must reach the same slot — and a fix that keyed the import by the
+/// local alias would pass the first reading and fail the second.
+#[test]
+fn workspace_reads_a_dependency_class_static_field() {
+    use std::process::Command;
+
+    let base = workspace_root()
+        .join("target")
+        .join(format!("it_statics_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let lib_src = base.join("liba").join("src");
+    fs::create_dir_all(&lib_src).unwrap();
+    fs::write(
+        base.join("liba").join("axle.toml"),
+        "[package]\nname = \"liba\"\nkind = \"lib\"\n",
+    )
+    .unwrap();
+    fs::write(
+        lib_src.join("lib.axle"),
+        "pub class Flags {\n\
+         \x20   pub static RESIZABLE : i32 = 1;\n\
+         \x20   pub static HIDDEN : i32 = 2;\n\
+         \x20   pub(file) static SECRET : i32 = 9;\n\
+         }\n\
+         pub fn both() : i32 { return Flags::RESIZABLE + Flags::HIDDEN; }\n",
+    )
+    .unwrap();
+
+    let build = |name: &str, main: &str| -> Option<i32> {
+        let app = base.join(name);
+        let app_src = app.join("src");
+        fs::create_dir_all(&app_src).unwrap();
+        fs::write(
+            app.join("axle.toml"),
+            format!(
+                "[package]\nname = \"{name}\"\n\n[dependencies]\nliba = {{ path = \"../liba\" }}\n"
+            ),
+        )
+        .unwrap();
+        fs::write(app_src.join("main.axle"), main).unwrap();
+        let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
+        let sources =
+            axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
+                .ok()?;
+        let exe = base.join(format!("{name}_bin"));
+        axle_cli::pipeline::compile_workspace_emit(
+            &sources,
+            ws.root,
+            &exe.to_string_lossy(),
+            EmitKind::Binary,
+            &PipelineOptions::default(),
+        )
+        .ok()?;
+        Command::new(&exe).output().ok()?.status.code()
+    };
+
+    assert_eq!(
+        build(
+            "direct",
+            "use liba::{Flags, both};\n\
+             fn main() : i32 {\n\
+             \x20   if (Flags::RESIZABLE != 1) { return 1; }\n\
+             \x20   if (Flags::HIDDEN != 2) { return 2; }\n\
+             \x20   if (both() != 3) { return 3; }\n\
+             \x20   return 0;\n\
+             }\n",
+        ),
+        Some(0),
+        "a dependency's pub static fields must read through the class name"
+    );
+
+    assert_eq!(
+        build(
+            "aliased",
+            "use liba::Flags as F;\n\
+             fn main() : i32 { if (F::RESIZABLE != 1) { return 1; } return 0; }\n",
+        ),
+        Some(0),
+        "the key is spelled from the type, so an alias reaches the same slot"
+    );
+
+    assert_eq!(
+        build(
+            "private",
+            "use liba::Flags;\nfn main() : i32 { return Flags::SECRET; }\n",
+        ),
+        None,
+        "a pub(file) static is as private across a crate boundary as a method"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
 /// A `pub use` is a re-export: the crate that writes it hands the name on to
 /// its own dependents, which then reach the original item without ever
 /// naming the crate it was declared in.

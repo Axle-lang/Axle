@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The control half of `string_array_local_elements_freed.axle`, on the boundary
 // that still exists: a local `string[]` one of whose elements is handed to a
 // **genuine retainer** — a method that parks it in a field it owns.

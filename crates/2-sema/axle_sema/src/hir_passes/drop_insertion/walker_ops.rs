@@ -340,6 +340,8 @@ pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::returns_fresh::ReturnedStorage;
+    use super::super::ScopeSerial;
     use super::*;
     use crate::error::SemanticError;
     use crate::hir_passes::LocalMinter;
@@ -484,10 +486,12 @@ mod tests {
         destructors: HashSet<TypeId>,
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
-        returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
+        returns_owned_fresh: Vec<ReturnedStorage>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
+        native_fns: HashSet<u32>,
+        opaque_returns: HashSet<u32>,
     }
 
     impl Fixture {
@@ -502,6 +506,8 @@ mod tests {
                 returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
                 handle_teardowns: HashMap::new(),
+                native_fns: HashSet::new(),
+                opaque_returns: HashSet::new(),
             }
         }
 
@@ -515,7 +521,7 @@ mod tests {
                 .enumerate()
                 .map(
                     |(i, entries)| crate::hir_passes::drop_insertion::CleanupScope {
-                        serial: i as u32,
+                        serial: ScopeSerial(i as u32),
                         entries: entries.into_iter().map(CleanupEntry::Release).collect(),
                     },
                 )
@@ -523,13 +529,15 @@ mod tests {
             Walker {
                 ids: &mut self.ids,
                 self_param: None,
-                next_scope_serial: scopes.len() as u32,
+                next_scope_serial: ScopeSerial(scopes.len() as u32),
                 adopted_params: HashSet::new(),
                 scopes,
                 local_tys: local_tys.into_iter().collect(),
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
+                decl_scope: HashMap::new(),
+                handed_on: HashSet::new(),
                 field_aliases: HashMap::new(),
                 handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
@@ -541,6 +549,8 @@ mod tests {
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,
+                native_fns: &self.native_fns,
+                opaque_returns: &self.opaque_returns,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),

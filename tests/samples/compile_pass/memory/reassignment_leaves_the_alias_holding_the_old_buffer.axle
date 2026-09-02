@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A reassignment moves one name. It does not move the names that read it.
+//
+//   let a = malloc<i64>(4);   // buffer A
+//   let b = a;                // b reads a — one storage, two names
+//   a = c;                    // a now reads C; b still holds A's address
+//
+// The two operations look alike and are opposites. `let b = a` really does
+// make one storage out of two names, and collapsing them is what keeps A from
+// being freed twice. `a = c` collapses nothing: A still exists, `b` still
+// reaches it, and it still owes exactly one free — which `a` was going to
+// emit and no longer can. Treating the store like the declaration carried `b`
+// onto C's storage, so every later question about `b` was answered with C's
+// facts and A was left with no releaser at all.
+//
+// What this sample can see is the *aliasing* half: `b` must still read the
+// buffer it was given, not the one `a` was later pointed at. The release half
+// is invisible in an exit code — a missing free changes no answer and crashes
+// nothing — and is counted by the `--alloc-stats` guard in the CLI integration
+// tests (`allocs == frees` for this shape).
+//
+// exit codes:
+//  1 — `b` followed `a` onto the new buffer
+//  2 — `a` did not reach the new buffer
+//  3 — writing through `a` was visible through `b` (one storage, not two)
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 11;
+    let b = a;
+
+    let c = malloc<i64>(4);
+    c[0] = 22;
+    a = c;
+
+    // `b` was given A's address and keeps it.
+    if (b[0] != 11) { return 1; }
+    // `a` was pointed at C.
+    if (a[0] != 22) { return 2; }
+
+    // And they are two distinct buffers, not one seen twice.
+    a[0] = 33;
+    if (b[0] != 11) { return 3; }
+
+    return 0;
+}

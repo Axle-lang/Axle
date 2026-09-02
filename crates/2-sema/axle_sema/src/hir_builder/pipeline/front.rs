@@ -10,11 +10,11 @@
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::IdTable;
-use crate::hir_builder::exports::CrateExports;
+use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::{passes, synthesis};
 use axle_ast::declaration::UseDecl;
 use axle_ast::{DeclarationKind, Program};
-use axle_hir::CrateId;
+use axle_hir::{naming, CrateId};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,
@@ -110,6 +110,16 @@ impl SemaPipeline<'_> {
                         if let Some(tid) = self.ctx.naming.ids.lookup_type(name) {
                             if public {
                                 exports.types.insert(name.to_string(), tid);
+                                // A `pub static` field is a global named
+                                // `Class::FIELD`, and no `use` ever names it:
+                                // a dependent imports the class and writes
+                                // `Flags::RESIZABLE`. So it rides with the
+                                // class, or a published constant is one only
+                                // inside the crate that declares it.
+                                let statics = self.public_class_statics(&decl.kind);
+                                if !statics.is_empty() {
+                                    exports.statics.insert(name.to_string(), statics);
+                                }
                             } else {
                                 exports.private_types.insert(name.to_string());
                             }
@@ -177,6 +187,29 @@ impl SemaPipeline<'_> {
                 f.link_name = Some(axle_common::abi::crate_symbol::mangle(name, &f.name));
             }
         }
+    }
+    /// The `pub static` fields a class declaration publishes, each with the
+    /// global slot `class_statics::register` gave it.
+    ///
+    /// A field the id table never saw is skipped rather than exported with no
+    /// slot: its own declaration already failed, and publishing the name would
+    /// turn one error into two.
+    fn public_class_statics(&self, kind: &DeclarationKind) -> Vec<ExportedStatic> {
+        let DeclarationKind::Class(class) = kind else {
+            return Vec::new();
+        };
+        class
+            .public_static_fields()
+            .filter_map(|f| {
+                let key = naming::static_field_of(&class.name, &f.name);
+                let (id, ty) = self.ctx.naming.ids.lookup_global(&key)?;
+                Some(ExportedStatic {
+                    field: f.name.clone(),
+                    id,
+                    ty: ty.clone(),
+                })
+            })
+            .collect()
     }
 }
 

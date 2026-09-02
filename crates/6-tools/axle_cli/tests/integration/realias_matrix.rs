@@ -1,0 +1,449 @@
+//! The reassignment matrix, counted — `a = c` moves ONE name.
+//!
+//! `let b = a` and `a = c` look alike and are opposites. The declaration makes
+//! one storage out of two names, and collapsing them is what keeps the buffer
+//! from being freed twice. The store collapses nothing: the buffer `a` held
+//! still exists, `b` still reaches it, and it still owes exactly one release.
+//!
+//! An allocation and a release are a couple, so each case below is read twice:
+//!
+//! * **`frees <= allocs`** — asserted everywhere. More releases than
+//!   allocations is a double free by arithmetic, and the ones that reach the
+//!   allocator are caught by it (the process aborts, and the `EXPECTED_EXIT`
+//!   samples under `tests/samples/compile_pass/memory/realias_*.axle` are the
+//!   half that sees that). The ones that do not — a buffer released twice
+//!   through two different plans, a refcount lowered twice — are only visible
+//!   here.
+//! * **`frees == allocs`** — asserted where exactly-once is provable from the
+//!   source. Where it is not, the case says so and asserts the floor instead:
+//!   a leak is the direction to be wrong in, and a case that pinned a leak as
+//!   an equality would go red the day it is recovered.
+//!
+//! The counter is the only guard a leak has. A missing release changes no
+//! answer and crashes nothing, so the sample corpus passes over it without a
+//! word; that is why this file counts rather than asserting exit codes, which
+//! the samples already do.
+
+use super::alloc_stats::tally;
+
+/// Assert a case releases every buffer it allocates, exactly once.
+///
+/// `floor` is the non-vacuity half: a program that allocated nothing would
+/// satisfy `frees == allocs` trivially, and a matrix of such cases would be
+/// green for the wrong reason.
+fn exactly_once(source: &str, tag: &str, floor: u64) {
+    let (allocs, frees) = tally(source, tag);
+    assert!(
+        allocs >= floor,
+        "{tag}: expected at least {floor} allocations, got {allocs} — the case allocated nothing to release"
+    );
+    assert_eq!(
+        frees, allocs,
+        "{tag}: {allocs} allocations against {frees} releases"
+    );
+}
+
+/// Assert a case never releases more than it allocated, and name the shortfall
+/// it is known to leak.
+///
+/// The cases that reach here abandon a buffer no surviving name reaches, which
+/// no mechanism can attribute — stated as a bound rather than an equality so
+/// the day one is recovered this reads as an improvement and not a failure.
+fn never_twice(source: &str, tag: &str, floor: u64) {
+    let (allocs, frees) = tally(source, tag);
+    assert!(
+        allocs >= floor,
+        "{tag}: expected at least {floor} allocations, got {allocs}"
+    );
+    assert!(
+        frees <= allocs,
+        "{tag}: {frees} releases against {allocs} allocations — a buffer went back twice"
+    );
+}
+
+/// The shape the whole matrix turns on: `b` still holds the old buffer's
+/// address, so the release `a` was carrying passes to `b` rather than
+/// travelling with `a` onto `c`'s storage.
+#[test]
+fn test_realias_hands_the_release_to_the_surviving_name() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (b[0] != 1) { return 1; }
+    if (a[0] != 2) { return 2; }
+    return 0;
+}
+"#,
+        "realias_alias",
+        2,
+    );
+}
+
+/// Three names, the first reassigned: the release passes to one of the two
+/// left, never to both.
+#[test]
+fn test_realias_alias_chain_releases_each_buffer_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let d = b;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (b[0] != 1 || d[0] != 1 || a[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_chain",
+        2,
+    );
+}
+
+/// A store in a conditional branch. The branch's only statement is parked in
+/// the block's *result*, which the statement walk never sees — so the name
+/// moved in the machine and not in the ledger, and on the path that took the
+/// branch two bindings named one buffer and each released it.
+#[test]
+fn test_realias_inside_a_branch_releases_each_buffer_once() {
+    exactly_once(
+        r#"
+fn run(n : i32) : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    if (n > 0) { a = c; }
+    if (b[0] != 1) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    if (run(1) != 0) { return 1; }
+    if (run(-1) != 0) { return 2; }
+    return 0;
+}
+"#,
+        "realias_branch",
+        4,
+    );
+}
+
+/// The same store in a loop body, where the alias is declared outside it. Fifty
+/// turns: a release attributed to the wrong block compounds instead of
+/// cancelling.
+#[test]
+fn test_realias_in_a_loop_releases_every_iteration_buffer() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 7;
+    let b = a;
+    let k : i32 = 0;
+    while (k < 50) {
+        let c = malloc<i64>(4);
+        c[0] = k;
+        a = c;
+        k = k + 1;
+    }
+    if (b[0] != 7) { return 1; }
+    return 0;
+}
+"#,
+        "realias_loop",
+        51,
+    );
+}
+
+/// The three-store swap: every buffer ends under a different name, and each is
+/// still owed exactly one release.
+#[test]
+fn test_realias_swap_releases_both_buffers_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = malloc<i64>(4);
+    b[0] = 2;
+    let t = a;
+    a = b;
+    b = t;
+    if (a[0] != 2 || b[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap",
+        2,
+    );
+}
+
+/// A rotation over three names: the shape where a release travelling with the
+/// name doubles one buffer and loses another.
+#[test]
+fn test_realias_round_robin_releases_all_three_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = malloc<i64>(4);
+    b[0] = 2;
+    let c = malloc<i64>(4);
+    c[0] = 3;
+    let t = a;
+    a = b;
+    b = c;
+    c = t;
+    if (a[0] != 2 || b[0] != 3 || c[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_round_robin",
+        3,
+    );
+}
+
+/// A reassignment over an array whose elements are themselves buffers.
+///
+/// A `T[][]` is the one owning-element shape where the outer buffer does **not**
+/// release its elements: an inner pointer may be aliased, borrowed or owned
+/// elsewhere, so they are the author's to free — the contract
+/// `memory/array_of_arrays_inner_buffers_freed_once.axle` states and depends on.
+/// So the inner buffers are freed here by hand, which is what the language asks
+/// for, and the case is then exact: six allocations, six releases, across a
+/// store that moves one of the two outer names.
+///
+/// Both halves are load-bearing. The outer buffers must keep one releaser each
+/// across the store, and the by-hand releases of the inner ones must survive it
+/// — a store that carried the outer buffer's release onto the joined name would
+/// free one outer buffer twice and, with it, hand the same element pointers
+/// back to the allocator a second time.
+#[test]
+fn test_realias_array_of_arrays_releases_every_buffer_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a : i32[][] = malloc<i32[]>(2);
+    a[0] = malloc<i32>(4);
+    a[1] = malloc<i32>(4);
+    a[0][0] = 1;
+    let b = a;
+    let c : i32[][] = malloc<i32[]>(2);
+    c[0] = malloc<i32>(4);
+    c[1] = malloc<i32>(4);
+    c[0][0] = 2;
+    a = c;
+    if (b[0][0] != 1 || a[0][0] != 2) { return 1; }
+    free(b[0]);
+    free(b[1]);
+    free(a[0]);
+    free(a[1]);
+    return 0;
+}
+"#,
+        "realias_array_of_arrays",
+        6,
+    );
+}
+
+/// The author frees through the surviving name. That name must not also be
+/// given a scope-exit release — and the other buffer still needs one.
+#[test]
+fn test_realias_with_a_hand_free_of_the_alias_releases_both_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (b[0] != 1) { return 1; }
+    free(b);
+    if (a[0] != 2) { return 2; }
+    return 0;
+}
+"#,
+        "realias_hand_free_alias",
+        2,
+    );
+}
+
+/// A store then a break: the loop frame is popped on the break edge like any
+/// other exit, and every buffer the loop made is released there once.
+#[test]
+fn test_realias_with_a_break_releases_every_buffer_once() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+    let k : i32 = 0;
+    while (k < 10) {
+        let c = malloc<i64>(4);
+        c[0] = k;
+        a = c;
+        if (k == 3) { break; }
+        k = k + 1;
+    }
+    if (b[0] != 1 || a[0] != 3) { return 1; }
+    return 0;
+}
+"#,
+        "realias_break",
+        5,
+    );
+}
+
+/// `free(a)` releases whatever `a` holds when it runs — the second buffer — so
+/// that buffer must not also be released at the scope exit. The first is
+/// abandoned: `free(a)` is written against the name, and the name has moved.
+///
+/// The bound rather than the equality, because the abandoned buffer has no
+/// surviving name to attribute it to. Getting this one wrong the other way is
+/// a double free of the second buffer, which the `frees <= allocs` bound is
+/// exactly what catches.
+#[test]
+fn test_realias_with_a_hand_free_of_the_moved_name_never_releases_twice() {
+    never_twice(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (a[0] != 2) { return 1; }
+    free(a);
+    return 0;
+}
+"#,
+        "realias_hand_free_moved",
+        2,
+    );
+}
+
+/// The `free` written *before* the store. The set of names released by hand is
+/// read off the whole body, so the two orders cannot be told apart — and the
+/// direction that is erred in is the leak.
+#[test]
+fn test_realias_after_a_hand_free_never_releases_twice() {
+    never_twice(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    free(a);
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (a[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_hand_free_first",
+        2,
+    );
+}
+
+/// The single-owner control: nothing reaches the buffer the store leaves, so it
+/// is abandoned and leaks. The case is here for the *other* buffer — it must be
+/// released once — and to keep the abandonment from silently becoming a crash.
+#[test]
+fn test_realias_of_an_unaliased_name_never_releases_twice() {
+    never_twice(
+        r#"
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+    if (a[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_unaliased",
+        2,
+    );
+}
+
+/// An array literal built element by element: the value-position block that
+/// lowers it binds the buffer, fills it, and **yields one of its own names**.
+///
+/// `a` therefore aliases a backing nothing ever stated an origin for — the
+/// block's declarations are not walked — so the claim came back `Unproven` and
+/// the buffer was released by nobody. Not a reassignment fault: this program
+/// has no store in it, which is why it is the control the rest of the matrix
+/// needed (ledger §0.0.25).
+///
+/// The bound, not the equality: the array's *elements* are a separate question
+/// (`ArrayElementCleanup`), and this case is about the buffer that holds them.
+#[test]
+fn test_array_literal_of_objects_releases_its_buffer() {
+    let (allocs, frees) = tally(
+        r#"
+class Item { pub(file) v : i32; constructor(x : i32) { self.v = x; } }
+
+fn main() : i32 {
+    let a : Item[] = [new Item(1), new Item(2)];
+    if (a[0].v != 1 || a[1].v != 2) { return 1; }
+    return 0;
+}
+"#,
+        "array_literal_of_objects",
+    );
+    assert!(
+        allocs >= 3,
+        "the buffer and its two objects are three allocations, got {allocs}"
+    );
+    assert!(
+        frees >= 1,
+        "the array's own buffer must be released — {allocs} allocations against {frees} releases"
+    );
+    assert!(
+        frees <= allocs,
+        "and never more than were made: {frees} releases against {allocs} allocations"
+    );
+}
+
+/// A concatenation allocates a new header-bearing buffer, and the binding it
+/// initialises owns it.
+///
+/// `ArrayConcat` was absent from the fresh-allocation reading, so that binding
+/// stated no origin and its claim came back `Unproven`: neither the buffer nor
+/// the per-element refcount decrements at its teardown were ever emitted. Two
+/// hundred turns of a loop make the shortfall a number rather than a rounding.
+#[test]
+fn test_array_concat_result_is_released_once_per_turn() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let k : i32 = 0;
+    while (k < 200) {
+        let a : i32[] = malloc<i32>(4);
+        let b : i32[] = [1, 2, 3];
+        let c : i32[] = [ ...a, ...b ];
+        if (c.length as i32 != 7) { return 1; }
+        k = k + 1;
+    }
+    return 0;
+}
+"#,
+        "array_concat_result",
+        600,
+    );
+}

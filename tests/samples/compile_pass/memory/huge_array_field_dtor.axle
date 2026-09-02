@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_BALANCED
 // An owned T[] field holding a statically-huge (>= 2 MiB) buffer is mmap'd
 // by the huge tier, so its destructor must release it with munmap, not
 // libc::free. The array-field free reads the [capacity|length] header,

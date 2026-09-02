@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // ANTI-LEAK TRIPWIRE (not merely anti-double-free). A concat with a spread
 // (`[ new shared Node(1), ...src ]`) takes the `ArrayConcat` path, which
 // co-owns EVERY plain slot with one `copy_inc` `RefcountInc`. A plain element

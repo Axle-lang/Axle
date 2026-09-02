@@ -161,11 +161,12 @@ pub struct HirProgram {
     /// can collide.
     pub type_modules: std::collections::HashMap<TypeId, String>,
 
-    /// Stdlib methods whose declared `string` result carries **no ownership
-    /// proof**: the metadata says the method has an Axle body (not an
-    /// `#[axle_native]` shim), and that body is compiled into
-    /// `stdlib.bc` / `runtime.bc` rather than reconstructed here — so this
-    /// compilation can neither read it nor trust a shim's malloc contract.
+    /// Stdlib methods whose result carries **no ownership proof**, whatever
+    /// its type: the metadata says the method has an Axle body (not an
+    /// `#[axle_native]` shim) that hands back a field of its receiver, and
+    /// that body is compiled into `stdlib.bc` / `runtime.bc` rather than
+    /// reconstructed here — so this compilation can neither read it nor trust
+    /// a shim's malloc contract.
     ///
     /// The signature-only inference elsewhere
     /// (`axle_hir_facts::ownership::strings::native_string_fns`: an `is_native`
@@ -174,14 +175,17 @@ pub struct HirProgram {
     /// `Exception::getMessage`'s body is `return self.message`; treating its
     /// result as owned makes the caller free the exception's own field —
     /// **glibc abort**, and only when the result is *bound*, which is why it hid
-    /// behind an in-place comparison for so long.
+    /// behind an in-place comparison for so long. The same body shape on any
+    /// other single-owner type — a `T[]` field, a handle — is the same abort,
+    /// which is why the set is not keyed on the return type.
     ///
     /// Which way this runs: a member of this set is treated as **not** an owned
     /// producer, so an Axle-bodied stdlib method that really does allocate its
     /// result leaks it rather than crashing. Absence keeps today's inference, so
     /// no shim is affected. Populated by
-    /// `axle_sema::hir_builder::stdlib_class::native_fn`.
-    pub stdlib_opaque_string_returns: std::collections::HashSet<FunctionId>,
+    /// `axle_sema::hir_builder::stdlib_class::native_fn` from
+    /// `HirFunctionExport::returns_borrowed_field`.
+    pub stdlib_opaque_returns: std::collections::HashSet<FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
@@ -251,14 +255,6 @@ pub struct HirProgram {
     /// promotion promotes only these (their dtor is elidable). Rebuilt
     /// every compile; not serialised.
     pub synth_dtor_classes: std::collections::HashSet<TypeId>,
-
-    /// `(function, local)` of every inlined stack container whose owned graph
-    /// was promoted **entirely** off the heap (every owned heap child →
-    /// `StackAlloc`), so `drop_insertion` elides its destructor — the atomic
-    /// promote ⟺ elide signal (`escape::owned_stack`). Eliding the dtor also
-    /// unblocks SROA on the container alloca (no `__dtor(&self)` address-take).
-    /// Rebuilt every compile.
-    pub dtor_elided_containers: std::collections::HashSet<(FunctionId, crate::LocalId)>,
 
     /// Per-function memory-effect / purity summary, populated by
     /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,

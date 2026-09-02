@@ -366,13 +366,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
-        | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner)
         | HirExprKind::Spawn(inner)
         | HirExprKind::TaskIsAlive(inner)
         | HirExprKind::FutureIsDone(inner) => descend_opaque(ctx, env, inner, stamp),
+        HirExprKind::TryUnwrapShared(u) => descend_opaque(ctx, env, &mut u.inner, stamp),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             descend_opaque(ctx, env, inner, stamp)
         }

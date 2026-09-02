@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `ArrayList<Shared<U>>.removeAt` releases each element exactly once across a
 // removal. `removeAt` compacts the kept elements into a fresh
 // zero-initialised buffer (rather than an in-place left-shift, which would

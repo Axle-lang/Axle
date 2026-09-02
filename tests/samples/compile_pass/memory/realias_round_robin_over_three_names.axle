@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Reassignment matrix — `a = c` moves ONE name, over a three buffers, three names.
+//
+// Every name ends on a buffer another name started with. Three releases are
+// owed and three names are available to emit them — a rotation is where a
+// release that travels with the name doubles one buffer and loses another.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = malloc<i64>(4);
+    b[0] = 2;
+    let c = malloc<i64>(4);
+    c[0] = 3;
+
+    let t = a;
+    a = b;
+    b = c;
+    c = t;
+
+    if (a[0] != 2) { return 1; }
+    if (b[0] != 3) { return 2; }
+    if (c[0] != 1) { return 3; }
+    return 0;
+}

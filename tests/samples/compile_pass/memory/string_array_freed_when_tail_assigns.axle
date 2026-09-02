@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `string[]` local whose block ends on an assignment into it must still
 // be freed at scope exit.
 //

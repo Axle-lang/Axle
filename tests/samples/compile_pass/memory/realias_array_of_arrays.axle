@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a array of arrays.
+//
+// The outer buffer holds pointers to inner buffers, and releasing the outer
+// one releases each inner one. A reassignment that lost the outer buffer's
+// releaser would leak every inner buffer with it; one that duplicated it
+// would free each inner buffer twice.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn main() : i32 {
+    let a : i32[][] = malloc<i32[]>(2);
+    a[0] = malloc<i32>(4);
+    a[1] = malloc<i32>(4);
+    a[0][0] = 1;
+    let b = a;
+
+    let c : i32[][] = malloc<i32[]>(2);
+    c[0] = malloc<i32>(4);
+    c[1] = malloc<i32>(4);
+    c[0][0] = 2;
+    a = c;
+
+    if (b[0][0] != 1) { return 1; }
+    if (a[0][0] != 2) { return 2; }
+    return 0;
+}

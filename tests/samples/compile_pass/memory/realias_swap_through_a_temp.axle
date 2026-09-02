@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The three-store swap. Every buffer ends under a different name than it
+// started, and each is still owed exactly one release — the classic shape
+// where a per-backing release that travelled with the name would double one
+// and lose the other.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = malloc<i64>(4);
+    b[0] = 2;
+
+    let t = a;
+    a = b;
+    b = t;
+
+    if (a[0] != 2) { return 1; }
+    if (b[0] != 1) { return 2; }
+    return 0;
+}

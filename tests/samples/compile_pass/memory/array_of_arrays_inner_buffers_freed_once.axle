@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `T[][]` — a dynamic array whose elements are themselves dynamic array
 // pointers — and the one thing that makes it different from every other
 // owning-element array: the outer buffer does **not** own its elements.

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `clear` on a `HashMap<K, Shared<U>>` resets the meta bytes only — it leaves
 // each element live in the backing slot rather than decrementing it. Those
 // stale-but-live slots are released by the instance's synthesised destructor,

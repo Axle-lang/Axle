@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // End-to-end for the `own ↔ Shared<T>` transitions:
 //   * `Shared::wrap(own)` moves a single-owner value into a refcounted
 //     slot (the owned source is consumed and its buffer reclaimed),

@@ -10,7 +10,6 @@ use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
 use crate::error::{msg, CodegenError};
-use crate::hir_codegen::aggregates::coerce_enum_boundary;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -67,14 +66,6 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
     // but LLVM `store` needs an exact-width match.
     let v = coerce_numeric(cg, v, target_ty)?;
-    // A variant literal is a bare tag; an enum-typed slot holds the
-    // single-field `%T.<Enum>` wrapper. `enum_boundary`'s own contract is that
-    // the wrap runs *wherever a bare tag crosses into a wrapper-typed
-    // position*, and a store into such a slot is one — it was covered at a
-    // call argument and a return slot and not here, so the tag was written at
-    // the wrapper's offset 0 and read back by a layout coincidence rather than
-    // by a type.
-    let v = coerce_enum_boundary(cg, target_ty, v)?;
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.

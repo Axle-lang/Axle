@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 9
+// ALLOC_BALANCED
 // Reclaim on owned-LOCAL reassignment: a local `i8[]` (a `malloc<T>(n)`
 // buffer) reassigned inside a loop must free the OLD buffer before the
 // overwrite, without a double-free. The reclaim reuses drop-insertion's

@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 7
+// A `catch` handler that hands nothing back is well-formed exactly when it
+// does not return.
+//
+// `expr catch e { … }` in value position desugars to a block with a temp, and
+// the handler either writes it or never lets control reach the read. `exit`
+// never lets control reach anything, so `catch e { exit(7); }` is the shape
+// that makes a value-less handler correct — and it is the one this sample
+// pins, because the check that refuses its neighbour must not refuse it.
+//
+// What separates the two is a fact about the callee, not its shape: `exit` is
+// a row of the runtime table that also stamps LLVM's `noreturn`, and a
+// function a user happens to call `exit` declares no such row.
+//
+// The process exits 7 from inside the handler, never reaching `return 0`.
+
+class Port {
+    pub(file) v : i32;
+    constructor(x : i32) ! Exception {
+        if (x < 0) { throw Exception("neg"); }
+        self.v = x;
+    }
+    pub fn close(self) : i32 { return self.v; }
+}
+
+fn main() : i32 {
+    // The happy path first: the handler is not taken, and the value is the
+    // constructor's.
+    let ok : Port = new Port(3) catch e { exit(101); };
+    if (ok.close() != 3) { return 1; }
+
+    // And the handler path, which leaves through `exit` rather than through
+    // the binding.
+    let bad : Port = new Port(-3) catch e { exit(7); };
+    if (bad.close() != 0) { return 2; }
+    return 0;
+}

@@ -6,8 +6,8 @@ name, the release plan and the withholding reason are all caller generics.
 
 | Module | Owns |
 |---|---|
-| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`) |
-| `ownership::ledger` | **arity** — that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
+| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
+| `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 
 Ordering is deliberately *not* here. Releases fire in the consumer's own order
 — LIFO within a scope, before a `return`, at a `break` — and a structure that
@@ -44,28 +44,72 @@ free clears the place and the teardown finds null
 the release is synchronised with the storage — one at compile time and one in
 the slot that holds it.
 
-## The four operations
+## The first link: a release is filed against an acquisition
+
+Identity says which names reach one storage; arity says it is released once.
+Neither says the storage is *this body's to release*. The gap was real: a
+method that hands back a field of its receiver — `fn pixels(self) : i32[] {
+return self.px; }` — yields a value nothing in the caller names. It is not an
+alias (no local, parameter or projection reaches it), so it gets a backing of
+its own, and a ledger that grants the first claim on any unclaimed backing
+grants that one. The caller freed the object's own buffer, once per call, and
+the object's destructor freed it again. Not a missing alias rule — a release
+with no acquisition behind it.
+
+So a backing carries an **`Origin`** — how this body came to hold the storage:
+
+| Origin | Meaning |
+|---|---|
+| `Acquired` | obtained here: an allocation made in this body, a call proven to hand back a fresh value, an `own` parameter transferred in. The one origin a release may be granted against |
+| `Held` | reached through a container that owns it — a field, an element. The container's teardown releases it; a name here claims it only to say so (a plan that emits nothing), which is what lets a later alias be told it is second |
+
+A producer states the origin when it declares the name (`originate`). A claim
+on a backing nobody vouched for is `Unproven`, and files nothing. That is the
+gate every producer passes through: a producer that forgets to ask where the
+storage came from gets the refusal, not the double free. Which way it errs:
+towards leaking. A value whose provenance nobody can state is left alone, and
+`unproven()` lists it so the fact can be supplied.
+
+## The five operations
 
 ```
-declare(name)            this name reaches storage of its own
+originate(name, origin)  how this body came to hold the storage `name` reaches
 alias(name, of)          name reaches `of`'s storage from here on; `of` survives
 claim(name, plan)        file the one release this backing gets
 withhold(name, reason)   this storage is released outside the ledger
+repoint(name, of)        name — and only name — reaches `of`'s storage from here on
 ```
 
-plus `withdraw` (retract a filing, leaving the backing claimable) and `rebind`
-(this name now reaches *fresh* storage, leaving the old backing intact).
+plus `declare` (a name of its own, no origin yet), `withdraw` (retract a
+filing, leaving the backing claimable) and `rebind` (this name now reaches
+*fresh* storage, leaving the old backing intact, with no origin until the store
+says what it placed).
 
-`claim` returns three answers, and they are three because they mean different
+`claim` returns four answers, and they are four because they mean different
 things:
 
 | Answer | Meaning |
 |---|---|
 | `Granted` | this name is the releaser — exactly one name per backing gets it |
 | `Held` | the backing already has a releaser. **Not an error**: it is the answer an alias should get, and the point is that the caller need not have known it was an alias |
-| `Withheld` | released outside the ledger — and a later `claim` keeps getting this answer, whichever order the two facts were discovered in |
+| `Withheld` | released outside the ledger — and a later `claim` keeps getting this answer, whichever order the two facts were discovered in. Answers before the gate: a withholding is a decision about the storage, and a decision outranks a missing fact |
+| `Unproven` | nobody said how this body obtained the storage. Nothing is filed. The one answer that names a *missing fact* rather than a decision |
 
-## Two asymmetries that are load-bearing
+## Three asymmetries that are load-bearing
+
+**`alias(name, of)` is the declaration; `repoint(name, of)` is the
+reassignment.** `let b = a` gives `a`'s storage a second name, and every name
+already collapsed onto `a` should come along — a union. `a = c` makes `a`, and
+only `a`, reach `c`'s storage; `b`, which read `a` earlier, still names the
+buffer `a` held. A union there carried `b` onto `c`'s backing: every later
+question about the old buffer was answered with the new one's facts, its
+filing was superseded, and nobody released it. `repoint` moves one name. The
+release does not travel with it: when the moved name held its old backing's
+release, that backing still exists under its other names and still owes
+exactly one, so the release passes to the first name still reaching it —
+reported as `Repointed::successor`, because the consumer must now emit it where
+*that* name lives. When no name is left, the filing is withdrawn and the backing
+is reported `abandoned`: a release nothing names is a release nothing emits.
 
 **`alias(name, of)` — `of` survives.** The direction is the caller's alias
 direction. `a = c` makes `a` reach `c`'s storage, so `c` is the canonical owner
@@ -96,8 +140,8 @@ deallocator. Dropping the plan with the filing is what forced the consumer to
 keep a second table beside the ledger — two tables written at one site, which is
 the drift this structure exists to remove.
 
-**A verdict nobody reads is the mechanism switched off.** `Claim` and `Displaced`
-are both `#[must_use]`. The whole design is that the ledger *answers* rather than
+**A verdict nobody reads is the mechanism switched off.** `Claim`, `Displaced`
+and `Repointed` are all `#[must_use]`. The whole design is that the ledger *answers* rather than
 silently obeying, so a producer that files a release and drops the answer emits
 it whatever the ledger decided. That is not hypothetical: `join_backing` dropped
 a `Displaced`, left a revoked releaser on the emission stack, and freed twice a
@@ -105,18 +149,27 @@ buffer a hand-written `free` had already returned to the allocator. The attribut
 turns that class of fault into a compile error, and it found four more ignored
 verdicts the moment it was added.
 
-A backing is **never both filed and withheld**: `withhold` drops any filing,
-`claim` refuses on a withheld backing, and `alias` propagates the withholding to
-the merged backing. So the three operations cannot produce a state in which two
-answers to "who releases this" are both live.
+A backing is **never both filed and withheld**, and **never filed without an
+origin**: `withhold` drops any filing, `claim` refuses on a withheld backing and
+on one nobody vouched for, and `alias` propagates both the withholding and the
+origin to the merged backing (the canonical owner's own answer standing when it
+has one). So the operations cannot produce a state in which two answers to "who
+releases this" are both live, or one answer stands on storage nobody obtained.
 
-The guarantee is exercised over **every ordering** of a six-operation soup (720
-permutations, `prop_one_backing_never_carries_two_releases_under_any_operation_order`),
-because the failure this structure exists to prevent is a pair of producers
-meeting in an order nobody drew. The soup carries a colliding pair, a withheld
-backing and an untouched one, so the check has something to be about — and it
-asserts that some ordering actually displaced a filing, so a green result cannot
-mean "collapsed nothing".
+The guarantees are exercised over **every ordering** of six-operation soups (720
+permutations each), because the failure this structure exists to prevent is a
+pair of producers meeting in an order nobody drew:
+
+- `prop_one_backing_never_carries_two_releases_under_any_operation_order` — a
+  colliding pair, a withheld backing and an untouched one; asserts some ordering
+  actually displaced a filing, so a green result cannot mean "collapsed nothing".
+- `prop_a_reassignment_never_leaves_a_backing_with_two_releases` — a
+  declaration, a prior alias, a reassignment and a hand free; every filed
+  release is held by a name that still reaches its backing, and some ordering
+  handed a release on.
+- `prop_a_filed_release_always_has_an_origin_behind_it` — the origin arrives at
+  any point or never; no filing ever stands without one, and some ordering met
+  the gate.
 
 ## The ceiling, and the floor
 
@@ -127,18 +180,23 @@ backing that gets **no** release — and no per-producer check can, because the
 failure there is that no producer ran.
 
 `ResourceState` (`ownership/resource.rs`) names the three answers instead of
-leaving the third as the absence of two lookups:
+leaving the third as the absence of two lookups, and every arm carries the
+origin:
 
 | State | Meaning |
 |---|---|
-| `Claimed { by, plan }` | a release is filed; `by` owes it |
-| `Withheld { reason, plan }` | released outside the ledger, for a stated reason |
-| `Unaccounted { plan }` | **nobody decided** |
+| `Claimed { by, plan, origin }` | a release is filed; `by` owes it |
+| `Withheld { reason, plan, origin }` | released outside the ledger, for a stated reason |
+| `Unaccounted { plan, origin }` | **nobody decided** |
 
 `ReleaseLedger::unaccounted()` enumerates the third. A deliberate leak is not in
 it — a producer that means to leave storage alone `withhold`s it, which is a
 decision and is recorded as one. What remains is storage nobody decided about,
-which is what a forgotten release actually is.
+and it reads two ways, told apart by the origin: `unaccounted_acquired()` is
+storage this body obtained and nobody released — a leak by omission, the set a
+consumer should find empty; `unproven()` is storage nobody vouched for, where
+every claim was refused — the safe direction, and the list of facts a producer
+could still supply.
 
 `rebind` puts the shape a store to a place creates into that set: after
 `self.f = malloc(...)` the old allocation is abandoned under no name, and unless

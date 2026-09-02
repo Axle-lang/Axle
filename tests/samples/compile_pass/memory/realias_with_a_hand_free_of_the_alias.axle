@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Reassignment matrix — `a = c` moves ONE name.
+//
+// The author frees the buffer through the surviving name. That name must not
+// ALSO be given a scope-exit release for it — the block is already with the
+// allocator.
+//
+// A double free of either buffer aborts the process, so the exit code is the
+// guard; the leak half is counted by the `--alloc-stats` matrix in the CLI
+// integration tests.
+
+fn main() : i32 {
+    let a = malloc<i64>(4);
+    a[0] = 1;
+    let b = a;
+
+    let c = malloc<i64>(4);
+    c[0] = 2;
+    a = c;
+
+    if (b[0] != 1) { return 1; }
+    free(b);
+    if (a[0] != 2) { return 2; }
+    return 0;
+}

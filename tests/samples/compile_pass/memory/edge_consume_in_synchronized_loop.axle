@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `synchronized (lock) { ... }` body that consumes an owned local,
 // run repeatedly in a loop. Each iteration declares a fresh `Box`,
 // transfers it into `sink` (an `own` parameter) inside the critical

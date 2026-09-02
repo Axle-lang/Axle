@@ -54,6 +54,24 @@ pub struct Merge {
     pub absorbed: Option<BackingId>,
 }
 
+/// What a [`Backings::repoint`] did: the backing the name left, the one it
+/// joined, and whether leaving emptied the first.
+///
+/// `left_empty` is reported because it is the moment a backing stops being
+/// reachable by any name: whatever was filed against it can no longer be
+/// emitted through a name, and a caller keeping an emission order needs to be
+/// told rather than find out at the end.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Moved {
+    /// The backing the name reached before, still intact under its other
+    /// names.
+    pub left: BackingId,
+    /// The backing the name reaches from here on.
+    pub joined: BackingId,
+    /// `true` when no name reaches `left` any more.
+    pub left_empty: bool,
+}
+
 /// Union–find over caller names, collapsing every alias onto one backing.
 pub struct Backings<K> {
     /// `parent[i]` — the next hop toward `i`'s root; `parent[i] == i` at a root.
@@ -61,6 +79,11 @@ pub struct Backings<K> {
     /// The backing each name was interned into. Never iterated, so a hash map
     /// costs no determinism.
     of_name: HashMap<K, usize>,
+    /// The names reaching each backing, kept at the root's index in interning
+    /// order. A union appends the absorbed set to the survivor's; a rebind or a
+    /// repoint takes the one name out. Ordered, so "the first name still
+    /// reaching this backing" is one answer and not a hash order.
+    members: Vec<Vec<K>>,
 }
 
 impl<K> Default for Backings<K> {
@@ -68,6 +91,7 @@ impl<K> Default for Backings<K> {
         Backings {
             parent: Vec::new(),
             of_name: HashMap::new(),
+            members: Vec::new(),
         }
     }
 }
@@ -84,13 +108,40 @@ impl<K: Eq + Hash + Clone> Backings<K> {
     pub fn intern(&mut self, name: K) -> BackingId {
         match self.of_name.get(&name).copied() {
             Some(i) => BackingId(self.root_compressing(i)),
-            None => {
-                let i = self.parent.len();
-                self.parent.push(i);
-                self.of_name.insert(name, i);
-                BackingId(i)
-            }
+            None => BackingId(self.mint(name)),
         }
+    }
+
+    /// A fresh backing reached by `name` alone, whatever `name` reached before.
+    ///
+    /// The one place an index is minted, so the three vectors cannot disagree
+    /// on how many there are. The caller decides what the name's previous
+    /// membership becomes — `intern` has none, `rebind` and `repoint` take it
+    /// out of the set it was in first.
+    fn mint(&mut self, name: K) -> usize {
+        let i = self.parent.len();
+        self.parent.push(i);
+        self.members.push(vec![name.clone()]);
+        self.of_name.insert(name, i);
+        i
+    }
+
+    /// Take `name` out of the set of the backing it reaches, answering that
+    /// backing — or `None` when the name was never interned.
+    fn leave(&mut self, name: &K) -> Option<usize> {
+        let i = self.of_name.get(name).copied()?;
+        let root = self.root_compressing(i);
+        if let Some(set) = self.members.get_mut(root) {
+            set.retain(|n| n != name);
+        }
+        Some(root)
+    }
+
+    /// The names reaching `id`, in interning order — empty for a backing no
+    /// name reaches any more.
+    pub fn members(&self, id: BackingId) -> &[K] {
+        let root = self.root(id.0);
+        self.members.get(root).map_or(&[], Vec::as_slice)
     }
 
     /// The backing `name` denotes, or `None` when it was never interned.
@@ -131,9 +182,67 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         if let Some(slot) = self.parent.get_mut(ra) {
             *slot = rb;
         }
+        // The absorbed set follows its names onto the survivor, after the
+        // survivor's own: the canonical owner's names stay first.
+        let moved = self
+            .members
+            .get_mut(ra)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        if let Some(set) = self.members.get_mut(rb) {
+            set.extend(moved);
+        }
         Merge {
             root: BackingId(rb),
             absorbed: Some(BackingId(ra)),
+        }
+    }
+
+    /// `name` reaches `of`'s storage from here on — **alone**. Every other
+    /// name that reached `name`'s previous backing keeps reaching it.
+    ///
+    /// The reassignment, where [`Self::union`] is the declaration. `a = c`
+    /// makes `a` reach `c`'s storage and changes nothing about `b`, which read
+    /// `a` earlier and still names the buffer `a` used to; a union would carry
+    /// `b` along, and the old buffer would answer every later question with
+    /// the new one's facts. Reported rather than absorbed: whether the old
+    /// backing is now reached by nobody is the caller's business, because a
+    /// release filed against it has to go somewhere.
+    pub fn repoint(&mut self, name: K, of: K) -> Moved {
+        let left = match self.leave(&name) {
+            Some(root) => root,
+            None => self.mint(name.clone()),
+        };
+        let joined = self.intern(of).0;
+        if left == joined {
+            // Reassigning a name to a backing it already reached is a no-op
+            // in machine terms, so the name goes back where it was.
+            if let Some(set) = self.members.get_mut(left) {
+                set.push(name);
+            }
+            return Moved {
+                left: BackingId(left),
+                joined: BackingId(joined),
+                left_empty: false,
+            };
+        }
+        // A fresh index for the name, hung under the joined root: the name's
+        // old index may have names chained beneath it, and re-parenting it
+        // would drag them along — exactly what a repoint must not do.
+        let j = self.mint(name.clone());
+        if let Some(set) = self.members.get_mut(j) {
+            set.clear();
+        }
+        if let Some(slot) = self.parent.get_mut(j) {
+            *slot = joined;
+        }
+        if let Some(set) = self.members.get_mut(joined) {
+            set.push(name);
+        }
+        Moved {
+            left: BackingId(left),
+            joined: BackingId(joined),
+            left_empty: self.members.get(left).is_none_or(Vec::is_empty),
         }
     }
 
@@ -147,10 +256,8 @@ impl<K: Eq + Hash + Clone> Backings<K> {
     /// abandoned" and "this storage is gone": the old backing keeps its
     /// identity, so a caller holding a claim against it still resolves.
     pub fn rebind(&mut self, name: K) -> BackingId {
-        let i = self.parent.len();
-        self.parent.push(i);
-        self.of_name.insert(name, i);
-        BackingId(i)
+        let _ = self.leave(&name);
+        BackingId(self.mint(name))
     }
 
     /// The number of backings minted — the dense id space's size.
@@ -273,6 +380,77 @@ mod tests {
         assert_ne!(fresh, buffer, "the field names new storage");
         assert_eq!(u.find(&"old"), Some(buffer), "the alias keeps the old one");
         assert_eq!(u.resolve(buffer), buffer, "the abandoned backing stands");
+    }
+
+    #[test]
+    fn test_members_follow_a_union_and_leave_on_a_rebind() {
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        assert_eq!(u.members(a), &["a", "b"], "the survivor's names come first");
+        let fresh = u.rebind("b");
+        assert_eq!(u.members(a), &["a"], "a rebound name left its old set");
+        assert_eq!(u.members(fresh), &["b"]);
+    }
+
+    /// `let a = malloc(); let b = a; let c = malloc(); a = c;` — the shape
+    /// where a union answered the wrong question: `b` still names the first
+    /// buffer, and only `a` moved.
+    #[test]
+    fn test_repoint_moves_one_name_and_leaves_its_aliases_behind() {
+        let mut u: Backings<&str> = Backings::new();
+        let b0 = u.intern("a");
+        u.union("b", "a");
+        let bc = u.intern("c");
+        let r = u.repoint("a", "c");
+        assert_eq!(r.left, b0);
+        assert_eq!(r.joined, bc);
+        assert!(!r.left_empty, "`b` still reaches the old buffer");
+        assert_eq!(u.find(&"b"), Some(b0));
+        assert_eq!(u.find(&"a"), Some(bc));
+        assert_eq!(u.members(b0), &["b"]);
+        assert_eq!(u.members(bc), &["c", "a"]);
+    }
+
+    #[test]
+    fn test_repoint_of_the_last_name_reports_the_backing_empty() {
+        let mut u: Backings<&str> = Backings::new();
+        let b0 = u.intern("a");
+        u.intern("c");
+        let r = u.repoint("a", "c");
+        assert_eq!(r.left, b0);
+        assert!(r.left_empty, "nothing reaches the old buffer any more");
+        assert!(u.members(b0).is_empty());
+        assert_eq!(
+            u.resolve(b0),
+            b0,
+            "the abandoned backing keeps its identity"
+        );
+    }
+
+    #[test]
+    fn test_repoint_onto_the_same_backing_changes_nothing() {
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        let r = u.repoint("b", "a");
+        assert_eq!((r.left, r.joined, r.left_empty), (a, a, false));
+        assert_eq!(u.members(a), &["a", "b"]);
+    }
+
+    #[test]
+    fn test_repoint_does_not_drag_a_chain_hanging_under_the_name() {
+        // `let b = a; let c = b;` chains c -> b -> a; repointing `b` must leave
+        // `c` on `a`'s backing.
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        u.union("c", "b");
+        let d = u.intern("d");
+        let r = u.repoint("b", "d");
+        assert_eq!(r.joined, d);
+        assert_eq!(u.find(&"c"), Some(a), "`c` was not carried along");
+        assert_eq!(u.find(&"b"), Some(d));
     }
 
     #[test]

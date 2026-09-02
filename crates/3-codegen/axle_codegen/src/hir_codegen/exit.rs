@@ -124,7 +124,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 // stamped the machine on `async_frame`.
                 Some(match self.async_resume_logical_ty() {
                     Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
-                    None => self.wrap_enum_return(v)?,
+                    None => self.coerce_return_value(v)?,
                 })
             }
             None => self.zero_for_promoted_return()?,
@@ -173,15 +173,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .unwrap_or(false)
     }
 
-    /// Lift a bare enum tag into the `%T.Enum` wrapper struct when the
-    /// current function returns an enum. The return path is the one
-    /// site that doesn't already normalise — params wrap, loads / ctors
-    /// produce the struct — so `return Enum::Variant;` would otherwise
-    /// emit a bare `i32` against the `{ i32 }` return slot. Delegates to
-    /// the shared `coerce_enum_boundary` (idempotent: a struct value
-    /// passes through unchanged, a non-enum return type is a no-op) so
-    /// the enum-boundary decision lives in one place.
-    fn wrap_enum_return(
+    /// Give a returned value the representation the signature declares.
+    ///
+    /// A `T | null` value-primitive return widens a non-null `T` (or the
+    /// `null` literal) into the tagged `{ i1, T }` struct the signature
+    /// declares — `HashMap.get : V | null` returns either.
+    ///
+    /// An enum needs nothing here: every expression that produces one produces
+    /// it in the enum's own layout, so the return slot receives the shape it
+    /// declares without asking. That is a property of the producers, not of
+    /// this site — see `aggregates::scoped_path`.
+    fn coerce_return_value(
         &self,
         v: BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -189,10 +191,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(v);
         };
         let ret_ty = f.return_type.clone();
-        let v = super::aggregates::coerce_enum_boundary(self, &ret_ty, v)?;
-        // A `T | null` value-primitive return widens a non-null `T`
-        // (or the `null` literal) into the tagged `{ i1, T }` struct the
-        // signature declares — `HashMap.get : V | null` returns either.
         super::nullable::coerce_nullable_boundary(self, &ret_ty, v)
     }
 

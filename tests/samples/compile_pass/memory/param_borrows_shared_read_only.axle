@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 1
+// ALLOC_BALANCED
 // A free function that only READS its `Shared<Point>` parameter (a field
 // read, no store / return / spawn / capture) is proven non-retaining, and
 // its sole call site passes a stable local `p` that dominates the call, so

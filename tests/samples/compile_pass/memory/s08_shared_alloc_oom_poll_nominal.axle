@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // Exercises both `axle_shared_alloc` sites — the `new shared T()` site and
 // the `Shared::wrap(own)` transition — INSIDE a try-scope. `axle_shared_alloc`
 // aborts on out-of-memory (it never returns null for a live request), so there

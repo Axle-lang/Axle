@@ -92,6 +92,7 @@
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
 
+mod acquisition;
 mod block_tail;
 mod classify;
 mod collectors;
@@ -104,9 +105,12 @@ mod local_cfg;
 mod local_flow;
 mod local_reclaim;
 mod own_params;
+mod realias;
 mod release;
 mod returns_fresh;
 mod terminates;
+#[cfg(test)]
+mod test_support;
 mod walker_ops;
 
 /// Re-exported for `hir_passes::async_lowering`: the exact node-id
@@ -313,7 +317,17 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // provably return a fresh owned object. Computed once under a shared
     // borrow, before the mutable per-function rewrite loop.
     let facts = OwnershipFacts::build(program);
-    let returns_owned_fresh = returns_fresh::compute(program);
+    let returns_owned_fresh = returns_fresh::compute(program, &facts);
+    // The bodiless functions of this compilation and the stdlib methods whose
+    // body hands back a receiver field — what `acquisition_of` reads to tell a
+    // shim minting a handle from a getter handing one back.
+    let native_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_native)
+        .map(|f| f.id.0)
+        .collect();
+    let opaque_returns: HashSet<u32> = program.stdlib_opaque_returns.iter().map(|f| f.0).collect();
     // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
     // { return (x)=>x+n; }`) — a caller binding the result owns the env.
     let returns_owned_closure = compute_returns_owned_closure(program);
@@ -328,7 +342,11 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         // path yields an allocation made on that path — so a transformation
         // that re-routes the returns drops the claim instead of inheriting it.
         // A `false` is the conservative default, which no rule established.
-        f.returns_fresh_alloc = if storage.is_fresh_alloc() {
+        // Stamped for an owned-object return only: that is the slot codegen
+        // marks `noalias`, and the verdict now also covers buffers and values
+        // whose return slot it does not describe.
+        let object_return = matches!(f.return_type, HirType::HeapOwned(_));
+        f.returns_fresh_alloc = if object_return && storage.is_fresh_alloc() {
             axle_hir::Stamped::new(
                 true,
                 axle_hir::PassId::DropInsertion,
@@ -343,11 +361,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // `DropEnumPayload` at scope exit to free the active variant's owned
     // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
-    // The escape passes (pre-check transforms) have already recorded which
-    // inlined stack containers had their whole owned graph promoted off the
-    // heap — read it here (a disjoint field from the `&mut program.functions`
-    // loop below) so their destructors are elided.
-    let dtor_elided_containers = &program.dtor_elided_containers;
     // The `close` teardown FunctionId of every handle class — read here
     // (a disjoint field from the `&mut program.functions` loop below) so a
     // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
@@ -364,8 +377,9 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         owning_enums: &owning_enums,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
+        native_fns: &native_fns,
+        opaque_returns: &opaque_returns,
         returns_owned_closure: &returns_owned_closure,
-        dtor_elided_containers,
         handle_teardowns,
         handle_teardown_methods: &handle_teardown_methods,
     };
@@ -439,10 +453,14 @@ struct ProgramTables<'a> {
     returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
     returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// `FunctionId.0` of every function with no body in this compilation.
+    native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib method whose body hands back a receiver
+    /// field ([`HirProgram::stdlib_opaque_returns`]).
+    opaque_returns: &'a HashSet<u32>,
     /// `(function, local)` of every inlined stack container whose owned graph
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
-    dtor_elided_containers: &'a HashSet<(FunctionId, LocalId)>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
     /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
@@ -479,6 +497,39 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
         .collect()
 }
 
+/// The locals whose release this body performs somewhere other than a scope
+/// exit, each with the reason — a `free` written by hand, a move into a
+/// callee, an `own ↔ Shared` transition.
+///
+/// Read off the source, and handed straight to the ledger: it is the ledger
+/// that keeps both indexes of the fact (the storage it closes, and the name it
+/// was written against), so nothing here holds a second copy that could
+/// disagree with it.
+fn withheld_by_name(
+    f: &HirFunction,
+    moved_out: &HashSet<LocalId>,
+    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+) -> Vec<(LocalId, Withheld)> {
+    let by_hand =
+        collect_explicit_freed(&f.body)
+            .into_iter()
+            .chain(collect_explicit_handle_closes(
+                &f.body,
+                handle_teardown_methods,
+            ));
+    moved_out
+        .iter()
+        .copied()
+        .map(|l| (l, Withheld::MovedOut))
+        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
+        .chain(
+            collect_transition_consumed(&f.body)
+                .into_iter()
+                .map(|l| (l, Withheld::TransitionConsumed)),
+        )
+        .collect()
+}
+
 /// The ledger a function starts its walk with: empty of claims, and already
 /// carrying every backing this scope will **not** release.
 ///
@@ -502,32 +553,14 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
 ///   is granted it.
 fn withheld_ledger(
     f: &HirFunction,
-    moved_out: &HashSet<LocalId>,
-    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+    released: &[(LocalId, Withheld)],
 ) -> ReleaseLedger<Backed, ReleasePlan, Withheld> {
     let mut ledger = ReleaseLedger::new();
-    let by_hand =
-        collect_explicit_freed(&f.body)
-            .into_iter()
-            .chain(collect_explicit_handle_closes(
-                &f.body,
-                handle_teardown_methods,
-            ));
-    let released = moved_out
-        .iter()
-        .copied()
-        .map(|l| (l, Withheld::MovedOut))
-        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
-        .chain(
-            collect_transition_consumed(&f.body)
-                .into_iter()
-                .map(|l| (l, Withheld::TransitionConsumed)),
-        );
     // Every displacement is discarded deliberately here and below: this runs
     // *before* the walk, so no name is on the emission stack yet and there is
     // nothing a revoked filing could strand. During the walk the answer is the
     // opposite one — see `release::Walker::honour`.
-    for (local, reason) in released {
+    for (local, reason) in released.iter().copied() {
         let _ = ledger.withhold(Backed::Local(local), reason);
     }
     // The caller's names, filed before any claim so the order the two facts are
@@ -549,11 +582,14 @@ fn rewrite_function(
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     // Container locals whose destructor the escape passes elided (their owned
-    // graph is fully off the heap) — this function's slice of the program set.
-    let dtor_elided_containers: HashSet<LocalId> = tables
-        .dtor_elided_containers
+    // graph is fully off the heap) — read off each binding's own stamp, so the
+    // fact travels with the node rather than being looked up by id in a table
+    // a later re-materialisation would leave behind.
+    let dtor_elided_containers: HashSet<LocalId> = f
+        .locals
         .iter()
-        .filter_map(|(fid, local)| (*fid == f.id).then_some(*local))
+        .filter(|l| l.frame_reclaims_owned_graph)
+        .map(|l| l.id)
         .collect();
     // The move set is computed first because both reclaim gates read it: a
     // local already given away (an `own` argument, a store into an
@@ -576,10 +612,11 @@ fn rewrite_function(
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
+    let released_by_name = withheld_by_name(f, &moved_out, tables.handle_teardown_methods);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
-        next_scope_serial: 0,
+        next_scope_serial: ScopeSerial(0),
         self_param: f.receiver_param(),
         adopted_params: HashSet::new(),
         local_tys,
@@ -587,6 +624,8 @@ fn rewrite_function(
         fn_span: f.span,
         dtor_elided_containers,
         loop_scope_depth: Vec::new(),
+        decl_scope: HashMap::new(),
+        handed_on: HashSet::new(),
         field_aliases: HashMap::new(),
         handle_teardowns: tables.handle_teardowns,
         destructors: tables.destructors,
@@ -599,10 +638,12 @@ fn rewrite_function(
         // body already uses.
         owning_enums: tables.owning_enums,
         minter: LocalMinter::for_function(f),
-        releases: withheld_ledger(f, &moved_out, tables.handle_teardown_methods),
+        releases: withheld_ledger(f, &released_by_name),
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
+        native_fns: tables.native_fns,
+        opaque_returns: tables.opaque_returns,
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
@@ -645,7 +686,7 @@ pub(super) struct Walker<'a> {
     /// ledger saying the same thing about who releases what.
     pub(super) scopes: Vec<CleanupScope>,
     /// The serial the next pushed block takes. See [`CleanupScope::serial`].
-    pub(super) next_scope_serial: u32,
+    pub(super) next_scope_serial: ScopeSerial,
     /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
     /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
     /// rather than a linear scan per dec (O(n²) over a function's decs).
@@ -662,6 +703,19 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
+    /// Stores whose superseded buffer was handed to a name that still reaches
+    /// it. The reclaim before such a store stands down: the buffer has a
+    /// releaser, and the name that has it reads the buffer below the store.
+    pub(super) handed_on: HashSet<HirNodeId>,
+    /// The block each local was declared in, by serial.
+    ///
+    /// Recorded for **every** binding, not only the owning ones: the name that
+    /// inherits a release is typically one that owed nothing when it was
+    /// declared (`let b = a` claims nothing — `a` holds the filing), and it is
+    /// exactly that name a later `a = c` hands the abandoned backing to. A
+    /// release is owed at the block of the name that emits it, so the block has
+    /// to be known before anyone knows the name will emit anything.
+    pub(super) decl_scope: HashMap<LocalId, ScopeSerial>,
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` abandons that buffer, so the alias is promoted to
     /// its sole owner and freed at scope exit (`promote_field_aliases`).
@@ -732,6 +786,14 @@ pub(super) struct Walker<'a> {
     /// caller frees the environment once at scope exit, and carries the
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// `FunctionId.0` of every bodiless function — a shim, or a stdlib method
+    /// compiled into `stdlib.bc`. Read with [`Self::opaque_returns`] by
+    /// `acquisition_of` to tell a shim minting a handle from a method handing
+    /// one back off its receiver.
+    pub(super) native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib method whose body returns a receiver
+    /// field ([`HirProgram::stdlib_opaque_returns`]).
+    pub(super) opaque_returns: &'a HashSet<u32>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; drained into
@@ -750,6 +812,27 @@ pub(super) struct Walker<'a> {
     pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
 }
 
+/// Which block a cleanup frame is.
+///
+/// A newtype and not a bare `u32`, because it is an identifier and travels
+/// beside one: `register_cleanup_in(local, serial)` takes a `LocalId` and this,
+/// and two bare integers in that position are a swap the compiler would accept
+/// and nothing would report — a release registered against the wrong block is
+/// a free on a path that never made the allocation.
+///
+/// Minted in the order blocks are entered and never reused within one function
+/// walk, so "is that block still open" is a lookup rather than an assumption
+/// about depth: a sibling block reopens at the same depth.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct ScopeSerial(pub(super) u32);
+
+impl ScopeSerial {
+    /// The serial after this one.
+    fn next(self) -> Self {
+        ScopeSerial(self.0 + 1)
+    }
+}
+
 /// One block's cleanup frame: which bindings it releases, and **which block it
 /// is**.
 ///
@@ -760,9 +843,7 @@ pub(super) struct Walker<'a> {
 /// say so: a sibling block reopens at the same depth, and registering there
 /// releases a binding on a path that never wrote it.
 pub(super) struct CleanupScope {
-    /// Unique for the lifetime of one function walk, so "is that block still
-    /// open" is a lookup rather than an assumption.
-    pub(super) serial: u32,
+    pub(super) serial: ScopeSerial,
     /// What this block owes at exit, in registration order.
     pub(super) entries: Vec<CleanupEntry>,
 }
@@ -816,7 +897,7 @@ impl HirStmtRewrite for Walker<'_> {
             serial: self.next_scope_serial,
             entries: Vec::new(),
         });
-        self.next_scope_serial += 1;
+        self.next_scope_serial = self.next_scope_serial.next();
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = std::mem::take(&mut block.stmts);
@@ -838,9 +919,29 @@ impl HirStmtRewrite for Walker<'_> {
         }
 
         // A tail-position reassignment (`if { s = malloc }`, `{ …; s = m }`)
-        // overwrites an owned local exactly like a statement-position one, so
-        // reclaim its old value before the tail store is evaluated.
+        // overwrites an owned local exactly like a statement-position one, and
+        // is owed the same two steps in the same order: the ledger learns the
+        // name moved, and only then does the reclaim decide whether the
+        // superseded value still needs freeing here.
+        //
+        // Both, not one — when the tail yields nothing. A block whose last
+        // statement is a store parks it in `result` rather than in `stmts`, so
+        // `handle_stmt` never sees it, and `if (cond) { a = c; }` is that
+        // shape. With the reclaim wired here and the ledger not, the store was
+        // reclaimed but never recorded: the name kept the release of a buffer
+        // it no longer reached, and on the path that took the branch it named
+        // the same storage as the binding that also held one — two releases,
+        // one buffer.
+        //
+        // A target declared in *this* block is the one exception, and
+        // `defuse_tail_realiased_assigns` states why: the value being yielded
+        // is the storage that store produced, so which of this block's
+        // bindings still owes a release is settled by the escape reading in
+        // `hoist_result_past_decs`, not by a move inside the ledger.
         if let Some(result) = block.result.as_ref() {
+            if let Some(serial) = self.scopes.last().map(|s| s.serial) {
+                self.defuse_tail_realiased_assigns(result, serial);
+            }
             self.reclaim_reassigned_local(result, result.span, &mut rewritten);
         }
 
@@ -871,22 +972,6 @@ mod tests {
             size: ArraySize::Dynamic,
             elem: Box::new(HirType::I32),
         }
-    }
-
-    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local, the shape
-    /// `handle_variable_decl` files unconditionally, so its scope exit emits a
-    /// `FreeArray`.
-    fn array_local_decl(id: u32) -> HirStmt {
-        HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(id),
-                name: format!("a{id}"),
-                ty: array_dyn_ty(),
-                init: None,
-                mutability: Mutability::Mutable,
-            }),
-            sp(),
-        )
     }
 
     fn array_local(id: u32) -> HirLocal {
@@ -929,11 +1014,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
-            body: HirBlock::with_result(
-                vec![array_local_decl(0), array_local_decl(1)],
-                assign,
-                sp(),
-            ),
+            body: HirBlock::with_result(vec![seed_array(0), seed_array(1)], assign, sp()),
             locals: vec![array_local(0), array_local(1)],
             span: sp(),
             ..Default::default()
@@ -1199,6 +1280,22 @@ mod tests {
         }
     }
 
+    /// `let a<id> = [..];` — a local holding a buffer this body obtained, so
+    /// the aliases the tests below declare have a backing with a stated
+    /// origin to collapse onto. A local read from nowhere has none, and the
+    /// ledger grants it no release.
+    fn seed_array(id: u32) -> HirStmt {
+        dyn_array_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                dyn_array_ty(),
+                HirExprKind::ArrayInit(Vec::new()),
+            ),
+        )
+    }
+
     fn count_free_arrays(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1215,16 +1312,15 @@ mod tests {
     /// buffers) and would register both → double-free.
     #[test]
     fn test_free_array_declaration_alias_freed_once() {
-        // `a` init is a bare local read of a param-like local (id 9, not
-        // owned) so `a` is NOT seen as an alias and is registered; `b`
-        // aliases `a`.
+        // `a` is declared from a seeded local (id 9) and `b` from `a`: three
+        // names, one buffer this body obtained.
         let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));
         let b_decl = dyn_array_decl(1, dyn_array_local_expr(0));
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1268,7 +1364,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1297,7 +1393,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            body: HirBlock::new(vec![seed_array(8), seed_array(9), a_decl, b_decl], sp()),
             locals: vec![
                 dyn_array_hir_local(0),
                 dyn_array_hir_local(1),
@@ -1353,6 +1449,25 @@ mod tests {
         }
     }
 
+    /// `let w<id> = downgrade(s);` — a weak reference this body minted.
+    fn seed_weak(id: u32) -> HirStmt {
+        let shared = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Local(LocalId::new(100)),
+        );
+        weak_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                weak_ty(),
+                HirExprKind::Downgrade(Box::new(shared)),
+            ),
+        )
+    }
+
     fn count_weak_decs(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1372,15 +1487,14 @@ mod tests {
     /// like an array buffer. Guards the S1 weak-alias double-decrement.
     #[test]
     fn test_weak_declaration_alias_decremented_once() {
-        // `w0` init is a bare local read of a non-owned local (id 9) so
-        // `w0` is registered; `w1` aliases `w0`.
+        // `w0` is declared from a seeded weak (id 9); `w1` aliases `w0`.
         let w0_decl = weak_decl(0, weak_local_expr(9));
         let w1_decl = weak_decl(1, weak_local_expr(0));
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            body: HirBlock::new(vec![seed_weak(9), w0_decl, w1_decl], sp()),
             locals: vec![weak_hir_local(0), weak_hir_local(1), weak_hir_local(9)],
             span: sp(),
             ..Default::default()
@@ -1405,7 +1519,7 @@ mod tests {
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            body: HirBlock::new(vec![seed_weak(8), seed_weak(9), w0_decl, w1_decl], sp()),
             locals: vec![
                 weak_hir_local(0),
                 weak_hir_local(1),
@@ -1425,43 +1539,100 @@ mod tests {
         );
     }
 
-    /// A reassignment `w0 = w1` nested inside a larger expression
-    /// statement (here a comma-free `Block` value position is unavailable
-    /// at the statement level, so an argument-position assign is used) is
-    /// still defused: the nested-`Assign` walk drops `w0`'s `WeakDec` so
-    /// the shared slot is decremented once. Locks DROP_INSERTION F5.
-    #[test]
-    fn test_weak_nested_reassignment_defused() {
+    /// Build `-(w<target> = w<src>)` — a reassignment nested inside a larger
+    /// expression statement, so only the nested-`Assign` walk can reach it. A
+    /// value-position block is unavailable at the statement level, which is why
+    /// the wrapper is a unary.
+    fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
         use axle_hir::{HirAssignExpr, HirLValue};
-        // `let w0 = <local 8>; let w1 = <local 9>; -(w0 = w1);`
-        let w0_decl = weak_decl(0, weak_local_expr(8));
-        let w1_decl = weak_decl(1, weak_local_expr(9));
         let assign = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             weak_ty(),
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
-                value: Box::new(weak_local_expr(1)),
+                target: HirLValue::Local(LocalId::new(target)),
+                value: Box::new(weak_local_expr(src)),
             }),
         );
-        // Wrap the assign in a unary so it is NOT a top-level `Assign`
-        // expression statement — only the nested-walk defuse can reach it.
-        let nested = HirExpr::new(
-            HirNodeId::new(0),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                    op: axle_hir::UnaryOp::Neg,
+                    operand: Box::new(assign),
+                }),
+            )),
             sp(),
-            HirType::Unit,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
-                op: axle_hir::UnaryOp::Neg,
-                operand: Box::new(assign),
-            }),
-        );
-        let nested_stmt = HirStmt::new(HirStmtKind::Expression(nested), sp());
+        )
+    }
+
+    /// A nested reassignment is reached by the walk.
+    ///
+    /// `w0` and `w1` each name their own weak slot and each hold its dec. The
+    /// store makes `w0` name `w1`'s, and nothing is left naming the slot `w0`
+    /// held — abandoned, so its dec cannot be emitted by anyone and the weak
+    /// count stays raised. A leak, and the side to be wrong on: a dec too many
+    /// underflows a count `downgrade` raised once (release: wrap to `u32::MAX`;
+    /// debug: a runtime tripwire).
+    ///
+    /// The count is what makes this test say something. An assign the nested
+    /// walk never reached would leave both decs standing, so **2** is the
+    /// failure this pins and **1** is the walk having seen the store.
+    #[test]
+    fn test_weak_nested_reassignment_is_reached_by_the_walk() {
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
-            body: HirBlock::new(vec![w0_decl, w1_decl, nested_stmt], sp()),
+            body: HirBlock::new(
+                vec![seed_weak(0), seed_weak(1), nested_weak_reassign(0, 1)],
+                sp(),
+            ),
+            locals: vec![weak_hir_local(0), weak_hir_local(1)],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run_analysed(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_weak_decs(&prog.functions[0].body),
+            1,
+            "the store was seen: the slot the moved name left has no name to dec it"
+        );
+    }
+
+    /// A reassignment does not take an unrelated slot's dec with it.
+    ///
+    /// `w0` reads slot 8 and `w1` reads slot 9; `w0 = w1` moves *one name*. In
+    /// machine terms slot 8 is untouched — local 8 still holds its handle — so
+    /// its dec is still owed, and this is the same program as
+    /// [`test_weak_distinct_slots_each_decremented`] with one store added. A
+    /// store cannot remove a dec from a slot it never wrote.
+    ///
+    /// Merging the two names instead — the operation a *declaration* calls for
+    /// — absorbed slot 8's whole backing into slot 9's, and slot 8's dec was
+    /// superseded: the weak count it raised was never lowered (ledger
+    /// §0.0.18). [`test_weak_declaration_alias_decremented_once`] is the other
+    /// half of the pair, and the two must not answer the same way.
+    #[test]
+    fn test_weak_reassignment_leaves_an_unrelated_slot_decremented() {
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![
+                    seed_weak(8),
+                    seed_weak(9),
+                    weak_decl(0, weak_local_expr(8)),
+                    weak_decl(1, weak_local_expr(9)),
+                    nested_weak_reassign(0, 1),
+                ],
+                sp(),
+            ),
             locals: vec![
                 weak_hir_local(0),
                 weak_hir_local(1),
@@ -1476,8 +1647,8 @@ mod tests {
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert_eq!(
             count_weak_decs(&prog.functions[0].body),
-            1,
-            "a nested reassignment between two Weak slots must collapse to one WeakDec"
+            2,
+            "each weak slot keeps the dec it is owed; the store moved a name, not a slot"
         );
     }
 
@@ -1520,6 +1691,27 @@ mod tests {
         }
     }
 
+    /// `let h<id> = new Handle(..);` — a registry index the runtime minted
+    /// for this body, the shape `new Pattern(..)` lowers to.
+    fn seed_handle(id: u32) -> HirStmt {
+        handle_decl(
+            id,
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                handle_ty(),
+                HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                    escape: Default::default(),
+                    ctor: Default::default(),
+                    ty: TypeId::new(5),
+                    args: vec![],
+                    strategy: Default::default(),
+                    unwind: Default::default(),
+                }),
+            ),
+        )
+    }
+
     fn count_close_handles(block: &HirBlock) -> usize {
         block
             .stmts
@@ -1547,14 +1739,13 @@ mod tests {
     /// B4 handle-alias double-free (the SIGSEGV family).
     #[test]
     fn test_handle_declaration_alias_closed_once() {
-        // `h0` init reads a non-owned local (id 9) so `h0` is registered;
-        // `h1` aliases `h0`.
+        // `h0` is declared from a seeded handle (id 9); `h1` aliases `h0`.
         let h0_decl = handle_decl(0, handle_local_expr(9));
         let h1_decl = handle_decl(1, handle_local_expr(0));
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(9), h0_decl, h1_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),
@@ -1585,7 +1776,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl, h2_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(9), h0_decl, h1_decl, h2_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),
@@ -1615,7 +1806,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I32,
-            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            body: HirBlock::new(vec![seed_handle(8), seed_handle(9), h0_decl, h1_decl], sp()),
             locals: vec![
                 handle_hir_local(0),
                 handle_hir_local(1),

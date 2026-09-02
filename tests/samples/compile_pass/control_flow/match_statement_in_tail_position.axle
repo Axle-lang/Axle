@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// A `match` written as the last thing in a function that returns a value, in
+// its two shapes — and they are two, which is the whole subject.
+//
+// A block's trailing statement is lifted into its `result` slot whatever it
+// is, so a `match` written last arrives as the function's tail expression.
+// Whether it has a value to hand back is then the question:
+//
+//   every arm returns   the match yields nothing; the value the signature asks
+//                       for is produced by the arms, and routing the tail into
+//                       the function's `ret` emitted `ret i8` against an `i32`
+//                       signature — a module LLVM refuses.
+//   one arm yields      the match yields on that arm. Its body reads `Unit`
+//                       only because a block that exits has no value to be
+//                       typed by, so the match was typed `Unit` too — and then
+//                       the tail was NOT routed, the value was dropped, and
+//                       the function ran off its own end.
+//
+// The second is the worse failure and it is silent. Running off the end is
+// undefined behaviour, and undefined behaviour is not local: with `mixed`
+// mistyped, the optimiser deleted the exit edge of an unrelated `for` loop in
+// `main` and the program hung. That is why the comparison below is written as
+// a loop — it is the shape that caught it.
+//
+// The same thing written with `if` has always worked, because an `if` is a
+// statement and is never lifted. That asymmetry is what both bugs were.
+//
+// exit codes: 1..4 — an arm returned the wrong value; 5 — the `if` control
+// disagrees with the `match`; 6..7 — a match that yields stopped yielding;
+// 8 — a diverging arm decided the type of one that yields.
+
+fn pick(m : i32) : i32 {
+    match m {
+        1 | 2 => { return 10; }
+        7     => { return 70; }
+        _     => { return 0; }
+    }
+}
+
+// The same function written with `if`, as the control.
+fn pick_if(m : i32) : i32 {
+    if (m == 1 || m == 2) { return 10; }
+    if (m == 7) { return 70; }
+    return 0;
+}
+
+// One arm returns, one yields: the match's type comes from the arm that has
+// one to give.
+fn mixed(m : i32) : i32 {
+    match m {
+        1 => { return 11; }
+        _ => 22,
+    }
+}
+
+// The diverging arms are written FIRST, so a rule that reads the first arm's
+// type picks `Unit` and this function stops yielding. Written last they would
+// pass by accident.
+fn diverging_first(m : i32) : i32 {
+    match m {
+        0 => { return 8; }
+        1 => { return 8; }
+        _ => 33,
+    }
+}
+
+// A void function whose tail is the same statement-match — the shape that
+// already worked, kept so a fix cannot trade one for the other.
+fn note(m : i32) : void {
+    match m {
+        1 => { return; }
+        _ => { return; }
+    }
+}
+
+fn main() : i32 {
+    if (pick(1) != 10) { return 1; }
+    if (pick(2) != 10) { return 2; }
+    if (pick(7) != 70) { return 3; }
+    if (pick(99) != 0) { return 4; }
+
+    // A loop, because the undefined behaviour a dropped tail value creates
+    // reaches code that has nothing to do with it: this loop lost its exit
+    // edge and the program hung.
+    for (i of 0..10) {
+        if (pick(i) != pick_if(i)) { return 5; }
+    }
+
+    if (mixed(1) != 11) { return 6; }
+    if (mixed(5) != 22) { return 7; }
+
+    if (diverging_first(9) != 33) { return 8; }
+    if (diverging_first(0) != 8) { return 8; }
+
+    note(1);
+    note(5);
+    return 0;
+}

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Counter-proof that a `Shared<U>` element is NOT consumed by the container
 // move. `list.add(g)` co-owns `g` (the store-inc keeps the caller's reference
 // alive); the reclaim rewrite stamps `ContainerMove::Consumes` only on move-in

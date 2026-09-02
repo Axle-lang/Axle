@@ -63,7 +63,10 @@ pub(super) fn shared_transition_call(
             Some(ctx.make_expr(
                 span,
                 result_ty,
-                HirExprKind::TryUnwrapShared(Box::new(inner)),
+                HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
+                    nullability: axle_hir::PointerNullability::of_operand(&inner),
+                    inner: Box::new(inner),
+                })),
             ))
         }
         "downgrade" => {

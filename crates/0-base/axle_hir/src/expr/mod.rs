@@ -53,8 +53,8 @@ pub use payloads::{
     HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr,
     HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary,
     HirMallocArray, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
-    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    LoadAbiAttrs,
+    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr,
+    IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::HirReallocSource;
@@ -387,7 +387,7 @@ pub enum HirExprKind {
     /// payload into a fresh `libc::malloc` buffer and release the
     /// refcount header). On any other branch the dec is undone via
     /// `axle_refcount_increment` and the result is `Nullable::None`.
-    TryUnwrapShared(Box<HirExpr>),
+    TryUnwrapShared(Box<HirTryUnwrap>),
     /// `Shared::downgrade(s)` — create a `Weak<T>` aliasing the same
     /// refcount block (`axle_shared_downgrade`, bumps the weak count).
     /// The operand stays a live `Shared<T>` (not consumed); the result

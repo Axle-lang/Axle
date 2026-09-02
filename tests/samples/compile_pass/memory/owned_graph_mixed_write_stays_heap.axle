@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A container with a MIXED write pattern on its owned graph: field `a` is
 // written once (by the inlined constructor), field `b` twice (ctor init +
 // a later reassignment). The atomic gate in `escape::owned_stack` rejects

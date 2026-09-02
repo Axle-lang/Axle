@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 100
+// ALLOC_BALANCED
 // Bounds-check elision under a `.length` loop bound, read AND write.
 //
 // `for (i of 0..a.length)` proves `0 <= i < length(a)` for every access,

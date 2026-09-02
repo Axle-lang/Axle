@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 100
+// ALLOC_BALANCED
 // Loop bounds-check hoisting for `for (i of 0..n)` on a dynamic array.
 //
 // `n` is a runtime bound unrelated to `a.length`, so the per-iteration

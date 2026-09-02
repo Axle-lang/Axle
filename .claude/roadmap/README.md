@@ -40,13 +40,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.0.10` | Un gestionnaire `catch` qui rend `void` sans diverger laisse la liaison non initialisée | [`bugs.md`](bugs.md) |
-| `§0.0.18` | `Backings::union` modélise la déclaration, pas la réaffectation | [`bugs.md`](bugs.md) |
-| `§0.0.19` | Codegen dérive la nullité d'un opérande au lieu de la lire | [`bugs.md`](bugs.md) |
-| `§0.0.20` | `dtor_elided_containers` est une rétention hors du registre | [`bugs.md`](bugs.md) |
-| `§0.0.21` | Le chemin `T[]` de `handle_decl` revendique un résultat d'appel sans provenance | [`bugs.md`](bugs.md) |
-| `§0.0.22` | Un `match` d'instruction en position finale d'une fonction à valeur produit une IR invalide | [`bugs.md`](bugs.md) |
-| `§0.0.23` | Un champ `static` de classe ne traverse pas la frontière de crate | [`bugs.md`](bugs.md) |
+| `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |

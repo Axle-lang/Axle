@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a object owning a buffer.
+//
+// Two allocations per object — the object and the array its constructor
+// mallocs — released by one destructor. Reassigning the outer name must move
+// the object, and the buffer inside it must go with the object, not with the
+// name.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+class Buf {
+    pub(file) data : i32[];
+    constructor(n : i32, fill : i32) {
+        self.data = malloc<i32>(n);
+        self.data[0] = fill;
+    }
+}
+
+fn main() : i32 {
+    let a = new Buf(4, 1);
+    let b = a;
+    let c = new Buf(4, 2);
+    a = c;
+
+    if (b.data[0] != 1) { return 1; }
+    if (a.data[0] != 2) { return 2; }
+    return 0;
+}

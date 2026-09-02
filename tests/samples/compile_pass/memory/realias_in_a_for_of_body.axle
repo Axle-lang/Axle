@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Reassignment matrix — `a = c` moves ONE name, over a buffer rebuilt each iteration.
+//
+// A `for (i of ...)` body declares and reassigns per turn, with an alias taken
+// inside the body. Each iteration's scope opens and closes, so a release
+// registered against the wrong block is a free on a turn that never made the
+// allocation.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..40) {
+        let a = malloc<i32>(4);
+        a[0] = i;
+        let b = a;
+        let c = malloc<i32>(4);
+        c[0] = i + 1;
+        a = c;
+        acc = acc + b[0] + a[0];
+    }
+    if (acc != 1600) { return 1; }
+    return 0;
+}

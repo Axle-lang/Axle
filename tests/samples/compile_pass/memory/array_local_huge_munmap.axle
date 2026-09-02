@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Audit L-4 (latent UB): a >= 2 MiB array (`i32[600000]` = 2.4 MiB →
 // HugeCalloc, mmap) is now released at scope exit via
 // `__axle_runtime_huge_free(base, 2400000)` (munmap), NOT `libc::free`.

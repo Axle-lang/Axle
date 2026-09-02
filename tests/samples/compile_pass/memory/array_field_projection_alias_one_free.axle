@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A class's owned `T[]` field is freed by the synthesised `Obj::__dtor`
 // (`FreeArray` at the field pointer). Aliasing that field into a local via
 // a projection init (`let b = obj.buf`) must NOT register a second

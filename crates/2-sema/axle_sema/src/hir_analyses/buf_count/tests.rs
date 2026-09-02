@@ -17,6 +17,7 @@ fn buffer_local(id: u32, count: u64) -> HirLocal {
         span: Span::dummy(),
         slot_class: Default::default(),
         owns_ffi_string: false,
+        frame_reclaims_owned_graph: false,
         static_buf_count: Some(count),
         load_nonnull: false,
     }

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 1
+// ALLOC_BALANCED
 // A `Shared<Point>` parameter aliased into another binding (`let keep = c`)
 // is a fresh strong reference that gets its own scope-exit `RefcountDec`, so
 // the parameter is RETAINING and must stay `Consumes`:

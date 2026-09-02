@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Reassignment matrix — `a = c` moves ONE name, over a container field and its alias.
+//
+// Two abandonment paths crossing: a local parked on a field's buffer, the
+// field then given fresh storage, and the local then reassigned. The buffer
+// the field held has exactly one candidate releaser at each step, and the two
+// mechanisms that can nominate one must never both fire.
+//
+// A double release aborts the process (a second `free`, a refcount that
+// underflows, a destructor run twice over the same storage), so the exit code
+// is the guard.
+
+class Holder {
+    pub(file) data : i32[];
+    constructor() { self.data = malloc<i32>(4); self.data[0] = 1; }
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    let parked = h.data;
+    let other = malloc<i32>(4);
+    other[0] = 3;
+
+    h.data = malloc<i32>(4);
+    h.data[0] = 2;
+
+    if (parked[0] != 1) { return 1; }
+    if (h.data[0] != 2) { return 2; }
+
+    parked = other;
+    if (parked[0] != 3) { return 3; }
+    return 0;
+}

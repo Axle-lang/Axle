@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Contended `Shared::try_unwrap`: a second live alias keeps the strong
 // count at 2, so `try_unwrap` cannot recover sole ownership — it releases
 // this handle's reference and returns `null`. The surviving alias (`keep`)

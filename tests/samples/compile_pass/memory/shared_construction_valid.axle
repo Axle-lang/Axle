@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The valid contrast to compile_fail/memory/plain_new_into_shared.axle:
 // every legitimate way to land a value in a `Shared<Report>` slot stays
 // green while the plain-`new`-into-`Shared` shape is rejected (E0034).

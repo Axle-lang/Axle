@@ -11,6 +11,21 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{CrateId, FunctionId, GlobalId, HirType, TypeId};
 
+/// One `pub static` field a `pub` class publishes.
+///
+/// A named group rather than a triple, because it travels: the export walk
+/// builds it, the table holds it, and the import binds it. Three positional
+/// values of which two are a name and a type invite the inversion a name
+/// prevents.
+#[derive(Clone)]
+pub(crate) struct ExportedStatic {
+    /// The field's own name — `RESIZABLE`, not `Flags::RESIZABLE`.
+    pub field: String,
+    /// The global slot `class_statics::register` gave it.
+    pub id: GlobalId,
+    pub ty: HirType,
+}
+
 /// A crate's exported (and privately-declared) top-level items, indexed
 /// by bare name. `functions` / `types` hold the `pub` items visible to
 /// dependents; `private_*` record the non-`pub` names so cross-crate
@@ -33,6 +48,20 @@ pub(crate) struct CrateExports {
     /// "a library must wrap every constant in a class of static
     /// accessors", which is what every Axle library did until now.
     pub globals: HashMap<String, (GlobalId, HirType)>,
+    /// A `pub` class's `pub static` fields, keyed by the **class** name.
+    ///
+    /// A static field is registered as a global named `Class::FIELD`, but a
+    /// dependent never writes `use dep::Flags::RESIZABLE` — it imports the
+    /// class and then writes `Flags::RESIZABLE`. So the entry travels with the
+    /// class: importing the type brings its statics into the dependent's global
+    /// table under the **local** alias, which is what makes `Alias::FIELD`
+    /// resolve as well as `Flags::FIELD`.
+    ///
+    /// Without it the whole point of a `static` field — that a published
+    /// constant needs no `WINDOW_` prefix — held only inside the declaring
+    /// crate, and a library had to publish a top-level `const` beside every
+    /// one of them.
+    pub statics: HashMap<String, Vec<ExportedStatic>>,
     /// Non-`pub` top-level globals — resolved as `Private` (E0028), like a
     /// non-`pub` fn / type.
     pub private_globals: HashSet<String>,
@@ -64,6 +93,19 @@ impl ExportTable {
     /// Record one crate's export index, replacing any prior entry.
     pub(crate) fn set(&mut self, crate_id: CrateId, exports: CrateExports) {
         self.by_crate.insert(crate_id, exports);
+    }
+
+    /// The `pub static` fields crate `dep`'s class `class` publishes.
+    ///
+    /// Separate from [`Self::resolve`] because it answers about a name that is
+    /// *not* the imported item: the dependent imports the class, and these
+    /// come along with it.
+    pub(crate) fn class_statics(&self, dep: CrateId, class: &str) -> Vec<ExportedStatic> {
+        self.by_crate
+            .get(&dep)
+            .and_then(|e| e.statics.get(class))
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Resolve a bare `item` name against crate `dep`'s exports.

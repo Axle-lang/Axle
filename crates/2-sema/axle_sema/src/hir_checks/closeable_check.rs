@@ -404,6 +404,7 @@ mod tests {
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
+            ..Default::default()
         }
     }
 
@@ -514,6 +515,7 @@ mod tests {
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
+            ..Default::default()
         };
         let prog = program_with_user_fn(vec![], vec![plain]);
         assert!(run(&prog).is_empty());

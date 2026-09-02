@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A base class's user `drop()` body runs for a SUBCLASS instance.
 //
 // `Loud` increments an i32 cell from its `drop()`. `Quiet :

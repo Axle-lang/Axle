@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // S08 (AGGREGATES_ARRAY finding 1): a repeated array whose payload clears
 // the huge-page threshold (2 MiB) is stamped on a huge tier by sema —
 // `HugeAlloc` for a non-zero fill, `HugeCalloc` for a zero fill. Sema

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Two locals read the same container field, then the field is reassigned.
 //
 // `let a = h.buf; let b = h.buf;` gives one buffer two names. Neither owes a

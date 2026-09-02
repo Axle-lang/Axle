@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // ANTI-DOUBLE-FREE / ANTI-LEAK TRIPWIRE for a FRESH-RVALUE spread source.
 // `[ ...makeSharedArray(..), ...makeSharedArray(..) ]` spreads two arrays that
 // have no binding — each is a fresh `Shared<Node>[]` returned by a call. Sema

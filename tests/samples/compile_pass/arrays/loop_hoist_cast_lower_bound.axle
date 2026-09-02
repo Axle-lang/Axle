@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 100
+// ALLOC_BALANCED
 // Hoisting through the `(0 as i64)` lower bound the stdlib uses to type an
 // i64 range — the shape of `StringBuilder.length` / text helpers that loop
 // `for (i of (0 as i64)..self.len) { self.data[i] }`.

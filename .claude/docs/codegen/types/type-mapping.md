@@ -101,9 +101,7 @@ fat-pointer string is not viable). Two production sites:
 An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`):
 
 - **Payload-free** (every variant nullary) → `{ iN }`, where `iN` is the
-  backing integer width (`enum E : i8`, default `i32`). A variant value is
-  its sema-stamped **discriminant** as a bare `iN`
-  (`aggregates::scoped_path`).
+  backing integer width (`enum E : i8`, default `i32`).
 - **Payload-bearing** → `{ iN tag, [K x iA] storage }`, an inline **tagged
   union**: `storage` is sized to the largest variant's payload and aligned
   to its alignment (the classic "array of the max-alignment integer"
@@ -114,6 +112,35 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   back; an owning (`string`) field is freed by a tag-keyed `DropEnumPayload`
   at scope exit (`stmt::drop_enum`). See
   [`../lowering/memory.md`](../lowering/memory.md).
+
+Both shapes are the kernel's **tag-first aggregate**: field 0 is the
+discriminant, and whatever follows is the payload the discriminant chooses
+between. `axle_codegen_kernel::tag_first_constant` owns that layout for the
+constant case and refuses a tag that does not fit field 0, so a producer cannot
+assemble a shape the readers do not expect.
+
+### An enum value has one shape, at every point it exists
+
+Every expression that produces an enum produces it in the enum's own layout.
+A variant reference (`aggregates::scoped_path`) returns a **constant** of the
+named struct — the discriminant in field 0, any payload zeroed — and a
+constructor (`aggregates::enum_ctor`) writes the whole aggregate. There is no
+second, "bare tag" representation for a consumer to reconcile.
+
+That is a property of the **producers**, and it is what makes the readers
+simple: `unwrap_enum_tag` (`aggregates::enum_tag`) extracts field 0 for the
+three sites that want the discriminant rather than the value — `ops::cmp`,
+`expr::match_enum`, and the `EnumToInt` cast — and nothing else has to know the
+layout at all.
+
+The alternative was tried and is the reason this is written down. When
+`scoped_path` handed back the bare `iN`, its value disagreed with its own
+stamped type, and every position an enum can cross into owed it a repair: a
+call argument, a return slot, an annotated `let`, an assignment, a struct
+literal's field. A debt owed by *each* boundary is not payable once — it is
+owed again by the next boundary written, and the site that forgets hands a
+`{ iN }` slot a bare `iN`. Paying it at the producer is what stops the question
+from being asked.
 
 ## Pass 1 declare types
 

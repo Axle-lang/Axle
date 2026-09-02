@@ -34,6 +34,7 @@ use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
+use axle_common::abi::runtime_fn::never_returns_axle;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
@@ -143,6 +144,25 @@ pub(crate) fn catch_expr(
     )
 }
 
+/// `true` when `e` is a call to a function that never hands control back.
+///
+/// The Axle name is the identity available here — a bodiless `extern "C" fn
+/// exit(code : i32) : void;` carries no symbol yet — and it reaches the fact
+/// only through the row of `RUNTIME_FUNCTIONS` that binds it to one. A user's
+/// own `fn exit(…)` declares no such row and answers `false`.
+fn never_returns_call(ctx: &LowerCtx, e: &HirExpr) -> bool {
+    let HirExprKind::Call(call) = &e.kind else {
+        return false;
+    };
+    let axle_hir::HirCallTarget::Function(fid) = &call.target else {
+        return false;
+    };
+    ctx.program
+        .functions
+        .get(fid.0 as usize)
+        .is_some_and(|f| f.is_native && never_returns_axle(&f.name))
+}
+
 /// `__catch_tmp = <value>;` as a statement.
 fn assign_tmp(ctx: &mut LowerCtx, tmp: LocalId, value: HirExpr, span: Span) -> HirStmt {
     let ty = value.ty.clone();
@@ -163,22 +183,29 @@ fn assign_tmp(ctx: &mut LowerCtx, tmp: LocalId, value: HirExpr, span: Span) -> H
 /// value nor exits → diagnostic.
 fn finalize_handler(
     ctx: &mut LowerCtx,
-    hb: HirBlock,
+    mut hb: HirBlock,
     tmp: LocalId,
     result_ty: &HirType,
     span: Span,
 ) -> HirBlock {
-    if let Some(result) = hb.result {
-        // A `void` tail yields no value at all — `exit(101)`, a `void` call —
-        // and is accepted rather than measured against the guarded type: what
-        // makes such a handler well-formed is that it does not return, and
-        // `__catch_tmp` is never read on that path. The divergence is not
-        // provable here (`exit` is an ordinary stdlib function, and the
-        // termination analysis runs long after lowering), so the obligation
-        // stays with the author. Stated rather than inherited: it used to ride
-        // on `VariableInit` absorbing a `Unit` source, which is the rule that
-        // also let `let n : i32 = println("x");` build.
+    if let Some(result) = hb.result.take() {
+        // A `void` tail yields no value at all — `exit(101)`, a `void` call.
+        // What makes such a handler well-formed is that it does not return:
+        // `__catch_tmp` is never read on that path. What makes it ill-formed
+        // is the same tail without that property, and the two are the same
+        // shape to a type checker.
+        //
+        // So the divergence is asked, not assumed. `never_returns_call` reads
+        // the one `axle_common::abi` list that also stamps LLVM's `noreturn`,
+        // so `exit` is known here without a termination analysis and without a
+        // second list to keep true. A `void` tail that is anything else leaves
+        // the binding unwritten, and a read of it traps — which is why the
+        // question is settled here rather than left as an obligation on the
+        // author.
         let yields_nothing = matches!(result.ty, HirType::Unit);
+        if yields_nothing && !never_returns_call(ctx, &result) {
+            ctx.err(SemanticError::catch_expr_no_value(span));
+        }
         if !matches!(result.ty, HirType::Error)
             && !yields_nothing
             && !ctx.is_assignable_in(&result.ty, result_ty, AssignContext::VariableInit)
@@ -191,6 +218,11 @@ fn finalize_handler(
                 result.span,
             ));
         }
+        // The store stays, even for a diverging tail. It writes a `Unit` into
+        // a `T` slot on a path that never runs — harmless, and it is what tells
+        // `definite_assignment` the binding is written on this arm. Dropping it
+        // trades one wrong diagnostic for another: the handler that exits is
+        // then reported as leaving `__catch_tmp` unassigned.
         let mut stmts = hb.stmts;
         let assign = assign_tmp(ctx, tmp, *result, span);
         stmts.push(assign);

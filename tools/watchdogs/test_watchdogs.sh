@@ -103,6 +103,41 @@ expect_gate pass check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
     "the whole-program hir_analyses writer is accepted"
 
+# check_release_filed_through_one_door — the ledger grants a release only
+# against a backing somebody vouched for, and one function does the vouching.
+# A producer that claims on its own can grant a release on storage this body
+# never obtained, which is the defect the origin was introduced to refuse. Two
+# bad fixtures, one per half of the door (the claim, the origin), and a good
+# one that pins what must stay accepted: the door itself, the `own` parameter's
+# pre-walk origin, the field-alias promotion that owes its release at another
+# block, and a test module seeding the ledger directly.
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_claim" \
+    "a claim filed outside the door is rejected"
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_originate" \
+    "an origin stated outside the door is rejected"
+expect_gate pass check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/good" \
+    "the door, the two justified sites, and a test module"
+
+# check_no_hir_fact_call_in_codegen — the same rule read at the CALL. Its
+# siblings ask where a helper is declared, so a `fn(&HirExpr) -> fact` hosted in
+# L0 passes all of them and is still codegen deriving a fact from HIR shape when
+# codegen calls it. Two bad fixtures, one per spelling: the bare call and the
+# path-qualified one a gate keyed on the type name would miss. The good fixture
+# pins what must stay accepted — reading the stamped field, asking a `&HirType`
+# (a type is data codegen must read), and the shape helper inside a test module.
+expect_gate fail check_no_hir_fact_call_in_codegen.sh \
+    "${FIXTURES}/no_hir_fact_call_in_codegen/bad_call" \
+    "a bare of_operand(&HirExpr) call from codegen is rejected"
+expect_gate fail check_no_hir_fact_call_in_codegen.sh \
+    "${FIXTURES}/no_hir_fact_call_in_codegen/bad_qualified" \
+    "the path-qualified spelling of the same call is rejected"
+expect_gate pass check_no_hir_fact_call_in_codegen.sh \
+    "${FIXTURES}/no_hir_fact_call_in_codegen/good" \
+    "a read of the stamped field, a &HirType question, and a test-module use"
+
 # check_hir_read_is_confined — the same lesson as check_no_burst_builder, on a
 # different field: `cg.hir` is written three ways once rustfmt has had it, and
 # a gate that knows only the first is blind to two thirds of the tree. One bad

@@ -27,6 +27,6 @@ pub mod backing;
 pub mod ledger;
 pub mod resource;
 
-pub use backing::{BackingId, Backings, Merge};
-pub use ledger::{Claim, Displaced, ReleaseLedger};
+pub use backing::{BackingId, Backings, Merge, Moved};
+pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
 pub use resource::{Resource, ResourceState};

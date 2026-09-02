@@ -293,6 +293,21 @@ pub struct HirLocal {
     /// `analysis::ffi_string_ownership::compute`.
     #[serde(default)]
     pub owns_ffi_string: bool,
+    /// `true` when this binding is an inlined container whose whole owned
+    /// graph was promoted off the heap, so the **frame** reclaims it and no
+    /// scope-exit destructor is owed.
+    ///
+    /// Its synthesised destructor would `libc::free` each child, and the
+    /// children are stack slots — freeing a frame address corrupts it. The
+    /// elision is therefore all-or-nothing, and it is a fact about *this
+    /// binding*, which is why it rides here rather than in a program-level set
+    /// keyed on `(FunctionId, LocalId)`: such a set loses its entry the moment
+    /// a pass re-materialises the node, and a lookup that misses reads exactly
+    /// like a container that was never elided — a destructor that runs over
+    /// stack children. Stamped by `hir_passes::escape::owned_stack`, read by
+    /// `drop_insertion::handle_decl`.
+    #[serde(default)]
+    pub frame_reclaims_owned_graph: bool,
     /// `Some(N)` when the local was initialised by a `T[N]` /
     /// `T[N](v)` / `malloc<T>(N)` expression with a constant `N`.
     /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
@@ -320,6 +335,7 @@ impl Default for HirLocal {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            frame_reclaims_owned_graph: false,
             static_buf_count: None,
             load_nonnull: false,
         }
@@ -328,8 +344,8 @@ impl Default for HirLocal {
 
 impl HirLocal {
     /// A binding with real `(id, name, ty, span)` and every analysis-phase
-    /// field (`slot_class`, `owns_ffi_string`, `static_buf_count`,
-    /// `load_nonnull`) at its `Default` — the shape every lowering site builds
+    /// field (`slot_class`, `owns_ffi_string`, `frame_reclaims_owned_graph`,
+    /// `static_buf_count`, `load_nonnull`) at its `Default` — the shape every lowering site builds
     /// before the slot-class / ffi-string / static-buffer passes stamp the
     /// rest. Mirrors [`crate::HirParameter::new`].
     pub fn new(id: LocalId, name: String, ty: HirType, span: Span) -> Self {

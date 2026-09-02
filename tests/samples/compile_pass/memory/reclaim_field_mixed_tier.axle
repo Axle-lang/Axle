@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 6
+// ALLOC_BALANCED
 // A reassigned owned array FIELD is reclaimed tier-correctly even across the
 // 2 MiB huge-page boundary: the field's `FreeArray` cleanup reads the buffer
 // header at runtime and dispatches libc-free vs munmap per value, so a

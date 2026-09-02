@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // EXPECTED_STDERR:
 // The twin of `malloc_out_of_memory_aborts.axle`, on the OTHER heap-array
 // emitter. `T[N](v)` allocates through `malloc_array_buffer`, not through

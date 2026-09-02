@@ -5,7 +5,7 @@
 //! per-function [`ScopeEnv`].
 
 use super::function_ctx::FunctionCtx;
-use crate::hir_builder::exports::{CrateItem, ExportTable};
+use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic};
 use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::tables::NamingCache;
@@ -268,6 +268,15 @@ impl LowerCtx {
     pub(crate) fn resolve_crate_item(&self, alias: &str, item: &str) -> Option<CrateItem> {
         let dep = *self.dep_aliases.get(alias)?;
         Some(self.exports.resolve(dep, item))
+    }
+
+    /// The `pub static` fields a dependency's class publishes, for a `use`
+    /// that imports the class. Empty for anything that is not one.
+    pub(crate) fn crate_class_statics(&self, alias: &str, class: &str) -> Vec<ExportedStatic> {
+        let Some(dep) = self.dep_aliases.get(alias) else {
+            return Vec::new();
+        };
+        self.exports.class_statics(*dep, class)
     }
 
     /// Run `f` with `params` pushed onto the type-param scope, then
