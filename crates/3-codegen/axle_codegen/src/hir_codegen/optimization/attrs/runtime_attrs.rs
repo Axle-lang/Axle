@@ -17,6 +17,7 @@ use axle_codegen_kernel::{
     AttrKind,
 };
 use axle_common::abi::host_symbol as host_sym;
+use axle_common::abi::runtime_fn::never_returns;
 use axle_common::abi::stdlib_text;
 use axle_common::abi::symbol as sym;
 use axle_hir::analysis::MemoryEffect;
@@ -1038,7 +1039,7 @@ fn apply_set<'ctx>(
     // path it is written on, and nothing else can tell that handler from one
     // that forgets to yield a value. Two lists of one fact drift, and this one
     // would drift between a diagnostic and an optimisation.
-    if axle_common::abi::runtime_fn::never_returns(symbol) {
+    if never_returns(symbol) {
         apply_fn_attr(context, fn_val, AttrKind::Noreturn);
     }
     if set.nofree {
@@ -1115,9 +1116,7 @@ mod tests {
             .find(|(s, _)| *s == sym::UNHANDLED_EXCEPTION)
             .map(|(_, a)| *a)
             .expect("unhandled in catalog");
-        assert!(axle_common::abi::runtime_fn::never_returns(
-            sym::UNHANDLED_EXCEPTION
-        ));
+        assert!(never_returns(sym::UNHANDLED_EXCEPTION));
         assert!(u.nounwind);
     }
 
@@ -1488,7 +1487,7 @@ mod tests {
     #[test]
     fn lock_not_willreturn_exit_noreturn() {
         assert!(!entry(sym::MUTEX_LOCK).willreturn, "lock can block forever");
-        assert!(axle_common::abi::runtime_fn::never_returns(sym::EXIT));
+        assert!(never_returns(sym::EXIT));
         // None of these synchronising / blocking helpers claim nosync.
         assert!(!entry(sym::MUTEX_LOCK).nosync);
         assert!(!entry(sym::REFCOUNT_INCREMENT).nosync);
@@ -2384,20 +2383,13 @@ mod tests {
         ];
         for (name, _) in CATALOG {
             let expected = terminating.contains(name);
-            assert_eq!(
-                axle_common::abi::runtime_fn::never_returns(name),
-                expected,
-                "{name}: noreturn"
-            );
+            assert_eq!(never_returns(name), expected, "{name}: noreturn");
         }
         assert!(
-            !axle_common::abi::runtime_fn::never_returns(sym::THROW),
+            !never_returns(sym::THROW),
             "throw returns to the poll epilogue"
         );
-        assert!(
-            !axle_common::abi::runtime_fn::never_returns(sym::NATIVE_THROW),
-            "native throw returns"
-        );
+        assert!(!never_returns(sym::NATIVE_THROW), "native throw returns");
     }
 
     /// `cold` is stamped on EXACTLY the exception / panic paths, and on NO

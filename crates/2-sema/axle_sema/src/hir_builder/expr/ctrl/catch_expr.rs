@@ -34,6 +34,7 @@ use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
+use axle_common::abi::runtime_fn::never_returns_axle;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
@@ -159,7 +160,7 @@ fn never_returns_call(ctx: &LowerCtx, e: &HirExpr) -> bool {
     ctx.program
         .functions
         .get(fid.0 as usize)
-        .is_some_and(|f| f.is_native && axle_common::abi::runtime_fn::never_returns_axle(&f.name))
+        .is_some_and(|f| f.is_native && never_returns_axle(&f.name))
 }
 
 /// `__catch_tmp = <value>;` as a statement.
@@ -198,9 +199,9 @@ fn finalize_handler(
         // the one `axle_common::abi` list that also stamps LLVM's `noreturn`,
         // so `exit` is known here without a termination analysis and without a
         // second list to keep true. A `void` tail that is anything else leaves
-        // the binding unwritten, and a read of it traps — which is what this
-        // acceptance used to allow through, on the strength of an obligation
-        // left with the author.
+        // the binding unwritten, and a read of it traps — which is why the
+        // question is settled here rather than left as an obligation on the
+        // author.
         let yields_nothing = matches!(result.ty, HirType::Unit);
         if yields_nothing && !never_returns_call(ctx, &result) {
             ctx.err(SemanticError::catch_expr_no_value(span));

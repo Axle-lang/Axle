@@ -501,10 +501,11 @@ fn main() : i32 {
 
 /// **A getter's result is not an acquisition.** A method that hands back a
 /// buffer its object still owns (`return self.px`) yields a value nothing in
-/// the caller names, so the release ledger used to grant the first claim on it
-/// — the object's own buffer, freed by its caller once per call and once more
-/// by the destructor. The ledger now files a release only against a stated
-/// acquisition, and a call nothing proves fresh states none.
+/// the caller names, so it reaches a backing nothing else names — and a ledger
+/// that granted the first claim on any unclaimed backing would grant that one:
+/// the object's own buffer, freed by its caller once per call and once more by
+/// the destructor. A release is filed only against a stated acquisition, and a
+/// call nothing proves fresh states none.
 ///
 /// Three shapes, because each reached the door a different way: the argument
 /// form is what `own_arg_temps` names, the bound form is the hand-written
