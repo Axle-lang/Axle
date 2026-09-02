@@ -151,11 +151,29 @@ la queue — et la queue n'est pas l'allocation, c'est un nom que le bloc a
 déclaré lui-même. Aucune origine n'est donc énoncée, la revendication revient
 `Claim::Unproven`, et rien n'est déposé.
 
-Suivre le lien (« le stockage que le bloc rend est celui avec lequel sa propre
-liaison a été initialisée ») a été essayé et **n'a rien changé à la mesure** :
-soit `block.result` est absent, soit la déclaration n'est pas dans
-`block.stmts`. La forme réelle du bloc reste à établir avant d'écrire le
-correctif — c'est la première chose à faire ici.
+La forme est établie : `let a : Item*[] = { 4 stmt(s); local#2 }` — le bloc
+**a** un résultat, et ce résultat est un nom que le bloc a déclaré lui-même.
+`a` est `local#1`, le tampon est `local#2`. (Le dump masquait le résultat ;
+il l'affiche depuis.)
+
+Deux hypothèses essayées, **aucune ne change la mesure** — à ne pas refaire :
+
+1. *Suivre le lien dans `acquisition_of`* — un bloc dont la queue est une de
+   ses propres liaisons hérite de l'acquisition de cette liaison. Sans effet,
+   parce que `file_release` ne demande jamais l'origine : `join_backing` rend
+   `true` d'abord (`peel_to_backed` atteint `local#2`), `a` s'aliase sur le
+   backing du temp, et la revendication revient `Held`.
+2. *`withdraw` au site du skip d'échappement* dans `hoist_result_past_decs` —
+   le temp interne est le libérateur, son free est sauté parce que la valeur
+   s'échappe, donc rendre le backing libre pour que `a` le revendique. Sans
+   effet : soit le temp n'a pas d'entrée de portée, soit l'ordre place la
+   revendication de `a` avant le retrait.
+
+La question ouverte est donc : **qui, dans le registre, tient le backing du
+temp au moment où `a` s'y aliase, et pourquoi personne n'émet.** Le prochain
+pas est d'instrumenter `file_release` sur ce programme (quelle revendication
+`a` reçoit, quelle entrée de portée existe pour `local#2`), pas d'écrire un
+correctif.
 
 Voisin mesuré au passage : `let a : Item[] = malloc<Item>(2); a[0] = new Item(1);`
 rend `allocs=6 frees=2` — le tampon externe part, les objets non. Distinct de
