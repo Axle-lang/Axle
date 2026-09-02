@@ -38,7 +38,21 @@
 //! not a return value). Exit invariant: every function carries its
 //! final `tail_expr_returns`.
 
-use axle_hir::{HirProgram, HirType};
+use axle_hir::{HirExpr, HirProgram, HirType};
+
+/// `true` when this tail hands nothing back — its type is `Unit` **and** every
+/// path through it exits the function.
+///
+/// Both halves. A `Unit` type alone is not enough: a `match` with one arm that
+/// returns and one that yields a value is typed `Unit` too, and it does have a
+/// value on the second arm. Reading only the type would make that one a
+/// statement and drop the value — trading a build that stops for a program that
+/// runs off the end of a function, which is the wrong direction to be wrong in.
+/// Divergence alone is not enough either: a tail that both diverges and is
+/// typed by a value arm has a value to route.
+fn yields_nothing(tail: &HirExpr) -> bool {
+    matches!(tail.ty, HirType::Unit) && axle_hir::control_flow::expr_diverges(tail)
+}
 
 /// Stamp `tail_expr_returns` on every function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -47,7 +61,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .body
             .result
             .as_ref()
-            .is_some_and(|tail| !matches!(tail.ty, HirType::Unit))
+            .is_some_and(|tail| !yields_nothing(tail))
             && !matches!(f.return_type, HirType::Unit)
             && !matches!(f.effective_return_type, HirType::Unit);
     }
@@ -65,6 +79,57 @@ mod tests {
             ty,
             HirExprKind::IntLiteral(1),
         )
+    }
+
+    /// `match x { _ => { return 1; } }` — one arm, and it exits.
+    fn all_arms_return(ty: HirType) -> HirExpr {
+        match_tail(ty, vec![returning_arm()])
+    }
+
+    /// `match x { _ => { return 1; } _ => 22 }` — one arm exits, one yields.
+    fn one_arm_returns(ty: HirType) -> HirExpr {
+        match_tail(ty, vec![returning_arm(), yielding_arm()])
+    }
+
+    fn match_tail(ty: HirType, arms: Vec<axle_hir::HirMatchArm>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Match(axle_hir::HirMatch {
+                scrutinee: Box::new(tail_expr(HirType::I32)),
+                arms,
+            }),
+        )
+    }
+
+    fn arm(body: HirExpr) -> axle_hir::HirMatchArm {
+        axle_hir::HirMatchArm {
+            pattern: axle_hir::pattern::HirPattern::Wildcard,
+            guard: None,
+            body,
+            span: Span::dummy(),
+        }
+    }
+
+    fn returning_arm() -> axle_hir::HirMatchArm {
+        let body = axle_hir::HirBlock::new(
+            vec![axle_hir::HirStmt::new(
+                axle_hir::HirStmtKind::Return(Some(tail_expr(HirType::I32))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        arm(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(body)),
+        ))
+    }
+
+    fn yielding_arm() -> axle_hir::HirMatchArm {
+        arm(tail_expr(HirType::I32))
     }
 
     fn fn_with_tail(return_type: HirType, tail: Option<HirExpr>) -> HirFunction {
@@ -96,19 +161,41 @@ mod tests {
         assert!(!p.functions[0].tail_expr_returns);
     }
 
-    /// A tail that yields nothing cannot be routed into a non-Unit `ret`. The
-    /// shape is a `match` whose arms are all blocks: every arm returns, so the
-    /// value the signature asks for is produced by the arms and never by the
-    /// tail. Stamped `true`, codegen emitted `ret i8` against an `i32`
-    /// signature and LLVM refused the module.
+    /// A `match` whose arms all return: the tail is `Unit`-typed *and* every
+    /// path exits, so the value the signature asks for is produced by the arms
+    /// and never by the tail. Stamped `true`, codegen emitted `ret i8` against
+    /// an `i32` signature and LLVM refused the module.
     #[test]
-    fn test_tail_expr_unit_tail_in_a_value_function_stays_false() {
+    fn test_tail_expr_diverging_unit_tail_in_a_value_function_stays_false() {
         let mut p = HirProgram::new();
-        p.push_function(fn_with_tail(HirType::I32, Some(tail_expr(HirType::Unit))));
+        p.push_function(fn_with_tail(
+            HirType::I32,
+            Some(all_arms_return(HirType::Unit)),
+        ));
         super::run(&mut p);
         assert!(
             !p.functions[0].tail_expr_returns,
-            "a tail with no value has none to return"
+            "a tail that exits on every path has no value to return"
+        );
+    }
+
+    /// The half that keeps the type from answering alone. A `match` with one
+    /// arm that returns and one that yields is `Unit`-typed too, and it *does*
+    /// hand back a value on the second arm — so it stays a tail expression.
+    /// Made a statement, that value is dropped and the function runs off its
+    /// own end: a silent wrong answer where the alternative is a build that
+    /// stops.
+    #[test]
+    fn test_tail_expr_unit_tail_that_can_yield_stays_true() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with_tail(
+            HirType::I32,
+            Some(one_arm_returns(HirType::Unit)),
+        ));
+        super::run(&mut p);
+        assert!(
+            p.functions[0].tail_expr_returns,
+            "an arm that falls through has a value the tail must route"
         );
     }
 
