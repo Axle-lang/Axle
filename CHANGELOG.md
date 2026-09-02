@@ -14,6 +14,40 @@ under **Breaking**.
 
 ### Fixed
 
+- **A reassignment no longer takes the aliases of the name it moves.** Writing
+  `a = c` when another binding still reads `a`'s buffer released that buffer
+  twice, or not at all, depending on where the store was written:
+
+  ```axle
+  fn run(n : i32) : i32 {
+      let a = malloc<i64>(4);
+      let b = a;                  // one buffer, two names
+      let c = malloc<i64>(4);
+      if (n > 0) { a = c; }       // ← aborted: free(): double free detected
+      return b[0] as i32;
+  }
+  ```
+
+  `let b = a` and `a = c` look alike and are opposites. The declaration makes
+  one storage out of two names, and collapsing them is what keeps the buffer
+  from being freed twice. The store collapses nothing: `b` still holds the old
+  buffer's address, and that buffer still owes exactly one release. Both were
+  handled as the declaration, so the buffer `a` left behind lost its releaser —
+  a leak at a top-level store, and a **double free** when the store sat inside a
+  branch, where the ledger never saw it at all.
+
+  A reassignment now moves the one name it names, and the release of the buffer
+  it leaves passes to a binding that still reaches it — freed once, at that
+  binding's own scope exit. Where no name is left the buffer is abandoned and
+  leaks, as `a = malloc(...)` over a live pointer always has. A `free` you write
+  by hand follows the name, so `a = c; free(a);` releases `c`'s buffer once and
+  not twice.
+
+  The same shapes over an object, a `Shared<T>`, a `Weak<T>`, a string, an array
+  of arrays, an `own` argument, in a loop, across a `break`, through a swap and
+  a three-way rotation are all covered by the matrix under
+  `tests/samples/compile_pass/memory/realias_*.axle`.
+
 - **A value crossing into a declared slot now arrives in the shape that slot
   holds — including a struct literal's field.** Two programs failed to compile,
   each with an internal `store_at` codegen error naming two LLVM types:
