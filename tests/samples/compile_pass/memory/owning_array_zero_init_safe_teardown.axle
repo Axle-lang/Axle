@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `malloc<T>(n)` array whose element owns a resource (here `Guard`, a class
 // with a destructor) is zero-initialised by codegen: `malloc` leaves data
 // uninitialised and the header writes `length = n`, so the scope-exit

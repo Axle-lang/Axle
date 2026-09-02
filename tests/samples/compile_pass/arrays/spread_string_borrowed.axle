@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A `string[]` spread copies the string *pointers* (borrowed — the payloads
 // stay owned by their sources), so the concat result's teardown frees only
 // its own buffer, never the shared string payloads. Both source arrays and

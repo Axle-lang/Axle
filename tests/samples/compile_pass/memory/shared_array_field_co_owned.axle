@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The collection `add` shape: a method stores a `Shared<U>` *parameter* into a
 // backing-array field (`self.slot[i] = g`). Storing a `Shared` is co-ownership,
 // not an escaping borrow, so the borrow-escape check (E0513) exempts a

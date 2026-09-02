@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // An owned container that **escapes** its declaring frame (returned to the
 // caller) must NOT have its children promoted off the heap: the frame pops
 // at `make`'s exit, so a stack child would dangle in the caller. The

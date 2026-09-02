@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 110
+// ALLOC_BALANCED
 // A `[ ...a, 3, ...b ]` literal containing spread elements is a runtime-sized
 // heap `T[]` (`ArrayConcat`): its length is `1(per plain) + len(a) + len(b)`,
 // computed at run time, and each spread copies its source's elements in order.

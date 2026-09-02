@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Reassignment matrix — `a = c` moves ONE name, over a loop exited early.
 //
 // The store runs, then the loop breaks. A release registered against the

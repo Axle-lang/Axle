@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A typed array constructor with a narrow element annotation. `f32[N]`
 // (zero-init) and `f32[N](fill)` must carry `f32` elements — the
 // synthesised `0.0` / fill value is re-typed to the declared element

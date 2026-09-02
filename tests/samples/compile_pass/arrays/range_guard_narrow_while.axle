@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Soundness guard for value-range loop-guard narrowing (`hir_analyses::range`):
 // a `while (j < N)` body may treat `j` as `<= N-1`, so `arr[j]` into a
 // length-N static array elides its bounds check — the sieve marking-store

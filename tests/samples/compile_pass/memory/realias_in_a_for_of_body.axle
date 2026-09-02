@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Reassignment matrix — `a = c` moves ONE name, over a buffer rebuilt each iteration.
 //
 // A `for (i of ...)` body declares and reassigns per turn, with an alias taken

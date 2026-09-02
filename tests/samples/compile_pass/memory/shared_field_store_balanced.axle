@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 1
+// ALLOC_BALANCED
 // Storing a `Shared<T>` into a class field is co-ownership, not an escaping
 // borrow: `refcount_balance` bumps the strong count at `self.item = p` and
 // the owner's destructor decrements it, so the value is freed exactly once.

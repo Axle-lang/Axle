@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_BALANCED
 // Post-dominance is necessary and not sufficient: the precheck needs the loop
 // to REACH every index in `[0, n)`, not merely to run this access whenever an
 // iteration happens.

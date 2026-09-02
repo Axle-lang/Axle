@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // User destructor wired through the `drop()` reserved member. `Guard`
 // holds the address of an i32 cell and increments it from `drop()`.
 // The instance leaves scope exactly once, so the cell must read 1:

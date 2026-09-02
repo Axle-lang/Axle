@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Reassignment matrix — `a = c` moves ONE name.
 //
 // The author frees the buffer through the surviving name. That name must not

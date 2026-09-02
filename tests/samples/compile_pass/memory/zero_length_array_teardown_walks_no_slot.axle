@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A zero-length `malloc<T>(0)` buffer is a real, freeable allocation at every
 // element classification — including the three that carry a per-slot cleanup
 // walk.

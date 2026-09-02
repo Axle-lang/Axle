@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // A function with two `own` pointer parameters does not receive a
 // structural `noalias` on them: a caller may hand aliasing arguments
 // (`let b = a; f(a, b)` — mutable aliasing is allowed), and a false

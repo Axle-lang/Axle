@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // A third shape of the same premise: the access is at the top level of the
 // INNER loop's body, and the inner loop may run zero times.
 //

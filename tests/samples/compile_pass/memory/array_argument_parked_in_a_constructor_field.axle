@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 //
 // The constructor spelling of `array_argument_parked_in_a_field.axle`, and
 // the commonest one: a `T[]` handed to `new Holder(a, k)` is parked in a

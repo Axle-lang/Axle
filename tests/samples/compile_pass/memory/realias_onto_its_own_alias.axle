@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Reassignment matrix — `a = c` moves ONE name.
 //
 // `a = b` where `b` already names `a`'s buffer. A machine no-op, and the

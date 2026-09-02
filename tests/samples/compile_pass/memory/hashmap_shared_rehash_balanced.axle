@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `HashMap<K, Shared<V>>` co-owns each value soundly across rehashes. The
 // inc lands in the public `put` mutator, NOT in the internal `__insertRaw`
 // helper: `__insertRaw` is reached from `__rehashInto` with a value copied out

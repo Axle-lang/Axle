@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 66
+// ALLOC_BALANCED
 // A byte buffer end-to-end: a `malloc<i8>` result flows straight into an
 // `i8[]` call argument — by identity, with no raw `as ptr` cast at the call
 // site and no exception rule to carry it, because that is the type

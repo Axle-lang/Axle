@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Releasing a field by hand, three ways, none of which may double-free.
 //
 // A destructor is written once per *class*. It cannot know that one instance's

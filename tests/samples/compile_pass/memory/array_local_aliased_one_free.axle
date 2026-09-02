@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 9
+// ALLOC_BALANCED
 // A buffer aliased by a second binding (`let b = a`) must be freed
 // exactly once: `b`'s init is a bare `Local`, not an array allocation,
 // so only `a` (the `malloc`) is registered for the scope-exit

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 //
 // The accepted half of E0514: `own` transfers the buffer, so the callee holds
 // the right to release it and the caller's teardown does not also run.

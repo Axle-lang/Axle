@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 84
+// ALLOC_BALANCED
 // A scalar array literal targeting a dynamic `T[]` slot is materialised on the
 // heap with a `[capacity|length]` header, so it can be passed to a `T[]`
 // parameter (bounds-checked off the header) and returned across a call

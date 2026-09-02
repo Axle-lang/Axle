@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_BALANCED
 // Reclaim-on-reassignment: a class that reallocates its owned `i8[]` field
 // repeatedly must free the OLD buffer on each `self.buf = …` store, without
 // a double-free. Run 100k iterations — a double-free (or a use-after-free of

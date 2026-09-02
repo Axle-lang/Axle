@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 100
+// ALLOC_BALANCED
 // Loop bounds-check hoisting extended to a field array (`self.data`).
 //
 // `for (i of 0..n) { self.data[i] }` — the array is a class field, not a

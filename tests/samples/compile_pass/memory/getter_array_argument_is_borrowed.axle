@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A method that hands back a buffer its object still owns is not an
 // acquisition, so the caller passing that result straight into a call must
 // not release it. The argument is named by `own_arg_temps`, the name reaches

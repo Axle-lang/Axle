@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_BALANCED
 // Reclaim-on-reassignment safety: when an owned field's value is aliased
 // into a live local (`let alias = self.buf`), the field is NOT reclaim-
 // eligible — freeing the old buffer at `self.buf = …` would dangle `alias`.

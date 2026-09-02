@@ -47,9 +47,7 @@ libération, et `drop_insertion` la déclare par une seule table
    (`free(): double free detected in tcache 2`, mesuré sur le corpus). Ce
    que ceci ajoute est le **message** — quel site, quelle taille — et le
    compteur `foreign_frees`.
-3. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
-   `// ALLOC_BALANCED` (`allocs == frees`).
-4. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+3. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
    `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
    (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
    entrée `[0.12.1]` **Fixed** + bump.

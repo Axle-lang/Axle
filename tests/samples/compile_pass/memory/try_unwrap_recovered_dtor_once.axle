@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The `own Cell` that `Shared::try_unwrap` recovers on the *uncontended*
 // branch (last reference held → `Some`) must run its destructor exactly
 // once when it leaves scope. The transition deliberately does NOT run the

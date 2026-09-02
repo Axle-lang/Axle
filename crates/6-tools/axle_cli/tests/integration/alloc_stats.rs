@@ -64,7 +64,15 @@ fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
 }
 
 /// Build `source` with the given flag and return `(exit code, stderr)`.
-fn build_source_and_run(source: &str, alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
+///
+/// `pub(super)` so the marked-corpus sweep in [`super::alloc_balanced`] builds
+/// through the same path — a second builder would be a second answer to what
+/// a stats build is.
+pub(super) fn build_source_and_run(
+    source: &str,
+    alloc_stats: bool,
+    tag: &str,
+) -> (Option<i32>, String) {
     let out_dir = std::env::temp_dir().join("axle_alloc_stats");
     let _ = std::fs::create_dir_all(&out_dir);
     let nonce = std::time::SystemTime::now()
@@ -100,7 +108,7 @@ fn build_source_and_run(source: &str, alloc_stats: bool, tag: &str) -> (Option<i
 }
 
 /// Read `key=<u64>` out of the report line.
-fn field(report: &str, key: &str) -> u64 {
+pub(super) fn field(report: &str, key: &str) -> u64 {
     report
         .split_whitespace()
         .find_map(|tok| tok.strip_prefix(&format!("{key}="))?.parse::<u64>().ok())

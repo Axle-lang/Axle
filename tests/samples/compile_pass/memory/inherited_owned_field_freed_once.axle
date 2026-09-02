@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Regression guard for the destructor inheritance chain.
 //
 // `Derived` declares no destructor, so sema synthesises one. Each

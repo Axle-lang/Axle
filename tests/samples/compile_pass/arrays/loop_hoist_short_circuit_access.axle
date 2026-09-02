@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 6
+// ALLOC_BALANCED
 // The same premise, one level down: an access can be conditional inside a
 // statement that itself runs every iteration.
 //

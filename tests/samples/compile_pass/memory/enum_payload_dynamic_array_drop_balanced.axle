@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A dynamic-array enum payload, freed by the tag-keyed `DropEnumPayload` at
 // scope exit. Codegen walks the buffer straight from the raw union pointer
 // (`lower_free_array_ptr`, refactored to a pointer entry), running the same

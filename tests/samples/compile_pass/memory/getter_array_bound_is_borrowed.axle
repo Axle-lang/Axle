@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The bound form of the same fact: `let p = f.pixels()` names storage the
 // object owns. The binding reaches no name this body already has, and its
 // initialiser is a call nothing proves fresh, so the ledger refuses its claim

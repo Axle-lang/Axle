@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 30
+// ALLOC_BALANCED
 // A guard clause that diverges narrows the code that follows it.
 //
 // `if (i < 0 || i >= a.length) { return … }` — the then-block always leaves

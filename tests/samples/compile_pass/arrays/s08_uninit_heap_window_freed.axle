@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // S08 (SLOT_UNINIT findings 1 & 4): a zero-fill array whose payload is
 // above the stack window (`i32[20000]` = 80 KB > 32 KiB) routes to a
 // heap tier. Its every element is overwritten by the following loop, so

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_BALANCED
 // A heap object that is RETURNED must not be freed by the callee — the
 // return-referenced skip keeps a `DropOwnedObject` off it, so ownership
 // moves to the caller intact. A wrongful free here would make the

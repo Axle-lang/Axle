@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 100
+// ALLOC_BALANCED
 // Loop bounds-check hoisting for a counted `while` — the dominant stdlib
 // loop shape (`i = 0; while (i < n) { …; i = i + 1 }`).
 //

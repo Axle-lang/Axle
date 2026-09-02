@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `a + b` and `a.concat(b)` are pure sugar for `[ ...a, ...b ]` — the same
 // `ArrayConcat` lowering, one code path. Both produce a fresh `{1, 2, 3, 4}`
 // with identical contents; comparing them slot by slot returns 0.

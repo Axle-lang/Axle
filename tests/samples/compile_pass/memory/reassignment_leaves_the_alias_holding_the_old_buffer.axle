@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // A reassignment moves one name. It does not move the names that read it.
 //
 //   let a = malloc<i64>(4);   // buffer A

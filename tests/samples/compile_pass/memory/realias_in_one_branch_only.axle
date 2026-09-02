@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Reassignment matrix — `a = c` moves ONE name.
 //
 // The store happens on one path and not the other. The release the alias

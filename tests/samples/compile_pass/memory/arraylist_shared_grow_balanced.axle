@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `ArrayList<Shared<U>>` co-owns each added element soundly across reallocs.
 // The carried `add` body stores its element parameter into the backing array;
 // the per-instance `element_ownership` pass (run because `add` is a public

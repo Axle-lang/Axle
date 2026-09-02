@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // `[ ...empty ]` over a zero-length source yields a zero-length heap `T[]`:
 // the copy loop runs zero iterations, and the result carries a length-0
 // header. No element is read; the empty buffer is freed once at scope exit.

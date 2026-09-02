@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Growing a field from what it already holds: `self.f = new T(self.f.x + 1)`.
 //
 // The compiler releases the displaced value before overwriting an owned field,

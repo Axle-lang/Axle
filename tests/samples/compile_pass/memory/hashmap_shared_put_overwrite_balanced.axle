@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // The generic reclaim unifies the deferred `Shared<U>` reclaim leak: a `put`
 // that overwrites an existing key's value runs a `ReclaimSlot` (`RefcountDec`)
 // on the displaced `Shared` value, decrementing it (and freeing + running the

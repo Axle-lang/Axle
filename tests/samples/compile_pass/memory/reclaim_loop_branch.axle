@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 3
+// ALLOC_BALANCED
 // Reassignment reclaim through control flow: an owned local reassigned in a
 // `while` body AND in both arms of an `if` (the arm bodies are tail-position
 // stores). Each superseded buffer is reclaimed before the next store — a

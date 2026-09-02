@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // Freeing a *literal* string key must be a no-op, never a crash.
 //
 // A literal is the one source a container mutator receives **bare**:

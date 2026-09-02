@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // An `own` parameter given a second name, then handed on anyway.
 //
 // `own` transfers, so the caller stops releasing the buffer and the callee owes

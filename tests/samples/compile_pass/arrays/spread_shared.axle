@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_BALANCED
 // ANTI-DOUBLE-FREE TRIPWIRE. A `Shared<Node>[]` spread co-owns each copied
 // handle: codegen emits exactly one `RefcountInc` per slot as it is copied
 // into the fresh buffer (the sema-stamped `copy_inc`), balanced by the one
