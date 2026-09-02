@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # the MSVC-compatible linker without yet another download.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config ca-certificates curl wget xz-utils \
-      git make cmake ninja-build \
+      make cmake ninja-build \
       gnupg debsigs \
       gettext-base jq \
       libssl-dev zlib1g-dev libxml2-dev \
@@ -180,6 +180,51 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       msitools wixl \
     && rm -rf /var/lib/apt/lists/*
 
+# ── Layer 7: git from source ────────────────────────────────────────
+# Bookworm's stock `git` is 2.39, which GitHub's remote refuses. The
+# base image cannot move to a suite packaging a newer one: this image
+# also *builds* the released Linux binary, which links against its
+# glibc, so a newer base raises the floor above what the shipped `.deb`
+# promises (`libc6 (>= 2.34)`, `axle_cli/Cargo.toml`) and the compiler
+# stops loading on the Debian 12 the install docs point users at.
+# Building git in place leaves that floor exactly where it is.
+#
+# It sits after the Rust layer because it needs it: git links a
+# `gitcore` staticlib that cargo builds, and the Makefile's `NO_RUST`
+# escape hatch is documented as going away in Git 3.0. That crate
+# declares no dependencies and an MSRV of 1.49, so layer 3's toolchain
+# builds it without touching the network, and this layer puts no
+# constraint on which Rust that layer pins.
+#
+# Being last also means a git bump rebuilds only itself, where the same
+# bump at the top would re-run rustup, every `cargo install` and the
+# xwin splat.
+#
+# The apt package is deliberately not installed: `/usr/local/bin`
+# precedes `/usr/bin` on PATH, so a second git would be resolved by
+# ordering alone, and which one a job got would depend on whether the
+# runner kept that PATH. One git in the image, or none.
+#
+# `NO_GETTEXT` drops the translation catalogues — CI reads English.
+# `NO_TCLTK` drops `gitk` / `git-gui`, which have no display to open.
+# Both flags are passed to `all` and `install` in one `make`: git
+# records them in GIT-BUILD-OPTIONS, and a second invocation carrying a
+# different set rebuilds what the first just produced.
+ARG GIT_VERSION=2.55.0
+ARG GIT_SHA256=457fdb04dc8728e007d4688695e6912e6f680727920f2a40bf11eacc17505357
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libcurl4-openssl-dev libexpat1-dev libpcre2-dev \
+    && cd /tmp \
+    && curl -fsSL -o git.tar.xz \
+       "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" \
+    && echo "${GIT_SHA256}  git.tar.xz" | sha256sum -c - \
+    && tar -xJf git.tar.xz \
+    && make -C "git-${GIT_VERSION}" -j"$(nproc)" \
+         prefix=/usr/local NO_TCLTK=1 NO_GETTEXT=1 USE_LIBPCRE2=1 \
+         all install \
+    && rm -rf git.tar.xz "git-${GIT_VERSION}" \
+    && rm -rf /var/lib/apt/lists/*
+
 # ── Sanity: print the toolchain versions at image build time ────────
 # Debian's `llvm-21-dev` ships the versioned `llvm-config-21` on PATH;
 # the unversioned `llvm-config` lives under `$LLVM_SYS_211_PREFIX/bin/`
@@ -196,6 +241,7 @@ RUN rustc --version && cargo --version \
     && cargo deny --version \
     && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
     && sccache --version \
+    && git --version \
     && wixl --version
 
 WORKDIR /work
