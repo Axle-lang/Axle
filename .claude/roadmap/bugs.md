@@ -27,10 +27,7 @@ libération, et `drop_insertion` la déclare par une seule table
    ⇒ compteur `foreign_frees=` dans `report()`.
 3. **Corpus équilibré** — test `alloc_balance_corpus` sur les samples marqués
    `// ALLOC_BALANCED` (`allocs == frees`).
-4. **Watchdog** `check_release_filed_through_one_door.sh` : `releases.claim(` /
-   `.originate(` / `.repoint(` seulement dans `drop_insertion/release.rs` ;
-   fixtures `bad_claim`, `bad_originate`, `good` ; ligne CONVENTIONS §11.
-5. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
+4. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
    `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
    (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
    entrée `[0.12.1]` **Fixed** + bump.
@@ -126,11 +123,27 @@ la sortie est inatteignable et la supprime. Un `assume` d'un fait borné par la
 boucle ne vaut qu'à l'entrée ; posé dans l'en-tête il ment sur la dernière
 itération.
 
-Réduction : il faut les trois fonctions **et** les gardes des deux côtés de la
-boucle (`c3` — sans `mixed` — et `c1` — sans les gardes après la boucle —
-tournent toutes deux normalement). Les trois programmes voisins sont dans
-`/tmp/.../probe` de la session ; la forme minimale reste à isoler, et c'est le
-premier pas ici.
+**Non reproductible en l'état — et c'est la première chose à savoir.** Le
+programme ci-dessus contient `mixed`, un `match` à bras mixtes : la forme que
+§0.0.27 décrit et que le compilateur refuse de nouveau au build. Écrit sans lui
+(`mixed` en `if`), le programme tourne correctement aux deux niveaux. La
+réduction demandait les trois fonctions **et** les gardes des deux côtés de la
+boucle — sans `mixed`, ou sans les gardes après la boucle, rien ne se produit.
+
+Donc : **corriger §0.0.27 d'abord**, puis re-tester ce programme. S'il boucle
+encore, la piste est ci-dessous ; s'il ne boucle plus, l'entrée se ferme avec
+un garde.
+
+La piste, pour ne pas la reperdre. Dans l'IR saine le `assume` porte sur
+`%idx.upper_bound` et vit **dans le corps**, où il est vrai ; l'en-tête garde
+son `br i1 %loop.i.cmp, label %for.body, label %…`. Dans l'IR fautive le
+`assume` porte sur `%loop.i.cmp` — la comparaison de sortie de la boucle
+elle-même — et vit **dans l'en-tête**. Or `i < 10` (la borne d'indice) et
+`i < 10` (la condition de boucle) sont la même expression : un CSE les unifie,
+et l'assomption d'une borne valable dans le corps se retrouve à un endroit où
+elle est fausse à la dernière itération. La question à poser est donc : qui
+émet cet `assume`, et sur quelle valeur — pas « pourquoi LLVM supprime la
+sortie », qui est la conséquence.
 
 Non reproductible sur 0.12.0 : le programme n'y compile pas — un `match` à
 bras-blocs en position finale d'une fonction à valeur y produisait une IR

@@ -794,7 +794,19 @@ the gate, not break the other platform silently. Both directions,
 because a Windows-only gate leaves every unix seam uncompiled on a
 Windows host — which is how a `pthread_create` handed an `unsafe fn`
 where the platform takes a safe one reached a green branch),
-`check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
+`check_release_filed_through_one_door.sh` (the ownership ledger grants a
+release only against a backing whose `Origin` somebody stated, and
+`drop_insertion::release::file_release` is the door that states it — it joins
+the backing, originates, claims, and registers the cleanup the claim earns. A
+producer calling `claim` or `originate` on its own does none of that, and can
+grant a release on storage this body never obtained: a getter's buffer, freed
+by its caller. Two sites are allowlisted with their reason — an `own`
+parameter's origin, known before the walk begins and deliberately claimless,
+and the field-alias promotion whose release is owed at *another* block's exit.
+The other ledger operations are deliberately not gated: `alias`, `repoint`,
+`withhold` and `withdraw` state what happened to a *name*, and the sites that
+know that are spread by construction, so gating them would be a list of
+everywhere — which is not an invariant), `check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
 `hir_builder/pipeline/`'s driver rather than as a row of a pass table is
 rejected. A row declares its tier, its `requires` / `forbids` edges and its
 gate, is timed, and is seen by the decision journal's observer; a statement in

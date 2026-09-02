@@ -103,6 +103,24 @@ expect_gate pass check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
     "the whole-program hir_analyses writer is accepted"
 
+# check_release_filed_through_one_door — the ledger grants a release only
+# against a backing somebody vouched for, and one function does the vouching.
+# A producer that claims on its own can grant a release on storage this body
+# never obtained, which is the defect the origin was introduced to refuse. Two
+# bad fixtures, one per half of the door (the claim, the origin), and a good
+# one that pins what must stay accepted: the door itself, the `own` parameter's
+# pre-walk origin, the field-alias promotion that owes its release at another
+# block, and a test module seeding the ledger directly.
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_claim" \
+    "a claim filed outside the door is rejected"
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_originate" \
+    "an origin stated outside the door is rejected"
+expect_gate pass check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/good" \
+    "the door, the two justified sites, and a test module"
+
 # check_no_hir_fact_call_in_codegen — the same rule read at the CALL. Its
 # siblings ask where a helper is declared, so a `fn(&HirExpr) -> fact` hosted in
 # L0 passes all of them and is still codegen deriving a fact from HIR shape when
