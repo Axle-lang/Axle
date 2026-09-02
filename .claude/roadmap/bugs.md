@@ -22,10 +22,10 @@ libération, et `drop_insertion` la déclare par une seule table
    de `checks_schedule.rs`, `EXPECTED_ORDER`, le variant `Transform`. Dans
    l'intervalle `field_reclaim::ledger::Accounting::record` origine ses
    générations en `Held`.
-2. **Docs / CHANGELOG / version** : `sema/transforms/overview.md` (rangée
-   `drop_insertion`, plus de rangée `field_reclaim`), `memory/tiers/dynamic-arrays.md`
-   (un résultat d'appel n'est libéré que prouvé), `memory/ownership/escape-analysis.md`,
-   entrée `[0.12.1]` **Fixed** + bump.
+2. **Version** : entrée `[Unreleased]` **Fixed** remplie au fil des correctifs ;
+   le passage en `[0.12.1]` et le bump du `Cargo.toml` restent une décision de
+   publication, pas une tâche de correctif. Les pages d'aire (`sema/transforms/overview.md`,
+   `memory/tiers/dynamic-arrays.md`) sont à jour.
 
 Deux faits découverts en route, à ne pas perdre :
 
