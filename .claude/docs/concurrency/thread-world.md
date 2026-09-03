@@ -60,7 +60,7 @@ corpus; deferred and tracked in
 
 | Symbol | Role |
 |---|---|
-| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in **this** thread's table; latches `THREADS_SPAWNED` before the launch |
+| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in **this** thread's table; latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced; codegen polls the exception slot right after the call (`concurrency/spawn.rs`), so the raise reaches the `catch` around the `spawn` and not the next polled call |
 | `axle_thread_await(handle) → i64` | join the OS thread, consume the entry, re-stash any exception the worker captured |
 | `axle_task_is_alive(handle) → bool` | non-consuming peek: `!jh.is_finished()` |
 | `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |
@@ -85,6 +85,19 @@ ordering) **before** the first `thread::spawn`. The stdlib collection
 handles read it (`handles::with`) to skip `Mutex` locking in single-threaded
 programs — the fast path is safe because no second thread can race until the
 flag is set.
+
+The latch is cleared in exactly one case. `mark_threads_spawned` answers
+what the latch held (`LatchBefore::Clear` / `Set`), and a spawn the platform
+refuses hands that answer to `retract_threads_spawned`, which clears the
+latch only on `Clear`. The argument is the announce-before-create rule
+itself: a latch that was clear says no thread has ever been created, so the
+announcing thread is alone, nothing else could have read the `true` it
+stored, and the refused spawn created nothing that could read it later —
+clearing restores the state the process was in. On `Set` another thread
+exists or existed and the store stays. A program that catches the
+`IllegalStateException` and stays single-threaded therefore keeps the fast
+paths it never left, instead of paying the locked path for the rest of the
+process for a thread that never ran.
 
 ---
 

@@ -42,12 +42,12 @@
 //! monitors does not leak. Debug builds assert against a 64 Ki
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
-use parking_lot::lock_api::RawMutex as _;
-use parking_lot::{Mutex, RawMutex};
+use crate::hash::FxBuildHasher;
+use crate::sync::{Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
@@ -82,7 +82,7 @@ struct PerKey {
 impl PerKey {
     fn new() -> Self {
         Self {
-            raw: RawMutex::INIT,
+            raw: RawMutex::new(),
             owner_tid: AtomicU64::new(0),
             reentries: AtomicU32::new(0),
         }
@@ -103,7 +103,7 @@ struct Entry {
 /// Number of independent registry shards. A power of two so
 /// [`shard_index`] is a shift, not a modulo. 16 spreads concurrently
 /// live *distinct* keys across separate `HashMap`s (and separate
-/// `parking_lot::Mutex`es) without meaningfully growing per-shard
+/// [`Mutex`]es) without meaningfully growing per-shard
 /// bookkeeping — each shard is still a plain map with the same
 /// eviction rule as the unsharded registry.
 const MUTEX_SHARD_COUNT: usize = 16;
@@ -114,17 +114,33 @@ const MUTEX_SHARD_COUNT: usize = 16;
 /// shift picks the shard.
 const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
+/// One shard's table, on the crate's seedless hasher rather than on
+/// `RandomState`: the key is a heap address this process minted, never
+/// anything a program's input reaches, and the seeded default costs an
+/// entropy read plus SipHash on a lookup taken at every lock and unlock.
+/// The condition under which that trade stops holding is in [`crate::hash`].
+type ShardMap = HashMap<usize, Entry, FxBuildHasher>;
+
 /// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
 /// `Mutex<HashMap<_, _>>`s, one contended only by the keys that hash
 /// into it.
 struct Registry {
-    shards: [Mutex<HashMap<usize, Entry>>; MUTEX_SHARD_COUNT],
+    shards: [Mutex<ShardMap>; MUTEX_SHARD_COUNT],
 }
 
 impl Registry {
-    fn new() -> Self {
+    /// Built at compile time, so the registry needs no lazy initialisation.
+    ///
+    /// A `OnceLock` here would name `std::sys::sync::once::futex::Once::call`,
+    /// an undefined symbol in the object holding this crate's `extern "C"`
+    /// entry points, which the linker follows into `std` in every program
+    /// (`.claude/roadmap/perf.md` §6.9). Nothing is lost: an empty
+    /// `HashMap` allocates nothing until its first insertion, so the static
+    /// costs a shard array of empty maps and no first-call branch.
+    const fn new() -> Self {
         Self {
-            shards: std::array::from_fn(|_| Mutex::new(HashMap::new())),
+            shards: [const { Mutex::new(HashMap::with_hasher(FxBuildHasher::new())) };
+                MUTEX_SHARD_COUNT],
         }
     }
 }
@@ -141,10 +157,10 @@ fn shard_index(key: usize) -> usize {
     (h >> (u64::BITS - SHARD_BITS)) as usize
 }
 
-static KEYS: OnceLock<Registry> = OnceLock::new();
+static KEYS: Registry = Registry::new();
 
-fn keys(key: usize) -> &'static Mutex<HashMap<usize, Entry>> {
-    &KEYS.get_or_init(Registry::new).shards[shard_index(key)]
+fn keys(key: usize) -> &'static Mutex<ShardMap> {
+    &KEYS.shards[shard_index(key)]
 }
 
 /// Mint a stable non-zero id for the current thread.
@@ -334,9 +350,7 @@ pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
 /// tests / debugging.
 #[doc(hidden)]
 pub fn registry_len() -> usize {
-    KEYS.get()
-        .map(|r| r.shards.iter().map(|s| s.lock().len()).sum())
-        .unwrap_or(0)
+    KEYS.shards.iter().map(|s| s.lock().len()).sum()
 }
 
 /// Reset the debug counters and drop the registry. Exposed for
@@ -348,10 +362,8 @@ pub fn __reset_counters_for_tests() {
         LOCKS.store(0, Ordering::Relaxed);
         UNLOCKS.store(0, Ordering::Relaxed);
     }
-    if let Some(registry) = KEYS.get() {
-        for shard in &registry.shards {
-            shard.lock().clear();
-        }
+    for shard in &KEYS.shards {
+        shard.lock().clear();
     }
 }
 
@@ -601,10 +613,10 @@ mod tests {
 
             a.join().unwrap();
             let waited = b.join().unwrap();
-            // After A's 5 ms hold, B's wait must be observable.
-            // The 1 ms floor absorbs Windows timer resolution
-            // (`thread::sleep(5ms)` can return after as little as
-            // ~1 ms when the host's high-resolution timer is off).
+            // B must have waited on A, not sailed through. The floor is
+            // well under A's hold because `thread::sleep` guarantees only a
+            // lower bound the platform's timer granularity can undercut; the
+            // assertion is that B blocked at all, not for how long.
             assert!(
                 waited >= Duration::from_millis(1),
                 "thread B should have blocked while A held the mutex, waited {:?}",

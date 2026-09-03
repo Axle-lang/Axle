@@ -3,8 +3,8 @@
 Both concurrency worlds share **one process-global monotonic `i64` handle
 counter** (`NEXT_HANDLE`, an `AtomicI64` in `thread.rs`) but **one task
 registry per thread**: `TASKS` is a `thread_local!`
-`RefCell<TaskTable>`, reached through `with_tasks` — a plain `RefCell`
-borrow, no lock, because nothing outside the owning thread can see it.
+`LazySlot<TaskTable>`, reached through `with_tasks` — a plain borrow, no
+lock, because nothing outside the owning thread can see it.
 
 The counter is global so the per-thread tables can never mint the same
 `i64`. A handle is therefore globally unambiguous *as an identity*, and
@@ -16,6 +16,10 @@ thread the key is simply absent, which the consume verbs report as
 `with_tasks`'s closure must not re-enter `with_tasks`: a syscall, a native
 callback, or a coroutine `resume` may touch the table, so every call site
 releases the borrow before making such a call.
+
+`with_tasks` answers `Option<R>`, and every caller names what it does with
+`None` — see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)
+for why the miss is reported rather than asserted.
 
 ---
 
@@ -49,7 +53,7 @@ answers O(active) rather than O(total):
 | Index | Answers | Maintenance rule |
 |---|---|---|
 | `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, and `wake_waiters`; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
-| `timers: BTreeMap<Instant, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
+| `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
 | `waiters: HashMap<i64, Vec<i64>>` | coroutines parked on a dependency | pushed by `park(coro, dep)`; drained by `wake_waiters` when the dep resolves or is removed |
 
 There is **no IO index**. "Which fds fired" is answered out of band by the

@@ -35,6 +35,23 @@ pub(crate) mod block_cache;
 #[allow(unsafe_code)]
 #[path = "mem/frame_pool.rs"]
 pub(crate) mod frame_pool;
+/// libc's heap, installed as Rust's — one allocator for the whole
+/// process, and the reason a binary's floor is what it is.
+#[allow(unsafe_code)]
+#[path = "mem/global_alloc.rs"]
+pub mod global_alloc;
+
+/// Rust's `Box` / `Vec` / `String` go through libc like Axle's own heap.
+/// Two heaps in one process is a mismatched free waiting for a block to
+/// cross the FFI boundary, and the default allocator drags std's
+/// allocation-failure and panic-reporting path into every binary.
+#[global_allocator]
+static GLOBAL: global_alloc::LibcAlloc = global_alloc::LibcAlloc;
+
+/// A thread-local value released on demand instead of by a destructor —
+/// the carrier every per-thread cache in this crate rides.
+#[path = "mem/lazy_slot.rs"]
+pub(crate) mod lazy_slot;
 #[allow(unsafe_code)]
 #[path = "mem/memory.rs"]
 pub mod memory;
@@ -57,9 +74,13 @@ pub mod shared_obj;
 #[allow(unsafe_code)]
 #[path = "mem/string_cache.rs"]
 pub mod string_cache;
+/// What a runtime-spawned thread hands back before it ends — the explicit
+/// replacement for the thread-local destructors the linker turns into
+/// roots.
+#[path = "mem/thread_teardown.rs"]
+pub(crate) mod thread_teardown;
 
 // concurrency/ — threads, coroutines, task handles, mutex.
-#[allow(unsafe_code)]
 #[path = "concurrency/coro/mod.rs"]
 pub mod coro;
 #[path = "concurrency/coro_round.rs"]
@@ -72,6 +93,25 @@ pub(crate) mod io_poller;
 #[allow(unsafe_code)]
 #[path = "concurrency/mutex.rs"]
 pub mod mutex;
+/// The single seam between this runtime and the platform's thread API —
+/// `std::thread::spawn` is deliberately not used (see the module header).
+#[allow(unsafe_code)]
+#[path = "concurrency/os_thread.rs"]
+pub(crate) mod os_thread;
+/// The block a spawn's arguments and a coroutine's frame travel in — owned
+/// here rather than by `thread`, because a frame never involves a thread.
+#[allow(unsafe_code)]
+#[path = "concurrency/spawn_args.rs"]
+pub mod spawn_args;
+/// The single-threaded latch every thread creator announces through — read
+/// by the fast paths that elide synchronisation while no second thread exists.
+#[path = "concurrency/spawn_latch.rs"]
+pub(crate) mod spawn_latch;
+/// The locks the runtime is built on — const-constructible, so a registry
+/// can be a `static` with no first-use gate to drag `std` into every binary.
+#[allow(unsafe_code)]
+#[path = "concurrency/sync/mod.rs"]
+pub(crate) mod sync;
 #[path = "concurrency/task_table.rs"]
 pub(crate) mod task_table;
 #[allow(unsafe_code)]
@@ -83,15 +123,39 @@ pub mod thread;
 #[path = "ffi/ffi.rs"]
 pub mod ffi;
 #[allow(unsafe_code)]
-#[path = "ffi/fs_shims.rs"]
+#[path = "ffi/fs_shims/mod.rs"]
 pub mod fs_shims;
 #[allow(unsafe_code)]
 #[path = "ffi/marshal/mod.rs"]
 pub mod marshal;
+/// Environment-variable lookup, taken from the OS rather than from `std` —
+/// one seam for the whole crate, for the same reason `os_time` is one.
+#[path = "ffi/os_env.rs"]
+pub(crate) mod os_env;
+/// The wall clock, the monotonic clock and the thread sleep, taken from the
+/// OS rather than from `std` — the object holding this crate's `extern "C"`
+/// entry points names what it calls, and an undefined `std` symbol there is
+/// followed by the linker in every program.
+///
+/// Public because `axle_stdlib`'s `std::sys` clock natives answer the same
+/// three questions: one implementation behind both surfaces, and one platform
+/// seam for `check_platform_cross.sh` to hold.
+#[path = "ffi/os_time.rs"]
+pub mod os_time;
+/// The `printf` / `eprintf` families and the format interpolation
+/// behind them — the destination of every compiled `println`.
+#[path = "ffi/printf.rs"]
+pub mod printf;
 
 /// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
 /// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
 pub(crate) mod diag;
+/// The hasher every `HashMap` in this crate is built on — seedless, and the
+/// module says under what condition that stays sound.
+pub(crate) mod hash;
+/// Formatting into a fixed stack buffer — what this crate reaches for instead
+/// of `format!`, whose symbol the linker follows into `alloc` and `std`.
+pub(crate) mod stackfmt;
 
 pub mod exception;
 /// Facts about the machine running the program — the ones a compile-time

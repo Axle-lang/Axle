@@ -79,7 +79,10 @@ the timeout (nearest timer, capped by `MAX_PARK`) and, when `io_poller::
 has_armed()`, calls `io_poller::wait_ready` — one `epoll_pwait`/`kevent`/
 `GetQueuedCompletionStatus` that returns only the ready handles into `READY`.
 When no fd is armed (only offload / thread joins), it blocks on the offload
-completion notify or `thread::sleep(timeout)`. The reactor logic is
+completion notify or `os_time::sleep_at_least(timeout)` — which rounds a
+sub-millisecond wait up, since the platform sleep is millisecond-granular and
+rounding down would turn this park into a busy loop. The timeout itself is the
+distance between two `os_time::Monotonic` readings. The reactor logic is
 OS-agnostic; the only per-OS code is `io_poller`'s raw-handle trio
 (`add_raw` / `modify_raw` / `delete_raw`, `#[cfg(unix)]` vs
 `#[cfg(windows)]`) over the `RawSocketHandle` alias — a Unix `RawFd`, a
@@ -143,6 +146,6 @@ receives it as a normal `string` value and frees it at scope exit.
 - [`async-world.md`](async-world.md) — event loop and scheduler
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
-- `crates/4-runtime/axle_runtime/src/concurrency/coro/offload.rs` — `OffloadOutcome`, `register_offload`
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`
 - `crates/5-stdlib/axle_stdlib/native/net/async_io_sys.rs` — platform seam
 - `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

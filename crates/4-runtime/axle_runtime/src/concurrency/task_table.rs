@@ -26,16 +26,20 @@
 //! call sites are unchanged; only the mutating + draining operations are
 //! methods, which is the one place the indices are kept in step.
 
+use crate::coro::types::ResultDrop;
+use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
+use crate::hash::FxBuildHasher;
+use crate::os_thread::JoinHandle;
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::Deref;
-use std::thread::JoinHandle;
-use std::time::Instant;
+use std::sync::Arc;
+
+use crate::os_time::Monotonic;
 
 /// What a spawned worker thread hands back: its widened `i64` result and any
 /// exception it raised, captured on the worker (before its thread-local slot
 /// dies) so the joiner can re-stash it. `None` on the normal-return path.
-pub(crate) type ThreadOutcome = (i64, Option<crate::coro::StashedException>);
+pub(crate) type ThreadOutcome = (i64, Option<StashedException>);
 
 /// One registered task — the entry kind decides which consumption verb is
 /// legal: a thread handle is `join`ed ([`crate::thread::axle_thread_await`]),
@@ -53,28 +57,28 @@ pub(crate) enum TaskEntry {
     Thread(JoinHandle<ThreadOutcome>),
     /// Live coroutine registered by [`crate::coro::axle_coro_create`],
     /// advanced by the event loop.
-    Coro(crate::coro::CoroTask),
+    Coro(CoroTask),
     /// Finished coroutine awaiting consumption: result (or captured exception)
     /// parked until its awaiter takes it.
     Done {
         result: i64,
-        exception: Option<crate::coro::StashedException>,
+        exception: Option<StashedException>,
         /// How `result` must be released — see
         /// [`crate::coro::types::ResultDrop`]. `axle_future_cancel` releases
         /// it; a normal `await` consumes it instead. `ResultDrop::None` on
         /// the exception path (no result) and on every kind not yet
         /// classified this way.
-        result_drop: crate::coro::types::ResultDrop,
+        result_drop: ResultDrop,
     },
     /// Timer future from [`crate::coro::axle_timer_create`] — resolves once
     /// the deadline passes; the event loop parks until the nearest one when
     /// idle.
-    Timer { deadline: Instant },
+    Timer { deadline: Monotonic },
     /// Readiness-driven IO future (non-blocking socket op). Its fd is armed on
     /// the OS event queue ([`crate::io_poller`]); the event loop attempts it
     /// only when the poller reports that fd ready. Built by the stdlib's async
     /// natives through [`crate::coro::register_io`].
-    Io(Box<dyn crate::coro::IoPollable>),
+    Io(Box<dyn IoPollable>),
     /// Blocking work offloaded onto the runtime's bounded worker pool (file
     /// reads, DNS, HTTP — the libuv-style pool side). Unlike a user
     /// [`TaskEntry::Thread`], it is consumed with `await`, and an error
@@ -82,37 +86,9 @@ pub(crate) enum TaskEntry {
     /// pool worker that eventually publishes the job's `OffloadOutcome` into
     /// it — see [`crate::coro::OffloadSlot`] and
     /// [`crate::coro::register_offload`].
-    Offload(std::sync::Arc<crate::coro::OffloadSlot>),
+    Offload(Arc<OffloadSlot>),
 }
 
-/// FxHash-style hasher for the `i64` future handles. The handles are a
-/// dense monotonic counter, so the default SipHash is pure overhead on a
-/// table touched on every future register / poll / consume; a single
-/// multiply-rotate is collision-free enough and an order of magnitude
-/// cheaper. Keyed only by `i64`/`u64` writes (the handle); the byte
-/// fallback exists only to satisfy the trait.
-#[derive(Default)]
-pub(crate) struct FxI64Hasher(u64);
-
-impl Hasher for FxI64Hasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write_u64(&mut self, i: u64) {
-        const K: u64 = 0x51_7c_c1_b7_27_22_0a_95;
-        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(K);
-    }
-    fn write_i64(&mut self, i: i64) {
-        self.write_u64(i as u64);
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.write_u64(b as u64);
-        }
-    }
-}
-
-type FxBuildHasher = BuildHasherDefault<FxI64Hasher>;
 type TaskMap = HashMap<i64, TaskEntry, FxBuildHasher>;
 
 /// One coroutine drained for resumption: its resume fn + the frame teardown
@@ -127,7 +103,7 @@ pub(crate) struct RunnableCoro {
     pub(crate) owned_str_count: i64,
     /// Carried so the scheduler can stamp it on the completed `Done` entry
     /// (see [`crate::coro::types::ResultDrop`]).
-    pub(crate) result_drop: crate::coro::types::ResultDrop,
+    pub(crate) result_drop: ResultDrop,
 }
 
 #[derive(Default)]
@@ -139,7 +115,7 @@ pub(crate) struct TaskTable {
     /// Pending timer deadlines → the handles waiting on them. Over-complete
     /// (a consumed timer's deadline may linger → at worst one early poll
     /// wake-up). Sorted, so the nearest is `keys().next()`.
-    timers: BTreeMap<Instant, Vec<i64>>,
+    timers: BTreeMap<Monotonic, Vec<i64>>,
     /// Reverse dependency edge: `blocker handle → coroutines parked on it`.
     /// Drained back to `runnable` when the blocker resolves or vanishes.
     waiters: HashMap<i64, Vec<i64>, FxBuildHasher>,
@@ -161,7 +137,7 @@ impl TaskTable {
     }
 
     /// Register a fresh, runnable coroutine.
-    pub(crate) fn insert_coro(&mut self, handle: i64, task: crate::coro::CoroTask) {
+    pub(crate) fn insert_coro(&mut self, handle: i64, task: CoroTask) {
         self.map.insert(handle, TaskEntry::Coro(task));
         self.runnable.push_back(handle);
     }
@@ -169,14 +145,14 @@ impl TaskTable {
     /// Register a pending IO future. Its fd is armed on the
     /// [`crate::io_poller`] by the caller (`register_io` / the reactor's
     /// re-arm), which is what the driver's park waits on.
-    pub(crate) fn insert_io(&mut self, handle: i64, io: Box<dyn crate::coro::IoPollable>) {
+    pub(crate) fn insert_io(&mut self, handle: i64, io: Box<dyn IoPollable>) {
         self.map.insert(handle, TaskEntry::Io(io));
     }
 
     /// Take the pending IO future `handle` out of the table for a lock-free
     /// attempt (a non-`Io` or absent entry yields `None`). The reactor
     /// reinserts it via [`insert_settled`] once attempted.
-    pub(crate) fn remove_io(&mut self, handle: i64) -> Option<Box<dyn crate::coro::IoPollable>> {
+    pub(crate) fn remove_io(&mut self, handle: i64) -> Option<Box<dyn IoPollable>> {
         if matches!(self.map.get(&handle), Some(TaskEntry::Io(_))) {
             if let Some(TaskEntry::Io(io)) = self.map.remove(&handle) {
                 return Some(io);
@@ -186,7 +162,7 @@ impl TaskTable {
     }
 
     /// Register a timer future awaited at `deadline`.
-    pub(crate) fn insert_timer(&mut self, handle: i64, deadline: Instant) {
+    pub(crate) fn insert_timer(&mut self, handle: i64, deadline: Monotonic) {
         self.map.insert(handle, TaskEntry::Timer { deadline });
         self.timers.entry(deadline).or_default().push(handle);
     }
@@ -217,8 +193,8 @@ impl TaskTable {
         &mut self,
         handle: i64,
         result: i64,
-        exception: Option<crate::coro::StashedException>,
-        result_drop: crate::coro::types::ResultDrop,
+        exception: Option<StashedException>,
+        result_drop: ResultDrop,
     ) {
         self.map.insert(
             handle,
@@ -298,7 +274,7 @@ impl TaskTable {
 
     /// The nearest live timer deadline, dropping any whose handle has
     /// already been consumed (the lingering-deadline case).
-    pub(crate) fn nearest_timer(&mut self) -> Option<Instant> {
+    pub(crate) fn nearest_timer(&mut self) -> Option<Monotonic> {
         loop {
             let &deadline = self.timers.keys().next()?;
             // Pop the bucket so the map can be read without aliasing the

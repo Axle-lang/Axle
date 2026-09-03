@@ -140,7 +140,7 @@ Split into six sub-modules:
 |---|---|
 | `coro/types.rs` | `CoroTask`, `StashedException`, `ResultDrop` (payload-release classification of a resolved handle), `RESUMING`/`PARK_DEP` thread-locals, `THREAD_POLL_TICK` |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
-| `coro/offload.rs` | `OffloadOutcome`, `register_offload` (blocking work on a 4-worker pool) |
+| `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
 | `coro/consume.rs` | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
 | `coro/join.rs` | the `await all` collector (`axle_join_begin` / `_step` / `_take_raw` / `_finish`) — see [`join-all.md`](join-all.md) |
 | `coro/mod.rs` | `axle_coro_create`, `axle_timer_create`, `axle_future_is_done` + tests |
@@ -153,8 +153,9 @@ alternates two engines until the awaited handle resolves:
    `advance_io_round` settles the handles the OS event queue already
    reported ready, and when a whole round makes no progress `park_idle` /
    `park_idle_until` block — on `io_poller::wait_ready` when any fd is
-   armed, otherwise on the offload completion notify or a plain sleep —
-   capped by the nearest timer deadline and by `MAX_PARK` (50 ms).
+   armed, otherwise on the offload completion notify or
+   `os_time::sleep_at_least` — capped by the nearest timer deadline and by
+   `MAX_PARK` (50 ms).
 
 The reactor is `io_poller`, one persistent `Poller` from the `polling`
 crate per thread (epoll / kqueue / event ports / IOCP behind one API); there
@@ -163,7 +164,7 @@ is no hand-rolled per-OS `poll(2)` / `WSAPoll` path.
 ### Frame teardown
 
 On completion, exception or cancel, the scheduler calls
-`thread::teardown_coro_frame` which frees owned `AxleString` fields first
+`spawn_args::teardown_coro_frame` which frees owned `AxleString` fields first
 (via the codegen-emitted offset descriptor), then releases the frame block
 back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
 exit path so a string built inside an `async fn` is never leaked.
@@ -255,7 +256,13 @@ single-iteration double-await from being double-reported by the replay.
 `Async::sleep(ms)` is `std/concurrent`'s `__axle_stdlib_concurrent_Async_sleep`
 native, which calls `axle_timer_create(ms)`. The timer is a
 `TaskEntry::Timer { deadline }` in the task table; the scheduler parks until
-the nearest deadline when idle.
+the nearest deadline when idle. Every deadline — a timer's, a `wait_for`'s, the
+park's own cap — is an `os_time::Monotonic`, the runtime's own reading of the
+platform monotonic clock: the wall clock jumps when the machine is
+re-synchronised, and a deadline that moved backwards with it would fire late by
+however far the correction went. `saturating_deadline(ms)` is the single
+constructor, and it clamps rather than wraps, so a delay past the clock's
+representable end parks effectively forever instead of resolving at once.
 
 `f.timeout(ms)` lowers to `axle_future_wait_for(f, ms)` + branch: if it
 returns `false` (deadline hit), emit `axle_future_cancel(f)` then

@@ -12,7 +12,8 @@
 //! because it is also called from `axle_coro_create`'s re-entry guard path.
 
 use axle_common::lang::exception_name as exception_class_name;
-use std::time::Instant;
+
+use crate::os_time::Monotonic;
 
 use crate::coro_round::run_one_round;
 use crate::coro_scheduler::{capture_pending, park_idle, park_idle_until};
@@ -70,7 +71,7 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
             })
         }
         Some(TaskEntry::Timer { deadline }) => {
-            if Instant::now() >= *deadline {
+            if Monotonic::now() >= *deadline {
                 map.remove(&handle);
                 Step::Answer(ConsumeRaw::Value(0))
             } else {
@@ -89,7 +90,11 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
         Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => Step::Answer(ConsumeRaw::Pending),
         Some(TaskEntry::Thread(_)) => Step::Answer(ConsumeRaw::WrongVerb),
         None => Step::Answer(ConsumeRaw::Missing),
-    });
+    })
+    // With no table the handle is not one this thread filed, which is the
+    // same answer as an absent key — and `Missing` is the loud arm: the
+    // consuming verb raises on it rather than returning a fabricated value.
+    .unwrap_or(Step::Answer(ConsumeRaw::Missing));
     let slot = match step {
         Step::Answer(c) => return c,
         Step::OffloadReady(slot) => slot,
@@ -209,7 +214,7 @@ pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
         if super::axle_future_is_done(handle) {
             return true;
         }
-        if Instant::now() >= deadline {
+        if Monotonic::now() >= deadline {
             return false;
         }
         if !run_one_round() {
@@ -242,7 +247,11 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         Some(TaskEntry::Coro(c)) if c.running => None,
         Some(TaskEntry::Thread(_)) => None,
         _ => table.remove(&handle),
-    });
+    })
+    // No table is nothing to remove, which lands on the `None` no-op arm
+    // below: a payload this thread cannot reach is leaked rather than freed
+    // twice, and that is the direction this default runs.
+    .flatten();
     // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
     // releases its resources through its own `Drop` — both handled by `removed`
     // going out of scope. A `Done` result is a payload with no `Drop` of its
@@ -256,7 +265,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
     // `Done`, and fell into a `_ => {}` that read as "nothing to do here".
     // Naming them makes the compiler ask the question of the next one.
     match removed {
-        Some(TaskEntry::Coro(c)) => crate::thread::teardown_coro_frame(
+        Some(TaskEntry::Coro(c)) => crate::spawn_args::teardown_coro_frame(
             c.frame,
             c.frame_size,
             c.owned_str_offsets,
@@ -299,7 +308,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         // resume, and a thread is not cancellable. Both were left in the table
         // by the selection above.
         None => {}
-        // Nothing but an `Instant`: the entry *is* the timer, so removing it
+        // Nothing but a deadline: the entry *is* the timer, so removing it
         // from the table above is the whole cancellation.
         Some(TaskEntry::Timer { .. }) => {}
         // Unreachable by the selection above, which leaves a thread in place —
@@ -431,7 +440,9 @@ mod tests {
         // `Drop` and by the deadline below.
         while !with_tasks(
             |t| matches!(t.get(&handle), Some(TaskEntry::Offload(s)) if s.is_finished()),
-        ) {
+        )
+        .expect("a live thread always has a task table")
+        {
             std::thread::yield_now();
         }
 
@@ -456,7 +467,8 @@ mod tests {
         // removes it, so a second attempt on the same handle sees Missing
         // — the double-consume detection the awaiter's `catch` depends on.
         let id = next_handle();
-        with_tasks(|t| t.insert_done(id, 5, None, crate::coro::types::ResultDrop::None));
+        with_tasks(|t| t.insert_done(id, 5, None, crate::coro::types::ResultDrop::None))
+            .expect("a live thread always has a task table");
         assert!(matches!(try_consume(id), Consume::Value(5)));
         assert!(matches!(try_consume(id), Consume::Missing));
     }
