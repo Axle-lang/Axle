@@ -1,0 +1,171 @@
+//! One TLS connection: the TCP socket, the rustls session, and the pump
+//! between them.
+//!
+//! `rustls::StreamOwned` drives the handshake lazily on the first read or
+//! write, which is the shape the HTTP client wants — `connect` returns as
+//! soon as the socket is up, and a certificate that does not verify
+//! surfaces at the first write, with the reason.
+//!
+//! Trust comes from `webpki-roots`, compiled in. Not the OS store, on
+//! purpose: the same roots on every platform means a program that
+//! connects on one host connects on all of them, which is the property a
+//! cross-platform language owes its users.
+
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls_pki_types::ServerName;
+
+/// A connected, encrypted stream.
+pub(crate) struct TlsStream {
+    inner: StreamOwned<ClientConnection, TcpStream>,
+}
+
+/// The verified root set, built once. Building it walks every bundled
+/// certificate, and a program that opens many connections would otherwise
+/// pay for that on each one.
+fn client_config() -> Arc<ClientConfig> {
+    use std::sync::OnceLock;
+    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let roots = RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            };
+            Arc::new(
+                ClientConfig::builder()
+                    .with_root_certificates(roots)
+                    .with_no_client_auth(),
+            )
+        })
+        .clone()
+}
+
+impl TlsStream {
+    /// Resolve, connect, and arm the session. The handshake itself runs on
+    /// the first read or write.
+    pub(crate) fn connect(host: &str, port: u16, timeout_millis: i32) -> Result<Self, String> {
+        // Owned before the socket exists: a name rustls will not accept is
+        // a caller error, and answering it without having opened a
+        // connection is both faster and easier to read.
+        let server_name = ServerName::try_from(host.to_string())
+            .map_err(|_| format!("tls connect: `{host}` is not a valid server name"))?;
+
+        let deadline = (timeout_millis > 0).then(|| Duration::from_millis(timeout_millis as u64));
+        let socket = open_socket(host, port, deadline)?;
+        if let Some(d) = deadline {
+            socket
+                .set_read_timeout(Some(d))
+                .and_then(|()| socket.set_write_timeout(Some(d)))
+                .map_err(|e| format!("tls connect: deadline refused: {e}"))?;
+        }
+
+        let session = ClientConnection::new(client_config(), server_name)
+            .map_err(|e| format!("tls connect {host}: {e}"))?;
+        Ok(Self {
+            inner: StreamOwned::new(session, socket),
+        })
+    }
+
+    /// Decrypted bytes, or `0` at end of stream. A peer that closes without
+    /// the close-notify alert is reported as end of stream rather than as
+    /// an error: HTTP/1.1 framing by EOF depends on reading that case, and
+    /// most servers on the web close that way.
+    pub(crate) fn read(&mut self, out: &mut [u8]) -> Result<usize, String> {
+        match self.inner.read(out) {
+            Ok(n) => Ok(n),
+            Err(e) if is_clean_close(&e) => Ok(0),
+            Err(e) => Err(format!("tls read: {e}")),
+        }
+    }
+
+    /// Encrypt and send. Answers what was taken; the caller loops.
+    pub(crate) fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+        self.inner
+            .write(data)
+            .and_then(|n| self.inner.flush().map(|()| n))
+            .map_err(|e| format!("tls write: {e}"))
+    }
+
+    /// Send close-notify. A failure here is not reported: the caller is
+    /// closing, and there is nothing left to do about it.
+    pub(crate) fn shutdown(&mut self) {
+        self.inner.conn.send_close_notify();
+        let _ = self.inner.flush();
+    }
+}
+
+/// `true` when the error means the peer went away without the alert.
+fn is_clean_close(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionAborted
+    )
+}
+
+/// Resolve `host:port` and connect to the first address that answers.
+fn open_socket(host: &str, port: u16, deadline: Option<Duration>) -> Result<TcpStream, String> {
+    let target = format!("{host}:{port}");
+    let addrs = target
+        .to_socket_addrs()
+        .map_err(|e| format!("tls connect: resolve {target}: {e}"))?;
+    let mut last: Option<std::io::Error> = None;
+    for addr in addrs {
+        let attempt = match deadline {
+            Some(d) => TcpStream::connect_timeout(&addr, d),
+            None => TcpStream::connect(addr),
+        };
+        match attempt {
+            Ok(s) => return Ok(s),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(match last {
+        Some(e) => format!("tls connect {target}: {e}"),
+        None => format!("tls connect {target}: no address resolved"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_a_host_that_is_not_a_server_name_is_refused_before_connecting() {
+        // No socket is opened, so this answers instantly even though the
+        // name could never resolve either.
+        let Err(err) = TlsStream::connect("not a host name", 443, 100) else {
+            panic!("a name with spaces is not a server name");
+        };
+        assert!(err.contains("not a valid server name"), "{err}");
+    }
+
+    #[test]
+    fn test_connecting_to_a_closed_port_names_the_target() {
+        let Err(err) = TlsStream::connect("127.0.0.1", 9, 500) else {
+            panic!("port 9 refuses a connection");
+        };
+        assert!(err.contains("127.0.0.1:9"), "{err}");
+    }
+
+    #[test]
+    fn test_an_unexpected_eof_reads_as_end_of_stream() {
+        // HTTP/1.1 framing by EOF depends on this: a server that closes
+        // without close-notify has still delivered a complete body.
+        let e = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        assert!(is_clean_close(&e));
+        let e = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        assert!(!is_clean_close(&e), "a reset is a failure, not an ending");
+    }
+
+    #[test]
+    fn test_the_root_store_is_not_empty() {
+        // An empty store verifies nothing and would refuse every server,
+        // which reads at the call site exactly like a network failure.
+        assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());
+        assert!(Arc::ptr_eq(&client_config(), &client_config()));
+    }
+}
