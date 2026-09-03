@@ -405,20 +405,83 @@ mod tests {
 
     /// A tree deeper than [`MAX_REMOVE_DEPTH`] reports a failure code rather
     /// than overflowing the stack, and the deepest levels survive.
+    ///
+    /// **Every level is one character**, so the whole tree is shorter than any
+    /// path bound a platform imposes and the depth bound is the only thing
+    /// left that can refuse it. Named levels (`l0`, `l1`, …) put the tree past
+    /// `MAX_PATH` around level 45, and the test then passed on Windows for a
+    /// reason it was not written to check: raising `MAX_REMOVE_DEPTH` left it
+    /// green.
     #[test]
     fn test_remove_recursive_past_the_depth_bound_refuses() {
         let s = Scratch::new("remove_depth");
         let mut deep = s.root.clone();
-        for level in 0..(MAX_REMOVE_DEPTH + 4) {
-            deep = deep.join(format!("l{level}"));
+        for _ in 0..(MAX_REMOVE_DEPTH + 4) {
+            deep = deep.join("d");
         }
         fs::create_dir_all(&deep).expect("creatable scratch");
+        assert!(
+            deep.as_os_str().len() < 248,
+            "the tree must stay inside every path bound, or the refusal              this checks is not the one being measured: {}",
+            deep.display()
+        );
         assert_ne!(
-            axle_rt_remove_recursive(s.c("l0").as_ptr()),
+            axle_rt_remove_recursive(s.c("d").as_ptr()),
             0,
             "a tree past the bound is refused, not walked"
         );
         assert!(deep.exists(), "the refusal stops before the deepest level");
+    }
+
+    /// A path past the platform's legacy limit is an ordinary path: it is
+    /// created, queried and removed through the shims like any other.
+    ///
+    /// Windows caps the `…W` entry points at `MAX_PATH` unless the path is
+    /// handed over in the verbatim form, and the failure that cap produces is
+    /// `ERROR_PATH_NOT_FOUND` — reported as [`Kind::Missing`], so a tree the
+    /// process cannot address reads as a tree that is not there. The three
+    /// verbs are asserted together because each reaches a different family of
+    /// entry point: the attribute query, the create, and the directory walk.
+    ///
+    /// Shallow on purpose — twelve levels against a bound of
+    /// [`MAX_REMOVE_DEPTH`] — so the depth bound cannot be what answers.
+    #[test]
+    fn test_shims_address_a_path_past_the_legacy_limit() {
+        let s = Scratch::new("longpath");
+        let level = "w".repeat(30);
+        let mut rel = String::from("deep");
+        for _ in 0..12 {
+            rel.push('/');
+            rel.push_str(&level);
+        }
+        let deep = s.c(&rel);
+        let joined = deep.to_string_lossy().into_owned();
+        assert!(
+            joined.len() > 260,
+            "the case needs a path past the legacy limit, got {}",
+            joined.len()
+        );
+
+        assert_eq!(
+            axle_rt_mkdirs(deep.as_ptr()),
+            0,
+            "a long path is created, not refused"
+        );
+        assert_eq!(
+            axle_rt_path_kind(deep.as_ptr()),
+            2,
+            "a long path answers as the directory it is, not as missing"
+        );
+        assert!(
+            axle_rt_path_mtime_ms(deep.as_ptr()) > 1_000_000_000_000,
+            "a long path carries a readable mtime"
+        );
+        assert_eq!(
+            axle_rt_remove_recursive(s.c("deep").as_ptr()),
+            0,
+            "a long tree is walked and removed"
+        );
+        assert_eq!(axle_rt_path_kind(s.c("deep").as_ptr()), 0);
     }
 
     /// Link `link` at `target`, or `false` when the platform will not let

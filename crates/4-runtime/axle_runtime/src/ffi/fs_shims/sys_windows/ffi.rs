@@ -84,6 +84,20 @@ pub(super) struct ByHandleFileInformation {
     pub(super) file_index_low: u32,
 }
 
+/// The SDK's `MAX_PATH`: the longest path, NUL included, the `…W` entry points
+/// accept in their ordinary form. Past it a path must be handed over in the
+/// verbatim form (see `wide::WidePath::for_win32`), which is what lifts the
+/// bound.
+pub(super) const LEGACY_PATH_UNITS: usize = 260;
+
+/// `CreateDirectoryW` refuses a path within twelve units of
+/// [`LEGACY_PATH_UNITS`] — it reserves the difference for an `8.3` child name —
+/// so the threshold the verbatim form is chosen at is this one, not `MAX_PATH`
+/// itself. One threshold for every verb: a directory is the strictest of them,
+/// and a path handed over verbatim earlier than it had to be addresses the
+/// same file.
+pub(super) const LEGACY_DIR_UNITS: usize = LEGACY_PATH_UNITS - 12;
+
 /// UTF-16 units in `WIN32_FIND_DATAW::cFileName` — the SDK's `MAX_PATH`,
 /// which bounds one entry's name even where the path to it is longer.
 pub(super) const FIND_DATA_NAME_UNITS: usize = 260;
@@ -147,6 +161,12 @@ extern "system" {
     pub(super) fn DeleteFileW(name: *const u16) -> i32;
     pub(super) fn SetFileAttributesW(name: *const u16, attributes: u32) -> i32;
     pub(super) fn RemoveDirectoryW(name: *const u16) -> i32;
+    pub(super) fn GetFullPathNameW(
+        name: *const u16,
+        len: u32,
+        buf: *mut u16,
+        file_part: *mut *mut u16,
+    ) -> u32;
     pub(super) fn GetCurrentDirectoryW(len: u32, buf: *mut u16) -> u32;
     pub(super) fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
     pub(super) fn FindFirstFileW(name: *const u16, data: *mut FindDataW) -> Handle;

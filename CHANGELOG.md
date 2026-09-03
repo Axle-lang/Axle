@@ -176,6 +176,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A path past 260 characters is reachable on Windows.** `Path`'s queries and
+  `std::fs`'s create and remove verbs handed the path straight to the Win32
+  entry points, which cap it at `MAX_PATH` unless it is written in the
+  verbatim `\\?\` form. Past that a path did not report as *too long* — it
+  reported as **not there**, so a directory a program had just created read
+  back as missing, and a recursive remove stopped partway through a tree it
+  claimed to have removed. A long path is now resolved and handed over
+  verbatim, which is what lifts the cap; the 4096-byte bound the runtime
+  documents is the only one left, and it still refuses rather than truncates.
+
 - **Re-binding an owned slot from a call releases what it superseded.** The
   reclaim required the allocation to happen at the store, so
   `buf = malloc<i8>(n)` in a loop was balanced while `buf = copyOf(src, n)`

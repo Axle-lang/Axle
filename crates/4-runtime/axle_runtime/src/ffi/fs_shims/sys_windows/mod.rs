@@ -15,7 +15,10 @@
 //! a [`wide::WidePath`]. Those helpers carry `#[inline(never)]`, and that is
 //! what makes the sentence true of the *compiled* walk: the inliner hoists a
 //! callee's `alloca` into the caller's entry block, so an inlined helper would
-//! put its buffer on every frame of the recursion at once.
+//! put its buffer on every frame of the recursion at once. The claim is what
+//! prices the conversion in [`wide::WidePath::for_win32`], which holds three
+//! such buffers at its peak: three is a helper's frame, and it would be three
+//! per level if any of these were inlined.
 
 mod ffi;
 mod wide;
@@ -61,7 +64,7 @@ const FIND_ALL_SUFFIX: [u16; 2] = [b'\\' as u16, b'*' as u16];
 // makes the module header's claim a mechanism rather than a hope.
 #[inline(never)]
 fn attributes(path: &CPath) -> Option<FileAttributeData> {
-    let wide = WidePath::widen(path.as_bytes(), &[])?;
+    let wide = WidePath::for_win32(path.as_bytes(), &[])?;
     let mut data = FileAttributeData::default();
     // SAFETY: `wide` is NUL-terminated and lives across the call; `data` is a
     // live `WIN32_FILE_ATTRIBUTE_DATA` matching the info level, only written.
@@ -78,7 +81,7 @@ fn attributes(path: &CPath) -> Option<FileAttributeData> {
 /// semantics, so a *directory* handle opens at all.
 #[inline(never)]
 fn resolved(path: &CPath) -> Option<ByHandleFileInformation> {
-    let wide = WidePath::widen(path.as_bytes(), &[])?;
+    let wide = WidePath::for_win32(path.as_bytes(), &[])?;
     // SAFETY: `wide` is NUL-terminated and lives across the call; the null
     // security descriptor and template are the documented defaults.
     let handle = unsafe {
@@ -158,7 +161,7 @@ pub(super) fn mtime_millis(path: &CPath) -> Option<i64> {
 /// created; an existing directory is the platform's own failure.
 #[inline(never)]
 pub(super) fn create_dir(path: &CPath) -> bool {
-    let Some(wide) = WidePath::widen(path.as_bytes(), &[]) else {
+    let Some(wide) = WidePath::for_win32(path.as_bytes(), &[]) else {
         return false;
     };
     // SAFETY: `wide` is NUL-terminated and lives across the call; a null
@@ -179,7 +182,7 @@ pub(super) fn create_dir(path: &CPath) -> bool {
 /// too, so a refused removal leaves the tree exactly as it was found.
 #[inline(never)]
 pub(super) fn remove_entry(path: &CPath) -> bool {
-    let Some(wide) = WidePath::widen(path.as_bytes(), &[]) else {
+    let Some(wide) = WidePath::for_win32(path.as_bytes(), &[]) else {
         return false;
     };
     let found = attributes(path);
@@ -217,7 +220,7 @@ fn unlink(wide: &WidePath, is_directory_shaped: bool) -> bool {
 /// Remove the directory at `path`, which must already be empty.
 #[inline(never)]
 pub(super) fn remove_empty_dir(path: &CPath) -> bool {
-    let Some(wide) = WidePath::widen(path.as_bytes(), &[]) else {
+    let Some(wide) = WidePath::for_win32(path.as_bytes(), &[]) else {
         return false;
     };
     // SAFETY: `wide` is NUL-terminated and lives across the call.
@@ -229,7 +232,7 @@ pub(super) fn remove_empty_dir(path: &CPath) -> bool {
 /// caller descends.
 #[inline(never)]
 fn find_first(path: &CPath, data: &mut FindDataW) -> Handle {
-    let Some(wide) = WidePath::widen(path.as_bytes(), &FIND_ALL_SUFFIX) else {
+    let Some(wide) = WidePath::for_win32(path.as_bytes(), &FIND_ALL_SUFFIX) else {
         return INVALID_HANDLE_VALUE;
     };
     // SAFETY: `wide` is NUL-terminated and lives across the call; `data` is a

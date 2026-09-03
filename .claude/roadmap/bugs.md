@@ -201,25 +201,6 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟠 **`fs_shims` sur Windows plafonne toute opération à 259 caractères de
-  chemin.** `WidePath::widen` passe le chemin brut à `CreateFileW` /
-  `GetFileAttributesExW` / `CreateDirectoryW` / `RemoveDirectoryW` /
-  `DeleteFileW` / `FindFirstFileW` sans préfixe `\\?\`, et ni les binaires de
-  test ni les binaires produits ne portent de manifeste `longPathAware` — donc
-  la clé registre `LongPathsEnabled` ne s'applique pas non plus. `MAX_PATH_BYTES`
-  promet 4096 octets et la doctrine du module est « refusé, jamais tronqué » ;
-  en pratique un chemin ≥ 260 échoue en `ERROR_PATH_NOT_FOUND`, rapporté comme
-  `Kind::Missing` — *le fichier n'est pas là*, et non *ce chemin est trop long*.
-  Régression de capacité face à `std::fs`, qui préfixe. Le correctif oblige à
-  réécrire les `/` en `\` en même temps (l'espace verbatim ne normalise rien),
-  d'où `path::SEPARATOR` / `is_separator` désormais dans les seams : les deux
-  moitiés de la décision sont au même endroit. Effet de bord à corriger avec :
-  `abi.rs::test_remove_recursive_refuses_a_tree_past_the_depth_bound` passe
-  aujourd'hui **pour la mauvaise raison** — le chemin construit (≈ 328
-  caractères) heurte la limite de longueur vers le niveau 45, pas
-  `MAX_REMOVE_DEPTH`. Mettre `MAX_REMOVE_DEPTH` à 1000 et le test reste vert :
-  la garde de la borne de profondeur n'existe pas sur Windows.
-
 - 🟠 **`axle_rt_remove_recursive` garde la course symlink que
   `std::fs::remove_dir_all` a fermée en amont.** Le walk classe avec
   `sys::link_kind` (un `lstat`, qui ne suit pas) puis ouvre le répertoire avec
