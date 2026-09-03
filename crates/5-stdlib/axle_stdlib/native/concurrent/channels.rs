@@ -9,13 +9,25 @@
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
+use parking_lot::Mutex;
 
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
-/// Unbounded MPMC channel
+/// The message a closed channel answers every send and receive with.
+const CHANNEL_CLOSED: &str = "channel closed";
+
+/// MPMC channel, unbounded or bounded.
+///
+/// The sender sits behind a lock in an `Option` so `close()` can drop it
+/// while another thread is parked in `receive()`: a receiver observes
+/// end-of-stream exactly when every sender is gone, so dropping the one this
+/// channel holds is what turns a pending `receive()` into the closed error
+/// and every later `send` into a refusal. The registry slot itself is
+/// released once, by the compiler, at scope exit — `close()` releases the
+/// resource, which for a channel is its sending half.
 pub struct Channel<T> {
-    sender: Sender<T>,
+    sender: Mutex<Option<Sender<T>>>,
     receiver: Receiver<T>,
 }
 
@@ -23,20 +35,44 @@ impl<T: Send + 'static> Channel<T> {
     /// Create an unbounded channel
     pub fn unbounded() -> Self {
         let (sender, receiver) = unbounded();
-        Self { sender, receiver }
+        Self::from_pair(sender, receiver)
     }
 
     /// Create a bounded channel with capacity
     pub fn bounded(capacity: usize) -> Self {
         let (sender, receiver) = bounded(capacity);
-        Self { sender, receiver }
+        Self::from_pair(sender, receiver)
     }
 
-    /// Send a message (blocking if full)
+    fn from_pair(sender: Sender<T>, receiver: Receiver<T>) -> Self {
+        Self {
+            sender: Mutex::new(Some(sender)),
+            receiver,
+        }
+    }
+
+    /// The sending half, cloned out from under the lock so a blocking send
+    /// never holds it — a `close()` racing a full bounded `send` must not
+    /// wait for the space that only a receiver can make. `None` once closed.
+    fn live_sender(&self) -> Option<Sender<T>> {
+        self.sender.lock().clone()
+    }
+
+    /// Send a message (blocking if full); refused once the channel is closed.
     pub fn send(&self, value: T) -> AxleResult<()> {
-        self.sender
+        let Some(sender) = self.live_sender() else {
+            return Err(AxleError::Threading(CHANNEL_CLOSED.to_string()));
+        };
+        sender
             .send(value)
             .map_err(|e| AxleError::Threading(e.to_string()))
+    }
+
+    /// Close the sending half. Pending and later `receive()` calls answer the
+    /// closed error once the queue is drained; every later `send` is refused.
+    /// Idempotent: a second close finds nothing to drop.
+    pub fn close(&self) {
+        self.sender.lock().take();
     }
 
     /// Receive a message (blocking if empty).
@@ -53,9 +89,10 @@ impl<T: Send + 'static> Channel<T> {
         }
     }
 
-    /// Try send without blocking
+    /// Try send without blocking; `false` when full or closed.
     pub fn try_send(&self, value: T) -> bool {
-        self.sender.try_send(value).is_ok()
+        self.live_sender()
+            .is_some_and(|sender| sender.try_send(value).is_ok())
     }
 
     /// Try receive without blocking
@@ -63,9 +100,9 @@ impl<T: Send + 'static> Channel<T> {
         self.receiver.try_recv().ok()
     }
 
-    /// Clone sender for multiple producers
-    pub fn sender(&self) -> Sender<T> {
-        self.sender.clone()
+    /// Clone sender for multiple producers; `None` once the channel is closed.
+    pub fn sender(&self) -> Option<Sender<T>> {
+        self.live_sender()
     }
 
     /// Clone receiver for consumption
@@ -119,6 +156,10 @@ fn channel_try_receive(handle: i64) -> i32 {
 }
 
 fn channel_close(handle: i64) {
+    handles::with::<ConcurrentChannel, ()>(handle, Channel::close);
+}
+
+fn channel_release(handle: i64) {
     handles::release::<ConcurrentChannel>(handle);
 }
 
@@ -160,7 +201,15 @@ fn __axle_stdlib_concurrent_UnboundedChannel_tryReceive(handle: i64) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_UnboundedChannel_close(handle: i64) {
+    // The resource a channel owns is its sending half: dropping it is what a
+    // parked receiver observes as end-of-stream. The registry slot goes at
+    // scope exit, through `__release`.
     channel_close(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel___release(handle: i64) {
+    channel_release(handle);
 }
 
 // ============================================================================
@@ -194,7 +243,13 @@ fn __axle_stdlib_concurrent_BoundedChannel_tryReceive(handle: i64) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_BoundedChannel_close(handle: i64) {
+    // Same as the unbounded half: the sending half is the resource.
     channel_close(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel___release(handle: i64) {
+    channel_release(handle);
 }
 
 #[cfg(test)]
@@ -244,10 +299,7 @@ mod tests {
         drop(raw_tx);
         // Build a dummy sender for the other half (Channel struct requires one).
         let (dummy_tx, _dummy_rx) = crossbeam_channel::unbounded::<i32>();
-        let closed_ch = Channel {
-            sender: dummy_tx,
-            receiver: raw_rx,
-        };
+        let closed_ch = Channel::from_pair(dummy_tx, raw_rx);
         // `closed_ch.receiver.recv()` must return Err because `raw_tx` was dropped.
         let result = closed_ch.receive();
         assert!(
@@ -255,5 +307,28 @@ mod tests {
             "Channel::receive should return Err when all senders are dropped, got: {:?}",
             result
         );
+    }
+
+    /// `close()` is the end-of-stream signal a parked `receive()` waits for:
+    /// the one sender the channel holds is dropped, so a receiver on another
+    /// thread is released with the closed error instead of parking forever.
+    #[test]
+    fn test_channel_close_releases_a_parked_receiver() {
+        let channel: std::sync::Arc<Channel<i32>> = std::sync::Arc::new(Channel::unbounded());
+        let consumer = {
+            let channel = channel.clone();
+            std::thread::spawn(move || channel.receive().is_err())
+        };
+        channel.close();
+        assert!(
+            consumer.join().expect("consumer thread"),
+            "a receive pending across close() must answer the closed error"
+        );
+        assert!(!channel.try_send(1), "a send after close() is refused");
+        assert!(
+            channel.send(2).is_err(),
+            "a blocking send after close() is refused"
+        );
+        channel.close();
     }
 }

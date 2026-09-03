@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// std/io/path — lastModified through the runtime's `axle_rt_path_mtime_ms`,
+// which reads the platform's own timestamp instead of std::time. Catches a
+// stat that answers a sentinel or a pre-epoch clamp for a live file, and a
+// conversion that does not move when the file is rewritten.
+use std::io::path::Path;
+
+fn main() : i32 ! IOException {
+    let p : Path = Path::from("axle_sample_rtfs_mtime.tmp");
+    p.writeText("one");
+
+    let first : i64 = p.lastModified();
+    // The first ten-digit epoch second (2001-09-09): a file this program just
+    // created cannot predate it.
+    if (first <= 1000000000000) { return 1; }
+
+    // Filesystem timestamp granularity is coarser than this loop, so the
+    // rewrite is retried until the clock moves rather than slept on.
+    let moved : bool = false;
+    let tries : i64 = 0;
+    while (tries < 2000) {
+        p.writeText("two");
+        if (p.lastModified() > first) {
+            moved = true;
+            tries = 2000;
+        } else {
+            tries = tries + 1;
+        }
+    }
+    if (!moved) { return 2; }
+
+    p.delete();
+    return 0;
+}

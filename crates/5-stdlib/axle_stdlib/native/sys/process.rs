@@ -476,6 +476,10 @@ fn __axle_stdlib_process_Process_close(handle: i64, _err: *mut AxleException) {
             }
         }
     });
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process___release(handle: i64) {
     handles::release::<ProcessHandle>(handle);
 }
 

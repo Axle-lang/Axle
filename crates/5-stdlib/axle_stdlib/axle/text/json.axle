@@ -19,8 +19,8 @@
 
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, putStr, bytePtrFromAddr};
-use std::core::ascii::{hexLower, isHexDigit};
-use std::text::{bytesToString, stringFromBytes, bufferPtr, __boolToString};
+use std::core::ascii::{hexLower, hexVal, isHexDigit};
+use std::text::{bytesToString, stringFromBytes, bufferPtr, parseF64, __boolToString, __txtPutUtf8};
 
 // ─── ASCII byte constants ──────────────────────────────────────
 //
@@ -452,4 +452,301 @@ fn jsonBoolToString(v : bool) : string {
 /** The JSON literal `null`. */
 fn jsonNull() : string {
     return "null";
+}
+
+// --- Reading (a cursor over a validated document) --------------
+//
+// The parser above answers "is this JSON"; this half answers "what does it
+// say". It reuses those helpers rather than a second scanner: each one is
+// pure, takes an explicit start and answers the position past what it read,
+// so locating a member is the object loop written once more while keeping the
+// two positions the validating loop throws away.
+//
+// No tree is built. A `Json` holds the document and walks it per lookup, so
+// reading a field costs a scan and no allocation beyond the value it hands
+// back. That is the right trade for what this exists for — a response with a
+// dozen fields, read once — and the wrong one for a large document read
+// repeatedly, which wants a tree this deliberately is not.
+
+/**
+ * Does the quoted key at `start` (its opening quote) and ending at `end`
+ * (past its closing quote) spell `key`?
+ *
+ * Compared as bytes when the span carries no escape, which is every key an
+ * API sends; a span holding one is decoded first, so `"a\\u0062"` still
+ * matches `"ab"`.
+ */
+fn __jsonKeyEquals(src : string, start : i64, end : i64, key : string) : bool {
+    let inner : i64 = start + 1;
+    let stop : i64 = end - 1;
+    let escaped : bool = false;
+    for (i of inner..stop) {
+        if ((src.byteAt(i) & 0xFF) == BACKSLASH_CHAR) { escaped = true; }
+    }
+    if (escaped) { return __jsonDecodeString(src, start, end).equals(key); }
+
+    if (stop - inner != key.byteLength) { return false; }
+    for (i of inner..stop) {
+        if ((src.byteAt(i) & 0xFF) != (key.byteAt(i - inner) & 0xFF)) { return false; }
+    }
+    return true;
+}
+
+/**
+ * The quoted string spanning `[start, end)` — `start` at its opening quote,
+ * `end` past its closing one — with its escapes decoded.
+ *
+ * A lone surrogate, or a high surrogate with no low one after it, encodes as
+ * U+FFFD: [`__txtPutUtf8`] refuses to emit a surrogate, and a decoder that
+ * dropped the byte instead would shorten the string a caller measured.
+ */
+fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
+    let span : i64 = end - start;
+    if (span <= 2) { return ""; }
+
+    // A decoded string is never longer than its escaped form: the shortest
+    // escape is two bytes and the longest expansion of one is four.
+    let bufferStore : i8[] = malloc<i8>(span);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
+    let out : i64 = 0;
+    let cursor : i64 = start + 1;
+    let stop : i64 = end - 1;
+
+    while (cursor < stop) {
+        let byte : i32 = src.byteAt(cursor) & 0xFF;
+        if (byte != BACKSLASH_CHAR) {
+            putByte(buffer, out, byte);
+            out = out + 1;
+            cursor = cursor + 1;
+            continue;
+        }
+        cursor = cursor + 1;
+        if (cursor >= stop) { break; }
+        let esc : i32 = src.byteAt(cursor) & 0xFF;
+        cursor = cursor + 1;
+
+        if (esc == LOWER_U_CHAR) {
+            let cp : i32 = __jsonHex4(src, cursor, stop);
+            cursor = cursor + 4;
+            // A surrogate pair is one scalar written as two escapes.
+            if (cp >= 55296 && cp <= 56319 && cursor + 6 <= stop) {
+                if ((src.byteAt(cursor) & 0xFF) == BACKSLASH_CHAR
+                    && (src.byteAt(cursor + 1) & 0xFF) == LOWER_U_CHAR) {
+                    let low : i32 = __jsonHex4(src, cursor + 2, stop);
+                    if (low >= 56320 && low <= 57343) {
+                        cp = 65536 + ((cp - 55296) * 1024) + (low - 56320);
+                        cursor = cursor + 6;
+                    }
+                }
+            }
+            out = __txtPutUtf8(buffer, out, cp);
+            continue;
+        }
+
+        let decoded : i32 = esc;
+        if (esc == LOWER_N_CHAR) { decoded = LF_CHAR; }
+        if (esc == LOWER_R_CHAR) { decoded = CR_CHAR; }
+        if (esc == LOWER_T_CHAR) { decoded = TAB_CHAR; }
+        if (esc == LOWER_B_CHAR) { decoded = BACKSPACE_CHAR; }
+        if (esc == LOWER_F_CHAR) { decoded = FORM_FEED_CHAR; }
+        putByte(buffer, out, decoded);
+        out = out + 1;
+    }
+    return bytesToString(bufferStore, out);
+}
+
+/** The scalar four hex digits at `pos` spell, or U+FFFD when they do not. */
+fn __jsonHex4(src : string, pos : i64, stop : i64) : i32 {
+    if (pos + 4 > stop) { return 65533; }
+    let value : i32 = 0;
+    for (i of (0 as i64)..(4 as i64)) {
+        let byte : i32 = src.byteAt(pos + i) & 0xFF;
+        if (!isHexDigit(byte)) { return 65533; }
+        value = (value * 16) + hexVal(byte);
+    }
+    return value;
+}
+
+/**
+ * Byte position of the value bound to `key` in the object starting at `pos`,
+ * or `-1` when there is no such member — or when `pos` does not start an
+ * object at all, which is the same answer for the same reason: the caller
+ * asked for a field and there is none.
+ *
+ * The loop is the one in `__jsonParseObject`, written once more because that
+ * one discards the two positions this needs. Validation already ran, so a
+ * malformed shape here is impossible rather than merely unhandled.
+ */
+fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
+    let cursor : i64 = __jsonEat(src, __jsonSkipWs(src, pos, len), len, OPEN_BRACE_CHAR);
+    if (cursor < 0) { return -1; }
+
+    let scanning : bool = true;
+    while (scanning) {
+        cursor = __jsonSkipWs(src, cursor, len);
+        if (__jsonEat(src, cursor, len, CLOSE_BRACE_CHAR) >= 0) { return -1; }
+
+        let keyStart : i64 = cursor;
+        let keyEnd : i64 = __jsonParseString(src, cursor, len);
+        if (keyEnd < 0) { return -1; }
+
+        cursor = __jsonEat(src, __jsonSkipWs(src, keyEnd, len), len, COLON_CHAR);
+        if (cursor < 0) { return -1; }
+
+        let valueStart : i64 = __jsonSkipWs(src, cursor, len);
+        cursor = __jsonParseValue(src, cursor, len);
+        if (cursor < 0) { return -1; }
+
+        // The first binding wins. A duplicate key is legal JSON and every
+        // reader has to pick one; the first is what a single scan sees, and
+        // stopping there keeps a lookup O(position of the answer) rather than
+        // O(document).
+        if (__jsonKeyEquals(src, keyStart, keyEnd, key)) { return valueStart; }
+
+        cursor = __jsonSkipWs(src, cursor, len);
+        let comma : i64 = __jsonEat(src, cursor, len, COMMA_CHAR);
+        if (comma < 0) { scanning = false; } else { cursor = comma; }
+    }
+    return -1;
+}
+
+/**
+ * A read cursor over one JSON document.
+ *
+ * **Validated once, at construction; every accessor is then total.** That is
+ * the whole contract: `new Json(text)` is the one place a malformed document
+ * is reported, so nothing below it has to ask again and no accessor carries a
+ * `!`. A key that is absent, or bound to a value of another shape, answers the
+ * neutral value — the policy `HttpResponse.header` already follows for an
+ * absent header — and `has` tells the two apart when it matters.
+ *
+ * The document is walked per lookup rather than parsed into a tree, so a
+ * cursor costs one string and a read costs a scan. That is the right trade for
+ * a response with a dozen fields read once, and the wrong one for a large
+ * document read repeatedly. Members of nested objects are not reachable from
+ * here.
+ */
+class Json {
+    /** The document, owned by this cursor for its lifetime. */
+    src : string;
+    /** Its byte length, read once — every accessor bounds its scan on it. */
+    len : i64;
+
+    /**
+     * Take a cursor over `text` without validating it — [`parse`](#parse) is
+     * the entry point, and this is what it calls once the document has been
+     * checked.
+     *
+     * Safe on a malformed document all the same: every accessor answers the
+     * neutral value on a shape it cannot read, so an unchecked cursor simply
+     * answers nothing rather than reading past anything.
+     */
+    constructor(text : string) {
+        self.src = text;
+        self.len = text.byteLength;
+    }
+
+    /**
+     * Validate `text` and answer a cursor over it — **the entry point**.
+     *
+     * The one call that can fail. Every accessor is total, which is what
+     * makes reading pleasant: the shape is settled here, once, and nothing
+     * after it has to ask again.
+     *
+     * @param text  a complete JSON document
+     * @throws ParseException if `text` is not one.
+     */
+    pub static fn parse(text : string) : Json ! ParseException {
+        if (!jsonValidate(text)) {
+            throw ParseException("not a JSON document");
+        }
+        return new Json(text);
+    }
+
+    /** Whether the document binds `key` at its top level. */
+    pub fn has(self, key : string) : bool {
+        return __jsonMember(self.src, 0, self.len, key) >= 0;
+    }
+
+    /**
+     * The string bound to `key`, escapes decoded. `""` when the key is absent
+     * or bound to something that is not a string.
+     */
+    pub fn text(self, key : string) : string {
+        let pos : i64 = __jsonMember(self.src, 0, self.len, key);
+        if (pos < 0) { return ""; }
+        if ((self.src.byteAt(pos) & 0xFF) != QUOTE_CHAR) { return ""; }
+        let end : i64 = __jsonParseString(self.src, pos, self.len);
+        if (end < 0) { return ""; }
+        return __jsonDecodeString(self.src, pos, end);
+    }
+
+    /**
+     * The integer bound to `key`. `0` when absent or not a number.
+     *
+     * A fractional or exponent part is **truncated toward zero**, not rounded
+     * and not refused: JSON has one number type, so `1.9` and `1` are the same
+     * kind of value and a caller asking for an integer has already said which
+     * half it wants.
+     */
+    pub fn int(self, key : string) : i64 {
+        let pos : i64 = __jsonMember(self.src, 0, self.len, key);
+        if (pos < 0) { return 0; }
+        let cursor : i64 = pos;
+        let negative : bool = false;
+        if ((self.src.byteAt(cursor) & 0xFF) == MINUS_CHAR) {
+            negative = true;
+            cursor = cursor + 1;
+        }
+        let value : i64 = 0;
+        let digits : i64 = 0;
+        while (cursor < self.len) {
+            let byte : i32 = self.src.byteAt(cursor) & 0xFF;
+            if (!__jsonIsDigit(byte)) { break; }
+            value = (value * 10) + ((byte - ZERO_CHAR) as i64);
+            digits = digits + 1;
+            cursor = cursor + 1;
+        }
+        if (digits == 0) { return 0; }
+        if (negative) { return 0 - value; }
+        return value;
+    }
+
+    /**
+     * The number bound to `key`, as IEEE-754. `0.0` when absent or not a
+     * number.
+     */
+    pub fn num(self, key : string) : f64 {
+        let pos : i64 = __jsonMember(self.src, 0, self.len, key);
+        if (pos < 0) { return 0.0; }
+        let end : i64 = __jsonParseNumber(self.src, pos, self.len);
+        if (end < 0) { return 0.0; }
+        // The span validated as a JSON number and every JSON number is a shape
+        // `parseF64` accepts, so the catch is unreachable — it is there to keep
+        // the accessor total, not to handle a case.
+        try {
+            return parseF64(__jsonSpan(self.src, pos, end));
+        } catch e : ParseException {
+            return 0.0;
+        }
+    }
+
+    /** The boolean bound to `key`. `false` when absent or not a boolean. */
+    pub fn flag(self, key : string) : bool {
+        let pos : i64 = __jsonMember(self.src, 0, self.len, key);
+        if (pos < 0) { return false; }
+        return __jsonEatKeyword(self.src, pos, self.len, "true") >= 0;
+    }
+}
+
+/** The raw bytes of `src[start..end)` as a string — no escape handling. */
+fn __jsonSpan(src : string, start : i64, end : i64) : string {
+    let span : i64 = end - start;
+    if (span <= 0) { return ""; }
+    let bufferStore : i8[] = malloc<i8>(span);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
+    for (i of (0 as i64)..span) {
+        putByte(buffer, i, src.byteAt(start + i) & 0xFF);
+    }
+    return bytesToString(bufferStore, span);
 }

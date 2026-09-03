@@ -7,12 +7,18 @@
 //! `use std::sys::<name>;`.
 
 use axle_runtime::marshal::AxleString;
+use axle_runtime::os_time::{monotonic_nanos, sleep_millis, wall_clock_millis};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 // ─── Clocks ─────────────────────────────────────────────
+
+// The three clock natives are the runtime's `os_time` seen from Axle. That
+// module holds the one platform seam for this question — two `sys` blocks
+// `check_platform_cross.sh` compiles for both targets — and a second
+// implementation here would be a second thing to keep right.
 
 /// Wall-clock time in milliseconds since the Unix epoch.
 ///
@@ -21,22 +27,15 @@ use std::sync::OnceLock;
 /// Windows timers).
 #[axle_native]
 fn __axle_stdlib_sys_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    wall_clock_millis()
 }
 
 /// Monotonic counter in nanoseconds. Absolute value is opaque;
-/// use it to time deltas across calls. Anchored to an
-/// arbitrary process-start instant so it never goes backwards.
+/// use it to time deltas across calls. Anchored where the platform
+/// anchors it — boot on both — so it never goes backwards.
 #[axle_native]
 fn __axle_stdlib_sys_nanoTime() -> i64 {
-    use std::sync::OnceLock;
-    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
-    let epoch = *EPOCH.get_or_init(std::time::Instant::now);
-    let elapsed = std::time::Instant::now().saturating_duration_since(epoch);
-    elapsed.as_nanos().min(i64::MAX as u128) as i64
+    monotonic_nanos()
 }
 
 // ─── OS / arch info ─────────────────────────────────────
@@ -96,13 +95,11 @@ fn __axle_stdlib_sys_exit(code: i32) {
 }
 
 /// Block the current thread for `ms` milliseconds. Negative or
-/// zero is a no-op so user code doesn't have to guard against
-/// `Duration::from_millis` panicking on negatives.
+/// zero is a no-op, so a caller's arithmetic slip is not a wait of
+/// roughly five hundred million years.
 #[axle_native]
 fn __axle_stdlib_sys_sleep(ms: i64) {
-    if ms > 0 {
-        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
-    }
+    sleep_millis(ms);
 }
 
 // ─── OS version & GC hook ───────────────────────────────────
@@ -196,6 +193,46 @@ mod tests {
         let a = __axle_stdlib_sys_nanoTime();
         let b = __axle_stdlib_sys_nanoTime();
         assert!(b >= a, "nanoTime regressed: {} -> {}", a, b);
+    }
+
+    /// The native reads the runtime's monotonic clock, not a second one.
+    ///
+    /// The discriminator is the **origin**: a clock anchored at process start
+    /// and one anchored at boot both count nanoseconds and both run forwards,
+    /// so only the distance between two readings taken back to back can tell
+    /// them apart — it is the process's uptime, which is orders of magnitude
+    /// past this bound by the time a test binary reaches here.
+    #[test]
+    fn test_nano_time_reads_the_runtime_clock_not_a_second_origin() {
+        const CLOSE_ENOUGH_NANOS: i64 = 100_000_000;
+        let native = __axle_stdlib_sys_nanoTime();
+        let runtime = monotonic_nanos();
+        assert!(
+            (runtime - native).abs() < CLOSE_ENOUGH_NANOS,
+            "nanoTime {native} vs the runtime clock's {runtime}: different origins"
+        );
+    }
+
+    /// Same question for the wall clock: one implementation, one epoch.
+    #[test]
+    fn test_now_reads_the_runtime_wall_clock() {
+        const CLOSE_ENOUGH_MILLIS: i64 = 100;
+        let native = __axle_stdlib_sys_now();
+        let runtime = wall_clock_millis();
+        assert!(
+            (runtime - native).abs() < CLOSE_ENOUGH_MILLIS,
+            "now() answered {native} against the runtime clock's {runtime}"
+        );
+    }
+
+    /// And the sleep actually waits, so the routing above cannot be satisfied
+    /// by a shim that returns at once.
+    #[test]
+    fn test_sleep_waits_at_least_the_requested_time() {
+        let before = __axle_stdlib_sys_now();
+        __axle_stdlib_sys_sleep(30);
+        let waited = __axle_stdlib_sys_now() - before;
+        assert!(waited >= 25, "a 30 ms sleep waited {waited} ms");
     }
 
     #[test]

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// std/io/path — a nested tree built with mkdirs and removed with delete,
+// driving the runtime's own `axle_rt_mkdirs` / `axle_rt_remove_recursive`
+// rather than std::fs. Catches an ancestor the walk fails to create, a
+// recursive remove that stops at the first level, and an mkdirs that reports
+// failure on a tree that already exists.
+use std::io::path::Path;
+
+fn main() : i32 ! IOException {
+    let root : Path = Path::from("axle_sample_rtfs_tree");
+    let deep : Path = Path::from("axle_sample_rtfs_tree/a/b/c");
+
+    deep.mkdirs();
+    if (!deep.isDirectory()) { return 1; }
+    if (!Path::from("axle_sample_rtfs_tree/a").isDirectory()) { return 2; }
+    if (!Path::from("axle_sample_rtfs_tree/a/b").isDirectory()) { return 3; }
+
+    // An existing tree leaves nothing to create, so this is a success.
+    deep.mkdirs();
+
+    let leaf : Path = deep.join("leaf.txt");
+    leaf.writeText("payload");
+    if (!leaf.isFile()) { return 4; }
+
+    root.delete();
+    if (root.exists()) { return 5; }
+    if (leaf.exists()) { return 6; }
+    return 0;
+}

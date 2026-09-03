@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// `Closeable` promises `close()` is idempotent, and a program is entitled
+// to take that literally.
+//
+// A stdlib handle class *is* its `i64` — the address of a Rust `Box` — so a
+// `close()` that handed the registry slot back reconstructed that same box
+// on the second call: heap corruption, from source that did exactly what the
+// contract invited. Two releases were spelled as one method.
+//
+// They are now two, and each has a single owner. `close()` gives the
+// *resource* back (the fd, the socket, the child process) and says so as
+// often as it is asked; `__release` gives the *registration* back and is
+// stamped once, on the sole owner, by `drop_insertion` — no source can name
+// it, so no source can double it.
+//
+// exit codes:
+//   1 — the pattern stopped answering after being closed
+//   2 — a closed channel refused a `tryReceive`
+
+use std::text::regex::Pattern;
+use std::concurrent::UnboundedChannel;
+
+fn main() : i32 {
+    let p : Pattern = new Pattern("[0-9]+");
+    let hit : bool = p.find("abc 42");
+    try {
+        p.close();
+        p.close();
+        p.close();
+    } catch e : IOException {
+    }
+    if (!hit) { return 1; }
+
+    let ch : UnboundedChannel = new UnboundedChannel();
+    ch.trySend(7);
+    try {
+        ch.close();
+        ch.close();
+    } catch e : IOException {
+    }
+    if (ch.tryReceive() != 7) { return 2; }
+
+    return 0;
+}

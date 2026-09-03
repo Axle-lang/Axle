@@ -122,7 +122,13 @@ fn __axle_stdlib_regex_Pattern_split(handle: i64, input: AxleString) -> AxleStri
 }
 
 #[axle_native]
-fn __axle_stdlib_regex_Pattern_close(handle: i64, _err: *mut AxleException) {
+fn __axle_stdlib_regex_Pattern_close(_handle: i64, _err: *mut AxleException) {
+    // The compiled regex owns no OS resource, so the release contract has
+    // nothing to give back here; the registry slot goes at scope exit.
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern___release(handle: i64) {
     handles::release::<PatternHandle>(handle);
 }
 

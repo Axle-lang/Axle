@@ -20,7 +20,7 @@
 
 use std::ffi::libc::fs; // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
 use std::ffi::libc::cstr::strByteLen;
-use std::text::{bytesToString, bufferAddr, parseI32, parseI64, parseF64};
+use std::text::{bytesToString, bufferAddr, spanFits, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
 
 // ─── stdin handle (portable runtime shim) ───────────────────
@@ -295,6 +295,9 @@ class FileInputStream : InputStream {
             throw IOException("FileInputStream.readBytes: stream closed");
         }
         if (len <= 0) { return 0; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("FileInputStream.readBytes: window is outside the buffer");
+        }
         let dstAddr : i64 = bufferAddr(buf) + offset;
         let stream : ptr = asStream(self.handle);
         let got : i64 = fs::fread(asStream(dstAddr), 1, len, stream);
@@ -414,6 +417,9 @@ class FileOutputStream : OutputStream {
             throw IOException("FileOutputStream.writeBytes: stream closed");
         }
         if (len <= 0) { return; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("FileOutputStream.writeBytes: window is outside the buffer");
+        }
         let srcAddr : i64 = bufferAddr(buf) + offset;
         let written : i64 = fs::fwrite(asStream(srcAddr), 1, len, asStream(self.handle));
         if (written < len) {

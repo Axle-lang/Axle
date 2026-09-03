@@ -21,8 +21,12 @@
 //!   reachable through a compiler bug, never user code — the same
 //!   trust level codegen already places in every other lowering.
 //! - **Lifetime** — `release::<T>` reconstructs and drops the
-//!   `Box<T>`. Use-after-`release` is UB; deterministic scope-end
-//!   `close()` emission (codegen) is the planned structural guard.
+//!   `Box<T>`, so it must run exactly once. It is therefore unreachable
+//!   from Axle source: a handle class exposes it as `__release`, and
+//!   `axle_sema`'s `drop_insertion` stamps one call at the sole owner's
+//!   scope exit. A class's `close()` releases the *resource* and never the
+//!   registration — the split is what makes the idempotence the `Closeable`
+//!   contract promises true rather than merely stated.
 //! - **Null** — every accessor null-checks the handle first, so a
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.

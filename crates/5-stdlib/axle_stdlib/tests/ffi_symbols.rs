@@ -372,7 +372,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 37;
+    const PINNED_SCHEMA_VERSION: u32 = 38;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -400,12 +400,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 96),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 296),
+        ("HirClassExport", 320),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 648),
+        ("HirTraitMethodExport", 656),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 752),
-        ("HirFunction", 464),
+        ("HirFunctionExport", 760),
+        ("HirFunction", 472),
         ("HirType", 40),
     ];
     // A size move is not always a format move: a `#[serde(skip)]` field widens

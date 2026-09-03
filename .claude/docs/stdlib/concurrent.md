@@ -49,9 +49,11 @@
   drives it on its own loop), and an `async fn` may `spawn` a `Task<T>` and
   `.join()` it across a suspension. E0724 is retired.
 - IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
-  `ServerSocket.acceptAsync`, `HttpClient::getAsync/postAsync`,
-  `dnsResolveAsync` (see net.md). File IO has no async verbs —
-  `readFileAsync`/`writeFileAsync` are not implemented.
+  `ServerSocket.acceptAsync`, `dnsResolveAsync` (see net.md). HTTP is not
+  among them: `HttpClient::getAsync/postAsync` are written in Axle and
+  `spawn` the exchange, so they answer a `Task<string>` you `join()`.
+  File IO has no async verbs — `readFileAsync`/`writeFileAsync` are not
+  implemented.
 
 ## Traits
 
@@ -104,7 +106,7 @@
 
 ### `class ReentrantLock`
 
-Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lock()` / `unlock()` pairs (no RAII): they are independent operations with no guard held across the FFI boundary. Reentrant — the owning thread may `lock()` repeatedly and must `unlock()` a matching number of times. `isLocked()` reads the live lock state.
+Backed by the runtime's re-entrant per-key mutex registry (`axle_runtime::mutex`). The Axle ABI exposes explicit `lock()` / `unlock()` pairs (no RAII): they are independent operations with no guard held across the FFI boundary. Reentrant — the owning thread may `lock()` repeatedly and must `unlock()` a matching number of times. `isLocked()` reads the live lock state.
 
 | Method | Signature |
 |---|---|

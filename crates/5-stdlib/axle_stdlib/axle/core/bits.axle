@@ -10,9 +10,9 @@
  * reclaims the intended one-instruction lowering instead of a long
  * `testb`-chain expansion in every probe.
  *
- * All functions take signed `i32` / `i64` but treat the operand
- * as a raw bit pattern. `leadingZerosN(0) = N` / `trailingZerosN(0)
- * = N` by convention (matches LLVM's `is_zero_poison = false`).
+ * All functions take signed `i32` / `i64` but treat the operand as a raw bit
+ * pattern. `leadingZerosN(0) = N` and `trailingZerosN(0) = N` by convention,
+ * which matches LLVM's `is_zero_poison = false`.
  */
 
 // Operand bit-widths, used as the upper bound in rotates and

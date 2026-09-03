@@ -633,10 +633,24 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
             }
             DeclarationKind::Class(c) => {
                 for member in &c.members {
-                    if let ClassMember::Method(m) = member {
-                        if !m.throws.is_empty() {
+                    match member {
+                        ClassMember::Method(m) if !m.throws.is_empty() => {
                             map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
                         }
+                        // Keyed by the constructor's HIR name, not by the
+                        // `Class.member` shape the methods use, because that
+                        // is the name the export reads it back under.
+                        // `ConstructorDecl::throws` says a `new X(...)`
+                        // propagates to its caller exactly like a call — it
+                        // only does so once the name it travels under is one
+                        // the other side looks up.
+                        ClassMember::Constructor(ctor) if !ctor.throws.is_empty() => {
+                            map.insert(
+                                axle_hir::naming::ctor_of(&c.name),
+                                throw_names(&ctor.throws),
+                            );
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -836,16 +850,20 @@ fn prediscover_stdlib_classes(
                     functions.push(function_export(f, qualified, None, Some(&c.name)));
                 }
             }
+            // The explicit constructor, found once. Everything the export says
+            // about it is read off this — its signature, the names of its
+            // slots, and the error set a `new C(...)` propagates — so the four
+            // answers cannot disagree about which declaration they describe.
+            let ctor = c.members.iter().find_map(|memb| match memb {
+                ClassMember::Constructor(ctor) => Some(ctor),
+                _ => None,
+            });
             // A generic class's constructor body travels in the metadata so
             // user compilation monomorphises it locally (no per-(K, V)
             // factory). Register its canonical `Class::__ctor` HIR name as
             // own so `build_stdlib_metadata` keeps the lowered ctor — body
             // included — in the functions export.
-            if !c.generic_params.is_empty()
-                && c.members
-                    .iter()
-                    .any(|m| matches!(m, ClassMember::Constructor(_)))
-            {
+            if !c.generic_params.is_empty() && ctor.is_some() {
                 own.functions.insert(axle_hir::naming::ctor_of(&c.name));
             }
             let fields: Vec<HirFieldExport> = c
@@ -868,27 +886,32 @@ fn prediscover_stdlib_classes(
                     _ => None,
                 })
                 .collect();
-            let ctor_params: Vec<HirTypeRef> = c
-                .members
-                .iter()
-                .find_map(|memb| match memb {
-                    ClassMember::Constructor(ctor) => Some(
-                        ctor.params
-                            .iter()
-                            .map(|p| ast_type_to_shallow_ref(&p.param_type))
-                            .collect(),
-                    ),
-                    _ => None,
+            let ctor_params: Vec<HirTypeRef> = ctor
+                .map(|k| {
+                    k.params
+                        .iter()
+                        .map(|p| ast_type_to_shallow_ref(&p.param_type))
+                        .collect()
                 })
                 .unwrap_or_default();
-            let ctor_param_names: Vec<String> = c
-                .members
-                .iter()
-                .find_map(|memb| match memb {
-                    ClassMember::Constructor(ctor) => {
-                        Some(ctor.params.iter().map(|p| p.name.clone()).collect())
-                    }
-                    _ => None,
+            let ctor_param_names: Vec<String> = ctor
+                .map(|k| k.params.iter().map(|p| p.name.clone()).collect())
+                .unwrap_or_default();
+            // Filled here as well as in `build_modules::metadata`, and not
+            // left empty for the lowered pass to supply: an empty error set is
+            // a *claim* — that the constructor declares none — and the whole
+            // cost of getting this field wrong is that "not carried" reads as
+            // "declares nothing". Both producers answer the same question from
+            // the same declaration, so neither can be the one that lies.
+            let ctor_throws: Vec<String> = ctor
+                .map(|k| {
+                    k.throws
+                        .iter()
+                        .filter_map(|t| match t {
+                            axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                            _ => None,
+                        })
+                        .collect()
                 })
                 .unwrap_or_default();
             let extends: Vec<String> = match &c.base_class {
@@ -911,6 +934,7 @@ fn prediscover_stdlib_classes(
                 implements,
                 ctor_params,
                 ctor_param_names,
+                ctor_throws,
                 ctor_doc: None,
                 generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),

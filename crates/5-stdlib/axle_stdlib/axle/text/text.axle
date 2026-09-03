@@ -96,6 +96,33 @@ fn bufferAddr(buf : i8[]) : i64 {
 }
 
 /**
+ * Does the window `buf[offset .. offset+len)` lie inside `buf`?
+ *
+ * The one place a caller-supplied `(offset, len)` is measured against the
+ * buffer it addresses. Every site that reaches a byte through
+ * [`bufferAddr`] has already left the array behind — the FFI call it hands
+ * the address to sees a bare pointer and a count, and no bound at all. So
+ * the measurement has to happen here, while `buf` is still an array and
+ * still knows its own length.
+ *
+ * It **refuses** rather than clamping. A short read is a legitimate answer
+ * from a stream; a request reaching past the buffer is a caller that has
+ * miscounted, and silently serving a prefix of it hides the miscount until
+ * the data is wrong somewhere else. The addition is written as a
+ * subtraction because Axle's `+` wraps: `offset + len` on two large values
+ * is a small number that passes.
+ *
+ * @param buf     the array the window is taken from
+ * @param offset  first index of the window
+ * @param len     window length in bytes
+ */
+fn spanFits(buf : i8[], offset : i64, len : i64) : bool {
+    if (offset < 0 || len < 0) { return false; }
+    if (offset > buf.length) { return false; }
+    return len <= buf.length - offset;
+}
+
+/**
  * Reinterpret a buffer address as the opaque `ptr` an FFI binding takes —
  * the read side of `bufferAddr`, for a call that needs an offset into a
  * buffer rather than its base.

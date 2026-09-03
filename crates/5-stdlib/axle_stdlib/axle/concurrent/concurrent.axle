@@ -214,6 +214,13 @@ class UnboundedChannel : Channel {
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -256,6 +263,13 @@ class BoundedChannel : Channel {
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Executors ────────────────────────────────────────────────

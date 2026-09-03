@@ -147,8 +147,11 @@ fn isPrintable(c : i32) : bool {
 }
 
 /**
- * Punctuation : printable ASCII minus alphanumeric and space —
- * i.e. !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+ * Punctuation : printable ASCII minus alphanumeric and space, i.e.
+ *
+ * ```
+ * !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+ * ```
  *
  * @param c   codepoint to test; passes if printable but not space or alphanumeric
  */

@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// Reading a JSON document, with no network in sight.
+//
+// The contract this pins is the one that makes the surface pleasant to use:
+// **the document is validated once, by `Json::parse`, and every accessor is
+// total afterwards.** So `parse` is the only call that throws, and a key that
+// is absent — or bound to a value of another shape — answers the neutral value
+// rather than raising. `has` is what tells those two apart.
+//
+// The document is spelled with `\"` escapes rather than as a backtick
+// template: inside a template the lexer decodes `\"` to `"`, which would end
+// each JSON string a byte early and hand `parse` something that is not a
+// document at all.
+//
+// exit codes:
+//    1 — a string member came back wrong
+//    2 — an escape was not decoded
+//    3 — a \uXXXX escape, or a surrogate pair, was not decoded
+//    4 — an integer member came back wrong
+//    5 — a negative or fractional number was read wrong
+//    6 — a float member came back wrong
+//    7 — a boolean member came back wrong
+//    8 — `has` disagreed with the accessors
+//    9 — an absent key did not answer the neutral value
+//   10 — a key bound to the wrong shape did not answer the neutral value
+//   11 — a malformed document did not throw at `parse`
+//   12 — a valid document threw at `parse`
+
+use std::text::json::Json;
+
+fn main() : i32 {
+    try {
+        let doc = Json::parse("{ \"name\": \"Ada\", \"quoted\": \"a \\\"b\\\" c\", \"escaped\": \"tab\\there\", \"unicode\": \"A\\u00e9\\ud83d\\ude00\", \"age\": 36, \"below\": -17, \"truncating\": 1.9, \"ratio\": 2.5, \"ok\": true, \"off\": false, \"nested\": { \"deep\": 1 }, \"list\": [1, 2, 3] }");
+
+        // ── Strings, escapes decoded ────────────────────────────
+        if (!doc.text("name").equals("Ada")) { return 1; }
+        if (!doc.text("quoted").equals("a \"b\" c")) { return 2; }
+        if (!doc.text("escaped").equals("tab\there")) { return 2; }
+        // `A` is one byte, `é` is two, and the surrogate pair is one scalar
+        // written as two escapes — it must come back as four bytes, not two
+        // replacement characters.
+        if (!doc.text("unicode").equals("Aé😀")) { return 3; }
+
+        // ── Numbers ─────────────────────────────────────────────
+        if (doc.int("age") != 36) { return 4; }
+        if (doc.int("below") != -17) { return 5; }
+        // Truncated toward zero, not rounded: 1.9 asked as an integer is 1.
+        if (doc.int("truncating") != 1) { return 5; }
+        if (doc.num("ratio") != 2.5) { return 6; }
+
+        // ── Booleans ────────────────────────────────────────────
+        if (!doc.flag("ok")) { return 7; }
+        if (doc.flag("off")) { return 7; }
+
+        // ── Presence, and the neutral value ─────────────────────
+        if (!doc.has("name")) { return 8; }
+        if (doc.has("absent")) { return 8; }
+
+        // An absent key is not an error — it is the neutral value, and `has`
+        // is how a caller that needs the difference asks for it.
+        if (!doc.text("absent").isEmpty()) { return 9; }
+        if (doc.int("absent") != 0) { return 9; }
+        if (doc.num("absent") != 0.0) { return 9; }
+        if (doc.flag("absent")) { return 9; }
+
+        // A key bound to the wrong shape answers the same way: `name` is a
+        // string, so asking it for an integer is a question with no answer.
+        if (doc.int("name") != 0) { return 10; }
+        if (!doc.text("age").isEmpty()) { return 10; }
+        if (doc.flag("age")) { return 10; }
+        // A nested object and an array are values this cursor does not enter,
+        // so a scalar read of one is neutral rather than wrong.
+        if (!doc.text("nested").isEmpty()) { return 10; }
+        if (doc.int("list") != 0) { return 10; }
+
+        // ── The one call that throws ────────────────────────────
+        try {
+            let bad = Json::parse("{\"unterminated\": ");
+            return 11;
+        } catch e : ParseException {
+            // Expected: the document is refused where it is read, once.
+        }
+
+        return 0;
+    } catch e : ParseException {
+        return 12;
+    }
+}

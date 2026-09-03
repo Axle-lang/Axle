@@ -23,6 +23,15 @@ helpers need `use std::sys::…;`.
 | `hasProperty(key)` | `(string) : bool` |
 | `setProperty(key, value)` | `(string, string) : void` |
 
+`now`, `nanoTime` and `sleep` are the runtime's `ffi/os_time.rs` seen from
+Axle — the natives call `wall_clock_millis` / `monotonic_nanos` /
+`sleep_millis` and hold no clock of their own. One implementation for the
+question, and the platform lives in the two `sys` blocks
+`check_platform_cross.sh` compiles for both targets. `nanoTime` is therefore
+anchored where the platform anchors it (boot), not at process start: only
+differences between two readings are meaningful, which is what its contract
+has always said.
+
 ## `std/sys/process`
 
 ### Free functions
