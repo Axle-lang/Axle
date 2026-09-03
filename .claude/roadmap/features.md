@@ -810,3 +810,23 @@ externe avec un nom mangled par classe.
 `synchronized` est l'outil, et ce serait le seul état mutable partagé du langage,
 dans un modèle bâti sur le propriétaire unique. Ça se dit dans la doc au même
 endroit que la fonctionnalité.
+
+---
+
+## §62 — `Template<Arg>::method(…)` : appeler une statique sur une instanciation 🟡
+
+`Box<i32>::kindName()` ne parse pas (« unexpected `i32` in expression
+position »), et `Box::kindName()` est désormais refusé (E0759) parce que le
+template n'a pas de corps à appeler. Il reste donc une forme sans écriture : la
+statique d'une classe générique, appelée sur une instanciation.
+
+Ce qu'il faut : que le parseur accepte des arguments de type dans un chemin
+`::`, et que la résolution route vers la copie de l'instanciation — celle dont
+les corps sont émis — plutôt que vers le template.
+
+**Contournement d'ici là** : une statique qui ne dépend pas des paramètres de
+type est une fonction libre du module, et une statique qui en dépend est une
+méthode d'instance de l'instanciation.
+
+**Le garde** : `tests/samples/compile_fail/generics/static_call_on_generic_template.axle`
+tient le refus ; il devient un `compile_pass` le jour où la forme s'écrit.

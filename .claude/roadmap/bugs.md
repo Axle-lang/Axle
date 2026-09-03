@@ -201,6 +201,76 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
+- 🟠 **`fs_shims` sur Windows plafonne toute opération à 259 caractères de
+  chemin.** `WidePath::widen` passe le chemin brut à `CreateFileW` /
+  `GetFileAttributesExW` / `CreateDirectoryW` / `RemoveDirectoryW` /
+  `DeleteFileW` / `FindFirstFileW` sans préfixe `\\?\`, et ni les binaires de
+  test ni les binaires produits ne portent de manifeste `longPathAware` — donc
+  la clé registre `LongPathsEnabled` ne s'applique pas non plus. `MAX_PATH_BYTES`
+  promet 4096 octets et la doctrine du module est « refusé, jamais tronqué » ;
+  en pratique un chemin ≥ 260 échoue en `ERROR_PATH_NOT_FOUND`, rapporté comme
+  `Kind::Missing` — *le fichier n'est pas là*, et non *ce chemin est trop long*.
+  Régression de capacité face à `std::fs`, qui préfixe. Le correctif oblige à
+  réécrire les `/` en `\` en même temps (l'espace verbatim ne normalise rien),
+  d'où `path::SEPARATOR` / `is_separator` désormais dans les seams : les deux
+  moitiés de la décision sont au même endroit. Effet de bord à corriger avec :
+  `abi.rs::test_remove_recursive_refuses_a_tree_past_the_depth_bound` passe
+  aujourd'hui **pour la mauvaise raison** — le chemin construit (≈ 328
+  caractères) heurte la limite de longueur vers le niveau 45, pas
+  `MAX_REMOVE_DEPTH`. Mettre `MAX_REMOVE_DEPTH` à 1000 et le test reste vert :
+  la garde de la borne de profondeur n'existe pas sur Windows.
+
+- 🟠 **`axle_rt_remove_recursive` garde la course symlink que
+  `std::fs::remove_dir_all` a fermée en amont.** Le walk classe avec
+  `sys::link_kind` (un `lstat`, qui ne suit pas) puis ouvre le répertoire avec
+  `opendir`, **qui suit**. Un attaquant ayant le droit d'écrire dans un
+  répertoire de l'arbre peut, entre les deux, remplacer un sous-répertoire réel
+  par un lien symbolique et faire énumérer puis `unlink` le contenu de la
+  cible. La doc du module (`abi.rs`, « A symlink is removed, never followed »)
+  affirme l'impossibilité : elle est vraie contre un arbre statique et fausse
+  contre un arbre concurrent. Le correctif est la descente par descripteur —
+  `open(O_DIRECTORY|O_NOFOLLOW)` + `fdopendir` + `unlinkat`/`openat` — ce que
+  Rust a fait en 1.63 (unix) / 1.72 (Windows) ; elle dissout aussi le plafond
+  `MAX_PATH_BYTES` sur la profondeur et rend `MAX_REMOVE_DEPTH` mesurable en
+  descripteurs. À défaut, réduire la revendication de la doc à ce que le code
+  livre. Sur Windows : `FILE_FLAG_OPEN_REPARSE_POINT` sur une descente par
+  handle.
+
+- 🟡 **Trois refus distincts de `fs_shims` sur Windows arrivent au programme
+  comme un seul.** `fill_from_units` répond `false`, donc `-1`, dans trois cas
+  qui ne se corrigent pas de la même manière : l'OS a dit « ça ne tenait pas »
+  (`written` rejette un compte au niveau du tampon), les unités ne sont pas de
+  l'UTF-8 valide (surrogate non apparié — NTFS l'autorise), ou la forme UTF-8
+  dépasse ce qu'un `CPath` porte. Côté Axle les trois se lisent « la requête a
+  échoué ». Rien n'est perdu de ce qui est représentable : le tampon de
+  narrowing et `CPath` font tous deux `MAX_PATH_BYTES`, donc un chemin qui
+  tiendrait dans l'un tient dans l'autre — la revendication précédente de cette
+  entrée, « un chemin non-ASCII assez long est rendu illisible alors qu'il est
+  parfaitement lisible », était fausse et a été vérifiée à la lecture des deux
+  tailles. Ce qui reste est un diagnostic, et il coûte un élargissement de
+  l'ABI : les trois refus ont besoin de trois codes, ou d'un canal que
+  `axle_rt_path_*` n'a pas.
+
+- 🟡 **`sys_windows/mod.rs` porte toute l'implémentation Windows de `fs_shims`
+  dans un `mod.rs` (CONV-019).** `attributes` / `resolved` / `kind_of` / `kind`
+  / `link_kind` / `mtime_millis` / `create_dir` / `remove_entry` /
+  `remove_empty_dir` / `find_first` / `read_dir` / `fill_from_units` /
+  `current_dir` / `current_exe` — un `mod.rs` déclare des sous-modules et
+  réexporte, il ne porte pas de logique. Découpe naturelle : `query.rs`
+  (interrogation), `mutate.rs` (création / suppression), `walk.rs`
+  (énumération), `process_path.rs` (`cwd` / exécutable). Sous le plafond de 450
+  lignes, donc aucune garde ne le signale.
+
+- 🟡 **Un diagnostic multi-fichiers nomme le bon crate et la bonne ligne de
+  code, mais son *numéro* de ligne compte depuis le texte mergé.**
+  `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne,
+  donc un `SourceId` couvre un crate entier et la numérotation part du haut du
+  merge (marqueur `// ==== module: … ====` par fichier). Le rendu par
+  `SourceId` est en place (`axle_cli::errors::SourceIndex`) ; ce qui manque est
+  la numérotation par fichier, qui exige le modèle par-fichier que
+  `axle_project::unit` construit déjà pour la LSP. Vivait dans
+  [`optimisations.md`](optimisations.md), où ce n'est pas une optimisation.
+
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" attend une mesure
   Linux.** L'agenda de perf de la section — tampon de réponse réutilisable /
   sur la pile, frame coroutine mutualisée — repose sur un écart que la seule
@@ -669,3 +739,26 @@ seconde est la petite, et elle est celle qui ne ment pas.
 **Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
 `HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
 demande un test-IR à `-O2`, pas un code de sortie.
+
+---
+
+## §57 — Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste 🟡
+
+`concurrency/sync/sys_unix.rs` ne parque un thread que sous Linux
+(`SYS_futex`). Le repli des autres unix — macOS d'abord — est une sieste de
+`FALLBACK_NAP` (200 µs) et un `wake` vide. `Condvar::wait` sans borne revient
+donc toutes les 200 µs : les quatre workers du pool d'offload, une fois parqués,
+reprennent le mutex de la file, revérifient, et se rendorment, à raison de
+plusieurs milliers de réveils par seconde et par worker pour toute la vie d'un
+programme qui a déchargé une opération une fois. `Pool::wait_for_completion` et
+`RawMutex::lock_contended` se dégradent de la même façon.
+
+L'en-tête du module annonce le compromis mais en sous-estime le coût : les
+primitives `std` / `parking_lot` qu'il remplace parquaient correctement sur
+macOS. Le repli juste est `pthread_mutex_t` + `pthread_cond_t` (dans `libc`,
+sans `std`), ou `__ulock_wait` / `__ulock_wake` sur Darwin.
+
+**Le garde qui manquera** : rien ne mesure les réveils d'un pool inactif. Un
+test du runtime qui compte les tours de `worker_loop` sur un pool sans travail
+pendant une durée fixe, exécuté sur la matrice macOS, est ce qui empêchera un
+retour à la sieste.

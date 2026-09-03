@@ -406,7 +406,6 @@ opter-in.
 | `internal_linkage_default` à `false` pour les chemins d'émission hors CLI | Décision de politique (durcir le défaut, ou documenter que tout chemin produisant un exécutable autonome doit l'activer), pas encore prise. |
 | Le `.a` runtime est construit `target-cpu=generic`, jamais re-tuné `--native` | Réellement ouvert, mais seulement pour les appels qui restent hors-ligne (inline décliné, cross-compile, ou les exceptions documentées `axle_weak_decrement` / `axle_mutex_lock` / `_unlock`) — une feuille native-IR entièrement inlinée est codegen'd dans le corps host-tuné de son appelant, quels que soient ses propres attributs. Mineur. |
 | RELR (`-z pack-relative-relocs`) | Différé délibérément : exige un loader glibc ≥ 2.36, sous le plancher supporté. À revoir si ce plancher monte. |
-| La feature `net` de `libaxle_stdlib.a` gonfle l'archive (~41,5 Mo contre ~30,4) | **Mesuré, et ce n'est pas un manque pour le binaire livré** : un `hello.axle` lié contre l'une ou l'autre variante est **identique octet pour octet** (`--gc-sections` élague tout symbole reqwest/hyper/rustls non référencé). Le coût restant est la taille d'archive sur disque et le temps de compilation d'`axle_stdlib` — un arbitrage de distribution. `axle_lsp` s'en exclut déjà via `default-features = false`. |
 
 ---
 

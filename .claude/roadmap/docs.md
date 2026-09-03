@@ -28,3 +28,24 @@ nothing checks the citations in this ledger.
   is a dedicated `expr!`-capture-into-`Result` subsection, gated on §15.1.
 
 ---
+
+## §53 — Aucun gate ne compile les blocs ` ```axle ` de `docs/` 🟡
+
+`axle_doccheck` vérifie liens, ancres, chemins cités et noms de namespaces
+fermés — il ne vérifie pas qu'un bloc ` ```axle ` compile, et c'est le seul
+moyen qu'un exemple de prose ne redérive pas. Le corpus qui existe
+(`tests/samples/`) prouve le langage, pas la documentation.
+
+Le cas d'école : le chantier HTTP a réécrit deux exemples de
+`docs/src/concurrency/` vers `HttpRequest` / `setTimeoutMillis` /
+`client.send(req)` — les trois formes que le même CHANGELOG déclarait mortes
+sous **Breaking** — et a ajouté qu'une URL `https://` lève, vingt-cinq lignes
+sous un bloc qui en récupère trois. Les quatre exemples sont corrigés ; rien ne
+tient la correction.
+
+**Ce qui le bloque** : les blocs de `docs/` sont souvent des fragments (une
+fonction sans `main`, un `use` implicite), donc le gate doit soit accepter un
+marqueur qui exempte un fragment, soit envelopper chaque bloc dans un `main`
+synthétique — et l'une des deux conventions doit être choisie avant d'écrire le
+scanner. `web/apps/docs/src/content/prose/` n'est pas concerné : c'est un
+artefact que `web/tools/gen-docs.mjs` régénère depuis `docs/src` au `prebuild`.

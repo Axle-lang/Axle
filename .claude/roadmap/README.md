@@ -145,6 +145,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
 | `§46` | Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie | [`bugs.md`](bugs.md) |
 | `§47` | Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne | [`bugs.md`](bugs.md) |
+| `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
+| `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
+| `§62` | `Template<Arg>::method(…)` : appeler une statique sur une instanciation | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 
