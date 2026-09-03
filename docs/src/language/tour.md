@@ -566,6 +566,21 @@ The value comes from the first source that supplies it — the literal, then
 `..base`, then the default. The base is evaluated once, however many fields
 come out of it.
 
+A struct whose fields all carry a default is written `S { }` — the literal
+that names nothing and means all of them:
+
+```axle
+struct Opts { retries : i32 = 3; label : string = "none"; }
+
+let quiet = Opts { };                   // retries 3, label "none"
+```
+
+Those braces are a literal because of **where** they are. A `{` opens a block
+only at the head of a construct that has one — `if x { }`, `while x { }`,
+`match x { }`, `for a of xs { }` — so an identifier there stays an
+identifier. A bracket ends the ambiguity and the literal reads again:
+`if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` are both fine.
+
 A struct's default must be a **constant**: a literal, operators over
 literals, a `::` path such as `Mode::On`, or a literal of another struct
 built from those. Anything else is **E0760**, reported at the declaration.

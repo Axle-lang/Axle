@@ -152,6 +152,16 @@ p.shift(10);                            // `mut self` — the write is visible o
   default is lowered *there* — one place, one scope, the class's own. `px :
   i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
 
+  A struct all of whose fields carry one is written `S { }`, the literal that
+  names nothing. What decides that those braces are a literal and not a block
+  is the **position**: a `{` opens a body only at the head of a construct that
+  has one — `if x { }`, `while x { }`, `match x { }`, `for a of xs { }` — and
+  nowhere else. Reading the braces' content cannot answer it, since an empty
+  pair has no content and an all-shorthand literal (`Vec3 { x, y, z }`) has no
+  colon. A bracket at a head restores the literal reading, because it ends the
+  ambiguity: `if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` both
+  name a literal.
+
   A **class** field may declare one too, and it runs at the class's own
   construction site: the initialiser is prepended to every constructor body, in
   declaration order, after a leading `super(…)`. The constructor may then

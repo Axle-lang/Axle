@@ -14,6 +14,25 @@ under **Breaking**.
 
 ### Added
 
+- **`S { }` — the struct literal that names nothing.** A struct all of whose
+  fields carry a default now has a value that needs no words, which is what an
+  option record is for: the caller who wants nothing changed had to name a
+  field anyway, and naming one was the price of omitting the rest.
+
+  ```axle
+  let res : HttpResponse = client.get(url, RequestOptions { });
+  ```
+
+  What decides that those braces are a literal and not a block is where they
+  are: a `{` opens a body only at the head of a construct that has one — `if`,
+  `while`, `match`, `for … of` — so `if flag { }` still reads a condition and
+  a body. A bracket at a head brings the literal reading back, so
+  `if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` are both
+  readable. In exchange, an identifier followed by braces is now a literal
+  everywhere else, including where a previous release read it as an
+  identifier and a block — a shape no construct accepts, so nothing that
+  compiled changes meaning.
+
 - **A stdlib `struct` can be named and written from user code.** A `struct`
   declared in the standard library now crosses into a user program the way a
   stdlib `enum` and class already did: it can be named in a signature,

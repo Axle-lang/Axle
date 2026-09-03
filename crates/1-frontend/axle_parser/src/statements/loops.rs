@@ -102,7 +102,7 @@ impl Parser {
         vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         self.expect(Token::Of)?;
-        let iterable = self.parse_expression()?;
+        let iterable = self.parse_head_expression(consume_rparen)?;
         if consume_rparen {
             self.expect(Token::RParen)?;
         }
@@ -240,7 +240,7 @@ impl Parser {
         self.expect(Token::While)?;
         // Parentheses around condition are optional.
         let has_paren = self.match_token(&Token::LParen);
-        let condition = self.parse_expression()?;
+        let condition = self.parse_head_expression(has_paren)?;
         if has_paren {
             self.expect(Token::RParen)?;
         }

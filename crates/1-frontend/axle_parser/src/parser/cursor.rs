@@ -251,23 +251,10 @@ impl Parser {
         self.peek() == Token::Eof
     }
 
-    /// Get current position (used by `with_speculation` for rollback).
+    /// The cursor's index, which is what a speculation records to roll back to.
+    #[cfg(test)]
     pub(crate) fn pos(&self) -> usize {
         self.pos
-    }
-
-    /// Get token at position.
-    pub(crate) fn token_at(&self, pos: usize) -> Token {
-        if pos >= self.tokens.len() {
-            Token::Eof
-        } else {
-            self.tokens[pos].token.clone()
-        }
-    }
-
-    /// Get token count.
-    pub(crate) fn token_count(&self) -> usize {
-        self.tokens.len()
     }
 
     // === Type / variable-decl predicates ===

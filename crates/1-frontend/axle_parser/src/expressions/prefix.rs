@@ -205,8 +205,10 @@ impl Parser {
         let start = self.current_span();
         let name = self.expect_identifier()?;
 
-        // Struct init: User { name: "Alice", age: 25 }
-        if self.check(&Token::LBrace) && self.is_struct_init_lookahead() {
+        // Struct init: `User { name: "Alice", age: 25 }`. A `{` here is a
+        // literal everywhere except a head position, where it opens the
+        // construct's body instead — see `Parser::brace_opens_block`.
+        if self.check(&Token::LBrace) && !self.brace_opens_block {
             return self.parse_struct_init(name, start);
         }
 

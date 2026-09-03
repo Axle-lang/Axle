@@ -12,7 +12,7 @@ impl Parser {
         self.expect(Token::If)?;
         // Parentheses around condition are optional: `if (cond) {` and `if cond {` both work.
         let has_paren = self.match_token(&Token::LParen);
-        let condition = self.parse_expression()?;
+        let condition = self.parse_head_expression(has_paren)?;
         if has_paren {
             self.expect(Token::RParen)?;
         }

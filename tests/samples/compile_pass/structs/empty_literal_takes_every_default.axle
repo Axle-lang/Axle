@@ -1,0 +1,93 @@
+// EXPECTED_EXIT: 0
+// `S { }` — the literal that names nothing and means "every default".
+//
+// A struct whose fields all carry a default has a value that needs no words,
+// and it is the one an option record is written for: the caller who wants
+// nothing changed has nothing to say. Naming one field to be allowed to omit
+// the rest is the opposite of what the record exists for.
+//
+// What decides that `S { }` is a literal and `if flag { }` is a condition and
+// a body is the **position**: a `{` opens a block only at the head of a
+// construct that has one. Nothing inside the braces can answer it — there is
+// nothing inside them — so both readings are exercised here, in the same
+// program, and the same three constructs are written both ways.
+//
+// exit codes:
+//   1 — an empty literal did not take its defaults
+//   2 — a head kept its block reading but lost the condition's value
+//   3 — a literal written at a head inside brackets was not read as one
+//   4 — an empty literal of a nested struct did not travel by value
+//   5 — an empty literal did not compose with a later field write
+
+struct Opts {
+    timeoutMillis : i32 = 0;
+    retries       : i32 = 3;
+    label         : string = "none";
+}
+
+struct Wrap {
+    inner : Opts = Opts { retries: 7 };
+    tag   : i32 = 1;
+}
+
+/** The record a caller passes when it wants nothing changed. */
+fn defaults() : Opts {
+    return Opts { };
+}
+
+/** A head that reads a struct literal because a bracket ends the ambiguity. */
+fn bracketedHead(o : Opts) : i32 {
+    if (Opts { timeoutMillis: 5 }.timeoutMillis == 5) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    // The empty literal, read field by field.
+    let o : Opts = Opts { };
+    if (o.timeoutMillis != 0) { return 1; }
+    if (o.retries != 3) { return 1; }
+    if (!o.label.equals("none")) { return 1; }
+
+    // The same value, returned across a call boundary.
+    let returned : Opts = defaults();
+    if (returned.retries != 3) { return 1; }
+
+    // A head still reads its identifier as an identifier, and its block as a
+    // block — the reading a literal would have stolen. All three constructs,
+    // written without parentheses.
+    let flag : bool = true;
+    let seen : i32 = 0;
+    if flag { seen = seen + 1; }
+    while flag { flag = false; }
+    let items : i32[] = [1, 2];
+    for x of items { seen = seen + x; }
+    if (seen != 4) { return 2; }
+
+    // A `match` head, same shape: `code` stays a scrutinee.
+    let code : i32 = 2;
+    let named : i32 = match code {
+        1 => 10,
+        2 => 20,
+        _ => 0,
+    };
+    if (named != 20) { return 2; }
+
+    // Inside brackets a literal is readable again, even at a head.
+    if (bracketedHead(o) != 1) { return 3; }
+
+    // A defaulted field that is itself a struct: the nested literal is
+    // written where the field is declared, and the empty outer one takes it.
+    let w : Wrap = Wrap { };
+    if (w.inner.retries != 7) { return 4; }
+    if (w.inner.timeoutMillis != 0) { return 4; }
+    if (w.tag != 1) { return 4; }
+
+    // And an empty literal is an ordinary value: writing a field afterwards
+    // reaches the slot the default filled.
+    let mutable : Opts = Opts { };
+    mutable.retries = 9;
+    if (mutable.retries != 9) { return 5; }
+    if (mutable.timeoutMillis != 0) { return 5; }
+
+    return 0;
+}
