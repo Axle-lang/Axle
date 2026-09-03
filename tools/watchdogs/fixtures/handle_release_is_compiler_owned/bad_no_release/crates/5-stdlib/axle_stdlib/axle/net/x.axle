@@ -1,0 +1,8 @@
+class Wire : Closeable {
+    handle : i64;
+
+    extern "C" fn send(self, value : i32) : void;
+
+    /** Releases the resource; the contract promises this is idempotent. */
+    extern "C" fn close(self) : void ! IOException;
+}

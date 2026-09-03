@@ -1,0 +1,4 @@
+fn addHeader(block : string, name : string, value : string) : string {
+    return block + name + ": " + value + "
+";
+}

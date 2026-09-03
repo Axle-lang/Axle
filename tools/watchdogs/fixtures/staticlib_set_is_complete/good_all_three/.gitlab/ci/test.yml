@@ -1,0 +1,4 @@
+test:unit:
+  script:
+    - cargo build -p axle_stdlib -p axle_runtime -p axle_tls
+    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib -p axle_tls

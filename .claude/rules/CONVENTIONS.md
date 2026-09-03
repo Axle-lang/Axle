@@ -714,163 +714,45 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 | CONV-038 | soft | `reviewer` |
 
-Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
-(a ratchet on the `CodegenError::Unsupported` sites — each one is codegen
-deciding what CONV-001 gives sema, so a user who wrote the expression gets a
-codegen message where a spanned E0xxx belongs. The ratchet turns **both
-ways**: above the baseline fails, and *below* it fails too, naming the number
-to write. A baseline left above the real count is slack, and slack is room for
-a removed site to return with nothing going red — it sat at 13 against 8 for
-exactly that reason), `check_layers.sh` (R-01…R-08 layering, see §0/§1 — it also pins the
-five edges that would invert the shared fact layer: `axle_hir_facts` sits below
-every pass family, so it depends on neither `axle_sema` nor the front end nor
-codegen. Those are not cycles, which is why cargo does not refuse them and a
-gate must),
-`check_layer_declaration.sh` (R-07: every library `lib.rs` declares
-`//! Layer: L<0-4>` and a `//! Depends on:` list, **cross-checked against the
-manifest's `[dependencies]`**. The cross-check is the rule: the directory tree
-encodes the pipeline stage and the layer model encodes dependency depth, and the
-two disagree exactly at the L0 kernels — filed under the phase that consumes
-them — so `crates/0-base/axle_hir` depending on
-`crates/2-sema/axle_sema_kernel` reads as an upward edge and is not one. A
-header answers that where the question is asked, and a header nothing verifies
-is a comment about a list that changes, which rots on the first edit (CONV-031).
-`[dev-dependencies]` are out of scope — a test edge is not a layering edge),
-`track_hardcoded_strings.sh` (informational literal tracking, supports §2),
-`check_no_hir_stmt_walk_wildcard.sh` (a hand-rolled HIR statement walk
-outside an `impl HirVisit*` carries no wildcard arm, so a new
-`HirStmtKind` breaks the build instead of being silently skipped — the
-exhaustiveness principle of CONV-003/CONV-028 applied to the sema
-statement walkers), `check_no_manual_full_hir_walk.sh` (stricter sibling
-of the wildcard gate: a statement-kind `match` covering ≥4 loop variants
-— the signature of a full statement walk — is rejected even when fully
-enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or
-delegates descent to `walk_hir_stmt*`, so the `axle_hir::visitor` descent
-skeleton is never re-rolled by hand), `check_no_raw_ptr_outside_unsafe.sh`
-(every `… as ptr` cast in the stdlib `.axle` surface is confined to an
-`unsafe { … }` block — the early-warning mirror of the sema E0707 gate),
-`check_facade_delegates.sh` (a stateless static façade class never
-re-declares an `extern "C" fn` its module already exposes as a free fn — it
-delegates, so one FFI symbol keeps one Axle-side contract),
-`check_single_libc_binding.sh` (every libc/libm symbol has exactly one
-`@link_name` binding, under `ffi/`; consumers go through
-`use std::ffi::…`), `check_test_module_is_last.sh` (an inline test module is the
-last item in its file — `check_file_lengths.sh` measures production as
-everything above the first test module, so an item below it is not counted
-against the 450-line cap: `instantiate/fuse_entries.rs` shipped a test module
-at line 122 with 650 production lines beneath it and measured 121 against a cap
-it was ~320 over, green because blind), `check_no_vestigial_handle.sh` (a `handle : i64`
-field only lives on a real handle class — one with a constructor or
-methods that populate it), `check_every_subject_has_a_producer.sh` (every
-`axle_hir::decision::Subject` variant is filed by at least one pass — an axis a
-reader can query but nobody answers returns empty forever, and empty is what a
-satisfied query also returns; `Subject::TailCall` and `Subject::ParameterAbi`
-both shipped with no producer, so "why is my recursion not a loop" answered
-nothing while the schedule observer called the pass opportunity-free. The gate
-reads the variants out of the enum rather than carrying a list, since a
-hand-kept list is the same failure one level up), `check_no_local_id_in_metadata_label.sh` (an LLVM metadata node label is
-built from a **name**, never from an id. A `TypeId` is minted in
-registration order within one compilation and this metadata outlives one:
-the stdlib compiles each `.axle` module to its own bitcode blob, the blobs
-are merged, and LLVM unifies TBAA type nodes by name. Spelled
-`axle_struct.{TypeId}`, one label named one class in one module and a
-different class in another — after the merge the two nodes became one, and
-every optimisation above `-O1` was told that two unrelated field accesses
-had the same type. The gate is on the *signature*, because that is what
-makes the mistake unwritable: a factory taking `&str` cannot be handed an
-id. Second rule: the prefix has one producer, so no second place can mint a
-label the factory never saw), `check_hash_seed_before_use.sh` (freezes the
-hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
-prologue and no pre-main static initialiser is emitted, so no `hash_key`
-ever hashes against the zero key — the HashDoS guard at the codegen
-boundary), `check_windows_cross.sh` (the
-platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
-`cargo check` for **both** `x86_64-pc-windows-gnu` and
-`x86_64-unknown-linux-gnu`: every OS specific lives behind a single
-seam (`os_thread`'s two `sys` blocks, `global_alloc`'s aligned pair,
-`net/async_io_sys.rs`, `io_poller`'s `add_raw` / `modify_raw` /
-`delete_raw` raw-handle trio, …) and an import outside it must fail
-the gate, not break the other platform silently. Both directions,
-because a Windows-only gate leaves every unix seam uncompiled on a
-Windows host — which is how a `pthread_create` handed an `unsafe fn`
-where the platform takes a safe one reached a green branch),
-`check_release_filed_through_one_door.sh` (the ownership ledger grants a
-release only against a backing whose `Origin` somebody stated, and
-`drop_insertion::release::file_release` is the door that states it — it joins
-the backing, originates, claims, and registers the cleanup the claim earns. A
-producer calling `claim` or `originate` on its own does none of that, and can
-grant a release on storage this body never obtained: a getter's buffer, freed
-by its caller. Two sites are allowlisted with their reason — an `own`
-parameter's origin, known before the walk begins and deliberately claimless,
-and the field-alias promotion whose release is owed at *another* block's exit.
-The other ledger operations are deliberately not gated: `alias`, `repoint`,
-`withhold` and `withdraw` state what happened to a *name*, and the sites that
-know that are spread by construction, so gating them would be a list of
-everywhere — which is not an invariant), `check_pass_is_scheduled.sh` (a sema pass invoked as a statement in
-`hir_builder/pipeline/`'s driver rather than as a row of a pass table is
-rejected. A row declares its tier, its `requires` / `forbids` edges and its
-gate, is timed, and is seen by the decision journal's observer; a statement in
-the driver declares nothing, and `Pipeline::try_new` has nothing to validate
-about its position — its ordering constraint survives only as prose in the
-comment above it. The ten that predate the tables are listed in the gate with a
-reason each; the list exists so an eleventh cannot arrive the way they did,
-which was silently. The table files themselves are deliberately not scanned:
-naming a pass is what a row *is*), `check_memory_writer_invalidates.sh` (codegen caches loads per block, so a
-`memset` / `memcpy` / `memmove` must drop what was cached through the memory it
-moves. That was a *duty*: nine of the ten writers did not discharge it, and the
-one that did discharged it on the line below its own call — where the next
-writer would have had to notice and copy it. The invalidation belongs to the
-operation, so `ProgramCodegen::{memset,memcpy,memmove}_buffer` emit the write
-*and* drop the value caches, and this gate says they are the only way in. The
-narrow invalidation is deliberate: a bulk write changes a buffer's contents,
-not its SSA identity, so the pointer caches survive. Exempt: `ctx/llvm_helpers.rs`,
-where the three facades call the kernel, and comment lines — the idiom lowerers
-spell out the `@llvm.memset` they emit in their docs, and a gate that read
-those would cry wolf on the files it protects), `check_visibility_decided_once.sh` (one ladder governs every class member, and
-`hir_builder::visibility::is_visible_here` is the single function that turns a
-rung into a verdict. A second `match` over it is not a style problem: the two
-copies answer the same question, and the day one learns a new rung — or reads
-`declared_by` where the other reads the receiver — a member is reachable
-through one kind of access and refused through the other, with nothing red to
-say so. That is the drift the shared resolver removed: the method half used to
-answer by *name*, a `__` prefix, while the field half answered by rung. The
-signature of a full resolution is a `match` naming the three rungs no partial
-reading needs together — `Derived`, `File`, `Crate` — so a projection onto the
-coarser rungs the metadata blob records mentions at most two and is not caught.
-Two allowlisted paths, each with its reason in the script), `check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
-`axle_codegen_kernel` — are language-agnostic mechanism; they depend
-only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
-no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the
-pass scheduler / fixpoint engine / IR builder stay reusable and testable
-apart from Axle's semantics), `check_no_burst_builder.sh` (every codegen
-IR op goes through the kernel's guarded `FnBuilder` via `cg.ir()`; a raw
-`cg.mcg.builder` use — a burst binding or an inline `build_*` — bypasses
-the terminator / φ / type guards and is rejected, the sole exception
-being the `unsafe` GEP builders, which the `#![deny(unsafe_code)]`
-kernel confines to one audited `#[allow(unsafe_code)]` module),
-`check_no_into_value_panic.sh` (no panicking inkwell
-`into_*_value()` / `into_*_type()` downcast in codegen production — the
-kernel's fallible `expect_*` value family and `expect_*_type` type family
-each surface a typed `IrError::Shape` that `?` propagates via
-`From<IrError>` instead of aborting the process; one documented
-`Option`-returning exemption in `hir_codegen/ops/mod.rs`),
-`check_alloca_in_entry.sh` (every stack allocation is emitted in the
-function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
-`FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a
-wrong-block hazard: a body-positioned alloca re-allocates per loop
-iteration and overflows the stack, and only entry allocas are promoted
-by `mem2reg`), `check_hir_read_is_confined.sh` (every read of `cg.hir`
-in `axle_codegen` happens inside `hir_codegen/read/`, the reading
-surface that carries one function per stamped fact — the access-level
-enforcement of CONV-001. Gating the *access* rather than the *shape* of
-a helper is deliberate: a signature gate such as "no `fn(&HirType) ->
-bool` in codegen" catches one spelling, while a lowerer that opens
-`cg.hir` and branches inline is the same drift with nothing to grep. A
-lowerer that cannot reach the HIR cannot re-derive a fact from it.
-Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is
-built on — `current_fn` / `type_def` answer *which node*, the `read/`
-functions answer *what it says*, and a bounds-checked lookup decides
-nothing).
+Gates not tied to a single CONV. **Each one carries its own rationale in its
+file header** — what it forbids, the bug that paid for it, and why it is
+written the way it is. That is the copy to read and the copy to keep true;
+this list exists so nothing is reachable only by `ls`.
+
+| Gate | Holds |
+|---|---|
+| `check_unsupported_in_codegen.sh` | caps the `CodegenError::Unsupported` sites — each is a feature sema should have refused upstream with an E0xxx |
+| `check_layers.sh` | R-01…R-08: every dependency edge descends |
+| `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
+| `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest |
+| `check_hir_read_is_confined.sh` | `cg.hir` is reachable only from `hir_codegen/read/` — the access-level half of CONV-001 |
+| `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
+| `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
+| `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
+| `check_no_into_value_panic.sh` | no panicking inkwell downcast in codegen production |
+| `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
+| `check_alloca_in_entry.sh` | every stack allocation is emitted in the entry block |
+| `check_memory_writer_invalidates.sh` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
+| `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |
+| `check_hash_seed_before_use.sh` | the hash seed is stored in `main`’s prologue, before anything reads it |
+| `check_pass_is_scheduled.sh` | a sema pass is a row of a pass table, not a statement in the driver |
+| `check_visibility_decided_once.sh` | one resolver turns a rung into a verdict, so a field and a method cannot answer differently |
+| `check_every_subject_has_a_producer.sh` | every decision `Subject` is filed by at least one pass |
+| `check_release_filed_through_one_door.sh` | a release is granted only against a backing whose origin one door stated |
+| `check_platform_cross.sh` | the platform-bearing crates check for **both** targets, so an OS-specific import outside a seam fails the gate rather than the other platform |
+| `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
+| `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
+| `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
+| `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
+| `check_env_read_is_primed.sh` | every environment read happens before a second thread exists |
+| `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |
+| `check_single_libc_binding.sh` | one `@link_name` per libc symbol, under `ffi/` |
+| `check_no_vestigial_handle.sh` | a `handle : i64` field only lives on a real handle class |
+| `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
+| `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
+| `check_test_module_is_last.sh` | an inline test module is the last item in its file, so the length gate is not measuring blind |
+| `track_hardcoded_strings.sh` | informational literal tracking, supports §2 |
+| `report_large_files.sh` | informational companion to `check_file_lengths.sh` |
 
 This §11 table is the **authoritative** list of watchdogs; `CLAUDE.md`
 and `.claude/docs/overview/pipeline.md` reference it rather than
@@ -887,28 +769,12 @@ assumed `cg.mcg.builder.build_*` on one line, and rustfmt splits long chains
 across three. A grep gate must be written against the *formatted* shape of what
 it forbids, and the fixture is what proves it was.
 
-Shared helpers: `tools/watchdogs/lib/test_boundary.sh` computes the inline
-test **regions** for the line-scanning watchdogs — `test_region_lines`
-returns one `start end` pair per `#[cfg(test)]`-attributed module **with a
-body**, and `filter_production_hits` keeps a hit only when it falls outside
-all of them. Regions rather than a single "everything below the first test
-module" boundary, because that model under-scans in three ways and each one
-hides real production code from every gate at once: a mid-file
-`#[cfg(test)] use …;` (a `#[cfg(test)]` is a marker only when it introduces
-a module), `#[cfg(test)] mod tests;` — a *sibling-file* declaration in a
-module's wiring header, which hid 1832 lines across 34 files
-(`relational/cfg.rs` was scanned for 46 of its 334 lines) — and a mid-file
-`#[cfg(test)] mod test_override { … }` helper, which hid the 400 production
-lines after it and is not fixable in the boundary model at all, because a
-test module in the middle of a file is legitimate and production resumes
-below it. The region scan tracks raw and plain string literals, so a test
-module embedding Axle source does not close at that source's own column-0
-brace. `check_test_module_is_last.sh` then keeps the one remaining
-boundary reading honest (see §11's list). `tools/watchdogs/lib/scan.sh`
-(`scan_production_hits` / `filter_production_hits`) is the fast scanner
-those watchdogs ride: one `grep` tree walk per gate, test files
-(`tests.rs`, `*_tests.rs`, `src/tests/`) dropped, and the regions
-probed lazily only for the files a pattern actually flags.
+Two shared helpers under `tools/watchdogs/lib/`, each documented in its own
+header: `test_boundary.sh` computes the inline test **regions** a
+line-scanning gate must exclude — regions, not a single "everything below
+the first test module" line, because that model hid 1832 production lines
+across 34 files from every gate at once — and `scan.sh` is the one-grep-per-gate
+walk they ride.
 
 ---
 

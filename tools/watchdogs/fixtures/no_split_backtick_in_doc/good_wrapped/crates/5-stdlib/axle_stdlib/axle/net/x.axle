@@ -1,0 +1,9 @@
+class Client {
+    /**
+     * Add a header every request carries.
+     *
+     * A `\r`, `\n` or NUL in either half is refused here, at the point the
+     * caller supplies it — the span names the byte instead of carrying it.
+     */
+    pub fn header(self, name : string, value : string) : void { }
+}

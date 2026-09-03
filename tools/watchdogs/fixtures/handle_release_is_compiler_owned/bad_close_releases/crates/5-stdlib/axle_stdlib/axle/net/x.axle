@@ -1,0 +1,11 @@
+class Wire : Closeable {
+    handle : i64;
+
+    extern "C" fn send(self, value : i32) : void;
+
+    /** Releases the resource; the contract promises this is idempotent. */
+    extern "C" fn close(self) : void ! IOException;
+
+    /** Hands the registry slot back — stamped once by the compiler. */
+    extern "C" fn __release(self) : void;
+}

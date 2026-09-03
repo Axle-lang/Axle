@@ -1,0 +1,7 @@
+fn main() : i32 {
+    let head : string = "HTTP/1.1 200 OK
+Content-Length: 0
+
+";
+    return head.byteLength as i32;
+}

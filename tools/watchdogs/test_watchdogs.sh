@@ -75,6 +75,20 @@ expect_gate pass check_no_burst_builder.sh \
     "${FIXTURES}/no_burst_builder/good" \
     "the unsafe GEP exception and cg.ir() calls are accepted"
 
+# check_object_emit_is_confined — the backend call, in both formatted shapes,
+# and the two places allowed to make it. The gate exists because a split build
+# reused the pass pipeline's machine and wrote its object inline, skipping the
+# verification every other emit path does.
+expect_gate fail check_object_emit_is_confined.sh \
+    "${FIXTURES}/object_emit_is_confined/bad_inline" \
+    "an inline machine.write_to_file(...) is rejected"
+expect_gate fail check_object_emit_is_confined.sh \
+    "${FIXTURES}/object_emit_is_confined/bad_split" \
+    "the rustfmt-split chain is rejected too"
+expect_gate pass check_object_emit_is_confined.sh \
+    "${FIXTURES}/object_emit_is_confined/good" \
+    "the kernel's door and its one Axle-side caller are accepted"
+
 # check_no_into_value_panic — both the value-side (the original hazard) and
 # the type-side into_*_type() the pattern was widened to cover must be caught,
 # and the fallible expect_*/expect_*_type family must be accepted.
@@ -87,6 +101,38 @@ expect_gate fail check_no_into_value_panic.sh \
 expect_gate pass check_no_into_value_panic.sh \
     "${FIXTURES}/no_into_value_panic/good" \
     "the fallible expect_int / expect_int_type family is accepted"
+
+# check_no_raw_newline_in_string — a `"…"` literal that spans a line break is
+# one character whose identity is the checkout's, not the author's. The two
+# accepted shapes are the escape and the backtick form, and the scanner has to
+# tell a `"//"` literal from a comment to say so.
+expect_gate fail check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/bad_spanning_literal"     "a double-quoted literal spanning a line break is rejected"
+expect_gate pass check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/good_escape"     "an escaped terminator is accepted, and a \"//\" literal is not read as a comment"
+expect_gate pass check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/good_backtick"     "a multi-line backtick template is accepted"
+
+# check_handle_release_is_compiler_owned — the two directions the two
+# releases collapse back into one. A Closeable handle class with no
+# `__release` gets no teardown stamped at all, so the box is never freed and
+# nothing goes red; a `close()` shim that still hands the slot back frees it
+# twice, since the compiler now stamps its own. The correct pair — a
+# resource-only `close`, a registration-only `__release` — must be accepted.
+expect_gate fail check_handle_release_is_compiler_owned.sh \
+    "${FIXTURES}/handle_release_is_compiler_owned/bad_no_release" \
+    "a Closeable handle class with no __release is rejected"
+expect_gate fail check_handle_release_is_compiler_owned.sh \
+    "${FIXTURES}/handle_release_is_compiler_owned/bad_close_releases" \
+    "a close() shim that hands the registry slot back is rejected"
+expect_gate pass check_handle_release_is_compiler_owned.sh \
+    "${FIXTURES}/handle_release_is_compiler_owned/good" \
+    "a resource-only close beside a registration-only __release is accepted"
+
+# check_env_read_is_primed — the two ways a `getenv` escapes the single-threaded
+# window: a third caller that reads on its own, and a reader `spawn` stopped
+# priming. Both leave the read on whichever thread reaches it first, racing a
+# `setenv` that frees the string underneath it.
+expect_gate fail check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/bad_third_reader"     "a module reading the environment outside the primed readers is rejected"
+expect_gate fail check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/bad_unprimed"     "a reader spawn no longer primes is rejected"
+expect_gate pass check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/good"     "two readers, both primed before the first spawn, are accepted"
 
 # check_hash_seed_before_use — both ways the seed store goes missing without a
 # single line of the codegen prologue changing: the flag written at a lowering
@@ -325,6 +371,36 @@ expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/g
 expect_gate fail check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/bad_rerolled_skeleton"     "a fully-enumerated walk that descends itself is rejected"
 expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_delegates"     "the same coverage delegating descent to walk_hir_stmt_mut is accepted"
 
+# check_no_hir_walker_in_codegen — the must-reject case is a signature spelled
+# with a *qualified* node type. `&axle_hir::HirExpr` is the same signature as
+# `&HirExpr`, and matching only the bare name left the gate looking for nothing:
+# such predicates were already living in that hole. The accepted fixture is
+# the shape the ALLOWLIST names — a read of stamped scalars, deriving nothing.
+expect_gate fail check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/bad_qualified_path"     "a shape fact derived through a qualified HIR type is rejected"
+expect_gate fail check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/bad_split_signature"     "the same fact is rejected with the signature broken across lines, as rustfmt breaks one"
+expect_gate pass check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/good_stamped_read"     "an allowlisted predicate over stamped scalar fields is accepted"
+
+# check_staticlib_set_is_complete — the reject case is the line that shipped:
+# two of three archives, in a CI job that links programs. A single `-p` is a
+# targeted rebuild and must stay accepted, or the gate forbids the recipe
+# CLAUDE.md gives for a stale runtime.
+expect_gate fail check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/bad_sample_head"     "a spanning literal in the sample corpus is rejected, not only in the stdlib"
+
+# check_no_split_backtick_in_doc — the neighbour of the gate above, one region
+# over: prose names a token inside a `…` span, so a break inside one means the
+# author typed the token instead of naming it. A fence is the exemption, and
+# its own three backticks must not read as a span.
+expect_gate fail check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/bad_split_span"     "a doc-comment span carrying the real CR and LF it means to name is rejected"
+expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_wrapped"     "the same sentence with the bytes written as escapes is accepted"
+expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_fenced"     "a fenced block's breaks, and the fence's own backticks, are accepted"
+
+expect_gate fail check_object_emit_is_confined.sh     "${FIXTURES}/object_emit_is_confined/bad_ufcs"     "the UFCS spelling TargetMachine::write_to_file(machine, …) is rejected"
+expect_gate fail check_handle_release_is_compiler_owned.sh     "${FIXTURES}/handle_release_is_compiler_owned/bad_via_trait"     "a handle class closeable through a trait that extends Closeable is rejected without __release"
+
+expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_two_of_three"     "a build line naming two of the three archives is rejected"
+expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
+expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_single_rebuild"     "a targeted single-archive rebuild is accepted"
+
 expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
 expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
 
@@ -343,6 +419,10 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_table"              "a [dependencies.axle_hir] table is rejected — the crate names the table, not a line in it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
+expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
+expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"
+expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_stray_prefix"  "a second producer of the TBAA prefix is rejected"
+expect_gate pass check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/good"              "a name-keyed factory, and an id-keyed *value* label beside it, are accepted"
 
 # check_visibility_decided_once — the gate exists because the two halves of the
 # ladder *did* drift: a field was answered by its rung while a method was

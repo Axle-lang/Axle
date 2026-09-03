@@ -1,0 +1,4 @@
+test:unit:
+  script:
+    - cargo build -p axle_stdlib -p axle_runtime
+    - cargo nextest run --workspace

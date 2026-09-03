@@ -1,0 +1,5 @@
+fn banner(name : string) : string {
+    // The backtick form is the multi-line literal: the break is deliberate.
+    return `hello
+${name}`;
+}

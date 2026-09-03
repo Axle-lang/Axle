@@ -1,0 +1,12 @@
+trait Pipe : Closeable {
+    fn send(self, value : i32) : void;
+}
+
+class Wire : Pipe {
+    handle : i64;
+
+    extern "C" fn send(self, value : i32) : void;
+
+    /** Releases the resource; the contract promises this is idempotent. */
+    extern "C" fn close(self) : void ! IOException;
+}

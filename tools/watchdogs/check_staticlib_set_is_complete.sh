@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Require every build line that assembles the Axle archives to name all of them.
+#
+# The compiler passes every staticlib `axle_common::abi::libraries` declares
+# on every link line and refuses to build without any of them. A CI job or a
+# repository recipe that builds the set by hand therefore has to build the
+# whole set — and the set is exactly what gets forgotten: when the TLS archive
+# became mandatory, the job that made it so updated one build file and left
+# five others naming two archives, so every harness that links a program
+# (`EXPECTED_EXIT` samples, `axle bench`) failed with `RuntimeLibNotFound`.
+#
+# The rule: a `cargo build` line that names AT LEAST TWO of the archive stems
+# as `-p <stem>` is building the set, and must name every stem. A line that
+# names one is a targeted rebuild (`cargo build -p axle_runtime` after a
+# runtime edit) and is left alone. The stems are read from the SSOT, not
+# carried here, so the fourth archive makes this gate demand four.
+#
+# Scanned: CI definitions (`.github/`, `.gitlab/`), the repository-root `.md`
+# files, `crates/**/*.md`, `docs/`, `.claude/docs/` and `.claude/rules/`.
+# Not scanned: `.claude/roadmap/` (the ledger quotes the wrong form on
+# purpose), `.claude/audit/` and `.claude/plans/` (dated records), and this
+# suite's own fixtures.
+
+set -uo pipefail
+
+ROOT="${1:-$(pwd)}"
+GATE="check_staticlib_set_is_complete"
+SSOT="crates/0-base/axle_common/src/abi/libraries.rs"
+
+[ -f "$ROOT/$SSOT" ] || { echo "${GATE}: SKIPPED — no ${SSOT} under ${ROOT}"; exit 0; }
+
+mapfile -t STEMS < <(sed -n 's/^pub const [A-Z_]*_STEM: &str = "\([a-z_]*\)";$/\1/p' "$ROOT/$SSOT")
+if [ "${#STEMS[@]}" -lt 2 ]; then
+    echo "${GATE}: FAIL — read ${#STEMS[@]} archive stem(s) from ${SSOT}; the *_STEM constants moved or were respelled"
+    exit 1
+fi
+
+# Files whose build lines are allowed to name a strict subset of the set,
+# each with the reason the line does not link anything.
+#   .gitlab/ci/fuzz.yml — wants only the two build.rs producers of *_meta.bin
+#                         seeds; it never links a program.
+ALLOWLIST=(
+    ".gitlab/ci/fuzz.yml"
+)
+
+is_allowed() {
+    local rel="$1"
+    for a in "${ALLOWLIST[@]}"; do
+        [ "$rel" = "$a" ] && return 0
+    done
+    return 1
+}
+
+in_scope() {
+    local rel="$1"
+    case "$rel" in
+        tools/watchdogs/fixtures/*|.claude/roadmap/*|.claude/audit/*|.claude/plans/*) return 1 ;;
+        .github/*|.gitlab/*) return 0 ;;
+        *.md)
+            case "$rel" in
+                */*) case "$rel" in crates/*|docs/*|.claude/docs/*|.claude/rules/*) return 0 ;; *) return 1 ;; esac ;;
+                *) return 0 ;;
+            esac ;;
+        *) return 1 ;;
+    esac
+}
+
+violations=""
+while IFS= read -r rel; do
+    in_scope "$rel" || continue
+    is_allowed "$rel" && continue
+    while IFS= read -r hit; do
+        [ -n "$hit" ] || continue
+        lineno="${hit%%:*}"
+        line="${hit#*:}"
+        named=0
+        for stem in "${STEMS[@]}"; do
+            if printf '%s\n' "$line" | grep -Eq -- "(^|[[:space:]])-p[[:space:]]+${stem}([^A-Za-z0-9_]|$)"; then
+                named=$((named + 1))
+            fi
+        done
+        if [ "$named" -ge 2 ] && [ "$named" -lt "${#STEMS[@]}" ]; then
+            violations+="    ${rel}:${lineno}: ${line}"$'\n'
+        fi
+    done < <(grep -nE 'cargo([[:space:]]+\+[^[:space:]]+)?([[:space:]]+xwin)?[[:space:]]+build([[:space:]]|$)' "$ROOT/$rel" 2>/dev/null)
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' \) -type f -printf '%P\n')
+
+if [ -n "$violations" ]; then
+    echo "${GATE}: FAIL — a build line assembles the Axle archives and leaves one out"
+    printf '%s' "$violations"
+    echo "    The linker takes every one of: ${STEMS[*]}. A line that builds the set"
+    echo "    builds the whole set (a single -p <stem> is a targeted rebuild and is fine)."
+    exit 1
+fi
+
+echo "${GATE}: OK (every build line that assembles the archives names all of: ${STEMS[*]})"
