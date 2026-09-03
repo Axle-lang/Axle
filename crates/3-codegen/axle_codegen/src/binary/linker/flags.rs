@@ -21,7 +21,7 @@
 /// needs to resolve sampled addresses — a sidecar `.pdb` on Windows,
 /// the `.symtab` on ELF. Unset (the release default) strips it for the
 /// smallest binary.
-pub(super) const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
+pub const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
 
 // ── Windows (lld-link, MSVC link.exe shape) ──────────────────────────
 

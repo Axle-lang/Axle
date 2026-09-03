@@ -1,6 +1,6 @@
 //! Locate the precompiled Axle staticlibs (`libaxle_stdlib.a` /
-//! `libaxle_runtime.a`, or their `.lib` counterparts on Windows) at
-//! link time.
+//! `libaxle_runtime.a` / `libaxle_tls.a`, or their `.lib` counterparts on
+//! Windows) at link time.
 //!
 //! Search is **relocatable**: nothing baked into the binary at build
 //! time, so unzipping a release archive anywhere on disk Just Works.
@@ -35,11 +35,7 @@ fn find_axle_lib(
     stem: &str,
     env_var_full: &str,
 ) -> Result<String, CodegenError> {
-    let lib_name = if target.is_windows() {
-        format!("{}.lib", stem)
-    } else {
-        format!("lib{}.a", stem)
-    };
+    let lib_name = lib_file_name(target, stem);
 
     let mut tried: Vec<String> = Vec::with_capacity(6);
 
@@ -108,19 +104,177 @@ pub(super) fn find_axle_runtime(target: &TargetSpec) -> Result<String, CodegenEr
     find_axle_lib(target, libraries::RUNTIME_STEM, libraries::RUNTIME_PATH_ENV)
 }
 
-/// Pre-flight check: verify both runtime libraries are reachable
+pub(super) fn find_axle_tls(target: &TargetSpec) -> Result<String, CodegenError> {
+    find_axle_lib(target, libraries::TLS_STEM, libraries::TLS_PATH_ENV)
+}
+
+/// The archives every binary is linked against — stdlib, runtime, TLS, in
+/// that order.
+///
+/// **Resolved as a set.** The first directory holding all three wins, which is
+/// what keeps one build from mixing two toolchains: resolved one at a time, a
+/// tree that predates the TLS archive — any dev or install tree built before
+/// it — has two of three beside the executable and takes the third from
+/// `AXLE_LIB_DIR`, linking a stdlib and a runtime from one build against a TLS
+/// from another. Nothing downstream can tell.
+///
+/// Only when no directory holds the set does it fall back to the per-archive
+/// search, which is also what produces the diagnostic: a full-path override
+/// (`AXLE_STDLIB` and its two siblings) is a deliberate mix and is honoured
+/// there, and a genuinely missing archive is named by
+/// [`CodegenError::RuntimeLibNotFound`] with every path it tried.
+///
+/// Public so a driver can fold the archives' identity into a build-cache key:
+/// `cargo build -p axle_runtime` rewrites one without relinking `axle`, so
+/// the executable's own identity cannot stand in for them, and a key that
+/// left them out would serve a binary linked against the previous archive.
+pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; 3], CodegenError> {
+    if let Some(set) = whole_set_in_one_directory(target) {
+        return Ok(set);
+    }
+    Ok([
+        find_axle_stdlib(target)?,
+        find_axle_runtime(target)?,
+        find_axle_tls(target)?,
+    ])
+}
+
+/// The three archives from the first search directory that holds all of them,
+/// in the order [`runtime_lib_paths`] answers.
+///
+/// Skipped entirely when any full-path override is set: that names one archive
+/// on purpose, and a set rule would silently ignore it.
+fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; 3]> {
+    let stems = [
+        libraries::STDLIB_STEM,
+        libraries::RUNTIME_STEM,
+        libraries::TLS_STEM,
+    ];
+    let overrides = [
+        libraries::STDLIB_PATH_ENV,
+        libraries::RUNTIME_PATH_ENV,
+        libraries::TLS_PATH_ENV,
+    ];
+    if overrides.iter().any(|v| std::env::var_os(v).is_some()) {
+        return None;
+    }
+
+    search_directories()
+        .iter()
+        .find(|dir| holds_whole_set(target, dir))
+        .map(|dir| stems.map(|stem| dir.join(lib_file_name(target, stem)).display().to_string()))
+}
+
+/// Whether `dir` holds every archive for `target` — the question the set rule
+/// asks of each search directory in turn.
+fn holds_whole_set(target: &TargetSpec, dir: &Path) -> bool {
+    [
+        libraries::STDLIB_STEM,
+        libraries::RUNTIME_STEM,
+        libraries::TLS_STEM,
+    ]
+    .iter()
+    .all(|stem| dir.join(lib_file_name(target, stem)).exists())
+}
+
+/// Every directory an archive is looked for in, in the order the per-archive
+/// search takes them: the four relocatable layouts around the executable,
+/// then `AXLE_LIB_DIR`.
+///
+/// One list, read by both the set rule and the per-archive search, so the two
+/// cannot disagree about where an archive may live.
+fn search_directories() -> Vec<std::path::PathBuf> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::with_capacity(5);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            dirs.push(exe_dir.to_path_buf());
+            dirs.push(exe_dir.join("lib"));
+            if let Some(parent) = exe_dir.parent() {
+                dirs.push(parent.to_path_buf());
+                dirs.push(parent.join("lib").join("axle"));
+            }
+        }
+    }
+    if let Some(lib_dir) = std::env::var_os(libraries::LIB_DIR_ENV) {
+        dirs.push(std::path::PathBuf::from(lib_dir));
+    }
+    dirs
+}
+
+/// The file an archive is called on `target`: `axle_stdlib.lib` on Windows,
+/// `libaxle_stdlib.a` elsewhere. Read from the **target**, not the host, so a
+/// cross-compile looks for the right one.
+fn lib_file_name(target: &TargetSpec, stem: &str) -> String {
+    if target.is_windows() {
+        format!("{}.lib", stem)
+    } else {
+        format!("lib{}.a", stem)
+    }
+}
+
+/// Pre-flight check: verify the runtime libraries are reachable
 /// before any LLVM work runs. Called from
 /// [`crate::compiler::Compiler::compile_hir_to_binary`] so a missing
 /// staticlib surfaces as a typed `RuntimeLibNotFound` instead of
 /// `LLVM error: Failed to emit binary: …` from a doomed link step.
 pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), CodegenError> {
-    find_axle_stdlib(target)?;
-    find_axle_runtime(target)?;
-    Ok(())
+    runtime_lib_paths(target).map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
+    /// The set rule is what keeps one build from mixing two toolchains, and
+    /// the question it asks of each search directory is all-or-nothing: two of
+    /// three is the shape every tree that predates the TLS archive has, and
+    /// answering there is what used to take the third from somewhere else.
+    #[test]
+    fn a_directory_holds_the_set_only_when_it_holds_all_three() {
+        let dir = std::env::temp_dir().join(format!("axle_libset_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+
+        for stem in [libraries::STDLIB_STEM, libraries::RUNTIME_STEM] {
+            std::fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
+        }
+        assert!(
+            !holds_whole_set(&linux, &dir),
+            "two of three is not the set"
+        );
+
+        std::fs::write(
+            dir.join(lib_file_name(&linux, libraries::TLS_STEM)),
+            b"!<arch>\n",
+        )
+        .expect("write");
+        assert!(
+            holds_whole_set(&linux, &dir),
+            "all three beside each other is the set"
+        );
+
+        // And the Windows names are a different set in the same directory:
+        // the suffix comes from the target, so a cross-compile does not
+        // satisfy itself with the host's archives.
+        let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
+        assert!(!holds_whole_set(&windows, &dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A full-path override names one archive on purpose, so the set rule
+    /// stands down rather than ignoring it.
+    #[test]
+    fn a_full_path_override_disables_the_set_rule() {
+        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        unsafe {
+            std::env::set_var(libraries::TLS_PATH_ENV, "/nonexistent/libaxle_tls.a");
+        }
+        let answered = whole_set_in_one_directory(&linux);
+        unsafe {
+            std::env::remove_var(libraries::TLS_PATH_ENV);
+        }
+        assert!(answered.is_none(), "an override is deliberate");
+    }
+
     use super::*;
     use crate::target::{Arch, Platform};
 

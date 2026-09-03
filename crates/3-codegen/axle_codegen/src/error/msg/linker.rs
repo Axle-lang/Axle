@@ -150,6 +150,30 @@ pub fn unique_temp_dir_create_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to create unique temp directory: {}", err)
 }
 
+/// A codegen-unit worker unwound, so it carries no error of its own — and a
+/// build one object short would fail at the linker naming a symbol that
+/// explains nothing.
+pub fn codegen_unit_worker_panicked(index: usize, detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) => format!(
+            "codegen unit {} failed while emitting its object file: {}",
+            index, detail
+        ),
+        None => format!(
+            "codegen unit {} failed while emitting its object file",
+            index
+        ),
+    }
+}
+
+/// A unit index with no plan behind it — the two lists the split build walks
+/// are built together, so this is an internal inconsistency, not user input.
+pub const CODEGEN_UNIT_PLAN_MISSING: &str = "codegen unit index has no plan";
+
+/// Emission failed with no error to carry — unreachable on the single-object
+/// path, kept so narrowing a list of errors to one never needs a panic.
+pub const EMIT_FAILED_WITHOUT_DETAIL: &str = "object emission failed";
+
 #[cfg(test)]
 mod tests {
     use super::*;

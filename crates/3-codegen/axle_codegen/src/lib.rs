@@ -43,8 +43,10 @@ pub mod hir_codegen;
 pub mod labels;
 mod post_link;
 pub mod target;
+mod timings;
+pub mod units;
 
-pub use binary::{ir_to_binary, module_to_binary};
+pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
 pub use config::OptLevel;
@@ -54,6 +56,7 @@ pub use error::CodegenError;
 /// (e.g. the CLI's `--pie` escape hatch forcing `RelocMode::PIC`).
 pub use inkwell::targets::RelocMode;
 pub use target::{Arch, Platform, TargetSpec};
+pub use units::{BodyRole, BodySelection, UnitPlan};
 
 /// Snapshot the host CPU's SIMD capability flags so `axle_sema`
 /// can validate `@vectorize(width: N)` against the actual target.

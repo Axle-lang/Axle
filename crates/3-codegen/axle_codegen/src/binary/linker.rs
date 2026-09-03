@@ -17,19 +17,18 @@ use std::process::Command;
 
 use inkwell::targets::RelocMode;
 
-use crate::binary::lib_lookup::{find_axle_runtime, find_axle_stdlib};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 
 mod flags;
+pub use flags::ENV_AXLE_DEBUG_INFO;
 use flags::{
-    elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE,
-    LINKER_DEAD_STRIP_MACOS, LINKER_DEBUG_PDB_WINDOWS, LINKER_ENTRY_POINT_WINDOWS,
-    LINKER_EXCLUDE_LIBS_ALL, LINKER_GC_SECTIONS, LINKER_ICF_SAFE, LINKER_LIB_ADVAPI32,
-    LINKER_LIB_BCRYPT, LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT, LINKER_LIB_NTDLL, LINKER_LIB_UCRT,
-    LINKER_LIB_USER32, LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME, LINKER_LIB_WS2_32, LINKER_LTO_O2,
-    LINKER_NOEXECSTACK, LINKER_NO_PIE, LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS,
-    LINKER_SUBSYSTEM_CONSOLE,
+    elf_strip_flag, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE, LINKER_DEAD_STRIP_MACOS,
+    LINKER_DEBUG_PDB_WINDOWS, LINKER_ENTRY_POINT_WINDOWS, LINKER_EXCLUDE_LIBS_ALL,
+    LINKER_GC_SECTIONS, LINKER_ICF_SAFE, LINKER_LIB_ADVAPI32, LINKER_LIB_BCRYPT,
+    LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT, LINKER_LIB_NTDLL, LINKER_LIB_UCRT, LINKER_LIB_USER32,
+    LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME, LINKER_LIB_WS2_32, LINKER_LTO_O2, LINKER_NOEXECSTACK,
+    LINKER_NO_PIE, LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
 };
 
 /// External libraries to link beyond the always-present runtime/system
@@ -77,32 +76,50 @@ const LD_LLD_CANDIDATES: &[&str] = &[
 const LD_LLD_UNVERSIONED: &str = "ld.lld";
 
 /// The per-invocation linker inputs shared by both platform paths: the
-/// object file, the output executable, and the two Axle staticlibs.
+/// object files, the output executable, and the three Axle staticlibs.
 struct LinkInputs<'a> {
-    obj_file: &'a Path,
+    /// The user objects, in the order the caller produced them. Several when
+    /// the program was split across codegen units, one otherwise — and always
+    /// ahead of the three archives below.
+    objects: &'a [PathBuf],
     output: &'a Path,
     axle_stdlib: &'a str,
     axle_runtime: &'a str,
+    /// Passed on every link and pulled by none but the programs that name
+    /// an `__axle_tls_*` symbol — the linker's unit of inclusion is the
+    /// object, so an unreferenced archive weighs nothing.
+    ///
+    /// **Last on the line, and that is load-bearing.** Each of the three
+    /// archives is a Rust `staticlib`, so each carries its own
+    /// `__rust_alloc` shim; the linker resolves the symbol from the first
+    /// archive that defines it and never pulls the others' shim. The
+    /// stdlib's routes to `axle_runtime`'s libc allocator, `axle_tls`'s to
+    /// std's default — so the order below is what keeps one heap in the
+    /// process. Moving this argument ahead of the other two would put the
+    /// system allocator back, silently.
+    axle_tls: &'a str,
 }
 
-/// Link an object file into an executable. Caller owns `scratch_dir`
-/// (typically the same dir holding `obj_file`); the linker stage may
-/// drop helper symlinks there.
+/// Link the user object files into an executable. Caller owns `scratch_dir`
+/// (typically the same dir holding them); the linker stage may drop helper
+/// symlinks there.
 pub(super) fn link_to_executable(
     target: &TargetSpec,
     scratch_dir: &Path,
-    obj_file: &Path,
+    objects: &[PathBuf],
     output: &Path,
     reloc: RelocMode,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
-    let axle_stdlib = find_axle_stdlib(target)?;
-    let axle_runtime = find_axle_runtime(target)?;
+    // Resolved as a set, so the link line cannot mix a stdlib from one build
+    // with a TLS archive from another — see `lib_lookup::runtime_lib_paths`.
+    let [axle_stdlib, axle_runtime, axle_tls] = super::runtime_lib_paths(target)?;
     let inputs = LinkInputs {
-        obj_file,
+        objects,
         output,
         axle_stdlib: &axle_stdlib,
         axle_runtime: &axle_runtime,
+        axle_tls: &axle_tls,
     };
 
     let mut cmd = if target.is_windows() {
@@ -198,9 +215,11 @@ fn append_unix_user_libs(cmd: &mut Command, link: &LinkConfig) {
 }
 
 fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &LinkConfig) {
-    cmd.arg(inputs.obj_file);
+    cmd.args(inputs.objects);
     cmd.arg(inputs.axle_stdlib);
     cmd.arg(inputs.axle_runtime);
+    // After the other two — see `LinkInputs::axle_tls`.
+    cmd.arg(inputs.axle_tls);
     cmd.arg(format!("/out:{}", inputs.output.display()));
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
     cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
@@ -217,7 +236,7 @@ fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &L
         cmd.arg(LINKER_DEBUG_PDB_WINDOWS);
     }
 
-    // Pulled in by Rust std + transitive deps (reqwest, tokio, …).
+    // Pulled in by Rust std and the runtime's OS bindings.
     cmd.arg(LINKER_LIB_KERNEL32);
     cmd.arg(LINKER_LIB_NTDLL);
     cmd.arg(LINKER_LIB_USER32);
@@ -349,9 +368,11 @@ fn configure_unix_linker(
         cmd.arg(LINKER_ICF_SAFE);
         cmd.arg(LINKER_LTO_O2);
     }
-    cmd.arg(inputs.obj_file);
+    cmd.args(inputs.objects);
     cmd.arg(inputs.axle_stdlib);
     cmd.arg(inputs.axle_runtime);
+    // After the other two — see `LinkInputs::axle_tls`.
+    cmd.arg(inputs.axle_tls);
     cmd.arg("-o");
     cmd.arg(inputs.output);
     // pthread / dl / m / rt / util are usually pulled in transitively
@@ -499,13 +520,14 @@ mod tests {
     /// branches (`-no-pie`, `--build-id=none`) can be asserted without
     /// spawning a linker.
     fn render_unix_link(target: &TargetSpec, reloc: RelocMode) -> String {
-        let obj = PathBuf::from("/tmp/module.o");
+        let obj = vec![PathBuf::from("/tmp/module.o")];
         let out = PathBuf::from("/tmp/prog");
         let inputs = LinkInputs {
-            obj_file: &obj,
+            objects: &obj,
             output: &out,
             axle_stdlib: "libaxle_stdlib.a",
             axle_runtime: "libaxle_runtime.a",
+            axle_tls: "libaxle_tls.a",
         };
         let mut cmd = Command::new("cc");
         configure_unix_linker(
@@ -517,6 +539,63 @@ mod tests {
             &LinkConfig::default(),
         );
         format!("{cmd:?}")
+    }
+
+    /// The three Axle archives reach the linker in one order, and it is the
+    /// only correct one.
+    ///
+    /// Each of the three is a Rust `staticlib`, so each defines `__rust_alloc`
+    /// and the `__rdl_alloc` family behind it. The linker satisfies the
+    /// reference from the **first** archive on the line that defines it and
+    /// never pulls the others' copy: `axle_stdlib` and `axle_runtime` route
+    /// theirs to the runtime's allocator, `axle_tls` — built without it —
+    /// routes to std's default. Ahead of the other two it therefore reinstalls
+    /// the system allocator for the whole process, with no diagnostic and a
+    /// program that runs.
+    ///
+    /// The order is stated in a comment beside each `cmd.arg`; a comment is not
+    /// a gate, and this is what a refactor that reorders them has to survive.
+    /// Asserted on both platform renderers, because the two build their command
+    /// lines independently and a fix applied to one is not applied to the other.
+    fn assert_archive_order(rendered: &str, what: &str) {
+        let at = |needle: &str| {
+            rendered
+                .find(needle)
+                .unwrap_or_else(|| panic!("{what}: {needle} missing from: {rendered}"))
+        };
+        let objects = at("module.o");
+        let stdlib = at("axle_stdlib");
+        let runtime = at("axle_runtime");
+        let tls = at("axle_tls");
+        assert!(
+            objects < stdlib,
+            "{what}: the user objects must precede the archives"
+        );
+        assert!(
+            stdlib < runtime && runtime < tls,
+            "{what}: axle_tls must come last, or its __rust_alloc shim reinstalls the system allocator: {rendered}"
+        );
+    }
+
+    #[test]
+    fn test_configure_unix_linker_puts_axle_tls_last() {
+        assert_archive_order(&render_unix_link(&linux_x86_64(), RelocMode::PIC), "unix");
+    }
+
+    #[test]
+    fn test_configure_windows_linker_puts_axle_tls_last() {
+        let obj = vec![PathBuf::from("C:/tmp/module.obj")];
+        let out = PathBuf::from("C:/tmp/prog.exe");
+        let inputs = LinkInputs {
+            objects: &obj,
+            output: &out,
+            axle_stdlib: "libaxle_stdlib.lib",
+            axle_runtime: "libaxle_runtime.lib",
+            axle_tls: "libaxle_tls.lib",
+        };
+        let mut cmd = Command::new("lld-link.exe");
+        configure_windows_linker(&mut cmd, &inputs, &LinkConfig::default());
+        assert_archive_order(&format!("{cmd:?}"), "windows");
     }
 
     /// A static-reloc final ELF executable must carry `-no-pie` so the
@@ -575,13 +654,14 @@ mod tests {
     #[test]
     fn test_configure_unix_linker_linux_places_as_needed_before_l_libs() {
         let target = linux_x86_64();
-        let obj = PathBuf::from("/tmp/module.o");
+        let obj = vec![PathBuf::from("/tmp/module.o")];
         let out = PathBuf::from("/tmp/prog");
         let inputs = LinkInputs {
-            obj_file: &obj,
+            objects: &obj,
             output: &out,
             axle_stdlib: "libaxle_stdlib.a",
             axle_runtime: "libaxle_runtime.a",
+            axle_tls: "libaxle_tls.a",
         };
         let link = LinkConfig {
             libs: vec!["SDL2".to_string()],
@@ -618,13 +698,14 @@ mod tests {
     /// sections are dropped and identical COFF sections folded.
     #[test]
     fn test_configure_windows_linker_target_emits_opt_ref_icf() {
-        let obj = PathBuf::from("C:/tmp/module.obj");
+        let obj = vec![PathBuf::from("C:/tmp/module.obj")];
         let out = PathBuf::from("C:/tmp/prog.exe");
         let inputs = LinkInputs {
-            obj_file: &obj,
+            objects: &obj,
             output: &out,
             axle_stdlib: "libaxle_stdlib.lib",
             axle_runtime: "libaxle_runtime.lib",
+            axle_tls: "libaxle_tls.lib",
         };
         let mut cmd = Command::new("lld-link.exe");
         configure_windows_linker(&mut cmd, &inputs, &LinkConfig::default());
