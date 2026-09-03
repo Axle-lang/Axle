@@ -128,6 +128,20 @@ pub(crate) enum Commands {
         #[arg(long = "alloc-stats")]
         alloc_stats: bool,
 
+        /// How many object files to build the program from, concurrently.
+        ///
+        /// The default follows the program's size and the machine's core
+        /// count; a small program stays at one unit, where splitting would
+        /// only add the per-unit cost of merging the stdlib. `1` forces the
+        /// single-module build — the reference a split build is compared
+        /// against, and the shape every non-binary `--emit` uses regardless.
+        /// A larger N is a ceiling, not a command: it is lowered to the
+        /// compiler's own maximum (8) and to the number of function bodies
+        /// there are to split, since every unit runs its own LLVM context on
+        /// its own thread.
+        #[arg(long = "codegen-units", value_name = "N")]
+        codegen_units: Option<usize>,
+
         /// Verbosity level. `-v` prints per-phase timings (same as
         /// `--timings`); higher counts reserved for future use.
         #[arg(short = 'v', long, action = clap::ArgAction::Count)]

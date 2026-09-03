@@ -34,8 +34,8 @@ Axle is a modern programming language compiler combining TypeScript syntax,
 Rust-like ownership, and LLVM-backed performance. This package ships:
   * the `axle` compiler driver
   * the `axle-lsp` language server
-  * the runtime static archives (libaxle_stdlib.a, libaxle_runtime.a) the
-    compiler links into every user binary it produces.
+  * the three runtime static archives (libaxle_stdlib.a, libaxle_runtime.a,
+    libaxle_tls.a) the compiler passes on every link line.
 """
 section = "devel"
 priority = "optional"
@@ -75,11 +75,8 @@ axle_hir.workspace = true
 # report; the RSS probe that feeds it is the per-OS block below.
 axle_common.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
-# statics that axle.exe embeds via `include_bytes!`. `net` is enabled
-# here (the workspace default is off) so the `libaxle_stdlib.a` the CLI
-# links into user programs carries the HTTP client symbols — under
-# `--workspace` feature unification this is what keeps `net` compiled.
-axle_stdlib = { workspace = true, features = ["net"] }
+# statics that axle.exe embeds via `include_bytes!`.
+axle_stdlib.workspace = true
 # The runtime carries the `Object` / `Exception` root skeletons
 # that user sema must see alongside
 # stdlib metadata. `RUNTIME_METADATA` is empty until the runtime

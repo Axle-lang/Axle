@@ -87,10 +87,6 @@ pub struct PipelineOptions {
     /// stand-ins, which report at exit. Default `false`, and `false` produces
     /// exactly the code it always did — the redirect *is* the instrumentation.
     pub alloc_stats: bool,
-    /// How many object files the binary path builds the program from
-    /// (`--codegen-units`). `None` lets codegen size the split from the
-    /// program's weight and the machine's parallelism; `Some(1)` pins the
-    /// single-module build.
     /// Features `--features` asks the **root** crate to enable.
     ///
     /// The root and no further: a feature is declared in the manifest it
@@ -98,6 +94,12 @@ pub struct PipelineOptions {
     /// name in a crate that means something else by it. A dependency's
     /// features are asked for in the `[dependencies]` edge that names it.
     pub features: Vec<String>,
+    /// How many object files the binary path builds the program from
+    /// (`--codegen-units`). `None` lets codegen size the split from the
+    /// program's weight and the machine's parallelism; `Some(1)` pins the
+    /// single-module build; a larger count is bounded by codegen's ceiling
+    /// and by the number of bodies to split.
+    pub codegen_units: Option<usize>,
 }
 
 impl PipelineOptions {
@@ -113,6 +115,15 @@ impl PipelineOptions {
     /// its manifest and asked for by the edge that names it. What the
     /// build's flags carry is [`PipelineOptions::features`], addressed to
     /// the root crate alone.
+    /// The triple this build emits against: the one `--target` named, or the
+    /// host. The same answer `axle_codegen`'s compiler reaches on its own
+    /// side, spelled here so a driver that has to resolve something *for* the
+    /// build — a staticlib path, a cache key's link line — asks one question
+    /// rather than re-deciding it.
+    pub fn effective_target(&self) -> TargetSpec {
+        self.target.clone().unwrap_or_else(TargetSpec::host)
+    }
+
     pub fn target_facts(&self) -> TargetFacts {
         match self.target.as_ref() {
             Some(t) => TargetFacts::new(t.platform, t.arch),
@@ -175,7 +186,8 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
         .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone())
-        .with_alloc_stats(opts.alloc_stats);
+        .with_alloc_stats(opts.alloc_stats)
+        .with_codegen_units(opts.codegen_units);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
     }

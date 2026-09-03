@@ -12,15 +12,28 @@
 //! enough to state in full — the key folds in every input that can change
 //! the emitted bytes:
 //!
-//! - the fully-resolved source (sibling modules already merged in),
+//! - the fully-resolved source (sibling modules already merged in) — on the
+//!   multi-crate path, every member crate's source **and its position in the
+//!   dependency order**, since the same texts linked in another order are a
+//!   different program,
 //! - the input path, output path, and emit kind,
 //! - every codegen-affecting option (opt level, target triple, CPU /
-//!   feature strings, PIE, link libraries and search paths),
+//!   feature strings, PIE, link libraries and search paths, allocation
+//!   counting, codegen-unit count — the machine's parallelism when the count
+//!   is derived, since the partition follows it — and the `AXLE_DEBUG_INFO`
+//!   environment the linker reads its strip decision from),
 //! - the embedded-stdlib source fingerprint
 //!   ([`axle_stdlib::STDLIB_SOURCE_FINGERPRINT`]),
 //! - the compiler executable's own mtime — so *any* rebuilt `axle`
-//!   (a codegen or runtime change that relinks the binary) invalidates
-//!   the cache even when no source or option moved.
+//!   (a codegen or stdlib-embed change that relinks the binary) invalidates
+//!   the cache even when no source or option moved,
+//! - the mtime and size of the three archives the binary is linked against,
+//!   resolved by the same lookup the linker uses — a `cargo build -p
+//!   axle_runtime` rewrites an archive without relinking `axle`, so the
+//!   executable's identity alone would serve a binary linked against the
+//!   previous runtime. Resolving them costs three path probes per
+//!   incremental build, hits included; a `touch` misses the cache, which is
+//!   the cheap direction.
 //!
 //! The cache can only ever cause a **rebuild that was not strictly
 //! necessary**, never a stale artefact: a missing / unreadable stamp, a
@@ -28,9 +41,12 @@
 //! (`--incremental`) and off by default, so the sample corpus and the
 //! default `build` path are byte-for-byte unaffected.
 //!
-//! Entry: [`up_to_date`] (skip decision) / [`record`] (post-build stamp).
+//! Entry: [`build_key`] / [`workspace_key`] (what identifies this build),
+//! [`up_to_date`] (skip decision), [`record`] (post-build stamp).
 
 use crate::pipeline::{EmitKind, PipelineOptions};
+use axle_hir::CrateId;
+use axle_project::{CrateKind, CrateUnit};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -71,8 +87,10 @@ fn emit_tag(emit: EmitKind) -> &'static str {
 
 /// mtime of the running compiler, as raw nanoseconds since the epoch.
 ///
-/// A relinked `axle` (any codegen / runtime / stdlib-embed change) gets a
-/// fresh mtime, so the key changes and the cache invalidates. Unreadable →
+/// A relinked `axle` (any codegen or stdlib-embed change) gets a fresh
+/// mtime, so the key changes and the cache invalidates; the archives the
+/// binary links against are rebuilt without relinking `axle` and carry
+/// their own identity ([`fold_archives`]). Unreadable →
 /// `0`, which only makes the key *less* specific in the safe direction
 /// (a shared constant still differs across genuinely different inputs, and
 /// the caller treats any read failure as "rebuild" elsewhere).
@@ -90,11 +108,70 @@ fn file_mtime_nanos(path: &Path) -> Option<u64> {
     u64::try_from(dur.as_nanos()).ok()
 }
 
-/// One length-prefixed field folded into the running hash. The length
-/// goes in first so concatenation ambiguities — `["ab"]` against
-/// `["a", "b"]` — cannot collide.
+/// Fold one length-prefixed field into the accumulator.
+///
+/// The length prefix is the whole framing discipline: without it
+/// `link_libs = ["ab"]` and `["a", "b"]` feed identical bytes and collide,
+/// which is a stale hit — the one failure this cache must not have.
 fn field(hash: u64, bytes: &[u8]) -> u64 {
-    fnv1a(fnv1a(hash, &(bytes.len() as u64).to_le_bytes()), bytes)
+    let with_len = fnv1a(hash, &(bytes.len() as u64).to_le_bytes());
+    fnv1a(with_len, bytes)
+}
+
+/// The toolchain half of every key: which compiler, built from which stdlib,
+/// linking which archives.
+///
+/// Folded first so a rebuilt `axle` invalidates every stamp on disk, whichever
+/// build path wrote it.
+fn fold_toolchain(hash: u64, opts: &PipelineOptions) -> u64 {
+    let hash = field(hash, env!("AXLE_VERSION_STRING").as_bytes());
+    let hash = field(hash, axle_stdlib::STDLIB_SOURCE_FINGERPRINT.as_bytes());
+    let hash = field(hash, &compiler_identity().to_le_bytes());
+    fold_archives(hash, opts)
+}
+
+/// The three archives the binary is linked against, each by path and by
+/// [`file_identity`], resolved for the build's target the way the linker
+/// resolves them.
+///
+/// An archive the lookup cannot find folds as a fixed marker rather than
+/// failing here: that build stops at the link pre-flight with the typed
+/// `RuntimeLibNotFound`, and a build that fails writes no stamp.
+fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
+    let Ok(paths) = axle_codegen::runtime_lib_paths(&opts.effective_target()) else {
+        return field(hash, b"|archives-unresolved|");
+    };
+    for path in &paths {
+        hash = field(hash, path.as_bytes());
+        hash = fold_file_identity(hash, Path::new(path));
+    }
+    hash
+}
+
+/// Fold what identifies a file's content cheaply: its modification time and
+/// its size, each as a framed field of its own. Zero for either when
+/// unreadable — the same answer [`compiler_identity`] gives, and the same
+/// direction: a doubt is a rebuild.
+fn fold_file_identity(hash: u64, path: &Path) -> u64 {
+    let hash = field(hash, &file_mtime_nanos(path).unwrap_or(0).to_le_bytes());
+    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    field(hash, &len.to_le_bytes())
+}
+
+/// How many codegen units this build will actually use, as far as the key is
+/// concerned: the pinned count, or the parallelism the derived count follows.
+fn effective_codegen_units(opts: &PipelineOptions) -> u64 {
+    match opts.codegen_units {
+        Some(pinned) => pinned as u64,
+        None => std::thread::available_parallelism().map_or(0, |n| n.get() as u64),
+    }
+}
+
+/// Whether the linker will be asked to keep symbol / debug information.
+/// Read here rather than folded as a raw variable so the one environment the
+/// link line depends on is named once.
+fn debug_info_requested() -> bool {
+    std::env::var_os(axle_codegen::ENV_AXLE_DEBUG_INFO).is_some()
 }
 
 /// The unit: each file's path and the text the compiler consumes.
@@ -110,27 +187,38 @@ fn fold_unit(hash: u64, files: &[axle_project::UnitFile]) -> u64 {
     })
 }
 
-/// Content-addressed key of every input that determines this build's
-/// output bytes. Two builds share a key exactly when they must produce the
-/// same artefact.
+/// The request half of every key: where the artefact goes, in what shape, and
+/// under which codegen options.
 ///
-/// Framed field-by-field (a length-prefixed feed) so concatenation
-/// ambiguities — `link_libs = ["ab"]` vs `["a", "b"]` — cannot collide.
-pub fn build_key(
-    files: &[axle_project::UnitFile],
-    output: &str,
-    emit: EmitKind,
-    opts: &PipelineOptions,
-) -> String {
-    let mut hash = FNV_OFFSET_BASIS;
-    hash = field(hash, env!("AXLE_VERSION_STRING").as_bytes());
-    hash = field(hash, axle_stdlib::STDLIB_SOURCE_FINGERPRINT.as_bytes());
-    hash = field(hash, &compiler_identity().to_le_bytes());
-    hash = fold_unit(hash, files);
+/// Shared by both build paths so an option that changes the emitted bytes is
+/// added once and covers them both — a field folded on one path only is a
+/// stale hit on the other, and nothing about the artefact would say so.
+fn fold_request(mut hash: u64, output: &str, emit: EmitKind, opts: &PipelineOptions) -> u64 {
     hash = field(hash, output.as_bytes());
     hash = field(hash, emit_tag(emit).as_bytes());
     hash = field(hash, &[opts.opt_level as u8]);
     hash = field(hash, &[u8::from(opts.pie)]);
+    // `--alloc-stats` rewrites the program: the allocator entries and the exit
+    // are redirected to counting stand-ins, so an instrumented binary and a
+    // plain one are different artefacts that print different things. Left out
+    // of the key, the two share a stamp and whichever ran first is served to
+    // the other — a build that reports nothing it was asked to report, or one
+    // that reports a tally nobody asked for.
+    hash = field(hash, &[u8::from(opts.alloc_stats)]);
+    // `--codegen-units N` decides how many object files the program is built
+    // from. The behaviour is the same by construction, but the bytes are not,
+    // and a caller who pinned `1` for a reproducible artefact must not be
+    // handed the split build's. A count the caller did not pin follows the
+    // machine's parallelism, so that is what is folded for it: without it a
+    // stamp written under one CPU quota answers under another, for a
+    // partition the other machine would not have chosen. The two are told
+    // apart by the flag beside them, so a pinned `8` and a derived `8` are
+    // still different keys.
+    hash = field(hash, &[u8::from(opts.codegen_units.is_some())]);
+    hash = field(hash, &effective_codegen_units(opts).to_le_bytes());
+    // The strip decision and the Windows `/DEBUG` sidecar are read from the
+    // environment at link time, so the environment is part of the link line.
+    hash = field(hash, &[u8::from(debug_info_requested())]);
     let triple = opts.target.as_ref().map(|t| t.triple()).unwrap_or("");
     hash = field(hash, triple.as_bytes());
     hash = field(hash, opts.target_cpu.as_deref().unwrap_or("").as_bytes());
@@ -147,6 +235,90 @@ pub fn build_key(
     for dir in &opts.lib_paths {
         hash = field(hash, dir.as_bytes());
     }
+    hash
+}
+
+/// Content-addressed key of every input that determines this build's
+/// output bytes. Two builds share a key exactly when they must produce the
+/// same artefact.
+///
+/// Framed field-by-field (a length-prefixed feed) so concatenation
+/// ambiguities — `link_libs = ["ab"]` vs `["a", "b"]` — cannot collide.
+pub fn build_key(
+    files: &[axle_project::UnitFile],
+    output: &str,
+    emit: EmitKind,
+    opts: &PipelineOptions,
+) -> String {
+    let mut hash = fold_toolchain(FNV_OFFSET_BASIS, opts);
+    // The path domain tag: a one-crate build and a workspace build cannot
+    // reach the same digest even when every other field agrees, so neither
+    // can ever read the other's stamp.
+    hash = field(hash, b"|single|");
+    hash = fold_unit(hash, files);
+    hash = fold_request(hash, output, emit, opts);
+    format!("{:016x}", hash)
+}
+
+/// Stable one-word tag for a crate kind — a `lib` and a `bin` of the same
+/// source are compiled differently, so the kind is part of the identity.
+fn crate_kind_tag(kind: CrateKind) -> &'static str {
+    match kind {
+        CrateKind::Bin => "bin",
+        CrateKind::Lib => "lib",
+    }
+}
+
+/// [`build_key`] for the multi-crate path: the same toolchain and request
+/// fields, over **every** member crate rather than one merged source.
+///
+/// Each crate contributes its position, id, name, kind, dependency edges and
+/// resolved source. Order is part of the identity — the same texts arranged
+/// into a different dependency order are a different program, since sema
+/// resolves cross-crate `use` and mangles symbols against that order — and the
+/// fold is order-sensitive on its own; the position and the id are fed anyway,
+/// so the dependence is stated here rather than left resting on the hash's
+/// algebra, and so a future divergence between a crate's position and the
+/// `CrateId` sema mangles against cannot pass unseen.
+///
+/// `root` is folded too: which member owns `main` decides what gets linked.
+pub fn workspace_key(
+    crates: &[CrateUnit],
+    root: CrateId,
+    path: &str,
+    output: &str,
+    emit: EmitKind,
+    opts: &PipelineOptions,
+) -> String {
+    let mut hash = fold_toolchain(FNV_OFFSET_BASIS, opts);
+    hash = field(hash, b"|workspace|");
+    hash = field(hash, path.as_bytes());
+    hash = field(hash, &root.0.to_le_bytes());
+    hash = field(hash, &(crates.len() as u64).to_le_bytes());
+    for (position, c) in crates.iter().enumerate() {
+        hash = field(hash, &(position as u64).to_le_bytes());
+        hash = field(hash, &c.id.0.to_le_bytes());
+        hash = field(hash, c.name.as_bytes());
+        hash = field(hash, crate_kind_tag(c.kind).as_bytes());
+        for (alias, dep) in &c.deps {
+            hash = field(hash, alias.as_bytes());
+            hash = field(hash, &dep.0.to_le_bytes());
+        }
+        hash = field(hash, b"|src|");
+        hash = fold_unit(hash, &c.files);
+        // A crate's own `[link]` entries reach `opts` as part of the union the
+        // driver builds, but they are folded here as well: the union is a flat
+        // list, so moving a library from one member's manifest to another's
+        // leaves it unchanged while the build that produced it differs.
+        for lib in &c.libs {
+            hash = field(hash, lib.as_bytes());
+        }
+        hash = field(hash, b"|libpaths|");
+        for dir in &c.lib_paths {
+            hash = field(hash, dir.as_bytes());
+        }
+    }
+    hash = fold_request(hash, output, emit, opts);
     format!("{:016x}", hash)
 }
 
@@ -195,6 +367,7 @@ pub fn record(output: &str, key: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen::TargetSpec;
     /// A one-file unit, which is what every key test compares.
     fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
         vec![axle_project::UnitFile {
@@ -205,10 +378,62 @@ mod tests {
     }
 
     use super::*;
-    use axle_codegen::TargetSpec;
 
     fn base_opts() -> PipelineOptions {
         PipelineOptions::default()
+    }
+
+    /// The archive half of the key must move when an archive is rewritten: a
+    /// rebuilt runtime lands as a file with a new size or a new modification
+    /// time, and either alone has to change what the key folds — otherwise a
+    /// binary is served that was linked against the previous archive.
+    #[test]
+    fn test_fold_file_identity_moves_with_size_and_with_mtime() {
+        let dir = std::env::temp_dir().join(format!("axle_cache_identity_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("libaxle_runtime.a");
+
+        std::fs::write(&path, b"one").expect("write");
+        let first = fold_file_identity(FNV_OFFSET_BASIS, &path);
+
+        std::fs::write(&path, b"one-longer").expect("rewrite");
+        let grown = fold_file_identity(FNV_OFFSET_BASIS, &path);
+        assert_ne!(first, grown, "a size change must move the fold");
+
+        let later = SystemTime::now() + std::time::Duration::from_secs(120);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|f| f.set_modified(later))
+            .expect("set mtime");
+        let touched = fold_file_identity(FNV_OFFSET_BASIS, &path);
+        assert_ne!(grown, touched, "an mtime change must move the fold");
+
+        // An unreadable archive folds as the zero pair rather than failing:
+        // that build stops at the link pre-flight, and a build that fails
+        // writes no stamp.
+        let absent = fold_file_identity(FNV_OFFSET_BASIS, &dir.join("absent.a"));
+        assert_eq!(
+            absent,
+            fold_file_identity(FNV_OFFSET_BASIS, &dir.join("gone.a"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pinned count and a derived one that happen to be the same number
+    /// must not share a stamp: the derived build follows the machine, so the
+    /// two were reached by different decisions and can diverge on the next
+    /// machine. The flag beside the number is what separates them.
+    #[test]
+    fn test_build_key_separates_a_pinned_count_from_a_derived_one() {
+        let mut pinned = base_opts();
+        pinned.codegen_units = Some(effective_codegen_units(&base_opts()) as usize);
+        let derived = base_opts();
+        assert_eq!(derived.codegen_units, None);
+        assert_ne!(
+            build_key(&unit_of("fn main(){}"), "m", EmitKind::Binary, &pinned),
+            build_key(&unit_of("fn main(){}"), "m", EmitKind::Binary, &derived),
+        );
     }
 
     #[test]
@@ -257,6 +482,36 @@ mod tests {
         assert_ne!(a, b, "cross-target must invalidate the key");
     }
 
+    /// `--alloc-stats` changes what the program *does*: the allocator entries
+    /// and the exit are redirected to counting stand-ins. Sharing a key with
+    /// the plain build serves one binary where the other was asked for, and
+    /// the missing (or unexpected) allocation report is the only sign.
+    #[test]
+    fn test_build_key_changes_when_alloc_stats_changes() {
+        let mut counted = base_opts();
+        counted.alloc_stats = true;
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &counted);
+        assert_ne!(a, b, "--alloc-stats must invalidate the key");
+    }
+
+    /// `--codegen-units` changes the artefact's bytes even though it must not
+    /// change its behaviour. A caller who pinned `1` — the reference shape
+    /// every split build is compared against — must not be handed the split
+    /// build a previous invocation left in the cache.
+    #[test]
+    fn test_build_key_changes_when_codegen_units_changes() {
+        let mut pinned = base_opts();
+        pinned.codegen_units = Some(1);
+        let mut split = base_opts();
+        split.codegen_units = Some(4);
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &pinned);
+        let c = build_key(&unit_of("s"), "m", EmitKind::Binary, &split);
+        assert_ne!(a, b, "pinning a unit count must invalidate the default key");
+        assert_ne!(b, c, "two unit counts are two artefacts");
+    }
+
     #[test]
     fn test_build_key_distinguishes_lib_list_framing() {
         let mut one = base_opts();
@@ -266,6 +521,217 @@ mod tests {
         let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &one);
         let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &two);
         assert_ne!(a, b, "length-framed fields must not collide on concat");
+    }
+
+    /// One member crate, spelled from its parts so a test can move exactly one.
+    fn crate_src(id: u32, name: &str, kind: CrateKind, source: &str) -> CrateUnit {
+        CrateUnit {
+            id: CrateId(id),
+            name: name.to_string(),
+            kind,
+            deps: Vec::new(),
+            files: unit_of(source),
+            libs: Vec::new(),
+            lib_paths: Vec::new(),
+            ports: Default::default(),
+            seams: Default::default(),
+        }
+    }
+
+    /// A `lib` a `bin` depends on — the smallest workspace that can be built.
+    fn two_crates() -> Vec<CrateUnit> {
+        let mut app = crate_src(1, "app", CrateKind::Bin, "fn main() : i32 { return 0; }");
+        app.deps = vec![("mathx".to_string(), CrateId(0))];
+        vec![
+            crate_src(
+                0,
+                "mathx",
+                CrateKind::Lib,
+                "pub fn t(x : i32) : i32 { return x; }",
+            ),
+            app,
+        ]
+    }
+
+    fn ws_key(crates: &[CrateUnit]) -> String {
+        workspace_key(
+            crates,
+            CrateId(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        )
+    }
+
+    #[test]
+    fn test_workspace_key_is_stable_for_identical_inputs() {
+        let a = ws_key(&two_crates());
+        let b = ws_key(&two_crates());
+        assert_eq!(a, b, "the same workspace must yield the same key");
+        assert_eq!(a.len(), 16, "key is a 16-hex-digit FNV-1a 64 digest");
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_a_dependency_source_changes() {
+        let base = two_crates();
+        let mut edited = two_crates();
+        edited[0].files[0]
+            .sema_source
+            .push_str("pub fn u() : i32 { return 1; }");
+        assert_ne!(
+            ws_key(&base),
+            ws_key(&edited),
+            "an edit in a dependency crate must invalidate the key"
+        );
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_the_root_source_changes() {
+        let base = two_crates();
+        let mut edited = two_crates();
+        edited[1].files = unit_of("fn main() : i32 { return 1; }");
+        assert_ne!(
+            ws_key(&base),
+            ws_key(&edited),
+            "an edit in the root crate must invalidate the key"
+        );
+    }
+
+    /// Order is identity. The guard is the property, not one field: the fold is
+    /// order-sensitive, so it holds whether the position is fed explicitly or
+    /// not — which is exactly why the assertion is written against the answer a
+    /// caller reads and not against the shape of the feed.
+    #[test]
+    fn test_workspace_key_changes_when_the_crate_order_changes() {
+        let base = two_crates();
+        let mut swapped = two_crates();
+        swapped.swap(0, 1);
+        assert_ne!(
+            ws_key(&base),
+            ws_key(&swapped),
+            "the same sources in another dependency order are another build"
+        );
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_a_dependency_alias_changes() {
+        let base = two_crates();
+        let mut renamed = two_crates();
+        renamed[1].deps = vec![("m".to_string(), CrateId(0))];
+        assert_ne!(
+            ws_key(&base),
+            ws_key(&renamed),
+            "the alias a cross-crate `use` resolves against is part of the build"
+        );
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_a_crate_kind_changes() {
+        let base = two_crates();
+        let mut flipped = two_crates();
+        flipped[0].kind = CrateKind::Bin;
+        assert_ne!(
+            ws_key(&base),
+            ws_key(&flipped),
+            "a lib and a bin of the same text compile differently"
+        );
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_the_root_crate_changes() {
+        let crates = two_crates();
+        let a = workspace_key(
+            &crates,
+            CrateId(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        let b = workspace_key(
+            &crates,
+            CrateId(0),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        assert_ne!(a, b, "which member owns `main` decides what is linked");
+    }
+
+    /// The driver hands `opts.link_libs` a flat union over every member, so a
+    /// library moving from one manifest to another leaves that list untouched.
+    /// The per-crate fold is what tells the two workspaces apart.
+    #[test]
+    fn test_workspace_key_changes_when_a_link_library_moves_between_crates() {
+        let mut on_lib = two_crates();
+        on_lib[0].libs = vec!["SDL2".to_string()];
+        let mut on_bin = two_crates();
+        on_bin[1].libs = vec!["SDL2".to_string()];
+        let mut opts = base_opts();
+        opts.link_libs = vec!["SDL2".to_string()];
+        let a = workspace_key(&on_lib, CrateId(1), "proj", "out", EmitKind::Binary, &opts);
+        let b = workspace_key(&on_bin, CrateId(1), "proj", "out", EmitKind::Binary, &opts);
+        assert_ne!(a, b, "the union hides which manifest declared the library");
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_the_opt_level_changes() {
+        let crates = two_crates();
+        let mut hi = base_opts();
+        hi.opt_level = axle_codegen::OptLevel::O3;
+        let a = workspace_key(
+            &crates,
+            CrateId(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        let b = workspace_key(&crates, CrateId(1), "proj", "out", EmitKind::Binary, &hi);
+        assert_ne!(a, b, "-O change must invalidate the workspace key");
+    }
+
+    #[test]
+    fn test_workspace_key_changes_when_the_output_path_changes() {
+        let crates = two_crates();
+        let a = workspace_key(
+            &crates,
+            CrateId(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        let b = workspace_key(
+            &crates,
+            CrateId(1),
+            "proj",
+            "other",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        assert_ne!(a, b, "a different artefact path is a different build");
+    }
+
+    /// A one-crate build and a workspace build write their stamp beside the
+    /// same artefact. If the two digests could meet, one would answer for the
+    /// other — the stale hit this cache exists to make impossible.
+    #[test]
+    fn test_workspace_key_never_matches_the_single_crate_key_for_the_same_source() {
+        let source = "fn main() : i32 { return 0; }";
+        let single = build_key(&unit_of(source), "out", EmitKind::Binary, &base_opts());
+        let crates = vec![crate_src(0, "app", CrateKind::Bin, source)];
+        let ws = workspace_key(
+            &crates,
+            CrateId(0),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &base_opts(),
+        );
+        assert_ne!(single, ws, "the two key domains must not meet");
     }
 
     #[test]

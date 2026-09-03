@@ -141,6 +141,7 @@ fn main() {
             target_features,
             pie,
             alloc_stats,
+            codegen_units,
             incremental,
             features,
         }) => {
@@ -181,6 +182,7 @@ fn main() {
                     pie,
                     alloc_stats,
                     features: features.clone(),
+                    codegen_units,
                 };
                 if let Err(e) =
                     build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
@@ -214,6 +216,7 @@ fn main() {
                     pie,
                     alloc_stats,
                     features: features.clone(),
+                    codegen_units,
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
                     if !e.is_empty() {
@@ -252,6 +255,9 @@ fn main() {
                     // output. Build it, then run the binary.
                     alloc_stats: false,
                     features: features.clone(),
+                    // `run` has no `--codegen-units` either: it builds to run,
+                    // so the default — sized from the program — is the answer.
+                    codegen_units: None,
                 };
                 // `run` always builds fresh — the incremental cache is a
                 // `build`-only opt-in, so a stale-looking binary is never
@@ -303,6 +309,9 @@ fn main() {
                     // output. Build it, then run the binary.
                     alloc_stats: false,
                     features: features.clone(),
+                    // `run` has no `--codegen-units` either: it builds to run,
+                    // so the default — sized from the program — is the answer.
+                    codegen_units: None,
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());
