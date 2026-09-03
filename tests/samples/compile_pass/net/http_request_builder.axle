@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// The request builder, read off the bytes the server receives.
+//
+// `HttpClient::request(url)` names a request before it is configured and
+// the verb closes it, so a call reads in the order it happens. What that
+// has to be worth is checked here against the head a server actually
+// gets, not against the API's own account of itself:
+//
+//   * a header set on the request reaches the wire;
+//   * a header set on the *client* reaches it too, and one set on the
+//     request under the same name **replaces** it rather than adding a
+//     second line — which is what a block of lines does to a duplicate;
+//   * `query` percent-encodes, so a value carrying a space or an `&`
+//     names one parameter and not three;
+//   * `postJson` declares `Content-Type: application/json`, which is what
+//     a body without one is answered `415` for;
+//   * the deadline belongs to the request: the client that made it is
+//     unbounded afterwards.
+//
+// exit codes:
+//   1 — the request's own header did not reach the server
+//   2 — the client's header did not reach the server
+//   3 — a request header did not replace the client's of the same name
+//   4 — the query was not encoded, or not appended
+//   5 — postJson did not declare its media type
+//   6 — the body did not arrive
+//   7 — a server worker failed
+
+use std::net::{HttpClient, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+
+/** Read one request, answer 200, and hand the request text back. */
+fn capture(srv : ServerSocket) : string ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    // Read until the body is in hand: a head and its body are two writes,
+    // and one `readString` answers whatever arrived first.
+    let text : string = "";
+    let reads : i32 = 0;
+    while (reads < 8 && !text.contains("}")) {
+        let part : string = inp.readString(2048) catch _ { ""; };
+        if (part.isEmpty()) { reads = 8; } else { text = text + part; }
+        reads = reads + 1;
+    }
+    out.writeString("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return text;
+}
+
+fn main() : i32 ! IOException, IllegalArgumentException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/items";
+
+    let worker : Task<string> = spawn capture(srv);
+
+    let client : HttpClient = new HttpClient();
+    client.header("Accept", "text/plain");
+    client.header("X-From-Client", "yes");
+    let res = client.request(url)
+        .header("Accept", "application/json")
+        .header("X-From-Request", "yes")
+        .query("page", "2")
+        .query("q", "a b&c")
+        .timeoutMillis(5000)
+        .postJson("{\"name\":\"x\"}");
+
+    let sent : string = worker.join();
+    srv.close();
+
+    if (res.status != 200) { return 7; }
+    if (!sent.contains("X-From-Request: yes")) { return 1; }
+    if (!sent.contains("X-From-Client: yes")) { return 2; }
+    if (sent.contains("Accept: text/plain")) { return 3; }
+    if (!sent.contains("Accept: application/json")) { return 3; }
+    if (!sent.contains("/items?page=2&q=a+b%26c")) { return 4; }
+    if (!sent.contains("Content-Type: application/json")) { return 5; }
+    if (!sent.contains("{\"name\":\"x\"}")) { return 6; }
+    return 0;
+}

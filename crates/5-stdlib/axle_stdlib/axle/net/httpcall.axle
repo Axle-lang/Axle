@@ -1,0 +1,427 @@
+/**
+ * std/net/httpcall — one request, built and sent.
+ *
+ * Entry: [`HttpRequest`], which a client answers for a URL. Exit: an
+ * [`HttpResponse`], or an `IOException` naming what went wrong.
+ *
+ * The shape is the whole point. A request is named before it is
+ * configured and the **verb closes it**, so a call reads in the order it
+ * happens:
+ *
+ * ```
+ * HttpClient::request(url)
+ *     .header("Accept", "application/json")
+ *     .query("page", "2")
+ *     .timeoutMillis(5000)
+ *     .postJson(body)
+ * ```
+ *
+ * What that buys over setting the same things on the client: they belong
+ * to *this* request. A header set here does not outlive the call, a
+ * deadline here is not the client's, and a query parameter is encoded
+ * rather than concatenated by the caller. What the client still carries is
+ * what several requests share.
+ *
+ * The redirect policy lives here too, because it is a property of the
+ * exchange rather than of the caller: [`runExchange`] follows up to
+ * `maxRedirects` hops, drops the body on a 301/302 that was not a GET, and
+ * drops the caller's credentials the moment a hop changes origin.
+ */
+
+use std::net::httpxchg::exchange;
+use std::net::httpbytes::byteSlice;
+use std::net::httphead::{fieldLineEnd, fieldNameEnd, headerBlockWithout};
+use std::net::httpreq::{HttpResponse, defaultPort, renderHeaderLine};
+use std::text::url::{urlEncodeForm, urlHost, urlPath, urlPort, urlScheme};
+use std::lang::{IllegalArgumentException, IOException};
+
+/** Redirects followed before giving up. RFC 9110 suggests a small bound. */
+fn maxRedirects() : i32 {
+    return 5;
+}
+
+/** The media type a `postJson` and its siblings declare. */
+fn jsonMediaType() : string {
+    return "application/json";
+}
+
+// ─── RequestOptions ─────────────────────────────────────────────────
+
+/**
+ * What one call sets, beside the URL and the body.
+ *
+ * The one-call form of the chain: a field left out keeps its default, so a
+ * caller names only what they mean and the call stays one expression.
+ *
+ * ```
+ * HttpClient::get(url, RequestOptions { timeoutMillis: 3000 })
+ * ```
+ *
+ * Two fields, and they are the two that name behaviour this client already
+ * has. Both defaults mean *change nothing*, which is what `0` and `""`
+ * already mean to the client they configure.
+ *
+ * **Headers are not here, deliberately.** They are repeated key-value pairs
+ * and the language has no dictionary literal, so a `headers` field would
+ * hand the caller a list to build by hand. They belong to the chain, which
+ * is made for what repeats: `request(url).header(k, v).header(k, v)`.
+ */
+pub struct RequestOptions {
+    /** Bounds resolving the name, the connect and the exchange. `0` leaves
+     *  the client's own deadline in place. */
+    pub timeoutMillis : i32 = 0;
+    /** Declared as `Content-Type`, replacing whatever the client set.
+     *  `""` declares nothing. */
+    pub contentType   : string = "";
+}
+
+// ─── HttpRequest ────────────────────────────────────────────────────
+
+/**
+ * One request under construction: where it goes, what it carries, and how
+ * long it may take.
+ *
+ * Every setter answers the request, so configuration chains; every verb
+ * *sends* it and answers the response. A request is used once — the verb
+ * is the end of its life — so nothing here is reset afterwards.
+ */
+class HttpRequest {
+    /** The URL as the caller wrote it, before any query this adds. */
+    url : string;
+    /** The field block, `Name: Value\r\n` repeated. */
+    headers : string;
+    /** Accumulated `name=value` pairs, already encoded, `&`-joined. */
+    queryString : string;
+    /** Milliseconds; `0` leaves the OS default. */
+    timeout : i32;
+
+    /**
+     * Built by [`HttpClient::request`], which seeds it with what the
+     * client carries. Public so a caller holding neither can still write
+     * one, but the client is the ordinary way in.
+     */
+    constructor(url : string, headers : string, timeout : i32) {
+        self.url = url;
+        self.headers = headers;
+        self.queryString = "";
+        self.timeout = timeout;
+    }
+
+    /**
+     * Set a field on this request, replacing any the client set under the
+     * same name.
+     *
+     * Replacing rather than appending, because a block is lines: a second
+     * `Accept` is a second line, and a server reading the first sees a
+     * value the caller thought they had overwritten.
+     *
+     * @param name   field name
+     * @param value  field value
+     * @throws IllegalArgumentException if either half carries CR, LF or NUL.
+     */
+    pub fn header(mut self, name : string, value : string) : HttpRequest ! IllegalArgumentException {
+        let line : string = renderHeaderLine(name, value);
+        self.headers = headerBlockWithout(self.headers, name) + line;
+        return self;
+    }
+
+    /**
+     * Append `name=value` to the query, encoded.
+     *
+     * Encoded here rather than by the caller: a value carrying `&`, `=` or
+     * a space changes which parameters the server reads, and remembering to
+     * call an encoder is exactly what a caller forgets. The form encoding
+     * is the one a query string uses in practice, so a space is `+`.
+     */
+    pub fn query(mut self, name : string, value : string) : HttpRequest {
+        let pair : string = urlEncodeForm(name) + "=" + urlEncodeForm(value);
+        if (self.queryString.isEmpty()) {
+            self.queryString = pair;
+        } else {
+            self.queryString = self.queryString + "&" + pair;
+        }
+        return self;
+    }
+
+    /** Bound this request. `0` leaves the OS default. */
+    pub fn timeoutMillis(mut self, millis : i32) : HttpRequest {
+        self.timeout = millis;
+        return self;
+    }
+
+    /** Send it as `GET`. */
+    pub fn get(self) : HttpResponse ! IOException {
+        return runExchange("GET", self.target(), "", self.headers, self.timeout);
+    }
+
+    /** Send it as `HEAD` — the head a `GET` would answer, with no body. */
+    pub fn head(self) : HttpResponse ! IOException {
+        return runExchange("HEAD", self.target(), "", self.headers, self.timeout);
+    }
+
+    /** Send it as `DELETE`. */
+    pub fn delete(self) : HttpResponse ! IOException {
+        return runExchange("DELETE", self.target(), "", self.headers, self.timeout);
+    }
+
+    /** Send it as `OPTIONS` — what the origin says it accepts. */
+    pub fn options(self) : HttpResponse ! IOException {
+        return runExchange("OPTIONS", self.target(), "", self.headers, self.timeout);
+    }
+
+    /** Send it as `POST`, carrying `body`. */
+    pub fn post(self, body : string) : HttpResponse ! IOException {
+        return runExchange("POST", self.target(), body, self.headers, self.timeout);
+    }
+
+    /** Send it as `PUT`, carrying `body`. */
+    pub fn put(self, body : string) : HttpResponse ! IOException {
+        return runExchange("PUT", self.target(), body, self.headers, self.timeout);
+    }
+
+    /** Send it as `PATCH`, carrying `body`. */
+    pub fn patch(self, body : string) : HttpResponse ! IOException {
+        return runExchange("PATCH", self.target(), body, self.headers, self.timeout);
+    }
+
+    /**
+     * `POST body` as JSON: the same send, with `Content-Type` declared.
+     *
+     * Declared here because a body without one is what a server answers
+     * `415` to, and a caller who has written JSON has already said what it
+     * is. The three JSON verbs are the three that carry a body.
+     */
+    pub fn postJson(mut self, body : string) : HttpResponse ! IOException {
+        return self.withJsonType().post(body);
+    }
+
+    /** `PUT body` as JSON — see [`postJson`]. */
+    pub fn putJson(mut self, body : string) : HttpResponse ! IOException {
+        return self.withJsonType().put(body);
+    }
+
+    /** `PATCH body` as JSON — see [`postJson`]. */
+    pub fn patchJson(mut self, body : string) : HttpResponse ! IOException {
+        return self.withJsonType().patch(body);
+    }
+
+    /**
+     * This request with `Content-Type: application/json`, replacing a type
+     * the caller set. The header cannot carry a control byte, so the
+     * refusal `header` declares cannot happen here and is absorbed.
+     */
+    fn withJsonType(mut self) : HttpRequest {
+        // The name and the value are literals with no control byte in them,
+        // so the refusal `renderHeaderLine` declares cannot fire here; the
+        // block it would leave is this request's own, unchanged.
+        let line : string = renderHeaderLine("Content-Type", jsonMediaType())
+            catch _ { ""; };
+        self.headers = headerBlockWithout(self.headers, "Content-Type") + line;
+        return self;
+    }
+
+    /**
+     * This request with `opts` applied — the one-call form's whole effect,
+     * and a chain step in its own right.
+     *
+     * Public because the two forms are one surface and not two: a caller who
+     * has a record in hand and a header to add writes
+     * `request(url).applying(opts).header(k, v)`, in either order, rather
+     * than choosing between the record and the chain. What the record sets
+     * is what the equivalent setters set, so the last word wins the same way
+     * it does between two `header` calls.
+     *
+     * A refusal here is an `IOException` and not the
+     * `IllegalArgumentException` `header` raises, and the difference is
+     * deliberate: the record exists so one call needs one `catch`, and a
+     * second exception type on it would undo that. It is the same verdict
+     * `exchange` already gives a URL that would split the request, at the
+     * same moment — nothing has been sent.
+     *
+     * @throws IOException if `contentType` carries CR, LF or NUL.
+     */
+    pub fn applying(mut self, opts : RequestOptions) : HttpRequest ! IOException {
+        if (opts.timeoutMillis > 0) {
+            self.timeout = opts.timeoutMillis;
+        }
+        if (!opts.contentType.isEmpty()) {
+            let line : string = renderHeaderLine("Content-Type", opts.contentType)
+                catch _ {
+                    throw IOException(
+                        "Content-Type carries a byte that would split the request"
+                    );
+                };
+            self.headers = headerBlockWithout(self.headers, "Content-Type") + line;
+        }
+        return self;
+    }
+
+    /** The URL this request is sent to: what the caller wrote, plus the
+     *  query it accumulated. */
+    fn target(self) : string {
+        if (self.queryString.isEmpty()) { return self.url; }
+        if (self.url.contains("?")) { return self.url + "&" + self.queryString; }
+        return self.url + "?" + self.queryString;
+    }
+}
+
+// ─── The exchange ───────────────────────────────────────────────────
+
+/**
+ * One exchange, following up to [`maxRedirects`] redirections.
+ *
+ * A 301 or 302 answering anything but GET/HEAD is re-issued as a GET with
+ * the body dropped, which is what RFC 9110 codifies from what deployed
+ * clients already did. A 307 or 308 keeps both.
+ *
+ * @throws IOException on a connect failure, a malformed response, a bound
+ *         exceeded, or a scheme that is neither `http` nor `https`.
+ */
+fn runExchange(
+    verb : string,
+    target : string,
+    payload : string,
+    headerBlock : string,
+    timeoutMillis : i32
+) : HttpResponse ! IOException {
+    let url : string = target;
+    let method : string = verb;
+    let body : string = payload;
+    // A local, not the request's own block: a cross-origin redirect drops
+    // the caller's credentials for the rest of *this* exchange, and the
+    // request's block must come back unchanged if it is ever read again.
+    let headers : string = headerBlock;
+    let hops : i32 = 0;
+
+    while (true) {
+        let response : HttpResponse =
+            exchange(timeoutMillis, url, method, headers, body);
+        let code : i32 = response.status;
+        let redirect : bool = match code {
+            301 | 302 | 303 | 307 | 308 => true,
+            _ => false,
+        };
+        if (!redirect) { return response; }
+        if (hops >= maxRedirects()) {
+            throw IOException("HTTP redirect limit reached");
+        }
+        let location : string = response.header("Location");
+        if (location.isEmpty()) { return response; }
+        let next : string = resolveLocation(url, location);
+        // A credential is granted to one origin. Following a redirect to
+        // another and re-sending it hands the secret to whoever controls
+        // the `Location` header, which on a compromised or merely open
+        // redirect is not the server the caller trusted.
+        if (!sameOrigin(url, next)) {
+            headers = withoutCredentials(headers);
+        }
+        url = next;
+        if (code == 301 || code == 302 || code == 303) {
+            if (!method.equals("HEAD")) { method = "GET"; }
+            body = "";
+        }
+        hops = hops + 1;
+    }
+}
+
+// ─── Redirect policy ────────────────────────────────────────────────
+
+/**
+ * Resolve a `Location` value against the URL it came from.
+ *
+ * RFC 9110 allows a relative reference, and a client that treated one as
+ * absolute would connect to a host named by a path. Three shapes, which
+ * is what RFC 3986 §5.2 reduces to once a query and a fragment are out of
+ * the picture: an absolute URL, an absolute path, and a relative
+ * reference — the last resolved against the base's **directory**, not
+ * against the root. `http://h/a/b` + `c` is `http://h/a/c`; anchoring it
+ * at the root would answer `http://h/c`, which is a different resource
+ * and a silently wrong one.
+ *
+ * A network-path reference (`//host/path`) resolves against the base's
+ * *scheme* and names a host of its own, which is what RFC 3986 §4.2 says
+ * and what separates it from the absolute path directly below.
+ */
+fn resolveLocation(base : string, location : string) : string {
+    if (!urlScheme(location).isEmpty()) { return location; }
+    let scheme : string = urlScheme(base);
+    if (location.startsWith("//")) { return scheme + ":" + location; }
+    let prefix : string = scheme + "://" + authorityOf(base);
+    if (location.startsWith("/")) { return prefix + location; }
+    return prefix + baseDirectory(urlPath(base)) + location;
+}
+
+/**
+ * The authority a redirect is resolved against: host, and the port when
+ * the base named one that is not its scheme's default.
+ */
+fn authorityOf(url : string) : string {
+    let host : string = urlHost(url);
+    let port : i32 = urlPort(url);
+    if (port < 0 || port == defaultPort(urlScheme(url))) { return host; }
+    return host + ":" + port.toString();
+}
+
+/**
+ * The directory part of a path — everything through its last `/`, and
+ * `"/"` when it has none. The prefix a relative reference is resolved
+ * against.
+ *
+ * @param path  the base URL's path component, possibly empty
+ */
+fn baseDirectory(path : string) : string {
+    let cut : i32 = path.lastIndexOf("/");
+    if (cut < 0) { return "/"; }
+    // The cut is one past a position `lastIndexOf` reported, so it is in
+    // range; sema cannot see that, and `"/"` is already this function's
+    // answer for a path it cannot split.
+    return path.substring(0, (cut + 1) as i64) catch _ { "/"; };
+}
+
+/**
+ * Whether two URLs name the same origin — scheme, host and port, which is
+ * the triple a credential is scoped to.
+ */
+fn sameOrigin(a : string, b : string) : bool {
+    if (!urlScheme(a).equalsIgnoreCase(urlScheme(b))) { return false; }
+    if (!urlHost(a).equalsIgnoreCase(urlHost(b))) { return false; }
+    let pa : i32 = urlPort(a);
+    let pb : i32 = urlPort(b);
+    if (pa < 0) { pa = defaultPort(urlScheme(a)); }
+    if (pb < 0) { pb = defaultPort(urlScheme(b)); }
+    return pa == pb;
+}
+
+
+/**
+ * The header block with every credential-bearing field removed.
+ *
+ * `Authorization` and `Cookie` are what a caller grants to one origin;
+ * `Proxy-Authorization` is granted to one hop. Everything else the caller
+ * set is its own business and travels on.
+ *
+ * @param headers  the request's field block, `Name: Value\r\n` repeated
+ */
+fn withoutCredentials(headers : string) : string {
+    let n : i64 = headers.byteLength;
+    let kept : string = "";
+    let lineStart : i64 = 0;
+    while (lineStart < n) {
+        let lineEnd : i64 = fieldLineEnd(headers, lineStart);
+        let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
+        let name : string = byteSlice(headers, lineStart, colon).trim();
+        if (!isCredentialHeader(name)) {
+            kept = kept + byteSlice(headers, lineStart, lineEnd) + "\r\n";
+        }
+        lineStart = lineEnd + 2;
+    }
+    return kept;
+}
+
+/** Whether `name` carries a credential scoped to one origin or one hop. */
+fn isCredentialHeader(name : string) : bool {
+    return match name.toLowerCase() {
+        "authorization" | "cookie" | "proxy-authorization" => true,
+        _ => false,
+    };
+}

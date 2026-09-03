@@ -503,9 +503,13 @@ use std::net::HttpClient;
 
 fn fetchWithFallback(url : string) : string {
     try {
-        // HTTP carries its deadline on the client: `.timeout(ms)` is a
-        // `Future<T>` verb, and `getAsync` answers a `Task<T>`.
-        return HttpClient::get(url, 2000).body();
+        // A request carries its own deadline, so nothing here waits on a
+        // `Task` to bound it: `timeoutMillis` belongs to this request and
+        // the verb closes it.
+        return HttpClient::request(url)
+            .timeoutMillis(2000)
+            .get()
+            .body();
     } catch e : IOException {
         return "";
     }

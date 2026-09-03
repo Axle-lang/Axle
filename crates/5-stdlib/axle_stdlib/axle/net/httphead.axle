@@ -142,6 +142,33 @@ fn countHeaders(headers : string) : i64 {
 }
 
 /**
+ * The field block with every line named `name` removed, case-insensitively.
+ *
+ * The one way a header is *replaced*: a block is lines, so setting a field
+ * that is already there means dropping what was there first. Without it a
+ * second `Accept` is a second line, and a server reading the first sees a
+ * value the caller thought they had overwritten.
+ *
+ * @param headers  the raw field block, `Name: Value\r\n` repeated
+ * @param name     field name to drop
+ */
+fn headerBlockWithout(headers : string, name : string) : string {
+    let n : i64 = headers.byteLength;
+    let kept : string = "";
+    let lineStart : i64 = 0;
+    while (lineStart < n) {
+        let lineEnd : i64 = fieldLineEnd(headers, lineStart);
+        let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
+        let field : string = byteSlice(headers, lineStart, colon).trim();
+        if (!field.equalsIgnoreCase(name)) {
+            kept = kept + byteSlice(headers, lineStart, lineEnd) + "\r\n";
+        }
+        lineStart = lineEnd + 2;
+    }
+    return kept;
+}
+
+/**
  * Whether every field line named `name` carries the same trimmed value.
  *
  * RFC 9110 lets a repeated `Content-Length` stand when the copies agree;

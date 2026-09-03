@@ -12,7 +12,7 @@
  * response rather than a view into a parser's buffer.
  */
 
-use std::net::httpbytes::{hasRequestLineDelimiter, parseDecimal};
+use std::net::httpbytes::{hasControlByte, hasRequestLineDelimiter, parseDecimal};
 use std::net::httphead::headerValue;
 use std::text::url::{urlHost, urlPath, urlPort, urlQuery, urlScheme};
 use std::text::bytesToString;
@@ -139,6 +139,29 @@ fn hostHeader(url : string) : string {
     let scheme : string = urlScheme(url);
     if (port < 0 || port == defaultPort(scheme)) { return host; }
     return host + ":" + port.toString();
+}
+
+/**
+ * One field line, `Name: Value\r\n`, refusing what would not be one.
+ *
+ * The single place a caller's two halves become a line, so the check that
+ * they can be is here and not at each of the three call sites that set a
+ * header. A CR, an LF or a NUL in either half does not make a malformed
+ * request: it makes a well-formed one the caller did not write, carrying
+ * whatever further fields — and whatever second request — the bytes
+ * happen to spell. This is the last moment the difference still exists.
+ *
+ * @param name   field name
+ * @param value  field value
+ * @throws IllegalArgumentException if either half carries CR, LF or NUL.
+ */
+fn renderHeaderLine(name : string, value : string) : string ! IllegalArgumentException {
+    if (hasControlByte(name) || hasControlByte(value)) {
+        throw IllegalArgumentException(
+            "HTTP header carries a byte that would split the request: " + name
+        );
+    }
+    return name + ": " + value + "\r\n";
 }
 
 /**

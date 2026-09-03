@@ -95,38 +95,103 @@ wrote. Seven modules, split by what each one is responsible for:
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor()` | `()` | — |
+| `request(url)` | `(string) : HttpRequest` — the entry point of the chain | — |
 | `timeoutMillis(millis)` | `(i32) : HttpClient` — the client, so configuration chains | — |
-| `header(name, value)` | `(string, string) : HttpClient` | `IllegalArgumentException` (CR, LF or NUL in either half) |
-| `get` / `head` / `delete` / `options` | `(string) : HttpResponse` | `IOException` |
-| `get` / `head` / `delete` / `options` | `(string, i32) : HttpResponse` — the same verb, bounded by a deadline for **this** request only | `IOException` |
+| `header(name, value)` | `(string, string) : HttpClient` — **replaces** a field of the same name | `IllegalArgumentException` (CR, LF or NUL in either half) |
+| `get` / `head` / `delete` / `options` | `(string) : HttpResponse` — the short form, for a request that configures nothing | `IOException` |
 | `post` / `put` / `patch` | `(string, string) : HttpResponse` | `IOException` |
-| `post` / `put` / `patch` | `(string, string, i32) : HttpResponse` — bounded | `IOException` |
+| `get` / `head` / `delete` / `options` | `(string, RequestOptions) : HttpResponse` — the same, under what the record sets for this call | `IOException` |
+| `post` / `put` / `patch` | `(string, string, RequestOptions) : HttpResponse` | `IOException` |
+
+## `class HttpRequest`
+
+One request, built and sent. Every setter answers the request, and the verb
+closes it — so a call reads in the order it happens, and what is set here
+belongs to this request rather than to the client that made it.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `header(name, value)` | `(string, string) : HttpRequest` — replaces the client's field of that name | `IllegalArgumentException` |
+| `query(name, value)` | `(string, string) : HttpRequest` — appended to the URL, form-encoded | — |
+| `timeoutMillis(millis)` | `(i32) : HttpRequest` — this request's deadline | — |
+| `applying(opts)` | `(RequestOptions) : HttpRequest` — a chain step, so the record and the setters are one surface | `IOException` |
+| `get` / `head` / `delete` / `options` | `() : HttpResponse` | `IOException` |
+| `post` / `put` / `patch` | `(string) : HttpResponse` | `IOException` |
+| `postJson` / `putJson` / `patchJson` | `(string) : HttpResponse` — the same send, declaring `Content-Type: application/json` | `IOException` |
 | `static getAsync(url)` | `(string) : Task<string>` | `IOException` |
 | `static postAsync(url, body)` | `(string, string) : Task<string>` | `IOException` |
+| `static getAsync(url, opts)` | `(string, RequestOptions) : Task<string>` | `IOException` |
+| `static postAsync(url, body, opts)` | `(string, string, RequestOptions) : Task<string>` | `IOException` |
 
 The verb is the method you call, and the two things a caller configures live
 on the **client**, set once and inherited by every request it makes:
 
 ```axle
+// Nothing to configure: the verb is the whole call.
 let body : string = HttpClient::get(url).body();
-let bounded : string = HttpClient::get(url, 5000).body();
 
-let res : HttpResponse = HttpClient::get(url, 5000);
+// Something to configure: `request` names it, the verb closes it, and
+// everything set here belongs to this request alone.
+let res : HttpResponse = HttpClient::request(url)
+    .header("Accept", "application/json")
+    .query("page", "2")
+    .timeoutMillis(5000)
+    .postJson(payload);
 if (res.status == 200) { print(res.body()); }
 
-// An instance is for a configuration several requests share.
+// A client is for what several requests share.
 let client : HttpClient = new HttpClient();
 client.timeoutMillis(5000);
 client.header("Accept", "application/json");
 let first : HttpResponse = client.get(url);
-let second : HttpResponse = client.get(otherUrl);
+let second : HttpResponse = client.request(otherUrl)
+    .header("X-Trace", id)
+    .get();
 ```
 
-A per-request options bag is what this is not, and the reason is the
-language: a struct literal must name every field (E0743), so
-`client.get(url, Options { timeoutMillis: 5000 })` would spell the whole
-struct at every call site. Field defaults would fix that, and the day they
-land this surface gains an overload rather than changing.
+## `struct RequestOptions`
+
+What one call sets beside the URL and the body, for a caller who wants the
+whole request to stay one expression. Declared in `axle/net/httpcall.axle`,
+and every verb takes it as a trailing argument.
+
+| Field | Type | Default | Means |
+|---|---|---|---|
+| `timeoutMillis` | `i32` | `0` | bounds resolving the name, the connect and the exchange; `0` leaves the client's own deadline in place |
+| `contentType` | `string` | `""` | declared as `Content-Type`, replacing whatever the client set; `""` declares nothing |
+
+```axle
+let res : HttpResponse = client.get(url, RequestOptions { timeoutMillis: 3000 });
+```
+
+A field the literal omits takes the default the declaration gives it, so a
+caller names only what they mean. Both defaults say *change nothing*, which
+is what `0` and `""` already mean to the client they configure.
+
+**Headers are not in the record, deliberately.** They are repeated key-value
+pairs and the language has no dictionary literal, so a `headers` field would
+hand the caller a list to build by hand. They belong to the chain, which is
+made for what repeats.
+
+The record reaches **every** send path, not only the short verb: the two
+`…Async` statics take it, and `applying(opts)` is a chain step, so a caller
+never has to choose between a record and a setter. The two write the same
+block, so the later word wins between them exactly as it does between two
+`header` calls:
+
+```axle
+HttpClient::request(url)
+    .applying(opts)
+    .header("X-Trace", id)
+    .get();
+```
+
+The two forms refuse a splitting value at different moments, and the
+difference is visible to a caller. On the chain, `header()` refuses CR, LF or
+NUL where the header is *set*, as an `IllegalArgumentException`. Through the
+record there is no such moment: the refusal is the request's, at the point it
+would go out, and it is an `IOException` — the one the verb already declares.
+That is the whole point of the one-call form: one `catch`, not two.
 
 The setters mutate and answer the client, so a caller writes
 `new HttpClient().timeoutMillis(3000).get(url)` rather than three statements

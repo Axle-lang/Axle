@@ -290,7 +290,10 @@ async fn reliableResolve(host : string) : string {
 // bounds a peer that accepts and then says nothing.
 fn reliableFetch(url : string) : string {
     try {
-        return HttpClient::get(url, 3000).body();
+        return HttpClient::request(url)
+            .timeoutMillis(3000)
+            .get()
+            .body();
     } catch e : IOException {
         return "";
     }

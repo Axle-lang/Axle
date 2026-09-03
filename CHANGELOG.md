@@ -74,16 +74,55 @@ under **Breaking**.
   request line, so one inside a target moves what follows it into another
   part of the line.
 
-- **Every verb takes a deadline, and a request needs no client to name.**
-  `HttpClient::get(url, 2000)` is the whole call: `Class::method(args)` builds
-  the receiver, and each verb has an overload whose last argument is the
-  timeout in milliseconds — `get` / `head` / `delete` / `options` after the
-  URL, `post` / `put` / `patch` after the body. The deadline is that request's
-  and does not stick to the client — `timeoutMillis` is how one is made to —
-  and it covers resolving the name as well as the connect and the exchange, so
-  a request bounded at 300 ms cannot spend the default network deadline
-  looking a host up. An instance is what you reach for when several requests
-  share a configuration.
+- **A request is named, configured, and closed by its verb.**
+  `HttpClient::request(url)` answers a request; every setter answers it back,
+  and the verb sends it:
+
+  ```axle
+  HttpClient::request(url)
+      .header("Accept", "application/json")
+      .query("page", "2")
+      .timeoutMillis(5000)
+      .postJson(body)
+  ```
+
+  What is set there belongs to *that* request: a header does not outlive the
+  call, and a deadline is not the client's. `query` percent-encodes, so a
+  value carrying a space or an `&` names one parameter and not three;
+  `postJson` / `putJson` / `patchJson` declare `Content-Type:
+  application/json`, which is what a body without one is answered `415` for.
+  A deadline covers resolving the name as well as the connect and the
+  exchange, so a request bounded at 300 ms cannot spend the default network
+  deadline looking a host up.
+
+  `HttpClient::get(url)` and its six siblings stay as the short form for a
+  request that configures nothing, and a client is what several requests
+  share.
+
+- **A verb takes an option record, for a call that stays one expression.**
+  Every verb has an overload whose last argument is a `RequestOptions`:
+
+  ```axle
+  let res : HttpResponse = client.get(url, RequestOptions { timeoutMillis: 3000 });
+  ```
+
+  Two fields — `timeoutMillis` and `contentType` — and a field the literal
+  omits takes its default, so a caller names only what they mean. Both
+  defaults say *change nothing*, and what the record sets belongs to that one
+  call. Headers stay on the chain: they are repeated pairs, and the record is
+  for the scalars. A `contentType` carrying CR, LF or NUL is refused as the
+  `IOException` the verb already declares, so the one-call form needs the one
+  `catch`. The record reaches every send path: `getAsync(url, opts)` and
+  `postAsync(url, body, opts)` take it too, and `applying(opts)` is a chain
+  step, so a record and a setter compose in either order and the later word
+  wins between them.
+
+- **A header set twice is set once.** `header(name, value)` replaces a field
+  of that name rather than appending a second line, on the client and on the
+  request alike — two `Accept` calls used to send two `Accept` lines, and a
+  server reading the first saw a value the caller thought they had
+  overwritten. A request's header replaces the client's of the same name for
+  that request only.
 
 - **`Socket.setTimeoutMillis(ms)` bounds a blocking read or write**, in
   both directions, and `HttpClient.timeoutMillis` now reaches it. A
@@ -267,7 +306,11 @@ under **Breaking**.
 
   ```axle
   let body : string = HttpClient::get(url).body();
-  let bounded : string = HttpClient::get(url, 3000).body();
+
+  let bounded : string = HttpClient::request(url)
+      .timeoutMillis(3000)
+      .get()
+      .body();
 
   // An instance is for a configuration several requests share:
   let client : HttpClient = new HttpClient();

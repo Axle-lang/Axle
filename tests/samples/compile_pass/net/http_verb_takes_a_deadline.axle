@@ -1,12 +1,11 @@
 // EXPECTED_EXIT: 0
-// A verb's deadline-bearing overload, and the call form it exists for.
+// A request's own deadline, and what it has to bound.
 //
-// `HttpClient::get(url, ms)` is one call: `Class::method(args)` builds the
-// receiver, and the overload carries the deadline a client would otherwise be
-// named to set. What it must do is what an instance's `timeoutMillis` does —
-// bound the socket in both directions — so a server that accepts the
-// connection and then says nothing ends the exchange instead of holding the
-// caller for as long as it likes.
+// `HttpClient::request(url).timeoutMillis(ms).get()` bounds one request. What
+// the deadline must do is what an instance's `timeoutMillis` does, bound the
+// socket in both directions, so a server that accepts the connection and then
+// says nothing ends the exchange instead of holding the caller for as long as
+// it likes.
 //
 // The reading is the **elapsed time**, not the raise. A silent server that
 // eventually hangs up makes the client raise either way — "connection closed
@@ -74,7 +73,7 @@ fn main() : i32 ! IOException {
     let started : i64 = nanoTime();
     let waited : i64 = 0;
     try {
-        HttpClient::get(url, 300);
+        HttpClient::request(url).timeoutMillis(300).get();
         waited = millisSince(started);
     } catch e : IOException {
         waited = millisSince(started);
@@ -85,7 +84,7 @@ fn main() : i32 ! IOException {
     // And a deadline wide enough for a server that answers at once.
     try {
         let responsive : Task<i32> = spawn answer(srv);
-        let res : HttpResponse = HttpClient::get(url, 5000);
+        let res : HttpResponse = HttpClient::request(url).timeoutMillis(5000).get();
         if (responsive.join() != 1) { return 4; }
         if (res.status != 200) { return 3; }
         if (!res.body().equals("ok")) { return 3; }
@@ -96,7 +95,7 @@ fn main() : i32 ! IOException {
         // was given before — a client that kept it would raise here.
         let client : HttpClient = new HttpClient();
         let slow : Task<i32> = spawn stall(srv);
-        try { client.get(url, 200); } catch e : IOException { }
+        try { client.request(url).timeoutMillis(200).get(); } catch e : IOException { }
         if (slow.join() != 1) { return 4; }
 
         let again : Task<i32> = spawn answer(srv);
