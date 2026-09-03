@@ -232,16 +232,6 @@ ctor-throw sont en place — voir
   l'ABI : les trois refus ont besoin de trois codes, ou d'un canal que
   `axle_rt_path_*` n'a pas.
 
-- 🟡 **`sys_windows/mod.rs` porte toute l'implémentation Windows de `fs_shims`
-  dans un `mod.rs` (CONV-019).** `attributes` / `resolved` / `kind_of` / `kind`
-  / `link_kind` / `mtime_millis` / `create_dir` / `remove_entry` /
-  `remove_empty_dir` / `find_first` / `read_dir` / `fill_from_units` /
-  `current_dir` / `current_exe` — un `mod.rs` déclare des sous-modules et
-  réexporte, il ne porte pas de logique. Découpe naturelle : `query.rs`
-  (interrogation), `mutate.rs` (création / suppression), `walk.rs`
-  (énumération), `process_path.rs` (`cwd` / exécutable). Sous le plafond de 450
-  lignes, donc aucune garde ne le signale.
-
 - 🟡 **Un diagnostic multi-fichiers nomme le bon crate et la bonne ligne de
   code, mais son *numéro* de ligne compte depuis le texte mergé.**
   `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne,
