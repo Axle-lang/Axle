@@ -1,0 +1,304 @@
+/**
+ * std/net/httpbody — the three framings a message body can arrive under,
+ * and the bytes each one leaves behind.
+ *
+ * Entry: a `Wire` positioned at the first body byte the head's read did
+ * not already pull in, plus that leftover.
+ * Exit: an [`HttpBody`] holding the octets and whatever was read past
+ * them, or an `IOException` naming the bound that was exceeded.
+ *
+ * A body is arbitrary octets and never becomes a `string` here — that
+ * conversion is the caller's choice, at the point where it knows the media
+ * type. Every count a peer sends is checked against a named bound in
+ * [`std::net::httpbytes`] before it is believed.
+ */
+
+use std::net::Wire;
+use std::net::httpbytes::{
+    capacityOf, grow, maxBodyBytes, maxChunkBytes, maxHeaderCount, noSpill, parseChunkSize,
+    readChunk, spillFrom
+};
+use std::net::httpline::{LineRead, readLine};
+use std::lang::IOException;
+
+/**
+ * A message body: the octets, and how many of them are valid.
+ *
+ * Kept as bytes. Which media type they carry is the caller's knowledge,
+ * and a UTF-8 decode applied here would destroy every image, archive and
+ * protobuf that crosses this path.
+ */
+class HttpBody {
+    /** The body's octets. */
+    pub data : i8[];
+    /** Valid byte count in [`data`]. */
+    pub len  : i64;
+    /**
+     * Bytes read past the end of this message — the beginning of whatever
+     * the peer sent next.
+     *
+     * A reader pulls in bites, not in messages, so the read that finished a
+     * body routinely carries the head of the following one. Dropping those
+     * bytes leaves the stream positioned somewhere no caller can name, which
+     * is invisible to an exchange that closes afterwards and a framing error
+     * to one that does not. Handing them back is what lets a caller continue.
+     */
+    pub spill : i8[];
+    /** Valid byte count in [`spill`]. */
+    pub spillLen : i64;
+
+    constructor(data : i8[], len : i64, spill : i8[], spillLen : i64) {
+        self.data = data;
+        self.len = len;
+        self.spill = spill;
+        self.spillLen = spillLen;
+    }
+}
+
+/**
+ * Read a body framed by `Content-Length`.
+ *
+ * `spill` may run past the declared length — the read that found the head
+ * does not stop at a message boundary — and the excess is the next message,
+ * handed back on the result rather than dropped.
+ *
+ * @param inp     stream positioned at the first body byte not in `spill`
+ * @param spill   body bytes already read while locating the head
+ * @param have    valid byte count in `spill`
+ * @param length  declared length; refused above `maxBodyBytes`
+ * @throws IOException if the declared length is out of bounds or the
+ *         peer closes before delivering it.
+ */
+fn readSizedBody(
+    inp : Wire,
+    spill : i8[],
+    have : i64,
+    length : i64
+) : HttpBody ! IOException {
+    if (length < 0) {
+        throw IOException("HTTP Content-Length is negative");
+    }
+    if (length > maxBodyBytes()) {
+        throw IOException("HTTP body exceeds the maximum accepted size");
+    }
+    let out : i8[] = malloc<i8>(length + 1);
+    let used : i64 = have;
+    if (used > length) { used = length; }
+    let i : i64 = 0;
+    while (i < used) {
+        out[i] = spill[i];
+        i = i + 1;
+    }
+    while (used < length) {
+        let got : i64 = inp.readBytes(out, used, length - used);
+        if (got <= 0) {
+            throw IOException("connection closed before the declared HTTP body arrived");
+        }
+        used = used + got;
+    }
+    // Everything in `spill` past the declared length belongs to the next
+    // message. `used` was clamped to `length` above, so `have - length` is
+    // exactly that excess, and it is negative-free by the same clamp.
+    let overrun : i64 = have - length;
+    if (overrun <= 0) {
+        return new HttpBody(out, length, noSpill(), 0);
+    }
+    return new HttpBody(out, length, spillFrom(spill, length, overrun), overrun);
+}
+
+/**
+ * Read a body that runs to end of stream — the framing a
+ * `Connection: close` response with no `Content-Length` uses.
+ *
+ * Nothing can follow such a body, so its spill is empty by construction
+ * rather than by omission.
+ *
+ * @param inp    stream positioned at the first body byte not in `spill`
+ * @param spill  body bytes already read while locating the head
+ * @param have   valid byte count in `spill`
+ * @throws IOException if the body grows past `maxBodyBytes`.
+ */
+fn readEofBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
+    // One past the bound: a body of exactly `maxBodyBytes()` is accepted, as
+    // the two framed readers accept it, and the byte after it is the refusal.
+    let cap : i64 = maxBodyBytes() + 1;
+    let out : i8[] = malloc<i8>(have + readChunk());
+    let used : i64 = 0;
+    while (used < have) {
+        out[used] = spill[used];
+        used = used + 1;
+    }
+    let more : bool = true;
+    while (more) {
+        if (used >= capacityOf(out)) {
+            if (used > maxBodyBytes()) {
+                throw IOException("HTTP body exceeds the maximum accepted size");
+            }
+            out = grow(out, used, used + readChunk(), cap);
+        }
+        let got : i64 = inp.readBytes(out, used, capacityOf(out) - used);
+        if (got <= 0) {
+            more = false;
+        } else {
+            used = used + got;
+        }
+    }
+    return new HttpBody(out, used, noSpill(), 0);
+}
+
+/**
+ * Consume the trailer section that may follow the terminating `0` chunk:
+ * field lines up to and including the empty line that ends them.
+ *
+ * Leaving it on the stream is invisible to a client that closes after every
+ * exchange and a framing error to anything that does not — connection reuse,
+ * or the server this parser is shared with, would begin the next message in
+ * the middle of a trailer field.
+ *
+ * **Tolerant of a close, not of an unbounded peer.** A server that writes the
+ * terminating chunk and hangs up has delivered a complete body, and refusing
+ * that would fail a conforming exchange; a peer that writes trailer fields
+ * without end is refused by the same `maxHeaderCount` that bounds a head.
+ *
+ * @param inp      stream positioned just past the `0` chunk's line
+ * @param spill    bytes already read past it
+ * @param have     valid byte count in `spill`
+ * @return         the [`LineRead`] the drain ended on, whose `spill` is what
+ *                 was read past the trailer — the next message's first bytes.
+ * @throws IOException on a trailer longer than `maxHeaderCount` field lines.
+ */
+fn drainTrailer(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
+    // The leftover is carried across iterations as a copy of its own, never
+    // as the array a per-iteration `LineRead` owns: that object is released
+    // at the end of its iteration, and a local still naming its spill would
+    // read freed memory on the next line and hand the result a second owner
+    // of it. The copy is the same one every reader hands back — see
+    // `spillFrom`.
+    let rest : i8[] = spillFrom(spill, 0, have);
+    let restLen : i64 = have;
+    let seen : i64 = 0;
+    let more : bool = true;
+    while (more) {
+        let field : LineRead = readLine(inp, rest, restLen);
+        if (field.atEof) {
+            // The peer closed after the terminating chunk. A complete body was
+            // delivered, so this is how a conforming exchange ends, not a
+            // truncation — and nothing follows it.
+            return new LineRead("", noSpill(), 0, true);
+        }
+        rest = spillFrom(field.spill, 0, field.spillLen);
+        restLen = field.spillLen;
+        if (field.line.isEmpty()) {
+            more = false;
+        } else {
+            seen = seen + 1;
+            if (seen > maxHeaderCount()) {
+                throw IOException("HTTP chunked trailer declares too many field lines");
+            }
+        }
+    }
+    // What the drain ended on is the blank line; only where it left the
+    // stream matters to the caller, and `rest` is owned here to be given.
+    return new LineRead("", rest, restLen, false);
+}
+
+/**
+ * Read a body framed by `Transfer-Encoding: chunked`.
+ *
+ * Every chunk size is validated before it is believed: a size that is not
+ * hexadecimal, or that exceeds `maxChunkBytes`, ends the read with an
+ * `IOException` rather than an allocation. The running total is checked
+ * against `maxBodyBytes` too, so a peer cannot stay under the per-chunk
+ * bound and exhaust memory a chunk at a time.
+ *
+ * The terminating `0` chunk is followed by an optional trailer section, and
+ * [`drainTrailer`] reads it to its end, so the stream is left positioned at
+ * the next message rather than in the middle of one.
+ *
+ * `rest` tracks the reader's position and is seeded with the caller's
+ * `spill`, which it does not own. The first `readLine` below always replaces
+ * it with a `LineRead`'s own array before any path returns, so what leaves
+ * on the result is never the caller's allocation under a second owner.
+ *
+ * @param inp    stream positioned at the first chunk-size line
+ * @param spill  body bytes already read while locating the head
+ * @param have   valid byte count in `spill`
+ * @throws IOException on a malformed size, a bound, or a close **inside**
+ *         a message (before a chunk size, before a chunk's bytes, or
+ *         before the CRLF that closes a chunk).
+ */
+fn readChunkedBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
+    let out : i8[] = malloc<i8>(readChunk());
+    let used : i64 = 0;
+    // Carried as a copy, never as a `LineRead`'s own array — see
+    // `drainTrailer` for why the alias would be a use after free. Re-binding
+    // it releases the copy it supersedes, so the chunk count costs one live
+    // buffer, not one per chunk.
+    let rest : i8[] = spillFrom(spill, 0, have);
+    let restLen : i64 = have;
+
+    let more : bool = true;
+    while (more) {
+        let head : LineRead = readLine(inp, rest, restLen);
+        if (head.atEof) {
+            throw IOException("connection closed before a chunk size in a chunked HTTP body");
+        }
+        rest = spillFrom(head.spill, 0, head.spillLen);
+        restLen = head.spillLen;
+        let n : i64 = parseChunkSize(head.line);
+        if (n < 0) {
+            throw IOException("malformed chunk size in a chunked HTTP body");
+        }
+        if (n > maxChunkBytes()) {
+            throw IOException("HTTP chunk exceeds the maximum accepted size");
+        }
+        if (n == 0) {
+            more = false;
+            let after : LineRead = drainTrailer(inp, rest, restLen);
+            rest = spillFrom(after.spill, 0, after.spillLen);
+            restLen = after.spillLen;
+        } else {
+            if (used + n > maxBodyBytes()) {
+                throw IOException("HTTP body exceeds the maximum accepted size");
+            }
+            if (used + n > capacityOf(out)) {
+                out = grow(out, used, used + n, maxBodyBytes());
+            }
+            let taken : i64 = restLen;
+            if (taken > n) { taken = n; }
+            let k : i64 = 0;
+            while (k < taken) {
+                out[used + k] = rest[k];
+                k = k + 1;
+            }
+            used = used + taken;
+            let want : i64 = n - taken;
+            while (want > 0) {
+                let got : i64 = inp.readBytes(out, used, want);
+                if (got <= 0) {
+                    throw IOException("connection closed inside a chunked HTTP body");
+                }
+                used = used + got;
+                want = want - got;
+            }
+            // What is left of the spill past the bytes this chunk consumed,
+            // then the CRLF that closes the chunk.
+            let leftLen : i64 = restLen - taken;
+            let left : i8[] = spillFrom(rest, taken, leftLen);
+            let tail : LineRead = readLine(inp, left, leftLen);
+            if (tail.atEof) {
+                throw IOException("connection closed before the CRLF closing an HTTP chunk");
+            }
+            // RFC 9112 puts a bare CRLF here and nothing else. Bytes between
+            // the chunk's declared length and that terminator mean the peer
+            // framed the message differently from how it declared it;
+            // swallowing them would accept a body no one wrote.
+            if (!tail.line.isEmpty()) {
+                throw IOException("HTTP chunk is not closed by a CRLF");
+            }
+            rest = spillFrom(tail.spill, 0, tail.spillLen);
+            restLen = tail.spillLen;
+        }
+    }
+    return new HttpBody(out, used, rest, restLen);
+}

@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// A space or a tab in a URL is refused before a connection is opened.
+//
+// The request line is three fields separated by spaces. A target carrying one
+// moves everything after it into another field: one hop reads `GET /q?a` with
+// version `b HTTP/1.1`, a lenient hop behind it reads something else, and two
+// readers disagreeing about what was asked for is the desync the CR/LF refusal
+// exists to close. A tab is the same story where a parser treats it as
+// whitespace.
+//
+// No server: the refusal happens while the request line is rendered, so
+// nothing is sent and no port has to be listening. A URL with the same bytes
+// percent-encoded is legal and must still be attempted — the guard refuses
+// what would change the line's shape, not what merely looks unusual — so that
+// half is checked by the connect failing rather than the URL being rejected.
+//
+// exit codes:
+//   1 — a space in the path was accepted
+//   2 — a tab in the query was accepted
+//   3 — a space in the authority was accepted
+//   4 — the percent-encoded form was refused as if it carried the byte
+
+use std::net::HttpClient;
+
+/** Whether a GET of `url` raises, whatever the reason. */
+fn refuses(url : string) : bool {
+    try {
+        HttpClient::get(url);
+        return false;
+    } catch e : IOException {
+        return true;
+    }
+}
+
+/** The refusal this sample is about, told from a connect failure by its text. */
+fn refusesBeforeConnecting(url : string) : bool {
+    try {
+        HttpClient::get(url);
+        return false;
+    } catch e : IOException {
+        return e.message.contains("would split the HTTP request");
+    }
+}
+
+fn main() : i32 {
+    if (!refusesBeforeConnecting("http://127.0.0.1:1/a b")) { return 1; }
+    if (!refusesBeforeConnecting("http://127.0.0.1:1/q?a=\tb")) { return 2; }
+    if (!refusesBeforeConnecting("http://127.0.0.1 :1/ok")) { return 3; }
+    // Percent-encoded: the bytes on the wire are `%20`, which changes no
+    // field boundary. Port 1 refuses the connection, so this raises for the
+    // other reason — what matters is that it was attempted at all.
+    if (refusesBeforeConnecting("http://127.0.0.1:1/a%20b")) { return 4; }
+    if (!refuses("http://127.0.0.1:1/a%20b")) { return 4; }
+    return 0;
+}

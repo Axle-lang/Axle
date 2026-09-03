@@ -1,0 +1,107 @@
+// EXPECTED_EXIT: 0
+// A response that declares its length twice is refused, not arbitrated.
+//
+// Two shapes RFC 9112 §6.3 names as the signature of response smuggling: a
+// `Transfer-Encoding: chunked` beside a `Content-Length`, and two
+// `Content-Length` fields that disagree. A reader that picked one framing
+// would end the message where the peer's other reader does not, and the
+// leftover becomes the head of a message nobody framed. The client must
+// raise `IOException` for both; a third exchange with two *agreeing*
+// `Content-Length` fields is the RFC's permitted duplicate and must be read.
+//
+// exit codes:
+//   1 — the chunked + Content-Length reply was accepted
+//   2 — the two disagreeing lengths were accepted
+//   3 — the two agreeing lengths were refused
+//   4 — the agreeing reply's body was wrong
+//   5 — a server worker failed
+//   6 — an IOException escaped from a case that must not raise
+
+use std::net::{HttpClient, HttpResponse, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+
+/** Drain the request head so the client's write always completes. */
+fn drainHead(inp : SocketInputStream) : void ! IOException {
+    let buf : i8[] = malloc<i8>(2048);
+    let used : i64 = 0;
+    let seen : bool = false;
+    while (!seen && used < 2000) {
+        let got : i64 = inp.readBytes(buf, used, 2000 - used);
+        if (got <= 0) { return; }
+        used = used + got;
+        let i : i64 = 0;
+        while (i + 3 < used) {
+            if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+                seen = true;
+                break;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+/** Answer one request with `head` followed by `body`, then hang up. */
+fn serveOnce(srv : ServerSocket, head : string, body : string) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    out.writeString(head);
+    out.writeString(body);
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+/** Whether a GET against `srv` raises `IOException`. */
+fn getRaises(port : i32) : bool {
+    try {
+        HttpClient::get("http://127.0.0.1:" + port.toString() + "/twice");
+        return false;
+    } catch e : IOException {
+        return true;
+    }
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let both : Task<i32> = spawn serveOnce(
+            srv,
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+            "5\r\nAAAAA\r\n0\r\n\r\n"
+        );
+        let refusedBoth : bool = getRaises(port);
+        if (both.join() != 1) { return 5; }
+        if (!refusedBoth) { return 1; }
+
+        let disagree : Task<i32> = spawn serveOnce(
+            srv,
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
+            "AAAAA"
+        );
+        let refusedDisagree : bool = getRaises(port);
+        if (disagree.join() != 1) { return 5; }
+        if (!refusedDisagree) { return 2; }
+
+        let agree : Task<i32> = spawn serveOnce(
+            srv,
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
+            "AAAAA"
+        );
+        let client : HttpClient = new HttpClient();
+        let res : HttpResponse = client.get("http://127.0.0.1:" + port.toString() + "/agree")
+            catch _ { return 3; };
+        if (agree.join() != 1) { return 5; }
+        srv.close();
+        if (!res.body().equals("AAAAA")) { return 4; }
+        return 0;
+    } catch e : IOException {
+        return 6;
+    }
+}

@@ -1,21 +1,24 @@
 // EXPECTED_EXIT: 0
 //
-// Loopback round-trip through InputStream / OutputStream.
+// Loopback round-trip through SocketInputStream / SocketOutputStream.
 //
 // A ServerSocket binds an ephemeral port. A client Socket connects and
-// writes "hello" via OutputStream. The server-side Socket reads the
-// bytes back via InputStream and the main function asserts the received
-// string equals "hello".
+// writes through the stream; the server side reads it back. Both the
+// text convenience (`writeString` / `readString`) and the byte contract
+// (`writeBytes` / `readBytes`) are exercised, because they are two
+// different guarantees: the first interprets UTF-8, the second must
+// carry an arbitrary byte through unchanged.
 //
 // Exit codes:
-//   0 — received the expected payload
-//   1 — received the wrong payload
+//   0 — both round-trips carried their payload
+//   1 — the text round-trip returned the wrong content
 //   2 — an IOException escaped
+//   3 — the byte round-trip lost or altered a byte
 
 use std::net::ServerSocket;
 use std::net::Socket;
-use std::net::InputStream;
-use std::net::OutputStream;
+use std::net::SocketInputStream;
+use std::net::SocketOutputStream;
 
 fn main() : i32 {
     try {
@@ -31,16 +34,29 @@ fn main() : i32 {
         let peer : Socket = srv.accept();
 
         // Get stream objects — they share the client's TcpStream Arc.
-        let out : OutputStream = client.getOutputStream();
-        let inp : InputStream = peer.getInputStream();
+        let out : SocketOutputStream = client.getOutputStream();
+        let inp : SocketInputStream = peer.getInputStream();
 
-        // Send payload and close the write side (sends FIN to the peer).
-        out.write("hello");
+        // ── Text: the convenience layer, written in Axle over bytes.
+        out.writeString("hello");
+        out.flush();
+        let received : string = inp.readString(64);
+        if (!received.equals("hello")) {
+            return 1;
+        }
+
+        // ── Bytes: 0x80 is not valid UTF-8 on its own. The string form
+        // would replace it with U+FFFD; the byte form must not.
+        let payload : i8[] = malloc<i8>(3);
+        payload[0] = 0x00 as i8;
+        payload[1] = 0x80 as i8;
+        payload[2] = 0xFF as i8;
+        out.writeBytes(payload, 0, 3);
         out.flush();
         out.close();
 
-        // Read blocks until the data arrives (loopback, deterministic).
-        let received : string = inp.read(64);
+        let got : i8[] = malloc<i8>(8);
+        let n : i64 = inp.readBytes(got, 0, 8);
         inp.close();
 
         // Release all resources.
@@ -48,10 +64,12 @@ fn main() : i32 {
         peer.close();
         srv.close();
 
-        if (received.equals("hello")) {
-            return 0;
-        }
-        return 1;
+        if (n != 3) { return 3; }
+        if (got[0] != (0x00 as i8)) { return 3; }
+        if (got[1] != (0x80 as i8)) { return 3; }
+        if (got[2] != (0xFF as i8)) { return 3; }
+
+        return 0;
     } catch e : IOException {
         println(e.message);
         return 2;

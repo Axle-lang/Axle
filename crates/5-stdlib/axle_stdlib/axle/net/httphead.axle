@@ -1,0 +1,242 @@
+/**
+ * std/net/httphead — the head of an HTTP/1.1 message: the start line, the
+ * field block, and the lookups over it.
+ *
+ * Entry: a `Wire`, positioned at the first byte of a message, plus
+ * whatever the previous message's reader read past its own end.
+ * Exit: an [`HttpHead`], or an `IOException` naming the bound that was
+ * exceeded.
+ *
+ * Bytes throughout, never characters — see
+ * [`std::net::httpbytes`] for why, and for the bounds every read here is
+ * held to.
+ */
+
+use std::net::Wire;
+use std::net::httpbytes::{
+    byteSlice, capacityOf, findCrLf, findHeadEnd, grow, maxHeadBytes, maxHeaderCount,
+    maxStartLine, readChunk, sliceToString, spillFrom
+};
+use std::lang::IOException;
+
+/**
+ * A message head: the start line, the field block, and whatever body
+ * bytes arrived in the same reads.
+ *
+ * `spill` carries those leftover body bytes. They are not a detail to
+ * discard: a server sends head and body in one segment routinely, so a
+ * reader that dropped what it over-read would block forever waiting for
+ * a body it already holds.
+ */
+class HttpHead {
+    /** The request line or status line, without its CRLF. */
+    pub startLine  : string;
+    /** The field block, `Name: Value\r\n` repeated, no trailing blank line. */
+    pub headers    : string;
+    /** Bytes read past the blank line — the body's first bytes. */
+    pub spill      : i8[];
+    /** Valid byte count in [`spill`]. */
+    pub spillLen   : i64;
+
+    constructor(startLine : string, headers : string, spill : i8[], spillLen : i64) {
+        self.startLine = startLine;
+        self.headers = headers;
+        self.spill = spill;
+        self.spillLen = spillLen;
+    }
+}
+
+/**
+ * Read until the blank line that ends the head, and parse it.
+ *
+ * `spill` is what a previous message's reader read past its own end — the
+ * first bytes of *this* head, already off the socket and unreadable a
+ * second time. A connection that serves two messages passes the first
+ * body's spill here; a connection opening on this message passes
+ * `noSpill()` and `0`.
+ *
+ * The scan runs before the first read for that reason: a peer that sent
+ * two messages in one segment has already delivered this whole head, and a
+ * reader that asked the socket for more first would block on bytes it is
+ * holding.
+ *
+ * @param inp    connected stream to read from
+ * @param spill  bytes already read past the previous message
+ * @param have   valid byte count in `spill`
+ * @throws IOException if the peer closes before the head is complete,
+ *         or if the head exceeds `maxHeadBytes` / `maxStartLine` /
+ *         `maxHeaderCount`.
+ */
+fn readHead(inp : Wire, spill : i8[], have : i64) : HttpHead ! IOException {
+    let cap : i64 = maxHeadBytes();
+    if (have > cap) {
+        throw IOException("HTTP head exceeds the maximum accepted size");
+    }
+    // Clamped to `cap`, which the refusal above already put `have` under —
+    // so the unguarded copy below always fits, and growth never has to
+    // shrink a buffer that started over the ceiling.
+    let size : i64 = have + readChunk();
+    if (size > cap) { size = cap; }
+    let buf : i8[] = malloc<i8>(size);
+    let used : i64 = 0;
+    while (used < have) {
+        buf[used] = spill[used];
+        used = used + 1;
+    }
+    let end : i64 = findHeadEnd(buf, used, 0);
+    let scanned : i64 = used;
+
+    while (end < 0) {
+        if (used >= capacityOf(buf)) {
+            if (capacityOf(buf) >= cap) {
+                throw IOException("HTTP head exceeds the maximum accepted size");
+            }
+            buf = grow(buf, used, used + readChunk(), cap);
+        }
+        let got : i64 = inp.readBytes(buf, used, capacityOf(buf) - used);
+        if (got <= 0) {
+            throw IOException("connection closed before the HTTP head was complete");
+        }
+        used = used + got;
+        // Resume three bytes back: the terminator may straddle the boundary
+        // between two reads.
+        end = findHeadEnd(buf, used, scanned - 3);
+        scanned = used;
+    }
+
+    let bodyStart : i64 = end + 4;
+
+    // Split on the raw bytes, never on a decoded `string`: `substring`
+    // counts characters, so a head carrying one non-ASCII byte would cut
+    // in the wrong place — and would raise `IndexOutOfBoundsException`,
+    // which this function does not declare.
+    let nl : i64 = findCrLf(buf, end, 0);
+    let lineEnd : i64 = end;
+    let fieldsStart : i64 = end;
+    if (nl >= 0) {
+        lineEnd = nl;
+        fieldsStart = nl + 2;
+    }
+    let startLine : string = sliceToString(buf, 0, lineEnd);
+    if (startLine.byteLength > maxStartLine()) {
+        throw IOException("HTTP start line exceeds the maximum accepted length");
+    }
+    let headers : string = sliceToString(buf, fieldsStart, end);
+    if (countHeaders(headers) > maxHeaderCount()) {
+        throw IOException("HTTP message declares too many header fields");
+    }
+    let spillLen : i64 = used - bodyStart;
+    return new HttpHead(startLine, headers, spillFrom(buf, bodyStart, spillLen), spillLen);
+}
+
+/** Number of field lines in a header block. */
+fn countHeaders(headers : string) : i64 {
+    let n : i64 = headers.byteLength;
+    let count : i64 = 0;
+    let lineStart : i64 = 0;
+    while (lineStart < n) {
+        count = count + 1;
+        lineStart = fieldLineEnd(headers, lineStart) + 2;
+    }
+    return count;
+}
+
+/**
+ * Whether every field line named `name` carries the same trimmed value.
+ *
+ * RFC 9110 lets a repeated `Content-Length` stand when the copies agree;
+ * copies that disagree are a message nobody framed, and a reader that picked
+ * one would end it where the peer's other reader does not. A field that
+ * appears once, or not at all, agrees with itself — so this one answer covers
+ * "absent", "single" and "repeated and consistent", and a caller needs no
+ * count beside it.
+ *
+ * @param headers  the raw field block, `Name: Value\r\n` repeated
+ * @param name     field name to look up
+ */
+fn headerValuesAgree(headers : string, name : string) : bool {
+    let n : i64 = headers.byteLength;
+    let first : string = "";
+    let seen : bool = false;
+    let lineStart : i64 = 0;
+    while (lineStart < n) {
+        let lineEnd : i64 = fieldLineEnd(headers, lineStart);
+        let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
+        if (colon < lineEnd) {
+            if (byteSlice(headers, lineStart, colon).trim().equalsIgnoreCase(name)) {
+                let value : string = byteSlice(headers, colon + 1, lineEnd).trim();
+                if (seen && !value.equals(first)) { return false; }
+                first = value;
+                seen = true;
+            }
+        }
+        lineStart = lineEnd + 2;
+    }
+    return true;
+}
+
+/**
+ * Where the field line starting at `from` ends: the index of its `\r\n`,
+ * or `headers.byteLength` for a last line that has none.
+ *
+ * The one place that says what a line break is in a field block. Every
+ * walk over the block — a lookup, a count, a filter — steps by this and
+ * resumes at `end + 2`, so a block whose last line carries no terminator
+ * is read the same way by all of them.
+ *
+ * @param headers  the raw field block, `Name: Value\r\n` repeated
+ * @param from     index of the line's first byte
+ */
+fn fieldLineEnd(headers : string, from : i64) : i64 {
+    let n : i64 = headers.byteLength;
+    let i : i64 = from;
+    while (i + 1 < n) {
+        if (headers.byteAt(i) == 13 && headers.byteAt(i + 1) == 10) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+/**
+ * Where the field name of the line `[from, to)` ends: the index of its
+ * first `:`, or `to` for a line that has none — which is how a caller
+ * tells a malformed line from a field with an empty name.
+ */
+fn fieldNameEnd(headers : string, from : i64, to : i64) : i64 {
+    let i : i64 = from;
+    while (i < to) {
+        if (headers.byteAt(i) == 58) { return i; }
+        i = i + 1;
+    }
+    return to;
+}
+
+/**
+ * Value of the field named `name`, or `""` when absent.
+ *
+ * The match is case-insensitive because RFC 9110 makes field names so,
+ * and a client that compared them exactly would miss `content-length`
+ * from a conforming server. Leading and trailing whitespace is stripped
+ * from the value; a duplicated field answers with its first occurrence.
+ *
+ * @param headers  the raw field block, `Name: Value\r\n` repeated
+ * @param name     field name to look up
+ */
+fn headerValue(headers : string, name : string) : string {
+    let n : i64 = headers.byteLength;
+    let lineStart : i64 = 0;
+    while (lineStart < n) {
+        let lineEnd : i64 = fieldLineEnd(headers, lineStart);
+        let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
+        if (colon < lineEnd) {
+            let key : string = byteSlice(headers, lineStart, colon).trim();
+            if (key.equalsIgnoreCase(name)) {
+                return byteSlice(headers, colon + 1, lineEnd).trim();
+            }
+        }
+        lineStart = lineEnd + 2;
+    }
+    return "";
+}

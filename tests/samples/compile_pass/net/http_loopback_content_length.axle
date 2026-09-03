@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// A real HTTP/1.1 exchange, end to end, against a server written here.
+//
+// The client is `std::net`'s, written in Axle over the socket byte
+// stream. Its message parser lives in one stdlib module and the classes
+// it hands back (`HttpHead`, `HttpBody`) in another — so this sample is
+// what proves a class built in one compiled module reads correctly in
+// the next. It did not: the field-access TBAA node was named after the
+// type's `TypeId`, which is minted per module, so the merged stdlib
+// declared two unrelated types to be the same one and every optimisation
+// above -O1 believed it. `payload.len` came back as a number in the
+// hundreds of billions and the next allocation failed.
+//
+// Reads back the exact bytes, not just "it did not crash".
+//
+// exit codes:
+//   1 — the status line was not 200
+//   2 — the body's length is wrong
+//   3 — the body's content is wrong
+//   4 — the server worker failed
+//   5 — an IOException escaped
+
+use std::net::{HttpClient, HttpResponse, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+
+/** The body every case in this file asks for. */
+fn payload() : string {
+    return "{\"ok\":true,\"n\":42}";
+}
+
+/** Drain the request head so the client's write always completes. */
+fn drainHead(inp : SocketInputStream) : void ! IOException {
+    let buf : i8[] = malloc<i8>(2048);
+    let used : i64 = 0;
+    let seen : bool = false;
+    while (!seen && used < 2000) {
+        let got : i64 = inp.readBytes(buf, used, 2000 - used);
+        if (got <= 0) { return; }
+        used = used + got;
+        let i : i64 = 0;
+        while (i + 3 < used) {
+            if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+                seen = true;
+                break;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+fn serveOnce(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    let body : string = payload();
+    out.writeString(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 18\r\nConnection: close\r\n\r\n"
+    );
+    out.writeString(body);
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+        let worker : Task<i32> = spawn serveOnce(srv);
+
+        let client : HttpClient = new HttpClient();
+        let res : HttpResponse = client.get("http://127.0.0.1:" + port.toString() + "/thing");
+        let served : i32 = worker.join();
+        srv.close();
+
+        if (served != 1) { return 4; }
+        if (res.status != 200) { return 1; }
+        if (res.length != 18) { return 2; }
+        if (!res.body().equals(payload())) { return 3; }
+        return 0;
+    } catch e : IOException {
+        return 5;
+    }
+}

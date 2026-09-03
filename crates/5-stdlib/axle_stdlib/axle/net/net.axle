@@ -5,44 +5,337 @@
  * ctor params surfaced through explicit `constructor(...)`.
  * Host-side queries (DNS resolve, reachability probes, IP literal
  * classification) live in `std/dns` as free functions.
+ *
+ * A socket's two streams are `SocketInputStream` / `SocketOutputStream`,
+ * and they carry `std::io`'s `InputStream` / `OutputStream` method
+ * shapes exactly — `read() : i32`, `readBytes(buf, offset, len) : i64`,
+ * `skip`, `available`, and their write counterparts. They do not yet
+ * *declare* conformance: a handle-backed class cannot implement a trait,
+ * because trait dispatch hands the receiver as a pointer while a handle
+ * class's methods take the `i64` handle. Matching the shapes is what
+ * makes the conformance a one-word change once that seam is fixed, and
+ * what stops a second byte-stream contract from being invented here in
+ * the meantime.
+ *
+ * The native boundary underneath speaks bytes (`readInto` / `writeFrom`).
+ * The `string` conveniences on top are written here, in Axle, and are the
+ * only place a byte sequence is interpreted as text.
  */
 
-// ─── Stream wrappers — InputStream / OutputStream ─────────
+use std::net::tls::{tlsLastError, tlsRead, tlsWrite};
+use std::text::{addrAsPtr, bufferAddr, bytesToString, spanFits};
+
+// ─── Stream wrappers — SocketInputStream / SocketOutputStream ─────────
 
 /**
- * A readable byte stream over a connected socket. Obtain it from
- * `Socket.getInputStream()`. Closing it shuts down the underlying
- * read side of the TCP connection.
+ * Most bytes one native write can be handed.
+ *
+ * The count crosses the FFI as an `i32`, so a larger one does not fail —
+ * it *wraps*, and the two ways it lands are both silent: a count that
+ * comes out negative writes nothing at all, and one that comes out
+ * positive writes a prefix and reports success. Refusing above the bound
+ * is what turns either into an error the caller can see.
  */
-class InputStream : Closeable {
-    handle : i64;
-
-    /**
-     * Read up to `max` bytes from the peer; returns the bytes as a
-     * string. An empty string signals that the peer has closed the
-     * write side (EOF).
-     * @param max  maximum byte count to read in one call (clamped to 65536)
-     */
-    pub extern "C" fn read(self, max : i32) : string ! IOException;
-
-    /** Shuts down the read side and releases this stream handle. */
-    pub extern "C" fn close(self) : void ! IOException;
+fn maxWriteBytes() : i64 {
+    return 2147483647;
 }
 
 /**
- * A writable byte stream over a connected socket. Obtain it from
- * `Socket.getOutputStream()`. Closing it shuts down the underlying
- * write side of the TCP connection.
+ * A string's UTF-8 bytes, as an owned byte array of exactly that length.
+ *
+ * One copy, written once: both the socket writer and the [`Wire`] need a
+ * buffer to hand the byte FFI, and a second transcription loop is a second
+ * place for an off-by-one to live.
+ *
+ * @param data  text whose bytes are copied
  */
-class OutputStream : Closeable {
+fn stringBytes(data : string) : i8[] {
+    let n : i64 = data.byteLength;
+    let buf : i8[] = malloc<i8>(n + 1);
+    let i : i64 = 0;
+    while (i < n) {
+        buf[i] = data.byteAt(i) as i8;
+        i = i + 1;
+    }
+    return buf;
+}
+
+/**
+ * The transport an HTTP message is read and written through: a socket's
+ * byte streams, or a TLS connection.
+ *
+ * Two scalars and no owner. The connection's lifetime stays where it was
+ * opened — the caller's `defer` closes it — so a `Wire` can be passed down
+ * a parser without any question of who frees what.
+ *
+ * The switch is here rather than at each of the parser's ten read sites,
+ * which is the whole reason the type exists.
+ */
+class Wire {
+    /** The stream handle for a socket, or the connection handle for TLS. */
+    handle : i64;
+    /** `true` when `handle` names a TLS connection. */
+    secure : bool;
+
+    constructor(handle : i64, secure : bool) {
+        self.handle = handle;
+        self.secure = secure;
+    }
+
+    /**
+     * Read up to `len` bytes into `buf` at `offset`, answering the count.
+     *
+     * `0` means the peer is done — which HTTP/1.1 framing by EOF reads as
+     * the end of a body, not as a failure. A failure raises, on **both**
+     * transports: a truncated body that reads as a clean ending is how a
+     * network error becomes a wrong answer instead of an error.
+     *
+     * The two halves raise by different routes and that is the whole
+     * asymmetry: `streamReadInto` is an `! IOException` shim, so it has
+     * already raised by the time it answers its `-1` sentinel and control
+     * never reaches the line below; `axle_tls` raises nothing, so its
+     * sentinel is turned into a throw here.
+     */
+    pub fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("Wire.readBytes: window is outside the buffer");
+        }
+        if (len == 0) { return 0; }
+        // The count crosses the FFI as an `i32`. A window wider than that is
+        // served one native call's worth at a time — the caller's loop reads
+        // on — rather than narrowed, where a wrapped count reads as a clean
+        // end of stream on the TLS half.
+        let want : i64 = len;
+        if (want > maxWriteBytes()) { want = maxWriteBytes(); }
+        let at : ptr = addrAsPtr(bufferAddr(buf) + offset);
+        if (self.secure) {
+            let got : i32 = tlsRead(self.handle, at, want as i32);
+            if (got < 0) { throw IOException(tlsLastError()); }
+            return got as i64;
+        }
+        let got : i32 = streamReadInto(self.handle, at, want as i32);
+        if (got < 0) {
+            throw IOException("socket read failed");
+        }
+        return got as i64;
+    }
+
+    /** Send `data`'s bytes, all of them. */
+    pub fn writeString(self, data : string) : void ! IOException {
+        let n : i64 = data.byteLength;
+        if (n <= 0) { return; }
+        if (n > maxWriteBytes()) {
+            throw IOException("HTTP write exceeds what one native call can carry");
+        }
+        let buf : i8[] = stringBytes(data);
+        let at : ptr = addrAsPtr(bufferAddr(buf));
+        if (self.secure) {
+            let sent : i32 = 0;
+            while (sent < (n as i32)) {
+                let got : i32 = tlsWrite(self.handle, addrAsPtr(bufferAddr(buf) + (sent as i64)), (n as i32) - sent);
+                if (got <= 0) { throw IOException(tlsLastError()); }
+                sent = sent + got;
+            }
+            return;
+        }
+        streamWriteFrom(self.handle, at, n as i32);
+    }
+}
+
+/**
+ * Read up to `max` bytes from the stream `handle` names, answering the
+ * count — `0` at end of stream.
+ *
+ * Free, and taking the handle, because the HTTP message parser reads
+ * through a transport that is either a socket or TLS and names the one it
+ * holds by handle. The stream classes delegate here, so one read has one
+ * FFI symbol and one contract.
+ */
+extern "C" fn streamReadInto(handle : i64, buf : ptr, max : i32) : i32 ! IOException;
+
+/** Write exactly `len` bytes to the stream `handle` names. */
+extern "C" fn streamWriteFrom(handle : i64, buf : ptr, len : i32) : void ! IOException;
+
+/**
+ * A readable byte stream over a connected socket, carrying
+ * `std::io::InputStream`'s method shapes. Obtain it from
+ * `Socket.getInputStream()`. Closing it shuts down the underlying read
+ * side of the TCP connection.
+ */
+class SocketInputStream : Closeable {
     handle : i64;
 
     /**
-     * Write all bytes of `data` to the peer. Blocks until every byte
-     * has been accepted by the OS send buffer.
-     * @param data  bytes to send
+     * This stream's handle. A handle class *is* its `i64` across the FFI,
+     * so a body cannot name its own receiver; this asks for it back.
      */
-    pub extern "C" fn write(self, data : string) : void ! IOException;
+    pub extern "C" fn rawHandle(self) : i64;
+
+    /**
+     * Fill `buf` with up to `max` bytes from the peer, answering the
+     * count read. `0` means the peer closed the write side (EOF).
+     * @param buf  destination buffer of at least `max` bytes
+     * @param max  maximum byte count to read in one call (clamped to 65536)
+     * @throws IOException if the underlying read fails.
+     */
+    pub fn readInto(self, buf : ptr, max : i32) : i32 ! IOException {
+        return streamReadInto(self.rawHandle(), buf, max);
+    }
+
+    /**
+     * Next byte 0..255, or -1 at EOF.
+     * @throws IOException if the underlying read fails.
+     */
+    pub fn read(self) : i32 ! IOException {
+        let one : i8[] = malloc<i8>(1);
+        let got : i32 = self.readInto(addrAsPtr(bufferAddr(one)), 1);
+        if (got <= 0) { return -1; }
+        return (one[0] as i32) & 255;
+    }
+
+    /**
+     * Read up to `len` bytes into `buf[offset .. offset+len)`.
+     * @param buf     destination buffer
+     * @param offset  first destination index
+     * @param len     maximum bytes to read
+     * @return bytes read, or -1 at EOF
+     * @throws IOException if the underlying read fails.
+     */
+    pub fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+        if (len <= 0) { return 0; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("SocketInputStream.readBytes: window is outside the buffer");
+        }
+        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf) + offset), len as i32);
+        if (got == 0) { return -1; }
+        return got as i64;
+    }
+
+    /**
+     * Skip up to `n` bytes by reading and discarding them — a socket
+     * cannot seek, so the bytes must come off the wire.
+     * @param n  maximum bytes to skip
+     * @return   bytes actually skipped (short at EOF)
+     * @throws IOException if the underlying read fails.
+     */
+    pub fn skip(self, n : i64) : i64 ! IOException {
+        if (n <= 0) { return 0; }
+        let chunk : i64 = n;
+        if (chunk > 4096) { chunk = 4096; }
+        let sink : i8[] = malloc<i8>(chunk);
+        let done : i64 = 0;
+        while (done < n) {
+            let want : i64 = n - done;
+            if (want > chunk) { want = chunk; }
+            let got : i32 = self.readInto(addrAsPtr(bufferAddr(sink)), want as i32);
+            if (got <= 0) { return done; }
+            done = done + (got as i64);
+        }
+        return done;
+    }
+
+    /**
+     * Always `0`. The contract is a *lower bound* on what is readable
+     * without blocking, and answering the true count for a socket needs
+     * a `FIONREAD`/`ioctl` the boundary does not expose. `0` is the
+     * honest lower bound; it never claims a byte is ready.
+     */
+    pub fn available(self) : i64 {
+        return 0;
+    }
+
+    /**
+     * Read up to `max` bytes and interpret them as UTF-8 text.
+     *
+     * This is the convenience, not the contract: a byte that is not
+     * valid UTF-8 becomes U+FFFD here, so a binary payload must go
+     * through `readBytes` instead. Returns `""` at EOF.
+     * @param max  maximum byte count to read in one call
+     */
+    pub fn readString(self, max : i32) : string ! IOException {
+        if (max <= 0) { return ""; }
+        let buf : i8[] = malloc<i8>(max as i64);
+        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf)), max);
+        if (got <= 0) { return ""; }
+        return bytesToString(buf, got as i64);
+    }
+
+    /** Shuts down the read side and releases this stream handle. */
+    pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
+}
+
+/**
+ * A writable byte stream over a connected socket, carrying
+ * `std::io::OutputStream`'s method shapes. Obtain it from
+ * `Socket.getOutputStream()`. Closing it shuts down the underlying write
+ * side of the TCP connection.
+ */
+class SocketOutputStream : Closeable {
+    handle : i64;
+
+    /** This stream's handle — see the input stream's twin. */
+    pub extern "C" fn rawHandle(self) : i64;
+
+    /**
+     * Write exactly `len` bytes from `buf` to the peer. Blocks until
+     * every byte has been accepted by the OS send buffer.
+     * @param buf  source buffer of at least `len` bytes
+     * @param len  number of bytes to send
+     * @throws IOException if the underlying write fails.
+     */
+    pub fn writeFrom(self, buf : ptr, len : i32) : void ! IOException {
+        streamWriteFrom(self.rawHandle(), buf, len);
+    }
+
+    /**
+     * Write the low 8 bits of `b` as one byte.
+     * @param b  source value; only its low 8 bits are emitted
+     */
+    pub fn write(self, b : i32) : void ! IOException {
+        let one : i8[] = malloc<i8>(1);
+        one[0] = (b & 255) as i8;
+        self.writeFrom(addrAsPtr(bufferAddr(one)), 1);
+    }
+
+    /**
+     * Write `buf[offset .. offset+len)` to the peer.
+     * @param buf     source buffer
+     * @param offset  first source index
+     * @param len     number of bytes to write
+     * @throws IOException if `len` is past what one native call carries.
+     */
+    pub fn writeBytes(self, buf : i8[], offset : i64, len : i64) : void ! IOException {
+        if (len <= 0) { return; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("SocketOutputStream.writeBytes: window is outside the buffer");
+        }
+        if (len > maxWriteBytes()) {
+            throw IOException("write length exceeds what one native call can carry");
+        }
+        self.writeFrom(addrAsPtr(bufferAddr(buf) + offset), len as i32);
+    }
+
+    /**
+     * Write a string's UTF-8 bytes to the peer.
+     * @param data  text to send
+     * @throws IOException if the text is past what one native call carries.
+     */
+    pub fn writeString(self, data : string) : void ! IOException {
+        let n : i64 = data.byteLength;
+        if (n <= 0) { return; }
+        if (n > maxWriteBytes()) {
+            throw IOException("write length exceeds what one native call can carry");
+        }
+        let buf : i8[] = stringBytes(data);
+        self.writeFrom(addrAsPtr(bufferAddr(buf)), n as i32);
+    }
 
     /**
      * Flush any buffered bytes to the peer. For TCP streams this is a
@@ -53,6 +346,13 @@ class OutputStream : Closeable {
 
     /** Shuts down the write side and releases this stream handle. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Socket / ServerSocket — TCP endpoints ─────────────────
@@ -60,7 +360,8 @@ class OutputStream : Closeable {
 /**
  * A client-side TCP connection. The ctor records host + port; the
  * actual three-way handshake happens on `connect()`. I/O streams are
- * surfaced as `InputStream` / `OutputStream` handle-backed objects.
+ * surfaced as `SocketInputStream` / `SocketOutputStream` handle-backed
+ * objects.
  */
 class Socket : Closeable {
     handle : i64;
@@ -84,6 +385,32 @@ class Socket : Closeable {
     pub extern "C" fn connect(self) : void ! IOException;
 
     /**
+     * Bounds how long a blocking read or write on this socket may wait.
+     * `0` restores the OS default, which is to wait forever.
+     *
+     * Both directions: a peer that stops reading hangs a write exactly
+     * as a peer that stops writing hangs a read. Set it after
+     * `connect()` — it applies to the live connection.
+     * @param millis  deadline in milliseconds, or 0 for no deadline
+     * @throws IOException if the socket is not connected
+     */
+    pub extern "C" fn setTimeoutMillis(self, millis : i32) : void ! IOException;
+
+    /**
+     * Connect under a deadline covering **both** phases — resolving the name
+     * and opening the connection. `0` keeps the default network deadline.
+     *
+     * Distinct from [`setTimeoutMillis`], which bounds reads and writes on a
+     * connection that already exists: a caller who asked for 300 ms meant the
+     * whole wait, and a name that resolves slowly would otherwise spend the
+     * default deadline before the bound applied to anything.
+     *
+     * @param millis  the deadline in milliseconds; `0` for the default
+     * @throws IOException if the name does not resolve or the peer refuses
+     */
+    pub extern "C" fn connectWithin(self, millis : i32) : void ! IOException;
+
+    /**
      * Non-blocking connect — the returned future resolves on the
      * event loop once the TCP handshake completes. The socket then
      * belongs to the async verbs (readAsync / writeAsync).
@@ -103,22 +430,22 @@ class Socket : Closeable {
     pub extern "C" fn writeAsync(self, data : string) : Future<void> ! IOException;
 
     /**
-     * Returns an `InputStream` for reading inbound bytes from the peer.
+     * Returns a `SocketInputStream` for reading inbound bytes from the peer.
      * The returned object shares the underlying `TcpStream` with this
      * socket; closing the stream shuts down the read side.
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    pub extern "C" fn getInputStream(self) : InputStream ! IOException;
+    pub extern "C" fn getInputStream(self) : SocketInputStream ! IOException;
 
     /**
-     * Returns an `OutputStream` for writing outbound bytes to the peer.
+     * Returns a `SocketOutputStream` for writing outbound bytes to the peer.
      * The returned object shares the underlying `TcpStream` with this
      * socket; closing the stream shuts down the write side.
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    pub extern "C" fn getOutputStream(self) : OutputStream ! IOException;
+    pub extern "C" fn getOutputStream(self) : SocketOutputStream ! IOException;
 
     /** Whether the underlying socket is currently connected. */
     pub extern "C" fn isConnected(self) : bool;
@@ -129,6 +456,13 @@ class Socket : Closeable {
 
     /** Closes the connection and releases the socket handle. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -168,128 +502,22 @@ class ServerSocket : Closeable {
 
     /** Stops listening and releases the socket handle. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
-// ─── HttpClient — request helpers over HTTP ────────────────
-
-/**
- * Convenience verbs (`get` / `post` / `put` / `delete`) for the common
- * single-shot request, plus `send` for fully-customised requests built
- * through `HttpRequest`.
- */
-class HttpClient {
-    handle : i64;
-
-    /**
-     * Issues a blocking GET and returns the response body.
-     * @param url  absolute request URL, e.g. `https://host/path`
-     */
-    pub extern "C" fn get(self, url : string) : string ! IOException;
-
-    /** GET on a worker thread — awaitable full round-trip. Stateless
-     * (no per-client config), so it is static: the native shim takes no
-     * receiver. */
-    pub static extern "C" fn getAsync(url : string) : Future<string> ! IOException;
-    /**
-     * Issues a blocking POST with `body` and returns the response body.
-     * @param url   absolute request URL, e.g. `https://host/path`
-     * @param body  raw request payload sent verbatim
-     */
-    pub extern "C" fn post(self, url : string, body : string) : string ! IOException;
-
-    /** POST on a worker thread — awaitable full round-trip. Stateless,
-     * so static for the same reason as `getAsync`. */
-    pub static extern "C" fn postAsync(url : string, body : string) : Future<string> ! IOException;
-    /**
-     * Issues a blocking PUT with `body` and returns the response body.
-     * @param url   absolute request URL, e.g. `https://host/path`
-     * @param body  raw request payload sent verbatim
-     */
-    pub extern "C" fn put(self, url : string, body : string) : string ! IOException;
-    /**
-     * Issues a blocking DELETE and returns the response body.
-     * @param url  absolute request URL, e.g. `https://host/path`
-     */
-    pub extern "C" fn delete(self, url : string) : string ! IOException;
-
-    /**
-     * Builder-driven send for customised requests. The
-     * `HttpRequest` carries url + method + headers + body.
-     * @param request  fully-built request carrying url, method, headers, body
-     */
-    pub extern "C" fn send(self, request : HttpRequest) : HttpResponse ! IOException;
-}
-
-// ─── HttpRequest / HttpResponse builders ───────────────────
-
-/**
- * `HttpRequest` accumulates url/method/headers/body. `method`
- * is a free-form string ("GET" / "POST" / "PATCH" / …) rather than an
- * enum, so any verb passes through unchanged. `HttpResponse` is the
- * counterpart on the return side.
- */
-class HttpRequest {
-    handle : i64;
-
-    /**
-     * Starts a request to `url`; method defaults to `"GET"` until
-     * overridden via `setMethod`.
-     * @param url  absolute request URL, e.g. `https://host/path`
-     */
-    constructor(url : string) {
-        self.handle = 0;
-    }
-
-    /**
-     * Sets the HTTP verb. Returns `self` for chaining. Accepted verbs:
-     * `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`.
-     * @param method  HTTP verb (case-insensitive); unrecognised verbs raise.
-     * @throws IllegalArgumentException when `method` is not a known HTTP verb.
-     */
-    pub extern "C" fn setMethod(self, method : string) : HttpRequest ! IllegalArgumentException;
-    /**
-     * Sets the request body. Returns `self` for chaining.
-     * @param body  raw request payload sent verbatim
-     */
-    pub extern "C" fn setBody(self, body : string) : HttpRequest;
-    /**
-     * Adds one request header. Returns `self` for chaining.
-     * @param name   header field name, e.g. `Content-Type`
-     * @param value  header field value
-     */
-    pub extern "C" fn addHeader(self, name : string, value : string) : HttpRequest;
-    /**
-     * Sets the overall request timeout. Returns `self` for chaining.
-     * @param millis  timeout in milliseconds
-     */
-    pub extern "C" fn setTimeoutMillis(self, millis : i32) : HttpRequest;
-
-    /** The target URL. */
-    pub extern "C" fn getUrl(self) : string;
-    /** The HTTP verb currently set. */
-    pub extern "C" fn getMethod(self) : string;
-    /** The request body currently set (empty string if none). */
-    pub extern "C" fn getBody(self) : string;
-}
-
-/**
- * The result of an `HttpClient::send`: status line, headers, and body.
- */
-class HttpResponse {
-    handle : i64;
-
-    /** Numeric HTTP status code (e.g. 200, 404). */
-    pub extern "C" fn statusCode(self) : i32;
-    /** The full response body. */
-    pub extern "C" fn body(self) : string;
-    /**
-     * Value of one response header, or empty string if absent.
-     * @param name  header field name to look up, e.g. `Content-Type`
-     */
-    pub extern "C" fn header(self, name : string) : string;
-    /** Whether the status code is in the 2xx success range. */
-    pub extern "C" fn isSuccess(self) : bool;
-}
+// ─── HTTP ──────────────────────────────────────────────────
+//
+// `HttpClient` lives in `std/net/http`, the request and response in
+// `std/net/httpreq`, one exchange in `std/net/httpxchg`, and the framing
+// in `std/net/{httpbytes,httpline,httphead,httpbody}`. All written in
+// Axle over the byte stream this module exposes, so they belong beside
+// the socket rather than inside it.
 
 // ─── InetAddress — host + IP address pair ──────────────────
 
