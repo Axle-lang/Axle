@@ -1,16 +1,18 @@
 // EXPECT_ERROR: E0760
 // An array literal as a struct default is refused.
 //
-// Unlike a name or a call, this one *is* settled by its spelling — and it is
-// still refused, for the second reason the rule protects: the default is
-// materialised at each literal's site, and an aggregate materialised there
-// does not store into the field's slot. Lowering it produced an IR-assembly
-// refusal from codegen (`store_at: the value is not what the address holds`),
-// which is a crash where the author expected a value.
+// Unlike a name or a call, this one *is* settled by its spelling. It is
+// refused for the reason the rule's other half protects against: the default
+// is evaluated at each literal's site, so every construction allocates its own
+// buffer — and nothing frees it. A struct has no destructor, so the storage
+// outlives every value that held it.
 //
-// Refusing it in sema turns that into a message naming the field. Lifting the
-// restriction is ledger §64, and this sample becomes a `compile_pass` the day
-// it is lifted.
+// That is true of a *written* `T[]` field too (`S { a: [1, 2, 3] }` leaks the
+// same way), which is the open ledger entry this refusal waits on: admitting
+// the default would add a second, quieter way to reach it, behind a
+// declaration that reads as a constant. Both array shapes are refused —
+// `[e, …]` and `T[N](v)` — and this sample becomes a `compile_pass` the day a
+// `T[]` field has an owner.
 
 struct S {
     a    : i32[] = [1, 2, 3];

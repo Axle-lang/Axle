@@ -229,26 +229,7 @@ pub(crate) fn array_repeat(
     count: &AstExpression,
     span: Span,
 ) -> HirExpr {
-    array_repeat_with_target(ctx, value, count, None, span)
-}
-
-/// `array_repeat` for a store into a dynamic `T[]` slot (a class field,
-/// or any place whose free / bounds-check assume the
-/// `[ capacity | length ]` header). Forces the heap-with-header layout:
-/// stack promotion is skipped and the resulting `ArrayRepeat` carries
-/// `headered = true`, so codegen writes the header exactly like
-/// `malloc<T>(n)` and the field's `FreeArray` at `ptr - 16` matches the
-/// allocation. Without this an inline `T[N]` would be a headerless (often
-/// stack-promoted, thus also dangling) buffer freed as if headered — heap
-/// corruption.
-pub(crate) fn array_repeat_headered(
-    ctx: &mut LowerCtx,
-    value: &AstExpression,
-    count: &AstExpression,
-    target_elem: Option<&HirType>,
-    span: Span,
-) -> HirExpr {
-    array_repeat_impl(ctx, value, count, target_elem, true, span)
+    array_repeat_with_target(ctx, value, count, None, false, span)
 }
 
 /// `array_repeat` with the declared element type threaded in as the
@@ -268,16 +249,22 @@ pub(crate) fn array_repeat_with_target(
     value: &AstExpression,
     count: &AstExpression,
     target_elem: Option<&HirType>,
+    headered: bool,
     span: Span,
 ) -> HirExpr {
-    array_repeat_impl(ctx, value, count, target_elem, false, span)
+    array_repeat_impl(ctx, value, count, target_elem, headered, span)
 }
 
-/// Shared body for [`array_repeat_with_target`] and
-/// [`array_repeat_headered`]. `headered` forces the heap-with-header
-/// dynamic-array layout: stack promotion is bypassed and the resulting
-/// `ArrayRepeat` node carries `headered = true` for `alloc_routing` +
-/// codegen to read.
+/// The body behind [`array_repeat_with_target`]. `headered` forces the
+/// heap-with-header dynamic-array layout: stack promotion is bypassed and the
+/// resulting `ArrayRepeat` node carries `headered = true` for `alloc_routing`
+/// + codegen to read.
+///
+/// That is what a store into a dynamic `T[]` slot needs — a class or struct
+/// field, or any place whose free and bounds check assume the
+/// `[ capacity | length ]` header. Without it an inline `T[N]` is a headerless
+/// (often stack-promoted, so also dangling) buffer freed as if it were
+/// headered, at `ptr - 16`: heap corruption.
 fn array_repeat_impl(
     ctx: &mut LowerCtx,
     value: &AstExpression,
@@ -646,7 +633,8 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
         let count = int_ast(100);
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::F32), sp());
+        let e =
+            array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::F32), false, sp());
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::F32),
             other => panic!("expected HeapOwned<f32>, got {:?}", other),
@@ -661,7 +649,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let count = int_ast(100);
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), sp());
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), false, sp());
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I8),
             other => panic!("expected HeapOwned<i8>, got {:?}", other),
@@ -680,11 +668,33 @@ mod tests {
         // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), sp());
+        let e =
+            array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), false, sp());
         match &e.kind {
             HirExprKind::ArrayInit(elems) => assert_eq!(elems.len(), 64),
             other => panic!("count==64 of i64 (512B) must stay stack, got {:?}", other),
         }
+    }
+
+    /// `headered` outranks stack promotion: a count and an element that would
+    /// otherwise be promoted must still be the heap-with-header form, because
+    /// the slot's free and bounds check read a `[capacity|length]` header a
+    /// promoted buffer does not carry — and that buffer dangles once its frame
+    /// pops. The promotion guard is the same one
+    /// `test_array_repeat_at_count_and_bytes_threshold_stays_stack` pins, so
+    /// the two together say the flag is what decides.
+    #[test]
+    fn test_array_repeat_headered_skips_stack_promotion() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), true, sp());
+        assert!(
+            matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
+            "a headered repeat stays on the heap path, got {:?}",
+            e.kind
+        );
     }
 
     /// Boundary: `count == STACK_ARRAY_MAX_COUNT + 1 (65)` exceeds the
@@ -696,7 +706,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), sp());
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), false, sp());
         assert!(
             matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
             "count==65 must spill to the heap, got {:?}",

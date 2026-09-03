@@ -148,7 +148,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
 | `§62` | `Template<Arg>::method(…)` : appeler une statique sur une instanciation | [`features.md`](features.md) |
-| `§64` | Un littéral de tableau en défaut de champ de struct | [`features.md`](features.md) |
+| `§64` | Un champ `T[]` de struct n'a pas de propriétaire | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 

@@ -143,9 +143,16 @@ p.shift(10);                            // `mut self` — the write is visible o
   typed there. So a default reading a name reads whatever that name means at
   the site — a module binding `g` in one function and a local `g` in another,
   with the declaration saying neither — and a default that calls runs once per
-  construction, resolving the callee in the site's scope. An array literal is
-  refused under the same rule for a second reason: materialised at a site, it
-  does not store into the field's slot (ledger §64).
+  construction, resolving the callee in the site's scope. An array literal —
+  `[e, …]` or `T[N](v)` — is refused under the same code for a different
+  reason: it *is* settled by its spelling, and each construction allocates a
+  buffer nothing frees, since a struct has no destructor (ledger §64).
+
+  Whatever a default is, it is built in the shape the field's slot asks for,
+  through the same function a *written* field's value goes through. That is
+  what "stands in for source the author would have repeated" means: a
+  `i32 | null` field defaulted to `5` carries the tagged `{ present, value }`
+  pair, not a bare `i32` landing on the present flag.
 
   A **class** field is not restricted, and that asymmetry is the mechanism
   rather than an inconsistency: a class is built by its constructor, so its

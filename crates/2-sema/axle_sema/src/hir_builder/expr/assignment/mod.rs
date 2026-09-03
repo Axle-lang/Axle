@@ -23,7 +23,6 @@ use super::coerce::into_slot;
 use super::convert_expression;
 use super::logic_binary;
 use super::lvalue;
-use super::mem::collections::{array_init_with_target, array_repeat_headered};
 use super::thin_fn;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -112,20 +111,17 @@ pub(crate) fn assign(
     )
 }
 
-/// Lower an assignment RHS, honouring the target slot's storage
-/// contract. The special case is an inline array literal flowing into a
-/// dynamic `T[]` slot (`Array { size: Dynamic, .. }`), whose free /
-/// bounds-check assume a `[capacity|length]` header the headerless inline
-/// forms do not carry:
+/// Lower an assignment RHS, honouring the target slot's storage contract.
 ///
-/// - `T[N]` / `T[N](v)` (AST `ArrayRepeat`) → the heap-with-header
-///   constructor (`array_repeat_headered`);
-/// - `[e0, …]` (AST `ArrayInit`) → `array_init_with_target` in dynamic
-///   mode, which builds a headered heap buffer for a scalar / trait
-///   element and a `malloc<T>(N)` + per-slot-store desugar for an owning
-///   element (`Shared<U>`, an owned class, an owned `string`).
-///
-/// Every other RHS lowers through the ordinary path.
+/// One line, and that is the point: an assignment's target is a declared slot
+/// like any other, so it lowers through the function an annotated `let` and a
+/// struct literal's field already go through. This used to hold a second copy
+/// of the dynamic-`T[]` rule — a literal array stored into such a slot must
+/// carry the `[capacity|length]` header its free and bounds check read — and
+/// two copies of a rule is two answers: the copy here covered both array
+/// shapes and the one in [`into_slot`] covered only `[e0, …]`, so `i32[4](7)`
+/// into a struct field stayed headerless and its store was an internal
+/// codegen error.
 ///
 /// A `let` whose binding is re-bound later in the body reaches here too, for
 /// the same reason a field does: refusing to narrow its slot leaves it a
@@ -136,31 +132,6 @@ pub(in crate::hir_builder) fn lower_rhs_for_slot(
     value: &AstExpression,
     lv_ty: &HirType,
 ) -> HirExpr {
-    use axle_ast::expression::ExpressionKind as AstExprKind;
-    if let HirType::Array {
-        size: axle_hir::ArraySize::Dynamic,
-        elem,
-    } = lv_ty
-    {
-        // A literal array stored into a dynamic slot must carry the
-        // `[capacity|length]` header that slot's `free` and bounds check
-        // assume — the headerless inline form would be freed at `ptr - 16`.
-        let target_elem = Some(elem.as_ref());
-        match &value.kind {
-            AstExprKind::ArrayRepeat { value: v, count } => {
-                return array_repeat_headered(ctx, v, count, target_elem, value.span);
-            }
-            AstExprKind::ArrayInit(elems) => {
-                return array_init_with_target(ctx, elems, target_elem, true, value.span);
-            }
-            _ => {}
-        }
-    }
-    // Everything else is lowered the way every other declared slot lowers
-    // its value — the same function an annotated `let` and a struct
-    // literal's field go through. Without it `bytes[i] = 65` on a `u8[]`
-    // takes the literal's own default width and is refused for a mismatch
-    // the author never wrote.
     into_slot::lower_into_slot(ctx, value, Some(lv_ty))
 }
 

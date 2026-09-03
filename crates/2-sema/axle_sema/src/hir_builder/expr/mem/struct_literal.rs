@@ -46,6 +46,14 @@ use axle_hir::{HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStructInit, HirTy
 /// repeated, so it is evaluated where that source would have been, in this
 /// scope, with this scope's diagnostics, and with its own `HirNodeId`.
 ///
+/// And through the same door a *written* field goes through, with the field's
+/// declared type as the slot. That is what "stands in for source the author
+/// would have repeated" means: written in the literal or read off the
+/// declaration, the value meets the same slot and must be built in the same
+/// shape. Lowered without it, a default took its own width — an `i8` field
+/// declared `= -85` held an `i32` — and an array default stayed the headerless
+/// inline form the field's free and bounds check cannot read.
+///
 /// A layout the naming tables could not resolve yields an empty `written`, so
 /// nothing is reported: the missing-field question has no answer there, and a
 /// diagnostic naming zero fields would be noise on top of the error that
@@ -65,7 +73,8 @@ fn fill_defaults_and_report_omissions(
     for index in unfilled_slots(written) {
         match layout[index as usize].default.clone() {
             Some(expr) => {
-                let value = convert_expression(ctx, &expr);
+                let slot_ty = layout[index as usize].ty.clone();
+                let value = coerce::into_slot::lower_into_slot(ctx, &expr, Some(&slot_ty));
                 defaulted.push(HirFieldInit {
                     index,
                     value,

@@ -195,6 +195,21 @@ under **Breaking**.
 
 ### Fixed
 
+- **A struct field's declared type reaches its default, not only its written
+  value.** A field left to its default was lowered without the slot it was
+  going into, so two shapes that have no type of their own arrived wrong. A
+  `T | null` field defaulted to a value is the tagged pair its slot holds
+  rather than a bare value landing on the present flag, and a literal wider
+  than `i32` keeps the width its field declares. Both were an internal
+  compiler error rather than a diagnostic.
+
+- **`T[N](v)` in a struct literal's field no longer fails to compile.** A
+  written `S { buf: i32[4](7) }` reported an internal compiler error: the
+  typed array constructor stayed the headerless inline form where the field's
+  slot holds a pointer to a buffer with a `[capacity|length]` header. The
+  bracketed literal `[1, 2, 3]` was already handled; both shapes now answer
+  the same, in an assignment and in a struct literal alike.
+
 - **A path past 260 characters is reachable on Windows.** `Path`'s queries and
   `std::fs`'s create and remove verbs handed the path straight to the Win32
   entry points, which cap it at `MAX_PATH` unless it is written in the

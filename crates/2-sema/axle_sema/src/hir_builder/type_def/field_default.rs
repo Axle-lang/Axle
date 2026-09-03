@@ -34,6 +34,10 @@
 //! Everything else is refused where it is declared rather than misread at
 //! every site.
 //!
+//! An **array** literal is the one shape refused for a different reason: it is
+//! settled by its writing, but each construction allocates a buffer nothing
+//! frees, and a struct has no destructor to free it in.
+//!
 //! # A class field is a different question, and keeps its freedom
 //!
 //! A class is built by its constructor. Its field default is lowered **there**
@@ -119,15 +123,19 @@ fn is_constant(expr: &Expression) -> bool {
         // whole check exists for.
         ExpressionKind::Identifier(_) | ExpressionKind::SelfExpr => false,
 
-        // An aggregate the construction site would have to build. `ArrayInit`
-        // is a constant in principle and is refused for a second reason: the
-        // store it lowers to at a literal's site does not typecheck against
-        // the field's storage, and the crash is in codegen rather than here
-        // (ledger §64).
-        ExpressionKind::ArrayInit(_)
-        | ExpressionKind::ArrayRepeat { .. }
-        | ExpressionKind::Spread(_)
-        | ExpressionKind::StringInterpolation(_) => false,
+        // An array literal *is* settled by its writing, and it is refused for
+        // a second reason: each construction allocates a buffer, and nothing
+        // frees it. A struct has no destructor, so a `T[]` field's storage
+        // outlives every value that held it — which is true of a written
+        // field too, and is the open ledger entry this refusal waits on.
+        // Admitting the default would put a second, quieter way to reach a
+        // leak behind a declaration that reads as a constant.
+        ExpressionKind::ArrayInit(_) | ExpressionKind::ArrayRepeat { .. } => false,
+
+        // A spread reads a value the site supplies, and an interpolation
+        // evaluates what it interpolates — both are the site's, not the
+        // declaration's.
+        ExpressionKind::Spread(_) | ExpressionKind::StringInterpolation(_) => false,
 
         // Everything that runs, reads, allocates, suspends, or assigns. Each
         // one either resolves a name in the literal's scope, has an effect

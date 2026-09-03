@@ -833,29 +833,42 @@ tient le refus ; il devient un `compile_pass` le jour où la forme s'écrit.
 
 ---
 
-## §64 — Un littéral de tableau en défaut de champ de struct 🟡
+## §64 — Un champ `T[]` de struct n'a pas de propriétaire 🟠
+
+Chaque construction alloue son tampon, et rien ne le libère. Une struct n'a
+pas de destructeur, donc le stockage d'un champ `T[]` survit à toutes les
+valeurs qui l'ont porté. C'est vrai de la forme **écrite** — le défaut n'y est
+pour rien :
 
 ```axle
-struct S { a : i32[] = [1, 2, 3]; need : i32; }
+struct S { pub a : i32[]; pub need : i32; }
+while (i < N) { let s = S { a: [1, 2, 3], need: i }; … }
 ```
 
-est refusé par **E0760**, et pas pour la raison que la règle porte : un
-littéral de tableau *est* déterminé par son écriture. Il est refusé parce que
-sa descente au site du littéral ne typait pas contre la case du champ —
-codegen répondait `store_at: the value is not what the address holds (the
-address holds "ptr", the value is "[3 x i32]")`, une erreur interne là où
-l'auteur attendait une valeur.
+**Mesure** (Windows, `axle build` debug, pic de working set) : 2 000 000
+constructions → 99 MiB pour un champ `i32[]`, écrit ou par défaut ; 2 MiB pour
+un champ scalaire dans la même boucle. Le rapport suit le nombre
+d'itérations (200 000 → 9 MiB), donc c'est bien une fuite et pas une
+empreinte fixe.
 
-Le refus en sema transforme le crash en un message qui nomme le champ. Ce qui
-reste à faire : que le littéral matérialise le tableau et stocke son pointeur,
-comme le fait un `let a : i32[] = [1,2,3];` ordinaire — c'est le même
-abaissement, il faut le brancher sur le chemin des défauts.
+Ce qu'il faut trancher : qui possède le tampon. Une struct est une valeur, elle
+se copie sans compteur et n'a pas de teardown ; les trois réponses possibles
+sont un champ `T[]` interdit sur une struct, un propriétaire porté par le
+binding (comme un `let` local libère son tableau à la sortie de portée), ou un
+en-tête refcompté que la copie incrémente. La deuxième est la seule qui garde
+la struct une valeur, et c'est celle que `drop_insertion` sait déjà exprimer
+pour un local.
 
-Deux questions à trancher en même temps, parce qu'elles décident la forme :
-qui **possède** le tableau que chaque construction crée (un défaut est évalué
-une fois par littéral, donc chaque valeur a le sien), et si `ArrayRepeat`
-(`[0; 16]`) suit la même route.
+**Ce que ça bloque** : le défaut de tableau, refusé par **E0760** tant que la
+question n'est pas répondue — admettre `a : i32[] = [1, 2, 3]` ajouterait une
+seconde manière, plus discrète, d'atteindre la fuite, derrière une déclaration
+qui se lit comme une constante.
 
-**Le garde** :
-`tests/samples/compile_fail/structs/field_default_is_an_array_literal.axle`
-tient le refus ; il devient un `compile_pass` le jour où la forme s'écrit.
+**Les gardes** :
+`tests/samples/compile_fail/structs/field_default_is_an_array_literal.axle` et
+`field_default_is_an_array_constructor.axle` tiennent le refus ; ils
+deviennent des `compile_pass` le jour où un champ `T[]` a un propriétaire.
+Aucun garde ne tient la fuite elle-même : il faut un test qui compare le pic
+d'allocation de deux boucles identiques à un champ près, et rien dans le
+corpus ne mesure une allocation aujourd'hui.
+
